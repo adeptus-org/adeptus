@@ -38,7 +38,7 @@ import type { NavigationBy, NavigationOutcome } from "../../journal/Event"
  * the navigation it leads to, if it redirects. Nothing holds it: there is no history's
  * navigation to carry the redirect out in. */
 export const rendering = (decided: Decision): Effect.Effect<void> =>
-  Matching.valueTags(decided, { Commit: (commit) => commit.render, Cancel: () => Effect.void, Redirect: (redirect) => redirect.again })
+  Matching.valueTags(decided, { Commit: (commit) => Effect.asVoid(commit.render), Cancel: () => Effect.void, Redirect: (redirect) => redirect.again })
 
 /** Decides each navigation the history hands over, and draws the screen it commits. */
 export const make = Effect.fnUntraced(function*() {
@@ -173,14 +173,14 @@ export const make = Effect.fnUntraced(function*() {
   const decideAttempt = Effect.fn("Router.decideAttempt")(function*(request: NavigationRequest, id: NavigationId, attempt: Scope.Scope, initial?: Option.Option<Chain>): Effect.fn.Return<Decision> {
     const { url } = request
     return yield* Option.match(initial ?? (yield* matchChain(routes, url)), {
-      onNone: () => Effect.sync((): Decision => commits(request, id, Option.none(), [])({ screen: notFound(url) }, Effect.void, false)),
+      onNone: () => Effect.succeed(commits(request, id, Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))),
       onSome: (chain) =>
         Matching.valueTags(chain.page, {
           // Drawn by the route's error view: its code is got ready first, as any screen's.
           Invalid: (page): Effect.Effect<Decision> =>
-            Effect.andThen(
+            Effect.as(
               Effect.ignore(drawing.prepare({ routeIds: [page.route.id], state: "error" })),
-              Effect.sync(() => commits(request, id, Option.some(page), [])({ screen: invalid(url, page) }, Effect.void, false)),
+              commits(request, id, Option.some(page), [])(Commits.terminal("invalid", () => invalid(url, page))),
             ),
           Decoded: (page) => decideFound(request, id, attempt, chain.layouts, page),
         }),

@@ -6,6 +6,38 @@ import { Panel } from "../src"
 import { Kind } from "../src/Rows"
 import { KIND_META } from "../src/ui/TraceColors"
 
+it("shows the published screen and explains which page key changed in the inspector", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const panel = yield* Panel.mount(document, {
+      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+    }, { open: true, mode: "popout" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    const navigation = NavigationId.make(2)
+    panel.event({ _tag: "NavigationStarted", seq: 1, at: 1, navigation, href: "/?sat=terra", kind: "push", by: "user" })
+    panel.event({
+      _tag: "ScreenIdentityRecorded", seq: 0, at: 4, navigation, reason: "key-changed",
+      previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
+      previousRoute: "monitor", nextRoute: "monitor", previousKey: "sat:aura", nextKey: "sat:terra",
+    })
+    panel.event({ _tag: "NavigationEnded", seq: 2, at: 6, navigation, outcome: "committed", screen: "Ready" })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".span-name")?.textContent).toBe("Screen #2 → #3")
+      expect(shadow.querySelector(".span-meta")?.textContent).toBe("key-changed")
+      expect(shadow.querySelector(".span-row .span-bar")).toBeNull()
+    }))
+    shadow.querySelector<HTMLButtonElement>(".span-row")!.click()
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const fields = Object.fromEntries(Array.from(shadow.querySelectorAll(".kv-grid .kv-k"), (label) => [
+        label.textContent, label.nextElementSibling?.textContent,
+      ]))
+      expect(fields).toMatchObject({
+        "previous screen": "2", "next screen": "3", "previous key": "sat:aura", "next key": "sat:terra",
+        "previous route": "monitor", "next route": "monitor", reason: "key-changed",
+      })
+      expect(shadow.querySelector(".measurement-scope")?.textContent).toContain("Local component state")
+    }))
+  }))))
+
 it("shows sequence gaps as warnings and filters live channels independently", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {

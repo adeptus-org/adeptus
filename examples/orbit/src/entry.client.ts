@@ -8,8 +8,7 @@ import { watchReads } from "./timing/browser"
 const stopWatching = watchReads()
 const mounted = start(app, {
   root: "#view",
-  // Explicit false currently records a rejected hydration even on a pure CSR start.
-  ...(import.meta.env.MODE === "csr" ? {} : { hydrate: true }),
+  hydrate: import.meta.env.MODE !== "csr",
   cache: Cache.memory,
   provide: client,
   devtools: import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : undefined,

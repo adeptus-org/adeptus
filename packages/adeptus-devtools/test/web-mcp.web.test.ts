@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Match, Option } from "effect"
-import { Journal, NavigationId, RouteId } from "@adeptus/core"
+import { Journal, NavigationId, RouteId, ScreenId } from "@adeptus/core"
 import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "vitest"
 import * as Devtools from "../src/Devtools"
@@ -56,6 +56,40 @@ describe("WebMCP", () => {
       Reflect.deleteProperty(document, "modelContext")
     }
   })
+
+  it("shares page key aliases with reads and retains absent keys in both events and spans", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const host = harness()
+      const owner = document.implementation.createHTMLDocument()
+      Object.defineProperty(owner, "modelContext", { value: host })
+      const journal = yield* WebMcp.makeJournal(owner)
+      const route = "account"
+      const key = "private-input"
+      const sample: typeof Journal.ScreenIdentityRecorded.Type = {
+        _tag: "ScreenIdentityRecorded", seq: 0, at: 2, navigation: NavigationId.make(1),
+        previousScreenId: ScreenId.make(1), screenId: ScreenId.make(2), reason: "initial",
+        previousRoute: route, nextRoute: route, previousKey: null, nextKey: key,
+      }
+      journal.record({ _tag: "CacheHit", seq: 1, at: 1, route, key, stale: false })
+      journal.record(sample)
+      journal.record({
+        ...sample, at: 3, navigation: NavigationId.make(2), reason: "reused",
+        previousScreenId: sample.screenId, previousKey: key,
+      })
+      journal.record({
+        ...sample, at: 4, navigation: NavigationId.make(3), reason: "not-found",
+        previousScreenId: sample.screenId, screenId: ScreenId.make(3), previousKey: key, nextKey: null, nextRoute: null,
+      })
+      const result = yield* Effect.promise(() => host.get("get_trace").execute())
+      const events = [
+        { key: "key-1" },
+        { previousKey: null, nextKey: "key-1", reason: "initial" },
+        { previousKey: "key-1", nextKey: "key-1", reason: "reused" },
+        { previousKey: "key-1", nextKey: null, nextRoute: null },
+      ]
+      expect(result).toMatchObject({ events, trace: { spans: events.map((e) => ({ raw: [e] })) } })
+      expect(JSON.stringify(result)).not.toContain(key)
+    }))))
 
   it("keeps live transport metrics while redacting operation ids and extra payloads", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {

@@ -1,19 +1,20 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, MutableRef, Option, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, MutableRef, Option } from "effect"
+import { constTrue } from "effect/Function"
 import type { NavigationId } from "../../Ids"
 import type { ViewUnavailable } from "../../errors"
 import type { NavigationRequest } from "../../Navigation"
 import { Renderer } from "../../Renderer"
 import type { Cause as ShowCause, Target } from "../../Renderer"
 import { JournalWriter, ModuleLoadedHook, RenderPhaseHook } from "../../journal/Writer"
-import type { RenderPhase } from "../../journal/Event"
-import type { State } from "./State"
+import type { RenderPhase, ScreenReason } from "../../journal/Event"
+import type { ScreenPatch } from "./Screens"
 import { ScreenState } from "./Screens"
 
 // What the renderer is asked: the views a screen needs, got ready before it is
 // committed, and the screen itself, published as the renderer shows it.
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publishWith, screenFibers, shown } = yield* ScreenState
+  const { now, publishScreen } = yield* ScreenState
   const renderer = yield* Renderer
   const journal = yield* JournalWriter
   const onModuleLoaded = (route: Target["routeIds"][number], millis: number) =>
@@ -39,16 +40,18 @@ export const make = Effect.fnUntraced(function*() {
    * (its pending) must stand. */
   const show = Effect.fn("Router.show")(function*(
     cause: ShowCause,
-    makePatch: () => Partial<State>,
-    owns: (state: State) => boolean,
+    id: NavigationId,
+    reason: ScreenReason,
+    makePatch: () => ScreenPatch,
+    owns: () => boolean,
   ) {
-    const to = makePatch().screen ?? now().screen
+    const to = makePatch().screen
     const published = MutableRef.make(false)
     yield* renderer.show(
       { cause, from: now().screen, to },
-      publishWith((state) =>
+      publishScreen(id, reason, (state) =>
         Option.map(
-          Option.liftPredicate(state, (state) => !MutableRef.get(published) && owns(state)),
+          Option.liftPredicate(state, () => !MutableRef.get(published) && owns()),
           () => {
             MutableRef.set(published, true)
             return makePatch()
@@ -59,16 +62,11 @@ export const make = Effect.fnUntraced(function*() {
     return MutableRef.get(published)
   })
 
-  /** Draws a navigation's screen. Its `publish` comes after awaits (the screen's
-   * fibers interrupted, the renderer's transition), during which a newer
-   * navigation may have taken the screen: then it publishes nothing, and says so. */
-  const draw = Effect.fn("Router.draw")(function*(makePatch: () => Partial<State>, request: NavigationRequest, id: NavigationId) {
-    yield* FiberSet.clear(screenFibers)
-    return yield* show(
-      Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const }),
-      makePatch,
-      () => Ref.getUnsafe(shown) === id,
-    )
+  /** A navigation has no further precondition. An arrival additionally
+   * requires its own Loading screen to still be on display. */
+  const draw = Effect.fn("Router.draw")(function*(makePatch: () => ScreenPatch, request: NavigationRequest, id: NavigationId, reason: ScreenReason) {
+    const cause: ShowCause = Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const })
+    return yield* show(cause, id, reason, makePatch, constTrue)
   })
 
   return { prepare, show, draw }

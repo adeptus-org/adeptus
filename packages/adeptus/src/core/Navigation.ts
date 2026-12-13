@@ -53,15 +53,17 @@ export type NavigationRequest = typeof NavigationRequest.Type
  * the screen, and `Redirect` the one that navigates anew, which no schema describes, so
  * the union stays a type. */
 export const Cancel = Schema.TaggedStruct("Cancel", {})
+/** Only a render can say whether it kept the mounted screen. Another
+ * navigation can publish between the decision and the history's commit. */
+export const CommitOutcome = Schema.Literals(["reused", "replaced", "superseded"])
+export type CommitOutcome = typeof CommitOutcome.Type
+
 export interface Commit {
   readonly _tag: "Commit"
-  readonly render: Effect.Effect<void>
+  readonly render: Effect.Effect<CommitOutcome>
   /** Told instead of `render` when the history never commits what was decided: a
    * navigation aborted between its decision and its commit. */
   readonly abandon: Effect.Effect<void>
-  /** The screen on display is updated in place (only its query changed): the history
-   * leaves the reader where they were. */
-  readonly inPlace: boolean
 }
 /**
  * The navigation leads to another address: a guard's redirect, or a load's. The router

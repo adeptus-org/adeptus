@@ -1,4 +1,5 @@
 import { Boolean as Bool, Clock, Context, Effect, Option, Tracer } from "effect"
+import { pageOf } from "../router/screen/Parts"
 import type { NavigationId } from "../Ids"
 import type { RouterPhase } from "../journal/Event"
 import { currentOperation } from "../journal/Operations"
@@ -35,6 +36,15 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
   }, { captureStackTrace: false }))
   return {
     measure: timed,
+    screen: Option.some((navigation, reason, previous, next) => journal.record({
+      _tag: "ScreenIdentityRecorded", seq: 0, at: clock.currentTimeMillisUnsafe(),
+      ...currentOperation(),
+      navigation, reason,
+      previousScreenId: previous.screenId, screenId: next.screenId,
+      previousRoute: previous.routeId, nextRoute: next.routeId,
+      previousKey: Option.getOrNull(Option.map(pageOf(previous), (page) => page.key)),
+      nextKey: Option.getOrNull(Option.map(pageOf(next), (page) => page.key)),
+    })),
     resources: resourceTiming(clock, journal),
     scheduled: (work, queue, phase, navigation, label) =>
       timed(work, phase, navigation, label, { phase: queue, at: clock.monotonicTimeNanosUnsafe() }),

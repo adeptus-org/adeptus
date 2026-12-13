@@ -1,12 +1,13 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Ref, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, FiberSet, Layer, Option, Ref, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
-import type { Commit, NavigationRequest } from "../../Navigation"
+import type { ScreenReason } from "../../journal/Event"
+import type { Commit, CommitOutcome, NavigationRequest } from "../../Navigation"
 import type { Match } from "../../route/Route"
 import { address } from "../reads/Addresses"
 import { others, release } from "./Holds"
-import type { Found, State } from "../screen/State"
+import type { Found, ScreenData, State } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
 import { Guarding } from "../session/Branches"
@@ -20,8 +21,19 @@ import { JournalWriter } from "../../journal/Writer"
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
+interface Publication {
+  readonly patch: Pick<State, "screen"> & Partial<Pick<State, "source">>
+  readonly after: Effect.Effect<unknown>
+  readonly reason: ScreenReason
+}
+
+/** A terminal screen has no resource jobs. Allocate its id only when the
+ * history renders the decision, just like a ready page. */
+export const terminal = (reason: Extract<ScreenReason, "not-found" | "invalid" | "failed">, screen: () => ScreenData): Effect.Effect<Publication> =>
+  Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
+
 export const make = Effect.fnUntraced(function*() {
-  const { now, publish, publishWith, shown } = yield* ScreenState
+  const { now, publishScreen, publishWith, shown, screenFibers } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isGuarded, branchesOf, mountBranches } = yield* Guarding
@@ -40,12 +52,12 @@ export const make = Effect.fnUntraced(function*() {
     /** Another navigation has the screen: this one lets go, and says it was stopped. */
     const superseded = Effect.andThen(
       Effect.andThen(journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "superseded" }), releasing(id)),
-      abortAttempt(request.info, href),
+      Effect.as(abortAttempt(request.info, href), "superseded" as const),
     )
 
     /** Drawn: mount the guarded levels and catch up changes before announcing the commit. */
-    const syncScreen = Effect.fnUntraced(function*(patch: Partial<State>) {
-      const depth = branch.findIndex((at) => at.route.id === patch.screen?.routeId)
+    const syncScreen = Effect.fnUntraced(function*(patch: Publication["patch"]) {
+      const depth = branch.findIndex((at) => at.route.id === patch.screen.routeId)
       const visible = Arr.findLast(branch.slice(0, depth + 1), isGuarded)
       yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
       // What was written to the screen's keys while the navigation waited for the
@@ -56,15 +68,15 @@ export const make = Effect.fnUntraced(function*() {
       yield* optimism.catchUp
     })
 
-    const settled = (patch: Partial<State>, after: Effect.Effect<unknown>) =>
+    const settled = (patch: Publication["patch"], after: Effect.Effect<unknown>) =>
       Effect.gen(function*() {
         yield* timing.measure(syncScreen(patch), "screen-sync", id)
-        yield* journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: now().screen._tag })
+        yield* journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: patch.screen._tag })
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
         yield* after
       })
 
-    const drawing = (patch: Partial<State>, after: Effect.Effect<unknown>) =>
+    const drawing = ({ patch, after, reason }: Publication): Effect.Effect<CommitOutcome> =>
       Effect.gen(function*() {
         yield* publishWith(({ origin }) =>
           Option.map(Option.filter(Option.fromNullOr(origin), (origin) => origin.id === id), (origin) => ({
@@ -80,9 +92,10 @@ export const make = Effect.fnUntraced(function*() {
           pending: others(now().pending, id),
           // Drawn: it settled. A newer one under way stays.
           origin: others(now().origin, id),
-        }), request, id), "screen-publish", id)
+        }), request, id, reason), "screen-publish", id)
         // Not drawn: a newer navigation took the screen while this one was being drawn.
-        yield* Bool.match(drawn, { onTrue: () => settled(patch, after), onFalse: () => superseded })
+        const outcome = Bool.match(reason === "reused", { onTrue: () => "reused" as const, onFalse: () => "replaced" as const })
+        return yield* Bool.match(drawn, { onTrue: () => Effect.as(settled(patch, after), outcome), onFalse: () => superseded })
       })
 
     /** A render that failed: it lets go, and a defect is drawn at its committed
@@ -94,18 +107,24 @@ export const make = Effect.fnUntraced(function*() {
         const mine = (yield* Ref.get(shown)) === id
         yield* Effect.forEach(Option.toArray(Option.filter(page, () => mine)), (at) =>
           Effect.andThen(
-            publish({ screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []) }).pipe(Effect.ignoreCause),
+            publishScreen(id, "failed", () => Option.some({
+              screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
+            })).pipe(Effect.ignoreCause),
             mountBranches([], id).pipe(Effect.ignoreCause),
           ), { discard: true })
         yield* breakOperation(request.info, cause)
       })
 
-    return (patch: Partial<State>, after: Effect.Effect<unknown>, inPlace: boolean): Commit => ({
+    // Resolve the page and all jobs that capture its id only after winning
+    // the render. An older decision can publish until this point.
+    return (prepare: Effect.Effect<Publication>): Commit => ({
       _tag: "Commit",
-      inPlace,
       render: Effect.gen(function*() {
         const newer = yield* Ref.modify(shown, (last) => [id < last, Math.max(last, id)] as const)
-        yield* Bool.match(newer, { onTrue: () => superseded, onFalse: () => drawing(patch, after) })
+        return yield* Bool.match(newer, {
+          onTrue: () => superseded,
+          onFalse: () => Effect.andThen(FiberSet.clear(screenFibers), Effect.flatMap(prepare, drawing)),
+        })
       }).pipe(Effect.onError((cause) =>
         Bool.match(Cause.hasInterruptsOnly(cause), {
           onTrue: () => Effect.andThen(Effect.ignoreCause(releasing(id)), abortAttempt(request.info, href)),
@@ -119,7 +138,7 @@ export const make = Effect.fnUntraced(function*() {
   }
 })
 
-/** How one navigation commits, given the patch it draws, what follows it, and whether in place. */
+/** How one navigation commits a screen and the work that follows it. */
 export type Committing = ReturnType<Commits>
 
 /** How each navigation commits. */

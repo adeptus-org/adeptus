@@ -77,8 +77,8 @@ it("draws a commit, then mounts its levels, catches its keys up, then its pendin
     const { now } = yield* ScreenState
     const { notFound } = yield* ScreenNames
     const id = NavigationId.make(1)
-    const commit = commits(request, id, Option.none(), [])({ screen: notFound(url) }, Effect.void, false)
-    yield* commit.render
+    const commit = commits(request, id, Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))
+    expect(yield* commit.render).toBe("replaced")
     expect(now().screen.href).toBe("/missing")
     expect(yield* Queue.takeAll(log)).toEqual(["mount 0 for 1", "keys of /missing", "pending changes", "told Committed"])
   })))
@@ -90,8 +90,8 @@ it("draws nothing for a commit a newer navigation overtook, and tells it it was 
     const { notFound } = yield* ScreenNames
     const before = now().screen
     yield* Ref.set(shown, 2)
-    const commit = commits(request, NavigationId.make(1), Option.none(), [])({ screen: notFound(url) }, Effect.void, false)
-    yield* commit.render
+    const commit = commits(request, NavigationId.make(1), Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))
+    expect(yield* commit.render).toBe("superseded")
     expect(now().screen).toBe(before)
     expect(yield* Queue.takeAll(log)).toEqual(["told NavigationAborted at /missing"])
   })))
@@ -102,7 +102,7 @@ it("tells a commit the history never made that it was stopped, and draws nothing
     const { now } = yield* ScreenState
     const { notFound } = yield* ScreenNames
     const before = now().screen
-    yield* commits(request, NavigationId.make(1), Option.none(), [])({ screen: notFound(url) }, Effect.void, false).abandon
+    yield* commits(request, NavigationId.make(1), Option.none(), [])(Commits.terminal("not-found", () => notFound(url))).abandon
     expect(now().screen).toBe(before)
     expect(yield* Queue.takeAll(log)).toEqual(["told NavigationAborted at /missing"])
   })))

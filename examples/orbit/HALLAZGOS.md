@@ -1,6 +1,6 @@
 # Lo que reveló Órbita
 
-Las pruebas ejercitan las APIs públicas. Los puntos 1 y 2 incluyen cambios verificados en el framework, DevTools y Órbita. Los demás conservan su estado de investigación.
+Las pruebas ejercitan las APIs públicas. Los puntos 1, 2, 3 y 6 incluyen cambios verificados en el framework, DevTools y Órbita. Quedan abiertos el alcance de los controles y la observación de la caché HTTP.
 
 ## 1. Entrega inicial de recursos diferidos
 
@@ -58,11 +58,19 @@ En una ejecución de [la prueba MCP](test/mcp.mjs), Chromium contó 17 mensajes 
 
 ## 3. Una clave de consulta puede reiniciar los componentes locales
 
-**Impacto medio, resuelto en el ejemplo.** Inicialmente seleccionar Terra cambiaba la clave del loader principal. Se perdían la cámara y las estrellas aunque cada fila tuviera una clave estable. [Arrivals.ts, líneas 274–287](../../packages/adeptus/src/core/router/navigation/Arrivals.ts#L274) comprueba también la identidad de la página antes de reutilizar `screenId`. Una clave de fila solo tiene sentido dentro de su árbol montado.
+**Resuelto en el core, DevTools y el ejemplo.** Una clave de fila conserva su estado dentro de la pantalla que la montó. Si cambia la clave del loader de la página, el router crea otra pantalla. [El Monitor](src/routes.ts#L10) mantiene la consulta de la flota estable y cambia solo el recurso de pases según el satélite. Así se conservan la cámara y las estrellas al cambiar de satélite.
 
-[El Monitor](src/routes.ts#L8) mantiene la consulta de la flota estable y cambia el recurso de pases según el satélite. [La prueba de navegación](test/browser.mjs) verifica que el mismo canvas sigue conectado y la estrella sigue a Terra al reordenar y seleccionar. Esta decisión permite reiniciar el estado al salir de la pantalla.
+En Timeline, selecciona la fila `Screen` para comparar las rutas, las claves de página y los identificadores. [La política de identidad](../../packages/adeptus/src/core/router/screen/Identity.ts) distingue qué condición decidió el resultado. Una consulta estable permite conservar el estado cuando cambia la búsqueda y se mantienen la ruta, el path y los layouts compatibles. Un guard de página exige un scope nuevo. La muestra `ScreenIdentityRecorded` se genera al publicar, con `seq: 0`. WebMCP y headless aplican a ambas claves los mismos alias que a los eventos de caché.
 
-**Propuesta.** Mostrar en el inspector el motivo de cambio de `screenId`, la clave anterior y la nueva con el mismo tratamiento de privacidad que el resto de la traza. Mantener el aislamiento de layouts y guards.
+| Recorrido de [la prueba MCP](test/mcp.mjs) | Motivo | Efecto observado |
+| --- | --- | --- |
+| [Terra](http://localhost:5180/?sat=terra) → Aura | `reused` | Sigue conectado el mismo canvas. |
+| Monitor → Streaming | `route-changed` | Se desmonta el canvas aunque ambas rutas lean `Mission`. |
+| Streaming con fallo → orden inverso | `reused` | La pantalla se mantiene mientras cambian las lecturas de los sensores. |
+
+En el [caso con clave variable](../../packages/adeptus/test/screen-identity.test.ts) cambia la consulta de la página y aparece `key-changed`. La prueba también cubre guards, layouts y el paso de `Loading` a `Ready`.
+
+**Carrera corregida.** [Dos navegaciones solapadas](../../packages/adeptus/test/screen-identity-race.test.ts) podían publicar los IDs `2 → 3 → 2` aunque el trabajo de la pantalla 2 ya se hubiera interrumpido. [El commit](../../packages/adeptus/src/core/router/navigation/Commits.ts) asigna la identidad y vincula los recursos al ganar el turno de render. El historial decide el scroll con el resultado de esa publicación. Una navegación desplazada antes de publicar queda fuera de las muestras de identidad.
 
 ## 4. El alcance de controles imperativos requiere trabajo manual
 
@@ -78,8 +86,6 @@ En una ejecución de [la prueba MCP](test/mcp.mjs), Chromium contó 17 mensajes 
 
 ## 6. Desactivar explícitamente la hidratación en CSR produce una alerta falsa
 
-**Impacto medio, evitado en el ejemplo.** En el servidor CSR con `hydrate: false`, MCP mostró `HydrationDecided` con `adopted: false` y `reason: "no-payload"`. El botón de DevTools marcó un fallo aunque Misión y Pases terminaron correctamente. Para reproducirlo basta con pasar `hydrate: false` en [entry.client.ts](src/entry.client.ts#L9) y abrir el Monitor en 5181. Al omitir la opción, el indicador queda limpio. [El comparador](test/render.mjs) comprueba el indicador en ambos modos.
+**Resuelto en el adaptador web.** Al pasar `hydrate: false`, el cliente emitía `HydrationDecided` con `reason: "no-payload"` y DevTools sumaba un fallo. [WebRouter](../../packages/adeptus/src/web/WebRouter.ts#L222) usa ahora la misma decisión para buscar el payload y para registrar la hidratación.
 
-[WebRouter.ts, línea 255](../../packages/adeptus/src/web/WebRouter.ts#L255) comprueba si se proporcionó la opción al registrar la decisión. El valor explícito `false` también satisface ese criterio. [Rows.ts, línea 129](../../packages/adeptus-devtools/src/Rows.ts#L129) marca toda decisión negativa como fallo y [Shell.ts, línea 562](../../packages/adeptus-devtools/src/ui/Shell.ts#L562) suma esas filas al indicador.
-
-**Propuesta.** Usar la misma condición de activación al buscar el payload y al registrar la decisión. Probar por separado opción omitida, `false`, `true` sin payload y `true` con identidad de sesión incompatible. Conservar los diagnósticos de rechazo cuando sí se solicitó hidratación.
+[La matriz de pruebas](../../packages/adeptus/test/router-timing.web.test.ts#L89) cubre la opción omitida y `false`, que omiten la hidratación. Al solicitarla, un payload ausente o de otra sesión sigue produciendo el diagnóstico correspondiente. [Órbita](src/entry.client.ts#L11) pasa el booleano explícitamente. [El comparador](test/render.mjs) verificó en Chromium por MCP que CSR deja el indicador limpio y el journal sin decisiones de hidratación, y que SSR conserva la adopción.

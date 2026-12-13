@@ -219,7 +219,8 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const navigation = yield* Navigation.Navigation
       // One table for the mount: the outlet and the renderer read the same lazy imports.
       const views = yield* tableOf(app.tree, yield* app.pages)
-      const payload = yield* Option.match(payloadId(options.hydrate), {
+      const requestedPayload = payloadId(options.hydrate)
+      const payload = yield* Option.match(requestedPayload, {
         onNone: () => Effect.succeed(Option.none<ServerPayload>()),
         onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
       })
@@ -252,7 +253,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           "hydration-check",
         ).pipe(resumeStartup(router)),
       })
-      for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(options.hydrate), () => clientJournal.enabled))) {
+      for (const _ of Option.toArray(Option.filter(requestedPayload, () => clientJournal.enabled))) {
         const at = yield* Clock.currentTimeMillis
         const sample = { _tag: "HydrationDecided", seq: 0, at, origin: "client", ...operationOf(router) } as const
         Option.match(payload, {
