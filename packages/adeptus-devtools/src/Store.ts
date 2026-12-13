@@ -1,3 +1,4 @@
+import { initialConnections, type ConnectionSelection } from "./ConnectionSelection"
 import { accepts, initialPolicy, type Policy } from "./RecordingPolicy"
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
 import { makeAncestorSelection } from "./AncestorSelection"
@@ -39,7 +40,7 @@ import type {
 import type { InstanceSnapshot } from "./InstanceSnapshot"
 import { makeRenderStateControls } from "./RenderStateControls"
 
-export type TabId = "timeline" | "cache" | "lab" | "routes" | "instances" | "agent"
+export type TabId = "timeline" | "navigation" | "connections" | "cache" | "lab" | "routes" | "instances" | "agent"
 export type InspectorTabId = "element" | "event"
 export type NetworkProfile = "off" | "fast-3g" | "slow-3g" | "offline"
 
@@ -75,6 +76,8 @@ const networkRules: Record<Exclude<NetworkProfile, "off">, Pick<Inspector.ChaosR
 }
 
 export interface TimelineEntry {
+  /** Stable across retention shifts, even for transport samples sharing seq and at. */
+  readonly captureId?: number | undefined
   readonly seq: string
   readonly at: number
   readonly row: Rows.Row
@@ -166,6 +169,8 @@ export interface DevtoolsStoreShape {
   readonly picking: SubscriptionRef.SubscriptionRef<boolean>
   readonly xrayActive: SubscriptionRef.SubscriptionRef<boolean>
   readonly replayInfo: SubscriptionRef.SubscriptionRef<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>
+  readonly connections: SubscriptionRef.SubscriptionRef<ConnectionSelection>
+  readonly navigationEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
   readonly selectedEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
   readonly travelling: SubscriptionRef.SubscriptionRef<number | undefined>
   readonly runStatus: SubscriptionRef.SubscriptionRef<string>
@@ -280,6 +285,8 @@ export const makeStore = (options: {
     const picking = yield* SubscriptionRef.make(false)
     const xrayActive = yield* SubscriptionRef.make(false)
     const replayInfo = yield* SubscriptionRef.make<{ readonly filename: string; readonly createdAt: string; readonly count: number } | undefined>(undefined)
+    const connections = yield* SubscriptionRef.make(initialConnections)
+    const navigationEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
     const selectedEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
     const travelling = yield* SubscriptionRef.make<number | undefined>(undefined)
     const runStatus = yield* SubscriptionRef.make("Connecting…")
@@ -337,6 +344,8 @@ export const makeStore = (options: {
       }))
 
     const travelTo = Effect.fnUntraced(function*(seq: number | undefined) {
+      yield* SubscriptionRef.update(connections, current =>
+        Bool.match(current.commit !== undefined, { onTrue: () => initialConnections, onFalse: () => current }))
       yield* SubscriptionRef.set(travelling, seq)
       Option.match(Option.fromUndefinedOr(seq), {
         onNone: () => options.controls.resume(),
@@ -352,7 +361,7 @@ export const makeStore = (options: {
         onFalse: (): "horizontal" => "horizontal",
       }),
       onValueChange: val => Match.value(val).pipe(
-        Match.when("timeline", constVoid),
+        Match.whenOr("timeline", "navigation", "connections", constVoid),
         Match.when("instances", () => options.controls.requestInstances?.()),
         Match.orElse(() => options.controls.refreshSnapshot?.()),
       ),
@@ -451,6 +460,7 @@ export const makeStore = (options: {
       starts.delete(key)
       return at
     }
+    let captureId = 0
     const toTimelineEntry = (event: Journal.RouterEvent): TimelineEntry => {
       const groupHeader = groupOf(event)
       const row = Rows.rowOf(event, {
@@ -459,6 +469,7 @@ export const makeStore = (options: {
       })
       const numbered = Option.liftPredicate(event.seq, seq => seq > 0)
       return {
+        ...(event._tag === "TransportRecorded" && { captureId: ++captureId }),
         // A seq of zero marks an event outside the router's own numbering.
         seq: Option.match(numbered, { onNone: () => "·", onSome: String }),
         at: event.at,
@@ -514,6 +525,8 @@ export const makeStore = (options: {
         yield* SubscriptionRef.set(rawEvents, retained)
         yield* SubscriptionRef.set(entries, built)
         yield* SubscriptionRef.set(selectedEntry, undefined)
+        yield* SubscriptionRef.set(navigationEntry, undefined)
+        yield* SubscriptionRef.set(connections, initialConnections)
       })
 
     const publishDomChange = Effect.fnUntraced(function*(present: Arr.NonEmptyReadonlyArray<Element>) {
@@ -591,6 +604,8 @@ export const makeStore = (options: {
       picking,
       xrayActive,
       replayInfo,
+      connections,
+      navigationEntry,
       selectedEntry,
       travelling,
       runStatus,

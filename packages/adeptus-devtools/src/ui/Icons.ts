@@ -17,6 +17,9 @@ export type IconName =
   | "clock"
   | "search"
   | "timeline"
+  | "connections"
+  | "websocket"
+  | "lock"
   | "cache"
   | "lab"
   | "routes"
@@ -50,6 +53,9 @@ const PATHS: Record<IconName, ReadonlyArray<string>> = {
   bolt: ["M13 2 3 14h7l-1 8 10-12h-7l1-8z"],
   clock: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 6v6l4 2"],
   search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.35-4.35"],
+  connections: ["M12 10a2 2 0 1 1 0 4 2 2 0 1 1 0-4", "M8 7a6.5 6.5 0 0 0 0 10M16 7a6.5 6.5 0 0 1 0 10", "M5 4a11 11 0 0 0 0 16M19 4a11 11 0 0 1 0 16"],
+  websocket: ["M3 7h18l-4-4M21 17H3l4 4"],
+  lock: ["M5 10h14v11H5z", "M8 10V7a4 4 0 1 1 8 0v3", "M12 14v3"],
   timeline: ["M3 12h4l3-7 4 14 3-7h4"],
   cache: ["M12 3c-4.97 0-9 1.34-9 3v12c0 1.66 4.03 3 9 3s9-1.34 9-3V6c0-1.66-4.03-3-9-3z", "M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"],
   lab: ["M9 3h6", "M10 3v6.5L5.5 18a2 2 0 0 0 1.7 3h9.6a2 2 0 0 0 1.7-3L14 9.5V3"],

@@ -1,6 +1,7 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, SubscriptionRef } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Slider, Toolbar } from "@adeptus/ui"
+import { initialConnections } from "../ConnectionSelection"
 import { DevtoolsStore } from "../Store"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { buildGroups } from "../TimelineGroups"
@@ -38,11 +39,13 @@ const toolbar = (
   store: DevtoolsStoreShape,
   label: string,
   travelling: number | undefined,
+  pinned: boolean,
 ) => {
-  const live = Option.match(Option.fromUndefinedOr(travelling), {
-    onSome: (seq) => ({ class: "live-pill past", text: `AT #${seq}` }),
-    onNone: () => ({ class: "live-pill", text: "LIVE" }),
-  })
+  const live = Match.value(travelling).pipe(
+    Match.when(() => pinned, () => ({ class: "live-pill past", text: "AT COMMIT" })),
+    Match.when(Match.number, seq => ({ class: "live-pill past", text: `AT #${seq}` })),
+    Match.orElse(() => ({ class: "live-pill", text: "LIVE" })),
+  )
   const hints = Bool.match(store.mode === "popout", {
     onTrue: () => "←/→ step · ⌘-click compare A/B · Esc live",
     onFalse: () => "←/→ step · Esc live",
@@ -63,7 +66,10 @@ const toolbar = (
       store.scrubToolbar,
       {
         slotProps: { id: "live" },
-        attrs: { class: live.class, on: { click: () => store.travelTo(undefined) } },
+        attrs: { class: live.class, on: { click: () => Bool.match(pinned, {
+          onTrue: () => SubscriptionRef.set(store.connections, initialConnections),
+          onFalse: () => store.travelTo(undefined),
+        }) } },
       },
       ui.el("span", { class: "dot", "aria-hidden": "true" }),
       live.text,
@@ -213,25 +219,33 @@ export const ScrubberBar = Page.component(
       entries: store.entries,
       travelling: store.travelling,
       comparePair: store.comparePair,
+      tab: store.mainTabs.tick,
+      connections: store.connections,
     }),
   },
-  (_props: {}, { store }, ui, { entries, travelling, comparePair }) => {
+  (_props: {}, { store }, ui, { entries, travelling, comparePair, connections }) => {
+    const inConnections = store.mainTabs.instance.api.getValue() === "connections"
+    const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(connections.commit), () => inConnections))
+    const position = commit?.journalSeq ?? travelling
     const steps = entries.filter(isStep)
+    const label = Bool.match(inConnections && !steps.length && entries.length > 0, {
+      onTrue: () => "Retained history", onFalse: () => stepLabel(steps, position),
+    })
     const popout = store.mode === "popout"
     return ui.el(
       "footer",
       { class: Bool.match(popout, { onTrue: () => "scrubber popout-footer", onFalse: () => "scrubber" }) },
-      toolbar(ui, store, stepLabel(steps, travelling), travelling),
+      toolbar(ui, store, label, travelling, commit !== undefined),
       Bool.match(popout && entries.length > 0, {
         onTrue: () => {
           const groups = buildGroups(entries).filter((group) => !group.independent).slice(-12)
           return ui.el(
             "div",
             { class: "nav-minimap", role: "group", "aria-label": "Navigation minimap" },
-            ...groups.map((group, index) => miniNav(ui, store, group, index === groups.length - 1, travelling, comparePair)),
+            ...groups.map((group, index) => miniNav(ui, store, group, index === groups.length - 1, position, comparePair)),
           )
         },
-        onFalse: () => stepStrip(ui, store, steps, travelling),
+        onFalse: () => stepStrip(ui, store, steps, position),
       }),
     )
   },

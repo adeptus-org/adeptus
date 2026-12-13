@@ -151,10 +151,10 @@ describe("DevTools panel interactions", () => {
       await eventually(() => expect(shadow.querySelector(".net-badge")).not.toBeNull())
       const tabs = shadow.querySelector<HTMLElement>('[aria-label="DevTools sections"]')!
       expect(tabs.getAttribute("aria-orientation")).toBe("vertical")
-      expect(shadow.querySelectorAll('[role="tabpanel"]')).toHaveLength(6)
+      expect(shadow.querySelectorAll('[role="tabpanel"]')).toHaveLength(8)
       expect(shadow.querySelectorAll('[role="tabpanel"][hidden] > *')).toHaveLength(0)
       expect(shadow.querySelector(".ui-split")).not.toBeNull()
-      tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click()
+      Array.from(tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(tab => tab.textContent === "Cache")!.click()
       await eventually(() => expect(shadow.textContent).toContain("Cache entries"))
       expect(shadow.querySelector(".ui-split")).toBeNull()
       panel.snapshot(snapshot)

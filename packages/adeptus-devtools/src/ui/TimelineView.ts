@@ -15,10 +15,11 @@ import { eventRow, spanBranch } from "./SpanTree"
 import { ScrubberBar } from "./ScrubberBar"
 import { messageCount } from "../TraceDetails"
 import { KIND_META, PHASE_COLOR } from "./TraceColors"
-import { buildGroups, journalEvents, visibleGroups } from "../TimelineGroups"
+import { buildGroups, journalEvents, navigationGroups, visibleGroups } from "../TimelineGroups"
 import { DevtoolsStore } from "../Store"
 import { compareView } from "./CompareView"
-import { isInput } from "./DomTargets"
+import { atCommit, openNavigation } from "../ConnectionSelection"
+import { isSelect, isInput } from "./DomTargets"
 import { DockedElementCard } from "./ElementInspector"
 import { svgIcon } from "./Icons"
 
@@ -82,6 +83,7 @@ const Waterfall = Page.component(
   {
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
+      navigationEntry: store.navigationEntry,
       policy: store.policy,
       entries: store.entries,
       selectedEntry: store.selectedEntry,
@@ -95,19 +97,29 @@ const Waterfall = Page.component(
     }),
   },
   (
-    _props: {},
+    { navigation }: { navigation?: boolean },
     { store },
     ui,
-    { policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair },
+    { navigationEntry, policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair },
   ) => {
-    const viewMode = store.traceView.instance.api.getValue() ?? "spans"
+    const viewMode = Bool.match(navigation === true, {
+      onTrue: () => "spans", onFalse: () => store.traceView.instance.api.getValue() ?? "spans",
+    })
     const scaleMode = store.scaleMode.instance.api.getValue() ?? "fit"
     const allGroups = buildGroups(entries)
-    const groups = visibleGroups(allGroups, shownKinds, searchQuery, visibleByPolicy(policy, entries))
+    const { navigations, current, commit } = navigationGroups(Bool.match(navigation === true, {
+      onTrue: () => allGroups, onFalse: () => [],
+    }), navigationEntry)
+    const active = current?.group
+    // A link from Connections opens the navigation independently of Timeline filters.
+    const groups = Bool.match(navigation === true, {
+      onTrue: () => Arr.fromNullishOr(active).map(g => ({ ...g, visible: g.items })),
+      onFalse: () => visibleGroups(allGroups, shownKinds, searchQuery, visibleByPolicy(policy, entries)),
+    })
     const { traces, fold, canFold, toggleAll } = timelineModel(groups, {
       spans: viewMode === "spans",
       sharedScale: scaleMode === "shared",
-      searching: searchQuery.trim().length > 0 || !!policy.only || !!policy.chain,
+      searching: !navigation && (searchQuery.trim().length > 0 || !!policy.only || !!policy.chain),
       collapsedGroups,
     })
     const selection = { store, entries, selectedEntry, travelling, chain: linked(entries, selectedEntry?.raw) }
@@ -115,6 +127,7 @@ const Waterfall = Page.component(
     const foldLabel = Bool.match(fold, { onTrue: () => "Collapse all", onFalse: () => "Expand all" })
     const foldTitle = `${foldLabel} branches`
     const comparison = Option.fromUndefinedOr(comparePair).pipe(
+      Option.filter(() => !navigation),
       Option.filter(([a, b]) => a !== b),
       Option.flatMap((pair) =>
         Option.all([
@@ -154,7 +167,26 @@ const Waterfall = Page.component(
           ),
         ),
       ),
+      ui.when(navigation === true, () =>
+        ui.el("div", { class: "trace-bar navigation-index" },
+          svgIcon(ui, "navigate", 16),
+          ui.el("select", {
+            "aria-label": "Inspect navigation",
+            on: { change: event => {
+              const id = Option.getOrUndefined(Option.map(Option.liftPredicate(event.currentTarget, isSelect), s => s.value))
+              const target = navigations.find(n => n.group.id === id)
+              return Option.match(Option.fromUndefinedOr(target?.end ?? target?.start), {
+                onNone: () => Effect.void, onSome: entry => openNavigation(store, entry),
+              })
+            } },
+          }, ...navigations.map(({ group: g, navId }) => ui.el("option", { value: g.id, selected: g === active },
+            `#${navId}  ${g.verb}  ${g.href}  ·  ${g.outcomeLabel}`))),
+          ui.option(Option.fromUndefinedOr(commit), entry =>
+            ui.el("button", { class: "btn-ghost", type: "button", on: { click: () => atCommit(store, entry) } },
+              svgIcon(ui, "connections"), "Connections at commit")),
+        )),
       // Trace v2 SegmentedControls (Spans | Events + Fit navigation | Shared scale)
+      ui.when(!navigation, () => ui.fragment(
       ui.el(
         "div",
         { class: "trace-bar" },
@@ -234,6 +266,7 @@ const Waterfall = Page.component(
         ),
       ),
       filterStrip(ui, store, policy),
+      )),
       // Scrollable timeline groups powered by `@adeptus/ui` `ScrollArea`
       ScrollArea.Root(
         ui,
@@ -340,14 +373,14 @@ const Waterfall = Page.component(
 
 // Keep independent subscriptions on siblings. Only the prepared timeline
 // entries drive the waterfall, never the same batch of raw journal events.
-export const TimelineView = Page.component({ uses: { store: DevtoolsStore } }, (_props: {}, { store }, ui) =>
+export const TimelineView = Page.component({ uses: { store: DevtoolsStore } }, (props: { navigation?: boolean }, { store }, ui) =>
   ui.el(
     "div",
     { class: "main-col" },
     ui.when(store.mode !== "popout", () => DockedElementCard(ui, {})),
     AdvisorDrawer(ui, {}),
     ui.when(store.mode === "popout", () => ConnectionBanner(ui, {})),
-    Waterfall(ui, {}),
+    Waterfall(ui, props),
     ui.when(store.mode !== "popout", () => ScrubberBar(ui, {})),
   ),
 )

@@ -8,6 +8,7 @@ import type { Child, TemplateElement, TemplateUI } from "@adeptus/core/renderer/
 import { Page } from "@adeptus/core/web"
 import { ScrollArea, SegmentedControl, Tabs } from "@adeptus/ui"
 import { DevtoolsStore } from "../Store"
+import { buildGroups, navigationGroups } from "../TimelineGroups"
 import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { jsonTreeView } from "./JsonTree"
@@ -615,10 +616,18 @@ const renderElementBody = (
 export const InspectedEvent = Page.component(
   {
     uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({ selectedEntry: store.selectedEntry, entries: store.entries }),
+    follows: ({ store }) => ({
+      selectedEntry: store.selectedEntry, entries: store.entries, navigationEntry: store.navigationEntry,
+    }),
   },
-  ({ label }: { label?: boolean }, { store }, ui, { selectedEntry, entries }) => {
-    const target = selectedEntry ?? entries.at(-1)
+  ({ label }: { label?: boolean }, { store }, ui, { selectedEntry, entries, navigationEntry }) => {
+    const target = Bool.match(store.mainTabs.instance.api.getValue() === "navigation", {
+      onFalse: () => selectedEntry ?? entries.at(-1),
+      onTrue: () => {
+        const { current } = navigationGroups(buildGroups(entries), navigationEntry)
+        return current?.group.items.find(e => e === selectedEntry) ?? current?.end ?? current?.start
+      },
+    })
     return Bool.match(label === true, {
       onTrue: () => ui.el("span", {}, Option.match(Option.fromUndefinedOr(target?.journalSeq), {
         onNone: () => "Event", onSome: (seq) => `Event #${seq}`,
