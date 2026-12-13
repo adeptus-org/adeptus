@@ -38,6 +38,11 @@ const articleAt = <const Id extends string>(id: Id) =>
     onLoadError: "destination",
   })
 
+const introductionAt = <const Id extends string>(id: Id) =>
+  Route.define({ id, query: () => Route.query(ArticleBySlug, { slug: "introduction" }) })
+
+export const docsRoute = introductionAt("docs")
+export const docsDirectoryRoute = introductionAt("docs-directory")
 export const articleRoute = articleAt("article")
 // Directory-based static hosts may add a trailing slash to the incoming URL.
 export const directoryRoute = articleAt("article-directory")
@@ -46,12 +51,15 @@ export class DocsRouter extends Router.Service<DocsRouter>()(
   "docs/Router",
   Route.tree([
     { path: "/", route: indexRoute },
+    { path: "/docs", route: docsRoute },
+    { path: "/docs/", route: docsDirectoryRoute },
     { path: "/docs/:slug", route: articleRoute },
     { path: "/docs/:slug/", route: directoryRoute },
   ]),
 ) {}
 
-export const articleHref = (slug: string) => DocsRouter.tree.href(articleRoute, { slug })
+export const articleHref = (slug: string) =>
+  slug === "introduction" ? DocsRouter.tree.href(docsRoute) : DocsRouter.tree.href(articleRoute, { slug })
 
 const missingHead = {
   title: "Page not found · Adeptus",
@@ -62,6 +70,6 @@ export const headFor = Effect.fnUntraced(function* (url: URL) {
   const match = yield* DocsRouter.tree.match(url)
   if (match._tag !== "Matched") return missingHead
   if (match.routeId === "overview") return overviewHead
-  const article = articlesBySlug.get(match.params.slug)
+  const article = articlesBySlug.get("slug" in match.params ? match.params.slug : "introduction")
   return article ? { title: `${article.title} · Adeptus`, description: article.summary } : missingHead
 })

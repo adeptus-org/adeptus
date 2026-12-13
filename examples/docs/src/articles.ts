@@ -1,3 +1,8 @@
+import { groups } from "./article-model"
+import { welcome } from "./welcome"
+import { structure } from "./structure"
+import { lifecycle } from "./lifecycle"
+import { services } from "./services"
 import { introduction } from "./introduction"
 import { routing } from "./routing"
 import { interfaces } from "./interfaces"
@@ -7,8 +12,12 @@ import type { Article } from "./article-model"
 
 export type { Article } from "./article-model"
 
-export const articles: ReadonlyArray<Article> = [
+const chapters: ReadonlyArray<Article> = [
+  welcome,
   ...introduction,
+  structure,
+  lifecycle,
+  services,
   ...routing,
   ...interfaces,
   ...production,
@@ -16,7 +25,7 @@ export const articles: ReadonlyArray<Article> = [
   {
     slug: "api-reference",
     title: "API reference",
-    summary: "Find the public import that owns a route, page, HTTP response, or lower-level adapter.",
+    summary: "Find the imports for routes, pages, server rendering and the optional UI and DevTools packages.",
     group: "Reference",
     sections: [
       {
@@ -44,6 +53,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
       },
       {
         id: "metadata",
+        subsection: true,
         title: "Document metadata",
         body: "Add `head` beside `views` in a page definition. `Page.head` receives the data and decoded URL fields. Layout and page metadata compose from the outside in. Here is the detail entry for the [starter](/docs/quick-start).",
         file: "src/app.ts · pages.trail",
@@ -72,6 +82,7 @@ import { Session } from "@adeptus/core"`,
       },
       {
         id: "http-contracts",
+        subsection: true,
         title: "Query endpoints and server actions",
         body: "Use `Query.endpoint` to give one query a same-origin path and a browser fetcher. `queryRoute(endpoint)` registers it on Effect’s HttpRouter. Export `handleRequest` and `dispose` from `mount` beside your server render function. For writes, `FormAction.define` shares input, success, and error schemas. `ServerActions.bind` pairs the contract with a route, intent, and writer. `ServerActions.handler(tree, bindings)` dispatches POST requests to those writers. The browser transport reports connection and response-format failures as `FormRequestError`.",
         file: "HTTP contract imports",
@@ -110,3 +121,6 @@ import { devtoolsBridge } from "@adeptus/devtools/vite"`,
     ],
   },
 ]
+
+// The menu, search, and previous/next links share a single reading order.
+export const articles = groups.flatMap((group) => chapters.filter((article) => article.group === group))

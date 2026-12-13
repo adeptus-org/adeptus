@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { tree } from "./trail"
-import { articles } from "./articles"
+import { articles, type Article } from "./articles"
 import { articleHref } from "./paths"
 
 const pages = [
@@ -23,7 +23,7 @@ function searchResults(query: string) {
     const results = []
     if (matches(page.title + " " + page.text)) results.push({ ...main, rank: matches(page.title) ? 0 : 2 })
     for (const section of page.sections) {
-      if (matches([page.title, section.title, section.body, section.code].join(" "))) {
+      if (matches([page.title, section.title, section.body, section.note, section.file, section.code].join(" "))) {
         results.push({
           title: section.title,
           href: page.href + "#" + section.id,
@@ -67,28 +67,82 @@ function openSearch(dialog: HTMLDialogElement) {
   input.focus()
 }
 
-async function copyCode(button: HTMLButtonElement) {
+function markdown(article: Article) {
+  const absoluteLinks = (text: string) =>
+    text.replace(/\]\((\/[^)\s]+)\)/g, (_, path: string) => "](" + new URL(path, location.origin).href + ")")
+  const url = new URL(articleHref(article.slug), location.origin).href
+  const blocks = ["# " + article.title, url, absoluteLinks(article.summary)]
+  for (const section of article.sections) {
+    blocks.push((section.subsection ? "### " : "## ") + section.title, absoluteLinks(section.body))
+    if (section.code) {
+      if (section.file) blocks.push("**" + section.file + "**")
+      blocks.push("```\n" + section.code + "\n```")
+    }
+    if (section.demo) blocks.push("[Try the route](" + url + "#" + section.id + ")")
+    if (section.note) blocks.push("> " + absoluteLinks(section.note))
+  }
+  return blocks.join("\n\n")
+}
+
+async function copyText(button: HTMLButtonElement) {
+  const article = articles.find((item) => item.slug === button.dataset.copyPage)
   const code = button.closest(".code-block")?.querySelector("pre code")
-  if (!code) return
+  const contents = article ? markdown(article) : code?.textContent
+  if (!contents) return
   const label = button.querySelector<HTMLElement>("[aria-live]")!
   try {
-    await navigator.clipboard.writeText(code.textContent ?? "")
+    await navigator.clipboard.writeText(contents)
     label.textContent = "Copied"
   } catch {
-    // Selecting the snippet keeps copying available where the Clipboard API is restricted.
-    const range = document.createRange()
-    range.selectNodeContents(code)
-    const selection = window.getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
-    label.textContent = "Code selected"
+    if (code) {
+      const range = document.createRange()
+      range.selectNodeContents(code)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      label.textContent = "Code selected"
+    } else {
+      label.textContent = "Copy unavailable"
+    }
   }
   window.setTimeout(() => {
-    label.textContent = "Copy"
+    label.textContent = article ? "Copy page" : "Copy"
   }, 2000)
 }
 
-export function updateTrail() {
+function highlightSection() {
+  const sections = document.querySelectorAll<HTMLElement>(".doc-section")
+  if (!sections.length) return
+  const top = parseFloat(getComputedStyle(sections[0]).scrollMarginTop) + 8
+  const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+  let active = sections[0]
+  for (const section of sections) {
+    if (!atEnd && section.getBoundingClientRect().top > top) break
+    active = section
+    // Two short sections near the end may share the same maximum scroll offset.
+    if (atEnd && location.hash === "#" + section.id && section.getBoundingClientRect().top >= top - 8) break
+  }
+  for (const outline of document.querySelectorAll(".toc, .toc-mobile")) {
+    const current = outline.querySelector<HTMLAnchorElement>("[aria-current]")
+    if (current?.hash === "#" + active.id) continue
+    current?.removeAttribute("aria-current")
+    const link = outline.querySelector<HTMLAnchorElement>(`a[href="#${active.id}"]`)
+    link?.setAttribute("aria-current", "location")
+    if (link && outline.matches(".toc")) {
+      const bounds = link.getBoundingClientRect()
+      const frame = outline.getBoundingClientRect()
+      if (bounds.bottom > frame.bottom) outline.scrollTop += bounds.bottom - frame.bottom
+      if (bounds.top < frame.top) outline.scrollTop += bounds.top - frame.top
+    }
+  }
+}
+
+export function updateReader() {
+  updateTrail()
+  requestAnimationFrame(highlightSection)
+}
+
+function updateTrail() {
   const input = document.querySelector<HTMLInputElement>("#trail-url")
   const output = document.querySelector<HTMLOutputElement>("#trail-result")
   if (!input || !output) return
@@ -112,11 +166,15 @@ export function updateTrail() {
 }
 
 export function startInteractions() {
-  updateTrail()
+  updateReader()
   document.documentElement.dataset.enhanced = ""
   document.documentElement.toggleAttribute("data-apple-keyboard", /Mac|iPhone|iPad/.test(navigator.platform))
   const controller = new AbortController()
   const { signal } = controller
+
+  window.addEventListener("scroll", highlightSection, { signal, passive: true })
+  window.addEventListener("resize", highlightSection, { signal })
+  window.addEventListener("hashchange", highlightSection, { signal })
 
   document.addEventListener(
     "click",
@@ -125,6 +183,9 @@ export function startInteractions() {
       const dialog = document.querySelector<HTMLDialogElement>("#doc-search")
       const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open]")
       if (menu && (!menu.contains(event.target) || event.target.closest("a"))) menu.open = false
+
+      const outline = document.querySelector<HTMLDetailsElement>(".toc-mobile[open]")
+      if (outline && (!outline.contains(event.target) || event.target.closest("a"))) outline.open = false
 
       const sample = event.target.closest<HTMLButtonElement>("[data-trail]")
       const input = document.querySelector<HTMLInputElement>("#trail-url")
@@ -147,8 +208,8 @@ export function startInteractions() {
           /* Storage is optional. */
         }
       } else {
-        const copy = event.target.closest<HTMLButtonElement>("button[data-copy]")
-        if (copy) void copyCode(copy)
+        const copy = event.target.closest<HTMLButtonElement>("button[data-copy], button[data-copy-page]")
+        if (copy) void copyText(copy)
       }
     },
     { signal },
@@ -187,7 +248,7 @@ export function startInteractions() {
           links[0]?.click()
         }
       } else if (event.key === "Escape") {
-        const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open]")
+        const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open], .toc-mobile[open]")
         if (menu) {
           menu.open = false
           menu.querySelector("summary")?.focus()

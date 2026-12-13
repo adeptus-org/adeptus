@@ -10,7 +10,7 @@ import { preview } from "vite-plus"
 
 const root = fileURLToPath(new URL("../../examples/docs/", import.meta.url))
 const entries = await readdir(root + "dist/docs", { withFileTypes: true })
-const routes = ["/", ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name)]
+const routes = ["/", "/docs", ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name)]
 const missing = "/docs/no-such-guide"
 
 async function readDocuments(browser, baseURL, javaScriptEnabled) {
@@ -42,6 +42,9 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
         await document.fonts.ready
         return document.documentElement.scrollWidth - document.documentElement.clientWidth
       })
+      if (!javaScriptEnabled) {
+        assert.equal(await page.locator(".enhanced:visible").count(), 0, `${route} exposes JS controls at ${width}px`)
+      }
       assert.ok(overflow <= 0, `${route} overflows by ${overflow}px at ${width}px (JS enabled: ${javaScriptEnabled})`)
     }
   }
@@ -142,6 +145,64 @@ async function checkNavigation(browser, baseURL, documents) {
   assert.deepEqual(errors, [])
 }
 
+async function checkReader(browser, baseURL) {
+  const page = await browser.newPage({ baseURL })
+  page.setDefaultTimeout(8000)
+  const errors = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text
+        },
+      },
+    })
+  })
+  await page.goto("/docs/")
+  await page.locator("html[data-enhanced]").waitFor()
+  assert.equal(await page.locator("h1").textContent(), "Introduction")
+  await page.getByRole("button", { name: "Copy page as Markdown" }).click()
+  const markdown = await page.evaluate(() => window.copied)
+  assert.ok(markdown.startsWith("# Introduction\n"))
+  assert.ok(markdown.includes("### Match a URL"))
+  assert.ok(markdown.includes(new URL("/docs/quick-start", baseURL).href))
+  await page.getByRole("button", { name: "Copy src/trail.ts", exact: true }).click()
+  assert.equal(await page.evaluate(() => window.copied), await page.locator("#first-route pre code").textContent())
+  await page.locator('.toc a[href="#match-a-url"]').click()
+  await page.locator('.toc a[aria-current="location"][href="#match-a-url"]').waitFor()
+  await page.getByRole("button", { name: "Notes", exact: true }).click()
+  assert.match(await page.locator("#trail-result").textContent(), /name = Tatacoa.*view = notes/)
+
+  const nav = page.locator(".sidebar")
+  await nav.locator("summary", { hasText: "Architecture" }).click()
+  await nav.getByRole("link", { name: "Request lifecycle" }).click()
+  await page.waitForURL("**/docs/request-lifecycle")
+  await nav.locator('details[open] a[aria-current="page"][href="/docs/request-lifecycle"]').waitFor()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.locator(".mobile-nav > summary").click()
+  await page.locator(".mobile-nav").getByRole("link", { name: "Services and layers" }).click()
+  await page.waitForURL("**/docs/services")
+  await page.locator(".toc-mobile summary").click()
+  await page.locator('.toc-mobile a[href="#city-controls"]').click()
+  await page.waitForURL("**/docs/services#city-controls")
+  await page.waitForFunction(() => {
+    const menu = document.querySelector(".toc-mobile")
+    const heading = document.querySelector("#city-controls h3").getBoundingClientRect()
+    return !menu.open && heading.top >= menu.getBoundingClientRect().bottom && heading.bottom <= innerHeight
+  })
+  await page.reload()
+  await page.waitForFunction(() => {
+    const heading = document.querySelector("#city-controls h3").getBoundingClientRect()
+    return (
+      heading.top >= document.querySelector(".toc-mobile").getBoundingClientRect().bottom &&
+      heading.bottom <= innerHeight
+    )
+  })
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 // Exercise the archive a reader downloads outside any workspace resolution.
 async function checkStarter() {
   const directory = await mkdtemp(join(tmpdir(), "adeptus-quick-start-"))
@@ -198,6 +259,7 @@ try {
       if (engine === chromium) await checkLinks(documents, baseURL)
       await readDocuments(browser, baseURL, true)
       await checkNavigation(browser, baseURL, documents)
+      await checkReader(browser, baseURL)
       console.log(engine.name(), "passed static pages, 404, responsive layout, search and history")
     } finally {
       await browser.close()

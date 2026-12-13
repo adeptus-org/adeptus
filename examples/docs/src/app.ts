@@ -1,5 +1,13 @@
 import { Page, WebRouter, type ErrorViewProps } from "@adeptus/core/web"
-import { type ArticleMissing, articleRoute, directoryRoute, DocsRouter, indexRoute } from "./paths"
+import {
+  type ArticleMissing,
+  articleRoute,
+  directoryRoute,
+  docsRoute,
+  docsDirectoryRoute,
+  DocsRouter,
+  indexRoute,
+} from "./paths"
 import { articlePage, notFound, overview } from "./view"
 
 const missing = Page.screen((_, ui) => notFound(ui.el.bind(ui)))
@@ -17,6 +25,10 @@ export const app = WebRouter.define({
   router: DocsRouter,
   pages: {
     overview: { views: { ready: Page.template(indexRoute, (_, ui) => overview(ui.el.bind(ui))) } },
+    docs: { views: { ready: Page.template(docsRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) } },
+    "docs-directory": {
+      views: { ready: Page.template(docsDirectoryRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
+    },
     article: {
       views: { ready: Page.template(articleRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
     },

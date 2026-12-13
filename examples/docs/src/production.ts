@@ -56,12 +56,12 @@ export const production: ReadonlyArray<Article> = [
     slug: "server-rendering",
     title: "Server rendering",
     summary: "Render a useful first screen, stream a slower trail report and let the browser take over navigation.",
-    group: "Production",
+    group: "Server and HTTP",
     sections: [
       {
         id: "make-data-serializable",
         title: "Choose what goes in the first response",
-        body: "Use the quick start’s dependencies and folder structure in a fresh copy of the app. This guide replaces the app with two pages, `/` and `/map`. The title is essential, so its query belongs in `load`. Every field the success or error schema encodes can reach the browser, including fields the template never displays.",
+        body: "Use the quick start’s dependencies and folder structure in a fresh copy of the app. This guide replaces the app with two pages, `/` and `/map`. The home page needs a title before it can render. Define a query for it, then select it with the route’s `query` field.\n\nEvery field the success or error schema encodes can reach the browser, including fields the template never displays.",
         file: "src/title.ts",
         code: `import { Effect, Schema } from "effect"
 import { Query } from "@adeptus/core"
@@ -73,8 +73,10 @@ export const Title = Query.define("trails/Title", {
       },
       {
         id: "stream-a-resource",
+        subsection: true,
         title: "Stream the trail report",
-        body: 'Place the report in `resources` so the visitor can open the map while it loads. The artificial delay makes the two stages easy to see. The default, `Route.query(Report, {})`, is equivalent to `Route.query(Report, {}, { delivery: "auto" })`. A `no-store` response then tells the browser to start its own read. Choose `delivery: "client"` to skip the server read entirely. Choose `delivery: "hydrate-no-store"` only if every encoded field can safely appear in the private HTML. The initial readers share the `no-store` answer without saving it in cache or history.',
+        body: "Place the report in `resources` so the visitor can open the map while it loads. The one-second delay gives you time to see the title appear before the report.",
+        note: 'With the default `delivery: "auto"`, a `no-store` response tells the browser to start its own read. Choose `delivery: "client"` to skip the server read. Use `delivery: "hydrate-no-store"` only if every encoded field can safely appear in the private HTML. The initial readers share that response without saving it in cache or history.',
         file: "src/app.ts",
         code: `import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
@@ -127,12 +129,13 @@ export const app = WebRouter.define({
       },
       {
         id: "public-effect-loader",
+        subsection: true,
         title: "Check every matched layout",
         body: "Each level needs a query loader, no loader, or a plain Effect loader with both `ssr: true` and `dataSchema`. Use `errorSchema` to share declared failures too. A missing public contract or a redacted codec at any level leaves the branch for the client to load. The server still runs guards first. A redirect returns HTTP 302.",
       },
       {
         id: "mark-the-document",
-        title: "Mark the document shell",
+        title: "Connect the document and the app",
         body: "Keep one `<!--router-view-->` inside the outlet and one `<!--router-tail-->` after it. Adeptus inserts the rendered view at the first marker and the hydration payload and stream support at the second. The async module can start before the report arrives.",
         file: "index.html",
         code: `<!doctype html>
@@ -151,6 +154,7 @@ export const app = WebRouter.define({
       },
       {
         id: "handle-a-request",
+        subsection: true,
         title: "Render a request",
         body: "The handler creates a router and store for each request. Supply an anonymous session for this public page, the current HTML shell and the template renderer. For a signed-in application, supply the request’s identity and data services through `requestLayer`. That layer stays alive while the body streams.",
         file: "src/entry.server.ts",
@@ -158,6 +162,7 @@ export const app = WebRouter.define({
       },
       {
         id: "hydrate-the-client",
+        subsection: true,
         title: "Hydrate the existing document",
         body: "With `hydrate: true`, the browser can adopt the HTML and the query answers sent by the server. In a browser without the Navigation API, the links still request complete documents. The cleanup hook releases the old mount on a hot update.",
         file: "src/entry.client.ts",
@@ -179,6 +184,7 @@ export default defineConfig(({ command, isSsrBuild }) => ({
       },
       {
         id: "watch-the-stream",
+        subsection: true,
         title: "Inspect the first and last bytes",
         body: "Start the server and run the second command in another terminal. Look for “Trail notes” and “Checking trail…” before “Bridge open”. With JavaScript disabled the heading and links still work. The late patch requires scripting, so keep essential information in the initial screen. The default `streamTimeout` is 60 seconds. The browser loads unfinished resources after the stream closes.",
         file: "Terminal",
@@ -192,7 +198,7 @@ curl -NsS http://localhost:5174/`,
     slug: "http",
     title: "Effect HTTP",
     summary: "Use one query for server rendering and browser navigation while keeping the data source on the server.",
-    group: "Production",
+    group: "Server and HTTP",
     sections: [
       {
         id: "share-a-contract",
@@ -214,6 +220,7 @@ export const titleEndpoint = Query.endpoint(Title, {
       },
       {
         id: "mount-the-query",
+        subsection: true,
         title: "Mount a read on the server",
         body: "Replace the constant in `reads` with your database call when ready. The server renderer calls this layer directly. Later GET requests reach it through `queryRoute`, with a separate store for each request. The mount leaves the prefix on the URL, so the endpoint declares the full path. It returns `undefined` for unrelated paths, allowing the document handler to continue.",
         file: "src/entry.server.ts",
@@ -221,6 +228,7 @@ export const titleEndpoint = Query.endpoint(Title, {
       },
       {
         id: "connect-the-browser",
+        subsection: true,
         title: "Supply the browser implementation",
         body: "The endpoint fetcher encodes arguments as JSON in the `args` search parameter, uses same-origin credentials and decodes the response. Keep credentials and sensitive data out of query arguments. Authorize each private read on the server. A page guard cannot prevent a direct endpoint request.",
         file: "src/entry.client.ts",
@@ -237,6 +245,7 @@ curl -i http://localhost:5174/_data/missing`,
       },
       {
         id: "endpoint-errors",
+        subsection: true,
         title: "Map failures and paths explicitly",
         body: "An endpoint path must be static and same-origin. The plugin reserves `/api` and `/_data` before looking for static files. Setting `apiPrefixes` replaces both defaults. A declared query failure returns 422 unless you pass a `status` function to `queryRoute`. Transport failures, including responses that fail to decode, go through `onTransportError`. The adapter accepts GET and HEAD. Route mutations through a separate action handler.",
       },
@@ -252,11 +261,11 @@ curl -i http://localhost:5174/_data/missing`,
     title: "Sessions and config",
     summary:
       "Give the server and browser the same public identity, then change accounts without reusing the previous account’s data.",
-    group: "Production",
+    group: "Server and HTTP",
     sections: [
       {
         id: "public-settings",
-        title: "Define the public settings",
+        title: "Configure a signed-in app",
         body: "Start with a fresh copy of the [server-rendered trail app](/docs/server-rendering). Keep its app, title query, HTML and Vite configuration. Add a shared schema for a public display setting and an opaque identity. This example uses a fixed demo account. Your login system supplies the real identity.\n\nThe browser can read everything in the configuration. Keep tokens, session cookies and private account fields on the server.",
         file: "src/config.ts",
         code: `import { Schema } from "effect"
@@ -272,6 +281,7 @@ export class TrailConfig extends PublicConfig.Service<TrailConfig>()(
       },
       {
         id: "request-session",
+        subsection: true,
         title: "Set identity for one request",
         body: "Replace the server entry. The config sends a public identifier to the browser. `Session.fixed` tells the server renderer whose data it has. In a private app, derive this value from the authenticated request and include the tenant when accounts span organizations. Check access for each query and write in your own backend.",
         file: "src/entry.server.ts",
@@ -297,6 +307,7 @@ export function render(request: Request, template: string) {
       },
       {
         id: "browser-session",
+        subsection: true,
         title: "Follow account changes",
         body: "Read the settings before mounting. The initial identity must agree with the document for the router to adopt its session data. Connect `changeAccount` to your host’s account-change callback after the server confirms the switch. The empty string denotes the anonymous session.\n\nA change interrupts pending loads and partitions cached data and history by identity. It does not perform login or sign-out. A browser refresh starts from the identity sent by the server again.",
         file: "src/entry.client.ts",
@@ -335,7 +346,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
     title: "Build and deploy",
     summary:
       "Build both halves of an SSR app, serve the output on Node and choose when to prerender static pages instead.",
-    group: "Production",
+    group: "Development",
     sections: [
       {
         id: "build-both-entries",
@@ -348,6 +359,7 @@ npm exec -- vp preview --port 4174 --strictPort`,
       },
       {
         id: "host-node",
+        subsection: true,
         title: "Serve the built app on Node",
         body: "This Node 24 example handles the trail app’s generated JavaScript and CSS, documents and optional HTTP endpoint. It serves only files listed in the build directory. For a larger app, serve assets from a static host with the correct content types. Keep `@adeptus/core`, `effect` and the Vite 8 peer installed at runtime because this adapter imports `@adeptus/core/vite`.",
         file: "server.mjs",
@@ -391,6 +403,7 @@ process.once("SIGTERM", () => server.close(() => entry.dispose?.()))`,
       },
       {
         id: "release",
+        subsection: true,
         title: "Check a release locally",
         body: "Run `node server.mjs` from the app root. Ship `server.mjs`, both build directories and the installed runtime dependencies together. For a hosted service, set `ORIGIN` to its public origin and `PORT` to its listening port. Preserve the response status, headers and streaming body through your proxy. Keep the raw shell and server bundle outside the public asset directory.",
         file: "Terminal",
@@ -417,7 +430,7 @@ npm run preview:docs`,
     slug: "testing",
     title: "Testing and debugging",
     summary: "Test URL matching, inspect a streamed response in memory and isolate browser or hosting failures.",
-    group: "Production",
+    group: "Development",
     sections: [
       {
         id: "test-urls",
@@ -470,6 +483,7 @@ test("unknown paths send a real 404", async () => {
       },
       {
         id: "run-tests",
+        subsection: true,
         title: "Run the checks",
         body: "Run from the application root. Include `test` in your TypeScript project alongside `src` and `vite.config.ts` so the type check covers both test files. The tests use Vite+ in Node and do not open a port. The render test checks the order of content in the complete response. Use the streaming check in Server rendering to see whether your host delivers the first part early.",
         file: "Terminal",
@@ -478,16 +492,18 @@ npm exec -- vp test run`,
       },
       {
         id: "check-hydration",
-        title: "Verify hydration in a browser",
+        title: "Check the app in a browser",
         body: "Open `/map` directly with JavaScript disabled and confirm that the heading and link work. Re-enable JavaScript, reload, then follow Back to notes and use the browser’s Back button. In a supported browser, client navigation should keep the document. To check the HTTP version, inspect the Network panel for a title GET on client navigation and compare it with the first document request to `/`.",
       },
       {
         id: "diagnose-startup",
+        subsection: true,
         title: "Diagnose an empty outlet",
         body: "For `RootNotFound`, compare the selector passed to `start` with the outlet ID. For `InvalidShell`, check that the built HTML still contains each marker exactly once and in order. For `InvalidPages`, compare the route IDs with the keys in `pages`. If a refresh works locally but returns 404 after deployment, check whether your host forwards direct document requests to the renderer.",
       },
       {
         id: "diagnose-streaming",
+        subsection: true,
         title: "Diagnose a stalled report",
         body: "Inspect the raw HTTP body first. If the first bytes wait for the report, check for proxy buffering or a host that reads the whole response before sending it. If the report arrives but the page stays pending, check the browser console for blocked scripts and compare the nonce in the response header with the scripts in the HTML. Also verify that the server and browser bundles came from the same build.",
       },
