@@ -40,7 +40,7 @@ export const choices = (event: Journal.RouterEvent): ReadonlyArray<Rule> => {
       onNone: () => [],
     },
   )
-  const priority = ["phase", "_tag", "key", "query", "route", "resource", "source"]
+  const priority = ["phase", "_tag", "key", "query", "route", "resource", "source", "transport"]
   const order = (rule: Rule) => priority.indexOf(rule.field) + 1 || 99
   return fields.concat(keys).sort((a, b) => order(a) - order(b))
 }

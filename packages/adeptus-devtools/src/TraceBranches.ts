@@ -23,6 +23,7 @@ const delivery = (_: unknown, _span: TraceSpan, delivered: boolean) =>
   Bool.match(delivered, { onTrue: () => "Resource delivery", onFalse: () => "Initial data" })
 
 const family = Match.fn((span: TraceSpan, _delivered: boolean) => span.raw[0]).pipe(
+  Match.when({ _tag: "TransportRecorded", phase: "activity" }, () => "Message windows"),
   Match.tags({
     RouterPhaseRecorded: ({ phase }) => phases[phase],
     CacheHit: () => "Cache reads",

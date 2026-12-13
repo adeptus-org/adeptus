@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect, Layer, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
+import * as Transport from "./Transport"
 import { Journal } from "@adeptus/core"
 import { makeMetadata } from "./Metadata"
 import { batchSize, RunBatch } from "./RunProtocol"
@@ -114,4 +115,4 @@ export const layer = (options: HeadlessOptions): Layer.Layer<never> =>
         },
       }
     }),
-  )
+  ).pipe(Layer.merge(Transport.layer))

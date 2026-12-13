@@ -2,12 +2,12 @@ import { Boolean as Bool, Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import {
   actionTone, drawDetails, guardTone, loadTone, navigationTone, optimisticTone,
-  phaseTitle, resourceDetails, resourceKind, resourceTone, streamDetails, type Kind, type Tone,
+  phaseTitle, resourceDetails, resourceKind, resourceTone, streamDetails, transportDetails, Kind, Tone,
 } from "./TraceDetails"
 
 type RouterEvent = Journal.RouterEvent
 
-export { drawDetails, type Kind, type Tone }
+export { drawDetails, Kind, Tone }
 
 /**
  * How the panel shows an event: one line, by kind, with what it says in a few words.
@@ -24,7 +24,7 @@ export interface Row {
   /** Duration in milliseconds when known (e.g. finished navigation or loader), for waterfall bars. */
   readonly millis?: number | undefined
   /** Server-originated event carried over SSR hydration. */
-  readonly origin?: "server" | "client" | undefined
+  readonly origin?: RouterEvent["origin"]
 }
 
 /** What started an ongoing thing, by its event, so its end can say how long it took. */
@@ -88,8 +88,8 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       title: e.route,
       detail: e.key,
       ...Bool.match(e.stale, {
-        onTrue: () => ({ badge: "stale hit", tone: "muted" } as const),
-        onFalse: () => ({ badge: "cache hit", tone: "good" } as const),
+        onTrue: (): Pick<Row, "badge" | "tone"> => ({ badge: "stale hit", tone: "muted" }),
+        onFalse: (): Pick<Row, "badge" | "tone"> => ({ badge: "cache hit", tone: "good" }),
       }),
       origin: e.origin,
     }),
@@ -115,8 +115,8 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       kind: "hydration",
       tag: "ssr",
       ...Bool.match(e.adopted, {
-        onTrue: () => ({ title: `adopted (${e.entries} entries)`, badge: "adopted", tone: "good" } as const),
-        onFalse: () => ({ title: `rejected · ${e.reason}`, badge: "rejected", tone: "bad" } as const),
+        onTrue: (): Pick<Row, "title" | "badge" | "tone"> => ({ title: `adopted (${e.entries} entries)`, badge: "adopted", tone: "good" }),
+        onFalse: (): Pick<Row, "title" | "badge" | "tone"> => ({ title: `rejected · ${e.reason}`, badge: "rejected", tone: "bad" }),
       }),
       detail: `${e.href} · render ${e.render}${Bool.match(e.pending > 0, { onTrue: () => ` · ${e.pending} pending`, onFalse: () => "" })}`,
       origin: e.origin,
@@ -165,6 +165,13 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       detail: [e.phase, Option.match(Option.fromUndefinedOr(e.fiberId), { onNone: () => "", onSome: (id) => `fiber #${id}` })].filter(Boolean).join(" · "),
       tone: "neutral", millis: e.millis, origin: e.origin,
     }),
+    TransportRecorded: (e): Row => {
+      const { title, tone, details, millis } = transportDetails(e)
+      return {
+        kind: "transport", tag: "live", title, badge: e.phase,
+        detail: details.join(" · "), tone, millis, origin: e.origin,
+      }
+    },
     ResourceReadRecorded: (e): Row => ({
       kind: resourceKind(e), tag: "resource", title: e.resource, badge: e.source,
       detail: [e.route, e.query, ...resourceDetails(e)].join(" · "),

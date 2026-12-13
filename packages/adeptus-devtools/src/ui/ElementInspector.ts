@@ -16,19 +16,7 @@ import { causeOf, causeView, type CauseViewActions } from "./CauseView"
 import { isInput } from "./DomTargets"
 import { svgIcon } from "./Icons"
 import { AncestorTree, mountIdentity } from "./AncestorTree"
-
-const KIND_COLOR: Record<string, string> = {
-  navigation: "var(--k-nav)",
-  load: "var(--k-load)",
-  action: "var(--k-action)",
-  cache: "var(--k-cache)",
-  guard: "var(--k-guard)",
-  optimistic: "var(--k-opt)",
-  hydration: "var(--k-ssr)",
-  dom: "var(--k-dom)",
-  scope: "var(--text-3)",
-  router: "var(--k-router)",
-}
+import { colorOf } from "./TraceColors"
 
 const renderModes = {
   live: "Live",
@@ -95,7 +83,7 @@ const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
       ui.el(
         "div",
         { class: "sec-head" },
-        ui.el("span", { class: "ev-stripe", style: `background:${KIND_COLOR[entry.row.kind] ?? "var(--accent)"}` }),
+        ui.el("span", { class: "ev-stripe", style: `background:${colorOf(entry.row.kind)}` }),
         ui.el("span", { class: "cache-key" }, entry.row.title),
         ui.el("span", { class: `tag-pill ${entry.row.tone}` }, entry.row.tag),
       )),

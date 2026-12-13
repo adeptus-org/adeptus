@@ -24,6 +24,7 @@ export const devtoolsCss = `${Styles.css}
   --k-transition: #9CA1AF;
   --k-paint: #5A5F6B;
   --k-router: #94A9FA;
+  --k-live: #E698DA;
   --k-queue: #D1A6FD;
   --k-gap: #BBC1CE;
   --cause-fail: var(--bad);

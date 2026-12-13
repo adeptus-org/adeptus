@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Match, MutableRef, Option, Schema, SubscriptionRef } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, Match, MutableRef, Option, Schema, SubscriptionRef } from "effect"
 import { Edit, initialShared, type Channel, type Frame, type Link, type Update } from "./protocol"
 import { appendFrame, historyAt } from "./telemetry"
-import { channel, events, operations } from "./transport"
+import { channel, events, operations, type Observers } from "./transport"
 
 export { ids, SatelliteId, Sample, Link, Shared, type Channel } from "./protocol"
 export { telemetryAt } from "./telemetry"
@@ -25,29 +25,34 @@ const makeLive = Effect.gen(function* () {
 
   const ingest = Effect.fnUntraced(function* (frame: Frame) {
     const { sequence } = yield* SubscriptionRef.get(link)
-    if (frame.sequence <= sequence) return
-    const skipped = sequence === 0 ? 0 : frame.sequence - sequence - 1
-    yield* SubscriptionRef.update(history, (was) =>
-      sequence === 0 || skipped > 0 ? historyAt(frame.samples.aura.at) : appendFrame(was, frame),
-    )
-    yield* SubscriptionRef.update(link, (was) => ({
-      ...was,
-      sequence: frame.sequence,
-      replayed: was.replayed + Number(frame.replay),
-      gaps: was.gaps + skipped,
-    }))
+    return yield* Effect.when(Effect.gen(function* () {
+      const skipped = Bool.match(sequence === 0, { onTrue: () => 0, onFalse: () => frame.sequence - sequence - 1 })
+      yield* SubscriptionRef.update(history, (was) =>
+        Bool.match(sequence === 0 || skipped > 0, {
+          onTrue: () => historyAt(frame.samples.aura.at),
+          onFalse: () => appendFrame(was, frame),
+        }),
+      )
+      yield* SubscriptionRef.update(link, (was) => ({
+        ...was,
+        sequence: frame.sequence,
+        replayed: was.replayed + Number(frame.replay),
+        gaps: was.gaps + skipped,
+      }))
+      return skipped
+    }), Effect.succeed(frame.sequence > sequence))
   })
 
   const sync = Effect.fnUntraced(function* (update: Update) {
     yield* SubscriptionRef.update(lastSaved, (version) =>
       Match.value(update.result).pipe(
         Match.when("saved", () => update.shared.version),
-        Match.orElse(() => (version > update.shared.version ? 0 : version)),
+        Match.orElse(() => Bool.match(version > update.shared.version, { onTrue: () => 0, onFalse: () => version })),
       ),
     )
     const previous = yield* SubscriptionRef.get(shared)
     const changed = previous.version !== update.shared.version || previous.note !== update.shared.note
-    if (changed) yield* SubscriptionRef.set(shared, update.shared)
+    yield* Effect.when(SubscriptionRef.set(shared, update.shared), Effect.succeed(changed))
     yield* SubscriptionRef.update(link, (was) => ({ ...was, ws: "online" as const, peers: update.peers }))
     yield* Match.value(update.result).pipe(
       Match.when("saved", () => inform("Nota guardada · v" + update.shared.version)),
@@ -67,7 +72,7 @@ const makeLive = Effect.gen(function* () {
     SubscriptionRef.update(link, (was) => ({ ...was, ws, peers: 0 })),
   )
   const channels = { sse, ws }
-  const connect = Effect.andThen(sse.connect, ws.connect)
+  const connect = (observers: Observers) => Effect.andThen(sse.connect(observers.sse), ws.connect(observers.ws))
   const save = Effect.fn("Orbit.save")(function* (note: string, version: number) {
     const command = validate({ note, version })
     if (Option.isNone(command)) return yield* inform("Nota inválida. Máximo 180 caracteres.")

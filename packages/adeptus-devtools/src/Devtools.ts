@@ -1,5 +1,6 @@
 import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
 import { constVoid } from "effect/Function"
+import * as Transport from "./Transport"
 import { Inspector, Journal, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
 import { Inspect, ScreenOverrides } from "@adeptus/core/renderer/template"
@@ -507,4 +508,4 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       Context.add(Inspector.RouterInspector, inspector),
       Context.add(Inspector.RouterChaos, chaos),
     )
-  }))
+  })).pipe(Layer.merge(Transport.layer))

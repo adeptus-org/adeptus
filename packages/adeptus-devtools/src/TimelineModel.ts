@@ -1,4 +1,5 @@
-import { Boolean as Bool, Option } from "effect"
+import { Boolean as Bool, Iterable, Match, Number as Num, Option } from "effect"
+import type { Journal } from "@adeptus/core"
 import { collapseSpans } from "./Trace"
 import { journalEvents, type visibleGroups } from "./TimelineGroups"
 import { rulerTicks, timelineTiming } from "./TimelineTiming"
@@ -11,11 +12,20 @@ type TimelineOptions = {
   readonly collapsedGroups: ReadonlySet<string>
 }
 
+const windowMessages = Match.type<Journal.RouterEvent>().pipe(
+  Match.when({ _tag: "TransportRecorded", phase: "activity" }, ({ messages }) => Option.fromUndefinedOr(messages)),
+  Match.orElse(() => Option.none<number>()),
+)
+
+// Filters change the visible rows, not the retained channel total. A channel
+// without a measured window has no count yet, even while it is open.
+const messageSum = Option.makeReducer(Num.ReducerSum)
+
 /** Separate search folds from the full timeline. Returning to the original
  * query restores the reader's place. Only record departures from defaults. */
 export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options: TimelineOptions) => {
   const { searching, collapsedGroups } = options
-  const shared = groups.reduce((max, g) => Math.max(max, g.endAt - g.startAt), 0)
+  const shared = groups.filter((group) => !group.live).reduce((max, g) => Math.max(max, g.endAt - g.startAt), 0)
   const keyFor = Bool.match(searching, {
     onTrue: () => (key: string) => `search:${key}`,
     onFalse: () => (key: string) => key,
@@ -34,11 +44,15 @@ export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options:
           const key = keyFor(`${branch.key}:${compact}`)
           return { ...branch, key, compact, closed: compact !== collapsedGroups.has(key) }
         })
-        const scale = Bool.match(options.sharedScale, { onTrue: () => shared, onFalse: () => collapsed.totalMs })
+        const scale = Bool.match(options.sharedScale && !grp.live, { onTrue: () => shared, onFalse: () => collapsed.totalMs })
         return Option.some({ branches, gaps: collapsed.gaps, scale, ticks: rulerTicks(scale) })
       },
     })
-    return { grp, key, isCollapsed, trace, timing: timelineTiming(raw), hasSsr: raw.some((e) => e.origin === "server") }
+    const messages = Bool.match(grp.live, {
+      onTrue: () => messageSum.combineAll(Iterable.map(raw, windowMessages)),
+      onFalse: () => messageSum.initialValue,
+    })
+    return { grp, key, isCollapsed, trace, messages, timing: timelineTiming(raw), hasSsr: raw.some((e) => e.origin === "server") }
   })
   const headers = traces.flatMap(({ trace }) =>
     Option.toArray(trace).flatMap((t) => t.branches.filter((b) => b.hasHeader)),

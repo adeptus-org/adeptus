@@ -36,6 +36,111 @@ async function until(label, read, accept) {
   assert.fail(`${label} not observed. ${JSON.stringify(last.events ? describe(last.events) : last).slice(0, 900)}`)
 }
 
+async function exerciseChannels(page) {
+  const channel = (id, state) => page.locator(`[data-channel="${id}"][data-state="${state}"]`)
+  const control = async (id, from, action, to) => {
+    await channel(id, from).getByRole("button", { name: action, exact: true }).click()
+    await channel(id, to).waitFor()
+  }
+  const stat = async (label) => Number(await page.locator(`[data-stat="${label}"]`).textContent())
+  await channel("ws", "online").waitFor()
+  await control("sse", "online", "Pausar", "paused")
+  const before = await stat("Secuencia")
+  assert.ok(before > 0)
+
+  // The source emits once per second and replays only its last 12 frames.
+  // Outwait that window while the other connection drops and rejoins.
+  await Promise.all([
+    sleep(14_000),
+    control("ws", "online", "Simular corte", "offline").then(() => channel("ws", "online").waitFor()),
+  ])
+  await control("sse", "paused", "Reanudar", "online")
+  await until("replay burst in Orbit", () => stat("Recuperadas"), (n) => n >= 12)
+  await control("sse", "online", "Pausar", "paused")
+  await control("ws", "online", "Pausar", "paused")
+  return { before, replayed: await stat("Recuperadas"), missing: await stat("Perdidas") }
+}
+
+async function verifyTransportTrace(trace, network, { before, replayed, missing }) {
+  // Pausing both feeds closes their current windows, making the totals stable.
+  const recorded = (events, transport) =>
+    events.filter((e) => e._tag === "TransportRecorded" && e.transport === transport)
+  const result = await until(
+    "transport close and flush in MCP",
+    () => trace(0),
+    ({ events }) =>
+      Object.keys(network).every((transport) =>
+        recorded(events, transport).some((e) => e.phase === "closed" && e.attempt === 2),
+      ),
+  )
+  assert.ok(!result.truncated)
+  const live = result.events.filter((e) => e._tag === "TransportRecorded")
+  assert.equal(new Set(live.map((e) => e.scopeId)).size, 1, "Both channels share the same shell mount")
+  assert.equal(new Set(live.map((e) => e.channelId)).size, 2, "SSE and WebSocket have independent identities")
+  const totals = {}
+  for (const [transport, frames] of Object.entries(network)) {
+    const events = recorded(result.events, transport)
+    assert.ok(events.every((e) => e.route === "orbit-shell" && e.seq === 0 && Number.isInteger(e.scopeId) && Number.isInteger(e.channelId)))
+    assert.equal(new Set(events.map((e) => e.channelId)).size, 1, "Transport channel must survive navigation and retries")
+    assert.deepEqual(
+      events.filter((e) => e.phase !== "activity" && e.phase !== "gap").map((e) => [e.phase, e.attempt]),
+      [
+        ["connecting", 1],
+        ["open", 1],
+        ["closed", 1],
+        ["reconnecting", 2],
+        ["open", 2],
+        ["closed", 2],
+      ],
+    )
+    assert.ok(result.trace.spans.some((span) => recorded(span.raw, transport).length > 0))
+    const containsPayload = /"(?:data|payload|samples|shared|note|text|url|body|headers)":|\/orbit\//i
+    assert.ok(!containsPayload.test(JSON.stringify(events)), "Transport events must contain metadata only")
+    const activity = events.filter((e) => e.phase === "activity")
+    const delivered = activity.reduce((total, e) => total + e.messages, 0)
+    // A frame counted by Chromium can be in flight when either attempt closes.
+    assert.ok(
+      delivered >= 2 && delivered <= frames && frames - delivered <= 2,
+      `${transport}: ${delivered} delivered of ${frames}`,
+    )
+    totals[transport] = { frames, delivered, windows: activity.length }
+  }
+  const sse = recorded(result.events, "sse")
+  const recovered = sse.filter((e) => e.phase === "activity" && e.attempt === 2)
+  assert.ok(recovered.some((e) => e.messages > 1), "Replay must be aggregated")
+  assert.equal(recovered.reduce((total, e) => total + (e.replayed ?? 0), 0), replayed)
+  assert.ok(missing > 0)
+  const gaps = sse.filter((e) => e.phase === "gap")
+  assert.equal(gaps.length, 1)
+  assert.equal(gaps[0].attempt, 2)
+  assert.equal(gaps[0].missing, missing)
+  assert.equal(gaps[0].firstSequence, before + 1)
+  assert.equal(gaps[0].lastSequence, before + missing)
+  console.log("Transportes", { ...totals, missing, replayed })
+}
+
+// A short successful response makes EventSource reconnect by itself. This
+// follows a different path from interrupting and restarting a channel fiber.
+async function verifyNativeReconnect(page, trace) {
+  await page.route("**/orbit/telemetry?*", (route) =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 100\n\n: end\n\n" }),
+    { times: 1 },
+  )
+  await page.locator('[data-channel="sse"]').getByRole("button", { name: "Reanudar", exact: true }).click()
+  const { events } = await until(
+    "automatic EventSource retry",
+    () => trace(0),
+    ({ events }) => events.some((e) => e._tag === "TransportRecorded" && e.transport === "sse" &&
+      e.attempt === 4 && e.phase === "activity"),
+  )
+  const feed = events.filter((e) => e._tag === "TransportRecorded" && e.transport === "sse")
+  assert.equal(new Set(feed.map((e) => e.channelId)).size, 1)
+  assert.deepEqual(
+    feed.filter((e) => e.attempt >= 3).slice(0, 5).map((e) => e.phase),
+    ["reconnecting", "open", "closed", "reconnecting", "open"],
+  )
+}
+
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
@@ -46,7 +151,8 @@ try {
   // the app, storing payloads or writing to the operator notebook.
   const cdp = await page.context().newCDPSession(page)
   const feeds = new Set()
-  const network = { sse: 0, ws: 0 }
+  const network = { sse: 0, websocket: 0 }
+  let sent = 0
   cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
     if (new URL(request.url).pathname === "/orbit/telemetry") feeds.add(requestId)
   })
@@ -54,7 +160,9 @@ try {
     if (feeds.has(requestId)) network.sse++
   })
   page.on("websocket", (socket) => {
-    if (new URL(socket.url()).pathname === "/orbit/ops") socket.on("framereceived", () => network.ws++)
+    if (new URL(socket.url()).pathname !== "/orbit/ops") return
+    socket.on("framereceived", () => network.websocket++)
+    socket.on("framesent", () => sent++)
   })
   await cdp.send("Network.enable")
 
@@ -137,12 +245,16 @@ try {
   await until(
     "SSE and WS frames",
     () => network,
-    (n) => n.sse > 0 && n.ws > 0,
+    (n) => n.sse > 0 && n.websocket > 0,
   )
-  const { events } = await trace(0)
-  const tags = [...new Set(events.map((e) => e._tag))]
-  const explicit = tags.filter((tag) => /sse|websocket|eventsource/i.test(tag))
-  console.log("Transportes", { tramasEnElNavegador: network, etiquetasExplicitasEnMCP: explicit })
+  const href = "/operaciones"
+  assert.equal((await call("navigate", { tabId, href })).status, "dispatched")
+  await page.waitForURL(new URL(href, base).href)
+  const counters = await exerciseChannels(page)
+  assert.equal(sent, 0, "The test must not send notebook edits")
+
+  await verifyTransportTrace(trace, network, counters)
+  await verifyNativeReconnect(page, trace)
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()
