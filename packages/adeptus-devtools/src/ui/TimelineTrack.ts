@@ -1,12 +1,12 @@
 import { Boolean as Bool } from "effect"
-import { Inspector } from "@adeptus/core"
 import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
-import { percentage, spanPosition } from "../TimelineTiming"
-import type { timelineTiming } from "../TimelineTiming"
+import type { TraceSpan } from "../Trace"
+import { formatMs } from "../TraceLabels"
+import { percentage, spanPosition, type timelineTiming, type RulerTick } from "../TimelineTiming"
 
 const durationBar = (
   ui: TemplateUI,
-  span: Inspector.TraceSpan,
+  span: TraceSpan,
   left: number,
   width: number,
   color: string,
@@ -25,7 +25,7 @@ const durationBar = (
     class: "span-bar-sim",
     style: `width:${simulated}%`,
     title: [`+${delay}ms simulated delay`, ...(end?.simulatedWaits ?? []).map(
-      wait => `${wait.ruleId} · ${wait.kind} · ${Inspector.formatMs(wait.millis)}`,
+      wait => `${wait.ruleId} · ${wait.kind} · ${formatMs(wait.millis)}`,
     )].join("\n"),
   })))
 }
@@ -34,9 +34,9 @@ const durationBar = (
  * even a subpixel interval can still be read without stretching the bar. */
 export const timelineTrack = (
   ui: TemplateUI,
-  span: Inspector.TraceSpan,
+  span: TraceSpan,
   scaleMs: number,
-  ticks: ReadonlyArray<Inspector.RulerTick>,
+  ticks: ReadonlyArray<RulerTick>,
   points: ReturnType<typeof timelineTiming>["milestones"],
   color: string,
 ): Child<never, never> => {

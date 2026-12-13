@@ -104,11 +104,51 @@ export function readScreen(screen: Screen<typeof typed | typeof page>) {
 }
 
 // Resources and views take their types from the route.
-import type { ResourcesOf, RouterService } from "../src"
+import type { ReadServicesOf, ResourceDelivery, ResourcesOf, RouteQuery, RouterService } from "../src"
 
 class Gone extends Schema.TaggedError<Gone>()("Gone", { where: Schema.Literals(["origin", "destination"]) }) {}
 class LengthOf extends Query.Service<LengthOf>()("types/LengthOf", { args: { title: Schema.String }, success: Schema.Number }) {}
 class OwnerOfExtras extends Query.Service<OwnerOfExtras>()("types/OwnerOfExtras", { success: Schema.String, error: Gone }) {}
+const withDelivery = Route.define({
+  id: "delivery",
+  resources: () => ({
+    owner: Route.query(OwnerOfExtras, {}, { delivery: "client" }),
+    count: Route.query(LengthOf, { title: "article" }, { delivery: "hydrate-no-store" }),
+  }),
+})
+const explicitAuto = Route.define({
+  id: "explicit-auto", resources: () => ({ owner: Route.query(OwnerOfExtras, {}, { delivery: "auto" }) }),
+})
+export const readsAuto = (owner: OwnerOfExtras): ReadServicesOf<typeof explicitAuto> => owner
+export const acceptsClientService = (owner: OwnerOfExtras): ServicesOf<typeof withDelivery> => owner
+// @ts-expect-error The server does not require the browser-only service.
+export const needsClientOnServer = (owner: OwnerOfExtras): ReadServicesOf<typeof withDelivery> => owner
+export const readsCount = (length: LengthOf): ReadServicesOf<typeof withDelivery> => length
+// @ts-expect-error A resource's input still has to match the source schema.
+Route.query(LengthOf, { title: 42 }, { delivery: "hydrate-no-store" })
+// @ts-expect-error The initial delivery policy is restricted to deferred resources.
+Route.define({ id: "not-a-resource", load: () => Route.query(OwnerOfExtras, {}, { delivery: "client" }) })
+
+// @ts-expect-error A policy must name a supported delivery mode.
+Route.query(OwnerOfExtras, {}, { delivery: "once" })
+// @ts-expect-error Explicit options require delivery.
+Route.query(OwnerOfExtras, {}, {})
+// @ts-expect-error A single literal cannot be combined with a second policy.
+Route.query(OwnerOfExtras, {}, { delivery: "client", hydrateNoStore: true })
+// @ts-expect-error Hydration consent only applies to deferred resources.
+Route.define({ id: "not-a-resource-either", load: () => Route.query(OwnerOfExtras, {}, { delivery: "hydrate-no-store" }) })
+
+// A runtime policy may still read on the server. Only a statically known
+// SSR opt-out can remove the service from the server's requirements.
+export function checkDynamicDelivery(delivery: ResourceDelivery, owner: OwnerOfExtras) {
+  const resource = Route.query(OwnerOfExtras, {}, { delivery })
+  const route = Route.define({ id: "dynamic-delivery", resources: () => ({ owner: resource }) })
+  const required: ReadServicesOf<typeof route> = owner
+  // @ts-expect-error A dynamic policy is also restricted to deferred resources.
+  Route.define({ id: "dynamic-loader", load: () => resource })
+  return required
+}
+
 const withExtras = Route.define({
   id: "extras",
   params,
@@ -513,9 +553,17 @@ export function checkRouteQuery() {
   return [data, error, services]
 }
 
+const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }, success: Schema.String, fetch: () => Effect.succeed("item") })
+
+// Keep data, errors and services identical so the delivery policy alone decides assignability.
+const annotated: RouteQuery<string, never, never> = Route.query(NamedItem, { id: 1 })
+export const automaticLoad = Route.define({ id: "automatic-load", load: () => annotated })
+export const defaultDelivery: "auto" = annotated.delivery
+// @ts-expect-error An explicit RouteQuery annotation cannot erase the client policy to allow it in load.
+export const widenedQuery: RouteQuery<string, never, never> = Route.query(NamedItem, { id: 1 }, { delivery: "client" })
+
 // An action names what it made old by the query itself: one that is not a query, or
 // arguments that are not that query's, do not compile.
-const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }, success: Schema.String, fetch: () => Effect.succeed("item") })
 const itemsTag = Query.tag("items")
 Route.define({
   id: "names-queries", load: () => Effect.void,

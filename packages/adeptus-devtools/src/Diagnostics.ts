@@ -1,5 +1,7 @@
 import { Schema } from "effect"
-import type { RouterEvent } from "../journal/Event"
+import type { Journal } from "@adeptus/core"
+
+type RouterEvent = Journal.RouterEvent
 
 export const DiagnosticSeverity = Schema.Literals(["warn", "info", "good"])
 export type DiagnosticSeverity = typeof DiagnosticSeverity.Type
@@ -140,8 +142,9 @@ export interface SsrWaterfall {
 }
 
 /**
- * Builds a real, millisecond-accurate SSR → Hydration → Client waterfall from the
- * recorded journal events (using actual timestamps and `millis`).
+ * Lay out the server, hydration and client lanes. Operation lengths come from
+ * journal measurements. Marker widths and inter-lane spacing are presentation
+ * values and must not be reported as measured latency.
  */
 export const buildSsrWaterfall = (events: ReadonlyArray<RouterEvent>): SsrWaterfall => {
   const serverEvents = events.filter((e) => e.origin === "server")

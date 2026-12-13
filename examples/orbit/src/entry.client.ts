@@ -3,7 +3,9 @@ import * as Cache from "@adeptus/core/cache"
 import { start } from "@adeptus/core/web"
 import { app } from "./app"
 import { client } from "./data"
+import { watchReads } from "./timing/browser"
 
+const stopWatching = watchReads()
 const mounted = start(app, {
   root: "#view",
   // Explicit false currently records a rejected hydration even on a pure CSR start.
@@ -25,6 +27,7 @@ mounted.then(
 )
 if (import.meta.hot) {
   import.meta.hot.accept()
+  import.meta.hot.dispose(stopWatching)
   import.meta.hot.dispose(() =>
     mounted.then(
       (router) => router.dispose(),

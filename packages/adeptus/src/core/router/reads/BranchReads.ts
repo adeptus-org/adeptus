@@ -51,7 +51,7 @@ export const make = Effect.fnUntraced(function*() {
   const { screenFibers } = yield* ScreenState
   const { read } = yield* KeyReads
   const { startResources, bindResources, acceptRead, shownOver } = yield* ScreenResources
-  const { first: shippedFirst } = yield* ShippedAnswers
+  const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
   const newRefresh = yield* RefreshReads.make
 
@@ -174,6 +174,7 @@ export const make = Effect.fnUntraced(function*() {
     })
 
     const early: Started = {
+      initialReads: Bool.match(first && hasReservations(), { onTrue: () => Option.some(newRefresh()), onFalse: () => Option.none() }),
       loads: new Map(),
       revalidations,
       keys, received: branch.received,

@@ -364,10 +364,14 @@ describe("the resources of a screen drawn with one-shot data", () => {
       expect(payload.initialData?.map((datum) => datum.key)).toEqual([keyOf("a")])
       // Both resources go by the streaming protocol: the page's one-shot data is not theirs.
       expect(payload.pending.map((entry) => entry.key).sort()).toEqual([extraQ.keyOf({ slug: "a" })!, keyOf("a")].sort())
-      // What the response streamed after the first screen: the cacheable one only.
+      // Only the cacheable resource carries a value. The other releases its own reservation.
       const late = [...html.matchAll(/<script type="application\/json" data-router-late>(.*?)<\/script>/g)]
         .map(([, text]) => Schema.decodeUnknownSync(Schema.fromJsonString(LateEntry))(text))
-      expect(late.map(({ entry }) => entry.key)).toEqual([extraQ.keyOf({ slug: "a" })!])
+      expect(late).toHaveLength(2)
+      expect(late.find(({ entry }) => entry.key === keyOf("a"))?.entry.result)
+        .toEqual({ _tag: "Omitted", reason: "no-store" })
+      expect(late.find(({ entry }) => entry.key === extraQ.keyOf({ slug: "a" }))?.entry.result)
+        .toEqual({ _tag: "Success", value: "extra a" })
       const { router, store } = yield* client("/r/a", { ...hydrateOf(payload), late: Stream.fromIterable(late) })
       yield* router.firstScreen
       yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) =>

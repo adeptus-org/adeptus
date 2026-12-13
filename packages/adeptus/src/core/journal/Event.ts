@@ -184,15 +184,20 @@ export const ScopeChanged = Schema.TaggedStruct("ScopeChanged", {
 })
 
 /** How a server-shipped pending resource settled on the client. */
-export const LateEntryOutcome = Schema.Literals(["arrived", "released", "expired"])
+export const LateEntryOutcome = Schema.Literals(["arrived", "released", "expired", "omitted"])
 export type LateEntryOutcome = typeof LateEntryOutcome.Type
+export const OmissionReason = Schema.Literals(["no-store", "encode"])
 
 export const LateEntrySettled = Schema.TaggedStruct("LateEntrySettled", {
   ...told,
   key: Schema.String,
   query: Schema.String,
   outcome: LateEntryOutcome,
+  /** Client-side reservation time. Never add this to the server's read time. */
   millis: Schema.Number,
+  serverMillis: Schema.optionalKey(Schema.Number),
+  reason: Schema.optionalKey(OmissionReason),
+  once: Schema.optionalKey(Schema.Literal(true)),
 })
 
 /** A lazy view module finished importing for a route before screen commit. */

@@ -1,7 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Iterable, pipe } from "effect"
-import { Inspector } from "@adeptus/core"
+import type { Inspector } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { Command, Dialog } from "@adeptus/ui"
+import { formatMs, parseReadableKey } from "../TraceLabels"
 import { DevtoolsStore, type DevtoolsStoreShape, type NetworkProfile, type TimelineEntry } from "../Store"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
@@ -63,10 +64,10 @@ const cacheCommands = (
     ...cache.slice(0, 6).map((entry): PaletteCommand => ({
       id: `inv-${entry.key}`,
       icon: "refresh",
-      title: `Invalidate ${Inspector.parseReadableKey(entry.key).name}`,
+      title: `Invalidate ${parseReadableKey(entry.key).name}`,
       meta: Bool.match(entry.stale, {
         onTrue: () => "stale",
-        onFalse: () => `fresh ${Inspector.formatMs(entry.freshLeftMillis)}`,
+        onFalse: () => `fresh ${formatMs(entry.freshLeftMillis)}`,
       }),
       run: () => Effect.sync(() => controls.invalidate(entry.key)),
     })),

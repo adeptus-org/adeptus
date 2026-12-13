@@ -102,6 +102,26 @@ describe("Vite bridge sessions", () => {
     bridge.dispose()
   })
 
+  it("keeps late delivery policy and server duration in both MCP reports without inflating the client span", () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("orbit", "/streaming")
+    const late = { _tag: "LateEntrySettled", key: "query:orbit/spectrum:{}", query: "orbit/spectrum" }
+    const omitted = { ...late, seq: 1, at: 80, outcome: "omitted", reason: "no-store", serverMillis: 260, millis: 7 }
+    const once = { ...late, seq: 2, at: 82, outcome: "arrived", once: true, serverMillis: 0, millis: 1 }
+    for (const payload of [omitted, once]) app.hot.send(BRIDGE_EVENTS.event, { tabId: "orbit", payload })
+    expect(call(sessions, "get_hydration_report")).toMatchObject({ hydration: [omitted, once] })
+    expect(call(sessions, "get_trace")).toMatchObject({
+      events: [omitted, once],
+      trace: {
+        spans: [
+          { durationMs: 7, tone: "neutral", chips: expect.arrayContaining([{ text: "no-store" }, { text: "SSR 260ms" }]) },
+          { durationMs: 1, tone: "good", chips: expect.arrayContaining([{ text: "once" }, { text: "SSR 0ms" }]) },
+        ],
+      },
+    })
+  })
+
   it("isolates journals, snapshots and command targets even after duplicating sessionStorage", () => {
     const sessions = createBridgeSessions()
     const a = browser(sessions)

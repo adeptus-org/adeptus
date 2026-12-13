@@ -3,7 +3,7 @@ import type { RouteId } from "../Ids"
 import type { Codec } from "../store/Store"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { ResourceState } from "../ResourceState"
-import type { AnyRouteQuery, RouteQuery } from "../query/RouteQuery"
+import type { AnyRouteQuery, QueryBinding, RouteQuery } from "../query/RouteQuery"
 import type { QueryTag } from "../query/Tag"
 import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
@@ -42,18 +42,22 @@ export interface LoadContext<Params extends Values = Values, Search extends Valu
  * here, and arrives by itself. The keys are the app's. Each is a query's entry
  * (`Route.query(NotesOf, { … })`): shared by every screen and route that reads it,
  * made old by the query's `invalidate`, kept and shipped with its schemas. Something
- * asynchronous and the client's alone is a query whose Layer only the client has, or
- * the view's own work. */
+ * only the browser may read uses `Route.query(Source, args, { delivery: "client" })`. */
 export type Resource = AnyRouteQuery
 export type Resources = Readonly<Record<string, Resource>>
 
 export type ResourceStates<Res> = {
-  readonly [K in keyof Res]: Res[K] extends RouteQuery<infer A, infer E, infer _R> ? ResourceState<A, E> : never
+  readonly [K in keyof Res]: Res[K] extends QueryBinding<infer A, infer E, infer _R> ? ResourceState<A, E> : never
 }
 
-export type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends RouteQuery<infer _A, infer _E, infer R> ? R
+export type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends QueryBinding<infer _A, infer _E, infer R> ? R
   : never
   : never
+
+/** Browser-only reads do not require their services in the server request layer. */
+export type ServerResourceServices<Res> = ResourceServices<{
+  [K in keyof Res]: Exclude<Res[K], { readonly delivery: "client" }>
+}>
 
 // Persist ---------------------------------------------------------------------
 

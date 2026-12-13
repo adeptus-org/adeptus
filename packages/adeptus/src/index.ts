@@ -93,7 +93,7 @@ export type {
 } from "./core/router/Router"
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/screen/State"
 export type { CacheKey } from "./core/store/Store"
-export type { RouteQuery } from "./core/query/RouteQuery"
+export { ResourceDelivery, type RouteQuery } from "./core/query/RouteQuery"
 export type { ParameterizedTag, QueryTag } from "./core/query/Tag"
 /** The router's own queries: data loaded by its arguments and shared, kept in its store. */
 export * as Query from "./core/query/Query"

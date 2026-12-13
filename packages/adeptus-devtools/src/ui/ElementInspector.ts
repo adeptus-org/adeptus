@@ -1,7 +1,8 @@
+import { formatMs, parseReadableKey } from "../TraceLabels"
 import { eventActions } from "./EventActions"
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, String as Str } from "effect"
 import { constVoid } from "effect/Function"
-import { Inspector } from "@adeptus/core"
+import type { Inspector } from "@adeptus/core"
 import type * as ChannelProtocol from "../ChannelProtocol"
 import type { Child, TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
@@ -80,11 +81,12 @@ const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined)
 const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
   const raw = Option.liftPredicate(entry.raw, (raw) => "_tag" in raw)
   const event = Option.getOrUndefined(raw)
+  const duration = Bool.match(event?._tag === "LateEntrySettled", { onTrue: () => "client wait", onFalse: () => "took" })
   const pairs: ReadonlyArray<readonly [string, string]> = [
     ["event", event?._tag ?? entry.row.tag],
     ...Arr.fromNullishOr(entry.key).filter(Str.isNonEmpty).map((value) => ["key", value] as const),
     ...Arr.fromNullishOr(entry.route).filter(Str.isNonEmpty).map((value) => ["route", value] as const),
-    ...Arr.fromNullishOr(entry.row.millis).map((ms) => ["took", `${ms}ms`] as const),
+    ...Arr.fromNullishOr(entry.row.millis).map((ms) => [duration, `${ms}ms`] as const),
     ...Option.toArray(raw).flatMap(measurementFields),
     ...Arr.fromNullishOr(entry.causedBySeq).filter(Predicate.isTruthy).map((seq) => ["cause", `after #${seq}`] as const),
   ]
@@ -412,7 +414,7 @@ const renderElementBody = (
     { class: "xray-details" },
     // 3. SOURCE
     ui.option(source, (s) => {
-      const rk = Inspector.parseReadableKey(s.key)
+      const rk = parseReadableKey(s.key)
       const shortSvcs = s.serviceKeys.map((k) => k.slice(k.lastIndexOf("/") + 1))
       return ui.el(
         "div",
@@ -425,7 +427,7 @@ const renderElementBody = (
           ui.when(s.stale === true, () => ui.el("span", { class: "span-chip warn" }, "● stale")),
           ui.when(s.stale === false, () =>
             ui.el("span", { class: "span-chip good" }, "● fresh",
-              ui.option(Option.fromUndefinedOr(s.freshLeftMillis), (ms) => ui.text(` ${Inspector.formatMs(ms)}`)))),
+              ui.option(Option.fromUndefinedOr(s.freshLeftMillis), (ms) => ui.text(` ${formatMs(ms)}`)))),
         ),
         ui.el(
           "div",

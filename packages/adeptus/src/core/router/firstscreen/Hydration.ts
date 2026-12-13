@@ -1,15 +1,13 @@
-import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Schema, Scope, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Scope, Stream } from "effect"
 import * as Query from "../../query/Query"
 import type { Chain } from "../../route/Route"
-import { isRouteQuery } from "../../query/RouteQuery"
+import { isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
 import { SessionIdentity } from "../../Session"
-import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
-import { claimSnapshot, decoded } from "../history/Entry"
-import { branchOf, contractAt, queryTags, type DataContract } from "../reads/Queries"
+import { branchOf, contractAt, type DataContract } from "../reads/Queries"
 import type { Hydrate } from "./Shipped"
 import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
@@ -20,12 +18,11 @@ import { ShippedAnswers } from "./Shipped"
 // page read, decoded with its own query, goes in the store as the network's answer.
 // One of another key, query or shape is left out, and loaded as it would be.
 export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>, chain: Option.Option<Chain>) {
-  const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { initialUrl } = yield* EngineConfig
   const { identity } = yield* Lifetimes
-  const { accept, acceptFailure, decide, first, reserve, arrive, releaseReserved } = yield* ShippedAnswers
+  const { accept, acceptFailure, acceptOnce, first, reserve, arrive, releaseReserved } = yield* ShippedAnswers
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
@@ -43,41 +40,15 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
   /** Its resources that are queries, shipped fresh with a level's data: adopted too. */
   const adoptResourcesOf = (entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, at: Found, value: unknown) =>
     Effect.forEach(
-      Object.values(at.route.resourcesOf({ data: value, params: at.params, search: at.search })).filter(isRouteQuery),
+      Object.values(at.route.resourcesOf({ data: value, params: at.params, search: at.search })).filter((resource) => isRouteQuery(resource) && readsOnServer(resource)),
       (resource) => adoptResource(entries, receivedAt, resource),
       { discard: true },
     )
 
-  /**
-   * A level's `no-store` answer, as the server drew the first screen with it: kept for
-   * the first decision alone, never in the store. A copy this client held of the key
-   * (memory, its storage, a history entry's snapshot) is older: revoked, as a `no-store`
-   * read here would revoke it, so it is neither drawn nor seeded nor read the next time.
-   * Only while the key is at the version it had before the answer was decoded, and the
-   * session is the render's: a write made meanwhile (the app's, or another session's
-   * store) is newer, and the level reads that instead.
-   */
+  const mine = (shipped: Hydrate) => Effect.map(session.current,
+    current => current === shipped.identity && MutableRef.get(identity) === shipped.identity)
   const onceValue = (shipped: Hydrate, key: string, asked: DataContract, datum: InitialDatum) =>
-    decide(
-      key, asked, "once",
-      Effect.gen(function*() {
-        const version = yield* store.version(key)
-        const at = shipped.receivedAt ?? (yield* Clock.currentTimeMillis)
-        const value = yield* decoded(Schema.toCodecJson(asked.source.definition.success), datum.value)
-        // The session now, as the app says it (the router may not have heard a change yet).
-        const mine = Effect.map(session.current, (now) => now === shipped.identity && MutableRef.get(identity) === shipped.identity)
-        for (const one of Option.toArray(value)) {
-          if (!(yield* mine) || (yield* store.version(key)) !== version) return Option.none()
-          const claimed = yield* claimSnapshot(store, key, asked.source.definition.success)
-          const revoked = claimed && (yield* mine) && (yield* store.revoke(key, version, { ...datum.observes, tags: queryTags(asked, one) }))
-          if (revoked && (yield* mine)) {
-            first.once(key, asked, one, datum.storable === true, datum, at)
-            return Option.some(one)
-          }
-        }
-        return Option.none<unknown>()
-      }),
-    )
+    Effect.flatMap(Clock.currentTimeMillis, now => acceptOnce(key, asked, datum, shipped.receivedAt ?? now, mine(shipped)))
 
   /** One level of the first screen: what the server shipped for the query it reads. */
   const adoptLevel = (shipped: Hydrate, at: Found) => {
@@ -137,13 +108,17 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
    * as it arrives in the same response, from its render and its session only. */
   const reserveLate = Effect.fnUntraced(function*(shipped: Hydrate) {
     for (const { key, query } of shipped.pending ?? []) {
-      yield* reserve(key, query)
+      yield* reserve(key, query, mine(shipped))
     }
     const take = (late: ReceivedLate) =>
       Effect.when(
         Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          arrive(late.entry.key, { entry: late.entry, receivedAt: Option.some(late.receivedAt ?? now) })),
-        Effect.sync(() => late.render === shipped.render && late.identity === MutableRef.get(identity)),
+          arrive(late.entry.key, {
+            entry: late.entry,
+            receivedAt: Option.some(late.receivedAt ?? now),
+            ...(late.serverMillis !== undefined && { serverMillis: late.serverMillis }),
+          })),
+        Effect.sync(() => late.render === shipped.render && late.identity === shipped.identity && late.identity === MutableRef.get(identity)),
       )
     // Once the response has ended (or was cut, or this session is no longer the one it
     // was for), what never came is released, and loaded as any other.

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { RouteId } from "./Ids"
-import { RouterEvent } from "./journal/Event"
+import { OmissionReason, RouterEvent } from "./journal/Event"
 import { Lifetime } from "./store/Store"
 
 /**
@@ -88,8 +88,8 @@ export const ServerPayload = Schema.Struct({
   rendered: Schema.Boolean,
   entries: Schema.Array(ShippedEntry),
   /** The entries the server is still loading for this screen (its resources that are
-   * queries), each sent later in the same response (`LateEntry`): the client waits
-   * for them instead of asking for them, until the response ends. */
+   * queries). Each late frame supplies an answer or signals an omission, so
+   * the client can start its read without waiting for unrelated resources. */
   pending: Schema.Array(Schema.Struct({ key: Schema.String, query: Schema.String })),
   /** The `no-store` answers the drawn screen was rendered with (`InitialDatum`): for
    * the first decision of this document only, taken by one router at most. A payload
@@ -111,7 +111,17 @@ export type ServerPayload = typeof ServerPayload.Type
 export const LateEntry = Schema.Struct({
   render: Schema.String,
   identity: Schema.String,
-  entry: ShippedEntry,
+  /** Time spent reading on the server, independent of the client clock. */
+  serverMillis: Schema.optionalKey(Schema.Number),
+  entry: Schema.Struct({
+    ...ShippedEntry.fields,
+    // Neither variant can be a stored entry in the initial payload.
+    result: Schema.Union([
+      ShippedEntry.fields.result,
+      Schema.TaggedStruct("Once", { value: Schema.Unknown, observes: InitialDatum.fields.observes }),
+      Schema.TaggedStruct("Omitted", { reason: OmissionReason }),
+    ]),
+  }),
 })
 export type LateEntry = typeof LateEntry.Type
 

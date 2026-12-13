@@ -1,0 +1,3 @@
+.orbit-group > [role="status"] { display: none }
+.orbit-group:has(> [data-router-state="Loading"]) > [role="status"] { display: block }
+.orbit-group:has(> [data-router-state="Loading"]) > [data-router-region] { display: none }

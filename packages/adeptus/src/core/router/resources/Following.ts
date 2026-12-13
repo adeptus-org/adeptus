@@ -17,6 +17,7 @@ import { ScreenState } from "../screen/Screens"
 import { Owners } from "../session/Owners"
 import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
+import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeysShown } from "./KeysShown"
 
 /** The store's changes, followed to the screen that shows their keys: a change reaches
@@ -24,6 +25,7 @@ import { KeysShown } from "./KeysShown"
 export const make = Effect.fnUntraced(function*() {
   const { now, modify, screenFibers } = yield* ScreenState
   const { mounted, liveOwner, boundKeys } = yield* Owners
+  const { blocksPrevious } = yield* ShippedAnswers
   const { visibleKey } = yield* KeysShown
   const { planBindings, startJobs } = yield* ScreenResources
   const { arrived, shownOver } = yield* PendingChanges
@@ -41,7 +43,7 @@ export const make = Effect.fnUntraced(function*() {
     const owner = mounted.get(part.params)
     const arrived = Array.from(owner?.resources ?? [])
       .filter(([name, entry]) =>
-        Option.isNone(entry.keyError) && entry.key === key && !showsReady(part.resources[name], raw))
+        Option.isNone(entry.keyError) && entry.key === key && !blocksPrevious(key, entry.asked, raw) && !showsReady(part.resources[name], raw))
       .map(([name, read]) => [name, boundResource(read.asked, { _tag: "Ready", value: raw })] as const)
     const resources = arrived.length ? { ...part.resources, ...Object.fromEntries(arrived) } : part.resources
     const plan = plans.get(part.params)

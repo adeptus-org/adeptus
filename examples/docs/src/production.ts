@@ -74,7 +74,7 @@ export const Title = Query.define("trails/Title", {
       {
         id: "stream-a-resource",
         title: "Stream the trail report",
-        body: "Place the report in `resources` so the visitor can open the map while it loads. A query resource can arrive later in the same response. A plain Effect resource runs in the browser. The artificial delay here makes the two stages easy to see.",
+        body: 'Place the report in `resources` so the visitor can open the map while it loads. The artificial delay makes the two stages easy to see. The default, `Route.query(Report, {})`, is equivalent to `Route.query(Report, {}, { delivery: "auto" })`. A `no-store` response then tells the browser to start its own read. Choose `delivery: "client"` to skip the server read entirely. Choose `delivery: "hydrate-no-store"` only if every encoded field can safely appear in the private HTML. The initial readers share the `no-store` answer without saving it in cache or history.',
         file: "src/app.ts",
         code: `import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"

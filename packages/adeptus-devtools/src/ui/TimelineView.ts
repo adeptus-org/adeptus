@@ -1,7 +1,7 @@
+import { formatMs, formatHrefSegments } from "../TraceLabels"
 import { linked, visibleByPolicy } from "../RecordingPolicy"
 import { filterStrip } from "./EventActions"
 import { Array as Arr, Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
-import { Inspector } from "@adeptus/core"
 import type { Journal } from "@adeptus/core"
 import * as Rows from "../Rows"
 import { Page } from "@adeptus/core/web"
@@ -46,7 +46,7 @@ const renderTailBreakdown = (ui: Page.TemplateUI, rawEvents: ReadonlyArray<Journ
         ...entries.map(([phase, ms]) =>
           ui.el("div", {
             class: "tail-seg",
-            title: `${phase}: ${Inspector.formatMs(ms)}`,
+            title: `${phase}: ${formatMs(ms)}`,
             style: `width:${(ms / totalMs) * 100}%;background:${PHASE_COLOR[phase] ?? "var(--k-dom)"}`,
           }),
         ),
@@ -60,7 +60,7 @@ const renderTailBreakdown = (ui: Page.TemplateUI, rawEvents: ReadonlyArray<Journ
             { class: "tail-leg-item" },
             ui.el("span", { class: "tail-swatch", style: `background:${PHASE_COLOR[phase] ?? "var(--k-dom)"}` }),
             ui.el("span", { class: "tail-leg-name" }, phase),
-            ui.el("span", { class: "tail-leg-ms" }, Inspector.formatMs(ms)),
+            ui.el("span", { class: "tail-leg-ms" }, formatMs(ms)),
           ),
         ),
       ),
@@ -267,7 +267,7 @@ const Waterfall = Page.component(
                   ui.el(
                     "span",
                     { class: "grp-href" },
-                    ...Inspector.formatHrefSegments(grp.href).map((seg) =>
+                    ...formatHrefSegments(grp.href).map((seg) =>
                       Bool.match(seg.isId, {
                         onTrue: () => ui.el("span", { class: "href-id" }, seg.text),
                         onFalse: () => ui.text(seg.text),

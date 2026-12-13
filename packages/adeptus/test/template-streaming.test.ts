@@ -273,7 +273,7 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   expect(html).not.toContain("replacement")
 })
 
-it("emits neither a typed entry nor a patch for uncacheable or unencodable late resources", async () => {
+it("signals a deliberate omission without a value or a patch and leaves actual defects to end-of-stream", async () => {
   const gate = Effect.runSync(Deferred.make<void>())
   const root = Query.define("skip/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
   const uncacheable = Query.define("skip/private", {
@@ -303,7 +303,8 @@ it("emits neither a typed entry nor a patch for uncacheable or unencodable late 
   expect(html).not.toContain("only-for-current-reader")
   expect(html).not.toContain("invalid-for-wire")
   expect(html).not.toContain("<template data-router-patch")
-  expect(html).not.toContain('type="application/json" data-router-late')
+  expect(html.match(/type="application\/json" data-router-late/g)).toHaveLength(1)
+  expect(html).toContain('"result":{"_tag":"Omitted","reason":"no-store"}')
 })
 
 it("renders the public defect from hydration and logs the original server cause", async () => {

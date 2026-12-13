@@ -1,10 +1,11 @@
 import { Motion, Page, WebRouter, type ViewTools } from "@adeptus/core/web"
 import { monitorView } from "./monitor"
 import { operationsView } from "./operations"
-import { OrbitRouter, cacheLab, monitor, operations, shell, streaming } from "./routes"
+import { OrbitRouter, cacheLab, monitor, operations, regions, shell, streaming } from "./routes"
 import { shellView } from "./shell"
 import { streamingView } from "./streaming"
 
+const regionsView = Page.lazy(() => import("./region-page").then((page) => page.regionsView))
 const cacheView = Page.lazy(() => import("./cache-page").then((page) => page.cacheView))
 const transitions = {
   enter: Motion.slideIn({ from: "bottom", distance: "8px", duration: 220 }),
@@ -45,6 +46,11 @@ export const app = WebRouter.define({
       views: { ready: streamingView },
       transitions,
       head: Page.head(streaming, () => ({ title: "Streaming · Órbita" })),
+    },
+    regions: {
+      views: { ready: regionsView },
+      transitions,
+      head: Page.head(regions, () => ({ title: "Regiones · Órbita" })),
     },
     cache: {
       views: { ready: cacheView },

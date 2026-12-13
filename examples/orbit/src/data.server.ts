@@ -1,6 +1,9 @@
-import { Clock, Effect, Layer, Match, Record } from "effect"
-import { Attitude, Mission, OrbitError, vehicle, Passes, type Scenario, Spectrum, Thermal } from "./data"
+import { Clock, Effect, Layer, Record } from "effect"
+import { Attitude, Mission, OrbitError, vehicle, Passes, Spectrum, Thermal } from "./data"
 import { ids } from "./live/protocol"
+import { delays, spectrumPolicy } from "./timing/delays"
+import { Sensor } from "./timing/model"
+import { measure } from "./timing/server"
 
 const stations = [
   ["Svalbard", "SVA"],
@@ -11,20 +14,18 @@ const stations = [
   ["Kiruna", "KIR"],
 ] as const
 
-const receive = Effect.fn("orbit.receive")(function* (mode: Scenario, index: number, reading: string) {
-  const delay = Match.value(mode).pipe(
-    Match.when("slow", () => [950, 2600, 5100]),
-    Match.when("reverse", () => [1650, 940, 260]),
-    Match.orElse(() => [340, 930, 1820]),
-  )[index]
-  const start = yield* Clock.currentTimeMillis
-  yield* Effect.sleep(delay)
-  yield* Effect.fail(new OrbitError({ message: "Sensor térmico desconectado" })).pipe(
-    Effect.when(Effect.succeed(mode === "fault" && index === 1)),
-  )
-  const at = yield* Clock.currentTimeMillis
-  return { at, elapsed: at - start, reading }
-})
+const receive = (args: typeof Attitude.args.Type, index: 0 | 1 | 2, reading: string) =>
+  Effect.gen(function* () {
+    const { mode, run } = args
+    const delay = delays(mode, run)[index]
+    const start = yield* Clock.currentTimeMillis
+    yield* Effect.sleep(delay)
+    yield* Effect.fail(new OrbitError({ message: "Sensor térmico desconectado" })).pipe(
+      Effect.when(Effect.succeed(mode === "fault" && index === 1)),
+    )
+    const at = yield* Clock.currentTimeMillis
+    return { at, elapsed: at - start, reading }
+  }).pipe(measure(Sensor.literals[index]), Effect.withSpan("orbit.receive"))
 
 export const reads = Layer.mergeAll(
   Mission.toLayer(() =>
@@ -45,17 +46,17 @@ export const reads = Layer.mergeAll(
       })
     }),
   ),
-  Attitude.toLayer(({ mode }) => receive(mode, 0, "98,2°")),
-  Thermal.toLayer(({ mode }, { respond }) =>
+  Attitude.toLayer((args) => receive(args, 0, "98,2°")),
+  Thermal.toLayer((args, { respond }) =>
     Effect.gen(function* () {
       respond(new Headers({ "Cache-Control": "private, max-age=8, must-revalidate" }))
-      return yield* receive(mode, 1, "18,6 °C")
+      return yield* receive(args, 1, "18,6 °C")
     }),
   ),
-  Spectrum.toLayer(({ mode }, { respond }) =>
+  Spectrum.toLayer((args, { respond }) =>
     Effect.gen(function* () {
-      respond(new Headers({ "Cache-Control": "no-store" }))
-      return yield* receive(mode, 2, "8,2 GHz")
+      respond(new Headers({ "Cache-Control": spectrumPolicy(args.mode) }))
+      return yield* receive(args, 2, "8,2 GHz")
     }),
   ),
 )

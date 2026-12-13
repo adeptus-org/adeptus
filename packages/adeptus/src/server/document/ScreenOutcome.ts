@@ -6,7 +6,7 @@
 import { Boolean as Bool, Cause, Data, Effect, Option } from "effect"
 import type { RouteId } from "../../core/Ids"
 import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
-import type { Pending } from "./DocumentResponse"
+import type { Pending } from "./LateRead"
 import type { PreparedEntry } from "./PayloadTiming"
 import type { ResourceStates } from "./RenderScreen"
 /** A screen's status when the app says none. */

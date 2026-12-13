@@ -1,5 +1,6 @@
-import { Inspector, NavigationId, ScreenId } from "@adeptus/core"
+import { NavigationId, ScreenId } from "@adeptus/core"
 import type { Journal } from "@adeptus/core"
+import { collapseSpans } from "../src/Trace"
 import * as Rows from "../src/Rows"
 import { describe, expect, it } from "vitest"
 import { traceBranches } from "../src/TraceBranches"
@@ -120,7 +121,7 @@ it("keeps synthetic draws distinct and never folds across a filtered commit", ()
     entry({ ...draw, at: 121 }),
     entry({ ...draw, at: 140 }),
   ]
-  const trace = Inspector.collapseSpans(journalEvents(items))
+  const trace = collapseSpans(journalEvents(items))
   const all = traceBranches("nav", trace.spans, items)
   const filtered = traceBranches("nav", trace.spans, items.filter(e => e.row.kind === "dom"))
   expect(filtered.map(b => b.key)).toEqual(all.filter(b => b.hasHeader).map(b => b.key))

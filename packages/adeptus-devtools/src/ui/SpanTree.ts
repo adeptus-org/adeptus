@@ -1,10 +1,10 @@
 import { Boolean as Bool, type Effect, Match, Option } from "effect"
-import type { Inspector } from "@adeptus/core"
 import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
+import type { TraceSpan } from "../Trace"
+import { streamDetails } from "../TraceDetails"
 import { measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
-import { spanPosition, timeLabel } from "../TimelineTiming"
-import type { timelineTiming } from "../TimelineTiming"
+import { spanPosition, timeLabel, type timelineTiming, type RulerTick } from "../TimelineTiming"
 import type { TraceBranch, TraceRow } from "../TraceBranches"
 import { inlineEventDetail } from "./ElementInspector"
 import { svgIcon } from "./Icons"
@@ -34,7 +34,7 @@ const rowClass = (base: string, entry: TimelineEntry, state: Selection, bottlene
     .join(" ")
 }
 
-const subtitle = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
+const subtitle = Match.fn((span: TraceSpan) => span.raw[0]).pipe(
   Match.tag("RenderPhaseRecorded", (e) => e.plan ?? e.phase),
   Match.tag("RouterPhaseRecorded", (e) => e.label),
   Match.tag("ResourceReadRecorded", (_, span) =>
@@ -45,7 +45,7 @@ const subtitle = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
   ),
   Match.tag("ScopeChanged", (e) => `scope ${e.action}`),
   Match.tag("GuardEvaluated", (e) => `guard ${e.outcome}`),
-  Match.tag("LateEntrySettled", (e) => `stream ${e.outcome}`),
+  Match.tag("LateEntrySettled", (e) => [`stream ${e.outcome}`, ...streamDetails(e).details].join(" · ")),
   Match.tag("HydrationDecided", (e) => e.reason),
   Match.tag("CacheHit", (e, span) =>
     Bool.match(e.stale, {
@@ -58,7 +58,7 @@ const subtitle = Match.fn((span: Inspector.TraceSpan) => span.raw[0]).pipe(
 
 type TreeState = Selection & {
   readonly scale: number
-  readonly ticks: ReadonlyArray<Inspector.RulerTick>
+  readonly ticks: ReadonlyArray<RulerTick>
   readonly points: ReturnType<typeof timelineTiming>["milestones"]
 }
 

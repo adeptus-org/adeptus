@@ -47,6 +47,39 @@ it("refreshes Advisor and disconnected status without visiting the waterfall aga
     rebind.mockRestore()
   }))))
 
+it("shows a deliberate omission without a failure badge and separates SSR work from the client wait", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const panel = yield* Panel.mount(document, {
+      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+    }, { open: false, mode: "docked" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    const late = {
+      _tag: "LateEntrySettled", seq: 1, at: 107, key: "query:orbit/spectrum:{}", query: "orbit/spectrum", millis: 7,
+    } as const
+    panel.event({ ...late, outcome: "omitted", reason: "no-store", serverMillis: 260 })
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".launcher .count")?.textContent).toBe("1")
+      expect(shadow.querySelector(".launcher .pill-bad")).toBeNull()
+    }))
+    shadow.querySelector<HTMLButtonElement>(".launcher")!.click()
+    yield* Effect.promise(() => vi.waitFor(() => {
+      expect(shadow.querySelector(".span-meta")?.textContent).toContain("omitted · no-store · SSR 260ms")
+      expect(shadow.querySelector(".span-time")?.textContent).toBe("7ms")
+    }))
+    shadow.querySelector<HTMLButtonElement>(".span-row")!.click()
+    yield* Effect.promise(() => vi.waitFor(() => {
+      const detail = shadow.querySelector(".kv-grid")?.textContent
+      expect(detail).toContain("client wait7ms")
+      expect(detail).toContain("SSR read260ms")
+      expect(detail).toContain("reasonno-store")
+      expect(shadow.querySelector(".measurement-scope")?.textContent).toContain("withheld a no-store response")
+    }))
+    shadow.querySelector<HTMLButtonElement>('[title="Close drawer"]')!.click()
+    panel.event({ ...late, seq: 2, at: 108, outcome: "released" })
+    panel.event({ ...late, seq: 3, at: 109, outcome: "omitted", reason: "encode" })
+    yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".launcher .pill-bad")?.textContent).toBe("2")))
+  }))))
+
 it("shows every unattributed interval and the distinct steps of initial adoption", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {

@@ -10,6 +10,27 @@
     <link rel="stylesheet" href="/src/cache/cache.css">
   </head>
   <body>
+    <script>
+      // A streamed region can arrive before the client module. Capture only times,
+      // never the data. The scoped client observer takes over after hydration.
+      if (document.querySelector('meta[name="orbit-trace"]')) {
+        const early = new MutationObserver(records => {
+          for (const record of records) for (const node of record.addedNodes) {
+            if (!(node instanceof HTMLTemplateElement) || !node.hasAttribute("data-router-patch")) continue
+            const sensor = node.content.querySelector("[data-sensor]")?.dataset.sensor ||
+              document.querySelector('[data-router-region="' + CSS.escape(node.dataset.routerPatch) + '"] [data-sensor]')?.dataset.sensor
+            if (sensor) performance.mark("orbit:patch:" + sensor)
+          }
+          for (const el of document.querySelectorAll("#view [data-sensor]")) {
+            if (el.dataset.packet === "loading") continue
+            const key = "orbit:dom:" + el.dataset.sensor
+            if (!performance.getEntriesByName(key).length) performance.mark(key)
+          }
+        })
+        early.observe(document.body, { childList: true, subtree: true })
+        document.addEventListener("DOMContentLoaded", () => early.disconnect(), { once: true })
+      }
+    </script>
     <div id="view"><!--router-view--></div>
     <script type="module" async src="/src/entry.client.ts"></script>
     <!--router-tail-->

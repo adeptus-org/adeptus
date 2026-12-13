@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Option, Order } from "effect"
-import { Inspector } from "@adeptus/core"
-import type { Journal } from "@adeptus/core"
+import type { Inspector, Journal } from "@adeptus/core"
+import { formatMs, parseReadableKey } from "./TraceLabels"
 import * as Rows from "./Rows"
 import { renderStats, repeatedUpdates } from "./RenderStats"
 
@@ -44,13 +44,13 @@ const slowestLoad = (events: Events) => {
 }
 
 const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFinding => {
-  const name = Inspector.parseReadableKey(event.key).name
-  const measured = Inspector.formatMs(elapsed)
+  const name = parseReadableKey(event.key).name
+  const measured = formatMs(elapsed)
   const { timing, gain, evidence } = Bool.match(simulated > 0, {
     onTrue: () => ({
-      timing: `${measured} outside Chaos, +${Inspector.formatMs(simulated)} simulated. `,
+      timing: `${measured} outside Chaos, +${formatMs(simulated)} simulated. `,
       gain: `${measured} outside simulation`,
-      evidence: [`${Inspector.formatMs(simulated)} simulated`],
+      evidence: [`${formatMs(simulated)} simulated`],
     }),
     onFalse: () => ({ timing: "", gain: `${measured} measured`, evidence: [] }),
   })
@@ -67,7 +67,7 @@ const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFi
   return {
     id: `${prefix}:${event.route}:${name}`,
     severity: Bool.match(elapsed >= 220, { onTrue: () => "problem", onFalse: () => "suggestion" }),
-    title: `${event.route} loaded ${name} in ${Inspector.formatMs(event.millis)}`,
+    title: `${event.route} loaded ${name} in ${formatMs(event.millis)}`,
     detail: timing + detail,
     gain,
     evidence: [`#${event.seq} ${name}`, event.route, ...evidence],
@@ -90,7 +90,7 @@ const repeatedDrawFinding = (passes: ReturnType<typeof repeatedUpdates>[number])
       onTrue: () => "The renderer changed listeners or refs during these draws. Check which bindings changed before considering reuse.",
       onFalse: () => "Check which inputs triggered these draws. Mutation records only cover changes observed in the outlet subtree.",
     }),
-    gain: `${Inspector.formatMs(stats.totalMs)} measured`,
+    gain: `${formatMs(stats.totalMs)} measured`,
     evidence: [`navigation #${first.navigation}`, `screen #${first.screenId}`, ...Rows.drawDetails(stats), ...causes],
     targetTab: "timeline",
   }
@@ -142,7 +142,7 @@ const freshnessFinding = (snapshot: Inspector.RouterInspectionSnapshot | null) =
     title: `${entries.length} cache entries are stale`,
     detail: "Check whether these keys are read again and revalidated. Consider a longer staleTime if the data rarely changes.",
     gain: "Review freshness",
-    evidence: entries.slice(0, 3).map((entry) => Inspector.parseReadableKey(entry.key).name),
+    evidence: entries.slice(0, 3).map((entry) => parseReadableKey(entry.key).name),
     targetTab: "cache",
   }))
 }

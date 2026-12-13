@@ -32,7 +32,8 @@ async function measure(browser, mode) {
     page.on("pageerror", (error) => errors.push(error.message))
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname
-      if (path.startsWith("/lab-api/")) reads.push(path.slice("/lab-api/".length))
+      if (path.startsWith("/lab-api/") && !path.startsWith("/lab-api/trace/"))
+        reads.push(path.slice("/lab-api/".length))
     })
     const start = performance.now()
     const elapsed = () => Math.round(performance.now() - start)
@@ -52,11 +53,12 @@ async function measure(browser, mode) {
     assert.ok(tabId)
     const { events } = await toolsAt(base)("get_trace", { tabId, cursor: 0, limit: 500 })
     const hydration = events.filter((event) => event._tag === "HydrationDecided")
-    const released = events.filter((event) => event._tag === "LateEntrySettled" && event.outcome === "released")
+    const late = events.filter((event) => event._tag === "LateEntrySettled")
+    const omitted = late.filter((event) => event.outcome === "omitted")
     console.log({
       alerts,
       hydration: hydration.map((event) => event.reason),
-      released: released.map((event) => event.query),
+      omitted: omitted.map(({ query, reason, serverMillis }) => ({ query, reason, serverMillis })),
     })
     assert.ok(events.some((event) => event._tag === "NavigationEnded" && event.outcome === "committed"))
     assert.ok(!events.some((event) => event.outcome === "failure" || event.outcome === "failed"))
@@ -70,10 +72,12 @@ async function measure(browser, mode) {
       )
     } else {
       assert.ok(hydration.some((event) => event.adopted))
-      // The inspector currently counts a released no-store reservation as a failure,
-      // even though the request succeeds. Report that case separately.
-      assert.ok(released.every((event) => event.query === "orbit/spectrum"))
-      assert.ok(Number(alerts[0] ?? 0) <= released.length, "Unexpected errors in the inspector")
+      assert.deepEqual(alerts, [], "An intentional omission is not a failed stream")
+      assert.ok(!late.some((event) => event.outcome === "released"))
+      assert.equal(omitted.length, 1)
+      assert.equal(omitted[0].query, "orbit/spectrum")
+      assert.equal(omitted[0].reason, "no-store")
+      assert.ok(omitted[0].serverMillis > 0)
       assert.deepEqual(patches, ["attitude", "thermal"])
       assert.deepEqual(reads, ["spectrum"])
     }
