@@ -1,5 +1,5 @@
 import { datePicker, type DatePickerOptions } from "@ui-sdk/core/date-picker"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DatePickerHandle = PrimitiveHandle<typeof datePicker>
 
@@ -28,6 +28,7 @@ const datePickerParts = createParts(datePicker, {
 export const DatePicker = {
   primitive: datePicker,
   make: (options: PrimitiveInit<DatePickerOptions>) => makePrimitive(datePicker, options),
+  local: (options: PrimitiveInit<DatePickerOptions>) => localPrimitive(datePicker, options),
   ...datePickerParts,
 } as const
 

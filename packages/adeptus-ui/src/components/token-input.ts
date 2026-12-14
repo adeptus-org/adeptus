@@ -1,5 +1,5 @@
 import { tokenInput, type TokenInputOptions } from "@ui-sdk/core/token-input"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TokenInputHandle = PrimitiveHandle<typeof tokenInput>
 
@@ -14,6 +14,7 @@ const tokenInputParts = createParts(tokenInput, {
 export const TokenInput = {
   primitive: tokenInput,
   make: (options: PrimitiveInit<TokenInputOptions>) => makePrimitive(tokenInput, options),
+  local: (options: PrimitiveInit<TokenInputOptions>) => localPrimitive(tokenInput, options),
   ...tokenInputParts,
 } as const
 

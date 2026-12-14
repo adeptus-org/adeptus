@@ -1,5 +1,5 @@
 import { accordion, type AccordionOptions } from "@ui-sdk/core/accordion"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type AccordionHandle = PrimitiveHandle<typeof accordion>
 
@@ -14,6 +14,7 @@ const parts = createParts(accordion, {
 export const Accordion = {
   primitive: accordion,
   make: (options: PrimitiveInit<AccordionOptions>) => makePrimitive(accordion, options),
+  local: (options: PrimitiveInit<AccordionOptions>) => localPrimitive(accordion, options),
   ...parts,
 } as const
 

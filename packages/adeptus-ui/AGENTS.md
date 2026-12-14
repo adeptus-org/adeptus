@@ -34,6 +34,8 @@
 - `effect/testing` — TestClock
 - `@adeptus/ui/switch` — Switch. Import `@adeptus/ui/layer.css` once for layer styles.
 - Follow shared refs with Page.component follows. Draw all switch parts inside toggle.render.
+- Return an Effect from a control's callback, such as `onCheckedChange`; the control runs it. Never call `Effect.runSync` there.
+- Every control has `make` (a scoped service) and `local` (Page.component state, controlled through `render`).
 
 ## Provide a shared switch
 
@@ -46,7 +48,7 @@ const make = Effect.gen(function* () {
   const checked = yield* SubscriptionRef.make(false)
   const toggle = yield* Switch.make({
     id: "compact", checked: false,
-    onCheckedChange: value => Effect.runSync(SubscriptionRef.set(checked, value)),
+    onCheckedChange: value => SubscriptionRef.set(checked, value),
   })
   return { checked, toggle }
 })
@@ -62,7 +64,6 @@ export const settings = Route.define({
 Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
 
 ```ts
-import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
@@ -76,7 +77,7 @@ export const Compact = Page.component({
   return toggle.render({
     checked,
     onCheckedChange: value =>
-      Effect.runSync(ui.state.update(s => ({ ...s, checked: value }))),
+      ui.state.update(s => ({ ...s, checked: value })),
   }, () => Switch.Root(ui, toggle,
     { attrs: { class: "density", "aria-label": "Compact mode" } },
     Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),

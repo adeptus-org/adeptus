@@ -1,5 +1,5 @@
 import { navigationMenu, type NavigationMenuOptions } from "@ui-sdk/core/navigation-menu"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type NavigationMenuHandle = PrimitiveHandle<typeof navigationMenu>
 
@@ -19,6 +19,7 @@ const navigationMenuParts = createParts(navigationMenu, {
 export const NavigationMenu = {
   primitive: navigationMenu,
   make: (options: PrimitiveInit<NavigationMenuOptions>) => makePrimitive(navigationMenu, options),
+  local: (options: PrimitiveInit<NavigationMenuOptions>) => localPrimitive(navigationMenu, options),
   ...navigationMenuParts,
 } as const
 

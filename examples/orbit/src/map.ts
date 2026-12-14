@@ -114,7 +114,7 @@ export const mapPanel = (controlId: string) =>
           tracks.render(
             {
               checked: paths,
-              onCheckedChange: (show) => Effect.runSync(ui.state.update((v) => ({ ...v, paths: show }))),
+              onCheckedChange: (show) => ui.state.update((v) => ({ ...v, paths: show })),
             },
             () =>
               Switch.Root(

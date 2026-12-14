@@ -12,8 +12,8 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { activation, handoff, type PrimitiveParts } from "./handle"
-export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
+import { activation, handoff, type PrimitiveParts, runs } from "./handle"
+export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
 type ElementEvents = NonNullable<Attributes["on"]>
@@ -147,13 +147,13 @@ type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
 
 const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
   const publish = handle[handoff]
-  const props = slotProps ?? {}
+  const props = handle[runs](slot, slotProps ?? {})
   const part = handle.instance.part(slot, props, publish !== undefined)
   const commit = publish && (() => {
     commitPart(part, props)
     publish()
   })
-  const active = Option.filter(handle[activation], () => slot === "root")
+  const active = handle[activation]
   return { part, props, present: isPresent(part, props), commit, active }
 }
 
