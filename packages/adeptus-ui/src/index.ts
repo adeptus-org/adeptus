@@ -1,6 +1,7 @@
 export { definePrimitive } from "@ui-sdk/core"
 export {
   createParts,
+  heading,
   makePrimitive,
   partEl,
   readPartState,
@@ -91,7 +92,15 @@ export { Switch, type SwitchHandle, type SwitchOptions } from "./components/swit
 export { Tabs, type TabsHandle, type TabsOptions } from "./components/tabs"
 export { TimeInput, type TimeInputHandle, type TimeInputOptions } from "./components/time-input"
 export { Timeline, type TimelineHandle, type TimelineOptions } from "./components/timeline"
-export { Toast, type ToastHandle, type ToastOptions } from "./components/toast"
+export {
+  Toast,
+  type Toaster,
+  type ToastHandle,
+  type ToastMessageOptions,
+  type ToastOptions,
+  type Toasts,
+  type ToastTrack,
+} from "./components/toast"
 export {
   Toggle,
   ToggleGroup,

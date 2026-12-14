@@ -1,5 +1,5 @@
 import { checkbox, type CheckboxOptions, checkboxGroup, type CheckboxGroupOptions } from "@ui-sdk/core/checkbox"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CheckboxHandle = PrimitiveHandle<typeof checkbox>
 
@@ -12,6 +12,7 @@ const checkboxParts = createParts(checkbox, {
 export const Checkbox = {
   primitive: checkbox,
   make: (options: PrimitiveInit<CheckboxOptions>) => makePrimitive(checkbox, options),
+  local: (options: PrimitiveInit<CheckboxOptions>) => localPrimitive(checkbox, options),
   ...checkboxParts,
 } as const
 
@@ -25,6 +26,7 @@ const checkboxGroupParts = createParts(checkboxGroup, {
 export const CheckboxGroup = {
   primitive: checkboxGroup,
   make: (options: PrimitiveInit<CheckboxGroupOptions>) => makePrimitive(checkboxGroup, options),
+  local: (options: PrimitiveInit<CheckboxGroupOptions>) => localPrimitive(checkboxGroup, options),
   ...checkboxGroupParts,
 } as const
 

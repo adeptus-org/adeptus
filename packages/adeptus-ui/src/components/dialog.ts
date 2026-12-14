@@ -1,5 +1,5 @@
 import { dialog, type DialogOptions } from "@ui-sdk/core/dialog"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DialogHandle = PrimitiveHandle<typeof dialog>
 
@@ -8,7 +8,7 @@ const parts = createParts(dialog, {
   backdrop: { tag: "div", optional: true },
   viewport: { tag: "div", optional: true },
   content: { tag: "div", optional: true },
-  title: "h2",
+  title: heading("h2"),
   description: "p",
   close: { tag: "button", defaultAttrs: { type: "button" } },
   shortcut: "kbd",
@@ -17,6 +17,7 @@ const parts = createParts(dialog, {
 export const Dialog = {
   primitive: dialog,
   make: (options: PrimitiveInit<DialogOptions>) => makePrimitive(dialog, options),
+  local: (options: PrimitiveInit<DialogOptions>) => localPrimitive(dialog, options),
   ...parts,
 } as const
 

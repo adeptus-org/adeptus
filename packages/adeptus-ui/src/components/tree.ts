@@ -1,5 +1,5 @@
 import { tree, type TreeOptions } from "@ui-sdk/core/tree"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TreeHandle = PrimitiveHandle<typeof tree>
 
@@ -15,6 +15,7 @@ const treeParts = createParts(tree, {
 export const Tree = {
   primitive: tree,
   make: (options: PrimitiveInit<TreeOptions>) => makePrimitive(tree, options),
+  local: (options: PrimitiveInit<TreeOptions>) => localPrimitive(tree, options),
   ...treeParts,
 } as const
 

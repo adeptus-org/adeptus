@@ -716,7 +716,7 @@ pre code,
   margin-right: 18px;
   user-select: none;
   -webkit-user-select: none;
-  color: #625b6e;
+  color: #8c8594;
 }
 .landing .line-numbers {
   display: none;
@@ -741,7 +741,7 @@ pre code,
   color: var(--faint);
 }
 :root:not([data-theme="dark"]) .line-numbers {
-  color: #a1a1aa;
+  color: #71717a;
 }
 :root:not([data-theme="dark"]) pre {
   scrollbar-color: #d4d4d8 transparent;
