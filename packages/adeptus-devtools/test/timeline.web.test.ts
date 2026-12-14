@@ -338,3 +338,24 @@ it("shows the response delivered by Fetch separately from the matched origin and
       expect(shadow.querySelector(".measurement-scope")?.textContent).toContain("independently observed")
     }))
   }))))
+
+it("shows a state diff that arrives after the event was selected", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    // The pop-out's diffs come from the tab later: none yet, then one.
+    const arrived: Array<{ readonly path: string; readonly before: string; readonly after: string }> = []
+    const panel = yield* Panel.mount(document, {
+      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      diffAt: () => [...arrived],
+    }, { open: true, mode: "popout" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    const navigation = NavigationId.make(4)
+    panel.event({ _tag: "NavigationStarted", seq: 1, at: 1, navigation, href: "/late", kind: "push", by: "user" })
+    panel.event({ _tag: "NavigationEnded", seq: 2, at: 6, navigation, outcome: "committed", screen: "Ready" })
+    yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".span-row")).not.toBeNull()))
+    shadow.querySelector<HTMLButtonElement>(".span-row")!.click()
+    yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".kv-grid")).not.toBeNull()))
+    expect(shadow.textContent).not.toContain("STATE AT")
+    arrived.push({ path: "screen.href", before: "/", after: "/late" })
+    panel.refreshDiff?.()
+    yield* Effect.promise(() => vi.waitFor(() => expect(shadow.textContent).toContain("STATE AT #")))
+  }))))
