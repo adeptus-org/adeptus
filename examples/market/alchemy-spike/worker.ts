@@ -1,12 +1,12 @@
 import { Effect, Layer, Schema } from "effect"
-import * as Cache from "@adeptus/core/cache"
 import { createServerEntry } from "@adeptus/core/server"
 import { createWorker } from "@adeptus/core/worker"
 import type { Bindings } from "../alchemy.run"
-import { app } from "../src/app"
+import { app, queries } from "../src/app"
+import { options } from "../src/app.server"
 import { MarketList } from "../src/data"
 import { marketReads } from "../src/data.server"
-import { marketHttp } from "../src/http.server"
+import actions from "../src/detail.actions.server"
 import { failure, Market } from "../src/market"
 
 const decodeMarkets = Schema.decodeUnknownEffect(Schema.Array(Market))
@@ -27,11 +27,12 @@ const catalog = (db: Bindings["DB"]) => MarketList.toLayer(() =>
 
 export default createWorker<Bindings>(({ DB }) => {
   // Override only the catalog. The detail and trades still come from Coinbase.
-  const reads = Layer.merge(marketReads, catalog(DB))
-  const { render } = createServerEntry(app, {
-    cache: Cache.memory,
+  return createServerEntry(app, {
+    ...options,
+    appLayer: Layer.merge(marketReads, catalog(DB)),
+    queries,
+    actions,
+    requireEveryForm: true,
     scriptNonce: import.meta.env.PROD,
-    requestLayer: () => reads,
   })
-  return { render, ...marketHttp(reads) }
 }, { apiPrefixes: ["/public-demo/_data"], indexRedirect: "/public-demo/" })

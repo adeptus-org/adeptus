@@ -1,9 +1,6 @@
-import { Effect } from "effect"
+import { Effect, type Option } from "effect"
 import { LinkStatus } from "@adeptus/core"
-import type { ErrorViewProps, ViewTools } from "@adeptus/core/web"
 import { Page } from "@adeptus/core/web"
-import type { MarketError } from "./market"
-import { catalog } from "./routes"
 
 export const usd = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6, minimumFractionDigits: 2 })
 export const units = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 })
@@ -45,16 +42,17 @@ export function marketHeading(el: ElementBuilder, text: string) {
   return el("h1", { class: "view-title", tabindex: -1, "data-router-focus": "" }, text)
 }
 
-export const errorView = Page.screen<ErrorViewProps<MarketError>>((page, { el, option }) =>
-  el("section", { class: "panel message", "data-testid": "route-error", role: "alert" },
-    marketHeading(el, "Market unavailable"),
-    el("p", {}, page.error.message),
-    option(page.retry, (retry) => el("button", { type: "button", on: { click: () => retry() } }, "Retry")),
-    marketLink(el, page.href(catalog), "← All markets", "markets", "back")))
+/** Why a market page could not be drawn, with a way back to the catalog. */
+export const errorView = (ui: Page.TemplateUI, error: { readonly message: string }, retry: Option.Option<() => void>, catalog: string) =>
+  ui.el("section", { class: "panel message", "data-testid": "route-error", role: "alert" },
+    marketHeading(ui.el, "Market unavailable"),
+    ui.el("p", {}, error.message),
+    ui.option(retry, (again) => ui.el("button", { type: "button", on: { click: () => again() } }, "Retry")),
+    marketLink(ui.el, catalog, "← All markets", "markets", "back"))
 
-export const loadingView = Page.screen<ViewTools>((_, { el }) =>
-  el("p", { class: "panel message", role: "status" }, "Loading market data…"))
+export const loadingView = (ui: Page.TemplateUI) =>
+  ui.el("p", { class: "panel message", role: "status" }, "Loading market data…")
 
-export const notFoundView = Page.screen<ViewTools>((page, { el }) =>
-  el("section", { class: "panel message" }, marketHeading(el, "Page not found"),
-    marketLink(el, page.href(catalog), "← All markets", "markets", "back")))
+export const notFoundView = (ui: Page.TemplateUI, catalog: string) =>
+  ui.el("section", { class: "panel message" }, marketHeading(ui.el, "Page not found"),
+    marketLink(ui.el, catalog, "← All markets", "markets", "back"))

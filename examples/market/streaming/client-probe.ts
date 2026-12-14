@@ -2,7 +2,7 @@ import { Option, Schema } from "effect"
 import type { app } from "../src/app"
 import { MarketTrades } from "../src/data"
 import type { Trade } from "../src/market"
-import { detail } from "../src/routes"
+import { detail } from "../src/app"
 import { units, usd, utc } from "../src/ui"
 import { ServerPayload } from "@adeptus/core/server"
 import type { App, RoutesOfApp } from "@adeptus/core/web"
@@ -33,7 +33,8 @@ export function observeMarket(running: App<RoutesOfApp<typeof app>>, root: HTMLE
     payload.href !== location.pathname + location.search) throw new Error("The server state does not match this market.")
   const snapshot = () => {
     const screen = running.snapshot().screen
-    const resource = screen._tag === "Ready" && screen.routeId === detail.id ? screen.resources.trades : undefined
+    const resource = screen._tag === "Ready" && screen.routeId === detail.id && "trades" in screen.resources
+      ? screen.resources.trades : undefined
     const body = root.querySelector('[data-testid="trades"]')
     const held = running.router.store.peek(entry.key)
     const stored = Option.isSome(held) ? readTrades(held.value.data) : undefined
