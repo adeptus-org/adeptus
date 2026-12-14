@@ -11,7 +11,7 @@ export class MyProfile extends Query.Service<MyProfile>()("pilot/MyProfile", {
 export const profileRead = Query.endpoint(MyProfile, { path: "/data/my-profile", onTransportError: () => "Profile unavailable" })
 export const browserReads = MyProfile.toLayer(profileRead.fetch)
 export const rename = FormAction.define({
-  input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }), success: Profile, error: Schema.String,
+  input: Schema.Struct({ name: Schema.Trim.check(Schema.isNonEmpty()) }), success: Profile, error: Schema.String,
 })
 export const profile = Route.define({
   id: "profile", query: () => Route.query(MyProfile, {}),
