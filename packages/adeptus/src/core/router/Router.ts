@@ -27,6 +27,10 @@ import * as ResourceReads from "./resources/ResourceReads"
 import * as EntryRetention from "./history/EntryRetention"
 import * as Resources from "./resources/Resources"
 import * as Refresh from "./resources/Refresh"
+import * as Refreshes from "./resources/Refreshes"
+import * as ResourceRevalidation from "./resources/ResourceRevalidation"
+import * as ResourceSources from "./resources/ResourceSources"
+import * as ResourceStart from "./resources/ResourceStart"
 import * as Runs from "./actions/Runs"
 import * as Following from "./resources/Following"
 import * as KeysShown from "./resources/KeysShown"
@@ -163,7 +167,10 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     Layer.provideMerge(Following.layer),
     Layer.provideMerge(KeysShown.layer),
     Layer.provideMerge(Refresh.layer),
+    Layer.provideMerge(ResourceRevalidation.layer),
     Layer.provideMerge(Resources.layer),
+    Layer.provideMerge(Layer.mergeAll(ResourceStart.layer, Refreshes.layer)),
+    Layer.provideMerge(ResourceSources.layer),
     Layer.provideMerge(Loads.layer),
     Layer.provideMerge(Branches.layer(branches)),
     Layer.provideMerge(Layer.succeedContext(engine)),
