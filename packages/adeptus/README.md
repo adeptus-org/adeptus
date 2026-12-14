@@ -68,6 +68,25 @@ The page at the layout's own path is its index. The header stays mounted while t
 
 For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
 
+### Load a page's view with its data
+
+Give `view` as `Page.lazy` to keep a page's view out of the app's first chunk. Its module loads beside the page's data, once. The view's module cannot name the page's type, which refers back to it, so it types the page by what it reads:
+
+```ts
+// trail.view.ts
+import type { Page } from "@adeptus/core/web"
+
+export const trailView = (page: { readonly data: string }, { el }: Page.TemplateUI) => el("h1", {}, page.data)
+
+// app.ts
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.succeed(params.name),
+  view: Page.lazy(async () => (await import("./trail.view")).trailView),
+})
+```
+
 ### Link to filters on the current page
 
 Use `page.hrefSelf` inside a page's own initializer. It avoids the circular inference that `page.href(home, ...)` can cause inside the declaration of `home`.
