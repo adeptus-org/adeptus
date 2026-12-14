@@ -29,6 +29,11 @@ if (!app?.tree) throw new Error("Export app or a default App.define(...) from sr
 export const unsupportedBrowser =
   "This page needs a newer browser. Update this one, or open the page in a current version of Chrome, Edge, Firefox or Safari (26.2 or later)."
 
+/** What the browser's console says in development of a page the server could not draw. */
+export const undrawnWarning =
+  "Adeptus: the server could not draw this page, so its HTML has an empty outlet until this script runs. " +
+  "The dev server's terminal says why (\"The view could not be drawn on the server\"): often an element a template refuses, such as <iframe>; use Page.ref for an embed."
+
 /** Where a development reload keeps the scroll position it found. */
 export const reloadScrollKey = "adeptus:reload-scroll"
 
@@ -67,6 +72,13 @@ if (import.meta.hot) {
   mounted.then(app => DevDefects.forward(app, hot), () => undefined)
   const dispose = () => mounted.then(app => app.dispose(), () => undefined)
   import.meta.hot.dispose(dispose)
+  // A ready page the server could not draw (a template it refuses, a view that threw)
+  // is drawn here instead: in production that is a page with an empty outlet until the
+  // script runs. Say so in the console too, not only in the dev server's terminal.
+  const state = document.getElementById("router-state")?.textContent
+  if (state && /"screen":"Ready"/.test(state) && /"rendered":false/.test(state)) {
+    console.warn(${JSON.stringify(undrawnWarning)})
+  }
   // Disposing the app empties #view, and the reload would then keep a page scrolled to
   // its top: where the reader was goes through the reload in sessionStorage instead.
   const scrolled = ${JSON.stringify(reloadScrollKey)}
