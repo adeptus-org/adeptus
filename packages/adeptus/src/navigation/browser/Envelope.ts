@@ -23,9 +23,12 @@ export const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
     onSome: (commit) => ({ adeptus: info, commit }),
   })
 
-/** `data-router-link` of the element that started a navigation, of whatever document. */
-export const sourceKey = (event: NavigateEvent): Option.Option<string> =>
-  Option.fromNullishOr(event.sourceElement?.getAttribute("data-router-link"))
+/** `data-router-link` of an element that starts a navigation, of whatever document. */
+export const linkKeyOf = (source: Element | null): Option.Option<string> =>
+  Option.fromNullishOr(source?.getAttribute("data-router-link"))
+
+/** `data-router-link` of the element that started a navigation. */
+export const sourceKey = (event: NavigateEvent): Option.Option<string> => linkKeyOf(event.sourceElement)
 
 const hasAttributeReader = (value: unknown): value is Pick<Element, "getAttribute"> =>
   Predicate.isObject(value) && typeof value.getAttribute === "function"

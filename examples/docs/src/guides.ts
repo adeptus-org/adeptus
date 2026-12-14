@@ -582,10 +582,10 @@ export const troubleshooting: Article = {
     },
     {
       id: "playwright",
-      title: "Playwright waits after an enhanced form",
-      body: "A click on a submit button of an enhanced form starts a navigation event that the router cancels or holds, and Playwright can wait for a navigation that never comes. Click with `{ noWaitAfter: true }` and wait for what the reader sees instead, such as the status text or the new heading.",
+      title: "Playwright waits after a form",
+      body: "A form posted to an action is claimed as it is submitted, so a click on its button starts no navigation and Playwright waits for none. A link's navigation is held until its data is ready, and Playwright waits for it to commit. A form sent with `form.submit()` fires no `submit` event: the browser starts a navigation that the router cancels, and Chromium's automation keeps waiting for it. Send it with `requestSubmit()` or a click, and wait for what the reader sees, such as the status text or the new heading.",
       file: "test/e2e.spec.ts · Playwright",
-      code: `await page.getByRole("button", { name: "Save" }).click({ noWaitAfter: true })
+      code: `await page.getByRole("button", { name: "Save" }).click()
 await page.getByRole("status").getByText("Saved").waitFor()`,
     },
     {

@@ -49,3 +49,14 @@ export const listening = <K extends keyof NavigationEventMap>(
     Effect.sync(() => target.addEventListener(type, listener)),
     () => Effect.sync(() => target.removeEventListener(type, listener)),
   )
+
+/** A window's event listener for as long as the scope lasts. */
+export const listeningIn = <K extends keyof WindowEventMap>(
+  target: Window,
+  type: K,
+  listener: (event: WindowEventMap[K]) => void,
+) =>
+  Effect.acquireRelease(
+    Effect.sync(() => target.addEventListener(type, listener)),
+    () => Effect.sync(() => target.removeEventListener(type, listener)),
+  )

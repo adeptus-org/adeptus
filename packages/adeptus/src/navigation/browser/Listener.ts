@@ -6,13 +6,14 @@ import type { CommitMode } from "./BrowserMode"
 import * as CommitDrawing from "./CommitDrawing"
 import { drawingOf } from "../DrawingNavigation"
 import * as Emulated from "./Emulated"
-import { envelopeOf, sourceKey, sourceReplaces } from "./Envelope"
+import { envelopeOf, linkKeyOf, sourceKey, sourceReplaces } from "./Envelope"
 import type { Claims } from "./Envelope"
-import { listening } from "./Handlers"
+import { listening, listeningIn } from "./Handlers"
 import * as Inputs from "./Inputs"
 import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../../core/Navigation"
 import * as Native from "./Native"
 import * as Scroll from "./Scroll"
+import { postedOf } from "./Submissions"
 
 // What the router hears of the browser's history: each `navigate` event, taken by the
 // router to decide, held as the commit mode says, or left to the browser.
@@ -125,7 +126,19 @@ export const listen = (deps: {
       })
     }
 
+    /** A form posted to a route with an action of its intent is no navigation: the
+     * router claims it as it is submitted, before the browser starts the navigation that
+     * would send it, so no navigation is started and then cancelled. Any other form, and
+     * one posted with `form.submit()` (which fires no `submit`), is left to `navigate`. */
+    const onSubmit = (event: SubmitEvent) => {
+      const posted = Option.filter(postedOf(event, deps.window.document), ({ url }) => handler.claims(url))
+      if (Option.isSome(posted) && handler.acts?.(posted.value.url, posted.value.formData, linkKeyOf(posted.value.source), posted.value.source) === true) {
+        event.preventDefault()
+      }
+    }
+
     yield* listening(navigation, "navigate", onNavigate)
+    yield* listeningIn(deps.window, "submit", onSubmit)
     yield* Effect.addFinalizer(() => Effect.sync(() => {
       attempts.clear()
       emulated.clear()
