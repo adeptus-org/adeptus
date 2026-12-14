@@ -55,7 +55,6 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
   const entries = MutableHashMap.empty<Selection, ReturnType<typeof watch>>()
   // A contract is the same object wherever it is declared: kept by its identity.
   const forms = new Map<FormContract, ReturnType<typeof watch>>()
-  const nodes = nodesById(rootsOf(tree))
   const watcher = (key: Selection) =>
     Option.getOrElse(MutableHashMap.get(entries, key), () => {
       const entry = watch(selected(key))
@@ -64,7 +63,8 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
     })
   const formWatcher = (contract: FormContract) =>
     Option.getOrElse(Option.fromUndefinedOr(forms.get(contract)), () => {
-      const entry = watch(declaredWith(nodes, contract))
+      // The tree's routes are read only once a form is followed.
+      const entry = watch(declaredWith(nodesById(rootsOf(tree)), contract))
       forms.set(contract, entry)
       return entry
     })
