@@ -76,13 +76,32 @@ try {
   server = await createServer({ root, cacheDir, server: { open: false, port: 5274 }, logLevel: "error" })
   await server.listen()
   const address = server.resolvedUrls.local[0]
-  const rpc = async (name, args = {}, expectError = false) => {
+  // A Streamable HTTP MCP session: initialize once, then call tools within it.
+  let mcpSession
+  let id = 0
+  const mcp = async (message) => {
     const response = await request(new URL("/__adeptus/mcp", address), {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(mcpSession !== undefined && { "mcp-session-id": mcpSession, "mcp-protocol-version": "2025-11-25" }),
+      },
+      body: JSON.stringify(message),
     })
-    const { result, error } = await response.json()
+    mcpSession ??= response.headers.get("mcp-session-id") ?? undefined
+    const text = await response.text()
+    if (text === "") return undefined
+    if (!response.headers.get("content-type")?.includes("text/event-stream")) return JSON.parse(text)
+    return JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6))
+  }
+  await mcp({
+    jsonrpc: "2.0", id: ++id, method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "qa-devtools", version: "1" } },
+  })
+  await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })
+  const rpc = async (name, args = {}, expectError = false) => {
+    const { result, error } = await mcp({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } })
     assert.ok(!error, JSON.stringify(error))
     assert.equal(Boolean(result.isError), expectError, result.content[0].text.slice(0, 220))
     return JSON.parse(result.content[0].text)
