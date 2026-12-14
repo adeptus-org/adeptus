@@ -20,9 +20,9 @@ export type Startup = Data.TaggedEnum<{
   Client: { readonly hydrate: Option.Option<Hydrate> }
   Server: ServerRender
 }>
-export const Startup = Data.taggedEnum<Startup>()
+export const Startup = /*#__PURE__*/ Data.taggedEnum<Startup>()
 
-export class EngineConfig extends Context.Service<EngineConfig, {
+export class EngineConfig extends /*#__PURE__*/ Context.Service<EngineConfig, {
   readonly routes: ReadonlyArray<MountedRoute>
   /** The address the router started at: its first screen's. */
   readonly initialUrl: URL

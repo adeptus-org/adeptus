@@ -16,7 +16,7 @@ export type RouteId = typeof RouteId.Type
 
 /** The serializable name of a data entry. Routes and queries derive it.
  * A CacheKey additionally carries the contract needed to mutate the entry. */
-export const DataKey = Schema.String.pipe(Schema.brand("DataKey"))
+export const DataKey = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("DataKey"))
 export type DataKey = typeof DataKey.Type
 
 /**
@@ -24,14 +24,14 @@ export type DataKey = typeof DataKey.Type
  * and the same while one is updated in place (its data loaded again, its query
  * changed). What tells a renderer whether to draw anew.
  */
-export const ScreenId = Schema.Number.pipe(Schema.brand("ScreenId"))
+export const ScreenId = /*#__PURE__*/ Schema.Number.pipe(/*#__PURE__*/ Schema.brand("ScreenId"))
 export type ScreenId = typeof ScreenId.Type
 
 /** A navigation the router decides: each has its own, the later the greater. What
  * `origin.id` is, so an element knows the navigation it started from another's. */
-export const NavigationId = Schema.Number.pipe(Schema.brand("NavigationId"))
+export const NavigationId = /*#__PURE__*/ Schema.Number.pipe(/*#__PURE__*/ Schema.brand("NavigationId"))
 export type NavigationId = typeof NavigationId.Type
 
 /** A run of an action: each submission has its own, the later the greater. */
-export const RunId = Schema.Number.pipe(Schema.brand("RunId"))
+export const RunId = /*#__PURE__*/ Schema.Number.pipe(/*#__PURE__*/ Schema.brand("RunId"))
 export type RunId = typeof RunId.Type

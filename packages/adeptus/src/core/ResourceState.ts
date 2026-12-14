@@ -15,4 +15,4 @@ export type ResourceState<A, E> =
   | typeof ResourceLoading.Type
   | { readonly _tag: "Ready"; readonly value: A }
   | { readonly _tag: "Failed"; readonly error: LoadError<E> }
-const ResourceLoading = Schema.TaggedStruct("Loading", {})
+const ResourceLoading = /*#__PURE__*/ Schema.TaggedStruct("Loading", {})

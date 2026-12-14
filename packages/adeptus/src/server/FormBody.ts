@@ -4,7 +4,7 @@ import { Effect, Option, Schema, Stream } from "effect"
 export const DEFAULT_MAX_FORM_BYTES = 1024 * 1024
 
 /** A submission heavier than the handler accepts. Answered with 413 before it is parsed. */
-export class FormTooLarge extends Schema.TaggedError<FormTooLarge>()("FormTooLarge", {
+export class FormTooLarge extends /*#__PURE__*/ Schema.TaggedError<FormTooLarge>()("FormTooLarge", {
   limit: Schema.Number,
 }) {
   override get message() {
@@ -13,13 +13,13 @@ export class FormTooLarge extends Schema.TaggedError<FormTooLarge>()("FormTooLar
 }
 
 /** A body that could not be read or is not a form. Answered with 400. */
-export class UnreadableForm extends Schema.TaggedError<UnreadableForm>()("UnreadableForm", {}) {
+export class UnreadableForm extends /*#__PURE__*/ Schema.TaggedError<UnreadableForm>()("UnreadableForm", {}) {
   override get message() {
     return "The request body is not a readable form."
   }
 }
 
-const decodeLength = Schema.decodeUnknownOption(Schema.FiniteFromString)
+const decodeLength = /*#__PURE__*/ Schema.decodeUnknownOption(Schema.FiniteFromString)
 
 interface Read {
   size: number
@@ -28,7 +28,7 @@ interface Read {
 
 /** The request's form, read only up to `limit` bytes: a declared Content-Length over
  * it is refused before reading, and a body that grows past it is cancelled. */
-export const readForm = Effect.fnUntraced(function*(request: Request, limit: number): Effect.fn.Return<FormData, FormTooLarge | UnreadableForm> {
+export const readForm = /*#__PURE__*/ Effect.fnUntraced(function*(request: Request, limit: number): Effect.fn.Return<FormData, FormTooLarge | UnreadableForm> {
   const declared = Option.flatMap(Option.fromNullOr(request.headers.get("content-length")), decodeLength)
   if (Option.exists(declared, (length) => length > limit)) return yield* new FormTooLarge({ limit })
   const body = request.body

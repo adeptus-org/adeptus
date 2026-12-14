@@ -20,7 +20,7 @@ const npm = (cwd, ...args) => execFileSync("npm", args, { cwd, stdio: "inherit",
 const text = file => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.
-const clientBudget = 152_000
+const clientBudget = 149_600
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

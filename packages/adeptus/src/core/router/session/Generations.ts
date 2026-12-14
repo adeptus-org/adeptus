@@ -27,7 +27,7 @@ export interface Generations {
 
 /** The router's generations, each a scope under the router's own: the current one
  * ready at once, and a new one made for each change of session. */
-export const make = Effect.fnUntraced(function*(initialIdentity: string): Effect.fn.Return<Generations, never, Scope.Scope> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialIdentity: string): Effect.fn.Return<Generations, never, Scope.Scope> {
   const scope = yield* Scope.Scope
   const identity = MutableRef.make(initialIdentity)
   const newGeneration: Effect.Effect<Generation> = Effect.gen(function*() {
@@ -49,6 +49,6 @@ export const make = Effect.fnUntraced(function*(initialIdentity: string): Effect
 })
 
 /** The router's generations: the work of the session on display, and a new one for the next. */
-export class Lifetimes extends Context.Service<Lifetimes, Generations>()("adeptus/router/Lifetimes") {}
+export class Lifetimes extends /*#__PURE__*/ Context.Service<Lifetimes, Generations>()("adeptus/router/Lifetimes") {}
 
 export const layer = (initialIdentity: string) => Layer.effect(Lifetimes, make(initialIdentity))

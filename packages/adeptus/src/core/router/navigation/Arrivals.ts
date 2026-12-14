@@ -87,7 +87,7 @@ export interface Arrivals {
   readonly waited: (to: Destination, load: Load, force: boolean, restored: Option.Option<Restored>) => Effect.Effect<Decision>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
   const { now, publish, publishScreen, publishFailure, behindScreen, lastShown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
@@ -351,6 +351,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** How a destination arrives: drawn at once, or once its reads are in. */
-export class ScreenArrivals extends Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}
+export class ScreenArrivals extends /*#__PURE__*/ Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}
 
-export const layer = Layer.effect(ScreenArrivals, make())
+export const layer = /*#__PURE__*/ Layer.effect(ScreenArrivals, make())

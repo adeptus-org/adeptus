@@ -33,7 +33,7 @@ export type { HandlerOptions } from "./HandlerOptions"
 
 // CSP accepts standard and URL-safe base64. Validate middleware input before putting
 // it into both an HTML attribute and an HTTP header.
-const decodeNonce = Schema.decodeUnknownSync(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/_-]+={0,2}$/u)))
+const decodeNonce = /*#__PURE__*/ Schema.decodeUnknownSync(/*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^[A-Za-z0-9+/_-]+={0,2}$/u)))
 
 function nonceFor(option: boolean | ((request: Request) => string) | undefined, request: Request) {
   if (Predicate.isFunction(option)) return decodeNonce(option(request))

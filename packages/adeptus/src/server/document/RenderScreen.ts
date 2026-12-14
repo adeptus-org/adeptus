@@ -66,7 +66,7 @@ export interface MountedViews {
 /** Compose the same page, frame and outer layouts that the browser mounts. Only
  * the resource states whose query values can ship are visible to the renderer. None
  * if any of them is not written: the client draws the screen. */
-export const writeScreen = Effect.fnUntraced(function*<E>(
+export const writeScreen = /*#__PURE__*/ Effect.fnUntraced(function*<E>(
   renderer: ViewRendererShape,
   screen: DocumentScreen<E>, lookup: Lookup, fallbacks: Fallbacks<E>,
   tools: Pick<ViewTools, "href" | "url" | "services">, render: RenderId,

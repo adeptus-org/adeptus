@@ -33,7 +33,7 @@ type ReadyData = typeof ReadyScreen.Type
 // What a view shows of its route -------------------------------------------------
 
 /** What a view on screen shows of its route, and is told of when it changes. */
-export const Content = Schema.Struct({
+export const Content = /*#__PURE__*/ Schema.Struct({
   /** The store key of its data: another when its query reads another. */
   key: ReadyScreen.fields.key,
   data: ReadyScreen.fields.data,
@@ -67,7 +67,7 @@ export const told = (shown: Content, next: Content): Option.Option<Content> =>
 // What is on screen --------------------------------------------------------------
 
 /** A layout on screen, as the decision reads it. */
-export const MountedLayout = Schema.Struct({
+export const MountedLayout = /*#__PURE__*/ Schema.Struct({
   routeId: LayoutScreen.fields.routeId,
   key: LayoutScreen.fields.key,
   /** What it was drawn for, when its level holds services: see `sameLayout`. */
@@ -80,7 +80,7 @@ export const MountedLayout = Schema.Struct({
 export type MountedLayout = typeof MountedLayout.Type
 
 /** A route's frame on screen. */
-export const MountedFrame = Schema.Struct({
+export const MountedFrame = /*#__PURE__*/ Schema.Struct({
   routeId: ReadyScreen.fields.routeId,
   href: ReadyScreen.fields.href,
 })
@@ -88,20 +88,20 @@ export type MountedFrame = typeof MountedFrame.Type
 
 /** The page on screen: the screen it is of, by its id, and what it shows of its route
  * (only a ready one shows any). */
-export const MountedPage = Schema.Struct({
+export const MountedPage = /*#__PURE__*/ Schema.Struct({
   screenId: ReadyScreen.fields.screenId,
-  content: Schema.Option(Content),
+  content: /*#__PURE__*/ Schema.Option(Content),
 })
 export type MountedPage = typeof MountedPage.Type
 
 /** What is on screen. */
-export const Mounted = Schema.Struct({
+export const Mounted = /*#__PURE__*/ Schema.Struct({
   /** The layouts on screen, outermost first. */
-  levels: Schema.Array(MountedLayout),
+  levels: /*#__PURE__*/ Schema.Array(MountedLayout),
   /** The page drawn: none before the first. */
-  page: Schema.Option(MountedPage),
+  page: /*#__PURE__*/ Schema.Option(MountedPage),
   /** The frame around the page, if it is still in the document. */
-  frame: Schema.Option(MountedFrame),
+  frame: /*#__PURE__*/ Schema.Option(MountedFrame),
 })
 export type Mounted = typeof Mounted.Type
 
@@ -146,11 +146,11 @@ export interface PageKit {
 /** A page ready to be drawn: its view chosen, and the props its state gives it. */
 export type PageDraw = (kit: PageKit) => Node
 /** As a schema: a function. */
-const PageDraw = Schema.declare((value): value is PageDraw => Predicate.isFunction(value))
+const PageDraw = /*#__PURE__*/ Schema.declare((value): value is PageDraw => Predicate.isFunction(value))
 
 /** A route's frame ready to be drawn, with the params and query of its screen. */
 export type FrameDraw = (tools: ViewTools, adopt: Option.Option<Element>) => Node
-const FrameDraw = Schema.declare((value): value is FrameDraw => Predicate.isFunction(value))
+const FrameDraw = /*#__PURE__*/ Schema.declare((value): value is FrameDraw => Predicate.isFunction(value))
 
 const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>, renderer: ViewRendererShape): PageDraw =>
   Option.match(views(screen.routeId), {
@@ -217,17 +217,17 @@ export const pageOf = <E>(
 // The route's frame --------------------------------------------------------------
 
 /** What becomes of the frame around the page when another page is drawn. */
-export const FramePlan = Schema.Union([
+export const FramePlan = /*#__PURE__*/ Schema.Union([
   /** The page is drawn with no frame around it: one on screen goes. */
-  Schema.TaggedStruct("None", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("None", {}),
   /** The frame on screen is the route's, at the same address: the page goes in its slot. */
-  Schema.TaggedStruct("Keep", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Keep", {}),
   /** The route's frame is drawn, and the page in its slot. */
-  Schema.TaggedStruct("Mount", {
+  /*#__PURE__*/ Schema.TaggedStruct("Mount", {
     ...MountedFrame.fields,
     draw: FrameDraw,
   }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type FramePlan = typeof FramePlan.Type
 
 /** A frame is drawn with the params and query of a route's own screen: an address
@@ -257,25 +257,25 @@ export const frameOf = (
 // The plan -----------------------------------------------------------------------
 
 /** What the outlet does for a state of the router. */
-export const Plan = Schema.Union([
+export const Plan = /*#__PURE__*/ Schema.Union([
   /** The page on screen stays, under the layouts it has: nothing of it is mounted,
    * and it is told its content if that changed. Its frame is drawn again around it
    * when the address it was drawn for is another (a search of the same screen). */
-  Schema.TaggedStruct("Keep", {
-    layouts: Schema.Array(LayoutScreen),
-    tell: Schema.Option(Content),
+  /*#__PURE__*/ Schema.TaggedStruct("Keep", {
+    layouts: /*#__PURE__*/ Schema.Array(LayoutScreen),
+    tell: /*#__PURE__*/ Schema.Option(Content),
     frame: FramePlan,
   }),
   /** Another page is drawn, under the first `kept` layouts on screen; the rest of
    * `layouts` are mounted anew. */
-  Schema.TaggedStruct("Mount", {
-    layouts: Schema.Array(LayoutScreen),
+  /*#__PURE__*/ Schema.TaggedStruct("Mount", {
+    layouts: /*#__PURE__*/ Schema.Array(LayoutScreen),
     kept: Schema.Number,
     frame: FramePlan,
     draw: PageDraw,
-    content: Schema.Option(Content),
+    content: /*#__PURE__*/ Schema.Option(Content),
   }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type Plan = typeof Plan.Type
 
 /** What a screen's page shows of its route: only a ready one shows any. */

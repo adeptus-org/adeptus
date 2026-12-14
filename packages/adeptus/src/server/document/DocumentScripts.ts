@@ -9,7 +9,7 @@ import { serializeLate } from "./RenderPayload"
 
 /** What the page needs before its first late entry: nothing, the queue that takes the
  * entries, or that queue and the patches of streamed regions too. */
-export const Tail = Schema.Literals(["None", "Queue", "QueueAndPatches"])
+export const Tail = /*#__PURE__*/ Schema.Literals(["None", "Queue", "QueueAndPatches"])
 export type Tail = typeof Tail.Type
 
 /** The scripts the page needs before its late entries. */

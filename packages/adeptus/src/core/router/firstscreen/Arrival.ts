@@ -4,16 +4,16 @@ import type { InitialDatum, LateEntry } from "../../ServerPayload"
 import { Lifetime } from "../../store/Store"
 
 /** What the server's pending resource supplied to its mounted binding. */
-export const Arrival = Schema.Union([
-  Schema.TaggedStruct("Missing", {}),
-  Schema.TaggedStruct("Once", { value: Schema.Unknown }),
+export const Arrival = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Missing", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Once", { value: Schema.Unknown }),
   // A no-cache response already answered this request. Its next read
   // revalidates even when the screen was restored from history.
-  Schema.TaggedStruct("Adopted", { staleOnArrival: Schema.optionalKey(Schema.Literal(true)) }),
-  Schema.TaggedStruct("Expired", {}),
-  Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number, staleOnArrival: Schema.optionalKey(Schema.Literal(true)) }),
-  Schema.TaggedStruct("Failed", { error: LoadError }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+  /*#__PURE__*/ Schema.TaggedStruct("Adopted", { staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Expired", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number, staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", { error: LoadError }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type Arrival = typeof Arrival.Type
 export const missing = { _tag: "Missing" } as const
 /** no-cache and staleTime: 0 supply an answer for this read but no freshness

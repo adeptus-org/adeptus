@@ -39,7 +39,7 @@ export interface ResourceStarts {
   readonly startResources: (at: Found, url: URL, data: unknown, into: Started) => Effect.Effect<void>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { server } = yield* EngineConfig
@@ -73,6 +73,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** A destination's resources, started before its navigation commits. */
-export class ResourceStart extends Context.Service<ResourceStart, ResourceStarts>()("adeptus/router/ResourceStart") {}
+export class ResourceStart extends /*#__PURE__*/ Context.Service<ResourceStart, ResourceStarts>()("adeptus/router/ResourceStart") {}
 
-export const layer = Layer.effect(ResourceStart, make())
+export const layer = /*#__PURE__*/ Layer.effect(ResourceStart, make())

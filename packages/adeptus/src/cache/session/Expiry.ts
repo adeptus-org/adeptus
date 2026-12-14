@@ -14,7 +14,7 @@ import type { State } from "./State"
 
 type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch">
 
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
   const { batches } = yield* SessionInputs
@@ -98,6 +98,6 @@ export const make = Effect.gen(function*() {
 
 export type Expiry = Effect.Success<typeof make>
 
-export class SessionExpiry extends Context.Service<SessionExpiry, Expiry>()("adeptus/cache/SessionExpiry") {}
+export class SessionExpiry extends /*#__PURE__*/ Context.Service<SessionExpiry, Expiry>()("adeptus/cache/SessionExpiry") {}
 
-export const layer = Layer.effect(SessionExpiry, make)
+export const layer = /*#__PURE__*/ Layer.effect(SessionExpiry, make)

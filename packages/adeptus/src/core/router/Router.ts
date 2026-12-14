@@ -110,7 +110,7 @@ interface Engine<R> {
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
-const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
+const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
   start: Config.Startup,
@@ -371,7 +371,7 @@ export const Service = <Self>() =>
   const Base = Context.Service<Self, RouterOf<Rt, Services, Reads, Layouts>>()(id)
   return class extends Base {
     static readonly tree = tree
-    static readonly layer = Layer.effect(Base, make({ routes: tree }))
+    static readonly layer = /*#__PURE__*/ Layer.effect(Base, make({ routes: tree }))
   }
 }
 

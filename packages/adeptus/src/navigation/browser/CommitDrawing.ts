@@ -13,7 +13,7 @@ import { ScrollPositions } from "./Scroll"
 const redirectOf = (decided: Option.Option<Decision>): ReadonlyArray<Redirect> =>
   Option.toArray(Option.filter(decided, (decision): decision is Redirect => decision._tag === "Redirect"))
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { handle, runner } = yield* HistoryRunner
   const { scrolled } = yield* ScrollPositions
   const drawn = (decided: Option.Option<Decision>, event: NavigateEvent, drawing: Drawing): Effect.Effect<void> =>
@@ -33,6 +33,6 @@ export const make = Effect.fnUntraced(function*() {
   return { drawn, commitHandler }
 })
 
-export class CommitDrawing extends Context.Service<CommitDrawing, Effect.Success<ReturnType<typeof make>>>()("adeptus/navigation/browser/CommitDrawing") {}
+export class CommitDrawing extends /*#__PURE__*/ Context.Service<CommitDrawing, Effect.Success<ReturnType<typeof make>>>()("adeptus/navigation/browser/CommitDrawing") {}
 
-export const layer = Layer.effect(CommitDrawing, make())
+export const layer = /*#__PURE__*/ Layer.effect(CommitDrawing, make())

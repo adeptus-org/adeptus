@@ -11,7 +11,7 @@ import type { Entry, Held, State } from "./State"
 // One session's entries in memory: the state they are kept in, the clock they are
 // timed by, who reads or uses each, the locks a write takes, and who is told of a change.
 
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const deps = yield* SessionInputs
   // What the storage says of a key's version: all these entries ask of it.
   const { version } = yield* SessionStorage
@@ -82,6 +82,6 @@ export const make = Effect.gen(function*() {
 export type Entries = Effect.Success<typeof make>
 
 /** One session's entries in memory, as every other piece of it reads them. */
-export class SessionEntries extends Context.Service<SessionEntries, Entries>()("adeptus/cache/SessionEntries") {}
+export class SessionEntries extends /*#__PURE__*/ Context.Service<SessionEntries, Entries>()("adeptus/cache/SessionEntries") {}
 
-export const layer = Layer.effect(SessionEntries, make)
+export const layer = /*#__PURE__*/ Layer.effect(SessionEntries, make)

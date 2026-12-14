@@ -13,7 +13,7 @@ const added = (before: Context.Context<never>, after: Context.Context<never>) =>
 
 /** Time one level, including its providers, up to the point it opens or refuses.
  * Reusing an existing scope has no build time. */
-export const make = Effect.map(JournalWriter, ({ write }) => {
+export const make = /*#__PURE__*/ Effect.map(JournalWriter, ({ write }) => {
   const closed = (route: RouteId) => write({ _tag: "ScopeChanged", route, action: "closed" })
   const authorizedOnServer = (route: RouteId, href: string) => write({ _tag: "GuardEvaluated", route, href, outcome: "reused" })
   const reused = (route: RouteId, before: Context.Context<never>, after: Context.Context<never>) =>

@@ -5,7 +5,7 @@ import type { Invalidated } from "../query/RouteQuery"
 import type { FormRequestError } from "./FormAction"
 
 /** A form's fields, by name, as an action receives them before its own schema. */
-export const FormFields = Schema.Record(Schema.String, Schema.String)
+export const FormFields = /*#__PURE__*/ Schema.Record(Schema.String, Schema.String)
 export type FormFields = typeof FormFields.Type
 
 /** The input codec sees text fields. Files remain available in the original FormData. */
@@ -44,8 +44,8 @@ export const formContractOf = (spec: {
 }
 
 /** One field the form's input schema refused: its path (the field's name first) and why. */
-export const FieldIssue = Schema.Struct({
-  path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
+export const FieldIssue = /*#__PURE__*/ Schema.Struct({
+  path: /*#__PURE__*/ Schema.Array(/*#__PURE__*/ Schema.Union([Schema.String, Schema.Number])),
   message: Schema.String,
 })
 export type FieldIssue = typeof FieldIssue.Type
@@ -152,14 +152,14 @@ export const prepareFormAction = <A, E, R>(action: BuiltAction<Values, unknown, 
 export type ActionInput<S> = S extends Schema.Codec<infer I, infer _Encoded> ? I : FormFields
 
 /** One value a form sends under a name: text, or a file. */
-export const FieldValue = Schema.Union([Schema.String, Schema.File])
+export const FieldValue = /*#__PURE__*/ Schema.Union([Schema.String, Schema.File])
 export type FieldValue = typeof FieldValue.Type
 
 /** What an action's schema decodes from: a form's fields, by name. A name sent once
  * holds its value, text or a file; a name sent more than once (checkboxes, a multiple
  * select, a file input with `multiple`) holds them all, in order. `FormAction.many`
  * decodes either as a list. */
-export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Schema.Union([FieldValue, Schema.Array(FieldValue)])))
+export const ActionFields = /*#__PURE__*/ Schema.Record(Schema.String, /*#__PURE__*/ Schema.UndefinedOr(/*#__PURE__*/ Schema.Union([FieldValue, /*#__PURE__*/ Schema.Array(FieldValue)])))
 export type ActionFields = typeof ActionFields.Type
 
 /** A posted form's fields, but its `intent`, as an action's schema decodes them. */

@@ -36,7 +36,7 @@ const ready = (value: unknown, entry: LateAnswer["entry"]): LateAnswer => ({
 
 /** Authorize before encoding or drawing. A deliberate omission has no
  * renderable state. A codec failure is reported separately. */
-export const prepareLate = Effect.fnUntraced(function*(pending: Pending, disclosed: ReadonlySet<string>) {
+export const prepareLate = /*#__PURE__*/ Effect.fnUntraced(function*(pending: Pending, disclosed: ReadonlySet<string>) {
   const { key, query } = pending
   const start = yield* Clock.monotonicTimeNanos
   const read = yield* Effect.exit(pending.read)

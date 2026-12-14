@@ -19,7 +19,7 @@ export { DrawingNavigation } from "../DrawingNavigation"
 export type { Drawing } from "../DrawingNavigation"
 export { handlerOf } from "./Handlers"
 
-const makeBrowser = Effect.fnUntraced(function*(preferred: CommitMode | undefined, of: Option.Option<Window>) {
+const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitMode | undefined, of: Option.Option<Window>) {
     // The window whose history it is: the one given, else the page's own.
     const window = yield* Effect.fromOption(Option.orElse(of, windowHere), () => new NavigationUnsupported())
     const navigation = yield* Effect.fromOption(historyOf(window), () => new NavigationUnsupported())

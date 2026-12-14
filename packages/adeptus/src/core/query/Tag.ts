@@ -11,7 +11,7 @@ import type { ArgsSchema, NoServices } from "./Types"
  * action's `invalidates`, and prefixed with `tag:` so it never collides with cache keys
  * or per-query tags (`query:…`).
  */
-export const QueryTag = Schema.String.pipe(Schema.brand("QueryTag"))
+export const QueryTag = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("QueryTag"))
 export type QueryTag = typeof QueryTag.Type
 
 /**
@@ -29,7 +29,7 @@ export interface ParameterizedTag<Args> {
   readonly make: (args: Args) => Effect.Effect<QueryTag, InvalidQueryArgs>
 }
 
-const makeTag = Schema.decodeSync(QueryTag)
+const makeTag = /*#__PURE__*/ Schema.decodeSync(QueryTag)
 const tagPrefix = (name: string): QueryTag => makeTag(`tag:${name}`)
 
 /** What separates a tag's levels: a parameterized tag is its base, this, then its arguments. */

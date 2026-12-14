@@ -195,7 +195,7 @@ export type Answer = Data.TaggedEnum<{
     readonly fallback: Response
   }
 }>
-export const Answer = Data.taggedEnum<Answer>()
+export const Answer = /*#__PURE__*/ Data.taggedEnum<Answer>()
 export type Rejected = Data.TaggedEnum.Value<Answer, "Rejected">
 const answered = (response: Response): Answer => Answer.Answered({ response })
 /** The response an answer is when no page is drawn for it: a rejected form's form page. */

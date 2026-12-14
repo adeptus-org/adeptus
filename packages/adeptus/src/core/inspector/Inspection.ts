@@ -24,6 +24,13 @@ interface Inspection {
 
 const disabled: Inspection = { stateAt: Option.none, attach: () => Effect.void }
 
+/** The inspection a router gets: the inspector's own, when one watches with it. The
+ * router keeps its public stateAt operation even without one: no observer, history
+ * buffer, or handle is installed then. */
+export const make = (servicesFor: (at: Found) => Context.Context<never>) =>
+  Effect.flatMap(RouterInspector, (inspector) =>
+    inspector.enabled && inspector.inspection !== undefined ? inspector.inspection(servicesFor) : Effect.succeed(disabled))
+
 const serviceKeysOf = (ctx: Context.Context<never>) =>
   Array.from(ctx.mapUnsafe.keys()).filter(key => typeof key === "string" && !key.startsWith("effect/") && !key.startsWith("adeptus/")).sort()
 
@@ -45,7 +52,7 @@ const describeOrigin = (origin: NonNullable<State["origin"]>): OriginInfo => ({
 
 /** A live snapshot reads the current screen independently of recorded history.
  * Overlay serialization and cache inspection only run on demand. */
-const snapshot = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
+const snapshot = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
   const { routes } = yield* EngineConfig
@@ -82,11 +89,11 @@ const snapshot = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context
   })
 })
 
-/** The router keeps its public stateAt operation even with no inspector. In that
- * case no observer, history buffer, or handle is installed. */
-export const make = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
+/** What a router hands an inspector: its recorded states, and the handle a tool asks
+ * it through. The implementation travels with the devtools layer
+ * (`RouterInspector.inspection`), so an app built without one leaves it out. */
+export const inspection = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
   const inspector = yield* RouterInspector
-  if (!inspector.enabled) return disabled
   const { stateAt, diffAt } = yield* record
   const inspect = yield* snapshot(servicesFor)
   const cache = yield* Cache

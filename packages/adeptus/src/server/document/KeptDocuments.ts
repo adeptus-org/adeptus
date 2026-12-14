@@ -4,16 +4,16 @@ import { directivesOf, Seconds } from "../../core/cache/Freshness"
 
 /** What a shared cache reads of a document's `Cache-Control`: whether anyone may keep
  * it, and for how long it is fresh and then served stale while it is drawn again. */
-const SharedControl = Schema.Struct({
-  public: Schema.optionalKey(Schema.Literal(true)),
-  private: Schema.optionalKey(Schema.Unknown),
-  "no-store": Schema.optionalKey(Schema.Unknown),
-  "no-cache": Schema.optionalKey(Schema.Unknown),
-  "max-age": Schema.optionalKey(Seconds),
-  "s-maxage": Schema.optionalKey(Seconds),
-  "stale-while-revalidate": Schema.optionalKey(Seconds),
+const SharedControl = /*#__PURE__*/ Schema.Struct({
+  public: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
+  private: /*#__PURE__*/ Schema.optionalKey(Schema.Unknown),
+  "no-store": /*#__PURE__*/ Schema.optionalKey(Schema.Unknown),
+  "no-cache": /*#__PURE__*/ Schema.optionalKey(Schema.Unknown),
+  "max-age": /*#__PURE__*/ Schema.optionalKey(Seconds),
+  "s-maxage": /*#__PURE__*/ Schema.optionalKey(Seconds),
+  "stale-while-revalidate": /*#__PURE__*/ Schema.optionalKey(Seconds),
 })
-const decodeControl = Schema.decodeUnknownOption(SharedControl)
+const decodeControl = /*#__PURE__*/ Schema.decodeUnknownOption(SharedControl)
 
 /** How long a document may be kept, in milliseconds: fresh, then stale. */
 interface Lifetime {
@@ -75,7 +75,7 @@ const keepsNothing: KeptDocumentsShape = {
 
 /** The documents a server keeps between requests, as a shared cache would: only those
  * whose headers say anyone may keep them. None unless a server is given `memory`. */
-export const KeptDocuments = Context.Reference<KeptDocumentsShape>("adeptus/server/KeptDocuments", {
+export const KeptDocuments = /*#__PURE__*/ Context.Reference<KeptDocumentsShape>("adeptus/server/KeptDocuments", {
   defaultValue: () => keepsNothing,
 })
 

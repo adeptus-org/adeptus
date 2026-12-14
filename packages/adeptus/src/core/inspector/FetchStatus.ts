@@ -5,9 +5,9 @@ import { HttpStatus, type ReadDetails } from "../journal/Event"
 import { RouterJournal } from "../journal/Journal"
 import { LoadAttempt } from "../store/LoadAttempt"
 
-const isStatus = Schema.is(HttpStatus)
+const isStatus = /*#__PURE__*/ Schema.is(HttpStatus)
 
-class Observation extends Context.Service<Observation, {
+class Observation extends /*#__PURE__*/ Context.Service<Observation, {
   readonly owner: NonNullable<typeof LoadAttempt.Service>
   readonly wrap: (send: typeof fetch) => typeof fetch
 }>()("adeptus/inspector/FetchStatus") {}
@@ -45,7 +45,7 @@ const measured = <A, E, R>(work: Effect.Effect<A, E, R>, report: (details: ReadD
   capture(work, (_, details) => report(details))
 
 /** Select once at router assembly. Disabled journals keep the original effect. */
-export const loader = Effect.map(RouterJournal, (journal): typeof measured =>
+export const loader = /*#__PURE__*/ Effect.map(RouterJournal, (journal): typeof measured =>
   Bool.match(journal.enabled, { onTrue: () => measured, onFalse: () => identity }))
 
 /** A nested read inherits its parent's context but owns another attempt.

@@ -35,11 +35,11 @@ type Held =
 const PHASE = 2 ** 30
 
 /** What the running fiber holds of each lock, and the fibers it starts inside one. */
-const Holding = Context.Reference<ReadonlyMap<object, Held>>("adeptus/cache/CommitLock/Holding", {
+const Holding = /*#__PURE__*/ Context.Reference<ReadonlyMap<object, Held>>("adeptus/cache/CommitLock/Holding", {
   defaultValue: () => new Map(),
 })
 
-export const make: Effect.Effect<CommitLock> = Effect.gen(function*() {
+export const make: Effect.Effect<CommitLock> = /*#__PURE__*/ Effect.gen(function*() {
   const phase = yield* Semaphore.make(PHASE)
   const turnstile = yield* Semaphore.make(1)
   // This lock, among those a fiber holds.

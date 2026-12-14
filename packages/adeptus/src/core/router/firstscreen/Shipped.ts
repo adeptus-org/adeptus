@@ -48,7 +48,7 @@ export interface Shipped extends InitialAnswers.InitialAnswers, Reservations.Res
 
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const journal = yield* Effect.serviceOption(JournalWriter)
   const adoption = yield* Adoption.make(store)
@@ -85,6 +85,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** What a server's render shipped, as the engine asks it. */
-export class ShippedAnswers extends Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
+export class ShippedAnswers extends /*#__PURE__*/ Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
 
-export const layer = Layer.effect(ShippedAnswers, make())
+export const layer = /*#__PURE__*/ Layer.effect(ShippedAnswers, make())

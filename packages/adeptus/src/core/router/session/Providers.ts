@@ -45,7 +45,7 @@ export interface Registry {
   readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
 }
 
-const make: Effect.Effect<Registry, never, Scope.Scope> = Effect.gen(function*() {
+const make: Effect.Effect<Registry, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   // RcMap owns the scope. A fresh symbol distinguishes two instances even
   // while their empty scopes are structurally equal.
   const retained = yield* RcMap.make({ lookup: (_id: symbol) => Effect.scope })
@@ -78,7 +78,7 @@ const make: Effect.Effect<Registry, never, Scope.Scope> = Effect.gen(function*()
   return { acquire, retain, borrow }
 })
 
-export class Providers extends Context.Service<Providers, Registry>()("adeptus/router/Providers") {}
+export class Providers extends /*#__PURE__*/ Context.Service<Providers, Registry>()("adeptus/router/Providers") {}
 
 /** Built before the router's generations so it closes after their requests. */
-export const layer = Layer.effect(Providers, make)
+export const layer = /*#__PURE__*/ Layer.effect(Providers, make)

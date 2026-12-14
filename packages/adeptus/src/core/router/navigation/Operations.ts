@@ -40,7 +40,7 @@ export interface Operations {
 /** The navigations someone waits for (`router.navigate`), told how each ended: the
  * whole protocol of one, from its start to its answer, through its redirects. Those
  * still waiting when the router stops are told they were aborted. */
-export const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations, never, Scope.Scope> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Return<Operations, never, Scope.Scope> {
   const tokens = MutableHashMap.empty<string, Operation>()
   /** Work started from history/renderer callbacks, detached from the caller's span and ended with the router. */
   const fork = yield* detached(FiberSet.makeRuntime<never>())
@@ -117,6 +117,6 @@ export const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations, 
 })
 
 /** The operations that wait for a navigation's outcome: whoever asked is told how it ended. */
-export class NavigationOperations extends Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
+export class NavigationOperations extends /*#__PURE__*/ Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
 
-export const layer = Layer.effect(NavigationOperations, make())
+export const layer = /*#__PURE__*/ Layer.effect(NavigationOperations, make())

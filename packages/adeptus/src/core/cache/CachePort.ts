@@ -118,6 +118,6 @@ export interface CacheEvents {
  * implements all of them; code that needs one face is typed by that face alone. */
 export interface CachePort extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
 
-export class Cache extends Context.Service<Cache, CachePort>()("adeptus/Cache") {}
+export class Cache extends /*#__PURE__*/ Context.Service<Cache, CachePort>()("adeptus/Cache") {}
 
 export type CacheShape = Cache["Service"]

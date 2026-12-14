@@ -18,7 +18,7 @@ export interface Retention {
   readonly forgetsStored: boolean
 }
 
-export class SessionInputs extends Context.Service<SessionInputs, {
+export class SessionInputs extends /*#__PURE__*/ Context.Service<SessionInputs, {
   readonly clock: Clock.Clock
   /** What the consumers of the cache still show: what keeps an entry. */
   readonly consumers: ReadonlySet<(key: string) => boolean>

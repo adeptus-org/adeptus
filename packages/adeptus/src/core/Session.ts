@@ -20,7 +20,7 @@ export type Identity = typeof Identity.Type
  * and followed from then on: given to the router's Layer, never beside it. An app
  * with no session says so with `anonymous`; `start` does it for one that gives none.
  */
-export class SessionIdentity extends Context.Service<SessionIdentity, {
+export class SessionIdentity extends /*#__PURE__*/ Context.Service<SessionIdentity, {
   readonly current: Effect.Effect<Identity>
   readonly changes: Stream.Stream<Identity>
 }>()("adeptus/SessionIdentity") {}

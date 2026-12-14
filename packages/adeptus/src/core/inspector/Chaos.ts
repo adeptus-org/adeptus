@@ -2,7 +2,7 @@ import { Clock, Context, Deferred, Effect, Layer, Ref, Schema } from "effect"
 import type { SimulatedWait } from "../journal/Event"
 
 /** What a chaos rule intercepts: a route's loader or an action's run. */
-export const ChaosTarget = Schema.Literals(["loader", "action"])
+export const ChaosTarget = /*#__PURE__*/ Schema.Literals(["loader", "action"])
 export type ChaosTarget = typeof ChaosTarget.Type
 
 /**
@@ -10,19 +10,19 @@ export type ChaosTarget = typeof ChaosTarget.Type
  * by `delayMillis`, freezes them in flight (`hold`) until released, or forces a failure
  * (`fail`). `match` matches a route id, cache key, or action intent (or `"*"` for all).
  */
-export const ChaosRule = Schema.Struct({
+export const ChaosRule = /*#__PURE__*/ Schema.Struct({
   id: Schema.String,
   target: ChaosTarget,
   match: Schema.String,
-  enabled: Schema.optionalKey(Schema.Boolean),
-  delayMillis: Schema.optionalKey(Schema.Number),
-  hold: Schema.optionalKey(Schema.Boolean),
-  fail: Schema.optionalKey(Schema.String),
+  enabled: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
+  delayMillis: /*#__PURE__*/ Schema.optionalKey(Schema.Number),
+  hold: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
+  fail: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 export type ChaosRule = typeof ChaosRule.Type
 
 /** An in-flight loader or action currently frozen by a `hold` chaos rule. */
-export const HeldCall = Schema.Struct({
+export const HeldCall = /*#__PURE__*/ Schema.Struct({
   id: Schema.String,
   target: ChaosTarget,
   route: Schema.String,
@@ -32,7 +32,7 @@ export const HeldCall = Schema.Struct({
 export type HeldCall = typeof HeldCall.Type
 
 /** Synthetic failure injected by a `fail` chaos rule. */
-export class ChaosError extends Schema.TaggedError<ChaosError>()("ChaosError", {
+export class ChaosError extends /*#__PURE__*/ Schema.TaggedError<ChaosError>()("ChaosError", {
   target: ChaosTarget,
   match: Schema.String,
   message: Schema.String,
@@ -61,17 +61,17 @@ export interface ChaosController {
 
 export const noop: ChaosController = {
   enabled: false,
-  rules: Effect.succeed([]),
+  rules: /*#__PURE__*/ Effect.succeed([]),
   setRule: () => Effect.void,
   removeRule: () => Effect.void,
   clearRules: Effect.void,
-  held: Effect.succeed([]),
+  held: /*#__PURE__*/ Effect.succeed([]),
   release: () => Effect.succeed(false),
-  releaseAll: Effect.succeed(0),
+  releaseAll: /*#__PURE__*/ Effect.succeed(0),
   intercept: () => (effect) => effect,
 }
 
-export const RouterChaos = Context.Reference<ChaosController>("adeptus/RouterChaos", {
+export const RouterChaos = /*#__PURE__*/ Context.Reference<ChaosController>("adeptus/RouterChaos", {
   defaultValue: () => noop,
 })
 
@@ -89,7 +89,7 @@ interface HeldEntry {
   readonly gate: Deferred.Deferred<void>
 }
 
-export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
+export const make: Effect.Effect<ChaosController> = /*#__PURE__*/ Effect.gen(function*() {
   const rulesRef = yield* Ref.make<ReadonlyArray<ChaosRule>>([])
   const heldRef = yield* Ref.make<ReadonlyMap<string, HeldEntry>>(new Map())
   const seqRef = yield* Ref.make(0)
@@ -179,4 +179,4 @@ export const make: Effect.Effect<ChaosController> = Effect.gen(function*() {
   }
 })
 
-export const layer: Layer.Layer<never> = Layer.effect(RouterChaos, make)
+export const layer: Layer.Layer<never> = /*#__PURE__*/ Layer.effect(RouterChaos, make)

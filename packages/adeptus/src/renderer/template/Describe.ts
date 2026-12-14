@@ -26,7 +26,7 @@ import type { Kept } from "./Kept"
 type State = ResourceState<unknown, unknown>
 
 /** What a state shows: compared by identity, as the router keeps it. */
-const shownOf: (state: State) => unknown = Match.valueTags({
+const shownOf: (state: State) => unknown = /*#__PURE__*/ Match.valueTags({
   Loading: () => undefined,
   Ready: (ready) => ready.value,
   Failed: (failed) => failed.error,

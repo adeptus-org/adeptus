@@ -34,7 +34,7 @@ export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> 
  * does, and `StoreShape` is derived from it. Its Layers say where it keeps what it
  * holds.
  */
-export class Store extends Context.Service<Store, StoreOperations>()("adeptus/Store") {}
+export class Store extends /*#__PURE__*/ Context.Service<Store, StoreOperations>()("adeptus/Store") {}
 
 /** What the store does: the service's own shape, derived from its tag. */
 export type StoreShape = Store["Service"]

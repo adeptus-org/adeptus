@@ -10,7 +10,7 @@ import { Match, Option, Schema } from "effect"
  * old one (`::view-transition-old(root)`). Going from A to B uses A's exit and
  * B's enter together.
  */
-export const MotionSchema = Schema.TaggedStruct("Motion", {
+export const MotionSchema = /*#__PURE__*/ Schema.TaggedStruct("Motion", {
   /** The View Transition type. */
   name: Schema.String,
   /** What animates it; empty for a type whose CSS the app writes. */
@@ -19,13 +19,13 @@ export const MotionSchema = Schema.TaggedStruct("Motion", {
 export type Motion = typeof MotionSchema.Type
 
 /** A motion, or the name of a View Transition type the app animates itself. */
-export const MotionInput = Schema.Union([MotionSchema, Schema.String])
+export const MotionInput = /*#__PURE__*/ Schema.Union([MotionSchema, Schema.String])
 export type MotionInput = typeof MotionInput.Type
 
 /** How long a motion takes, in milliseconds, and its easing. */
-export const Timing = Schema.Struct({
-  duration: Schema.optional(Schema.Number),
-  easing: Schema.optional(Schema.String),
+export const Timing = /*#__PURE__*/ Schema.Struct({
+  duration: /*#__PURE__*/ Schema.optional(Schema.Number),
+  easing: /*#__PURE__*/ Schema.optional(Schema.String),
 })
 export type Timing = typeof Timing.Type
 
@@ -47,7 +47,7 @@ function make(name: string, part: "old" | "new", keyframes: string, { duration =
 }
 
 /** Where a slide comes from or goes to. */
-export const Side = Schema.Literals(["start", "end", "bottom"])
+export const Side = /*#__PURE__*/ Schema.Literals(["start", "end", "bottom"])
 export type Side = typeof Side.Type
 /** How far, and along which axis, each side is from the screen's place. */
 const offsets: { readonly [S in Side]: (distance: string) => string } = {
@@ -69,9 +69,9 @@ export const Motion = {
 }
 
 /** A motion as it was given: a name alone is a type the app animates itself. */
-const asMotion: (input: MotionInput) => Motion = Match.type<MotionInput>().pipe(
-  Match.when(Match.string, (name) => Motion.named(name)),
-  Match.orElse((motion) => motion),
+const asMotion: (input: MotionInput) => Motion = /*#__PURE__*/ Match.type<MotionInput>().pipe(
+  /*#__PURE__*/ Match.when(Match.string, (name) => Motion.named(name)),
+  /*#__PURE__*/ Match.orElse((motion) => motion),
 )
 
 /** The motion an app gave, if it gave one: the one place its `undefined` is read. */

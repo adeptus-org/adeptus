@@ -52,7 +52,7 @@ export type Beyond = Data.TaggedEnum<{
     readonly pending: ReadonlyArray<Pending>
   }
 }>
-export const Beyond = Data.taggedEnum<Beyond>()
+export const Beyond = /*#__PURE__*/ Data.taggedEnum<Beyond>()
 
 /** Ship declared failures through their own codec, and defects as bare markers. */
 export const failedScreen = (failure: Option.Option<Failure>, keyAt: (level: Queried) => DataKey): Effect.Effect<Beyond> =>
@@ -71,7 +71,7 @@ export const failedScreen = (failure: Option.Option<Failure>, keyAt: (level: Que
     ),
   })
 
-export const nothingMore: Effect.Effect<Beyond> = Effect.succeed(Beyond.Nothing())
+export const nothingMore: Effect.Effect<Beyond> = /*#__PURE__*/ Effect.succeed(Beyond.Nothing())
 
 export const sameKey = (a: Pick<ShippedEntry, "key">, b: Pick<ShippedEntry, "key">) => a.key === b.key
 
