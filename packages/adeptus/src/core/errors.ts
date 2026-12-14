@@ -383,6 +383,7 @@ export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()
     "missing-handler",
     "contract-mismatch",
     "duplicate-binding",
+    "not-a-service",
   ]),
   /** What it is about: a path, an intent, a route's id. */
   subject: Schema.String,
@@ -404,6 +405,7 @@ export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()
       "missing-handler": "needs a server handler",
       "contract-mismatch": "does not match the contract its route declares",
       "duplicate-binding": "has more than one binding",
+      "not-a-service": "is not an endpoint of a Query.Service, so the browser has no layer to read it with. Export only Query.Service endpoints as queries",
     }[this.reason]
     return `${this.api}: ${this.subject} ${said}.`
   }
