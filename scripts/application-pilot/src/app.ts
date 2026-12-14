@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { FormAction, Query, Route, Session } from "@adeptus/core"
-import { App, Form, Page, PublicConfig } from "@adeptus/core/web"
+import { App, Form, Page, PublicConfig, RouterStatus } from "@adeptus/core/web"
 
 export class Identity extends PublicConfig.Service<Identity>()("notes/Identity", Schema.String) {}
 export const client = { session: Layer.unwrap(Effect.map(PublicConfig.read(Identity), Session.fixed)) }
@@ -14,26 +14,37 @@ export const queries = [Query.endpoint(MyNotes, { path: "/reads/notes", onTransp
 const title = Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" }))
 const id = Schema.NumberFromString.check(Schema.isInt())
 const result = { success: Schema.Boolean, error: Schema.String }
+const create = FormAction.define({ ...result, input: Schema.Struct({ title }) })
+
+// The new title follows its own form: a refused title is marked and says why, also on
+// the page the server draws again for a form sent without JavaScript.
+const NewTitle = Page.component({ uses: { status: RouterStatus }, follows: ({ status }) => ({ action: status.form(create) }) },
+  (_props: {}, _services, { el }, { action }) => {
+    const field = Form.field(action, { name: "title", id: "new-title" })
+    return el("span", {},
+      el("input", { ...field.control, "aria-label": "New title" }),
+      el("span", { id: field.messageId, hidden: !field.invalid }, field.issues.map(issue => issue.message).join(" ")))
+  })
 
 export const notes = Page.define({
   path: "/account/notes",
   query: () => Route.query(MyNotes, {}),
   actions: {
-    create: FormAction.define({ ...result, input: Schema.Struct({ title }) }),
+    create,
     edit: FormAction.define({ ...result, input: Schema.Struct({ id, title }) }),
     remove: FormAction.define({ ...result, input: Schema.Struct({ id }) }),
   },
-  view: (page, { el }) => el("section", {},
-    el("h1", {}, "Notes"),
-    el("form", { method: "post" },
-      el("input", { name: "title", "aria-label": "New title" }),
-      el("button", { ...page.intent("create"), ref: Form.resetOnSuccess() }, "Create")),
-    ...page.data.map(note => el("form", { method: "post" },
-      el("h2", {}, note.title),
-      el("input", { type: "hidden", name: "id", value: String(note.id) }),
-      el("input", { name: "title", value: note.title, "aria-label": "Title" }),
-      el("button", page.intent("edit"), "Edit"),
-      el("button", page.intent("remove"), "Delete")))),
+  view: (page, ui) => ui.el("section", {},
+    ui.el("h1", {}, "Notes"),
+    ui.el("form", { method: "post" },
+      NewTitle(ui, {}),
+      ui.el("button", { ...page.intent("create"), ref: Form.resetOnSuccess() }, "Create")),
+    ...page.data.map(note => ui.el("form", { method: "post" },
+      ui.el("h2", {}, note.title),
+      ui.el("input", { type: "hidden", name: "id", value: String(note.id) }),
+      ui.el("input", { name: "title", value: note.title, "aria-label": "Title" }),
+      ui.el("button", page.intent("edit"), "Edit"),
+      ui.el("button", page.intent("remove"), "Delete")))),
 })
 
 const account = App.layout({
