@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Result, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -7,7 +7,7 @@ import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
 import type { DataKey } from "../Ids"
 import { appServices } from "../effect/services"
-import { type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
+import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
@@ -37,6 +37,7 @@ import * as PendingChanges from "./actions/PendingChanges"
 import * as Availability from "./reads/Availability"
 import * as Hydration from "./firstscreen/Hydration"
 import * as Navigations from "./navigation/Navigations"
+import * as Preloads from "./navigation/Preloads"
 import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as Config from "./Config"
@@ -51,7 +52,7 @@ import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, 
 import type { AnyRoute, ErrorOf, AsLayout, RouteTree } from "../route/Route"
 
 export type { LevelRead }
-export type { Drawing, FirstScreenHost, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
+export type { Drawing, FirstScreenHost, NavigateHistory, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
 import type * as Types from "./RouterTypes"
 import type { RouterOf, RouterOptions } from "./RouterTypes"
 
@@ -175,6 +176,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const loads = Context.get(pieces, Loads.KeyReads)
   const resources = Context.get(pieces, Resources.ScreenResources)
   const navigations = Context.get(pieces, Navigations.RouterNavigations)
+  const { preload } = Context.get(pieces, Preloads.Preloads)
   const { firstRedirect } = navigations
 
   // Actions receive the services of their own branch.
@@ -226,7 +228,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   // whose loader, guard or action supplied the erased fields.
   const typed = <S extends State>(state: S) => state as RouterState<Tree> & Pick<S, "linkFailure">
   /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
-  const asked = (url: URL, history: "push" | "replace", key: Option.Option<string>) =>
+  const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
     operations.awaitOperation(address(url), (token) => {
       navigateBackend(url, history, { token, key: Option.getOrNull(key) })
     }).pipe(
@@ -240,8 +242,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
-  const subscribe = (renders: boolean) => (listener: (state: RouterState<Rt | AsLayout<Layouts>>) => void) => {
-    const draw = (state: State) => listener(typed(state))
+  const subscribe = (draw: (state: State) => Result.Result<void, unknown>, renders: boolean) => {
     drawers.set(draw, renders)
     return () => drawers.delete(draw)
   }
@@ -251,20 +252,21 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     state: Effect.map(SubscriptionRef.get(ref), typed),
     changes: Stream.map(SubscriptionRef.changes(ref), typed),
     snapshot: () => typed(now()),
-    subscribe: subscribe(false),
-    subscribeRenderer: subscribe(true),
-    navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "push", key }: {
+    // An observer is app code: what it throws is logged, and the commit goes on.
+    subscribe: (listener) => subscribe((state) => Result.try(() => listener(typed(state))), false),
+    subscribeRenderer: (render) => subscribe((state) => render(typed(state)), true),
+    navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "auto", key }: {
       readonly key?: string
-      readonly history?: "push" | "replace"
+      readonly history?: Types.NavigateHistory
     } = {}) {
-      const url = yield* Effect.fromOption(parseUrl(raw), () => new NavigationAborted({ href: raw }))
+      const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
       const href = address(url)
       return yield* Matching.value({
         closed: scope.state._tag === "Closed",
         fragment: changesFragment(backend.currentUrl(), url),
         document: !claims(url),
       }).pipe(
-        Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Tree>>> =>
+        Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Tree>>> =>
           Effect.fail(new NavigationAborted({ href }))),
         Matching.when({ fragment: true }, () => navigateFragment(url, history)),
         // Not the router's: the browser loads it as a document.
@@ -276,6 +278,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
         Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
       )
     }),
+    preload: (raw) => Option.match(parseUrl(raw), { onNone: () => Effect.void, onSome: preload }),
     back: Effect.sync(() => backend.traverse(-1)),
     forward: Effect.sync(() => backend.traverse(1)),
     urlAt: backend.urlAt,

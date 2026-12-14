@@ -146,8 +146,12 @@ export const makeMemory = (
       },
       traverse: (delta) => {
         for (const next of Option.toArray(traversed(MutableRef.get(history), delta))) {
+          const from = at().url
           MutableRef.set(history, next)
-          moved("traverse", {})
+          // Another fragment of the same address is the history's own, as the browser's:
+          // the page on display stays, and what was being decided is left behind.
+          if (!changesFragment(from, next.at.url)) moved("traverse", {})
+          else for (const { runner } of Option.toArray(MutableRef.get(listener))) runner.cancel()
         }
       },
       reload: (info) => moved("reload", info),

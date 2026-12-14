@@ -23,9 +23,13 @@ interface Active extends Producer {
   readonly replace: (next: Producer) => void
 }
 
+/** What becomes of a load its last reader stopped waiting for while it ran: `end`
+ * ends it, unless a reader is waiting for it again by then. */
+export type Abandon = (end: Effect.Effect<void>) => Effect.Effect<void>
+
 /** Only the current producer is indexed. A replaced one points to its exact successor
  * until its last reader leaves, even if that successor has already finished. */
-export const make = (accepting: () => boolean) => {
+export const make = (accepting: () => boolean, abandon: Abandon) => {
   const current = MutableHashMap.empty<DataKey, Active>()
   const get = (key: DataKey) => MutableHashMap.get(current, key)
   const forget = (key: DataKey, producer: Active) =>
@@ -61,7 +65,11 @@ export const make = (accepting: () => boolean) => {
       await: (reader) => Effect.acquireUseRelease(
         Effect.sync(() => MutableRef.update(waiting, (n) => n + 1)),
         () => Fiber.await(fiber),
-        () => Effect.sync(() => MutableRef.update(waiting, (n) => n - 1)),
+        // The last to stop waiting while it runs leaves it to `abandon`.
+        () => Effect.suspend(() =>
+          MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
+            ? abandon(producer.abandon)
+            : Effect.void),
       ).pipe(Effect.flatMap(settle(reader))),
       // Checked and ended in one step: no reader can begin to wait in between. One
       // that joined it and has not begun to wait yet reads its key again.

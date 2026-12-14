@@ -34,6 +34,7 @@ export type { Definition, RoutesOfApp } from "../dom/Definition"
 export type { PagesOf } from "../dom/Definition"
 export type { Screens } from "../dom/defaults"
 import * as Transitions from "./Transitions"
+import * as Prefetch from "./Prefetch"
 import { hydration, initialPayload, payloadId } from "./DocumentHydration"
 
 /** How a navigation is held until its data is ready: the browser's own precommit
@@ -68,6 +69,11 @@ export interface Options<Routes extends AnyRoute>
    * Keep `prepare: views.prepare` to load lazy views. The outlet mounts views
    * using the `ViewRenderer` supplied to the application's Layer. */
   readonly renderer?: (views: ViewsTable<Routes>, transitions: Renderer.RendererShape) => Renderer.RendererShape
+  /** When the destinations of the links drawn are warmed before they are followed
+   * (`router.preload`), for a link that does not say (`data-router-prefetch`): `intent`
+   * (the pointer resting on it, or the focus), `viewport` (once on screen), or `none`,
+   * the default. */
+  readonly prefetch?: Prefetch.PrefetchMode
 }
 
 /** `WebRouter.platform`'s options: the defaults of a router on the web, each replaceable. */
@@ -237,7 +243,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
       })
       const root = yield* rootIn(dom.document, options.root)
-      const transitions = yield* Transitions.make(views, { focus: options.focus })
+      const transitions = yield* Transitions.make(views, { focus: options.focus }, Option.some(root))
       const renderer = Option.match(Option.fromNullishOr(options.renderer), {
         onNone: () => transitions,
         onSome: (decorate) => decorate(views, transitions),
@@ -296,6 +302,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         pendingAfter: options.pendingAfter,
         // The table was made above, of the app's tree: it cannot be of another.
       }).pipe(Effect.orDie)
+      yield* Prefetch.install(root, router.preload, options.prefetch ?? "none")
       yield* reportDefects(router)
       const inspector = yield* RouterInspector
       if (inspector.enabled) {

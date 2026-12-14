@@ -61,8 +61,8 @@ const search = {}
 const resources = {}
 const ready = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = [], data: unknown = "data"): ScreenData =>
   ({ _tag: "Ready", screenId: ScreenId.make(screenId), href: `/${routeId}`, key: DataKey.make(routeId), routeId, params: {}, search, data, layouts, resources })
-const loading = (screenId: number, routeId: string): ScreenData =>
-  ({ _tag: "Loading", screenId: ScreenId.make(screenId), href: `/${routeId}`, routeId, params: {}, search })
+const loading = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = []): ScreenData =>
+  ({ _tag: "Loading", screenId: ScreenId.make(screenId), href: `/${routeId}`, routeId, params: {}, search, layouts })
 const notFound: ScreenData = { _tag: "NotFound", screenId: ScreenId.make(9), href: "/nowhere", routeId: null, error: new RouteNotFound({ href: "/nowhere" }) }
 const invalid: ScreenData = {
   _tag: "Invalid", screenId: ScreenId.make(8), href: "/page/x", routeId: "page",
@@ -251,6 +251,13 @@ describe("the plan", () => {
   it("mounts another screen under the layouts that stay", () => {
     const next = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), ready(2, "other", [layout("app")]), views, fallbacks, template)
     expect(next).toMatchObject({ _tag: "Mount", kept: 1 })
+  })
+
+  it("draws a loading screen under the layouts it kept, and its page under them after", () => {
+    const loads = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), loading(2, "other", [layout("app")]), views, fallbacks, template)
+    expect(loads).toMatchObject({ _tag: "Mount", kept: 1 })
+    const arrives = plan(showing(loading(2, "other", [layout("app")]), [level("app")]), ready(3, "other", [layout("app")]), views, fallbacks, template)
+    expect(arrives).toMatchObject({ _tag: "Mount", kept: 1 })
   })
 
   it("mounts the same screen again when a layout around it changed", () => {

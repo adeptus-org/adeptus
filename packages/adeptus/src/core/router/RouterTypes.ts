@@ -3,11 +3,11 @@
  * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
  * a `Router.Service` gives. `Router.make` builds one.
  */
-import type { Context, Effect, Fiber, Option, Stream } from "effect"
+import type { Context, Effect, Fiber, Option, Result, Stream } from "effect"
 import type { StoreShape } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
-import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
+import type { ActionError, InvalidHref, NavigationAborted, RouteNotFound } from "../errors"
 import type { Hydrate } from "./firstscreen/Shipped"
 import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
@@ -22,6 +22,11 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
 }
 
 
+/** How a navigation enters the history: a new entry (`push`), in place of the current
+ * one (`replace`), or `auto`, the default: in its place when it is to the address the
+ * history is at already, as a new entry otherwise. */
+export type NavigateHistory = "auto" | "push" | "replace"
+
 /** What app code does with a router: read its state, move it, run its actions, and
  * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
 export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
@@ -30,10 +35,32 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
   /** Reads the current state. All writes are owned by the router. */
   readonly state: Effect.Effect<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
+  /**
+   * Navigates to `href` and waits until its screen is committed (`Committed`), or the
+   * browser is left to load it as a document (`DocumentLoad`). It fails when the
+   * navigation fails at its origin, or is aborted (Stop, a newer navigation).
+   *
+   * Interrupting it (a timeout, a fiber that ends) gives the navigation up while it is
+   * still being decided: its guards and its wait for data stop, and the URL and the
+   * screen stay as they were, as Stop leaves them. Once committed (an `immediate`
+   * route's loading screen, or a screen whose data is here) it goes on, and the
+   * interruption only stops the waiting.
+   */
   readonly navigate: (
     href: string,
-    options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
+    options?: { readonly key?: string; readonly history?: NavigateHistory },
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Rt>>>
+  /**
+   * Warms `href` before anyone navigates there: runs its guards, reads its layouts' and
+   * its page's data through the store (a fresh entry is not loaded again, a load in
+   * flight is joined) and gets its views' code ready, without drawing anything or
+   * moving the history. A navigation there then finds its data in the store. An
+   * address that is not the router's, matches no route, or whose guards refuse or
+   * redirect is left alone, and a failed load is the navigation's to tell.
+   * Interrupting it stops the waiting: a load it started goes on for a short grace
+   * period, which a navigation there joins, and is ended if none does.
+   */
+  readonly preload: (href: string) => Effect.Effect<void>
   readonly back: Effect.Effect<void>
   readonly forward: Effect.Effect<void>
   /** The address of the history's entry `delta` steps from this one (`-1`: where Back
@@ -66,8 +93,9 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly snapshot: () => RouterState<Rt>
   /** Observers cannot cause a successful commit to fail. */
   readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
-  /** A renderer's synchronous drawing is part of the commit. */
-  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => void) => () => void
+  /** A renderer's synchronous drawing is part of the commit: it says whether it drew,
+   * and a failure it gives fails the commit (as a defect of its navigation). */
+  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => Result.Result<void, unknown>) => () => void
   readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>

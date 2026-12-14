@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Result } from "effect"
 import { JournalWriter } from "../journal/Writer"
 import { ScreenState } from "../router/screen/Screens"
 import type { State } from "../router/screen/State"
@@ -12,9 +12,10 @@ export const record = Effect.gen(function*() {
   const { now, drawers } = yield* ScreenState
   const writer = yield* JournalWriter
   const frames: Array<{ readonly seq: number; readonly state: State }> = []
-  const keep = (state: State) => {
+  const keep = (state: State): Result.Result<void> => {
     frames.push({ seq: writer.last(), state })
     if (frames.length > capacity) frames.shift()
+    return Result.succeed(undefined)
   }
   yield* Effect.acquireRelease(
     Effect.sync(() => {

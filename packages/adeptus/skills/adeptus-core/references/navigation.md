@@ -72,3 +72,7 @@ export const Link = Page.component({
 ## Test it
 
 Fork `router.navigate(href)`, move the `TestClock`, then read `router.state`. During a `"when-ready"` navigation, `state.screen.href` is still the origin and `state.origin.phase` is `"pending"`. After a failure at the origin, `router.navigate` fails and `state.origin.phase` is `"failed"`. With `"immediate"`, `state.screen._tag` is `"Loading"` at the new href, then `"Ready"` or `"Failed"`. The recipe "Check what stays visible with Vitest" in `node_modules/@adeptus/core/AGENTS.md` shows the layers.
+
+## Prefetch
+
+Warm a destination before it is followed: `data-router-prefetch="intent"` (hover or focus) or `"viewport"` on a link, `prefetch: "intent"` in the `start` or `WebRouter.layer` options for every link (the default is `"none"`), or `router.preload(href)` from code. A preload runs the destination's guards and fills the store through the cache without committing; a navigation that follows reuses it. A load nobody waits for any more is ended after a short grace period, aborting its `signal`.
