@@ -72,6 +72,11 @@ it.for(["dev", "preview", "node"] as const)("serves APIs, documents and assets s
     }
     expect(await (await fetch(origin + "/apiary")).text()).toContain("rendered")
     expect(await (await fetch(origin + "/logo.pdf")).text()).toBe("static")
+    // A page whose last segment has a dot is still a page; a file of that name wins.
+    const html = { accept: "text/html,application/xhtml+xml,*/*;q=0.8" }
+    expect(await (await fetch(origin + "/docs/v1.2", { headers: html })).text()).toContain("rendered")
+    expect(await (await fetch(origin + "/logo.pdf", { headers: html })).text()).toBe("static")
+    expect(await (await fetch(origin + "/missing.png", { headers: { accept: "image/png,*/*;q=0.8" } })).text()).not.toContain("rendered")
     expect(await (await fetch(origin + "/edit", { method: "POST" })).text()).toBe("saved")
   } finally {
     await close()

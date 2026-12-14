@@ -1,9 +1,10 @@
+import { existsSync, statSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createServer as createHttpServer } from "node:http"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
-import { dispatch, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
 import { eligible, localHost, observe } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
 import { requestOf, send } from "./Node"
@@ -101,16 +102,30 @@ export interface RouterPluginOptions extends DispatchOptions {
   readonly ssr?: boolean
 }
 
+/** Whether a static directory holds a file at a URL path: such a file wins over a page. */
+const staticFile = (directory: string | false) => (pathname: string) => {
+  if (directory === false) return false
+  try {
+    const path = resolve(directory, "." + decodeURIComponent(pathname))
+    return path.startsWith(resolve(directory)) && existsSync(path) && statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 const middleware = (
   options: RouterPluginOptions,
   host: ReturnType<typeof entryHost>,
   template: (url: URL) => Promise<string>,
   actionTimings = false,
+  isStaticFile: (pathname: string) => boolean = () => false,
 ): Connect.NextHandleFunction => async (incoming, outgoing, next) => {
   try {
     const protocol = "encrypted" in incoming.socket && incoming.socket.encrypted ? "https" : "http"
     const url = new URL(incoming.url ?? "/", `${protocol}://${incoming.headers.host ?? "localhost"}`)
     const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
+    // Vite serves its own static files: a page never shadows one of the same name.
+    if (target === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
     if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
     if (target === "pass" && (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))) return next()
     await host.use(async entry => {
@@ -145,7 +160,7 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
       dev = entryHost(() => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"), error => server.config.logger.error(String(error)))
       const timings = options.actionTimings === true && localHost(server.config.server.host)
       server.middlewares.use(middleware(options, dev, async url =>
-        server.transformIndexHtml(url.pathname + url.search, await load()), timings))
+        server.transformIndexHtml(url.pathname + url.search, await load()), timings, staticFile(server.config.publicDir)))
     },
     closeServer: () => dev?.close(),
     configurePreviewServer(server) {
@@ -153,7 +168,8 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
       const path = resolve(root, options.previewTemplate ?? "dist/client/index.html")
       const entry = pathToFileURL(resolve(root, options.previewServerEntry ?? "dist/server/entry.server.js")).href
       preview = entryHost(() => import(entry), error => logger.error(String(error)))
-      server.middlewares.use(middleware(options, preview, () => readFile(path, "utf8")))
+      server.middlewares.use(middleware(options, preview, () => readFile(path, "utf8"), false,
+        staticFile(dirname(path))))
     },
     closePreviewServer: () => preview?.close(),
   }
