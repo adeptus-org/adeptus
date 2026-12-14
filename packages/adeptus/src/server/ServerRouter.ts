@@ -42,6 +42,10 @@ function nonceFor(option: boolean | ((request: Request) => string) | undefined, 
 
 const PRIVATE = { "cache-control": "private, no-store" }
 
+/** What every document says of itself unless the app's headers say otherwise: no
+ * content sniffing, and only the origin in the Referer of a cross-origin request. */
+const DOCUMENT = { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
+
 /** The span a request is served in, by what it asks for: its method and path, never its
  * query or body, which may hold what only its reader may see. What it loads and runs
  * are spans under it, for a tracer the app provides. */
@@ -227,7 +231,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       }
       const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
-        said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
+        said.set("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`)
       }
       // The app's own headers and cookies go last. A document that sets a cookie is
       // its reader's alone: private, no-store.
@@ -252,7 +256,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         }).pipe(Effect.flatMap(sent))
       return yield* Match.value(reply).pipe(
         Match.tag("Done", ({ response, personal }) =>
-          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, PRIVATE))))),
+          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, { ...PRIVATE, ...DOCUMENT }))))),
         Match.tag("Streamed", (streamed) => Effect.gen(function*() {
           const headers = yield* kept(streamed.personal)
           const body = Stream.make(streamed.first).pipe(
@@ -264,7 +268,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
           const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
           const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
           yield* lifecycle.armBackstop(lifetime)
-          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML }) })
+          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML, ...DOCUMENT }) })
         })),
         Match.exhaustive,
       )

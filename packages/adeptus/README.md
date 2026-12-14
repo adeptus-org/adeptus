@@ -632,7 +632,7 @@ These policies do not extend freshness. A cacheable result with `max-age=0, must
 
 ## Script nonces for server-rendered documents
 
-Pass `{ scriptNonce: true }` to `ServerRouter.handler(app, options)` to generate a fresh cryptographic nonce for each document request. The handler sets the `Content-Security-Policy` header to `script-src 'nonce-…'` and attaches the nonce to the scripts it emits, including those sent later in the stream.
+Pass `{ scriptNonce: true }` to `ServerRouter.handler(app, options)` to generate a fresh cryptographic nonce for each document request. The handler sets the `Content-Security-Policy` header to `script-src 'nonce-…'; object-src 'none'; base-uri 'none'` and attaches the nonce to the scripts it emits, including those sent later in the stream. Every document also gets `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` unless `headers` sets them. To refuse framing, return your own policy from `headers(request, nonce)` with `frame-ancestors 'none'` added to the default directives.
 
 Add `nonce="__ROUTER_NONCE__"` to the client entry script in your trusted HTML template. If Vite generates the HTML, set `html.cspNonce` to `"__ROUTER_NONCE__"` in the build configuration. The router replaces the placeholder before inserting route HTML and data.
 
