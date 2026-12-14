@@ -126,7 +126,7 @@ describe("Mounted instances", () => {
         const tabs = shadow.querySelectorAll<HTMLElement>('[role="tab"]')
         Option.getOrThrow(Arr.findFirst(tabs, t => t.textContent?.includes("Instances") === true)).click()
         yield* check(() => expect(requestInstances).toHaveBeenCalledTimes(1))
-        panel.setInstances?.(sample)
+        panel.setInstances(sample)
         const nodes = () => shadow.querySelectorAll<HTMLElement>(".instance-node")
         yield* check(() => expect(nodes()).toHaveLength(4))
         expect(nodes()[1].textContent).toContain("Air")

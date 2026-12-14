@@ -104,7 +104,7 @@ describe("DevTools panel interactions", () => {
 
   it("restores an editor that opened the dialog and handles Escape without resuming travel", () =>
     withPanel(async (panel, shadow, actions) => {
-      panel.setTravelling?.(4)
+      panel.setTravelling(4)
       const editor = shadow.querySelector<HTMLInputElement>(".url-bar input")!
       editor.focus()
       press(editor, "k", { metaKey: true })
@@ -127,7 +127,7 @@ describe("DevTools panel interactions", () => {
     withPanel(async (panel, shadow) => {
       panel.event(event(1))
       panel.event(event(2))
-      panel.replaceEvents?.([event(3)])
+      panel.replaceEvents([event(3)])
       panel.event(event(4))
       await eventually(() => expect(shadow.querySelector(".rec-pill")?.textContent).toContain("2"))
       shadow.querySelector<HTMLButtonElement>('[title="Close drawer"]')!.click()
@@ -194,7 +194,7 @@ describe("DevTools panel interactions", () => {
       const show = (handleId: string, preview: boolean) => eventually(() =>
         expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Show", handleId, preview }))
       const clear = () => eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Clear" }))
-      panel.setPicked?.(info)
+      panel.setPicked(info)
       await show("counter", false)
       await eventually(() => expect(rows()).toHaveLength(3))
       rows()[1].dispatchEvent(new Event("pointermove"))
@@ -210,9 +210,9 @@ describe("DevTools panel interactions", () => {
       press(rows()[1], "Enter")
       await show("row", false)
       await eventually(() => expect(rows()[1].classList.contains("on")).toBe(true))
-      panel.setHighlightStatus?.("row", "below")
+      panel.setHighlightStatus("row", "below")
       await eventually(() => expect(shadow.querySelector(".anc-locate")?.textContent).toContain("below"))
-      panel.setHighlightStatus?.("counter", "visible")
+      panel.setHighlightStatus("counter", "visible")
       shadow.querySelector<HTMLButtonElement>(".anc-locate button")!.click()
       await eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "ScrollIntoView", handleId: "row" }))
       press(rows()[1], "Escape")
@@ -222,7 +222,7 @@ describe("DevTools panel interactions", () => {
       await show("row", false)
       rows()[0].click()
       await show("page", false)
-      panel.setPicked?.(null)
+      panel.setPicked(null)
       await clear()
     }, mode))
 
@@ -239,7 +239,7 @@ describe("DevTools panel interactions", () => {
         ancestor("Row", { kind: "key", value: "quito", local: true }),
         ancestor("Counter", { kind: "position", value: "2", local: true }),
       ]
-      const focus = (focusId: string) => panel.setPicked?.({ ...page, ancestors, focusId })
+      const focus = (focusId: string) => panel.setPicked({ ...page, ancestors, focusId })
       const body = () => shadow.querySelector(".insp-body")?.textContent
       focus("Counter")
       await eventually(() => expect(body()).toContain("Logical position 2"))
@@ -260,7 +260,7 @@ describe("DevTools panel interactions", () => {
 
   it("keeps screen and region segmented controls independent and prevents override echoes", () =>
     withPanel(async (panel, shadow, actions) => {
-      panel.setPicked?.(pick("live"))
+      panel.setPicked(pick("live"))
       await eventually(() => expect(shadow.querySelectorAll(".rs-seg")).toHaveLength(3))
       const selected = () => Array.from(shadow.querySelectorAll('.rs-seg [aria-checked="true"]'), (el) => el.textContent)
       expect(selected()).toEqual(["Live", "Live", "Error"])
@@ -272,7 +272,7 @@ describe("DevTools panel interactions", () => {
       expect(sent(actions, "OverrideRegionState")).toEqual([{ _tag: "OverrideRegionState", handleId: "notes", mode: "loading" }])
       expect(sent(actions, "OverrideScreenState")).toEqual([])
       expect(sent(actions, "Travel")).toEqual([])
-      panel.setPicked?.(pick("error"))
+      panel.setPicked(pick("error"))
       await eventually(() => expect(selected()).toEqual(["Live", "Error", "Error"]))
       expect(sent(actions, "OverrideRegionState")).toHaveLength(1)
       expect(shadow.querySelectorAll(".detail-col .ui-scroll-root")).toHaveLength(1)
@@ -311,7 +311,7 @@ it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s",
     await eventually(() => expect(tool("Pick").title).toBe("Cancel element picker"))
     expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StartPick" })
     expect(tool("Pick").getAttribute("aria-pressed")).toBe("true")
-    panel.setPicking?.(false)
+    panel.setPicking(false)
     await eventually(() => expect(tool("Pick").getAttribute("aria-pressed")).toBe("false"))
     expect(tool("X-Ray").getAttribute("aria-pressed")).toBe("true")
     tool("X-Ray").click()
@@ -327,15 +327,15 @@ it("follows the inspected tab when an app cancels picking, disconnects or uses t
     const active = { ...base, inspectionTools: { picking: true, xray: true } }
     const legacy = { ...base, tabId: "legacy", focused: false }
     const states = () => Array.from(shadow.querySelectorAll("button.inspect-tool"), button => button.getAttribute("aria-pressed"))
-    panel.setTabs?.([active, legacy], "first", true, 1)
+    panel.setTabs([active, legacy], "first", true, 1)
     await eventually(() => expect(states()).toEqual(["true", "true"]))
-    panel.setTabs?.([{ ...active, inspectionTools: { picking: false, xray: true } }, legacy], "first", true, 2)
+    panel.setTabs([{ ...active, inspectionTools: { picking: false, xray: true } }, legacy], "first", true, 2)
     await eventually(() => expect(states()).toEqual(["false", "true"]))
-    panel.setTabs?.([active, legacy], "legacy", true, 3)
+    panel.setTabs([active, legacy], "legacy", true, 3)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
-    panel.setTabs?.([active, legacy], "first", true, 4)
+    panel.setTabs([active, legacy], "first", true, 4)
     await eventually(() => expect(states()).toEqual(["true", "true"]))
-    panel.setTabs?.([], "first", false, 5)
+    panel.setTabs([], "first", false, 5)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
     expect(actions.command).not.toHaveBeenCalled()
   }))

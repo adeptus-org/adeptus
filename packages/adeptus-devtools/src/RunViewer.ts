@@ -20,7 +20,7 @@ export const mount = Effect.fnUntraced(function* (document: Document, runId: str
   const status = (message: string) => {
     Bool.match(previous !== message, {
       onFalse: constVoid,
-      onTrue: () => panel.setRunStatus?.(message),
+      onTrue: () => panel.setRunStatus(message),
     })
     previous = message
   }
@@ -36,7 +36,7 @@ export const mount = Effect.fnUntraced(function* (document: Document, runId: str
           url.searchParams.set("writer", page.writer)
           url.searchParams.set("cursor", String(page.cursor))
           Bool.match(page.truncated, {
-            onTrue: () => panel.replaceEvents?.(page.events),
+            onTrue: () => panel.replaceEvents(page.events),
             onFalse: () => page.events.forEach((e) => panel.event(e)),
           })
           status(

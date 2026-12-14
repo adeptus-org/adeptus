@@ -18,26 +18,26 @@ import { DevtoolsShell } from "./ui/Shell"
 type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]>
 
 export interface Panel {
-  readonly setRunStatus?: (message: string) => void
+  readonly setRunStatus: (message: string) => void
   readonly event: (event: Journal.RouterEvent) => void
   readonly changed: (elements: ReadonlyArray<Element>) => void
   readonly snapshot: (snapshot: Inspector.RouterInspectionSnapshot) => void
   readonly impacted: (keys: ReadonlyArray<string>) => void
-  readonly replaceEvents?: (events: ReadonlyArray<Journal.RouterEvent>) => void
-  readonly setClaimed?: (claimed: boolean) => void
-  readonly setInstances?: (snapshot: InstanceSnapshot | null) => void
-  readonly setTabs?: (
+  readonly replaceEvents: (events: ReadonlyArray<Journal.RouterEvent>) => void
+  readonly setClaimed: (claimed: boolean) => void
+  readonly setInstances: (snapshot: InstanceSnapshot | null) => void
+  readonly setTabs: (
     tabs: ReadonlyArray<ChannelProtocol.TabSummary>,
     selectedTabId: string | undefined,
     connected: boolean,
     lastSeen: number | undefined,
   ) => void
-  readonly refreshDiff?: () => void
-  readonly setInspectionTools?: (tools: InspectionTools) => void
-  readonly setPicking?: (picking: boolean) => void
-  readonly setPicked?: (info: ChannelProtocol.PickedElementInfo | null) => void
-  readonly setHighlightStatus?: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
-  readonly setTravelling?: (seq: number | undefined) => void
+  readonly refreshDiff: () => void
+  readonly setInspectionTools: (tools: InspectionTools) => void
+  readonly setPicking: (picking: boolean) => void
+  readonly setPicked: (info: ChannelProtocol.PickedElementInfo | null) => void
+  readonly setHighlightStatus: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
+  readonly setTravelling: (seq: number | undefined) => void
   /** What the docked drawer covers of the window, for overlays drawn on the page. */
   readonly drawer: DrawerInset
 }

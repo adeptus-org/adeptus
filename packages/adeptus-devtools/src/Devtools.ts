@@ -68,11 +68,11 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const shown = yield* FiberHandle.make<never>()
     const travelLock = yield* Semaphore.make(1)
     const resume = () => {
-      panel.setTravelling?.(undefined)
+      panel.setTravelling(undefined)
       void run(travelLock.withPermits(1)(FiberHandle.clear(shown)))
     }
     const travel = (seq: number) => {
-      panel.setTravelling?.(seq)
+      panel.setTravelling(seq)
       Option.match(MutableRef.get(painter), {
         onNone: () => {},
         onSome: (p) =>
@@ -147,7 +147,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const changeTool = (operation: Effect.Effect<unknown>) => {
       void run(Effect.gen(function*() {
         yield* operation
-        panel.setInspectionTools?.(yield* inspectionTools)
+        panel.setInspectionTools(yield* inspectionTools)
         yield* (appTab?.announce ?? Effect.void)
       }))
     }
@@ -164,7 +164,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const pushPicked = (info: ChannelProtocol.PickedElementInfo, focusId?: string) => {
       lastPickedInfo = info
       const selection = { ...info, ...(focusId !== undefined && { focusId }) }
-      Bool.match(claimed, { onFalse: () => panel.setPicked?.(selection), onTrue: constVoid })
+      Bool.match(claimed, { onFalse: () => panel.setPicked(selection), onTrue: constVoid })
       for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.sendPicked(selection))
     }
 
@@ -357,7 +357,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           onSome: (handle) => handle.diffAt?.(fromSeq, toSeq) ?? [],
         }),
       vitestTest,
-      requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances?.(snapshot))),
+      requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances(snapshot))),
       revealInstance,
       highlightAncestor: request => Bool.match(claimed, { onFalse: () => highlightAncestor(request), onTrue: constVoid }),
       popout: Option.map(channel, channelName => () => {
@@ -378,7 +378,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const highlight = yield* Highlight.make(document, (handleId, status) => {
       Bool.match(claimed, {
         onTrue: () => void run(appTab?.sendVisibility(handleId, status) ?? Effect.void),
-        onFalse: () => panel.setHighlightStatus?.(handleId, status),
+        onFalse: () => panel.setHighlightStatus(handleId, status),
       })
     }, panel.drawer)
 
@@ -422,8 +422,8 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
               Bool.match(!active && Option.isSome(FiberHandle.getUnsafe(pickerHandle)), {
                 onTrue: stopPick, onFalse: constVoid,
               })
-              panel.setPicked?.(null)
-              panel.setClaimed?.(active)
+              panel.setPicked(null)
+              panel.setClaimed(active)
             },
             onFalse: constVoid,
           }),

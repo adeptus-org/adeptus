@@ -73,7 +73,7 @@ describe("Causal navigation and recording controls in the pop-out", () => {
       yield* check(() => expect(rows()).toHaveLength(5))
       click(".causal-head button", "Isolate chain")
       yield* check(() => expect(rows()).toHaveLength(3))
-      panel.replaceEvents?.([loading(2, "other"), loading(6, "new")])
+      panel.replaceEvents([loading(2, "other"), loading(6, "new")])
       yield* check(() => {
         expect(rows()).toEqual(["2", "6"])
         expect(strip()).toBeUndefined()

@@ -122,12 +122,12 @@ it("refreshes Advisor and disconnected status without visiting the waterfall aga
         dependents: [], families: [], retained: true, version: "v1",
       })),
     })
-    panel.setTabs?.([], "app", false, 1000)
+    panel.setTabs([], "app", false, 1000)
     yield* Effect.promise(() => vi.waitFor(() => {
       expect(shadow.querySelector(".advisor-title")?.textContent).toContain("2 cache entries")
       expect(shadow.querySelector(".lost-meta")?.textContent).toContain("2 events kept")
     }))
-    panel.setTabs?.([], "app", true, 2000)
+    panel.setTabs([], "app", true, 2000)
     yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".lost-banner")).toBeNull()))
     expect(shadow.querySelector(".span-row")).toBe(row)
     expect(rebind).not.toHaveBeenCalled()
@@ -357,6 +357,6 @@ it("shows a state diff that arrives after the event was selected", () =>
     yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".kv-grid")).not.toBeNull()))
     expect(shadow.textContent).not.toContain("STATE AT")
     arrived.push({ path: "screen.href", before: "/", after: "/late" })
-    panel.refreshDiff?.()
+    panel.refreshDiff()
     yield* Effect.promise(() => vi.waitFor(() => expect(shadow.textContent).toContain("STATE AT #")))
   }))))

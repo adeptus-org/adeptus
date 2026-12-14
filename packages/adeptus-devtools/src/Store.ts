@@ -1,7 +1,7 @@
 import { initialConnections, type ConnectionSelection } from "./ConnectionSelection"
 import { accepts, initialPolicy, type Policy } from "./RecordingPolicy"
 import { withoutActionFields } from "./Metadata"
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Schedule, String as Str, SubscriptionRef } from "effect"
 import { makeAncestorSelection } from "./AncestorSelection"
 import { constUndefined, constVoid } from "effect/Function"
 import type { Scope } from "effect"
@@ -11,69 +11,41 @@ import type * as ChannelProtocol from "./ChannelProtocol"
 import * as Rows from "./Rows"
 import {
   Accordion,
-  Command,
-  Dialog,
   Popover,
   Resizable,
   ScrollArea,
-  SegmentedControl,
   Separator,
   Slider,
-  Switch,
   Tabs,
   Toolbar,
   Tree,
 } from "@adeptus/ui"
 import type {
   AccordionHandle,
-  CommandHandle,
-  DialogHandle,
   PopoverHandle,
   ResizableHandle,
   ScrollAreaHandle,
   SegmentedControlHandle,
   SeparatorHandle,
   SliderHandle,
-  SwitchHandle,
   TabsHandle,
   ToolbarHandle,
   TreeHandle,
 } from "@adeptus/ui"
 import type { DevtoolsControls } from "./Controls"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
+import { makePalette, type PaletteStore } from "./Palette"
+import { makePrefs, type PrefsStore } from "./Prefs"
 import type { Redaction } from "./ReproPack"
 import { makeRenderStateControls } from "./RenderStateControls"
 
 export type { DevtoolsControls } from "./Controls"
 
+export type { DevtoolsPrefs, ScaleMode, TraceViewMode } from "./Prefs"
+
 export type TabId = "timeline" | "navigation" | "connections" | "cache" | "lab" | "routes" | "instances" | "agent"
 export type InspectorTabId = "element" | "event"
 export type NetworkProfile = "off" | "fast-3g" | "slow-3g" | "offline"
-
-const TraceView = Schema.Literals(["spans", "events"])
-const Scale = Schema.Literals(["fit", "shared"])
-const DevtoolsPrefs = Schema.Struct({
-  traceView: Schema.optionalKey(TraceView),
-  scaleMode: Schema.optionalKey(Scale),
-  dockHeight: Schema.optionalKey(Schema.Finite),
-  inspectorPct: Schema.optionalKey(Schema.Finite),
-  followFocused: Schema.optionalKey(Schema.Boolean),
-})
-export type DevtoolsPrefs = typeof DevtoolsPrefs.Type
-export type TraceViewMode = NonNullable<DevtoolsPrefs["traceView"]>
-export type ScaleMode = NonNullable<DevtoolsPrefs["scaleMode"]>
-
-const PREFS_KEY = "adeptus:devtools"
-const decodePrefs = Schema.decodeUnknownOption(Schema.fromJsonString(DevtoolsPrefs))
-const traceViewOf = Schema.decodeUnknownOption(TraceView)
-const scaleOf = Schema.decodeUnknownOption(Scale)
-
-// Storage may be unavailable in private windows and sandboxed documents.
-const storedPrefs = Option.liftThrowable((doc: Document) => doc.defaultView?.localStorage?.getItem(PREFS_KEY))
-const readPrefs = (doc: Document): DevtoolsPrefs =>
-  Option.getOrElse(Option.flatMap(storedPrefs(doc), decodePrefs), () => ({}))
-const writePrefs = Option.liftThrowable((doc: Document, next: DevtoolsPrefs) =>
-  doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next)))
 
 const networkRules: Record<Exclude<NetworkProfile, "off">, Pick<Inspector.ChaosRule, "delayMillis" | "fail">> = {
   "fast-3g": { delayMillis: 150 },
@@ -108,7 +80,8 @@ export interface PopoutTabsState {
   readonly lastSeen: number | undefined
 }
 
-export interface DevtoolsStoreShape {
+/** The panel's state. Preferences and the command palette are their own modules. */
+export interface DevtoolsStoreShape extends PrefsStore, PaletteStore {
   readonly mode: "docked" | "popout"
   readonly controls: DevtoolsControls
   // Reactive state (Effect SubscriptionRefs)
@@ -149,32 +122,21 @@ export interface DevtoolsStoreShape {
   readonly shownKinds: SubscriptionRef.SubscriptionRef<ReadonlySet<Rows.Kind>>
   readonly collapsedGroups: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
   readonly popoutTabs: SubscriptionRef.SubscriptionRef<PopoutTabsState>
-  readonly followFocused: SubscriptionRef.SubscriptionRef<boolean>
-  readonly paletteOpen: SubscriptionRef.SubscriptionRef<boolean>
-  readonly paletteQuery: SubscriptionRef.SubscriptionRef<string>
   readonly comparePair: SubscriptionRef.SubscriptionRef<readonly [string, string] | undefined>
   readonly advisorOpen: SubscriptionRef.SubscriptionRef<boolean>
   readonly dismissedFindings: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
   readonly previewRouteId: SubscriptionRef.SubscriptionRef<string | undefined>
   readonly networkProfile: SubscriptionRef.SubscriptionRef<NetworkProfile>
-  readonly prefs: SubscriptionRef.SubscriptionRef<DevtoolsPrefs>
   /** What a saved repro pack withholds beside the built-in names. */
   readonly redaction: SubscriptionRef.SubscriptionRef<Redaction>
   /** The height the docked drawer covers at the bottom of the window, or 0 while it is closed. */
   readonly drawerInset: SubscriptionRef.SubscriptionRef<number>
   readonly setNetworkProfile: (profile: NetworkProfile) => Effect.Effect<void>
-  readonly savePref: (patch: DevtoolsPrefs) => Effect.Effect<void>
-  readonly resetLayout: () => Effect.Effect<void>
   readonly toggleCompareGroup: (groupId: string) => Effect.Effect<void>
   // adeptus-ui headless primitive handles (scoped to DevTools lifetime)
   readonly mainTabs: TabsHandle
   readonly inspectorTabs: TabsHandle
-  readonly paletteDialog: DialogHandle
-  readonly paletteCommands: CommandHandle
   readonly renderStateControls: ReadonlyMap<string, SegmentedControlHandle>
-  readonly traceView: SegmentedControlHandle
-  readonly scaleMode: SegmentedControlHandle
-  readonly followSwitch: SwitchHandle
   readonly tabPopover: PopoverHandle
   readonly splitPane: ResizableHandle
   readonly topToolbar: ToolbarHandle
@@ -276,11 +238,8 @@ export const makeStore = (options: {
       connected: true,
       lastSeen: undefined,
     })
-    const initialPrefs = readPrefs(options.document)
-    const prefs = yield* SubscriptionRef.make<DevtoolsPrefs>(initialPrefs)
-    const followFocused = yield* SubscriptionRef.make(initialPrefs.followFocused ?? false)
-    const paletteOpen = yield* SubscriptionRef.make(false)
-    const paletteQuery = yield* SubscriptionRef.make("")
+    const prefs = yield* makePrefs({ document: options.document, setFollowFocused: options.controls.setFollowFocused })
+    const palette = yield* makePalette
     const comparePair = yield* SubscriptionRef.make<readonly [string, string] | undefined>(undefined)
     const advisorOpen = yield* SubscriptionRef.make(false)
     const dismissedFindings = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
@@ -288,21 +247,6 @@ export const makeStore = (options: {
     const networkProfile = yield* SubscriptionRef.make<NetworkProfile>("off")
     const redaction = yield* SubscriptionRef.make(options.redaction)
     const drawerInset = yield* SubscriptionRef.make(0)
-
-    const savePref = (patch: DevtoolsPrefs): Effect.Effect<void> =>
-      SubscriptionRef.update(prefs, (prev) => {
-        const next = { ...prev, ...patch }
-        writePrefs(options.document, next)
-        return next
-      })
-
-    const resetLayout = (): Effect.Effect<void> =>
-      Effect.gen(function*() {
-        yield* SubscriptionRef.set(prefs, {})
-        writePrefs(options.document, {})
-        traceView.instance.api.setValue("spans")
-        scaleMode.instance.api.setValue("fit")
-      })
 
     const setNetworkProfile = Effect.fnUntraced(function*(profile: NetworkProfile) {
       yield* SubscriptionRef.set(networkProfile, profile)
@@ -345,45 +289,7 @@ export const makeStore = (options: {
       ),
     })
     const inspectorTabs = yield* Tabs.make<InspectorTabId>({ id: "devtools-inspector-tabs", defaultValue: "event" })
-    const makeCommands = Command.make({ id: "devtools-make-commands",
-      filter: "contains",
-      onQueryChange: (query) => Effect.runSync(SubscriptionRef.set(paletteQuery, query)),
-    })
-    const commands = yield* ScopedRef.fromAcquire(makeCommands)
-    const paletteDialog = yield* Dialog.make({ id: "devtools-palette-dialog",
-      onOpenChange: (active) => {
-        Effect.runSync(SubscriptionRef.set(paletteOpen, active))
-        Bool.match(active, { onTrue: constVoid, onFalse: () => ScopedRef.getUnsafe(commands).instance.api.setQuery("") })
-      },
-      // Release subscriptions for old cache keys and journal sequence numbers.
-      onOpenChangeComplete: active => Bool.match(active, {
-        onTrue: constVoid,
-        onFalse: () => Effect.runSync(ScopedRef.set(commands, makeCommands)),
-      }),
-    })
     const renderStates = yield* makeRenderStateControls(options.controls)
-    const traceView = yield* SegmentedControl.make<TraceViewMode>({ id: "devtools-trace-view",
-      defaultValue: initialPrefs.traceView ?? "spans",
-      onValueChange: value => Option.match(traceViewOf(value), {
-        onNone: constVoid,
-        onSome: traceView => Effect.runSync(savePref({ traceView })),
-      }),
-    })
-    const scaleMode = yield* SegmentedControl.make<ScaleMode>({ id: "devtools-scale-mode",
-      defaultValue: initialPrefs.scaleMode ?? "fit",
-      onValueChange: value => Option.match(scaleOf(value), {
-        onNone: constVoid,
-        onSome: scaleMode => Effect.runSync(savePref({ scaleMode })),
-      }),
-    })
-    const followSwitch = yield* Switch.make({ id: "devtools-follow-switch",
-      defaultChecked: initialPrefs.followFocused ?? false,
-      onCheckedChange: (checked) => {
-        Effect.runSync(SubscriptionRef.set(followFocused, checked))
-        Effect.runSync(savePref({ followFocused: checked }))
-        options.controls.setFollowFocused(checked)
-      },
-    })
     const tabPopover = yield* Popover.make({ id: "devtools-tab-popover" })
     const splitPane = yield* Resizable.make({ id: "devtools-split-pane", orientation: "horizontal", autoSaveId: "adeptus:devtools:inspector" })
     const topToolbar = yield* Toolbar.make({ id: "devtools-top-toolbar", orientation: "horizontal" })
@@ -565,6 +471,11 @@ export const makeStore = (options: {
     }
 
     return {
+      ...prefs,
+      paletteOpen: palette.paletteOpen,
+      paletteQuery: palette.paletteQuery,
+      paletteDialog: palette.paletteDialog,
+      get paletteCommands() { return palette.paletteCommands },
       mode: options.mode,
       controls: options.controls,
       open,
@@ -595,29 +506,18 @@ export const makeStore = (options: {
       shownKinds,
       collapsedGroups,
       popoutTabs,
-      followFocused,
-      paletteOpen,
-      paletteQuery,
       comparePair,
       advisorOpen,
       dismissedFindings,
       previewRouteId,
       networkProfile,
-      prefs,
       redaction,
       drawerInset,
       setNetworkProfile,
-      savePref,
-      resetLayout,
       toggleCompareGroup,
       mainTabs,
       inspectorTabs,
-      paletteDialog,
-      get paletteCommands() { return ScopedRef.getUnsafe(commands) },
       renderStateControls: renderStates.handles,
-      traceView,
-      scaleMode,
-      followSwitch,
       tabPopover,
       splitPane,
       topToolbar,

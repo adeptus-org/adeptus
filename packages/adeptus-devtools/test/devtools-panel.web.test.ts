@@ -89,7 +89,7 @@ describe("devtools redesigned panel UI", () => {
         ...Controls.inert,
       }, { open: true, mode: "popout" })
 
-      panel.setTabs?.(
+      panel.setTabs(
         [{ tabId: "t1", title: "Atlas", href: "/projects/42/edit", origin: "http://localhost:5174", focused: true, failures: 0, heldCount: 0, eventCount: 3, lastSeen: 1000 }],
         "t1",
         false,
