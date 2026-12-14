@@ -1,7 +1,7 @@
-import { Array as Arr, Effect, Match as Matching, Option, Result, Schema, SchemaAST, Tuple } from "effect"
-import { InvalidRouteParams, InvalidSearch } from "../errors"
-import { addressIssues } from "./Schemas"
-import type { SearchSchema, Values } from "./Schemas"
+import { Array as Arr, Effect, Match as Matching, Option, Result, Schema, Tuple } from "effect"
+import { InvalidRouteParams, type InvalidSearch } from "../errors"
+import { addressFields, addressIssues } from "./Schemas"
+import type { Values } from "./Schemas"
 import type { AnyRoute, MountedRoute } from "./Shapes"
 import type { LayoutMatch, TreeMatch } from "./TreeTypes"
 import { prepare, type Prepared } from "./Queries"
@@ -40,11 +40,6 @@ export interface InvalidMatch {
 
 export const isDecoded = <A extends DecodedAddress>(match: Match<A>): match is A => match._tag === "Decoded"
 
-/** A record with no prototype: a key the address gives (`constructor`, say) is only
- * ever one of its own. */
-const bare = <A>(entries: Iterable<readonly [string, A]>): Record<string, A> =>
-  Object.assign(Object.create(null), Object.fromEntries(entries))
-
 /** The address's raw segments for a route's params. Fails with the names of those
  * that cannot be decoded, or are empty: no schema can say anything of them. */
 const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.Result<Record<string, string>, ReadonlyArray<string>> => {
@@ -53,23 +48,8 @@ const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.R
       // A segment that is not valid percent-encoding is none: decodeURIComponent throws.
       Tuple.make(key, Option.filter(decodeSegment(actual[i] ?? ""), (text) => text !== "")))))
   const malformed = named.filter(([, value]) => Option.isNone(value)).map(([key]) => key)
-  const raw = bare(named.flatMap(([key, value]) => Option.toArray(Option.map(value, (text) => Tuple.make(key, text)))))
+  const raw = addressFields(named.flatMap(([key, value]) => Option.toArray(Option.map(value, (text) => Tuple.make(key, text)))))
   return Arr.match(malformed, { onEmpty: () => Result.succeed(raw), onNonEmpty: (names) => Result.fail(names) })
-}
-
-/** Encoding drops undefined values. Restore them for required keys whose wire
- * type includes undefined. Optional keys stay absent so their defaults run. */
-const rawSearch = (url: URL, schema: SearchSchema) => {
-  const raw = bare<string | undefined>([...url.searchParams].reverse())
-  for (const [name, field] of Object.entries(schema.fields)) {
-    if (Object.hasOwn(raw, name)) continue
-    const wire = SchemaAST.toEncoded(field.ast)
-    if (!SchemaAST.isOptional(wire) &&
-      (SchemaAST.isUndefined(wire) || (SchemaAST.isUnion(wire) && wire.types.some(SchemaAST.isUndefined)))) {
-      raw[name] = undefined
-    }
-  }
-  return raw
 }
 
 /** Decodes a route's params and its query with its schemas, which may be
@@ -88,13 +68,7 @@ const decodeAddress = (selected: Selected, actual: ReadonlyArray<string>, url: U
       ),
     }),
   })
-  const search = Option.match(Option.fromNullishOr(route.search), {
-    onNone: () => Effect.succeed<Values>({}),
-    onSome: (schema) => Effect.mapError(
-      Schema.decodeUnknownEffect(schema, { errors: "all" })(rawSearch(url, schema)),
-      (error) => new InvalidSearch({ path: route.path, ...addressIssues(error, schema.fields) }),
-    ),
-  })
+  const search = route.decodeSearch(url.searchParams)
   return Effect.all({ params, search }).pipe(
     Effect.match({
       onSuccess: ({ params, search }): DecodedAddress => ({ _tag: "Decoded", route, params, search }),

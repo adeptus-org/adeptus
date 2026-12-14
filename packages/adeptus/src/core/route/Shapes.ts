@@ -45,7 +45,7 @@ export interface MountedRoute {
   /** Its whole path, the layouts' above it included. */
   readonly path: string
   readonly params: ParamsSchema | undefined
-  readonly search: SearchSchema | undefined
+  readonly decodeSearch: (params: URLSearchParams) => Effect.Effect<Values, InvalidSearch>
   readonly staleMillis: number
   readonly freshness: FreshnessMode
   readonly commitWhen: CommitWhen

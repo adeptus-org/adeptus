@@ -7,6 +7,7 @@ import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
 import type { Values } from "./Schemas"
+import { searchDecoder } from "./Search"
 import type { MountedProvider } from "./BranchSpec"
 import * as Keys from "./Keys"
 import * as Loader from "./Loader"
@@ -113,7 +114,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
         : undefined,
       path,
       params: spec.params,
-      search: spec.search,
+      decodeSearch: searchDecoder(path, spec.search),
       staleMillis: Duration.toMillis(spec.staleTime ?? DEFAULT_STALE),
       freshness: spec.freshness ?? "staleTime",
       commitWhen: spec.commit ?? "when-ready",
