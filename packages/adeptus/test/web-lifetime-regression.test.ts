@@ -42,7 +42,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
     const site = WebRouter.define({ router: routerOf([{ path: "/p", route: route }]), pages: { page: { views: {
       frame: (props) => {
         frames.push(props.signal)
-        props.actionState("save", (state) => statuses.push(state._tag))
+        props.actionState(route, "save", (state) => statuses.push(state._tag))
         const frame = document.createDocumentFragment()
         const slot = document.createElement("div")
         slot.dataset.routerSlot = ""

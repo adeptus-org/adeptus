@@ -1,6 +1,5 @@
-import { Option } from "effect"
-import { ActionStatus } from "../../core/route/Route"
-import type { LinkStatus } from "../../core/route/Route"
+import { Match, Option } from "effect"
+import type { ActionStatus, LinkStatus } from "../../core/route/Route"
 import { LinkState } from "../../core/router/screen/State"
 import type { ActionRun, ActionRunStatus, RouterState } from "../../core/router/screen/State"
 import { isForm, isSubmitter } from "../../renderer/Nodes"
@@ -10,17 +9,19 @@ import type { SubmitStatus } from "../../renderer/view/View"
 
 type Run = typeof ActionRun.Type
 
-const idle: ActionStatus = { _tag: "Idle" }
+type Shown = ActionStatus<unknown>
+
+const idle: Shown = { _tag: "Idle" }
 
 /** What a run says to who shows it, by its status: its fields while it runs or once it
  * succeeded, and what to tell when it failed. */
-const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } = {
+const runShown: { readonly [S in ActionRunStatus]: (run: Run) => Shown } = {
   pending: (run) => ({ _tag: "Pending", input: run.input }),
   error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
   done: (run) => ({ _tag: "Succeeded", input: run.input, result: run.result }),
 }
 
-export const actionStatus = (run: Option.Option<Run>): ActionStatus =>
+export const actionStatus = (run: Option.Option<Run>): Shown =>
   Option.match(run, { onNone: () => idle, onSome: (found) => runShown[found.status](found) })
 
 /**
@@ -52,8 +53,8 @@ const sending = (source: Element): Option.Option<() => void> =>
 
 /** What an element is told of what it sent: the same, and, when it failed, how to
  * send it again. */
-export const submitStatus = (shown: ActionStatus, element: Element): SubmitStatus =>
-  ActionStatus.match(shown, {
+export const submitStatus = (shown: Shown, element: Element): SubmitStatus =>
+  Match.valueTags(shown, {
     Idle: (idle): SubmitStatus => idle,
     Pending: (pending): SubmitStatus => pending,
     Succeeded: (succeeded): SubmitStatus => succeeded,

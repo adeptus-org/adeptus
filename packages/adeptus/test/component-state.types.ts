@@ -35,17 +35,25 @@ const Widget = Page.component({
 })
 
 const ReservedKey = Page.component({ state: () => 0 }, (props: { key: string }, _, ui) => ui.el("b", {}, props.key))
-const route = Route.define({ id: "local", load: () => Effect.void })
+const route = Route.define({
+  id: "local",
+  load: () => Effect.void,
+  actions: ({ action }) => ({
+    create: action({ run: () => Effect.succeed("created") }),
+    remove: action({ run: () => Effect.succeed(true) }),
+  }),
+})
 const Feedback = Page.component({
   uses: { status: RouterStatus },
   follows: ({ status }, props: { readonly intent: "create" | "remove" }) => {
     // @ts-expect-error The renderer removes key before selecting refs.
     expectTypeOf(props.key)
-    return { action: status.action(props.intent) }
+    return { action: status.action(route, props.intent) }
   },
 }, (props, _, ui, { action }) => {
   expectTypeOf(props.intent).toEqualTypeOf<"create" | "remove">()
   expectTypeOf(action._tag).toEqualTypeOf<"Idle" | "Pending" | "Succeeded" | "Failed">()
+  if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<string | boolean>()
   return ui.el("p", {}, action._tag)
 })
 const Spinner = Page.component({

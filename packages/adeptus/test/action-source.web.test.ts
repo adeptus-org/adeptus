@@ -83,7 +83,7 @@ it("emits Succeeded with input and result on both submitState and actionState, i
       }),
     })
     const submitStates: Array<SubmitStatus> = []
-    const actionStates: Array<ActionStatus> = []
+    const actionStates: Array<ActionStatus<string>> = []
     let saveButton!: HTMLButtonElement
     const site = WebRouter.define({
       router: routerOf([{ path: "/item", route: item }]),
@@ -95,7 +95,7 @@ it("emits Succeeded with input and result on both submitState and actionState, i
               saveButton = document.createElement("button")
               form.append(saveButton)
               props.submitState(saveButton, (state) => { submitStates.push(state) })
-              props.actionState("save", (state) => { actionStates.push(state) })
+              props.actionState(item, "save", (state) => { actionStates.push(state) })
               return form
             },
           },

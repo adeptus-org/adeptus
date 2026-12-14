@@ -5,7 +5,7 @@ import { CloseProductLink } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"
 import type { Product } from "../domain/data"
-import { product, productScene } from "../routes"
+import { product, productScene, shell } from "../routes"
 import { BagDrawer } from "../services"
 import { productBackdrop } from "./catalog-backdrop"
 import { fold, formatPrice, formatTitle, mutationFields, type El, type UI } from "./shared"
@@ -38,7 +38,7 @@ const buyingRef = Page.ref<HTMLFormElement>()(
 )
 
 const AddToBagControls = Page.component(
-  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action("add") }) },
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action(shell, "add") }) },
   (props: { readonly available: boolean; readonly amount: string }, _services, { el }, { add }) =>
     el(
       "div",

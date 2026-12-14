@@ -204,18 +204,22 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean.
+
 ```ts
+import { Match } from "effect"
 import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
 
 export const Feedback = Page.component({
   uses: { status: RouterStatus },
-  follows: ({ status }, { intent }: { intent: string }) => ({ action: status.action(intent) }),
-}, (_, __, ui, { action }) => {
-  const text = action._tag === "Pending" ? "Saving…"
-    : action._tag === "Failed" ? action.message
-    : action._tag === "Succeeded" ? "Saved" : ""
-  return ui.el("p", { role: "status" }, text)
-})
+  follows: ({ status }) => ({ action: status.action(editor, "rename") }),
+}, (_, __, ui, { action }) =>
+  ui.el("p", { role: "status" }, Match.valueTags(action, {
+    Idle: () => "",
+    Pending: () => "Saving…",
+    Failed: ({ message }) => message,
+    Succeeded: ({ result }) => result ? "Saved" : "Unchanged",
+  })))
 
 export const Link = Page.component({
   uses: { status: RouterStatus },
@@ -229,7 +233,20 @@ export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui
   ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
 ```
 
-Render `Feedback(ui, { intent: "rename" })` inside the form. `status.action("rename")` tracks the latest submission for this pathname and intent. On `Succeeded`, `action.input` contains the submitted strings and `action.result` is the decoded value. A name can occur on several routes, so this value has type `unknown`. Use `status.action(editor, "rename")` to infer the result from the page contract, a boolean in the profile example. Use `tools.submitState(button, listener)` in a ref to distinguish two submitters with the same intent.
+Render `Feedback(ui, {})` inside the form. When the page and its component refer to each other, annotate the page view so TypeScript can infer the action contract.
+
+```ts
+view: (page, ui): Page.TemplateRoot<RouterStatus> =>
+  ui.el("form", { method: "post" },
+    ui.el("input", { name: "name", "aria-label": "Display name" }),
+    ui.el("button", page.intent("rename"), "Save"),
+    Feedback(ui, {}),
+  ),
+```
+
+`status.action(editor, "rename")` tracks the latest submission on the current path for that route and intent. On success, `input` contains the submitted strings and `result` contains the decoded value. To build a schema with a typed matcher, use `ActionStatus(Schema.Boolean)` from `@adeptus/core`.
+
+In an element ref, `tools.actionState(editor, "rename", listener)` follows the same typed action. Use `tools.submitState(button, listener)` to distinguish two buttons that submit the same intent.
 
 For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Use plain anchors for destinations that should work without JavaScript.
 
