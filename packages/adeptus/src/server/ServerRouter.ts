@@ -18,9 +18,10 @@ import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
 import { observer, stage } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
+import type * as Shell from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
-import { dispatcher, type ActionNeeds, type Binding } from "./Actions"
+import { Answer, dispatcher, type ActionNeeds, type Binding } from "./Actions"
 import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 
@@ -97,6 +98,11 @@ const headed = (response: Response, headers: Headers) => {
 export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
 
 type Bindings = ReadonlyArray<Binding<unknown>>
+/** A response handed over as it is, with only the app's headers added. */
+interface Direct {
+  readonly _tag: "Direct"
+  readonly response: Response
+}
 type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
   Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
 
@@ -116,7 +122,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   const routes = requestHandlers(app, { ...options, requestLayer: options.requestLayer ?? (() => Layer.empty) })
-  return (request: Request) => routes.action(request) ?? routes.document(request)
+  return (request: Request) => routes.action(request, Effect.asSome(Effect.service(DocumentShell))) ?? routes.document(request)
 }
 
 /** Documents, forms and HTTP reads share the request's acquisition, cancellation
@@ -133,9 +139,10 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
   const run = Effect.fnUntraced(function*<R>(
     request: Request,
     document: boolean,
-    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | { readonly _tag: "Direct"; readonly response: Response }, unknown, R>,
+    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | Direct, unknown, R>,
   ) {
-    const nonce = document ? nonceFor(options.scriptNonce, request) : undefined
+    // A form's answer can be a document too: the page it was posted from, drawn again.
+    const nonce = nonceFor(options.scriptNonce, request)
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
     // What the app adds to this response: its cookies and headers.
@@ -259,17 +266,29 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
     ))))
 
+  const asDirect = (response: Response): Reply | Direct => ({ _tag: "Direct", response })
   const direct = <R>(request: Request, response: Effect.Effect<Response, unknown, R>) =>
-    run(request, false, () => Effect.map(response, response => ({ _tag: "Direct" as const, response })))
+    run(request, false, () => Effect.map(response, asDirect))
   return {
     direct,
-    action: (request: Request) => {
+    /** A form's submission. A native one the action did not save is answered with the
+     * page it was posted from, drawn in `shell` with what became of it
+     * (`RouterStatus.action`), or with its form page when there is no shell. */
+    action: <SR>(request: Request, shell: Effect.Effect<Option.Option<Shell.Shell>, never, SR>) => {
       if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
       observer(request)?.activate()
-      return direct(request, dispatch(request))
+      return run(request, false, (scope, _reusable, nonce) => Effect.flatMap(dispatch(request), Answer.$match({
+        Answered: ({ response }) => Effect.succeed(asDirect(response)),
+        Rejected: (rejected) => Effect.flatMap(shell, Option.match({
+          onNone: () => Effect.succeed(asDirect(rejected.fallback)),
+          onSome: (template) => respond(app, { ...options, reusable: Effect.succeed(false) }, request, scope, told, nonce, Option.some(rejected)).pipe(
+            Effect.provideService(DocumentShell, template),
+          ),
+        })),
+      })))
     },
     document: (request: Request) => run(request, true, (scope, reusable, nonce) =>
-      respond(app, { ...options, reusable }, request, scope, told, nonce)),
+      respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())),
   }
 }
 

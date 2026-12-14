@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import type { ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
+import type { ActionFailureOf, ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
 export interface NavigatorGoOptions {
@@ -42,7 +42,7 @@ export const NavigationStatus = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type NavigationStatus = typeof NavigationStatus.Type
 
-export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
+export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>>
 
 /**
  * Reactive router status exposed as `SubscriptionRef`s so `Page.component({ uses, follows })`
@@ -69,17 +69,41 @@ export interface RouterStatusShape {
   readonly navigation: SubscriptionRef.SubscriptionRef<NavigationStatus>
 }
 
-const idleAction: ActionStatus<never> = { _tag: "Idle" }
 const idleLink: LinkStatus = { _tag: "Idle" }
 const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 export const idleNavigation: NavigationStatus = NavigationStatus.cases.Idle.make({})
 
-export const staticRouterStatus = (page: PageInfo = emptyPage): RouterStatusShape => {
+/** What became of a form the request posted: the route and intent it was sent to, and
+ * its status, as the screen drawn in answer to it shows. */
+export interface Submitted {
+  readonly route: AnyRoute
+  readonly intent: string
+  readonly status: ActionStatus<unknown, unknown>
+}
+
+/**
+ * A ref of one action's status, typed by the route and intent it follows. The router
+ * keeps its runs, and the server what a request posted, untyped; one ref only ever
+ * holds what that route's own action of that intent ended as, with its own result and
+ * error, which is why the cast below holds.
+ */
+export const actionRefOf = <R extends AnyRoute, K extends IntentOf<R>>(
+  ref: SubscriptionRef.SubscriptionRef<ActionStatus<unknown, unknown>>,
+): ActionRef<R, K> => ref as unknown as ActionRef<R, K>
+
+/** The status of a screen nobody acts on: actions idle (or, for the screen drawn in
+ * answer to a posted form, that form's), links idle, the page given. */
+export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option.Option<Submitted> = Option.none()): RouterStatusShape => {
   const linkRef = Effect.runSync(SubscriptionRef.make<LinkStatus>(idleLink))
   const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(page))
   const navigationRef = Effect.runSync(SubscriptionRef.make<NavigationStatus>(idleNavigation))
+  const statusOf = (route: AnyRoute, intent: string): ActionStatus<unknown, unknown> =>
+    Option.match(Option.filter(submitted, (posted) => posted.route === route && posted.intent === intent), {
+      onNone: () => ({ _tag: "Idle" }),
+      onSome: (posted) => posted.status,
+    })
   return {
-    action: <A>() => Effect.runSync(SubscriptionRef.make<ActionStatus<A>>(idleAction)),
+    action: (route, intent) => actionRefOf(Effect.runSync(SubscriptionRef.make(statusOf(route, intent)))),
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,

@@ -6,7 +6,7 @@ import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } fr
 import { RouteId } from "../../core/Ids"
 import { ActionStatus } from "../../core/route/Route"
 import { Values } from "../../core/route/Schemas"
-import type { ActionResultOf, AnyRoute, DataOf, HrefBuilder, IntentOf, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
+import type { ActionFailureOf, ActionResultOf, AnyRoute, DataOf, HrefBuilder, IntentOf, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
 import { RenderId, ViewScope } from "../Markers"
 
 /**
@@ -79,7 +79,7 @@ export interface ViewTools<out H extends Host = Host> {
   readonly urlAt: (delta: number) => Option.Option<URL>
   /** Follow the route's action on the current path. For one button, use submitState. */
   readonly actionState: <R extends AnyRoute, K extends IntentOf<R>>(
-    route: R, intent: K, listener: (state: ActionStatus<ActionResultOf<R, K>>) => void,
+    route: R, intent: K, listener: (state: ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>) => void,
   ) => void
   /** A route's address in the app this view is mounted in, from its params and
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
@@ -156,18 +156,21 @@ export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonl
 const Retry = Schema.declare((value): value is () => void => Predicate.isFunction(value))
 
 // A DOM submitter can send actions from different contracts.
-const submitted = ActionStatus(Schema.Unknown)
+const submitted = ActionStatus(Schema.Unknown, Schema.Unknown)
 
 /**
- * How the action sent by one element goes: what `ActionStatus` says, and, when it
- * failed, `retry`, which sends the form again with the same button. Only a failed
- * one has it, so a view that offers to try again needs no null to check.
+ * How the action sent by one element goes: what `ActionStatus` says, and, when the
+ * action refused it (`Refused`: its own error, which may pass, as an unavailable
+ * service does) or it failed (`Failed`), `retry`, which sends the form again with the
+ * same button. An `Invalid` one would only be refused again: its fields must change.
  */
 export const SubmitStatus = Schema.Union([
   submitted.cases.Idle,
   submitted.cases.Pending,
   submitted.cases.Succeeded,
-  Schema.TaggedStruct("Failed", { message: submitted.cases.Failed.fields.message, retry: Retry }),
+  submitted.cases.Invalid,
+  Schema.TaggedStruct("Refused", { ...submitted.cases.Refused.fields, retry: Retry }),
+  Schema.TaggedStruct("Failed", { ...submitted.cases.Failed.fields, retry: Retry }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type SubmitStatus = typeof SubmitStatus.Type
 

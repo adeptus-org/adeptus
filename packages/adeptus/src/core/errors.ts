@@ -344,9 +344,9 @@ export class ActionRedirected extends Schema.TaggedError<ActionRedirected>()("Ac
   override get message() { return this.href }
 }
 
-/** The form's fields did not fit the action's input schema. */
+/** The form's fields did not fit the action's input schema: each refused field, by path. */
 export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()("InvalidActionInput", {
-  issues: Schema.optional(ValidationIssues),
+  issues: ValidationIssues,
   intent: Schema.String,
   issue: Schema.String,
 }) {
@@ -354,6 +354,15 @@ export class InvalidActionInput extends Schema.TaggedError<InvalidActionInput>()
     return `The form is not valid: ${this.issue}`
   }
 }
+
+/** The request that carried the submission to the server did not come back with an
+ * answer the form declared: the network failed, or the server answered otherwise. */
+export class ActionRequestFailed extends Schema.TaggedError<ActionRequestFailed>()("ActionRequestFailed", {
+  intent: Schema.String,
+  /** The HTTP status, or 0 when no response came. */
+  status: Schema.Number,
+  message: Schema.String,
+}) {}
 
 /** The action died: a bug, not an expected failure. */
 export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefect", {
@@ -366,7 +375,7 @@ export class ActionDefect extends Schema.TaggedError<ActionDefect>()("ActionDefe
 }
 
 /** Why an action failed, as a schema: what decodes it, its expected error `unknown`. */
-export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionDefect, ActionGuardFailed, ActionProviderFailed, ActionRedirected])
+export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, ActionRequestFailed, ActionDefect, ActionGuardFailed, ActionProviderFailed, ActionRedirected])
 /** Why an action failed, with its own error type: the schema's, typed by the action. */
 export type ActionError<E> = ActionFailed<E> | Exclude<typeof ActionError.Type, ActionFailed<unknown>>
 

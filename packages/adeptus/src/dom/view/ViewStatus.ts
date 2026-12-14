@@ -13,16 +13,23 @@ type Shown = ActionStatus<unknown>
 
 const idle: Shown = { _tag: "Idle" }
 
+/** What became of a run that ended in error: its fields refused by the input schema, a
+ * refusal of the action's own, or a failure with only a message to tell. */
+const ended = (input: Run["input"], error: Run["error"]): Shown =>
+  Option.match(Option.fromNullOr(error), {
+    onNone: (): Shown => ({ _tag: "Failed", input, message: "" }),
+    onSome: (error) => Match.value(error).pipe(
+      Match.tag("InvalidActionInput", ({ issues }): Shown => ({ _tag: "Invalid", input, issues })),
+      Match.tag("ActionFailed", (refused): Shown => ({ _tag: "Refused", input, error: refused.error })),
+      Match.orElse(({ message }): Shown => ({ _tag: "Failed", input, message })),
+    ),
+  })
+
 /** What a run says to who shows it, by its status: its fields while it runs or once it
- * succeeded, and what to tell when it failed. */
+ * succeeded, and what became of it when it did not. */
 const runShown: { readonly [S in ActionRunStatus]: (run: Run) => Shown } = {
   pending: (run) => ({ _tag: "Pending", input: run.input }),
-  error: (run) => ({
-    _tag: "Failed",
-    message: run.error?.message ?? "",
-    issues: run.error?._tag === "InvalidActionInput" ? run.error.issues ?? [] : [],
-    refusal: run.error?._tag === "ActionFailed" ? Option.some(run.error.error) : Option.none(),
-  }),
+  error: (run) => ended(run.input, run.error),
   done: (run) => ({ _tag: "Succeeded", input: run.input, result: run.result }),
 }
 
@@ -63,6 +70,8 @@ export const submitStatus = (shown: Shown, element: Element): SubmitStatus =>
     Idle: (idle): SubmitStatus => idle,
     Pending: (pending): SubmitStatus => pending,
     Succeeded: (succeeded): SubmitStatus => succeeded,
+    Invalid: (invalid): SubmitStatus => invalid,
+    Refused: (refused): SubmitStatus => ({ ...refused, retry: () => void resubmit(element) }),
     Failed: (failed): SubmitStatus => ({ ...failed, retry: () => void resubmit(element) }),
   })
 

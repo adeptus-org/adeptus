@@ -52,7 +52,7 @@ const Feedback = Page.component({
   },
 }, (props, _, ui, { action }) => {
   expectTypeOf(props.intent).toEqualTypeOf<"create" | "remove">()
-  expectTypeOf(action._tag).toEqualTypeOf<"Idle" | "Pending" | "Succeeded" | "Failed">()
+  expectTypeOf(action._tag).toEqualTypeOf<"Idle" | "Pending" | "Succeeded" | "Invalid" | "Refused" | "Failed">()
   if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<string | boolean>()
   return ui.el("p", {}, action._tag)
 })
