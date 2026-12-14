@@ -72,17 +72,17 @@ it("remembers where a guard led the document's first screen", () =>
   run(() => Effect.gen(function*() {
     const { follow: redirect, firstRedirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
-    const decided = yield* redirect(request("/account", true), nextNavigation(), 1, new URL("/app/login", initialUrl))
+    const decided = yield* redirect(request("/account", true), nextNavigation(), 1, { to: new URL("/app/login", initialUrl), status: 302 })
     // It says where, and carries nothing out by itself.
     expect(decided).toMatchObject({ _tag: "Redirect", to: new URL("/app/login", initialUrl), info: { redirects: 1 } })
-    expect(firstRedirect()).toEqual(Option.some("/app/login"))
+    expect(firstRedirect()).toEqual(Option.some({ href: "/app/login", status: 302 }))
   })))
 
 it("does not take a later redirect for the first screen's", () =>
   run(() => Effect.gen(function*() {
     const { follow: redirect, firstRedirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
-    yield* redirect(request("/account"), nextNavigation(), 1, new URL("/app/login", initialUrl))
+    yield* redirect(request("/account"), nextNavigation(), 1, { to: new URL("/app/login", initialUrl), status: 302 })
     expect(firstRedirect()).toEqual(Option.none())
   })))
 
@@ -90,7 +90,7 @@ it("tells a redirect away from the router's addresses as a document load", () =>
   run((told) => Effect.gen(function*() {
     const { follow: redirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
-    const decided = yield* redirect(request("/account"), nextNavigation(), 1, new URL("https://other.test/sign-in"))
+    const decided = yield* redirect(request("/account"), nextNavigation(), 1, { to: new URL("https://other.test/sign-in"), status: 302 })
     yield* again(decided)
     const outcome = yield* Queue.take(told)
     expect(Result.isSuccess(outcome) && outcome.success).toEqual({ _tag: "DocumentLoad", href: "/sign-in" })
@@ -102,7 +102,7 @@ it("aborts the redirect of a navigation a newer one has overtaken", () =>
     const { nextNavigation } = yield* NavigationsUnderway
     const overtaken = nextNavigation()
     nextNavigation()
-    const decided = yield* redirect(request("/account"), overtaken, 1, new URL("/app/login", initialUrl))
+    const decided = yield* redirect(request("/account"), overtaken, 1, { to: new URL("/app/login", initialUrl), status: 302 })
     yield* again(decided)
     const outcome = yield* Queue.take(told)
     expect(Result.isFailure(outcome) && outcome.failure).toMatchObject({ _tag: "NavigationAborted", href: "/app/login" })

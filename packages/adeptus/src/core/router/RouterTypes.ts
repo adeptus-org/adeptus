@@ -9,6 +9,7 @@ import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
 import type { ActionError, InvalidHref, NavigationAborted, RouteNotFound } from "../errors"
 import type { Hydrate } from "./firstscreen/Shipped"
+import type { FirstRedirect } from "./navigation/Redirects"
 import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
 
@@ -114,7 +115,8 @@ export interface Drawing<Rt extends AnyRoute> {
 /** What a host that renders the document's first screen (a server) waits for. */
 export interface FirstScreenHost {
   readonly firstScreen: Effect.Effect<void>
-  readonly redirected: () => string | null
+  /** Where a guard or a load led the first screen instead, and the status to answer with. */
+  readonly redirected: () => FirstRedirect | null
 }
 
 /** A router: its three faces. Code that needs one face asks for that face alone. */

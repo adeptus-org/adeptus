@@ -36,6 +36,9 @@ export interface Served {
   /** The origin requests are answered for: what to open in a browser. */
   readonly url: string
   readonly close: () => Promise<void>
+  /** Forgets the documents the entry keeps of these paths (`keepDocuments`): the next
+   * request for one draws it anew. For a deploy or a CMS hook to call. */
+  readonly revalidate: (paths: ReadonlyArray<string>) => Promise<void>
 }
 
 interface Asset {
@@ -152,7 +155,10 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
     if (!address || typeof address === "string") throw new Error("Expected a listening TCP server")
     if (!origin) base.port = String(address.port)
     let closing: Promise<void> | undefined
-    return { port: address.port, url: base.href, close: () => closing ??= shutdown() }
+    return {
+      port: address.port, url: base.href, close: () => closing ??= shutdown(),
+      revalidate: async (paths) => { await entry.revalidate?.(paths) },
+    }
   } catch (error) {
     await shutdown()
     throw error

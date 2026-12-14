@@ -9,6 +9,8 @@ export type { HandlerOptions } from "./ServerRouter"
 export { createServerEntry, type ServerCheck, type ServerEntry, type ServerEntryOptions } from "./ServerEntry"
 export { createFetchHandler, type FetchOptions } from "./Fetch"
 export { DocumentParts, DocumentShell, InvalidShell } from "./document/Shell"
+export { KeptDocuments } from "./document/KeptDocuments"
+export type { KeptDocumentsShape, MemoryOptions as KeepDocuments } from "./document/KeptDocuments"
 export type { ServerDom, Shell } from "./document/Shell"
 
 export { ServerActions } from "./Actions"

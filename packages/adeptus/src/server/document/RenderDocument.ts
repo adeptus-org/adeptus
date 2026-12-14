@@ -67,7 +67,7 @@ const fallbackHead = (screen: ServerPayload["screen"]): Option.Option<DocumentHe
 /**
  * The page for a request, run in the request's scope, with its history and its store.
  * One decision a step, each ending the reply or handing on to the next: no route has
- * the address (404); its address does not decode (400); a guard leads elsewhere (302)
+ * the address (404); its address does not decode (400); a guard leads elsewhere (302, or its own status)
  * or refuses (403, 500); a level lacks a public contract (the client loads it); and
  * otherwise the screen is loaded and drawn here.
  */
@@ -181,7 +181,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const keyAt = ({ at }: Queried) => dataKeyOf(at, url)
 
     // Authorize and build the branch before the first byte or load. A redirect
-    // is a 302. Guard refusals yield 403 and service failures yield 500.
+    // is a 302 unless it said another status. Guard refusals yield 403 and service failures yield 500.
     type DecodedChain = Pick<Chain, "layouts"> & { readonly page: DecodedMatch }
     const enter = Effect.fnUntraced(function*(chain: DecodedChain) {
       const branch = [...chain.layouts, chain.page]
@@ -191,8 +191,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const services = Context.add(appServices(yield* Effect.context<Reads>()), CurrentTree, Option.some<RouteTree>(app.tree))
       const { outcome, given } = yield* openRequestBranch(branch, url, services)
       return yield* Match.value(outcome).pipe(
-        Match.tag("Redirect", ({ href }) =>
-          Effect.succeed(done(new Response(null, { status: 302, headers: { location: new URL(href, url).href } })))),
+        Match.tag("Redirect", ({ href, status }) =>
+          Effect.succeed(done(new Response(null, { status, headers: { location: new URL(href, url).href } })))),
         Match.tag("Refused", failure => clientOnly(
           Bool.match(accessDenied(failure), { onTrue: () => 403, onFalse: () => 500 }),
           "Failed", failure.at.id, Option.none(),
@@ -267,8 +267,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Effect.provideService(Journal.RouterJournal, journalService),
       )
       yield* router.firstScreen
-      const location = router.redirected()
-      if (location !== null) return done(new Response(null, { status: 302, headers: { location } }))
+      const led = router.redirected()
+      if (led !== null) return done(new Response(null, { status: led.status, headers: { location: led.href } }))
       const state = router.snapshot()
       const screen = state.screen
       const failed = failureAt(screen, branch)

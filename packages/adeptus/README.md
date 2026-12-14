@@ -500,9 +500,25 @@ Acquisition runs on the client in the element's ref scope. An asynchronous acqui
 
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
 
-Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302, or the status of `Route.redirectWith`, without running the destination.
 
 A document is sent `private, no-store` unless `headers(request)` says otherwise: return a `cache-control` there, by path, to let a CDN keep a public page (`public, s-maxage=60, stale-while-revalidate=600`); a document drawn from a `no-store` read or one that sets a cookie stays private whatever it says. To hold addresses to one spelling, set `trailingSlash: "never"` (or `"always"`) in the handler options (`options` in `src/app.server.ts`): the other spelling answers a 308 to it before anything runs.
+
+### Keep public pages and revalidate them on demand
+
+With no CDN in front (`node dist/server/start.mjs`), the server can keep those public pages itself: set `keepDocuments: { entries: 500 }` in `options`. A document whose final headers say `public` with `s-maxage` (or `max-age`), and nothing that makes it one reader's (a cookie it sets, a `no-store` read, a late entry, a `Vary` beyond encodings), is kept by its path and query. While fresh it is served from memory with an `Age`; within its `stale-while-revalidate` it is served stale while it is drawn again behind it, once per address. Forget pages at once when their data changes: from an action, `yield* KeptDocuments` (from `@adeptus/core/server`) and call `revalidate(["/posts/" + id])`; from outside, the `revalidate(paths)` of the server entry or of what `serve` returns (a deploy or CMS hook). A path forgets every query of it.
+
+```ts
+// src/app.server.ts
+export const options = {
+  keepDocuments: { entries: 500 },
+  headers: (request: Request) => new URL(request.url).pathname.startsWith("/blog/")
+    ? { "cache-control": "public, s-maxage=60, stale-while-revalidate=600" }
+    : {},
+}
+```
+
+On Cloudflare Workers each isolate keeps its own memory, so leave `keepDocuments` off there: send the same `cache-control` and let the CDN keep the page (a Cache Rule that caches HTML, or the Cache API), and purge it with Cloudflare's purge-by-URL API where an action would call `revalidate`. A script nonce (`scriptNonce`) is part of a kept page, as it is of one a CDN keeps.
 
 ### Show a page error and return the right HTTP status
 
@@ -533,7 +549,7 @@ A loader that dies shows only "Something went wrong loading this page." on the s
 
 ## Access and route services
 
-`guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
+`guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect: a server answers it with 302, or with the status of `Route.redirectWith(301)(href)` (301, 302, 303, 307 or 308) for an address that has moved for good. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
 
 A page, index or layout can declare `provides` with one Layer or a factory that receives the decoded path parameters. Compose independent services with `Layer.mergeAll`. Use `Layer.provideMerge` to expose both a service and the dependency you supply to it.
 

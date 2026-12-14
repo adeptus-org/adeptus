@@ -82,3 +82,8 @@ const fields = Schema.Struct({ key: Schema.String })
 Route.define({ id: "bad-params", ...(active && { params: fields }), guard: ({ params }) => Effect.asVoid(Effect.succeed(params.key)) })
 // @ts-expect-error Search fields also depend on their schema being present.
 Route.define({ id: "bad-search", ...(active && { search: fields }), guard: ({ search }) => Effect.asVoid(Effect.succeed(search.key)) })
+
+// A redirect's status is one a server may answer a redirect with.
+Route.define({ id: "moved", guard: () => Route.redirectWith(308)("/moved") })
+// @ts-expect-error 200 is not a redirect.
+Route.redirectWith(200)

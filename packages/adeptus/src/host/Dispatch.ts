@@ -12,6 +12,8 @@ const Entry = Schema.Struct({
   handleRequest: Schema.optional(callable<(request: Request, template: () => Promise<string>) =>
     Response | undefined | Promise<Response | undefined>>()),
   dispose: Schema.optional(callable<() => void | Promise<void>>()),
+  /** Forgets the documents it keeps of these paths. */
+  revalidate: Schema.optional(callable<(paths: ReadonlyArray<string>) => void | Promise<void>>()),
   /** The path patterns of the app's pages, to keep them out of the endpoint prefixes. */
   pages: Schema.optional(Schema.Array(Schema.String)),
 })
