@@ -13,7 +13,7 @@ import { respondMcp } from "../src/vite/BridgeMcp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
 
 const { RouterChaos, RouterInspector } = Inspector
-const snapshot = (href: string) => ({ href, screen: "Ready", levels: [], cache: [], optimistic: [], held: [], rules: [] })
+const snapshot = (href: string) => ({ href, screen: "Ready", pending: null, origin: null, levels: [], cache: [], optimistic: [], held: [], rules: [] })
 const start = (href: string, at: number, seq = 1) =>
   ({ _tag: "NavigationStarted", seq, at, navigation: 1, href, kind: "push", by: "user" })
 
@@ -108,7 +108,7 @@ describe("Vite bridge sessions", () => {
       chaos,
       inspect: Effect.succeed({
         href: "/dashboard",
-        screen: "Ready",
+        screen: "Ready", pending: null, origin: null,
         levels: [],
         cache: [],
         optimistic: [],

@@ -115,7 +115,7 @@ it("refreshes Advisor and disconnected status without visiting the waterfall aga
     const row = shadow.querySelector<HTMLElement>(".span-row")!
     const rebind = vi.spyOn(row, "addEventListener")
     panel.snapshot({
-      href: "/", screen: "Ready", levels: [], held: [], rules: [], optimistic: [],
+      href: "/", screen: "Ready", pending: null, origin: null, levels: [], held: [], rules: [], optimistic: [],
       cache: ["first", "second"].map((key) => ({
         key, stale: true, freshLeftMillis: 0, usableLeftMillis: 30000, builtFrom: [],
         dependents: [], families: [], retained: true, version: "v1",
@@ -245,7 +245,7 @@ it("keeps measured delay, render counters and navigation headers visible togethe
     })
     panel.event({ _tag: "RenderPhaseRecorded", seq: 3, at: 370, phase: "view-transition", label: "outlet", millis: 30 })
     panel.event({ _tag: "NavigationEnded", seq: 4, at: 371, navigation, outcome: "committed" })
-    panel.snapshot({ href: "/city/lima", screen: "Ready", levels: [], cache: [], held: [], rules: [], optimistic: [] })
+    panel.snapshot({ href: "/city/lima", screen: "Ready", pending: null, origin: null, levels: [], cache: [], held: [], rules: [], optimistic: [] })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     yield* Effect.promise(() => vi.waitFor(() => {
       expect(shadow.querySelector<HTMLElement>(".span-bar-sim")?.style.width).toBe("75%")
