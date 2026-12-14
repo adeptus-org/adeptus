@@ -13,6 +13,7 @@ import type {
   Timeline,
   TimelineShape,
 } from "../src"
+import type { TimelineIndex } from "../src/TimelineIndex"
 
 type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
 
@@ -30,7 +31,8 @@ export const timelineNeeds: Same<Needs<ReturnType<typeof Timeline.layer>>, Devto
 export const selectionNeeds: Same<Needs<typeof Selection.layer>, DevtoolsStore | Timeline> = true
 export const labNeeds: Same<Needs<typeof Lab.layer>, DevtoolsStore> = true
 export const overheadNeeds: Same<Needs<typeof Overhead.layer>, Timeline> = true
-export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | Selection | Lab | Overhead> = true
+export const indexNeeds: Same<Needs<typeof TimelineIndex.layer>, Timeline> = true
+export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | TimelineIndex | Selection | Lab | Overhead> = true
 export const shellOnly: Same<
   Extract<keyof DevtoolsStoreShape, keyof TimelineShape | keyof SelectionShape | keyof LabShape>,
   never

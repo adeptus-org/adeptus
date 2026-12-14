@@ -44,11 +44,13 @@ export interface ReplayInfo {
 export type TimelineChange =
   | {
     readonly _tag: "Appended"
-    /** The events kept from the batch, and its rows. */
+    /** The events kept from the batch, and the rows kept of it: a row of a DOM
+     * change has no event. */
     readonly events: ReadonlyArray<Journal.RouterEvent>
     readonly entries: ReadonlyArray<TimelineEntry>
-    /** How many of the oldest events the batch pushed out. */
-    readonly dropped: number
+    /** The oldest events and rows the batch pushed out, oldest first. */
+    readonly droppedEvents: ReadonlyArray<Journal.RouterEvent>
+    readonly droppedEntries: ReadonlyArray<TimelineEntry>
     /** Events kept after it. */
     readonly kept: number
     /** The panel's own time to record it. */
@@ -56,9 +58,16 @@ export type TimelineChange =
   }
   | {
     readonly _tag: "Replaced"
+    /** The recording that took the place of the one before. */
+    readonly events: BoundedLog<Journal.RouterEvent>
+    readonly entries: BoundedLog<TimelineEntry>
     readonly kept: number
     readonly took: Duration.Duration
   }
+
+/** The items `next` no longer keeps of `previous` after `added` were appended to it, oldest first. */
+const pushedOut = <A>(previous: BoundedLog<A>, next: BoundedLog<A>, added: number) =>
+  previous.oldest(previous.size + Math.min(added, next.capacity) - next.size)
 
 /**
  * The recording: the router events a panel keeps, the rows it draws of them, how
@@ -240,13 +249,16 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     const rows = events.map(toTimelineEntry)
     const previous = yield* SubscriptionRef.get(rawEvents)
     const next = previous.append(events)
+    const previousRows = yield* SubscriptionRef.get(entries)
+    const nextRows = previousRows.append(rows)
     yield* SubscriptionRef.set(rawEvents, next)
-    yield* SubscriptionRef.update(entries, prev => prev.append(rows))
+    yield* SubscriptionRef.set(entries, nextRows)
     const keptFrom = Math.max(0, events.length - size)
     return Option.some({
       events: events.slice(keptFrom),
       entries: rows.slice(keptFrom),
-      dropped: previous.size + events.length - next.size,
+      droppedEvents: pushedOut(previous, next, events.length),
+      droppedEntries: pushedOut(previousRows, nextRows, rows.length),
       kept: next.size,
     })
   })
@@ -267,16 +279,17 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     const current = yield* SubscriptionRef.get(policy)
     yield* SubscriptionRef.set(policy, { ...current, chain: undefined })
     const retained = BoundedLog.from(size, forPanel(current, list))
+    const rows = BoundedLog.from(size, retained.items.map(toTimelineEntry))
     yield* SubscriptionRef.set(rawEvents, retained)
-    yield* SubscriptionRef.set(entries, BoundedLog.from(size, retained.items.map(toTimelineEntry)))
+    yield* SubscriptionRef.set(entries, rows)
     yield* SubscriptionRef.set(selectedEntry, undefined)
     yield* SubscriptionRef.set(navigationEntry, undefined)
     yield* SubscriptionRef.set(connections, initialConnections)
-    return retained.size
+    return { events: retained, entries: rows, kept: retained.size }
   })
   const replaceEvents = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
-    const [took, kept] = yield* Effect.timed(replace(list))
-    yield* PubSub.publish(changed, { _tag: "Replaced", kept, took })
+    const [took, replaced] = yield* Effect.timed(replace(list))
+    yield* PubSub.publish(changed, { _tag: "Replaced", ...replaced, took })
   })
 
   const publishDomChange = Effect.fnUntraced(function*(present: Arr.NonEmptyReadonlyArray<Element>) {
@@ -289,11 +302,22 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       raw: present.slice(0, 12).map(elementPreview),
       boundary: false,
     }
-    yield* SubscriptionRef.update(entries, prev => prev.append([entry]))
+    const previous = yield* SubscriptionRef.get(entries)
+    const next = previous.append([entry])
+    yield* SubscriptionRef.set(entries, next)
+    return {
+      events: [],
+      entries: next.capacity > 0 ? [entry] : [],
+      droppedEvents: [],
+      droppedEntries: pushedOut(previous, next, 1),
+      kept: (yield* SubscriptionRef.get(rawEvents)).size,
+    }
   })
   const recordDomChange = Effect.fnUntraced(function*(elements: ReadonlyArray<Element>) {
     const present = elements.filter(el => el.isConnected)
-    yield* Arr.match(present, { onEmpty: () => Effect.void, onNonEmpty: publishDomChange })
+    if (!Arr.isArrayNonEmpty(present)) return
+    const [took, recorded] = yield* Effect.timed(publishDomChange(present))
+    yield* PubSub.publish(changed, { _tag: "Appended", ...recorded, took })
   }, whenRecording)
 
   const stepTravel = Effect.fnUntraced(function*(delta: number) {

@@ -1,26 +1,25 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Iterable, Match, Option, SubscriptionRef } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Slider, Toolbar } from "@adeptus/ui"
 import { initialConnections } from "../ConnectionSelection"
 import { DevtoolsStore } from "../Store"
 import type { DevtoolsStoreShape } from "../Store"
 import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
-import { buildGroups } from "../TimelineGroups"
+import type { BoundedLog } from "../BoundedLog"
+import { Overhead } from "../Overhead"
+import type { NavGroup } from "../TimelineGroups"
+import { isStep, TimelineIndex, type Step } from "../TimelineIndex"
 import { htmlElement } from "./DomTargets"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
 import { colorOf } from "./TraceColors"
 
-type Group = ReturnType<typeof buildGroups>[number]
-type Step = TimelineEntry & { readonly journalSeq: number }
+type Group = NavGroup
 
-const isStep = (entry: TimelineEntry): entry is Step =>
-  entry.journalSeq !== undefined && entry.journalSeq > 0
-
-const stepLabel = (entries: ReadonlyArray<Step>, travelling: number | undefined) => {
+const stepLabel = (steps: BoundedLog<Step>, travelling: number | undefined) => {
   const active = Option.match(Option.fromUndefinedOr(travelling), {
-    onSome: (seq) => Arr.findFirst(entries, (entry) => entry.journalSeq === seq),
-    onNone: () => Arr.last(entries),
+    onSome: (seq) => Arr.findFirst(steps.newestFirst(), (entry) => entry.journalSeq === seq),
+    onNone: () => Option.fromUndefinedOr(steps.at(-1)),
   })
   return Option.match(active, {
     onSome: (entry) => `#${entry.journalSeq} · ${entry.row.title}`,
@@ -179,11 +178,11 @@ const startScrubbing = (event: PointerEvent) => {
 const stepStrip = (
   ui: Page.TemplateUI,
   timeline: TimelineShape,
-  steps: ReadonlyArray<Step>,
+  steps: BoundedLog<Step>,
   travelling: number | undefined,
 ) =>
   ui.fragment(
-    ui.when(steps.length > 1, () =>
+    ui.when(steps.size > 1, () =>
       Slider.Root(
         ui,
         timeline.scrubSlider,
@@ -204,7 +203,7 @@ const stepStrip = (
     ui.el(
       "div",
       { class: "tick-strip" },
-      ...steps.slice(-80).map((entry) => ui.el("button", {
+      ...steps.latest(80).map((entry) => ui.el("button", {
         class: ["tick", entry.boundary && "boundary", entry.journalSeq === travelling && "active"].filter(Boolean).join(" "),
         type: "button",
         title: `#${entry.journalSeq} ${entry.row.title}`,
@@ -216,22 +215,22 @@ const stepStrip = (
 
 export const ScrubberBar = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
-    follows: ({ store, timeline }) => ({
-      entries: timeline.entries,
+    uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, overhead: Overhead },
+    follows: ({ store, timeline, index }) => ({
+      recording: index.state,
       travelling: timeline.travelling,
       comparePair: timeline.comparePair,
       tab: store.mainTabs.tick,
       connections: store.connections,
     }),
   },
-  (_props: {}, { store, timeline }, ui, { entries: log, travelling, comparePair, connections }) => {
-    const entries = log.items
+  (_props: {}, { store, timeline, overhead }, ui, { recording, travelling, comparePair, connections }) => {
+    overhead.redrawing()
+    const { steps, rows } = recording
     const inConnections = store.mainTabs.instance.api.getValue() === "connections"
     const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(connections.commit), () => inConnections))
     const position = commit?.journalSeq ?? travelling
-    const steps = entries.filter(isStep)
-    const label = Bool.match(inConnections && !steps.length && entries.length > 0, {
+    const label = Bool.match(inConnections && steps.size === 0 && rows.size > 0, {
       onTrue: () => "Retained history", onFalse: () => stepLabel(steps, position),
     })
     const popout = store.mode === "popout"
@@ -239,9 +238,9 @@ export const ScrubberBar = Page.component(
       "footer",
       { class: Bool.match(popout, { onTrue: () => "scrubber popout-footer", onFalse: () => "scrubber" }) },
       toolbar(ui, store, timeline, label, travelling, commit !== undefined),
-      Bool.match(popout && entries.length > 0, {
+      Bool.match(popout && rows.size > 0, {
         onTrue: () => {
-          const groups = buildGroups(entries).filter((group) => !group.independent).slice(-12)
+          const groups = Array.from(Iterable.take(Iterable.filter(recording.groups.newestFirst(), (group) => !group.independent), 12)).reverse()
           return ui.el(
             "div",
             { class: "nav-minimap", role: "group", "aria-label": "Navigation minimap" },

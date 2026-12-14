@@ -1,9 +1,10 @@
-import { Array as Arr, Boolean as Bool, Effect, Iterable, Match, Option, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
 import type { RefBinding } from "@adeptus/core/renderer/template"
 import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
-import { analyzeSession } from "../Advisor"
+import { findings as advise } from "../Advisor"
+import { TimelineIndex } from "../TimelineIndex"
 import { Lab, type NetworkProfile } from "../Lab"
 import { Overhead } from "../Overhead"
 import type { OverheadReading } from "../Overhead"
@@ -86,16 +87,17 @@ const originHost = Option.liftThrowable((origin: string) => new URL(origin).host
 // Keep journal updates out of the header controls, especially a URL being edited.
 const AdvisorButton = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
-    follows: ({ store, timeline }) => ({
-      rawEvents: timeline.rawEvents,
+    uses: { store: DevtoolsStore, index: TimelineIndex, overhead: Overhead },
+    follows: ({ store, index }) => ({
+      recording: index.state,
       snapshot: store.snapshot,
       advisorOpen: store.advisorOpen,
       dismissedFindings: store.dismissedFindings,
     }),
   },
-  (_props: {}, { store }, ui, { rawEvents, snapshot, advisorOpen, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
+  (_props: {}, { store, overhead }, ui, { recording, snapshot, advisorOpen, dismissedFindings }) => {
+    overhead.redrawing()
+    const findings = advise(recording.evidence, snapshot).filter((f) => !dismissedFindings.has(f.id))
     const problems = findings.filter((f) => f.severity === "problem").length
     const suggestions = findings.length - problems
     const { tone, text } = Match.value({ problems, suggestions }).pipe(
@@ -148,10 +150,11 @@ const PaletteTrigger = Page.component(
 
 const RecordingButton = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
+    uses: { store: DevtoolsStore, timeline: Timeline, overhead: Overhead },
     follows: ({ timeline }) => ({ entries: timeline.entries, paused: timeline.paused }),
   },
-  (_props: {}, { store, timeline }, ui, { entries, paused }) => {
+  (_props: {}, { store, timeline, overhead }, ui, { entries, paused }) => {
+    overhead.redrawing()
     const popout = store.mode === "popout"
     const label = Match.value({ paused, popout }).pipe(
       Match.when({ paused: true }, () => "Paused ·"),
@@ -179,6 +182,7 @@ const overheadTitle = (reading: OverheadReading) => [
   `${reading.eventsPerSecond} router events recorded a second`,
   `${reading.kept} events kept, about ${kilobytes(reading.keptBytes)} as JSON`,
   `${reading.batchMillis.toFixed(2)} ms to record each batch`,
+  `${reading.drawMillis.toFixed(2)} ms to draw the views again after it`,
 ].join("\n")
 
 /** The panel's own cost, read once a second: events a second, what it keeps, time per batch. */
@@ -191,7 +195,7 @@ const OverheadReadout = Page.component(
     ui.el(
       "span",
       { class: "dt-overhead", role: "status", title: overheadTitle(reading) },
-      `${reading.eventsPerSecond} ev/s · ${kilobytes(reading.keptBytes)} · ${reading.batchMillis.toFixed(1)} ms`,
+      `${reading.eventsPerSecond} ev/s · ${kilobytes(reading.keptBytes)} · ${reading.batchMillis.toFixed(1)} ms rec · ${reading.drawMillis.toFixed(1)} ms draw`,
     ),
 )
 
@@ -627,17 +631,18 @@ const WorkspaceTabs = Page.component(
 
 const Launcher = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline, lab: Lab },
-    follows: ({ store, timeline, lab }) => ({
-      entries: timeline.entries,
+    uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, lab: Lab, overhead: Overhead },
+    follows: ({ store, timeline, index, lab }) => ({
+      recording: index.state,
       snapshot: store.snapshot,
       travelling: timeline.travelling,
       networkProfile: lab.networkProfile,
     }),
   },
-  ({ claimed }: { claimed: boolean }, { store, timeline }, ui, { entries, snapshot, travelling, networkProfile }) => {
+  ({ claimed }: { claimed: boolean }, { store, timeline, overhead }, ui, { recording, snapshot, travelling, networkProfile }) => {
+    overhead.redrawing()
     const heldCount = snapshot?.held.length ?? 0
-    const failCount = Iterable.size(Iterable.filter(entries, (e) => e.row.tone === "bad"))
+    const failCount = recording.failures
 
     const frozenOverlay = () =>
       ui.when(travelling !== undefined, () =>
@@ -672,7 +677,7 @@ const Launcher = Page.component(
       onFalse: () => ({
         title: "Open Router DevTools",
         click: () => SubscriptionRef.set(store.open, true),
-        label: () => ui.el("span", { class: "count" }, String(entries.size)),
+        label: () => ui.el("span", { class: "count" }, String(recording.rows.size)),
         held: `${heldCount} held`,
       }),
     })

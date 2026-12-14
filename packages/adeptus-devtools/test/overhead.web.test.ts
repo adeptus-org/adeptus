@@ -5,7 +5,7 @@ import type { Journal } from "@adeptus/core"
 import { describe, expect, it, vi } from "vitest"
 import { Overhead, Panel, Timeline } from "../src"
 import * as Controls from "../src/Controls"
-import { count, initialMeter, read } from "../src/Overhead"
+import { count, drew, initialMeter, read } from "../src/Overhead"
 
 const event = (seq: number): Journal.RouterEvent => ({
   _tag: "KeysExpired", seq, at: seq, cause: "explicit", keys: [`key-${seq}`],
@@ -29,7 +29,8 @@ describe("the recording's changes", () => {
         { _tag: "Appended", kept: 3 },
         { _tag: "Replaced", kept: 1 },
       ])
-      expect(deltas[1]).toMatchObject({ events: [event(3), event(4)], dropped: 1 })
+      expect(deltas[1]).toMatchObject({ events: [event(3), event(4)], droppedEvents: [event(1)] })
+      expect(deltas[1]._tag === "Appended" && deltas[1].droppedEntries.map(e => e.journalSeq)).toEqual([1])
       expect(deltas[1]._tag === "Appended" && deltas[1].entries.map(e => e.journalSeq)).toEqual([3, 4])
       expect(first.items.map(e => e.seq)).toEqual([1, 2])
     }).pipe(Effect.provide(services(3))))))
@@ -39,15 +40,18 @@ describe("the panel's own overhead", () => {
   it("counts events a second, the events it keeps and their weight, and the time per batch", () => {
     const took = Duration.millis(2)
     const meter = [
-      { _tag: "Appended", events: [event(1), event(2)], entries: [], dropped: 0, kept: 2, took },
-      { _tag: "Appended", events: [event(3)], entries: [], dropped: 0, kept: 3, took: Duration.millis(4) },
+      { _tag: "Appended", events: [event(1), event(2)], entries: [], droppedEvents: [], droppedEntries: [], kept: 2, took },
+      {
+        _tag: "Appended", events: [event(3)], entries: [], droppedEvents: [], droppedEntries: [], kept: 3,
+        took: Duration.millis(4),
+      },
     ] as const
-    const counted = meter.reduce(count, initialMeter)
+    const counted = drew(drew(meter.reduce(count, initialMeter), 5), 7)
     const [reading, next] = read(counted, 500)
-    expect(reading).toMatchObject({ eventsPerSecond: 6, kept: 3, batchMillis: 3 })
+    expect(reading).toMatchObject({ eventsPerSecond: 6, kept: 3, batchMillis: 3, drawMillis: 6 })
     expect(reading.keptBytes).toBeGreaterThan(3 * 40)
-    // A quiet second keeps what is kept and the last batch's time.
-    expect(read(next, 1000)[0]).toMatchObject({ eventsPerSecond: 0, kept: 3, batchMillis: 4 })
+    // A quiet second keeps what is kept and the last batch's and drawing's times.
+    expect(read(next, 1000)[0]).toMatchObject({ eventsPerSecond: 0, kept: 3, batchMillis: 4, drawMillis: 7 })
   })
 
   it("reads the meter once a second as batches arrive", () =>
@@ -71,7 +75,7 @@ describe("the panel's own overhead", () => {
       panel.event(event(1))
       yield* Effect.promise(() => vi.waitFor(() => expect(shadow.querySelector(".rec-pill")?.textContent).toContain("1")))
       const readout = shadow.querySelector<HTMLElement>(".dt-overhead")
-      expect(readout?.textContent).toMatch(/ev\/s · \d+ KB · [\d.]+ ms/)
+      expect(readout?.textContent).toMatch(/ev\/s · \d+ KB · [\d.]+ ms rec · [\d.]+ ms draw/)
       expect(readout?.title).toContain("What DevTools itself costs this page")
     }))))
 })

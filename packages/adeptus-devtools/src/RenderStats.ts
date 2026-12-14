@@ -58,13 +58,13 @@ export const renderStats = (events: ReadonlyArray<Journal.RouterEvent>) => {
   }
 }
 
-/** Count only measured updates with zero observed mutations in a single
- * navigation and screen. Useful updates in between contribute no cost here. */
-export const repeatedUpdates = (events: ReadonlyArray<Journal.RouterEvent>) => {
-  const updates = events.filter((event): event is PhaseEvent =>
-    event._tag === "RenderPhaseRecorded" && event.phase === "dom-patch" && event.plan === "update" &&
-    event.origin !== "server" && event.navigation !== undefined && event.screenId !== undefined &&
-    event.millis > 0 && (event.patches ?? 0) > 0 && event.mutations === 0)
-  const groups = Arr.groupBy(updates, (event) => `${event.navigation}:${event.screenId}:${event.label}`)
-  return Object.values(groups).filter((passes) => passes.length >= 2)
-}
+/** A measured client update of a screen that observed no mutation. */
+export const unchangedUpdate = (event: Journal.RouterEvent): event is PhaseEvent =>
+  event._tag === "RenderPhaseRecorded" && event.phase === "dom-patch" && event.plan === "update" &&
+  event.origin !== "server" && event.navigation !== undefined && event.screenId !== undefined &&
+  event.millis > 0 && (event.patches ?? 0) > 0 && event.mutations === 0
+
+/** Of `updates`, all unchanged, those repeated in a single navigation and screen. */
+export const repeatedOf = (updates: ReadonlyArray<PhaseEvent>) =>
+  Object.values(Arr.groupBy(updates, (event) => `${event.navigation}:${event.screenId}:${event.label}`))
+    .filter((passes) => passes.length >= 2)
