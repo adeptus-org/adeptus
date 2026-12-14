@@ -29,6 +29,9 @@ if (!app?.tree) throw new Error("Export app or a default App.define(...) from sr
 export const unsupportedBrowser =
   "This page needs a newer browser. Update this one, or open the page in a current version of Chrome, Edge, Firefox or Safari (26.2 or later)."
 
+/** Where a development reload keeps the scroll position it found. */
+export const reloadScrollKey = "adeptus:reload-scroll"
+
 export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
@@ -64,10 +67,22 @@ if (import.meta.hot) {
   mounted.then(app => DevDefects.forward(app, hot), () => undefined)
   const dispose = () => mounted.then(app => app.dispose(), () => undefined)
   import.meta.hot.dispose(dispose)
+  // Disposing the app empties #view, and the reload would then keep a page scrolled to
+  // its top: where the reader was goes through the reload in sessionStorage instead.
+  const scrolled = ${JSON.stringify(reloadScrollKey)}
+  const kept = (sessionStorage.getItem(scrolled) ?? "").split("\\n")
+  sessionStorage.removeItem(scrolled)
+  if (kept.length === 3 && kept[0] === location.href) {
+    const [x, y] = kept.slice(1).map(Number)
+    if (Number.isFinite(x) && Number.isFinite(y)) mounted.then(() => scrollTo(x, y), () => undefined)
+  }
   // Release the Navigation API listener before Vite calls location.reload().
   // Otherwise the app may satisfy the reload from its previous route cache.
   import.meta.hot.on("vite:beforeFullReload", ({ path }) => {
-    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) return dispose()
+    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) {
+      sessionStorage.setItem(scrolled, [location.href, scrollX, scrollY].join("\\n"))
+      return dispose()
+    }
   })
 }
 `
