@@ -89,16 +89,22 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
           rows: [
             ["`id`", "Optional override for the derived ID. Names must be unique across pages and layouts."],
             ["`params`", "Schema for dynamic path segments like `:id`."],
-            ["`search`", "Schema for URL query string parameters."],
-            ["`guard`", "Runs before `provides` and loaders; use it for access checks or `Route.redirect`."],
+            ["`search`", "Schema for URL query string parameters. A repeated parameter decodes its first value."],
+            ["`guard`", "Runs before `provides` and loaders, on the server and in the browser; use it for access checks or `Route.redirect`."],
             ["`provides`", "Effect Layer (or per-params factory) shared with this route and its children."],
-            ["`query`", "Connects a reusable `Route.query` read for essential page data."],
-            ["`load`", "Plain Effect loader when you need direct access to the request signal, cache mode, or form data."],
-            ["`resources`", "Secondary queries that stream independently without holding up the first paint."],
+            ["`query`", "Essential page data from a reusable query: `({ params, search, url }) => Route.query(Query, args)`. Its schemas make it server-renderable."],
+            ["`load`", "A plain Effect loader, given `params`, `search`, `url`, `signal`, `cache`, `respond` and `formData`."],
+            ["`ssr` and `dataSchema`", "Let the server run a `load` and ship its result: `ssr: true` with `dataSchema` (the public shape). Without them the branch loads in the browser."],
+            ["`errorSchema`", "Hydrate a `load`'s declared failures from the server."],
+            ["`key`", "A `load`'s cache key from `{ params, search, url }`. Default: the route ID, pathname and search string. See [cache keys](/docs/cache#cache-keys)."],
+            ["`tags`", "`Query.tag` groups a `load`'s entry belongs to, from `{ params, search, data }`."],
+            ["`staleTime` and `freshness`", "How long a `load`'s answer stays fresh (30 seconds by default), or `freshness: \"http\"` to follow the response's `Cache-Control`."],
+            ["`resources`", "Secondary queries that stream independently without holding up the first paint. `delivery` chooses how the first read happens."],
             ["`actions`", "Named form intents with input validation, optimistic updates, and cache invalidation."],
             ["`commit`", "`\"when-ready\"` (default) waits for essential data before changing the URL; `\"immediate\"` switches right away."],
-            ["`onLoadError`", "`\"origin\"` (default) keeps the user on the current page; `\"destination\"` shows the error at the target URL."],
-            ["`persist`", "Saves eligible query snapshots in the browser history entry so Back/Forward restores instantly."],
+            ["`onLoadError`", "`\"origin\"` (default) keeps the user on the current page; `\"destination\"` shows the error at the target URL; a function chooses per error."],
+            ["`errorStatus`", "The HTTP status of a server-rendered document whose load failed with a declared error: `error => 404` or `undefined` for the default 500."],
+            ["`persist`", "Saves eligible query snapshots in the browser history entry so reload and Back/Forward paint at once and refresh behind."],
           ],
         },
         callout: {
@@ -191,13 +197,23 @@ export const app = WebRouter.define({
       {
         id: "choose-when-to-commit",
         title: "Choose when the address changes",
-        body: 'By default, Adeptus uses `commit: "when-ready"`: when you click a link, the current page stays visible until the destination\'s essential data is ready. If a route has a meaningful skeleton or loading state, set `commit: "immediate"` on that route to switch the URL right away. Direct page loads and Back/Forward history jumps can also display a loading screen while data arrives—see [Errors and loading](/docs/errors) for how to design both.',
+        body: 'By default, Adeptus uses `commit: "when-ready"`: when you click a link, the current page stays visible and interactive until the destination\'s guards, essential data and view code are ready, then the URL and the screen change together. If a route has a meaningful loading state, set `commit: "immediate"` on it to move the URL right away and draw the page\'s `loading` screen (or the app\'s) until its data arrives. Shared layouts stay mounted while that loading screen shows, and an immediate route\'s failures always show at the destination.\n\nAn `immediate` route still waits when waiting is cheaper than a loading screen: when the store already holds its data (a return visit, a [prefetch](/docs/navigation#prefetch)). **Back, Forward and reload are never held and never show a loading screen**: the browser has already moved the URL when the router hears them, so the previous screen stays until the destination is ready, and a failure is shown at the destination. Routes with `persist: true` draw what the history entry kept and refresh behind it. See [Errors and loading](/docs/errors) for both screens.',
+        table: {
+          headers: ["Navigation", "What the reader sees"],
+          rows: [
+            ["Link or `navigate` to a `when-ready` route", "The origin stays; the link gets `data-navigation`; URL and screen change together."],
+            ["Link or `navigate` to an `immediate` route", "The URL moves and the loading screen shows, unless the data is already in the store."],
+            ["Back, Forward, reload", "The URL has moved; the previous screen stays until the destination is ready. Never a loading screen."],
+            ["First document load", "The server's HTML. Without server rendering, the app's loading screen until the first screen is ready."],
+            ["A `#fragment` of the page on display", "Left to the browser: no load, no new screen, the browser scrolls."],
+          ],
+        },
       },
       {
         id: "show-feedback",
         subsection: true,
         title: "Show feedback on the link",
-        body: "When a deferred navigation takes a moment, Adeptus marks the clicked anchor with `data-navigation=\"pending\"` (fast transitions finish without flashing the attribute). Adding a stable `data-router-link` attribute lets a browser ref distinguish two links pointing to the same URL via `tools.linkState`. Drop these rules into your stylesheet to give users subtle, immediate feedback:",
+        body: "During a `when-ready` navigation, Adeptus marks the element that started it with `data-navigation`: `\"pending\"` once the load takes longer than `pendingAfter` (100 ms by default, an option of `start` and `WebRouter.layer`), then `\"committing\"` while the ready screen is drawn, and `\"failed\"` when the load fails and the error stays at the origin. Fast navigations finish without flashing the attribute. A stable `data-router-link` tells apart two links to the same URL for `tools.linkState(href, listener, { key })` in a browser ref. Drop these rules into your stylesheet to give users subtle, immediate feedback:",
         file: "CSS",
         code: `a[data-navigation="pending"] {
   cursor: progress;
@@ -209,9 +225,36 @@ a[data-navigation="failed"] {
 }`,
       },
       {
+        id: "progress-bar",
+        subsection: true,
+        title: "Show one progress indicator for the page",
+        body: "`RouterStatus.navigation` is `Idle`, or `Pending` with the destination `href` and a `phase` of `\"loading\"` or `\"committing\"`. A component that follows it can draw a page-wide bar. Draw it in a layout so it stays mounted. `status.link(href)` gives one link's state (`Idle`, `Loading` or `Failed`), and `status.page` the page on display.",
+        file: "src/progress.ts",
+        code: `import { Page, RouterStatus } from "@adeptus/core/web"
+
+export const Progress = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ navigation: status.navigation }),
+}, (_, __, ui, { navigation }) =>
+  ui.el("div", {
+    class: "progress",
+    role: "progressbar",
+    "aria-label": "Loading page",
+    hidden: navigation._tag === "Idle",
+    "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined,
+  }))`,
+      },
+      {
+        id: "prefetch",
+        title: "Warm a destination before the click",
+        body: "A prefetch runs the destination's guards and fills the store with its layouts' and page's data and view code, without drawing anything or moving the history. The click that follows finds its data ready (and an `immediate` route skips its loading screen). Mark a link with `data-router-prefetch=\"intent\"` to warm it when the pointer rests on it or it takes the focus, or `\"viewport\"` once it is on screen; `\"none\"` opts a link out. `prefetch` in the `start` or `WebRouter.layer` options sets the default for every link (`\"none\"` unless you say). From code, `router.preload(href)` does the same.\n\nA prefetch that nobody follows is given up: its load goes on for a short grace period, which a click joins, then ends and aborts its `signal`. A destination outside the app, unmatched, or whose guard refuses or redirects is left alone. Keep prefetching to reads that are cheap and safe to repeat.",
+        file: "src/layout.ts · a link that warms its page",
+        code: `el("a", { href: page.href(edit, { id }), "data-router-prefetch": "intent" }, "Edit")`,
+      },
+      {
         id: "navigate-from-code",
         title: "Navigate from code",
-        body: 'To trigger navigation from a command or keyboard shortcut, create `src/entry.client.ts`, restart Vite, and hold onto the handle returned by `start`. Pass `history: "replace"` if the transition shouldn\'t add another Back entry. The returned Promise resolves once the navigation commits (or hands off to the browser), and rejects if a newer navigation supersedes it or a load fails at the origin.',
+        body: 'Inside a component, use the `Navigator` service: return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Outside the app, create `src/entry.client.ts`, restart Vite, and hold onto the handle returned by `start`.\n\n`navigate` resolves with `Committed` once the destination\'s screen is committed, or `DocumentLoad` when the address is not the app\'s and the browser loads it as a document. It rejects with `NavigationAborted` when a newer navigation or Stop replaces it, `InvalidHref` for an address it cannot read, or the load\'s error when it fails at the origin. A destination committed with its error screen (`onLoadError: "destination"`) resolves too: read `router.state` to see what is on screen. `history` is `"auto"` by default: a new entry, or the current one replaced when the address is the one on display. Pass `"push"` or `"replace"` to choose. In Effect code, `router.navigate` is interruptible: interrupting it (a timeout, a fiber that ends) gives the navigation up while it is being decided, as Stop does.',
         file: "src/entry.client.ts · optional custom entry",
         code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
@@ -224,6 +267,28 @@ export function openNotes(id: string) {
   const href = app.href(project, { id }, { search: { tab: "notes" } })
   return running.navigate(href, { history: "replace" })
 }`,
+      },
+      {
+        id: "history-entries",
+        subsection: true,
+        title: "Keep filters out of the Back history",
+        body: "A link or a `method=\"get\"` form marked `data-router-history=\"replace\"` (on itself or its form) replaces the current entry instead of adding one, so Back does not walk through every filter the reader tried. A `#fragment` link of the page on display is the browser's: it scrolls without a new screen, and Back and Forward between fragments of one page are left to the browser too.",
+        file: "src/views.ts · a filter that replaces the entry",
+        code: `ui.el("form", { method: "get", "data-router-history": "replace" },
+  ui.el("input", { name: "q", "aria-label": "Search projects" }),
+  ui.el("button", {}, "Filter"),
+)`,
+      },
+      {
+        id: "focus-and-announcements",
+        subsection: true,
+        title: "Move the focus and announce the page",
+        body: "After a navigation draws a new screen, the router focuses the first element marked `data-router-focus` (give it `tabindex: \"-1\"`), or the outlet when nothing is marked. It leaves the focus alone on the first screen, when only the search changes in place, and when the reader put the focus on something that stays, such as a field of a layout. Pass `focus: () => element` to `start` to choose another target. A visually hidden live region announces the new page's title, a navigation still pending after `pendingAfter`, and a navigation that failed at its origin.",
+      },
+      {
+        id: "redirects",
+        title: "Redirect from a guard or a load",
+        body: "A `guard` returns `Route.redirect(page, params)` or `Route.redirect(href)`. On the server, the document answers `302` with `Location` and the destination is not rendered. In the browser, a redirect during a link click goes on to the target without leaving an entry for the guarded address; after Back, a reload or the first screen (where the URL already moved) it replaces the entry. A navigation follows at most five redirects in a row, and a redirect to the address it started from fails at once, both as `RedirectLoop`. After a form action, redirect with the [action's `redirect` setting](/docs/auth#redirect-after-saving) instead.",
       },
     ],
   },
@@ -332,6 +397,20 @@ export const project = Route.define({
         id: "browser-query-endpoint",
         title: "Move the read to a service",
         body: "When your data lives on a backend, switch from `Query.define` to `Query.Service` so the server and browser share one typed contract with different implementations. The [Effect HTTP guide](/docs/http) walks through exposing a `Query.endpoint` for browser navigations while calling your data layer directly during SSR—just make sure the schema only includes fields the browser is allowed to see.",
+        table: {
+          headers: ["Question", "Answer"],
+          rows: [
+            ["Implementation", "`Query.define`: one `fetch` that runs wherever the query is read. `Query.Service`: a contract; each side provides `Query.toLayer(...)`."],
+            ["Browser reads", "`Query.define`: runs its `fetch` in the browser. `Query.Service`: the browser layer, usually `endpoint.fetch` over HTTP."],
+            ["Can be an endpoint", "Only a `Query.Service`, or a `Query.define` that declares `Query.TransportError` in its errors."],
+            ["Freshness when omitted", "Both: `staleTime` when given, else `freshness: \"http\"` from the response the fetcher reports with `respond`, else stale at once."],
+            ["`placeholder`", "Both accept a `placeholder` drawn while the first answer loads."],
+          ],
+        },
+        callout: {
+          kind: "warning",
+          body: "`Effect.timeout` around `.get()` ends the fetch only when no other reader shares it. When other readers wait for the same entry, the fetch goes on for them, and because a `Query.define` fetch borrows the services of the read that started it, that read waits for the fetch before returning. A `Query.Service` fetch runs on its Layer's services, so its readers leave at once. For a hard limit, put the timeout inside the fetcher and declare it in the error schema.",
+        },
       },
     ],
   },
@@ -385,6 +464,12 @@ export const ProjectList = Query.define("projects/List", {
 // invalidates: ({ params }) => [Route.query(ProjectById, params), lists],`,
       },
       {
+        id: "cache-keys",
+        subsection: true,
+        title: "Know what an entry is keyed by",
+        body: "Every answer lives in the store under a key, and two reads with one key share one load and one answer.\n\nA `Route.query` read is keyed by the query's name and its schema-encoded arguments, in canonical order, so every route asking `ProjectById` for `{ id: \"atlas\" }` shares it. A page's `load` is keyed by its route ID, pathname and search string; a layout's `load` by its route ID and the matched path prefix, so moving between its children or changing the search reuses it. The `#fragment` never counts. Give a `load` a `key` when the URL and the data vary independently, such as a `?tab=` that only changes presentation, and include every input that changes the data.\n\nA plain `Query.tag(\"lists\")` is one group. A parameterized tag, `const projectTag = Query.tag(\"project\", { id: Schema.String })`, makes one group per argument: `projectTag({ id: \"atlas\" })` is a group, and `projectTag.all` expires every entry tagged with any of them. Expiring a query also expires the queries that read it with `.get()`.",
+      },
+      {
         id: "choose-storage",
         title: "Choose a lifetime",
         body: "Pick whichever cache backend matches how long answers should survive. On the server, passing `cache: Cache.memory` to `ServerRouter.handler` scopes a fresh in-memory cache to each individual request so users never share data.",
@@ -392,7 +477,7 @@ export const ProjectList = Query.define("projects/List", {
           headers: ["Storage", "Lifetime & Scope"],
           rows: [
             ["`Cache.none` (server default)", "Shares in-flight reads only. Later navigations fetch again."],
-            ["`Cache.memory` (browser default)", "Lives for one browser mount or a single SSR request, and lets go of what nothing has used for five minutes (`Cache.memoryWith({ idleTime })` sets that time)."],
+            ["`Cache.memory` (browser default)", "Lives for one browser mount or a single SSR request, and lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })` sets that time). Memory stays bounded in a long session."],
             ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
             ["`Cache.localStorage`", "Shared across tabs on the same origin."],
             ["`Cache.storage(layer)`", "Plugs in any custom Effect `KeyValueStore` layer."],
@@ -437,7 +522,7 @@ export const changeAccount = (id: string) =>
       {
         id: "define-an-action",
         title: "Describe the form",
-        body: "Continuing with the queries from [Data loading](/docs/data-loading), define the form contract once: its input schema, success payload, and expected error. `Schema.Trim` removes surrounding spaces while decoding, and `.check(Schema.isNonEmpty({ message }))` refuses a blank title with that message before the writer ever runs. (`Schema.Trimmed` would refuse `"Atlas "` instead of trimming it.)\n\nA `FormAction` comes with a built-in browser transport for server actions, though in the next step we'll override `run` locally so you can test the whole flow without spinning up a backend. Leave [memory caching](/docs/cache#enable-reuse) turned on so you can watch the action invalidate and refresh the cached project.",
+        body: "Continuing with the queries from [Data loading](/docs/data-loading), define the form contract once: its input schema, success payload, and expected error. `Schema.Trim` removes surrounding spaces while decoding, and `.check(Schema.isNonEmpty({ message }))` refuses a blank title with that message before the writer ever runs. (`Schema.Trimmed` would refuse `\"Atlas \"` instead of trimming it.)\n\nA `FormAction` comes with a built-in browser transport for server actions, though in the next step we'll override `run` locally so you can test the whole flow without spinning up a backend. Leave [memory caching](/docs/cache#enable-reuse) turned on so you can watch the action invalidate and refresh the cached project.",
         file: "src/rename.ts",
         code: `import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
@@ -477,7 +562,7 @@ export const editor = Page.define({
         id: "action-writers",
         subsection: true,
         title: "Implement the write on the server",
-        body: "In an app using `adeptus()`, default-export a group from any `src/**/*.actions.server.ts` file. The keys must match the page’s form contracts. Here `write` authenticates the request, checks permission to change the project and returns an Effect with a `Project` or a `Refused` error. Keep database access in a separate server module.\n\nVite discovers the group automatically. The app and Cloudflare starters run `adeptus sync` before TypeScript when you run `npm run typecheck`. For an existing project, include `src/.adeptus/*.ts` in your TypeScript config and run sync before type checking. Ignore the generated directory in Git.",
+        body: "In an app using `adeptus()`, default-export a group from any `src/**/*.actions.server.ts` file. The keys must match the page’s form contracts. Here `write` authenticates the request, checks permission to change the project and returns an Effect with a `Project` or a `Refused` error. Keep database access in a separate server module.\n\nVite discovers the group automatically. Only the default export of each module is read: a named export is not a binding. A form declared in a page's `actions` with no binding makes the generated server entry refuse to start with `InvalidDeclaration`, naming the page and intent, and a POST with an intent nobody binds answers 404. The app and Cloudflare starters run `adeptus sync` before TypeScript when you run `npm run typecheck`. For an existing project, include `src/.adeptus/*.ts` in your TypeScript config and run sync before type checking. Ignore the generated directory in Git.",
         file: "src/editor.actions.server.ts",
         code: `import { ServerActions } from "@adeptus/core/server"
 import { editor } from "./app"
@@ -500,16 +585,31 @@ export const services = (request: Request) =>
   Layer.succeed(Projects, projectsFor(request))`,
       },
       {
+        id: "action-failures",
+        subsection: true,
+        title: "Show what a failed submission refused",
+        body: "A failed submission's status tells why: the input schema refused some fields (each issue with its path and message, such as `\"Enter a title\"`), the handler refused with the action's declared error (`Refused` here), or the request failed. `status.action(page, intent)` in a component and `tools.actionState` in a ref follow it. `Form.field(status, { name: \"title\", id: \"title\" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows the field's issues.\n\nWithout JavaScript, an invalid native POST, or a refusal with status 422, answers `422` with a small **Check the form** page: the fields listed in the binding's `fields` keep what the reader typed and show their issues, other invalid values are only counted (they may hold secrets), and a Submit button sends the form again. A refusal with another `errorStatus` answers that status, and a defect answers 500 without details.",
+      },
+      {
+        id: "form-files",
+        subsection: true,
+        title: "Read files and repeated fields",
+        body: "An input schema decodes the first value of each field. For uploads and repeated fields (`<select multiple>`, several checkboxes with one name), read the raw `FormData`: a server handler receives it as `formData` next to `input`, and a route `load` receives it during a submission. A submission larger than 1 MiB answers `413` before it is parsed. Raise the limit with `options = { maxFormBytes }` exported from `src/app.server.ts`, or `maxFormBytes` in `createServerEntry`, for the forms that upload files, and check each file's size and type yourself.",
+        file: "src/upload.ts · reading every value",
+        code: `const tags = (form: FormData) => form.getAll("tag").filter((value) => typeof value === "string")
+const files = (form: FormData) => form.getAll("photo").filter((value) => value instanceof File)`,
+      },
+      {
         id: "action-timing",
         subsection: true,
         title: "Follow one submission",
-        body: "With `@adeptus/devtools` and `@adeptus/ui` installed, set `adeptus({ devtools: { actions: true } })` in Vite and restart the local dev server. Submit the form with JavaScript enabled. In Timeline, select the action marked Server and choose Isolate chain to follow the write through the refresh and DOM update. Inside a handler, wrap a database effect in `ServerActions.measure(\"database\", effect)` to see its duration.\n\nOnly enhanced forms on the private loopback dev server receive phase names and timings. Production, preview and Workers omit them. Keep DevTools on a trusted machine with test data. Other inspector views can show application state.",
+        body: "With `@adeptus/devtools` and `@adeptus/ui` installed, set `adeptus({ devtools: { actions: true } })` in Vite and restart the local dev server. Submit the form with JavaScript enabled. In Timeline, select the action marked Server and choose Isolate chain to follow the write through the refresh and DOM update. Inside a handler, wrap a database effect in `ServerActions.measure(\"database\", effect)` to see its duration.\n\nOnly enhanced forms on the private loopback Vite dev server receive phase names and timings. Elsewhere `ServerActions.measure` records nothing: production, preview, Workers and custom hosts omit the timings. Keep DevTools on a trusted machine with test data. Other inspector views can show application state.",
       },
       {
         id: "attach-an-action",
         subsection: true,
         title: "Update the editor route",
-        body: "Replace `edit` in `src/routes.ts` so it loads the same `ProjectById` query as the detail page and attaches the `rename` action. While the 600ms save is in flight, `optimistic` updates the heading immediately—and if the write fails (try submitting `Reserved`), Adeptus rolls it back automatically. On success, `invalidates` refreshes just the edited project; if you omit `invalidates`, the router reloads the whole screen.",
+        body: "Replace `edit` in `src/routes.ts` so it loads the same `ProjectById` query as the detail page and attaches the `rename` action. While the 600ms save is in flight, `optimistic` updates the heading immediately—and if the write fails (try submitting `Reserved`), Adeptus rolls it back automatically. On success, `invalidates` refreshes just the edited project; if you omit `invalidates`, the router reloads the whole screen.\n\n**This `run` executes in the browser.** It is handy for a tutorial, but its change lives in the browser's `titles` map and disappears on reload, and a native POST of the intent (JavaScript off) finds no server handler. In a real app, keep `optimistic` and drop `run`: spreading the `FormAction` contract gives the action a `run` that posts the form, and [the server binds the same contract](/docs/actions#bind-native-post).",
         file: "src/routes.ts · replace edit",
         code: `import { Effect } from "effect"
 import { ProjectById, titles } from "./queries"

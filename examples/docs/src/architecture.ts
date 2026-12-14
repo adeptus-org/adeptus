@@ -5,18 +5,19 @@ export const architecture: ReadonlyArray<Article> = [
     slug: "screen-first",
     title: "Screen-first architecture",
     summary:
-      "Most routers match a URL, mount a component tree, and leave your components to fight race conditions and loading spinners on their own. Adeptus models the entire screen as a typed state machine—and only touches the DOM when the next screen is actually ready.",
+      "Adeptus models the entire screen as a typed state machine: the router decides what the next screen is, with its data and its view code, before it touches the URL or the DOM.",
     group: "Architecture",
     sections: [
       {
         id: "why-screen-first",
-        title: "Why screen-first beats component-first",
-        body: "Think about what happens in a typical component-first framework when a user clicks a link. The URL changes immediately, the old page disappears, new components mount with empty state, three `useEffect` hooks fire in parallel, a loading spinner flashes for 60 milliseconds, and if one request fails—or the user clicks somewhere else mid-flight—you're left writing abort controllers and error flags by hand.\n\nAdeptus flips that model on its head. Instead of treating a route as a dumb component switcher, the router owns the **Screen**: a single, schema-typed value representing what the user is actually looking at right now. A screen never reaches `Ready` until *both* its essential data and its lazy view code have finished loading.",
+        title: "What screen-first means",
+        body: "Waiting for data before showing the next page is not new: React Router and Remix run route loaders before they render the destination, and a framework that fetches inside components moves the URL first and fills the page in afterwards. Adeptus takes the first approach and makes the whole decision a value the router owns.\n\nThe router owns the **Screen**: a single, schema-typed value representing what the user is looking at. A screen never reaches `Ready` until *both* its essential data and its lazy view code have loaded. What sets Adeptus apart is how that decision is held and who sees it:",
         list: [
-          "**No half-rendered pages**: `Page.template` only runs for a `ReadyScreen`, so `page.data`, `page.params`, and `page.search` are always present and validated—never `undefined | Loading | Error`.",
-          "**No spinner flicker**: By default, Adeptus waits `100ms` (`pendingAfter`) before marking a link as pending, so fast navigations feel instantaneous without flashing progress indicators.",
-          "**Automatic cancellation**: Clicking a second link interrupts the Effect fiber tree of the first navigation automatically—stale responses can never overwrite the current screen.",
-          "**Errors stay where they belong**: You decide per route—or even per error type—whether a failed load stays on the origin page or commits a shareable error screen at the destination URL.",
+          "**The browser's own pending state**: in Chromium the navigation is held by the Navigation API's precommit handler, so the address bar, the tab spinner and the Stop button belong to the browser while the data loads. Elsewhere the router [emulates it](/docs/navigation-drivers#browser-support).",
+          "**Interruption by fibers**: a newer navigation or Stop interrupts the decision (guards and the wait for data) as an Effect fiber. A stale answer can never replace the current screen.",
+          "**Per-route policies**: `commit` chooses whether the URL waits or moves at once, and `onLoadError` whether a failure stays at the origin or is shown at the destination, per route and even per error type.",
+          "**No half-rendered pages**: a view only runs for a `Ready` screen, so `page.data`, `page.params`, and `page.search` are always present and validated—never `undefined | Loading | Error`.",
+          "**One state machine everywhere**: server rendering, the browser outlet, DevTools time-travel and in-memory tests read the same `Screen` values.",
         ],
       },
       {
@@ -68,7 +69,7 @@ export const architecture: ReadonlyArray<Article> = [
         list: [
           "**Put the identity of the page in `query`**: the title, primary record, or permissions that determine whether the page even exists. That way 404s and redirects resolve *before* the screen swaps.",
           "**Put slower secondary panels in `resources`**: comments, activity feeds, related items, or weather widgets. They start loading in parallel, stream out of order on SSR, and render through `ui.stream` with isolated loading and error states.",
-          "**Use `Page.lazy` freely**: Adeptus fetches lazy view modules in parallel with your route's `query` during `when-ready`—so code-splitting never causes a two-step waterfall or a blank flash.",
+          "**Use `Page.lazy` freely**: Adeptus fetches lazy view modules in parallel with your route's `query`—so code-splitting never causes a two-step waterfall or a blank flash.",
           "**Put shareable UI state in `search` schemas**: tabs, sort order, and filters. Changing a search param reuses the same `screenId`, keeps layouts and `provides` layers alive, and updates the view in place.",
         ],
       },
@@ -105,13 +106,33 @@ export const architecture: ReadonlyArray<Article> = [
       {
         id: "browser-navigation-api",
         title: "Browser Navigation API driver",
-        body: "When you call `start(app, { root: \"#view\" })` (or compose `WebRouter.platform` with `WebRouter.layer`), Adeptus uses `layerBrowser`. Unlike legacy `history.pushState` routers, `window.navigation` lets the browser itself stay in charge of navigation lifecycles:\n\nOn browsers with `NavigationPrecommitController` (Chromium 141+, `CommitMode: \"native\"`), Adeptus intercepts navigations inside `precommitHandler`. While your loaders and lazy views run, the browser's own tab spinner and Stop button stay active—and if the user hits Stop, `NavigateEvent.signal` interrupts the Effect fiber tree immediately. Even redirects resolve via `controller.redirect()` without starting a second navigation.\n\nOn browsers that implement the Navigation API without precommit (such as Safari 26.2, `CommitMode: \"emulated\"`), Adeptus detects that automatically and emulates precommit so `commit: \"when-ready\"` and `onLoadError: \"origin\"` behave identically. And on older browsers without `window.navigation`, `layerBrowser` fails cleanly with `NavigationUnsupported` so ordinary `<a>` links and `<form method=\"post\">` keep working as full server-rendered pages.",
+        body: "When you call `start(app, { root: \"#view\" })` (or compose `WebRouter.platform` with `WebRouter.layer`), Adeptus uses `layerBrowser`. Unlike legacy `history.pushState` routers, `window.navigation` lets the browser itself stay in charge of navigation lifecycles:\n\nOn browsers with `NavigationPrecommitController` (Chromium 141+, the `native` commit mode), Adeptus intercepts navigations inside `precommitHandler`. While your guards, loaders and lazy views run, the browser's own tab spinner and Stop button stay active. Redirects resolve via `controller.redirect()` without starting a second navigation.\n\nPressing Stop, or starting a newer navigation, interrupts the navigation's *decision*: its guards and its wait for data stop, and the URL and screen stay as they were. A load that already started is not cut at once. It goes on into the store for a grace period of five seconds, so a retry or a second click joins it instead of starting over, and is then interrupted, aborting the `signal` your fetch received.\n\nOn browsers that implement the Navigation API without precommit (such as Safari 26.2, the `emulated` mode), Adeptus emulates the precommit so `commit: \"when-ready\"` and `onLoadError: \"origin\"` behave the same. The [browser support](/docs/navigation-drivers#browser-support) table says what differs.",
         list: [
-          "**Real `AbortSignal` cancellation**: Pressing the browser Stop button or clicking another link cancels in-flight Effect fibers automatically.",
+          "**Cancellation you can see**: Stop or another click gives the pending navigation up at once; the loads it started end after the grace period unless something reads them again.",
           "**Scroll containers, not just `window`**: Mark any scrollable sidebar or pane with `data-router-scroll=\"sidebar\"` and Adeptus saves and restores its scroll offset per history entry—cleaning up automatically when an entry is disposed.",
-          "**Deliberate focus management**: Mark your page's primary heading with `data-router-focus` so keyboard and screen-reader focus lands cleanly after navigation, while staying untouched on search-param updates.",
+          "**Deliberate focus management**: Mark your page's primary heading with `data-router-focus` (and `tabindex=\"-1\"`) so keyboard and screen-reader focus lands there after a navigation. Without a mark, the outlet itself takes the focus. A field the reader focused in a layout keeps it, and search-param updates leave the focus alone. A hidden live region announces each new screen's title.",
           "**History-scoped snapshots**: Routes with `persist: true` store eligible query data directly on the Navigation API's history entry state, partitioned by the current `Session` identity.",
         ],
+      },
+      {
+        id: "browser-support",
+        subsection: true,
+        title: "Browser support and navigationMode",
+        body: "`navigationMode` in the `start` or `WebRouter.platform` options picks the commit mode: `\"auto\"` (the default) uses `native` where the browser has a precommit handler and `emulated` elsewhere; `\"emulated\"` forces the emulation, which is useful to test Safari's behavior in Chromium; `\"native\"` asks for native and still falls back to emulated where the browser lacks it.\n\nThe emulated mode cancels the browser's `navigate` event, loads with the URL where it was, then repeats the navigation to commit. Two things differ: the browser has no navigation under way while the data loads, so its Stop button stops nothing (Escape cancels the pending navigation instead); and the cancelled first navigation fires the window's `navigateerror` with an `AbortError`, which is expected and not a failure of your app.",
+        table: {
+          headers: ["Browser", "What happens"],
+          rows: [
+            ["Chromium 141+ (Chrome, Edge)", "`native`: the browser holds the navigation; Stop and the tab spinner follow it."],
+            ["Safari 26.2+ and other engines with the Navigation API but no precommit", "`emulated`: same screens and policies; Escape stops a pending navigation."],
+            ["Browsers without the Navigation API", "`start` fails with `NavigationUnsupported`. In `app`, `static` and `cloudflare` projects the server HTML stays usable: links and native form posts load full documents. A `spa` project has no server HTML, so show a message from the failed `start`."],
+          ],
+        },
+        file: "src/entry.client.ts · force the emulation",
+        code: `import { start } from "@adeptus/core/web"
+import { app } from "./app"
+
+const running = await start(app, { root: "#view", hydrate: true, navigationMode: "emulated" })
+if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       },
       {
         id: "in-memory-driver",

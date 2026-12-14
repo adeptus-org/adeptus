@@ -329,7 +329,7 @@ const pillars = [
     icon: "routes",
     title: "Navigation API & in-memory",
     href: "navigation-drivers",
-    body: "Runs natively on `window.navigation` with real precommit and Stop-button fiber interruption—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
+    body: "Runs on `window.navigation`, with the browser's own precommit where it has one and Stop interrupting the pending navigation—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
   },
   {
     icon: "components",
@@ -353,18 +353,19 @@ const pillars = [
     icon: "terminal",
     title: "Real runtime MCP & Replay",
     href: "devtools",
-    body: "Not a docs proxy: `/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
+    body: "`/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
   },
 ]
 
-const mcpExample = `// POST /__adeptus/mcp — live app runtime, not a docs proxy
-list_tabs()
-get_snapshot({ tabId: "tab-1" })
-get_hydration_report({ tabId: "tab-1" })
-get_bottleneck({ tabId: "tab-1" })
-get_chain({ operationId: "nav-42", origin: "client" })
+const mcpExample = `// Streamable HTTP on the Vite dev server: /__adeptus/mcp
+list_tabs()                          // one tab: later calls pick it
+navigate({ href: "/projects/atlas" }) // waits for the navigation to end
+get_trace({ view: "summary" })        // navigations, counts, failures
+get_bottleneck()                      // critical path of that navigation
+get_chain({ operationId, origin: "client" }) // an event's causes
 set_chaos_rule({ match: "projects/Notes", delayMillis: 1200 })
-navigate({ tabId: "tab-1", href: "/projects/atlas" })`
+get_console({ level: "error" })
+export_vitest()                       // a replay test for test/`
 
 export function overview(el: El) {
   return el(
@@ -490,7 +491,7 @@ export function overview(el: El) {
               {},
               ...inline(
                 el,
-                "Most framework MCPs are just search wrappers over static docs. Adeptus ships a real runtime MCP server directly inside `@adeptus/devtools/vite` (`/__adeptus/mcp`), wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
+                "A documentation MCP knows the framework. The DevTools MCP knows your running app: `@adeptus/devtools/vite` serves it on the dev server at `/__adeptus/mcp`, wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
               ),
             ),
             el(
@@ -501,7 +502,7 @@ export function overview(el: El) {
                 "An agent building your app can open a route, inspect every active layout and query, pull the critical-path bottleneck of the last navigation, verify SSR hydration reports, inject artificial delays or failures in Chaos Lab, and export any recorded session straight into Vitest via `Replay.toVitest`.",
               ),
             ),
-            el("a", { class: "learn", href: articleHref("devtools") + "#automation" }, "Explore DevTools & MCP", icon(el, "arrow")),
+            el("a", { class: "learn", href: articleHref("agents") }, "Connect your agent", icon(el, "arrow")),
           ),
           codeBlock(el, "/__adeptus/mcp", mcpExample),
         ),
