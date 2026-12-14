@@ -3,6 +3,7 @@ import { keep, release, unwatched } from "@ui-sdk/core/renderer"
 import { Boolean as Bool, Effect, Exit, Option, Scope, SubscriptionRef } from "effect"
 import { constFalse, constVoid } from "effect/Function"
 import { adapt, type EffectCallbacks, makeRunner, type Runner, slotSchema } from "./callbacks"
+import { makeStaleWatch } from "./stale"
 
 /** A control's options. Its `on…` callbacks may return an Effect, which the
  * control runs: a reported change on a fiber of its own, an action as the
@@ -18,12 +19,15 @@ export type PrimitiveInit<Options> = EffectCallbacks<Options> & {
 export const handoff = Symbol("adeptus-ui/handoff")
 export const activation = Symbol("adeptus-ui/activation")
 export const runs = Symbol("adeptus-ui/runs")
+export const drawn = Symbol("adeptus-ui/drawn")
 
 export interface PrimitiveParts<P extends Primitive> {
   readonly [handoff]: (() => void) | undefined
   readonly [activation]: Option.Option<Effect.Effect<void, never, Scope.Scope>>
   /** Gives the callbacks among a slot's props the control's runner. */
   readonly [runs]: <Props extends object>(slot: string, props: Props) => Props
+  /** Tells the control that one of its parts was drawn. */
+  readonly [drawn]: () => void
   readonly primitive: P
   readonly instance: ReturnType<P>
 }
@@ -54,6 +58,7 @@ const renderer = <P extends Primitive, T>(
   active: (instance: ReturnType<P>) => PrimitiveParts<P>[typeof activation],
   destroyed: () => boolean,
   runner: () => Option.Option<Runner>,
+  drew: () => void,
 ): LocalPrimitive<P, T> => {
   const owner = `The control "${initial.id}"`
   // Primitive erases the concrete instance. This exact factory constructed
@@ -92,6 +97,7 @@ const renderer = <P extends Primitive, T>(
     render,
     [activation]: active(instance),
     [runs]: (slot, props) => adapt(slotSchema(primitive.slots, slot), props, runner, owner),
+    [drawn]: drew,
     get [handoff]() { return publish },
   }
 }
@@ -131,6 +137,7 @@ export const localPrimitive = <P extends Primitive, T = never>(
       () => Option.some(Effect.acquireRelease(mount, () => unmount)),
       constFalse,
       () => Option.map(current, ({ runner }) => runner),
+      constVoid,
     ))
   const { instance } = parts
   return parts
@@ -146,7 +153,15 @@ export const makePrimitive = <P extends Primitive, T = never>(
     const initial = { ...options, id: options.id }
     let destroyed = false
     const runner = yield* makeRunner
-    const parts = renderer<P, T>(primitive, initial, Option.none, () => destroyed, () => Option.some(runner))
+    const watch = makeStaleWatch(options.id, runner)
+    const parts = renderer<P, T>(
+      primitive,
+      initial,
+      () => Option.some(watch.mounted),
+      () => destroyed,
+      () => Option.some(runner),
+      watch.drew,
+    )
     const { instance } = parts
     const tick = yield* SubscriptionRef.make(0)
 
@@ -157,7 +172,10 @@ export const makePrimitive = <P extends Primitive, T = never>(
       onTrue: () => instance.subscribe((liveOnly = false, delivered = false) =>
         Bool.match(destroyed || liveOnly || delivered, {
           onTrue: constVoid,
-          onFalse: () => runner.report(SubscriptionRef.update(tick, (n) => n + 1)),
+          onFalse: () => {
+            runner.report(SubscriptionRef.update(tick, (n) => n + 1))
+            watch.changed()
+          },
         })),
     })
 
