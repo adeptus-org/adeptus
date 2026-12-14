@@ -125,6 +125,26 @@ it("serves documents, query HTTP and form POSTs with separate request layers", a
   expect(load).not.toHaveBeenCalled()
 })
 
+it("authorizes each query endpoint before it decodes its arguments or reads", async () => {
+  class Viewer extends Context.Service<Viewer, string>()("entry/Viewer") {}
+  const reads = vi.fn((id: number) => Effect.succeed("read " + id))
+  const entry = createServerEntry(app, {
+    queries,
+    requestLayer: request => Layer.mergeAll(
+      Name.toLayer(({ id }) => reads(id)), Total.toLayer(() => Effect.succeed(3)), Layer.effect(Writes, user),
+      Layer.succeed(Viewer, request.headers.get("x-user") ?? "guest"),
+    ),
+    actions,
+    authorizeQuery: () => Effect.flatMap(Viewer, viewer => viewer === "guest" ? Effect.fail("signed out") : Effect.void),
+  })
+  const refused = await entry.handleRequest(new Request(origin + lookup(2)))
+  expect(refused?.status).toBe(403)
+  expect((await entry.handleRequest(new Request(origin + "/lookup/name")))?.status).toBe(403)
+  expect(reads).not.toHaveBeenCalled()
+  expect(await (await entry.handleRequest(request(lookup(2), "ada")))?.json()).toBe("read 2")
+  expect(reads).toHaveBeenCalledOnce()
+})
+
 it("serves a retryable native validation page, then redirects to a freshly rendered form", async () => {
   let current = "First"
   const entry = createServerEntry(app, {

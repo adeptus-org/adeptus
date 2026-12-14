@@ -1,7 +1,7 @@
 import { Boolean as Bool } from "effect"
 import { matchesPrefix } from "../../http/Prefix"
 
-export { queryRoute } from "./QueryRoute"
+export { queryRoute, type Authorize } from "./QueryRoute"
 
 /** Give a fully provided HttpRouter.toWebHandler its own part of the URL space.
  * The prefix stays on the request. Outside it the document host can continue

@@ -10,7 +10,7 @@ import * as Templates from "../renderer/template"
 import type { ActionNeeds, Binding } from "./Actions"
 import { DocumentShell } from "./document/Shell"
 import type { HandlerOptions } from "./HandlerOptions"
-import { queryHandler } from "./http/QueryRoute"
+import { type Authorize, queryHandler } from "./http/QueryRoute"
 import { type Built, requestHandlers } from "./ServerRouter"
 
 type Platform = Session.SessionIdentity | ViewRenderer
@@ -35,21 +35,24 @@ interface AppServices<A> {
 
 type Needs<Routes, Reads, PR, QR, B extends Actions> = Reads | PR | ActionNeeds<Routes, B[number]> | QR
 
-type Options<Routes extends AnyRoute, QE, QR, B extends Actions> =
+type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
   Omit<HandlerOptions<Routes, unknown, Loads>, "actions" | "appMemoMap"> & {
     /** Explicitly expose these query contracts at their exact paths. */
     readonly queries?: ReadonlyArray<Bindable<QE, QR>>
     /** HTTP status for a declared query error. Defaults to 422. */
     readonly queryStatus?: (error: NoInfer<QE>) => number
+    /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
+     * Endpoints have no route, so no route guard runs for them. */
+    readonly authorizeQuery?: Authorize<QA>
     /** Bind form actions to their implementation on the server. */
     readonly actions?: B
   }
 
 /** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
-export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly [], A = never> =
+export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly [], A = never, QA = never> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer Layouts, infer _Self>
-    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B> & AppServices<A>
-      & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, A>
+    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA> & AppServices<A>
+      & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA, B>, A>
     : never
 
 export interface ServerEntry {
@@ -74,8 +77,8 @@ function appServices(options?: AppServices<never>) {
   return options?.appLayer ?? Layer.empty
 }
 
-type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A> =
-  Options<Routes | AsLayout<Layouts>, QE, QR, B> & AppServices<A> & RequestServices<Needs<Routes, Reads, PR, QR, B>, A>
+type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A, QA> =
+  Options<Routes | AsLayout<Layouts>, QE, QR, B, QA> & AppServices<A> & RequestServices<Needs<Routes, Reads, PR, QR | QA, B>, A>
 
 /** A Fetch-compatible entry for template pages. Query and form requests run
  * before the host reads the HTML shell, with their own request services.
@@ -91,26 +94,26 @@ export function createServerEntry<
 ): ServerEntry
 export function createServerEntry<
   Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self,
-  const Q extends Queries = readonly [], const B extends Actions = readonly [], A = never,
+  const Q extends Queries = readonly [], const B extends Actions = readonly [], A = never, QA = never,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A>, "queries"> & { readonly queries?: Q },
+  options: Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA>, "queries"> & { readonly queries?: Q },
 ): ServerEntry
 export function createServerEntry<
-  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, QE, QR, const B extends Actions, A,
+  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, QE, QR, const B extends Actions, A, QA,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A>,
+  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A, QA>,
 ): ServerEntry {
-  type Required = Needs<Routes, Reads, PR, QR, B>
+  type Required = Needs<Routes, Reads, PR, QR | QA, B>
   const requestLayer = services<Required, A>(options)
   const runtime = ManagedRuntime.make(Layer.merge(appServices<A>(options), defaults))
   const routes = requestHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
-  const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | Built>>()
+  const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | QA | Built>>()
   for (const endpoint of options?.queries ?? []) {
     const { path } = endpoint
     if (queries.has(path)) throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: path })
-    queries.set(path, endpoint[bindQuery](source => queryHandler(source, options?.queryStatus)))
+    queries.set(path, endpoint[bindQuery](source => queryHandler(source, options?.queryStatus, options?.authorizeQuery)))
   }
   return {
     apiPrefixes: [...queries.keys()],
