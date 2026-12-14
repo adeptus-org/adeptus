@@ -29,7 +29,8 @@
   "files": [
     "AGENTS.md",
     "adeptus.mjs",
-    "dist"
+    "dist",
+    "skills"
   ],
   "types": "./dist/index.d.ts",
   "exports": {

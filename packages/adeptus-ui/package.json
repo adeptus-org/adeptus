@@ -26,7 +26,8 @@
   "files": [
     "AGENTS.md",
     "dist",
-    "layer.css"
+    "layer.css",
+    "skills"
   ],
   "types": "./dist/index.d.ts",
   "exports": {

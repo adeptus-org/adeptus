@@ -85,6 +85,19 @@ Pass a template name to `--template`, or run `npm create adeptus@latest` to pick
 
 Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
+## Work with coding agents
+
+Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
+
+| Skill | Use it when |
+| --- | --- |
+| `adeptus-core` | Adding pages, routes, queries, links, navigation policy or components |
+| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries |
+| `adeptus-verify` | Testing navigation, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui` | Composing `@adeptus/ui` controls |
+
+Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
+
 ## Packages
 
 | Package | Description |
