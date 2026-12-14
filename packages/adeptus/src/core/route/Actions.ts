@@ -127,6 +127,7 @@ interface ActionAddress<Params, Search> {
   readonly params: Params
   readonly search: Search
   readonly formData: FormData
+  /** Its text fields, one value by name: what a schema-less action receives. */
   readonly fields: FormFields
 }
 
@@ -150,9 +151,23 @@ export const prepareFormAction = <A, E, R>(action: BuiltAction<Values, unknown, 
  * schema alone, so `run` cannot claim the fields are anything else. */
 export type ActionInput<S> = S extends Schema.Codec<infer I, infer _Encoded> ? I : FormFields
 
-/** What an action's schema decodes from: a form's text fields, by name. */
-export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Schema.String))
+/** One value a form sends under a name: text, or a file. */
+export const FieldValue = Schema.Union([Schema.String, Schema.File])
+export type FieldValue = typeof FieldValue.Type
+
+/** What an action's schema decodes from: a form's fields, by name. A name sent once
+ * holds its value, text or a file; a name sent more than once (checkboxes, a multiple
+ * select, a file input with `multiple`) holds them all, in order. `FormAction.many`
+ * decodes either as a list. */
+export const ActionFields = Schema.Record(Schema.String, Schema.UndefinedOr(Schema.Union([FieldValue, Schema.Array(FieldValue)])))
 export type ActionFields = typeof ActionFields.Type
+
+/** A posted form's fields, but its `intent`, as an action's schema decodes them. */
+export const actionFields = (form: FormData): ActionFields =>
+  Object.fromEntries([...new Set(form.keys())].filter((name) => name !== "intent").map((name) => {
+    const all = form.getAll(name)
+    return [name, all.length === 1 ? all[0] : all]
+  }))
 
 export interface ActionBuilder<Params, Data, Search = {}> {
   readonly action: <S extends Schema.Codec<unknown, ActionFields> | undefined = undefined, A = unknown, E = never, R = never>(
@@ -187,7 +202,7 @@ export function buildAction<P, D, Q, I, A, E, R>(
     [contractOf]: formContractOf(spec),
     [prepareAction]: (at) => spec.input === undefined
       ? Effect.succeed(bind(spec, at.fields, at))
-      : Effect.map(Schema.decodeUnknownEffect(spec.input, { errors: "all" })(at.fields), (input) => bind(spec, input, at)),
+      : Effect.map(Schema.decodeUnknownEffect(spec.input, { errors: "all" })(actionFields(at.formData)), (input) => bind(spec, input, at)),
   }
   return Object.freeze(built)
 }

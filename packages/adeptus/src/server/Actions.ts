@@ -3,7 +3,7 @@ import type { Scope, Types } from "effect"
 import { ActionFailed, InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
-import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
+import { CurrentTree, nodeOf, rootsOf, addressChain, actionFields, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
 import { intentOf, issuesOf, type ActionStatus, type FieldIssue } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
@@ -251,7 +251,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
         status: code,
         fallback: formPage(at.request, intent, values, fields, said, code),
       })
-      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(values)))
+      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(actionFields(at.formData))))
       if (Result.isFailure(decoded)) {
         if (enhanced) return answered(problem("Invalid form fields", 422))
         const issues = validationIssues(decoded.failure.issue)

@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Predicate, Schema } from "effect"
+import { Context, Effect, Option, Predicate, Schema, SchemaTransformation } from "effect"
 import { constVoid } from "effect/Function"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
@@ -35,7 +35,7 @@ export class FormRequestError extends Schema.TaggedError<FormRequestError>()("Fo
  * test's, or one that adds a header for every submission). Read when the form is sent.
  */
 export const FormFetch = Context.Reference<(input: URL, init: RequestInit) => Promise<Response>>(
-  "adeptus/FormAction/Fetch", { defaultValue: () => (input, init) => globalThis.fetch(input, init) },
+  "adeptus/FormAction/Fetch", { defaultValue: () => (input, init) => fetch(input, init) },
 )
 
 const acceptLocation = (headers: Headers, from: URL, invalid: (cause: unknown) => FormRequestError) =>
@@ -125,4 +125,26 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
   return Object.freeze(form)
 }
 
-export const FormAction = { define, Fetch: FormFetch }
+/**
+ * Every value a form sent under one name, decoded with `item`: a list whether the name
+ * came once, more than once, or not at all (no checkbox checked is `[]`).
+ *
+ * ```ts
+ * input: Schema.Struct({ tags: FormAction.many(Schema.String), photos: FormAction.many(Schema.File) })
+ * ```
+ */
+export const many = <S extends Schema.Codec<unknown, string> | Schema.Codec<unknown, File>>(item: S) =>
+  Schema.Union([Schema.Array(item), item]).pipe(
+    Schema.decodeTo(Schema.Array(Schema.toType(item)), SchemaTransformation.transform({
+      decode: (sent): ReadonlyArray<S["Type"]> => listOf(sent),
+      encode: (list) => list,
+    })),
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  )
+
+/** One value or all of them, as a list. A value is text or a file, never itself a list,
+ * so an array is all of them: the casts only restore the element type the guard drops. */
+const listOf = <A>(sent: A | ReadonlyArray<A>): ReadonlyArray<A> =>
+  Schema.is(Schema.Array(Schema.Unknown))(sent) ? sent as ReadonlyArray<A> : [sent as A]
+
+export const FormAction = { define, many, Fetch: FormFetch }
