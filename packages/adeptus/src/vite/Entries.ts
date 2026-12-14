@@ -99,7 +99,8 @@ if (import.meta.hot) {
 }
 `
 
-export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean) => `
+/** `actionTimings`: a form that asks is answered with its stages' timings, on the dev server alone. */
+export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean, actionTimings: boolean) => `
 ${application}
 import { createServerEntry } from "@adeptus/core/server"
 ${staticSite ? 'import { addressRenderIds, RenderIds } from "@adeptus/core/server"\nimport { Layer } from "effect"' : ""}
@@ -107,6 +108,7 @@ const entry = createServerEntry(app, {
   queries,
   requireEveryForm: ${everyForm},
   scriptNonce: ${nonce},
+  actionTimings: ${actionTimings},
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
   ${staticSite ? "// Each page is built once: its ids come from its address, so a build is the same each time.\n  appLayer: Layer.succeed(RenderIds, addressRenderIds)," : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(

@@ -60,4 +60,8 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
   /** Include server event timing, routes and outcomes in the devtools timeline.
    * Loader values, errors, stack traces and private keys stay out of the journal sent to the browser. */
   readonly includeJournal?: boolean
+  /** Answer a form that asks (`x-adeptus-action-timing: 1`) with the timings of its
+   * stages, read from their spans. For a development server that lets only its own
+   * loopback requests ask: the plugin's generated entry sets it with `devtools.actions`. */
+  readonly actionTimings?: boolean
 }
