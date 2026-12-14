@@ -204,8 +204,15 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
   readonly under: PageInfo
   /** Called when the same screen changes in place: a resource arrived, the data was
    * loaded again or changed, or only its query changed (`?open=notes`), which keeps
-   * the screen, its focus and its scroll. `url` is the screen's address by then. */
-  readonly onUpdate: (listener: (next: { readonly data: Data; readonly resources: Res; readonly search: Search; readonly url: URL }) => void) => void
+   * the screen, its focus and its scroll, even when its data is read from that query.
+   * `url` is the screen's address by then, and `dataKey` the store key of its data then. */
+  readonly onUpdate: (listener: (next: {
+    readonly data: Data
+    readonly dataKey: CacheKey<Data>
+    readonly resources: Res
+    readonly search: Search
+    readonly url: URL
+  }) => void) => void
 }
 
 /** What a `ready` view is given: a host's tools, with its route's input. */

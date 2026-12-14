@@ -18,7 +18,8 @@ import { makeRouterServices } from "../view/RouterServices"
 import { toolsFor } from "../view/ViewTools"
 import { dataKeyOfMatch } from "../../core/cache/CacheKey"
 import type { Router } from "../../core/router/Router"
-import type { LayoutScreen, RouterState } from "../../core/router/screen/State"
+import { Screen } from "../../core/router/screen/State"
+import type { LayoutScreen, ReadyData as ReadyScreenData, RouterState } from "../../core/router/screen/State"
 import { detached } from "../../core/effect/services"
 import { viewScope, withChildSlot } from "../../renderer/Markers"
 import type { ViewKind } from "../../renderer/Markers"
@@ -157,8 +158,10 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       // navigation changes the URL for every retained view, even if its own
       // decoded search stayed the same. A new screen already tells layouts via onPage.
       const newAddress = MutableRef.getAndSet(lastHref, screen.href) !== screen.href && planned._tag === "Keep"
-      const notify = (own: Listeners<Rt>, next: Content) => {
-        const change = { ...next, url, under: pageInfoOf(screen) }
+      /** Tells a view what it shows now, with the store key of that data (its query
+       * may have led to another), read off the part of this screen it draws. */
+      const notify = (own: Listeners<Rt>, next: Content, part: LayoutScreen | ReadyScreenData) => {
+        const change = { ...next, url, under: pageInfoOf(screen), dataKey: dataKey({ routeId: part.routeId, params: part.params, key: next.key }) }
         for (const listener of own.updates) {
           try {
             listener(change)
@@ -170,16 +173,18 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       }
       const kept = planned._tag === "Keep" ? on.levels.length : planned.kept
       const levels = on.levels.map((level, index) => {
-        if (index >= kept) return level
-        const next = Option.flatMap(Arr.get(planned.layouts, index), (layout) => told(level.content, layout))
-        if (Option.isSome(next)) return { ...level, content: notify(level.own, next.value) }
-        return newAddress ? { ...level, content: notify(level.own, level.content) } : level
+        const layout = Arr.get(planned.layouts, index)
+        if (index >= kept || Option.isNone(layout)) return level
+        const next = told(level.content, layout.value)
+        if (Option.isSome(next)) return { ...level, content: notify(level.own, next.value, layout.value) }
+        return newAddress ? { ...level, content: notify(level.own, level.content, layout.value) } : level
       })
       let page = on.page
       if (planned._tag === "Keep" && Option.isSome(page)) {
         const next = Option.isNone(planned.tell) && newAddress ? page.value.content : planned.tell
-        if (Option.isSome(next)) {
-          const content = notify(page.value.own, next.value)
+        // A page with content is a ready one: a screen keeps its kind as long as its id.
+        if (Option.isSome(next) && Screen.guards.Ready(screen)) {
+          const content = notify(page.value.own, next.value, screen)
           page = Option.some({ ...page.value, content: Option.some(content) })
         }
       }
