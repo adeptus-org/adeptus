@@ -178,7 +178,7 @@ it("a navigation aborted between its precommit and its commit is answered and le
       },
     }
     globals.HTMLElement = class {}
-    globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] } }
+    globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] }, addEventListener: () => undefined, removeEventListener: () => undefined }
     const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
     const a = Route.define({ id: "a", load: () => Effect.succeed(1) })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/a", route: a }]) }).pipe(Effect.provide(Navigation.layerBrowser("native")))

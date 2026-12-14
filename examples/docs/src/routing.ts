@@ -282,6 +282,34 @@ export function openNotes(id: string) {
 )`,
       },
       {
+        id: "unsaved-changes",
+        subsection: true,
+        title: "Keep unsaved changes",
+        body: "`router.block(blocker)`, or the `block` of `Navigator` in a component or a ref, refuses the navigations the blocker says to for as long as its scope lasts. It is asked synchronously, before anything of a navigation runs: `Navigate` with its `url`, `kind` and `document` (true for an address outside the app), or `Unload` when the browser leaves the page by itself (the tab closes, an address is typed), where only the browser's own prompt can ask. A refused link, form, Back or Forward leaves the URL and the screen as they are, and a refused `navigate` rejects with `NavigationAborted` whose `reason` is `\"blocked\"`. Fragments, actions, guard redirects and the navigation a saved action leads to are never asked. Browsers let a page cancel Back and Forward only between entries of its own document, some only after the reader interacted with the page. The handle `start` returns has `block(blocker)` too, which gives back the function that lets it go.",
+        file: "src/notes.ts · a form that asks before its edits are left",
+        check: "compile",
+        code: `import { Effect } from "effect"
+import { Navigator, Page } from "@adeptus/core/web"
+
+const edited = (form: HTMLFormElement) =>
+  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
+    .some((field) => field.value !== field.defaultValue)
+
+const keepEdits = Page.ref<HTMLFormElement>()((form) =>
+  Effect.gen(function*() {
+    const nav = yield* Navigator
+    yield* nav.block((attempt) =>
+      edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")))
+  }))
+
+export const note = Page.define({
+  path: "/notes/new",
+  view: (_, ui) =>
+    ui.el("form", { method: "post", ref: keepEdits() },
+      ui.el("textarea", { name: "body", "aria-label": "Note" })),
+})`,
+      },
+      {
         id: "focus-and-announcements",
         subsection: true,
         title: "Move the focus and announce the page",

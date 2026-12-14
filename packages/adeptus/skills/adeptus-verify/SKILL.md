@@ -65,6 +65,10 @@ test("only the latest navigation publishes", () => run(Effect.gen(function* () {
 - Provide application services next to `services`. Test invalid params and search, `NotFound`, and a typed failure separately.
 - `router.act(page, intent, href, fields)` runs an action without a form.
 
+## Browser tests with Playwright
+
+Click and wait for what the reader sees: the status text, the new heading. A form posted to an action is claimed as it is submitted, so its click starts no navigation and Playwright waits for none. A link's navigation is held until its data is ready, and Playwright's click waits for it to commit, as for any navigation. A form sent with `form.submit()` fires no `submit` event: the browser starts a navigation that the router cancels, and Chromium's automation keeps waiting for it. Send forms with `requestSubmit()` or a click.
+
 ## Live checks through the DevTools MCP
 
 The starter enables `adeptus({ devtools: true })` and registers `.mcp.json`. Start `npm run dev` and open the app in a browser tab, then follow [references/mcp.md](references/mcp.md). Report live observations separately from test results.

@@ -321,6 +321,35 @@ In an element ref, `tools.actionState(editor, "rename", listener)` follows the s
 
 For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Use plain anchors for destinations that should work without JavaScript.
 
+### Keep unsaved changes
+
+`router.block(blocker)`, or `Navigator`'s `block` in a component or a ref, refuses the navigations the blocker says to for as long as its scope lasts. The blocker is asked synchronously, before anything of a navigation runs, with a `NavigationAttempt`: `Navigate` with its `url`, `kind` (`push`, `replace`, `traverse` or `reload`) and `document` (true for an address the router does not answer for), or `Unload` when the browser leaves the page by itself (the tab closes, an address is typed), where only the browser's own prompt can ask the reader. A refused link, form, Back or Forward leaves the URL and the screen where they are; a refused `router.navigate` fails with `NavigationAborted` whose `reason` is `"blocked"`. Fragments of the page, actions, guard redirects and the navigation a saved action leads to are never asked. Browsers let a page cancel Back and Forward only between entries of its own document, and some only after the reader interacted with the page: a Back the browser does not let the page cancel goes on. The same holds over `layerMemory`, and `start`'s app gives `block(blocker)`, which returns the function that lets it go.
+
+This ref holds a blocker while the form is on screen. The reader confirms before leaving it with edits, and the browser asks before the tab closes:
+
+```ts
+import { Effect } from "effect"
+import { Navigator, Page } from "@adeptus/core/web"
+
+const edited = (form: HTMLFormElement) =>
+  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
+    .some((field) => field.value !== field.defaultValue)
+
+const keepEdits = Page.ref<HTMLFormElement>()((form) =>
+  Effect.gen(function*() {
+    const nav = yield* Navigator
+    yield* nav.block((attempt) =>
+      edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")))
+  }))
+
+export const note = Page.define({
+  path: "/notes/new",
+  view: (_, ui) =>
+    ui.el("form", { method: "post", ref: keepEdits() },
+      ui.el("textarea", { name: "body", "aria-label": "Note" })),
+})
+```
+
 ### Supply services per request
 
 Server services have two lifetimes. Export them from `src/app.server.ts`:

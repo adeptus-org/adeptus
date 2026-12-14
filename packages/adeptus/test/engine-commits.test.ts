@@ -8,8 +8,6 @@ import { NavigationAborted } from "../src/core/errors"
 import { NavigationId } from "../src/core/Ids"
 import type { NavigationRequest } from "../src/core/Navigation"
 import { layerMemory } from "../src/navigation/Memory"
-import { ActionRuns } from "../src/core/router/actions/Runs"
-import * as Runs from "../src/core/router/actions/Runs"
 import { PendingCatchUp } from "../src/core/router/actions/Optimism"
 import * as Commits from "../src/core/router/navigation/Commits"
 import { CommitSteps } from "../src/core/router/navigation/Commits"
@@ -55,7 +53,7 @@ const standIns = (log: Queue.Queue<string>) => {
 
 const committing = (log: Queue.Queue<string>) =>
   Commits.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(Drawing.layer, Runs.layer)),
+    Layer.provideMerge(Drawing.layer),
     Layer.provideMerge(Layer.mergeAll(standIns(log), Screens.layer(url, Option.none()))),
     Layer.provideMerge(Names.layer),
     Layer.provideMerge(Layer.mergeAll(layerMemory(url.href), drawsNothing)),
@@ -65,7 +63,7 @@ const request: NavigationRequest = {
   url, kind: "push", deferred: true, formData: Option.none(), info: {}, key: Option.none(), entryState: undefined,
 }
 
-const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | ScreenNames | ActionRuns>) =>
+const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | ScreenNames>) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const log = yield* Queue.unbounded<string>()
     return yield* body(log).pipe(Effect.provide(committing(log)))

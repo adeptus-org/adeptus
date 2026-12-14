@@ -6,13 +6,16 @@ import type { CommitMode } from "./BrowserMode"
 import * as CommitDrawing from "./CommitDrawing"
 import { drawingOf } from "../DrawingNavigation"
 import * as Emulated from "./Emulated"
-import { envelopeOf, sourceKey, sourceReplaces } from "./Envelope"
+import { envelopeOf, linkKeyOf, sourceKey, sourceReplaces } from "./Envelope"
 import type { Claims } from "./Envelope"
-import { listening } from "./Handlers"
+import { listening, listeningIn } from "./Handlers"
 import * as Inputs from "./Inputs"
+import { NavigationAttempt } from "../../core/Navigation"
+import { passesBlockers } from "../Blockers"
 import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo } from "../../core/Navigation"
 import * as Native from "./Native"
 import * as Scroll from "./Scroll"
+import { postedOf } from "./Submissions"
 
 // What the router hears of the browser's history: each `navigate` event, taken by the
 // router to decide, held as the commit mode says, or left to the browser.
@@ -29,6 +32,8 @@ export const listen = (deps: {
   readonly window: Window
   readonly mode: CommitMode
   readonly claims: Claims
+  /** Whether a blocker of the history refuses a navigation now. */
+  readonly blocks: (attempt: NavigationAttempt) => boolean
 }) =>
 (handler: NavigationHandler) =>
   Effect.gen(function*() {
@@ -110,13 +115,24 @@ export const listen = (deps: {
         attempts.resumeWaiting()
         return event.preventDefault()
       }
+      // A navigation a blocker refuses never starts: the URL stays, and what was waiting
+      // goes on. Only one the browser lets the page cancel, and never the router's own
+      // second half of one already let through (a replay, a redirect, an emulated commit).
+      const envelope = envelopeOf(event.info)
+      const asked = event.cancelable && !event.defaultPrevented && event.downloadRequest === null && !fragment &&
+        Option.isNone(resumed) && envelope.commit === undefined && !passesBlockers(envelope.adeptus)
+      if (asked && deps.blocks(NavigationAttempt.cases.Navigate.make({
+        url, kind: event.navigationType, document: !interceptable || !handler.claims(url),
+      }))) {
+        attempts.resumeWaiting()
+        return event.preventDefault()
+      }
       attempts.replaced()
       // Not the router's: left to the browser, and nothing of the router's goes on.
       if (!interceptable || !handler.claims(url)) {
         for (const attempt of Option.toArray(resumed)) attempts.discard(attempt)
         return void runner.cancel()
       }
-      const envelope = envelopeOf(event.info)
       Option.match(Option.filter(emulated.takeCommit(envelope), (commit) => commit.href === url.href), {
         // Emulated: the second half of a navigation that is decided already.
         onSome: ({ decided, drawing }) =>
@@ -125,7 +141,19 @@ export const listen = (deps: {
       })
     }
 
+    /** A form posted to a route with an action of its intent is no navigation: the
+     * router claims it as it is submitted, before the browser starts the navigation that
+     * would send it, so no navigation is started and then cancelled. Any other form, and
+     * one posted with `form.submit()` (which fires no `submit`), is left to `navigate`. */
+    const onSubmit = (event: SubmitEvent) => {
+      const posted = Option.filter(postedOf(event, deps.window.document), ({ url }) => handler.claims(url))
+      if (Option.isSome(posted) && handler.acts?.(posted.value.url, posted.value.formData, linkKeyOf(posted.value.source), posted.value.source) === true) {
+        event.preventDefault()
+      }
+    }
+
     yield* listening(navigation, "navigate", onNavigate)
+    yield* listeningIn(deps.window, "submit", onSubmit)
     yield* Effect.addFinalizer(() => Effect.sync(() => {
       attempts.clear()
       emulated.clear()

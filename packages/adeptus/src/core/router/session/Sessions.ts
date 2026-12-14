@@ -11,7 +11,6 @@ import { Lifetimes } from "./Generations"
 import { ScreenState } from "../screen/Screens"
 import { RouterNavigations } from "../navigation/Navigations"
 import { ShippedAnswers } from "../firstscreen/Shipped"
-import { ActionRuns } from "../actions/Runs"
 import { PendingChanges } from "../actions/PendingChanges"
 import { ScreenNames } from "../screen/ScreenNames"
 
@@ -26,7 +25,6 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
   const { nextScreen } = yield* ScreenNames
   const { redecide } = yield* RouterNavigations
   const shipped = yield* ShippedAnswers
-  const runs = yield* ActionRuns
   const { reset: resetOptimism } = yield* PendingChanges
   // Another session (Bob where Alice was, without a navigation): nothing of Alice's is
   // shown a moment longer. The store moves to Bob's (her loads under way interrupted,
@@ -49,8 +47,8 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
         shipped.first.end()
         // What guards let open was for the session before: they run again (a new
         // generation). What a server's render was still sending was for it too:
-        // released, never adopted.
-        runs.clear()
+        // released, never adopted. Its runs are never told again (`ActionRuns` is of
+        // one generation).
         // Its actions' changes were the session before's: none is shown, nor taken back, here.
         yield* resetOptimism
         yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })

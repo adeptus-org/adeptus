@@ -13,7 +13,7 @@ import { NavigationOperations } from "./Operations"
 import { BranchAccess } from "../session/Branches"
 import { ScreenFollowing } from "../resources/Following"
 import { PendingCatchUp } from "../actions/Optimism"
-import { ActionRuns } from "../actions/Runs"
+import { pendingRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
 import { ScreenNames } from "../screen/ScreenNames"
 import { JournalWriter } from "../../journal/Writer"
@@ -39,7 +39,6 @@ export const make = Effect.fnUntraced(function*() {
   const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
   const following = yield* ScreenFollowing
   const optimism = yield* PendingCatchUp
-  const runs = yield* ActionRuns
   const { draw } = yield* ScreenDrawing
   const journal = yield* JournalWriter
   const timing = yield* RouterTiming.make
@@ -86,7 +85,7 @@ export const make = Effect.fnUntraced(function*() {
         const drawn = yield* timing.measure(draw(() => ({
           linkFailure: null,
           source: "network",
-          runs: runs.keepPendingRuns(),
+          runs: pendingRuns(now()),
           ...patch,
           navigation: id,
           pending: others(now().pending, id),

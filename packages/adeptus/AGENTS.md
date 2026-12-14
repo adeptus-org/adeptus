@@ -109,6 +109,8 @@ export const app = App.define({ pages: [trail, report] })
 
 `RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, `status.form(contract)` follows a `FormAction.define` contract's latest run on the page shown (what a component drawn by that same page uses, as naming the page there would make its type refer to itself), and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
 
+Keep unsaved changes with `router.block(blocker)`, or the `block` of `Navigator` in a component or a `Page.ref`: while its scope lasts, the blocker is asked synchronously about each navigation (`Navigate` with `url`, `kind` and `document`, or `Unload` when the tab closes) and refuses the ones it returns true for. A refused `router.navigate` fails with `NavigationAborted` whose `reason` is `"blocked"`. Fragments, actions, redirects and the navigation after a saved action are never asked. See the README's "Keep unsaved changes".
+
 ## Check what stays visible with Vitest
 
 `Router.make` runs the app's routes without a document. Fork the navigation, move the `TestClock`, and read `router.state`. `state.origin.phase` says how a `"when-ready"` navigation is doing at its origin.
