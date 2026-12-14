@@ -50,3 +50,22 @@ it("moves the focus to the page, but not out of a field typed in while the page 
     document.body.replaceChildren()
   }
 })
+
+it("moves the focus to the element the screens are drawn in when the page marks nowhere", async () => {
+  const home = Page.define({ path: "/", view: (_, ui) => ui.el("a", { href: "/about" }, "About") })
+  const about = Page.define({ path: "/about", view: (_, ui) => ui.el("h1", {}, "About") })
+  const app = App.define({ pages: [home, about] })
+  document.body.innerHTML = '<div id="view"></div>'
+  const running = await start(app, { root: "#view", navigation: Navigation.layerMemory("https://example.org/") })
+  try {
+    await expect.poll(() => document.querySelector("a")?.textContent).toBe("About")
+    await running.navigate("/about")
+    await expect.poll(() => document.querySelector("h1")?.textContent).toBe("About")
+    const view = document.querySelector("#view")
+    expect(document.activeElement).toBe(view)
+    expect(view?.getAttribute("tabindex")).toBe("-1")
+  } finally {
+    await running.dispose()
+    document.body.replaceChildren()
+  }
+})

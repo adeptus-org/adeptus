@@ -247,7 +247,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
       })
       const root = yield* rootIn(dom.document, options.root)
-      const transitions = yield* Transitions.make(views, { focus: options.focus })
+      const transitions = yield* Transitions.make(views, { focus: options.focus }, Option.some(root))
       const renderer = Option.match(Option.fromNullishOr(options.renderer), {
         onNone: () => transitions,
         onSome: (decorate) => decorate(views, transitions),

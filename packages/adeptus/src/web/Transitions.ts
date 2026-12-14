@@ -16,7 +16,7 @@ import type { Views } from "../dom/DomView"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element
-   * marked `data-router-focus`. Not run for the first screen, nor when the reader put
+   * marked `data-router-focus`, else the element the screens are drawn in. Not run for the first screen, nor when the reader put
    * the focus on something that stays while the screen loaded (a field of a layout). */
   readonly focus?: (() => HTMLElement | null) | undefined
 }
@@ -75,14 +75,23 @@ interface Movement {
  *
  * It runs in the document of `Dom`, the one the outlet draws in.
  */
-export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
+export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions, root: Option.Option<HTMLElement>) =>
   Effect.gen(function*() {
     const { document } = yield* Dom
     // A view transition's update is a callback of the document's: it runs the
     // publishing in this scope, and ends with it.
     const promise = yield* detached(FiberSet.makeRuntimePromise<never>())
     const focusTarget = options.focus ?? (() => document.querySelector<HTMLElement>("[data-router-focus]"))
-    const focus = () => focusTarget()?.focus({ preventScroll: true })
+    /** Where the focus goes when the page marks nowhere: the element the screens are
+     * drawn in, made focusable for it, so the focus is never left on nothing. */
+    const outlet = () =>
+      Option.map(root, (element) => {
+        if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "-1")
+        return element
+      })
+    const focus = () => {
+      for (const target of Option.toArray(Option.orElse(Option.fromNullishOr(focusTarget()), outlet))) target.focus({ preventScroll: true })
+    }
     /** The loading view went, and the focus it held with it: it moves to the page.
      * A focus the reader put elsewhere meanwhile stays. */
     const focusIfLost = () => {
@@ -94,7 +103,8 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
      * what went with the screen before. */
     const focusUnlessPlaced = (source: Option.Option<Element>) => {
       const active = document.activeElement
-      const placed = active !== null && active !== document.body &&
+      // The element the screens are drawn in holds it only as the screen before's.
+      const placed = active !== null && active !== document.body && !Option.exists(root, (outlet) => outlet === active) &&
         !Option.exists(source, (started) => started === active || started.contains(active))
       if (!placed) focus()
     }
@@ -180,4 +190,4 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
 
 /** `make` as the Layer of the Renderer port. */
 export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
-  Layer.effect(Renderer.Renderer, make(views, options))
+  Layer.effect(Renderer.Renderer, make(views, options, Option.none()))
