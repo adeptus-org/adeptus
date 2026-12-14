@@ -3,7 +3,7 @@
  * text joined, each region's branch kept while its state is the same. What the HTML
  * writer and the DOM read (`Description`).
  */
-import { Array as Arr, Boolean as Bool, Cause, Effect, Match, MutableHashMap, Option, Predicate, Record, Result, Schema } from "effect"
+import { Boolean as Bool, Cause, Effect, Match, MutableHashMap, Option, Predicate, Record, Result, Schema } from "effect"
 import type { RegionWriter } from "../view/ViewRenderer"
 import { htmlOf } from "./TemplateHtml"
 import type { ResourceState } from "../../core/route/Route"
@@ -93,15 +93,20 @@ const attributesOf = (attrs: Attributes<never, unknown>, excludeValue = false): 
 /** Children as the wire has them: nothing for an empty text, fragments opened, and
  * adjacent texts joined, as the HTML parser joins them. */
 const isText = (node: Description): node is TextDescription => node._tag === "Text"
-const joined = (children: ReadonlyArray<Description>): ReadonlyArray<Description> =>
-  Arr.reduce(children.filter((child) => !isText(child) || child.text !== ""), Arr.empty<Description>(), (done, child) =>
-    Option.match(
-      Option.all({ previous: Option.flatMap(Arr.last(done), (last) => Option.liftPredicate(last, isText)), next: Option.liftPredicate(child, isText) }),
-      {
-        onNone: () => [...done, child],
-        onSome: ({ previous, next }) => [...done.slice(0, -1), { _tag: "Text" as const, text: previous.text + next.text }],
-      },
-    ))
+const joined = (children: ReadonlyArray<Description>): ReadonlyArray<Description> => {
+  const done: Array<Description> = []
+  for (const child of children) {
+    if (!isText(child)) {
+      done.push(child)
+      continue
+    }
+    if (child.text === "") continue
+    const last = done[done.length - 1]
+    if (last !== undefined && isText(last)) done[done.length - 1] = { _tag: "Text", text: last.text + child.text }
+    else done.push(child)
+  }
+  return done
+}
 
 /**
  * Describes a template for a writing: each element's name and attributes checked,
