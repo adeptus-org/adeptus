@@ -495,7 +495,7 @@ If you integrate a custom inspector, replace global `Inspect.enableInspection()`
 
 ## Choose a cache
 
-Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. Use `Cache.none` to share only in-flight reads. On the server this is the default. Pass a different Layer from `@adeptus/core/cache` to change the lifetime.
+Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. Use `Cache.none` to share only in-flight reads. On the server this is the default. `Cache.memory` lets go of an entry nothing has read, shown or loaded for five minutes; `Cache.memoryWith({ idleTime: "1 minute" })` sets that time. Pass a different Layer from `@adeptus/core/cache` to change the lifetime.
 
 ```ts
 import * as Cache from "@adeptus/core/cache"

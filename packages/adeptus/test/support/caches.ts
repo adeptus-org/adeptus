@@ -15,7 +15,7 @@ export const memoryWith = (change: (cache: CacheShape) => CacheShape): Effect.Ef
 > =>
   Effect.gen(function*() {
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current())
+    const cache = yield* Memory.make(() => loads.current(), { idleMillis: 5 * 60 * 1_000, forgetsStored: false })
     return Store.over(change(cache), loads)
   })
 

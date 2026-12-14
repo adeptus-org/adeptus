@@ -392,7 +392,7 @@ export const ProjectList = Query.define("projects/List", {
           headers: ["Storage", "Lifetime & Scope"],
           rows: [
             ["`Cache.none` (server default)", "Shares in-flight reads only. Later navigations fetch again."],
-            ["`Cache.memory` (browser default)", "Lives for one browser mount or a single SSR request."],
+            ["`Cache.memory` (browser default)", "Lives for one browser mount or a single SSR request, and lets go of what nothing has used for five minutes (`Cache.memoryWith({ idleTime })` sets that time)."],
             ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
             ["`Cache.localStorage`", "Shared across tabs on the same origin."],
             ["`Cache.storage(layer)`", "Plugs in any custom Effect `KeyValueStore` layer."],

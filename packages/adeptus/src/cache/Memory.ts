@@ -3,6 +3,7 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import type { CacheShape } from "../core/cache/CachePort"
 import type { LoadSession } from "../core/loads/Loads"
 import * as Generation from "./session/Generation"
+import type { Retention } from "./session/Inputs"
 import type { ExpiryBatch } from "../core/cache/CacheContract"
 
 /** What a test may inspect of a memory cache, beside its port: what a key's value was
@@ -30,10 +31,13 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> => Op
  * - One session at a time: moving to another drops what memory held, and its storage
  *   and versions become the session's own.
  *
- * `loads` tells which keys load now, which memory keeps while they do.
+ * `loads` tells which keys load now, which memory keeps while they do. `retention`
+ * says how long an entry nothing uses stays, and whether it then leaves the storage
+ * too (a storage that is only memory).
  */
 export const make = Effect.fnUntraced(function*(
   loads: () => Pick<LoadSession, "loading" | "size">,
+  retention: Retention,
 ): Effect.fn.Return<CacheShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> {
     const clock = yield* Clock.Clock
     const scope = yield* Scope.Scope
@@ -43,7 +47,7 @@ export const make = Effect.fnUntraced(function*(
     const consumers = new Set<(key: string) => boolean>()
     const changed = yield* PubSub.unbounded<string>()
     const batches = yield* PubSub.unbounded<ExpiryBatch>()
-    const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads }
+    const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }
     const acquire = Effect.fnUntraced(function*(id: string) {
       const child = yield* Scope.fork(scope)
       const service = yield* Generation.open(id, shared).pipe(
