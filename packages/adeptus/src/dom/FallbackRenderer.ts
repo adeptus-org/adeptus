@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect"
+import { Effect, Match, Option } from "effect"
 import type { ErrorViewProps, ViewRendererShape, ViewTools } from "./DomView"
 import type { NotFoundProps } from "./defaults"
 import { escapeAttribute, escapeText } from "../renderer/Html"
@@ -20,8 +20,16 @@ const notices = rendererViews<Notice>("adeptus/defaults")
 export const notFound = notices.view<NotFoundProps>(() => ({
   title: "Page not found", message: "No route matches this address.",
 }))
+// The router's own errors say what went wrong in words it wrote. A loader's error
+// can carry what only the server should see (a URL with its key, a query), so the
+// router's screen never shows its message: an app that wants to say why gives its
+// own `error` view, which gets the typed error.
+const failureMessage = Match.type<ErrorViewProps<unknown>["error"]>().pipe(
+  Match.tag("LoadFailed", () => "Something went wrong. Try again in a moment."),
+  Match.orElse((error) => error.message),
+)
 export const errorView = notices.view<ErrorViewProps<unknown>>(({ error, retry }) => ({
-  title: "This page could not be opened", role: "alert", message: error.message, retry,
+  title: "This page could not be opened", role: "alert", message: failureMessage(error), retry,
 }))
 export const loadingView = notices.view<ViewTools>(() => ({ title: "Loading…", role: "status" }))
 
