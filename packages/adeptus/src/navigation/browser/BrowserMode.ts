@@ -10,7 +10,11 @@ import { Context, Option, Schema } from "effect"
  * - `emulated`: for a browser with the Navigation API and no precommit handler
  *   (Safari 26.2). The `navigate` event is cancelled with `preventDefault()`, the data
  *   is loaded with the URL still where it was, and then the same navigation is made
- *   again, marked in `info`, and intercepted to commit at once.
+ *   again, marked in `info`, and intercepted to commit at once. Two things differ
+ *   from `native`: the browser has no navigation under way while the data loads, so
+ *   its stop button stops nothing (Escape does: the router cancels the pending one);
+ *   and the cancelled first navigation fires the window's `navigateerror` with an
+ *   `AbortError`, which is the emulation's own and no failure of the app.
  */
 export const CommitMode = Schema.Literals(["native", "emulated"])
 export type CommitMode = typeof CommitMode.Type

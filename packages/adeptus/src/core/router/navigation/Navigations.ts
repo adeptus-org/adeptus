@@ -20,6 +20,7 @@ import * as Expiries from "./Expiries"
 import { HistoryMoves } from "./Moves"
 import { NavigationOperations } from "./Operations"
 import * as Redirects from "./Redirects"
+import * as Preloads from "./Preloads"
 import { ScreenState } from "../screen/Screens"
 import * as Underway from "./Underway"
 import { NavigationsUnderway } from "./Underway"
@@ -48,7 +49,7 @@ export const make = Effect.fnUntraced(function*() {
   const { now, publishWith } = yield* ScreenState
   const { notFound, invalid } = yield* ScreenNames
   const { generation } = yield* Lifetimes
-  const { breakOperation, awaitOperation } = yield* NavigationOperations
+  const { breakOperation, awaitOperation, abandonedBy } = yield* NavigationOperations
   const releasing = release(publishWith)
   const underway = yield* NavigationsUnderway
   const { nextNavigation, counted } = underway
@@ -108,7 +109,11 @@ export const make = Effect.fnUntraced(function*() {
   const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
     Effect.suspend(() => {
       const id = nextNavigation()
-      return counted(decideNew(request, id, askedBy(request))).pipe(
+      // Given up by whoever waits for it (`router.navigate`, interrupted) while it is
+      // still being decided: stopped there, as Stop would, and nothing moves.
+      const deciding = Effect.raceFirst(counted(decideNew(request, id, askedBy(request))),
+        Effect.andThen(abandonedBy(request.info), Effect.interrupt))
+      return deciding.pipe(
         Effect.onError((cause) =>
           Bool.match(Cause.hasInterruptsOnly(cause), {
             onTrue: () => Effect.andThen(releasing(id), resyncLater),
@@ -121,11 +126,18 @@ export const make = Effect.fnUntraced(function*() {
       )
     })
 
-  /** Decides a navigation in the generation that is current as it starts: its attempt
-   * is a scope of that generation's, closed once what it decided is drawn or dropped. */
-  /** Who asked for a navigation, as its request says: the first screen, a redirect, or the reader. */
+  /** Who asked for a navigation, as its request says: the first screen, one a guard,
+   * a load or an action led to, or the reader. */
   const askedBy = (request: NavigationRequest): NavigationBy =>
-    request.initial === true ? "initial" : request.info.redirects !== undefined || request.info.afterAction ? "redirect" : "user"
+    Matching.value({
+      initial: request.initial === true,
+      led: request.info.redirects !== undefined || request.info.afterAction === true,
+    }).pipe(
+      Matching.withReturnType<NavigationBy>(),
+      Matching.when({ initial: true }, () => "initial"),
+      Matching.when({ led: true }, () => "redirect"),
+      Matching.orElse(() => "user"),
+    )
 
   const decideNew = (request: NavigationRequest, id: NavigationId, by: NavigationBy) =>
     decideAs(request, id, by, matchChain(routes, request.url))
@@ -137,6 +149,8 @@ export const make = Effect.fnUntraced(function*() {
     return decideIn(request, id, by, attributes, resolve).pipe(Effect.withSpan("Router.decide", { attributes }), journal.operations.start)
   }
 
+  /** Decides a navigation in the generation that is current as it starts: its attempt
+   * is a scope of that generation's, closed once what it decided is drawn or dropped. */
   const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>, resolve: Effect.Effect<Option.Option<Chain>>): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
@@ -211,7 +225,7 @@ export class RouterNavigations extends Context.Service<RouterNavigations, Naviga
 
 /** The navigations, with every capability they use: built for this router only, each
  * capability once (a layer is built once however many pieces need it), none seen outside. */
-export const layer = Layer.effect(RouterNavigations, make()).pipe(
+export const layer = Layer.merge(Layer.effect(RouterNavigations, make()), Preloads.layer).pipe(
   Layer.provide(Destinations.layer),
   Layer.provide(Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
   Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),

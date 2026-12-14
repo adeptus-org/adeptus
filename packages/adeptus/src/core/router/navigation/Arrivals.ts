@@ -15,7 +15,8 @@ import type { Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
-import { isScreen, loadedAgain, partAt } from "../screen/Parts"
+import { isScreen, loadedAgain, partAt, sameLayout } from "../screen/Parts"
+import { dataKeyOf } from "../reads/Addresses"
 import * as ScreenViews from "../screen/ScreenViews"
 import { layoutsOf } from "../screen/State"
 import type { Found, LayoutScreen, OriginErrorData, ScreenData, Source } from "../screen/State"
@@ -62,6 +63,17 @@ export interface Destination {
 
 /** Reads the destination's branch: its page forced or not. */
 export type Load = (pageForce: boolean) => Effect.Effect<ChainLoaded>
+
+/** The layouts on screen that the destination has too, outermost first, down to the
+ * first it does not: ready already, they stay drawn around its loading view. */
+export const sharedLayouts = (screen: ScreenData, to: Pick<Destination, "layouts" | "url">): ReadonlyArray<LayoutScreen> =>
+  Arr.takeWhile(Arr.zip(layoutsOf(screen), to.layouts), ([shown, layout]) =>
+    sameLayout(shown, {
+      routeId: layout.route.id,
+      key: dataKeyOf(layout, to.url),
+      scoped: Option.isSome(layout.route.provides),
+      params: layout.params,
+    })).map(([shown]) => shown)
 
 export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
@@ -194,7 +206,7 @@ export const make = Effect.fnUntraced(function*() {
       // An immediate commit closes the attempt after drawing Loading. Its arrival
       // owns the claims until Ready is published or another screen interrupts it.
       return to.commit(Effect.sync(() => {
-        const screen = loading(url, found)
+        const screen = loading(url, found, sharedLayouts(now().screen, to))
         const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
         return { patch: { screen }, reason: "loading", after: FiberSet.run(screenFibers, Effect.scoped(work)) }
       }))

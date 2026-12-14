@@ -14,11 +14,11 @@ export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
 
   /** Starts a navigation the history hands back to be decided. One it aborts is told. */
-  const navigateBackend = (url: URL, history: "push" | "replace", info: RouterInfo) =>
+  const navigateBackend = (url: URL, history: "auto" | "push" | "replace", info: RouterInfo) =>
     backend.navigate(url.href, { history, info, onAbort: () => fork(abortAttempt(info, address(url))) })
 
   /** Moves to a fragment of the screen on display: committed once the history has it. */
-  const navigateFragment = (url: URL, history: "push" | "replace"): Effect.Effect<Committed, NavigationAborted> =>
+  const navigateFragment = (url: URL, history: "auto" | "push" | "replace"): Effect.Effect<Committed, NavigationAborted> =>
     Effect.suspend(() => {
       const href = address(url)
       const outcome: Committed = { _tag: "Committed", href }

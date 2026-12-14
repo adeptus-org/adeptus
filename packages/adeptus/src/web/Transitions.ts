@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Predicate, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"
 import { detached } from "../core/effect/services"
@@ -16,7 +16,8 @@ import type { Views } from "../dom/DomView"
 
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element
-   * marked `data-router-focus`. Not run for the first screen. */
+   * marked `data-router-focus`, else the element the screens are drawn in. Not run for the first screen, nor when the reader put
+   * the focus on something that stays while the screen loaded (a field of a layout). */
   readonly focus?: (() => HTMLElement | null) | undefined
 }
 
@@ -74,26 +75,48 @@ interface Movement {
  *
  * It runs in the document of `Dom`, the one the outlet draws in.
  */
-export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
+export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions, root: Option.Option<HTMLElement>) =>
   Effect.gen(function*() {
     const { document } = yield* Dom
     // A view transition's update is a callback of the document's: it runs the
     // publishing in this scope, and ends with it.
     const promise = yield* detached(FiberSet.makeRuntimePromise<never>())
     const focusTarget = options.focus ?? (() => document.querySelector<HTMLElement>("[data-router-focus]"))
-    const focus = () => focusTarget()?.focus({ preventScroll: true })
+    /** Where the focus goes when the page marks nowhere: the element the screens are
+     * drawn in, made focusable for it, so the focus is never left on nothing. */
+    const outlet = () =>
+      Option.map(root, (element) => {
+        if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "-1")
+        return element
+      })
+    const focus = () => {
+      for (const target of Option.toArray(Option.orElse(Option.fromNullishOr(focusTarget()), outlet))) target.focus({ preventScroll: true })
+    }
     /** The loading view went, and the focus it held with it: it moves to the page.
      * A focus the reader put elsewhere meanwhile stays. */
     const focusIfLost = () => {
       if (document.activeElement === null || document.activeElement === document.body) focus()
     }
+    /** A navigation drew another screen: the focus moves to the page, unless the reader
+     * put it meanwhile on something that stays (a field of a layout, typed in while the
+     * page loaded). What started the navigation (the link pressed) does not keep it, nor
+     * what went with the screen before. */
+    const focusUnlessPlaced = (source: Option.Option<Element>) => {
+      const active = document.activeElement
+      // The element the screens are drawn in holds it only as the screen before's.
+      const placed = active !== null && active !== document.body && !Option.exists(root, (outlet) => outlet === active) &&
+        !Option.exists(source, (started) => started === active || started.contains(active))
+      if (!placed) focus()
+    }
     /** Where the focus goes once a screen is shown, by why it was shown: nobody moved
      * the focus to the document's first screen. */
-    const focusAfter: { readonly [C in Renderer.Cause]: () => void } = {
-      first: () => undefined,
-      navigation: focus,
-      arrived: focusIfLost,
-    }
+    const focusAfter = (cause: Renderer.Cause, drawing: Option.Option<Drawing>): void =>
+      Match.value(cause).pipe(
+        Match.when("first", () => undefined),
+        Match.when("navigation", () => focusUnlessPlaced(Option.flatMapNullishOr(drawing, ({ source }) => source))),
+        Match.when("arrived", focusIfLost),
+        Match.exhaustive,
+      )
 
     /** How a screen moves in, if it does: only a navigation the browser did not draw
      * itself, to another address, with a motion or something that travels, in a
@@ -156,7 +179,7 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         onFalse: () =>
           Effect.andThen(
             Option.match(movementOf(change, drawing), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
-            Effect.sync(() => focusAfter[change.cause]()),
+            Effect.sync(() => focusAfter(change.cause, drawing)),
           ),
       })
     })
@@ -167,4 +190,4 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
 
 /** `make` as the Layer of the Renderer port. */
 export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
-  Layer.effect(Renderer.Renderer, make(views, options))
+  Layer.effect(Renderer.Renderer, make(views, options, Option.none()))

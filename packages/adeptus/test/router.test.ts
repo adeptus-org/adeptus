@@ -368,7 +368,7 @@ describe("Router over the memory backend", () => {
     withRouter("/", (router) =>
       Effect.gen(function*() {
         const navError = yield* Effect.flip(router.navigate("http://[invalid"))
-        expect(navError._tag).toBe("NavigationAborted")
+        expect(navError._tag).toBe("InvalidHref")
         const form = new FormData()
         form.set("intent", "save")
         const submitError = yield* Effect.flip(router.submit("http://[invalid", form))

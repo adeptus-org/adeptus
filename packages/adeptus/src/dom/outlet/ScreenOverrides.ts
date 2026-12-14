@@ -1,5 +1,6 @@
 import { Boolean as Bool, Cause, Context, Match } from "effect"
 import { ScreenId } from "../../core/Ids"
+import { layoutsOf } from "../../core/router/screen/State"
 import { LoadDefect } from "../../core/errors"
 import { inspectionContext, type Inspection, type RegionOverrideMode } from "../Inspection"
 import { ScreenInspection } from "./ScreenInspection"
@@ -30,11 +31,11 @@ export const context = (session: Inspection) => inspectionContext(session).pipe(
               // Synthetic ids cannot collide with the positive ids allocated by the router.
               const address = { screenId: ScreenId.make(--sequence), routeId, href, params, search }
               return Bool.match(mode === "loading", {
-                onTrue: () => preview({ ...address, _tag: "Loading" }),
+                onTrue: () => preview({ ...address, _tag: "Loading", layouts: layoutsOf(screen) }),
                 onFalse: () => preview({
                   ...address,
                   _tag: "Failed",
-                  layouts: Match.value(screen).pipe(Match.tag("Loading", () => []), Match.orElse((s) => s.layouts)),
+                  layouts: layoutsOf(screen),
                   error: new LoadDefect({ routeId, cause: Cause.die("Simulated error from DevTools") }),
                 }),
               })

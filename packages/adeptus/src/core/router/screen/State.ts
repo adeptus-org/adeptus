@@ -80,6 +80,10 @@ export const LoadingScreen = Schema.TaggedStruct("Loading", {
   routeId: RouteId,
   params: Values,
   search: Values,
+  /** The layouts around it that are ready already, outermost first: those of the
+   * screen it replaced that its address shares. They stay drawn, and the loading view
+   * goes inside the innermost of them. A first screen has none. */
+  layouts: Schema.Array(LayoutScreen),
 })
 
 /** A route's screen with its data. */
@@ -133,11 +137,12 @@ export const Screen = Schema.Union([LoadingScreen, ReadyScreen, FailedScreen, In
 )
 
 /** The layouts around a screen's page, outermost first: only a screen whose layouts
- * loaded has any. The one place that says which screens those are. */
+ * loaded has any, or a loading one those it kept. The one place that says which
+ * screens those are. */
 export const layoutsOf: (screen: typeof Screen.Type) => ReadonlyArray<LayoutScreen> = Screen.match({
   Ready: (screen) => screen.layouts,
   Failed: (screen) => screen.layouts,
-  Loading: () => [],
+  Loading: (screen) => screen.layouts,
   Invalid: () => [],
   NotFound: () => [],
 })
@@ -147,6 +152,7 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
       readonly routeId: IdOf<Rt>
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
+      readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }>
     | Typed<typeof ReadyScreen.Type, {
       readonly routeId: IdOf<Rt>

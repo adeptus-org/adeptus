@@ -34,9 +34,10 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
   // state at once, and is decided again for Bob, as a reload would.
   /** A screen with nothing of the session before: one that had data waits for it again. */
   const cleared = Screen.match({
-    Ready: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search }),
-    Failed: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search }),
-    Loading: (screen): ScreenData => screen,
+    Ready: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search, layouts: [] }),
+    Failed: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search, layouts: [] }),
+    // The layouts it kept were read for the session before.
+    Loading: (screen): ScreenData => ({ ...screen, layouts: [] }),
     Invalid: (screen): ScreenData => screen,
     NotFound: (screen): ScreenData => screen,
   })

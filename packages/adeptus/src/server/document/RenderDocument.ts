@@ -199,7 +199,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
       yield* tellRedacted(told, secrets.map(({ query }) => query))
       return yield* Option.match(Option.filter(Option.all(queries), () => secrets.length === 0), {
-        onNone: () => clientOnly(200, "Loading", page.route.id, Option.some({ _tag: "Loading", routeId: page.route.id, params: page.params, search: page.search })),
+        onNone: () => clientOnly(200, "Loading", page.route.id, Option.some({ _tag: "Loading", routeId: page.route.id, params: page.params, search: page.search, layouts: [] })),
         onSome: (levels) => rendered(chain, levels, given),
       })
     })

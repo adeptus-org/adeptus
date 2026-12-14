@@ -63,7 +63,7 @@ const browser = (redirects: "allowed" | "refused" = "allowed") => {
     },
   }
   globals.HTMLElement = class {}
-  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] } }
+  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] }, addEventListener: () => undefined, removeEventListener: () => undefined }
   /** A link of the page is pressed: the browser's own navigation, not one the page asked for. */
   const press = (href: string, link: object) => dispatch(href, undefined, "push", link)
   return { press, navigated, prevented, intercepted, redirected, controller }

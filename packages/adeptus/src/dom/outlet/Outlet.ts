@@ -28,6 +28,7 @@ import { Dom } from "../Dom"
 import { isFocusable } from "../../renderer/Nodes"
 import { makeDocumentHead } from "./DocumentHeadDom"
 import * as Marks from "./Marks"
+import * as Announcer from "./Announcer"
 import { findMark, outletMark, slotMark } from "./OutletMarks"
 import type { Mark } from "./OutletMarks"
 import { nothing, viewsOn } from "./OutletScreen"
@@ -371,7 +372,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         },
       })
 
-    const draw = (state: RouterState<Rt>, screen: ScreenData<ErrorOf<Rt>> = state.screen): Work => {
+    const draw = (state: RouterState<Rt>, screen: ScreenData<ErrorOf<Rt>> = state.screen): Result.Result<Work, unknown> => {
       const on = MutableRef.get(shown)
       MutableRef.update(adopting, Option.filter((initial) =>
         screen._tag === initial.screen && screen.routeId === initial.routeId &&
@@ -383,36 +384,44 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       MutableRef.set(adopting, Option.none())
       // What is on screen is known either way, and kept before anything is thrown.
       MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
-      // The router fails the commit with what a view threw: thrown as it was.
-      const next = Result.getOrThrowWith(applied, (stopped) => stopped.error)
-      let notified = false
-      for (const { own } of viewsOn(next)) {
-        for (const watch of own.watches) if (watch.tell(state)) notified = true
-      }
-      if (planned._tag === "Mount") return priorRoot && outlet.firstElementChild === priorRoot ? "adopt" : "mount"
-      if (planned.frame._tag === "Mount" || next.page !== on.page ||
-        next.levels.some((level, index) => level !== on.levels[index])) return "update"
-      return notified ? "watch" : "keep"
+      // The router fails the commit with what a view threw, given back as it was.
+      return Result.mapBoth(applied, {
+        onFailure: (stopped) => stopped.error,
+        onSuccess: (next): Work => {
+          let notified = false
+          for (const { own } of viewsOn(next)) {
+            for (const watch of own.watches) if (watch.tell(state)) notified = true
+          }
+          if (planned._tag === "Mount") return priorRoot && outlet.firstElementChild === priorRoot ? "adopt" : "mount"
+          if (planned.frame._tag === "Mount" || next.page !== on.page ||
+            next.levels.some((level, index) => level !== on.levels[index])) return "update"
+          return notified ? "watch" : "keep"
+        },
+      })
     }
 
     const marks = yield* Marks.make(router, { pendingAfter, run })
+    const announcer = yield* Announcer.make<Rt>(dom.document, outlet, { pendingAfter, run, warn })
     const documentHead = options.head === false ? undefined : makeDocumentHead({
       document: dom.document, render: options.head?.render ?? options.adopt?.render, base: dom.base, lookup, servicesOf, run,
     })
     const inspector = yield* ScreenInspection
     const inspection = inspector?.attach<ErrorOf<Rt>>(outlet, () => router.snapshot().screen,
-      (preview) => draw(router.snapshot(), preview))
+      // A preview of the inspector's is drawn at its own edge, where a failure is thrown.
+      (preview) => Result.getOrThrow(draw(router.snapshot(), preview)))
 
     const journal = yield* RouterJournal
     const clock = yield* Clock.Clock
     const record = journal.enabled ? recording(outlet, journal, clock, inspection) : undefined
-    const follow = (state: RouterState<Rt>) => {
+    const follow = (state: RouterState<Rt>): Result.Result<void, unknown> => {
       inspection?.reset()
-      if (record) record(state, draw)
-      else draw(state)
-      builtin.sync(state)
-      documentHead?.sync(state.screen)
-      marks.follow(state)
+      const drawn = record ? record(state, draw) : draw(state)
+      return Result.map(drawn, () => {
+        builtin.sync(state)
+        documentHead?.sync(state.screen)
+        marks.follow(state)
+        announcer.follow(state)
+      })
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -420,6 +429,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         end(viewsOn(MutableRef.get(shown)))
         documentHead?.clear()
         marks.clear()
+        announcer.clear()
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()
         delete outlet.dataset.route
