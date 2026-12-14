@@ -16,3 +16,30 @@ source in `node_modules/effect/src`.
 ## Workspace
 
 The framework lives in `packages/adeptus`. Applications in `examples/` import its public package exports. Use the project-local Vite+ CLI and keep its configuration in `vite.config.ts`. The matching toolchain reference ships in `node_modules/vite-plus/docs/`.
+
+## Packages and boundaries
+
+- `packages/adeptus` (`@adeptus/core`): the router, data layer, renderer, server and Vite plugin. `src/core` is host-independent: no DOM or Node types there (`test/host-boundaries.test.ts` enforces it). `src/renderer` never imports `src/dom` or `src/web`.
+- `packages/adeptus-ui` (`@adeptus/ui`): headless controls over `@ui-sdk/core`. `createParts` must cover every slot of the primitive it adapts.
+- `packages/adeptus-devtools` (`@adeptus/devtools`): the panel, the Vite bridge and the MCP server. It reads core through its journal and inspector, not its internals.
+- `packages/create-adeptus`: the starter templates. Each package's `AGENTS.md` and `skills/` are what users' agents read: keep them accurate and compiled.
+- `examples/docs` is the documentation site. The other examples are showcases and comparison apps.
+
+Core, ui and devtools are consumed through their built `dist`: after changing one, run `npm run build:framework` before testing its consumers.
+
+## Commands
+
+- `npm run check`: lint, typecheck, agent guide examples and the whole test suite. Run it before finishing a change.
+- `npx vp test run <path>`: tests of one package or file. `npm run test:memory` runs them over the memory cache.
+- `npm run typecheck`, `npm run lint`, `npm run check:agents` on their own.
+- `npm run qa:starters`, `npm run qa:package`, `npm run qa:docs`: generated projects, published archives and the docs site (see `CONTRIBUTING.md`).
+
+## Writing code here
+
+- One module does one thing; services expose intent-named operations, not their Refs or Maps.
+- Parse untrusted data with `Schema`. Typed errors are `Schema.TaggedError` with a real `message`.
+- `Effect.run*`, `Promise` and `try/catch` belong only at runtime edges (Node, Vite, Workers, DOM callbacks). Keep mutable state inside Effect (`Ref`, `SubscriptionRef`, `Deferred`, `PubSub`), not in module-level `let` or global counters.
+- Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if`.
+- No `any`, `@ts-ignore` or lint disables. An `as` cast or `!` needs a comment saying why it holds.
+- Every fix gets a regression test that fails without it; type changes get a `*.types.ts` test.
+- Commit messages describe the behaviour change in the imperative, like the existing history.
