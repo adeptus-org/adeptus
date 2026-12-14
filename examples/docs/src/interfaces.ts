@@ -128,9 +128,9 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.3.tgz) and place it next to your Quick start app's `package.json`. It shares your app's copies of `@adeptus/core` and `effect`. You can pull a single primitive from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
+        body: "The `app` and `spa` starters already install `@adeptus/ui` as a development dependency for DevTools. To ship controls in your pages, install it as a regular dependency at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
-        code: `npm install ./adeptus-ui-0.1.3.tgz`,
+        code: `npm install @adeptus/ui`,
         callout: {
           kind: "warning",
           body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25 in 0.1.3). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
@@ -333,9 +333,9 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.3.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.3.tgz), then place both next to your Quick start app's `package.json`. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the `-D` command below.",
+        body: "The `app` and `spa` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the command below.",
         file: "Terminal",
-        code: `npm install -D ./adeptus-ui-0.1.3.tgz ./adeptus-devtools-0.1.3.tgz`,
+        code: `npm install -D @adeptus/devtools @adeptus/ui`,
       },
       {
         id: "vite-bridge",

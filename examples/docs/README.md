@@ -23,9 +23,11 @@ npm run preview:docs
 
 Open [the production preview](http://localhost:4178/). The build calls `ServerRouter.handler` for each page and writes the rendered documents, browser bundle and assets to `examples/docs/dist/`. A static host can serve that directory at the site root. Serve directory indexes for article URLs and use `404.html` for missing pages.
 
-The development server and static build run [downloads.mjs](downloads.mjs). It packs the three installed public libraries and bundles the core archive inside [Trail notes](starter/). The downloads in `public/downloads` are generated. Rebuild the libraries with `npm run build:framework` and restart the server to refresh them. When changing versions, update the starter manifest and article download links together.
+The development server and static build run [downloads.mjs](downloads.mjs). It packs the three installed public libraries for readers who install without the npm registry. The downloads in `public/downloads` are generated. Rebuild the libraries with `npm run build:framework` and restart the server to refresh them. When changing versions, update the article download links too.
 
-`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript. It also unpacks Trail notes into a temporary directory, installs its dependencies with npm, checks types, builds it and exercises both pages in Chromium and WebKit.
+Quick start shows the files of the `app` template of [create-adeptus](../../packages/create-adeptus/templates/) through Vite's raw imports, so the guide and the generator cannot drift apart. `npm run qa:starters` builds and exercises the generated projects.
+
+`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit.
 
 The [Alchemy stack](../infra/README.md) publishes the built directory as a static site with a custom 404 page.
 
