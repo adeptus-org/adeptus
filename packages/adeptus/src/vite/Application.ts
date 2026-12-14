@@ -154,8 +154,10 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender, output === "server")
     },
     transform(source, id) {
-      if (!nonce && id === root + generatedEntry && this.environment.name !== "client") {
-        return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: false")
+      // The command decides the nonce, as the build marks the shell's scripts for one: never
+      // NODE_ENV or the mode, which a build run with NODE_ENV=development would turn off.
+      if (id === root + generatedEntry && this.environment.name !== "client") {
+        return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: " + String(nonce && !development))
       }
       if (this.environment.name !== "client" || unitTest) return
       const path = id.split("?")[0]
