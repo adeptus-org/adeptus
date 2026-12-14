@@ -1,11 +1,12 @@
 import { openAsBlob } from "node:fs"
-import { readFile, readdir } from "node:fs/promises"
+import { readFile, readdir, stat } from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Option from "effect/Option"
 import * as Mime from "effect/http/Mime"
 import type { DispatchOptions, ServerEntry } from "../vite/Dispatch"
+import { IfNoneMatch, listed } from "../server/HeaderLists"
 import { requestOf, send } from "../vite/Node"
 import { serveRequest } from "../vite/Production"
 
@@ -35,24 +36,44 @@ export interface Served {
   readonly close: () => Promise<void>
 }
 
-/** Only serve regular files found at startup. The URL never becomes a disk path. */
+interface Asset {
+  readonly path: string
+  readonly etag: string
+  readonly cacheControl: string
+}
+
+/** Vite names the files of `assets/` by their content: they never change under a name. */
+const IMMUTABLE = "public, max-age=31536000, immutable"
+/** Any other public file may change between deploys: reuse it only after asking. */
+const REVALIDATE = "public, no-cache"
+
+/** Only serve regular files found at startup. The URL never becomes a disk path.
+ * Each answers to its validator with 304. Compression is left to the proxy or CDN. */
 async function clientAssets(directory: string) {
-  const files = new Map<string, string>()
+  const files = new Map<string, Asset>()
   for (const file of await readdir(directory, { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue
     const path = join(file.parentPath, file.name)
     const name = relative(directory, path).split(sep).join("/")
     if (name === "index.html" || /(?:^|\/)\.(?!well-known\/)/.test(name)) continue
-    files.set("/" + name, path)
+    const { size, mtimeMs } = await stat(path)
+    files.set("/" + name, {
+      path,
+      etag: `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`,
+      cacheControl: name.startsWith("assets/") ? IMMUTABLE : REVALIDATE,
+    })
   }
-  return async (name: string) => {
+  return async (name: string, request: Request) => {
     const file = files.get(name)
     if (!file) return undefined
-    const type = Option.getOrElse(Mime.getType(file), () => "application/octet-stream")
-    const blob = await openAsBlob(file, { type })
-    return new Response(blob, {
-      headers: { "content-length": String(blob.size), "x-content-type-options": "nosniff" },
-    })
+    const headers = { etag: file.etag, "cache-control": file.cacheControl, "x-content-type-options": "nosniff" }
+    // Weak comparison: the listed tags come without their W/ prefix.
+    if (listed(IfNoneMatch, request.headers.get("if-none-match")).some(tag => "W/" + tag === file.etag || tag === "*")) {
+      return new Response(null, { status: 304, headers })
+    }
+    const type = Option.getOrElse(Mime.getType(file.path), () => "application/octet-stream")
+    const blob = await openAsBlob(file.path, { type })
+    return new Response(blob, { headers: { ...headers, "content-length": String(blob.size) } })
   }
 }
 
@@ -103,7 +124,7 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
           return
         }
         const request = requestOf(incoming, outgoing, url)
-        const response = await serveRequest(request, entry, options, template, asset)
+        const response = await serveRequest(request, entry, options, template, path => asset(path, request))
         await send(response, outgoing, request.signal)
       } catch (error) {
         if (outgoing.destroyed) return

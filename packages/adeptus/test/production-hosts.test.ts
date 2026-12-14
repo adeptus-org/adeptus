@@ -43,6 +43,16 @@ it("serves only built files, keeps the shell private and uses the public origin 
     const file = await fetch(origin + "/assets/site.js?v=2")
     expect(file.headers.get("content-type")).toContain("javascript")
     expect(await file.text()).toBe("loaded()")
+    // Hashed build files are kept for good; other public files are revalidated.
+    expect(file.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
+    const robots = await fetch(origin + "/robots.txt")
+    await robots.text()
+    expect(robots.headers.get("cache-control")).toBe("public, no-cache")
+    const etag = robots.headers.get("etag") ?? ""
+    expect(etag).toMatch(/^W\/"/)
+    const again = await fetch(origin + "/robots.txt", { headers: { "if-none-match": etag } })
+    expect(again.status).toBe(304)
+    expect(await again.text()).toBe("")
     expect(await (await fetch(origin + "/robots.txt")).text()).toBe("public")
     expect(await (await fetch(origin + "/reports.json")).json()).toBe("live")
     for (const path of ["/assets/missing.css", "/.env", "/link.txt", "/%2e%2e%2fprivate.txt", "/api/missing"]) {
