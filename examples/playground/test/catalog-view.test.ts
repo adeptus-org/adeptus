@@ -19,10 +19,11 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   let update!: Parameters<Page.Props<typeof catalog, "ready">["onUpdate"]>[0]
   const noop = () => {}
   const at = new URL("https://app.test")
+  const dataKey = catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") })
   const host = document.createElement("main")
   host.append(templateRenderer.mount(catalogView, {
     url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbit],
-    params: {}, resources: {}, search: {}, routeId: catalog.id, dataKey: catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") }), navigate: noop,
+    params: {}, resources: {}, search: {}, routeId: catalog.id, dataKey, navigate: noop,
     // The demo app's own links: the view draws them where it mounts its routes.
     href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
@@ -33,15 +34,15 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!
   const titles = () => Array.from(host.querySelectorAll(".project-title"), (n) => n.textContent)
-  update({ data: [prism, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at })
+  update({ data: [prism, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at, dataKey })
   expect(titles()).toEqual(["Prism", "Atlas II"])
   expect(host.querySelector('[data-project="atlas"]')).toBe(row)
   expect(signals.get(app.href(project, { id: orbit.id }))?.aborted).toBe(true)
   expect(signals.get(app.href(project, { id: prism.id }))?.aborted).toBe(false)
-  update({ data: [], resources: {}, search: {}, url: at })
+  update({ data: [], resources: {}, search: {}, url: at, dataKey })
   expect(host.querySelector(".project-list")!.textContent).toBe("No projects match your search.")
   expect(signals.get(app.href(project, { id: prism.id }))?.aborted).toBe(true)
-  update({ data: [atlas], resources: {}, search: {}, url: at })
+  update({ data: [atlas], resources: {}, search: {}, url: at, dataKey })
   expect(titles()).toEqual(["Atlas"])
   lifetime.abort()
   expect(signals.get(app.href(project, { id: atlas.id }))?.aborted).toBe(true)
