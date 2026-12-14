@@ -4,7 +4,7 @@ import type { LinkStateOptions, PageInfo } from "./View"
 
 export interface NavigatorGoOptions {
   readonly key?: string
-  readonly history?: "push" | "replace"
+  readonly history?: "auto" | "push" | "replace"
 }
 
 /**

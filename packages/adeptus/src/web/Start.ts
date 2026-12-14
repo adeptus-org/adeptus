@@ -13,7 +13,7 @@ import { SessionIdentity } from "../core/Session"
 import type { Router as RouterService } from "../core/router/Router"
 import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/screen/State"
 import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/route/Route"
-import type { NavigationAborted } from "../core/errors"
+import type { InvalidHref, NavigationAborted } from "../core/errors"
 import type { OriginError } from "../core/router/screen/State"
 import type { Definition } from "../dom/Definition"
 export type { Definition, RoutesOfApp } from "../dom/Definition"
@@ -45,7 +45,7 @@ export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, 
   StartPlatform<Routes, CE, CR> & Provide<Services | PR | Exclude<CR, Loads>>
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
-export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
+export type NavigateError<Rt extends AnyRoute> = NavigationAborted | InvalidHref | OriginError<ErrorOf<Rt>>
 
 /** Declare pages and shared layouts for the web router and server renderer. */
 export const App = { define, layout }
@@ -58,7 +58,7 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
    * rejects with a `NavigateError`. */
   readonly navigate: (
     href: string,
-    options?: { readonly key?: string; readonly history?: "push" | "replace" },
+    options?: { readonly key?: string; readonly history?: "auto" | "push" | "replace" },
   ) => Promise<Committed | DocumentLoad>
   /** Runs one action of a route by its name (`router.act`), typed by it. */
   readonly act: <R extends Rt, K extends IntentOf<R>>(
