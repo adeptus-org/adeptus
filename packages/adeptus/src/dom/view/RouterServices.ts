@@ -12,7 +12,7 @@ import { linkStatus } from "./ViewStatus"
 
 type ObservedRouter<Rt extends AnyRoute> = Pick<
   Router<Rt>,
-  "tree" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot"
+  "tree" | "navigate" | "back" | "forward" | "urlAt" | "block" | "link" | "snapshot"
 >
 
 /** A link's ref as handed out: what it said last, and how many follow it now. */
@@ -109,6 +109,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     back: router.back,
     forward: router.forward,
     urlAt: router.urlAt,
+    block: router.block,
   }
 
   const status = {
