@@ -40,7 +40,7 @@ const archives = names.map(name => {
   assert.ok(root.license && paths.includes("package/LICENSE"), "Missing license in " + name)
   assert.ok(paths.includes("package/README.md"))
   for (const path of paths) {
-    assert.match(path, /^package\/(?:README\.md|LICENSE|AGENTS\.md|package\.json|dist\/.+|templates\/.+|layer\.css|index\.mjs)$/)
+    assert.match(path, /^package\/(?:README\.md|LICENSE|AGENTS\.md|package\.json|dist\/.+|templates\/.+|layer\.css|index\.mjs|adeptus\.mjs)$/)
     assert.doesNotMatch(path, /(?:^|\/)(?:\.{1,2}|\.env[^/]*|node_modules|\.npmrc)(?:\/|$)|\.(?:pem|key|p12|sqlite|tgz)$/i)
   }
   for (const entry of Object.values(manifest.exports ?? {})) {
@@ -51,6 +51,10 @@ const archives = names.map(name => {
   for (const [peer, range] of Object.entries({ ...manifest.dependencies, ...manifest.peerDependencies })) {
     assert.doesNotMatch(range, /^(?:file|link|workspace):/)
     if (names.includes(peer)) assert.equal(range, version)
+  }
+  if (name === "@adeptus/core") {
+    assert.equal(manifest.bin.adeptus, "adeptus.mjs")
+    assert.ok(paths.includes("package/adeptus.mjs") && paths.includes("package/dist/adeptus.js"))
   }
   if (name === "create-adeptus") {
     assert.equal(manifest.bin["create-adeptus"].replace(/^\.\//, ""), "index.mjs")
