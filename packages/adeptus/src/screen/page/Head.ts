@@ -54,6 +54,7 @@ export const headOf = (input: DocumentHeadInput): DocumentHead => ({
   ...(input.htmlAttributes !== undefined ? { htmlAttributes: input.htmlAttributes } : {}),
   ...(input.meta !== undefined ? { meta: input.meta.map(definedAttributes) } : {}),
   ...(input.links !== undefined ? { links: input.links.map(definedAttributes) } : {}),
+  ...(input.jsonLd !== undefined ? { jsonLd: input.jsonLd } : {}),
 })
 
 /** What a route's `head` function is handed: its decoded data, params, search, URL, href and under. */
