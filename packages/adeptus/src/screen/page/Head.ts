@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, type Context, SubscriptionRef } from "effect"
+import { Array as Arr, Predicate, Schema, type Context, SubscriptionRef } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
 import { escapeAttribute, escapeText } from "../../renderer/Html"
 import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/view/ViewServices"
@@ -27,6 +27,27 @@ export const DocumentHead = Schema.Struct({
   links: Schema.optional(Schema.Array(HeadTag)),
 })
 export type DocumentHead = typeof DocumentHead.Type
+
+/** A `<meta>` or `<link>` as a `head` writes it: an attribute left undefined is not
+ * written. A list that mixes shapes (`{ name, content }` beside `{ property, content }`)
+ * is inferred with the other shapes' keys as optional `undefined`, so this accepts them. */
+export type HeadTagInput = { readonly [name: string]: string | undefined }
+/** What a `head` returns: a `DocumentHead` whose tags may leave attributes undefined. */
+export type DocumentHeadInput = Omit<DocumentHead, "meta" | "links"> & {
+  readonly meta?: ReadonlyArray<HeadTagInput> | undefined
+  readonly links?: ReadonlyArray<HeadTagInput> | undefined
+}
+
+const definedAttributes = (tag: HeadTagInput): HeadTag =>
+  Object.fromEntries(Object.entries(tag).filter((entry): entry is [string, string] => Predicate.isString(entry[1])))
+
+/** The head as the document gets it: each tag with only the attributes it defines. */
+export const headOf = (input: DocumentHeadInput): DocumentHead => ({
+  ...(input.title !== undefined ? { title: input.title } : {}),
+  ...(input.htmlAttributes !== undefined ? { htmlAttributes: input.htmlAttributes } : {}),
+  ...(input.meta !== undefined ? { meta: input.meta.map(definedAttributes) } : {}),
+  ...(input.links !== undefined ? { links: input.links.map(definedAttributes) } : {}),
+})
 
 /** What a route's `head` function is handed: its decoded data, params, search, URL, href and under. */
 export type HeadPage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "params" | "search" | "url" | "under"> & {
@@ -83,24 +104,24 @@ export type AnyHeadSpec = HeadSpec<never, unknown>
  */
 export function head<R extends AnyRoute>(
   route: R,
-  compute: (page: HeadPage<R>) => DocumentHead,
+  compute: (page: HeadPage<R>) => DocumentHeadInput,
 ): HeadSpec<R, never>
 export function head<R extends AnyRoute, const U extends Uses, F extends Follows<F>>(
   route: R,
   spec: { readonly uses: U; readonly follows: (services: Resolved<U>) => F },
-  compute: (page: HeadPage<R>, services: Resolved<U>, now: Now<F>) => DocumentHead,
+  compute: (page: HeadPage<R>, services: Resolved<U>, now: Now<F>) => DocumentHeadInput,
 ): HeadSpec<R, UsesOf<U>>
 export function head<R extends AnyRoute, const U extends Uses>(
   route: R,
   spec: { readonly uses: U },
-  compute: (page: HeadPage<R>, services: Resolved<U>) => DocumentHead,
+  compute: (page: HeadPage<R>, services: Resolved<U>) => DocumentHeadInput,
 ): HeadSpec<R, UsesOf<U>>
 export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follows<F> = Follows<Record<string, never>>>(
   _route: R,
   ...args:
-    | [compute: (page: HeadPage<R>) => DocumentHead]
+    | [compute: (page: HeadPage<R>) => DocumentHeadInput]
     | [spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
-       compute: (page: HeadPage<R>, services: Resolved<U>, ...now: ReadonlyArray<Now<F>>) => DocumentHead]
+       compute: (page: HeadPage<R>, services: Resolved<U>, ...now: ReadonlyArray<Now<F>>) => DocumentHeadInput]
 ): HeadSpec<R, UsesOf<U>> {
   // The registry erases the route when storing its spec. Both renderers look
   // up that spec by the same route id as the decoded data, params and search.
@@ -109,7 +130,7 @@ export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follow
     const [compute] = args
     return Object.freeze({
       _tag: "HeadSpec" as const,
-      evaluate: (page: AnyHeadPage) => compute(pageOf(page)),
+      evaluate: (page: AnyHeadPage) => headOf(compute(pageOf(page))),
       refs: () => Arr.empty(),
     })
   }
@@ -118,9 +139,9 @@ export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follow
     _tag: "HeadSpec" as const,
     evaluate: (page: AnyHeadPage, services: Context.Context<never>) => {
       const resolved = resolveUses(spec.uses, services)
-      return spec.follows === undefined
+      return headOf(spec.follows === undefined
         ? compute(pageOf(page), resolved)
-        : compute(pageOf(page), resolved, heldNow(spec.follows(resolved)))
+        : compute(pageOf(page), resolved, heldNow(spec.follows(resolved))))
     },
     refs: (services: Context.Context<never>) => {
       if (spec.follows === undefined) return Arr.empty()

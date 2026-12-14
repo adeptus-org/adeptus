@@ -1,25 +1,42 @@
 import { Predicate, Schema, type Layer } from "effect"
 import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Resources } from "../core/route/Route"
-import { descriptor, type NoLoad } from "../core/route/Define"
+import { descriptor } from "../core/route/Define"
 import type { RouteError } from "../core/route/BranchSpec"
-import type { Decoded } from "../core/route/Schemas"
-import type { Declared, ErasedSpec, RouteOptions, SourceKind } from "../core/route/Spec"
+import type { Decoded, DecodedSearch } from "../core/route/Schemas"
+import type { ActionsOption, DataSource, Declared, ErasedSpec, LevelOptions, SourceKind } from "../core/route/Spec"
 import { pageForms, type ClientActions, type Definitions, type WithForms } from "../core/route/FormAction"
 import type { ParamsAt } from "../core/route/TreeTypes"
 import { screen, template } from "../renderer/template/Template"
 import type { ClientNeedsOf, NeedsOf, TemplatePage, TemplateRoot, TemplateScreen, TemplateUI, TemplateView } from "../renderer/template/Template"
 import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomView"
-import { head, type DocumentHead, type HeadPage, type HeadSpec, type Transitions } from "../screen/page/Page"
+import { head, type DocumentHeadInput, type HeadPage, type HeadSpec, type Transitions } from "../screen/page/Page"
 
 type ParamFields = ParamsSchema["fields"]
 type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
 type FieldsOf<F> = F extends Schema.Struct.Fields ? Schema.Struct<F> : undefined
-type WithoutAddress<T extends { readonly actions?: unknown }, F extends Definitions> = T extends unknown
-  ? Omit<T, "id" | "params" | "search" | "actions" | "errorStatus"> & {
-    /** Declare shared FormAction contracts by intent, or build custom client actions. */
-    readonly actions?: T["actions"] | (Readonly<F> & Definitions)
-  } & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
-  : never
+type ParamsIn<Params extends ParamFields | undefined> = Decoded<FieldsOf<Params>>
+type SearchIn<Search extends SearchFields | undefined> = DecodedSearch<FieldsOf<Search>>
+/** A page's own `actions`: shared FormAction contracts by intent, or the builder of
+ * custom client actions. Declared contracts make the record form required. */
+type PageActions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Data, Acts extends Actions, F extends Definitions> = {
+  /** Declare shared FormAction contracts by intent, or build custom client actions. */
+  readonly actions?: ActionsOption<ParamsIn<Params>, SearchIn<Search>, Data, Acts> | (Readonly<F> & Definitions)
+} & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
+/** What a page with data says besides its address: the route's options without
+ * `id`, `params` and `search`, which the page's path and fields give. Built from the
+ * route's plain parts, never by omitting keys of its options: a mapped or conditional
+ * type there would keep `load`'s inferred data from reaching `actions`. */
+type PageRouteOptions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Data, E, R, Res extends Resources, Acts extends Actions, GE, GR, P extends Layer.Any, Kind extends SourceKind, F extends Definitions> =
+  & DataSource<ParamsIn<Params>, SearchIn<Search>, Data, E, R, Kind>
+  & Declared<{ provides: P }>
+  & LevelOptions<ParamsIn<Params>, SearchIn<Search>, Data, E, Res, GE, GR, P, Kind>
+  & PageActions<Params, Search, Data, Acts, F>
+/** A page without data: no load, no query, nothing that describes either. */
+type PageNoLoadOptions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Res extends Resources, Acts extends Actions, GE, GR, P extends Layer.Any, F extends Definitions> =
+  & { readonly load?: never; readonly query?: never }
+  & Declared<{ provides: P }>
+  & Omit<LevelOptions<ParamsIn<Params>, SearchIn<Search>, null, never, Res, GE, GR, P, undefined>, "ssr">
+  & PageActions<Params, Search, null, Acts, F>
 
 type ScreenRoot = TemplateRoot<unknown, unknown>
 type Screen<P extends ViewTools, Root extends ScreenRoot> = (props: TemplateScreen<P>, ui: TemplateUI) => Root
@@ -31,7 +48,7 @@ type PageScreens<
   Params extends ParamFields | undefined, Search extends SearchFields | undefined,
   Data, E, Loading extends ScreenRoot, Failure extends ScreenRoot,
 > = {
-  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHead
+  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHeadInput
   /** HTTP 4xx or 5xx status for declared loader errors during server rendering. */
   readonly errorStatus?: (error: NoInfer<E>) => number | undefined
   /** Override the app's loading and error screens for this route. These screens use app services. */
@@ -108,7 +125,7 @@ export interface Declare<Group extends boolean> {
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
   >(
-    options: WithoutAddress<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, Data, E, R, Res, Acts, GE, GR, P, Kind>, F>
+    options: PageRouteOptions<Params, Search, Data, E, R, Res, Acts, GE, GR, P, Kind, F>
       & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
       & PageScreens<Params, Search, Data, RouteError<E, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
@@ -129,7 +146,7 @@ export interface Declare<Group extends boolean> {
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
   >(
-    options: WithoutAddress<NoLoad<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, null, never, never, Res, Acts, GE, GR, P, undefined>>, F>
+    options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F>
       & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
       & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
@@ -153,7 +170,7 @@ function declare(group: boolean): unknown {
     readonly params?: ParamFields
     readonly search?: SearchFields
     readonly view: (page: never, ui: TemplateUI) => TemplateRoot<unknown, unknown>
-    readonly head?: (page: never) => DocumentHead
+    readonly head?: (page: never) => DocumentHeadInput
     readonly transitions?: Transitions
   }) => {
     // Each callback is installed exclusively on the descriptor whose types it declared.
