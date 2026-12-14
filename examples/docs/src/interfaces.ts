@@ -128,9 +128,9 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.1.tgz) and place it next to your Quick start app's `package.json`. It shares your app's copies of `@adeptus/core` and `effect`. You can pull a single primitive from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
+        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.2.tgz) and place it next to your Quick start app's `package.json`. It shares your app's copies of `@adeptus/core` and `effect`. You can pull a single primitive from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
-        code: `npm install ./adeptus-ui-0.1.1.tgz`,
+        code: `npm install ./adeptus-ui-0.1.2.tgz`,
       },
       {
         id: "control-lifetime",
@@ -290,9 +290,9 @@ export const app = WebRouter.define({
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.1.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.1.tgz), then place both next to your Quick start app's `package.json`. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the `-D` command below.",
+        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.2.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.2.tgz), then place both next to your Quick start app's `package.json`. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the `-D` command below.",
         file: "Terminal",
-        code: `npm install -D ./adeptus-ui-0.1.1.tgz ./adeptus-devtools-0.1.1.tgz`,
+        code: `npm install -D ./adeptus-ui-0.1.2.tgz ./adeptus-devtools-0.1.2.tgz`,
       },
       {
         id: "vite-bridge",

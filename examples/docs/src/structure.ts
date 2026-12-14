@@ -17,7 +17,7 @@ export const structure: Article = {
 ├── package.json
 ├── tsconfig.json
 ├── README.md
-├── adeptus-core-0.1.1.tgz
+├── adeptus-core-0.1.2.tgz
 └── src/
     └── app.ts`,
     },

@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-For an existing Vite 8 project, run `npm install @adeptus/core@0.1.1 effect@4.2.0` and follow the steps below. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
+For an existing Vite 8 project, run `npm install @adeptus/core@0.1.2 effect@4.2.0` and follow the steps below. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
 
 ## One Vite plugin
 
