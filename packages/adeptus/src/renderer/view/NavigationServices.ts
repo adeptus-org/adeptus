@@ -1,4 +1,6 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
+import type { Scope } from "effect"
+import type { Blocker } from "../../core/Navigation"
 import type { ActionFailureOf, ActionResultOf, ActionStatus, AnyRoute, contractOf, FormContract, IntentOf, LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
@@ -25,6 +27,9 @@ export interface NavigatorShape {
   readonly back: Effect.Effect<void>
   readonly forward: Effect.Effect<void>
   readonly urlAt: (delta: number) => Option.Option<URL>
+  /** Refuses the navigations `blocker` says to while the scope lasts (`router.block`):
+   * a component's own scope, for a form with unsaved changes. */
+  readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
 }
 
 export const inertNavigator: NavigatorShape = {
@@ -32,6 +37,7 @@ export const inertNavigator: NavigatorShape = {
   back: Effect.void,
   forward: Effect.void,
   urlAt: () => Option.none(),
+  block: () => Effect.void,
 }
 
 export class Navigator extends Context.Service<Navigator, NavigatorShape>()("adeptus/Navigator") {

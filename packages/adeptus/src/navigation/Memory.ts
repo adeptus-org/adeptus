@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Deferred, Effect, Fiber, Layer, Match, MutableRef, Option, Schema } from "effect"
-import { changesFragment, EntryId, Navigation, NavigationCancelled } from "../core/Navigation"
+import { changesFragment, EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../core/Navigation"
 import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "../core/Navigation"
+import * as Blockers from "./Blockers"
+import { passesBlockers } from "./Blockers"
 import { makeRunner } from "./Runner"
 import type { Runner } from "./Runner"
 
@@ -64,6 +66,14 @@ export const makeMemory = (
     const at = () => MutableRef.get(history).at
     /** Who decides the navigations, while someone listens. */
     const listener = MutableRef.make(Option.none<{ readonly handler: NavigationHandler; readonly runner: Runner }>())
+    const blockers = yield* Blockers.make
+    /** Whether a blocker refuses a navigation to `url` of this kind: one to an address
+     * nobody listening claims would load another document. The router's own follow-up
+     * of one let through (a redirect) is never refused. */
+    const refused = (url: URL, kind: NavigationKind, info: RouterInfo) =>
+      !passesBlockers(info) && blockers.blocks(NavigationAttempt.cases.Navigate.make({
+        url, kind, document: !Option.exists(MutableRef.get(listener), ({ handler }) => handler.claims(url)),
+      }))
 
     /** Runs the decision of a request, and moves the history (`commit`) once it is to
      * be drawn. Gives what `navigate` is told: done once the entry moved, failed if it
@@ -124,7 +134,7 @@ export const makeMemory = (
           MutableRef.set(listener, Option.some({ handler, runner }))
           yield* Effect.addFinalizer(() => Effect.sync(() => MutableRef.set(listener, Option.none())))
         }),
-      navigate: (raw, { history: how = "auto", info, state }) => {
+      navigate: (raw, { history: how = "auto", info, state, onAbort = () => undefined }) => {
         const from = at().url
         const url = new URL(raw, from)
         const kind: Holdable = Bool.match(how === "replace" || (how === "auto" && url.href === from.href), {
@@ -134,6 +144,11 @@ export const makeMemory = (
         const commit = () => void MutableRef.update(history, entered[kind]({ id: entryId(), url, state }))
         // A fragment of the same address is the history's own: what is being decided goes on.
         if (changesFragment(from, url)) return now(commit)
+        // Refused: the history stays where it is, and what is being decided goes on.
+        if (refused(url, kind, info)) {
+          onAbort()
+          return { committed: Effect.fail(new NavigationCancelled()) }
+        }
         const listening = MutableRef.get(listener)
         return Option.match(Option.filter(listening, ({ handler }) => handler.claims(url)), {
           onNone: () => {
@@ -147,6 +162,7 @@ export const makeMemory = (
       traverse: (delta) => {
         for (const next of Option.toArray(traversed(MutableRef.get(history), delta))) {
           const from = at().url
+          if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", {})) return
           MutableRef.set(history, next)
           // Another fragment of the same address is the history's own, as the browser's:
           // the page on display stays, and what was being decided is left behind.
@@ -154,7 +170,11 @@ export const makeMemory = (
           else for (const { runner } of Option.toArray(MutableRef.get(listener))) runner.cancel()
         }
       },
-      reload: (info) => moved("reload", info),
+      reload: (info) => {
+        if (!refused(at().url, "reload", info)) moved("reload", info)
+      },
+      block: (blocker) => blockers.register(blocker, Effect.void),
+      blocks: blockers.blocks,
     })
     return {
       backend,

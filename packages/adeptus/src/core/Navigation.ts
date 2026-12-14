@@ -27,6 +27,8 @@ export const RouterInfo = Schema.Struct({
   redirects: Schema.optional(Schema.Number),
   /** A successful POST led here. Read this destination after the write. */
   afterAction: Schema.optional(Schema.Boolean),
+  /** `router.navigate` asked the blockers (`Navigation.block`) already, and they let it through. */
+  unblocked: Schema.optional(Schema.Boolean),
 })
 export type RouterInfo = typeof RouterInfo.Type
 
@@ -102,6 +104,39 @@ export const abandoned = (decision: Decision): Effect.Effect<void> =>
     Match.exhaustive,
   )
 
+/**
+ * A navigation a blocker (`router.block`) is asked about before anything of it runs:
+ *
+ * - `Navigate`: to `url`, as `kind` says. `document` is true when it would load
+ *   another document (an address the router does not answer for).
+ * - `Unload`: the browser leaves the document by itself (the tab closes, an address is
+ *   typed, the page reloads from the browser's own button). It does not say where, and
+ *   only the browser's own prompt can stop it.
+ *
+ * @since 0.2.0
+ * @category navigation
+ */
+export const NavigationAttempt = Schema.Union([
+  Schema.TaggedStruct("Navigate", { url: Schema.instanceOf(URL), kind: NavigationKind, document: Schema.Boolean }),
+  Schema.TaggedStruct("Unload", {}),
+]).pipe(Schema.toTaggedUnion("_tag"))
+/**
+ * A navigation a blocker is asked about: `Navigate` or `Unload`.
+ *
+ * @since 0.2.0
+ * @category navigation
+ */
+export type NavigationAttempt = typeof NavigationAttempt.Type
+
+/**
+ * Says whether to refuse a navigation, synchronously: the browser asks before the
+ * navigation starts. A blocker that throws refuses it.
+ *
+ * @since 0.2.0
+ * @category navigation
+ */
+export type Blocker = (attempt: NavigationAttempt) => boolean
+
 /** The navigation did not go on: its data failed at its origin, a newer one replaced
  * it, or the history refused it. */
 export class NavigationCancelled extends Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
@@ -149,6 +184,12 @@ export class Navigation extends Context.Service<Navigation, {
   ) => Started
   readonly traverse: (delta: number) => void
   readonly reload: (info: RouterInfo) => void
+  /** Refuses the navigations `blocker` says to, for as long as the scope lasts: before
+   * anything of them runs, and the URL stays where it is. Where the history cannot
+   * refuse one (a Back the browser does not let a page cancel), it goes on. */
+  readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
+  /** Whether a blocker of the history refuses this navigation now. */
+  readonly blocks: (attempt: NavigationAttempt) => boolean
 }>()("adeptus/Navigation") {}
 
 /** What the history does: the service's own shape, derived from its tag. */
