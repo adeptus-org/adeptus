@@ -437,7 +437,7 @@ export const changeAccount = (id: string) =>
       {
         id: "define-an-action",
         title: "Describe the form",
-        body: "Continuing with the queries from [Data loading](/docs/data-loading), define the form contract once: its input schema, success payload, and expected error. Using `Schema.Trimmed.check(Schema.isNonEmpty())` catches blank or whitespace-only titles before the writer ever runs.\n\nA `FormAction` comes with a built-in browser transport for server actions, though in the next step we'll override `run` locally so you can test the whole flow without spinning up a backend. Leave [memory caching](/docs/cache#enable-reuse) turned on so you can watch the action invalidate and refresh the cached project.",
+        body: "Continuing with the queries from [Data loading](/docs/data-loading), define the form contract once: its input schema, success payload, and expected error. `Schema.Trim` removes surrounding spaces while decoding, and `.check(Schema.isNonEmpty({ message }))` refuses a blank title with that message before the writer ever runs. (`Schema.Trimmed` would refuse `"Atlas "` instead of trimming it.)\n\nA `FormAction` comes with a built-in browser transport for server actions, though in the next step we'll override `run` locally so you can test the whole flow without spinning up a backend. Leave [memory caching](/docs/cache#enable-reuse) turned on so you can watch the action invalidate and refresh the cached project.",
         file: "src/rename.ts",
         code: `import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
@@ -448,7 +448,9 @@ export class Refused extends Schema.TaggedError<Refused>()(
 ) {}
 
 export const renameForm = FormAction.define({
-  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  input: Schema.Struct({
+    title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })),
+  }),
   success: Project,
   error: Refused,
 })`,

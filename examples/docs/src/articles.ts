@@ -36,10 +36,10 @@ const chapters: ReadonlyArray<Article> = [
       {
         id: "install-the-package",
         title: "Install the packages",
-        body: "[Core](/downloads/adeptus-core-0.1.3.tgz) requires Effect 4.2.0 (or a compatible 4.x release). Download the archive into your project and run the first command. If you also want headless controls or the live inspector, add [UI](/downloads/adeptus-ui-0.1.3.tgz) and [DevTools](/downloads/adeptus-devtools-0.1.3.tgz) with the second command. The optional Vite adapters require Vite 8.",
+        body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To install without the npm registry, see [offline archives](/docs/quick-start#offline).",
         file: "Terminal",
-        code: `npm install effect@4.2.0 ./adeptus-core-0.1.3.tgz
-npm install -D ./adeptus-ui-0.1.3.tgz ./adeptus-devtools-0.1.3.tgz`,
+        code: `npm install @adeptus/core effect@^4.2
+npm install -D @adeptus/devtools @adeptus/ui`,
       },
       {
         id: "core",
