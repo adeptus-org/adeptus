@@ -116,6 +116,29 @@ type Entry<Group extends boolean, Path extends string, Children extends PageList
 
 /** Page.define and App.layout share route, template and service inference. */
 export interface Declare<Group extends boolean> {
+  // A page with no data first: a mistake in a page that loads is then told by the
+  // overload of loads, the last one, which names what is wrong with its source.
+  <
+    const Path extends `/${string}`,
+    const Params extends ParamFields | undefined = undefined,
+    const Search extends SearchFields | undefined = undefined,
+    Res extends Resources = {},
+    Acts extends Actions = {},
+    GE = never,
+    GR = never,
+    P extends Layer.Any = never,
+    Needs = never,
+    ClientNeeds = never,
+    const Children extends PageList = PageList,
+    const F extends Definitions = {},
+    Loading extends ScreenRoot = never,
+    Failure extends ScreenRoot = never,
+  >(
+    options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F>
+      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
+      & ChildrenOf<Group, Path, Params, Children>,
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
   <
     const Path extends `/${string}`,
     Data,
@@ -141,27 +164,6 @@ export interface Declare<Group extends boolean> {
       & PageScreens<Params, Search, Data, RouteError<E, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
   ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
-  <
-    const Path extends `/${string}`,
-    const Params extends ParamFields | undefined = undefined,
-    const Search extends SearchFields | undefined = undefined,
-    Res extends Resources = {},
-    Acts extends Actions = {},
-    GE = never,
-    GR = never,
-    P extends Layer.Any = never,
-    Needs = never,
-    ClientNeeds = never,
-    const Children extends PageList = PageList,
-    const F extends Definitions = {},
-    Loading extends ScreenRoot = never,
-    Failure extends ScreenRoot = never,
-  >(
-    options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F>
-      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
-      & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
-      & ChildrenOf<Group, Path, Params, Children>,
-  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
 }
 
 function pageActions(actions: ErasedSpec["actions"] | Definitions) {
