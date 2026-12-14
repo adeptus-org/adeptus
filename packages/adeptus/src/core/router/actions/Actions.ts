@@ -102,6 +102,74 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
           ))))
   }
 
+  /** What a run's request came back with: how its effect ended, what the server
+   * measured of it, and where its server said to go next, when it said. Told as values
+   * once the request is over. */
+  interface Sent<S, Err> {
+    readonly exit: Exit.Exit<S, Err>
+    readonly server: Option.Option<ServerTiming>
+    readonly destination: Option.Option<URL>
+  }
+
+  /** Sends a request in a scope of its own, so what it acquires is released when it
+   * ends, and gives back how it ended with what its server told along the way: a
+   * form's redirect and, when asked for, its timing. Only the request itself is
+   * interruptible (`restore`, of the caller's uninterruptible region): once it has
+   * ended, what it ended as is told whole. The request tells them through callbacks,
+   * which only this request's own cells hear. */
+  const send = <S, Err, R>(
+    request: Effect.Effect<S, Err, R>,
+    follows: boolean,
+    restore: <A, Fails, Needs>(effect: Effect.Effect<A, Fails, Needs>) => Effect.Effect<A, Fails, Needs>,
+  ): Effect.Effect<Sent<S, Err>, never, Exclude<R, Scope.Scope>> =>
+    Effect.suspend(() => {
+      const server = MutableRef.make(Option.none<ServerTiming>())
+      const destination = MutableRef.make(Option.none<URL>())
+      const told = follows ? Effect.provideService(request, ReceiveRedirect, (to) => MutableRef.set(destination, Option.some(to))) : request
+      const timed = timings ? Effect.provideService(told, ReceiveTiming, (timing) => MutableRef.set(server, Option.some(timing))) : told
+      return Effect.map(Effect.exit(restore(Effect.scoped(timed))), (exit) => ({
+        exit, server: MutableRef.get(server), destination: MutableRef.get(destination),
+      }))
+    })
+
+  /** What an action's failure is told as: an interruption from within stays one; a
+   * request that did not come back is no refusal of the action's own; the action's
+   * declared error is its refusal; anything else, a chaos rule's failure included, is
+   * its defect. */
+  const failureOf = <E>(intent: string, cause: Cause.Cause<E | ChaosError>): Option.Option<ActionError<E>> => {
+    if (Cause.hasInterruptsOnly(cause)) return Option.none()
+    return Option.some(Option.match(
+      Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
+      {
+        onSome: (error): ActionError<E> => Schema.is(FormRequestError)(error)
+          ? new ActionRequestFailed({ intent, status: error.status, message: error.message })
+          : new ActionFailed({ intent, error }),
+        onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
+      },
+    ))
+  }
+
+  /** What a guard's refusal of an action is told as. */
+  const refusalOf = <E>(intent: string, refused: { readonly phase: "guard" | "provides"; readonly at: { readonly id: string }; readonly cause: Cause.Cause<unknown> }): ActionError<E> =>
+    Option.match(Cause.findErrorOption(refused.cause), {
+      onSome: (error): ActionError<E> => Matching.value(refused.phase).pipe(
+        Matching.when("guard", () => new ActionGuardFailed({ intent, routeId: refused.at.id, error })),
+        Matching.when("provides", () => new ActionProviderFailed({ intent, routeId: refused.at.id, error })),
+        Matching.exhaustive,
+      ),
+      onNone: (): ActionError<E> => new ActionDefect({ intent, cause: refused.cause }),
+    })
+
+  /** What an action named as made old by a save, as the store's keys and tags: one that
+   * throws, or names arguments that do not encode, names nothing, and the whole screen
+   * loads again behind it, as for an action that names nothing. It never runs again. */
+  const namedBy = (invalidates: () => Option.Option<ReadonlyArray<Parameters<typeof invalidatedName>[0]>>) =>
+    Effect.try(invalidates).pipe(
+      Effect.flatMap((said) => Effect.transposeOption(Option.map(said, (all) => Effect.forEach(all, invalidatedName)))),
+      Effect.catchCause((cause) =>
+        Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none<ReadonlyArray<string>>())),
+    )
+
   const performAction = Effect.fn("Router.performAction")(function*<A, E>(
     owner: Generation,
     actionScope: Scope.Scope,
@@ -126,14 +194,12 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
-    // What the server measured of this run, when it said: told with the run once it ends.
-    const server = MutableRef.make(Option.none<ServerTiming>())
-    const destination = MutableRef.make(Option.none<URL>())
     type Update =
       | { readonly status: "pending" }
       | { readonly status: "error"; readonly error: ActionError<E> }
       | { readonly status: "done"; readonly result: A }
-    const say = (update: Update) => {
+    /** Tells the run as it is now, with what the server measured of it when it said. */
+    const say = (update: Update, server: Option.Option<ServerTiming>) => {
       const { status } = update
       const run: ActionRunData = {
         id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, input: fields, error: null, ...update,
@@ -142,120 +208,96 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       // go with its screen. Both change in one publication.
       return Effect.andThen(
         journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status,
-          ...(status === "pending" ? { fields } : {}), ...Option.match(MutableRef.get(server), { onNone: () => ({}), onSome: (timing) => ({ server: timing }) }) }),
+          ...(status === "pending" ? { fields } : {}), ...Option.match(server, { onNone: () => ({}), onSome: (timing) => ({ server: timing }) }) }),
         tell(actionKey, source, run),
       )
     }
-    const fail = (error: ActionError<E>) => Effect.andThen(say({ status: "error", error }), Effect.fail(error))
+    const fail = (error: ActionError<E>, server = Option.none<ServerTiming>()) =>
+      Effect.andThen(say({ status: "error", error }, server), Effect.fail(error))
     const key = dataKeyOf(at, url)
     // The optimistic change this run shows on screen, if it shows one: what a failure
     // or an interruption takes back, and a success keeps. Settling a change never
     // shown, or settled already, does nothing.
     const settleChange = (how: Settle) => optimism.settle(id, key, how)
 
-    // Remember the single publication of a successful save. Cleanup and defect
+    // The single publication of a successful save, once it is saved. Cleanup and defect
     // handling can finish it even if revalidation or drawing fails.
-    const confirmed = MutableRef.make(Option.none<Effect.Effect<void>>())
+    const confirmed = yield* Ref.make(Option.none<Effect.Effect<void>>())
     // An interrupted action is no failure of the app's: this run's change is taken
     // back, and it is no longer pending, as if it had never been sent. It covers the
     // whole life of the run from its pending on, its input's decoding included.
     // Interrupted once saved (as its upkeep ends), it is still done: a saved change is
     // never taken back from what the page shows.
-    const forget = Effect.suspend(() =>
-      Option.match(MutableRef.get(confirmed), {
-        onSome: done => done,
-        onNone: () =>
-          Effect.when(
-            Effect.andThen(
-              Effect.andThen(settleChange("takeBack"), journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" })),
-              untell(actionKey, source, id),
-            ),
-            Effect.sync(isCurrent),
+    const forget = Effect.flatMap(Ref.get(confirmed), Option.match({
+      onSome: (done) => done,
+      onNone: () =>
+        Effect.when(
+          Effect.andThen(
+            Effect.andThen(settleChange("takeBack"), journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" })),
+            untell(actionKey, source, id),
           ),
-      })
-    )
+          Effect.sync(isCurrent),
+        ),
+    }))
 
-    /** Run the action with its level's services after authorization. */
+    /** The action's input, decoded by its own schema (which may be asynchronous, and
+     * needs no services), and its optimistic change shown. */
+    const decode = Effect.gen(function*() {
+      yield* Result.match(at.prepared, { onSuccess: () => Effect.void, onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
+      const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
+        Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
+      )
+      const optimistic = Option.fromNullishOr(prepared.optimistic)
+      for (const change of Option.toArray(optimistic)) {
+        yield* optimism.apply(id, key, change)
+      }
+      return { prepared, optimistic }
+    })
+
+    /** Saved: the change stays on screen until a load replaces it, so nothing flickers
+     * back. What it made old (named keys and tags, and what was built from them) loads
+     * again: now what is on screen, behind it, and the rest before it is drawn next. An
+     * action that names nothing cannot say what it changed: the whole screen loads again. */
+    const saved = (result: A, invalidates: Parameters<typeof namedBy>[0], own: Option.Option<unknown>, sent: Omit<Sent<unknown, unknown>, "exit">) =>
+      Effect.gen(function*() {
+        const done = yield* Effect.cached(say({ status: "done", result }, sent.server))
+        yield* Ref.set(confirmed, Option.some(done))
+        yield* settleChange("keep")
+        yield* afterSave({
+          done, named: yield* namedBy(invalidates), own: Option.as(own, key), destination: sent.destination,
+          scope: owner.scope, isCurrent,
+          ownsScreen: () => isCurrent() && entry === backend.currentEntryId() &&
+            navigation === navigations.latest() && now().actions[actionKey]?.id === id,
+        })
+        return result
+      })
+
+    /** Runs the action with its level's services, once its guards let it through. */
     const run = (context: Context.Context<Services>) =>
       Effect.gen(function*() {
-        yield* Result.match(at.prepared, { onSuccess: () => Effect.void, onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
-        // The action's schema may be asynchronous, and needs no services.
-        const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
-          Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
-        )
-        const optimistic = Option.fromNullishOr(prepared.optimistic)
-        for (const change of Option.toArray(optimistic)) {
-          yield* optimism.apply(id, key, change)
-        }
-        // In a scope of its own: what the action acquires is released when it ends.
-        // Interrupted while it runs, it is forgotten; once it has ended, what it ended
-        // as is told whole.
-        const request = action[contractOf]
-          ? Effect.provideService(prepared.run, ReceiveRedirect, to => MutableRef.set(destination, Option.some(to)))
-          : prepared.run
-        const submit = timings ? Effect.provideService(request, ReceiveTiming, timing => MutableRef.set(server, Option.some(timing))) : request
+        const { prepared, optimistic } = yield* decode
+        const request = Bool.match(chaos.enabled, {
+          onFalse: () => prepared.run,
+          onTrue: () => chaos.intercept("action", at.route.id, intent)(prepared.run),
+        }).pipe(Effect.provide(context))
         return yield* Effect.uninterruptibleMask((restore) =>
-          Effect.flatMap(Effect.exit(restore(Effect.scoped(
-            Bool.match(chaos.enabled, {
-              onFalse: () => submit,
-              onTrue: () => chaos.intercept("action", at.route.id, intent)(submit),
-            }).pipe(Effect.provide(context)),
-          ))), (exit) => Exit.match(exit, {
-          onFailure: (cause) =>
-            Bool.match(Cause.hasInterruptsOnly(cause), {
-              // Interrupted from within (the action's own effect stopped itself): the same.
-              onTrue: () => Effect.interrupt,
-              onFalse: () =>
-                Effect.andThen(
-                  settleChange("takeBack"),
-                  fail(Option.match(
-                    Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
-                    {
-                      // A request that did not come back is no refusal of the action's own.
-                      onSome: (error): ActionError<E> => Schema.is(FormRequestError)(error)
-                        ? new ActionRequestFailed({ intent, status: error.status, message: error.message })
-                        : new ActionFailed({ intent, error }),
-                      onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
-                    },
-                  )),
-                ),
-            }),
-          // Made: the change stays on screen until a load replaces it, so nothing flickers back. What it
-          // made old (named keys and tags, and what was built from them) loads again: now
-          // what is on screen, behind it, and the rest before it is drawn next. An action
-          // that names nothing cannot say what it changed: the whole screen loads again.
-          onSuccess: ({ result, invalidates }) =>
-            Effect.gen(function*() {
-              const done = yield* Effect.cached(say({ status: "done", result }))
-              MutableRef.set(confirmed, Option.some(done))
-              yield* settleChange("keep")
-              // Saved already: an `invalidates` that throws is logged, and the action is
-              // still done. Nothing named is made old, and the whole screen loads again
-              // behind it, as for an action that names nothing: it never runs again.
-              // What it names is the store's keys and tags by then: a query is its own
-              // tag, one with its arguments its entry's key. Arguments that do not encode
-              // name no entry, as an `invalidates` that throws names nothing.
-              const named = yield* Effect.try(invalidates).pipe(
-                Effect.flatMap((said) => Effect.transposeOption(Option.map(said, (all) => Effect.forEach(all, invalidatedName)))),
-                Effect.catchCause((cause) =>
-                  Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none<ReadonlyArray<string>>())),
-              )
-              yield* afterSave({
-                done, named, own: Option.as(optimistic, key), destination: MutableRef.get(destination),
-                scope: owner.scope, isCurrent,
-                ownsScreen: () => isCurrent() && entry === backend.currentEntryId() &&
-                  navigation === navigations.latest() && now().actions[actionKey]?.id === id,
-              })
-              return result
-            }),
-        })))
+          Effect.flatMap(send(request, action[contractOf] !== undefined, restore), (sent) =>
+            Exit.match(sent.exit, {
+              onSuccess: ({ result, invalidates }) => saved(result, invalidates, optimistic, sent),
+              onFailure: (cause) =>
+                Option.match(failureOf<E>(intent, cause), {
+                  // Interrupted from within (the action's own effect stopped itself): forgotten.
+                  onNone: () => Effect.interrupt,
+                  onSome: (error) => Effect.andThen(settleChange("takeBack"), fail(error, sent.server)),
+                }),
+            })))
       })
 
-    const sent = Effect.gen(function*() {
-      yield* say({ status: "pending" })
-      // The guards of its route's branch first, as a navigation to it would run them:
-      // an action sent straight to a guarded address is refused, or led elsewhere,
-      // before its input is read or its effect runs.
+    /** The guards of its route's branch first, as a navigation to it would run them: an
+     * action sent straight to a guarded address is refused, or led elsewhere, before
+     * its input is read or its effect runs. */
+    const authorized = Effect.gen(function*() {
+      yield* say({ status: "pending" }, Option.none())
       return yield* Matching.valueTags(yield* openAction(branch, url, actionScope), {
         Open: ({ context }) => run(context),
         Redirect: (redirect) =>
@@ -266,15 +308,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
             ),
             fail(new ActionRedirected({ intent, href: redirect.href })),
           ),
-        Refused: (refused) =>
-          fail(Option.match(Cause.findErrorOption(refused.cause), {
-            onSome: (error): ActionError<E> => Matching.value(refused.phase).pipe(
-              Matching.when("guard", () => new ActionGuardFailed({ intent, routeId: refused.at.id, error })),
-              Matching.when("provides", () => new ActionProviderFailed({ intent, routeId: refused.at.id, error })),
-              Matching.exhaustive,
-            ),
-            onNone: (): ActionError<E> => new ActionDefect({ intent, cause: refused.cause }),
-          })),
+        Refused: (refused) => fail(refusalOf<E>(intent, refused)),
       })
     })
     // A run published as pending always ends. One that died outside the action's own
@@ -283,14 +317,14 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     // interruption is forgotten. One that died after it saved is done, and its defect
     // goes on as it is.
     const died = (cause: Cause.Cause<ActionError<E>>) =>
-      Option.match(MutableRef.get(confirmed), {
-        onSome: done => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
+      Effect.flatMap(Ref.get(confirmed), Option.match({
+        onSome: (done) => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
         onNone: () => Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
           onTrue: () => Effect.failCause(cause),
           onFalse: () => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause }))),
         }),
-      })
-    return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget), journal.operations.start)
+      }))
+    return yield* authorized.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget), journal.operations.start)
   })
 
   const run = <A, E>(url: URL, intent: string, form: FormData, selection: Effect.Effect<Option.Option<Selected<A, E, Services | Scope.Scope>>>, source: unknown) =>
