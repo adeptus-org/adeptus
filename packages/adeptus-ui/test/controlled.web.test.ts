@@ -205,3 +205,37 @@ it("opens a local dialog, which has no root, through its component's state", () 
     yield* Effect.promise(() => expect.poll(() => root.querySelector("h2")?.textContent).toBe("Invite people"))
     expect(trigger()?.hasAttribute("data-open")).toBe(true)
   }))))
+
+// A scoped control redraws only where a component follows its tick. Where
+// nothing does, the log says which control and how to follow it.
+const staleWarnings = () => {
+  const logged = vi.fn()
+  for (const method of ["log", "info", "warn", "error"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: ReadonlyArray<unknown>) => logged(args.join(" ")))
+  }
+  return () => logged.mock.calls.flat().filter(line => String(line).includes("nothing drew it again"))
+}
+
+it.each([
+  ["a template that does not follow its tick", false, 1],
+  ["a component that follows its tick", true, 0],
+] as const)("says once when a changed control is drawn by %s", (_name, follows, warnings) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const stale = staleWarnings()
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()))
+    const dialog = yield* Dialog.make({ id: `invite-${follows}`, defaultOpen: false })
+    const draw = (ui: Page.TemplateUI) =>
+      ui.el("section", {},
+        Dialog.Trigger(ui, dialog, {}, "Invite"),
+        Dialog.Content(ui, dialog, {}, Dialog.Title(ui, dialog, {}, "Invite people")))
+    const Followed = Page.component({ uses: {}, follows: () => ({ dialog: dialog.tick }) }, (_props: {}, _s, ui) => draw(ui))
+    const root = yield* mount(ui => follows ? Followed(ui, {}) : draw(ui))
+    const trigger = () => root.querySelector<HTMLButtonElement>('[data-slot="dialog-trigger"]')
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    trigger()?.click()
+    yield* Effect.sleep("1500 millis")
+    dialog.instance.api.setOpen(false)
+    yield* Effect.sleep("1500 millis")
+    expect(stale()).toHaveLength(warnings)
+    expect(root.querySelector("h2") !== null).toBe(false)
+  }))), 10_000)

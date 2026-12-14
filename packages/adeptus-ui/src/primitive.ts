@@ -12,7 +12,7 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { activation, handoff, type PrimitiveParts, runs } from "./handle"
+import { activation, drawn, handoff, type PrimitiveParts, runs } from "./handle"
 export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
@@ -157,6 +157,12 @@ const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unk
   return { part, props, present: isPresent(part, props), commit, active }
 }
 
+// Drawing a part, unlike reading it, tells the control it was drawn again.
+const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
+  handle[drawn]()
+  return resolve(handle, slot, slotProps)
+}
+
 /** Resolves a slot `Part` and checks presence.
  * For an optional SDK feature, call `handle.instance.use(feature)` before
  * resolving its slots, as the built-in Tabs wrapper does for the indicator. */
@@ -194,7 +200,7 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = resolve(handle, slot, config.slotProps)
+  const slotPart = drawPart(handle, slot, config.slotProps)
   return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
 }
 
@@ -224,7 +230,7 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = resolve(handle, slot, config.slotProps)
+  const slotPart = drawPart(handle, slot, config.slotProps)
   return ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children))
 }
 
@@ -349,7 +355,7 @@ export function createParts<
       if (unlinked === undefined) {
         return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
       }
-      const slotPart = resolve(handle, slotName, config.slotProps)
+      const slotPart = drawPart(handle, slotName, config.slotProps)
       const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, children)
       return optional ? ui.when(slotPart.present, draw) : draw()
     }
