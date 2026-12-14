@@ -45,6 +45,17 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
   ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
+  /**
+   * Warms `href` before anyone navigates there: runs its guards, reads its layouts' and
+   * its page's data through the store (a fresh entry is not loaded again, a load in
+   * flight is joined) and gets its views' code ready, without drawing anything or
+   * moving the history. A navigation there then finds its data in the store. An
+   * address that is not the router's, matches no route, or whose guards refuse or
+   * redirect is left alone, and a failed load is the navigation's to tell.
+   * Interrupting it stops the waiting: a load it started goes on for a short grace
+   * period, which a navigation there joins, and is ended if none does.
+   */
+  readonly preload: (href: string) => Effect.Effect<void>
   readonly back: Effect.Effect<void>
   readonly forward: Effect.Effect<void>
   /** The address of the history's entry `delta` steps from this one (`-1`: where Back
