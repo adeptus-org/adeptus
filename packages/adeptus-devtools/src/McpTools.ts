@@ -1,67 +1,133 @@
-import { readTools } from "./Queries"
+import { Context, Schema } from "effect"
+import { Tool, Toolkit } from "effect/ai"
+import { AppHref } from "./BridgeProtocol"
+import { ChainParams, readTools, TraceParams } from "./Queries"
 
-const tabId = { type: "string", description: "Required when multiple tabs are connected. Use list_tabs for IDs." }
-const reads = [
-  {
-    name: "list_tabs",
-    description: "List live router tabs and their current locations.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "get_snapshot",
-    description: "Read the latest router snapshot including cache and Chaos Lab state.",
-    inputSchema: { type: "object", properties: { tabId } },
-  },
-  ...readTools.map(({ name, description, properties, required }) => ({
-    name,
-    description,
-    inputSchema: { type: "object", properties: { tabId, ...properties }, required },
+/** Why a tool could not do what it was asked: shown to the agent as an error result. */
+export class ToolFailure extends Schema.TaggedError<ToolFailure>()("ToolFailure", {
+  message: Schema.String,
+}) {}
+
+const tabId = {
+  tabId: Schema.optionalKey(Schema.NonEmptyString.annotate({
+    description: "The tab to act on, from list_tabs. Required when more than one tab is connected.",
   })),
-]
-const writes = [
-  {
-    name: "navigate",
-    description: "Request navigation in the target tab.",
-    inputSchema: { type: "object", properties: { tabId, href: { type: "string" } }, required: ["href"] },
-  },
-  {
-    name: "set_chaos_rule",
-    description: "Request a loader delay, failure or hold in the target tab.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        tabId,
-        match: { type: "string" },
-        delayMillis: { type: "number", exclusiveMinimum: 0 },
-        fail: { type: "string" },
-        hold: { type: "boolean" },
-      },
-      required: ["match"],
-    },
-  },
-  {
-    name: "clear_chaos_rules",
-    description: "Request removal of all Chaos Lab rules. Existing holds need release_all_held.",
-    inputSchema: { type: "object", properties: { tabId } },
-  },
-  {
-    name: "release_all_held",
-    description: "Request release of all held calls in the target tab.",
-    inputSchema: { type: "object", properties: { tabId } },
-  },
-  {
-    name: "invalidate",
-    description: "Request invalidation of cache keys in the target tab.",
-    inputSchema: {
-      type: "object",
-      properties: { tabId, keys: { type: "array", items: { type: "string" }, minItems: 1 } },
-      required: ["keys"],
-    },
-  },
-]
+}
+const timeoutMillis = {
+  timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60_000 })).annotate({
+    description: "How long to wait for the tab, in milliseconds (default 5000).",
+  })),
+}
+const inTab = <Fields extends Schema.Struct.Fields>(fields: Fields) => Schema.Struct({ ...tabId, ...fields })
 
-export const tools = [...reads, ...writes]
-export const toolLabels = [
-  ...reads.map(({ name, description }) => ({ name, description, mode: "read" as const })),
-  ...writes.map(({ name, description }) => ({ name, description, mode: "write" as const })),
-]
+/** Every result is one compact JSON text block, except export_vitest's source file. */
+const Result = Schema.Unknown
+
+const read = <const Name extends string, Parameters extends Schema.Constraint>(
+  name: Name, description: string, parameters: Parameters,
+) =>
+  Tool.make(name, { description, parameters, success: Result, failure: ToolFailure })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+
+const write = <const Name extends string, Parameters extends Schema.Constraint>(
+  name: Name, description: string, parameters: Parameters, effect: { readonly destructive: boolean; readonly idempotent: boolean },
+) =>
+  Tool.make(name, { description, parameters, success: Result, failure: ToolFailure })
+    .annotate(Tool.Readonly, false)
+    .annotate(Tool.Destructive, effect.destructive)
+    .annotate(Tool.Idempotent, effect.idempotent)
+
+const history = (name: "back" | "forward" | "reload", what: string) =>
+  write(name, `${what} in the tab and wait until that navigation ends. Returns its outcome, screen and duration.`,
+    inTab(timeoutMillis), { destructive: false, idempotent: name === "reload" })
+
+export const DevtoolsToolkit = Toolkit.make(
+  read("list_tabs", "List the live router tabs connected to this dev server and where each one is.", Tool.EmptyParams),
+  read("get_snapshot",
+    "Ask the tab for a fresh router snapshot: href, screen, the pending navigation and the one under way from " +
+      "where it started, route levels, cache, optimistic overlays and Chaos Lab state. Falls back to the last " +
+      "snapshot it sent, marked fresh: false, when it does not answer in time.",
+    inTab(timeoutMillis)),
+  read("get_trace", readTools.get_trace.description, inTab(TraceParams.fields)),
+  read("get_chain", readTools.get_chain.description, inTab(ChainParams.fields)),
+  read("get_bottleneck", readTools.get_bottleneck.description, inTab({})),
+  read("get_hydration_report", readTools.get_hydration_report.description, inTab({})),
+  read("get_recording", "Read the tab's retained journal as a Replay.Recording, form inputs removed.", inTab({})),
+  read("export_vitest",
+    "Write a Vitest file that replays the tab's recording against the app with TestClock and memory navigation. " +
+      "Save it under test/ in the app and run it before and after a fix.",
+    inTab({
+      appImport: Schema.optionalKey(Schema.NonEmptyString.annotate({
+        description: "Module that exports the app, relative to the test file (default ../src/app).",
+      })),
+    })),
+  read("get_console",
+    "Read the page's latest errors and warnings: uncaught errors, rejected promises and console.error or " +
+      "console.warn calls, oldest first.",
+    inTab({
+      level: Schema.optionalKey(Schema.Literals(["error", "warn"]).annotate({ description: "Only this level." })),
+      limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({
+        description: "Most entries to return (default 50), the latest ones.",
+      })),
+    })),
+  read("get_dom",
+    "Outline the page's accessible structure under a selector, one node per line: role, accessible name and " +
+      "state, links with their href. Form values are never included.",
+    inTab({
+      selector: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: "CSS selector of the root (default body)." })),
+      maxNodes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_000 })).annotate({
+        description: "Most nodes to outline (default 300).",
+      })),
+      ...timeoutMillis,
+    })),
+  read("wait_for_idle",
+    "Wait until the tab has recorded nothing for quietMillis and no navigation is pending or under way.",
+    inTab({
+      quietMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 10_000 })).annotate({
+        description: "How long the journal must stay quiet, in milliseconds (default 250).",
+      })),
+      ...timeoutMillis,
+    })),
+  write("navigate",
+    "Navigate the tab to a path within the app and wait until that navigation ends. Returns its outcome, screen " +
+      "and duration.",
+    inTab({
+      href: AppHref,
+      ...timeoutMillis,
+    }),
+    { destructive: false, idempotent: true }),
+  history("back", "Go back in the tab's history"),
+  history("forward", "Go forward in the tab's history"),
+  history("reload", "Load the current screen again from the network"),
+  write("invalidate", "Make these cache keys stale in the tab, as a query's invalidate does.",
+    inTab({
+      keys: Schema.NonEmptyArray(Schema.NonEmptyString).annotate({ description: "Cache keys from get_snapshot." }),
+    }),
+    { destructive: false, idempotent: true }),
+  write("set_chaos_rule", "Delay, fail or hold the loaders that match, in the target tab.",
+    inTab({
+      match: Schema.NonEmptyString.annotate({ description: "A route id, a cache key, or * for every loader." }),
+      delayMillis: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+        description: "Delay each matching load by this many milliseconds.",
+      })),
+      fail: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: "Fail each matching load with this message." })),
+      hold: Schema.optionalKey(Schema.Boolean.annotate({ description: "Hold each matching load until released." })),
+    }),
+    { destructive: false, idempotent: false }),
+  write("clear_chaos_rules", "Remove all Chaos Lab rules. Calls already held stay held: use release_all_held.",
+    inTab({}), { destructive: true, idempotent: true }),
+  write("release_all_held", "Release every call the Chaos Lab is holding in the tab.",
+    inTab({}), { destructive: false, idempotent: true }),
+  write("clear_journal", "Forget the events, errors and warnings the dev server retained for the tab.",
+    inTab({}), { destructive: true, idempotent: true }),
+)
+
+export type DevtoolsToolkit = typeof DevtoolsToolkit
+
+/** What the panel's Agent tab lists. */
+export const toolLabels = Object.values(DevtoolsToolkit.tools).map((tool) => ({
+  name: tool.name,
+  description: Tool.getDescription(tool) ?? "",
+  mode: Context.get(tool.annotations, Tool.Readonly) ? "read" as const : "write" as const,
+}))

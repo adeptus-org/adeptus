@@ -23,7 +23,7 @@ try {
     export const tree = Route.tree([{ path: "/", route: Route.define({ id: "home" }) }])
   `,
   )
-  sources.add(Replay.toVitest({ start: "/", events: [] }, { routesImport: "./routes" }))
+  sources.add(Replay.toVitest({ start: "/", events: [] }, { appImport: "./routes", appExport: "tree", routes: "tree" }))
   const files = []
   for (const source of sources) {
     const file = join(dir, `${files.length}.ts`)

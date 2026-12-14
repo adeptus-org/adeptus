@@ -35,7 +35,7 @@
 - `@adeptus/devtools` — Devtools, Http, Transport
 - `@adeptus/devtools/vite` — devtoolsBridge before routerPlugin from `@adeptus/core/vite`
 
-In dev pass Devtools.layer({ root: "#view", bridge: import.meta.hot }) to start as devtools. On /__adeptus/mcp select a list_tabs result, check get_hydration_report, navigate, then inspect get_bottleneck and get_trace. Use set_chaos_rule only in an isolated tab. Clear rules and release holds afterwards. Export a recording with Replay.toVitest.
+In dev pass Devtools.layer({ root: "#view", bridge: import.meta.hot }) to start as devtools. Vite prints the MCP URL. Connect with `claude mcp add --transport http adeptus http://localhost:5173/__adeptus/mcp`. Select a list_tabs result, check get_hydration_report, call navigate (it waits for the navigation to end), then inspect get_bottleneck, get_trace with view: "summary", get_console and get_dom. Use set_chaos_rule only in an isolated tab. Clear rules and release holds afterwards. Save export_vitest output under test/ and run it.
 
 ## Record an observed HTTP revalidation
 
