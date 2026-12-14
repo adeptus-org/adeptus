@@ -42,6 +42,15 @@ function nonceFor(option: boolean | ((request: Request) => string) | undefined, 
 
 const PRIVATE = { "cache-control": "private, no-store" }
 
+/** The span a request is served in, by what it asks for: its method and path, never its
+ * query or body, which may hold what only its reader may see. What it loads and runs
+ * are spans under it, for a tracer the app provides. */
+const served = (kind: "document" | "action" | "query", request: Request) =>
+  Effect.withSpan("Adeptus." + kind, {
+    kind: "server",
+    attributes: { "http.request.method": request.method, "url.path": new URL(request.url).pathname },
+  })
+
 /** The headers the app said, and ours for each name it said nothing of. */
 const withDefaults = (said: Headers, ours: Readonly<Record<string, string>>) =>
   new Headers([...Object.entries(ours).filter(([name]) => !said.has(name)), ...said])
@@ -268,7 +277,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
 
   const asDirect = (response: Response): Reply | Direct => ({ _tag: "Direct", response })
   const direct = <R>(request: Request, response: Effect.Effect<Response, unknown, R>) =>
-    run(request, false, () => Effect.map(response, asDirect))
+    run(request, false, () => Effect.map(response, asDirect)).pipe(served("query", request))
   return {
     direct,
     /** A form's submission. A native one the action did not save is answered with the
@@ -285,10 +294,10 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
             Effect.provideService(DocumentShell, template),
           ),
         })),
-      })))
+      }))).pipe(served("action", request))
     },
     document: (request: Request) => run(request, true, (scope, reusable, nonce) =>
-      respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())),
+      respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())).pipe(served("document", request)),
   }
 }
 
