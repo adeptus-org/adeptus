@@ -4,10 +4,12 @@ import { Session } from "@adeptus/core"
 import * as Cache from "@adeptus/core/cache"
 import * as Templates from "@adeptus/core/renderer/template"
 import { DocumentShell, ServerRouter } from "@adeptus/core/server"
-import { mount, queryRoute } from "@adeptus/core/server/http"
+import { mount, mounts, queryRoute } from "@adeptus/core/server/http"
 import { app } from "./app"
 import { cacheRoutes } from "./cache/server"
 import { attitudeApi, missionApi, passesApi, spectrumApi, thermalApi } from "./data"
+import { telemetryRoute } from "./live/feed"
+import { eventsPath } from "./live/protocol"
 import { reads } from "./data.server"
 import { createTraces, silent } from "./timing/server"
 
@@ -25,7 +27,11 @@ const routes = Layer.mergeAll(
   Layer.merge(traces.route),
 )
 
-export const { handleRequest, dispose, apiPrefixes } = mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true }))
+export const { handleRequest, dispose, apiPrefixes } = mounts(
+  mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true })),
+  // The live telemetry: one feed of Server-Sent Events, on whatever host serves the entry.
+  mount(eventsPath, HttpRouter.toWebHandler(telemetryRoute, { disableLogger: true })),
+)
 
 export function render(request: Request, template: string) {
   return Effect.runPromise(

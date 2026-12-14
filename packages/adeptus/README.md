@@ -578,7 +578,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
 | `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
 | `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
-| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix, `mounts` combines several |
+| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several |
 | `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
 | `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
@@ -602,6 +602,8 @@ export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRoute
 ```
 
 Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+
+For live updates, `eventRoute(path, ({ request, lastEventId }) => stream)` answers a `GET` with `text/event-stream`: the events of an Effect `Stream` (`{ data, id?, event? }`) as they come, a comment every 15 seconds while it is idle, and the end when the client leaves or the handler is disposed. Mount it like any route, on Node or a Worker: `mount("/live", HttpRouter.toWebHandler(eventRoute("/live/feed", feed)))`. Readers of one source share it through `Stream.share` or a `PubSub` in a Layer given with `HttpRouter.provideRequest`; resume after `lastEventId` when a browser reconnects.
 
 To serve the whole app from your own Effect HTTP server, with its middleware, take its documents, forms and query endpoints as routes: `ServerRouter.routes(app, { queries, actions, requestLayer })` registers each query at its path and every other address as the app's (a document for GET and HEAD, a form otherwise); routes of your own take the addresses they name. Each request needs a `DocumentShell`, a session and the view renderer, besides what the app reads:
 
