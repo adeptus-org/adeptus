@@ -1,5 +1,5 @@
 import { combobox, type ComboboxOptions } from "@ui-sdk/core/combobox"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ComboboxHandle = PrimitiveHandle<typeof combobox>
 
@@ -17,11 +17,27 @@ const comboboxParts = createParts(combobox, {
   separator: "hr",
   "form-input": "input",
   "value-input": "input",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
+  chips: "div",
+  chip: "div",
+  "chip-remove": { tag: "button", defaultAttrs: { type: "button" } },
+  "chips-overflow": { tag: "span", optional: true },
+  clear: { tag: "button", defaultAttrs: { type: "button" } },
+  create: { tag: "div", optional: true },
+  empty: { tag: "div", optional: true },
+  "item-icon": "span",
+  "item-indicator": { tag: "span", optional: true },
+  "item-text": "span",
+  "select-all": { tag: "div", optional: true },
+  status: { tag: "div", optional: true },
+  trigger: { tag: "button", defaultAttrs: { type: "button" } },
+  value: "span",
+  "value-icon": "span",
 })
 
 export const Combobox = {
   primitive: combobox,
-  make: (options?: ComboboxOptions) => makePrimitive(combobox, options),
+  make: (options: PrimitiveInit<ComboboxOptions>) => makePrimitive(combobox, options),
   ...comboboxParts,
 } as const
 

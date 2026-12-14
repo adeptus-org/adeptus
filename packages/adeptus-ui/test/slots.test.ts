@@ -8,7 +8,7 @@ import type { ButtonHandle, TabsHandle } from "../src/index"
 
 it("derives the state and props of a slot from its primitive", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const tabs = yield* Tabs.make({ defaultValue: "a" })
+    const tabs = yield* Tabs.make({ id: "tabs-1", defaultValue: "a" })
     const state = readPartState(tabs, "tab", { value: "a" })
     expectTypeOf(state).toEqualTypeOf<TabsTabState>()
     const { part } = resolvePart(tabs, "tab", { value: "a" })

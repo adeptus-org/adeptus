@@ -1,5 +1,5 @@
 import { carousel, type CarouselOptions } from "@ui-sdk/core/carousel"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CarouselHandle = PrimitiveHandle<typeof carousel>
 
@@ -17,7 +17,7 @@ const carouselParts = createParts(carousel, {
 
 export const Carousel = {
   primitive: carousel,
-  make: (options?: CarouselOptions) => makePrimitive(carousel, options),
+  make: (options: PrimitiveInit<CarouselOptions>) => makePrimitive(carousel, options),
   ...carouselParts,
 } as const
 

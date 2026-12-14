@@ -21,7 +21,7 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
   const setHighlightEnabled = (enabled: boolean) =>
     Effect.andThen(previewAncestor(null), setChanged(highlightEnabled, enabled))
 
-  const ancestorTree = yield* Tree.make({
+  const ancestorTree = yield* Tree.make({ id: "devtools-ancestor-tree",
     mode: "single",
     activation: "manual",
     expandOnPress: false,

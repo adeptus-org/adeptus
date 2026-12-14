@@ -1,5 +1,5 @@
 import { toolbar, type ToolbarOptions } from "@ui-sdk/core/toolbar"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ToolbarHandle = PrimitiveHandle<typeof toolbar>
 
@@ -14,7 +14,7 @@ const toolbarParts = createParts(toolbar, {
 
 export const Toolbar = {
   primitive: toolbar,
-  make: (options?: ToolbarOptions) => makePrimitive(toolbar, options),
+  make: (options: PrimitiveInit<ToolbarOptions>) => makePrimitive(toolbar, options),
   ...toolbarParts,
 } as const
 

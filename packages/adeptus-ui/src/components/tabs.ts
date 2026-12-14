@@ -11,11 +11,12 @@ const parts = createParts(tabs, {
   indicator: { tag: "span", defaultAttrs: { "aria-hidden": "true" } },
   tab: { tag: "button", defaultAttrs: { type: "button" } },
   panel: "div",
+  "tab-icon": "span",
 })
 
 export const Tabs = {
   primitive: tabs,
-  make: <T extends string = string>(options?: PrimitiveInit<TabsOptions<T>>) =>
+  make: <T extends string = string>(options: PrimitiveInit<TabsOptions<T>>) =>
     Effect.tap(makePrimitive<typeof tabs, T>(tabs, options), (handle) =>
       Effect.sync(() => {
         handle.instance.use(tabsIndicator)

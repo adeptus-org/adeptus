@@ -19,6 +19,7 @@ export const makeRenderStateControls = Effect.fnUntraced(function*(controls: Dev
   const create = Effect.fnUntraced(function*(key: string, kind: keyof typeof overrideState, handleId: string, override: Override) {
     const scope = yield* Scope.fork(parent)
     const handle = yield* Scope.provide(SegmentedControl.make<Override>({
+      id: `devtools-render-state-${handleId}`,
       defaultValue: override,
       onValueChange: (mode, details) => {
         // Server snapshots update the controls without echoing another override.

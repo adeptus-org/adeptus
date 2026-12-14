@@ -1,5 +1,5 @@
 import { hoverCard, type HoverCardOptions } from "@ui-sdk/core/hover-card"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type HoverCardHandle = PrimitiveHandle<typeof hoverCard>
 
@@ -11,7 +11,7 @@ const hoverCardParts = createParts(hoverCard, {
 
 export const HoverCard = {
   primitive: hoverCard,
-  make: (options?: HoverCardOptions) => makePrimitive(hoverCard, options),
+  make: (options: PrimitiveInit<HoverCardOptions>) => makePrimitive(hoverCard, options),
   ...hoverCardParts,
 } as const
 

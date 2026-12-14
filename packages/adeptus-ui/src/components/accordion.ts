@@ -13,7 +13,7 @@ const parts = createParts(accordion, {
 
 export const Accordion = {
   primitive: accordion,
-  make: (options?: PrimitiveInit<AccordionOptions>) => makePrimitive(accordion, options),
+  make: (options: PrimitiveInit<AccordionOptions>) => makePrimitive(accordion, options),
   ...parts,
 } as const
 

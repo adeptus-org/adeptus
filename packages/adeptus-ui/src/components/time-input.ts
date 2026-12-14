@@ -1,5 +1,5 @@
 import { timeInput, type TimeInputOptions } from "@ui-sdk/core/time-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TimeInputHandle = PrimitiveHandle<typeof timeInput>
 
@@ -11,7 +11,7 @@ const timeInputParts = createParts(timeInput, {
 
 export const TimeInput = {
   primitive: timeInput,
-  make: (options?: TimeInputOptions) => makePrimitive(timeInput, options),
+  make: (options: PrimitiveInit<TimeInputOptions>) => makePrimitive(timeInput, options),
   ...timeInputParts,
 } as const
 

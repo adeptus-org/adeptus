@@ -1,5 +1,5 @@
 import { meter, type MeterOptions } from "@ui-sdk/core/meter"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type MeterHandle = PrimitiveHandle<typeof meter>
 
@@ -13,7 +13,7 @@ const meterParts = createParts(meter, {
 
 export const Meter = {
   primitive: meter,
-  make: (options?: MeterOptions) => makePrimitive(meter, options),
+  make: (options: PrimitiveInit<MeterOptions>) => makePrimitive(meter, options),
   ...meterParts,
 } as const
 

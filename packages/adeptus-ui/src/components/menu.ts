@@ -1,5 +1,5 @@
 import { menu, type MenuOptions } from "@ui-sdk/core/menu"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type MenuHandle = PrimitiveHandle<typeof menu>
 
@@ -12,11 +12,18 @@ const menuParts = createParts(menu, {
   "group-label": "div",
   separator: "hr",
   shortcut: "span",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
+  "checkbox-item": "div",
+  "context-trigger": "div",
+  "item-icon": "span",
+  "item-indicator": { tag: "span", optional: true },
+  "radio-group": "div",
+  "radio-item": "div",
 })
 
 export const Menu = {
   primitive: menu,
-  make: (options?: MenuOptions) => makePrimitive(menu, options),
+  make: (options: PrimitiveInit<MenuOptions>) => makePrimitive(menu, options),
   ...menuParts,
 } as const
 

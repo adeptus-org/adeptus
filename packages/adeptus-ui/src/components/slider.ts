@@ -11,6 +11,9 @@ const parts = createParts(slider, {
   track: "div",
   indicator: "div",
   value: "output",
+  thumb: "div",
+  "thumb-input": "input",
+  input: "input",
 })
 
 export interface SliderThumbOptions<CN = never> {
@@ -47,7 +50,7 @@ function Thumb<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
 
 export const Slider = {
   primitive: slider,
-  make: <V extends number | number[] = number>(options?: PrimitiveInit<SliderOptions<V>>) =>
+  make: <V extends number | number[] = number>(options: PrimitiveInit<SliderOptions<V>>) =>
     makePrimitive<typeof slider, V>(slider, options),
   ...parts,
   Thumb,

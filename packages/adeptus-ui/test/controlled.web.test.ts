@@ -71,7 +71,7 @@ it("keeps the previous options after a failed draw and delivers new callbacks wi
     const ui = Page.ui(Context.empty())
     const initial = vi.fn()
     const next = vi.fn()
-    const toggle = yield* Switch.make({ checked: true, onCheckedChange: initial })
+    const toggle = yield* Switch.make({ id: "switch-2", checked: true, onCheckedChange: initial })
     const before = resolvePart(toggle, "root").part
     expect(() => toggle.render({ checked: false }, () => { throw new Error("failed") })).toThrow("failed")
     expect(toggle.instance.api.getChecked()).toBe(true)
@@ -107,7 +107,7 @@ it("keeps the previous options after a failed draw and delivers new callbacks wi
 
 it("publishes an internal write once regardless of part count and stops after disposal", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const toggle = yield* Switch.make({ defaultChecked: false })
+    const toggle = yield* Switch.make({ id: "switch-3", defaultChecked: false })
     resolvePart(toggle, "root")
     resolvePart(toggle, "thumb")
     toggle.instance.api.setChecked(true)
@@ -120,7 +120,7 @@ it("publishes an internal write once regardless of part count and stops after di
 it("drops a removed option while retaining its mounted siblings and their controller", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const visible = yield* SubscriptionRef.make(true)
-    const control = yield* SegmentedControl.make<Unit>({ value: "C" })
+    const control = yield* SegmentedControl.make<Unit>({ id: "segmented-control-4", value: "C" })
     const Selector = Page.component(
       { uses: {}, follows: () => ({ visible }) },
       (_props: {}, _services, ui, now) => control.render({ value: "C" }, () =>

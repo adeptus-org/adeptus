@@ -1,0 +1,67 @@
+import { Effect, Predicate } from "effect"
+import type { Page } from "@adeptus/core/web"
+import { describe, expect, it } from "vitest"
+import * as UI from "../src/index"
+
+type Drawn = { readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
+
+// A template UI that records the element a part asks for instead of building it.
+const recorder = {
+  el: (tag: string, attrs: Readonly<Record<string, unknown>>): Drawn => ({ tag, attrs }),
+  when: (present: boolean, draw: () => Drawn) => present ? draw() : undefined,
+} as unknown as Page.TemplateUI
+
+type PartFn = (ui: Page.TemplateUI, handle: unknown) => Drawn | undefined
+type Component = {
+  readonly primitive: unknown
+  readonly make: (options: { readonly id: string }) => Effect.Effect<unknown, never, never>
+} & Readonly<Record<string, unknown>>
+
+const isComponent = (value: unknown): value is Component =>
+  Predicate.hasProperty(value, "primitive") && Predicate.hasProperty(value, "make")
+const components = Object.entries(UI as Readonly<Record<string, unknown>>)
+  .flatMap(([name, value]) => isComponent(value) ? [[name, value] as const] : [])
+
+const draw = (component: Component, part: string) =>
+  Effect.scoped(Effect.map(component.make({ id: `${part}-tags` }), handle => (component[part] as PartFn)(recorder, handle)))
+
+describe("part tags", () => {
+  it.each([
+    ["Input", "Root", "input"],
+    ["Textarea", "Root", "textarea"],
+    ["NumberInput", "Control", "input"],
+    ["OtpInput", "Control", "input"],
+  ] as const)("%s.%s renders <%s>", async (name, part, tag) => {
+    const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
+    expect(drawn?.tag).toBe(tag)
+  })
+
+  it.each([
+    [{ id: "pages-linked", pageCount: 5, getHref: (page: number) => `/items?page=${page}` }, "a", true],
+    [{ id: "pages-buttons", pageCount: 5 }, "button", false],
+  ] as const)("draws pagination steps by whether they link (%#)", async (options, tag, linked) => {
+    const steps = await Effect.runPromise(Effect.scoped(Effect.map(UI.Pagination.make(options), handle =>
+      [UI.Pagination.Next, UI.Pagination.Last].map(part => (part as unknown as PartFn)(recorder, handle)))))
+    for (const step of steps) {
+      expect(step?.tag).toBe(tag)
+      expect(step?.attrs.href !== undefined).toBe(linked)
+    }
+  })
+
+  // A part the SDK gives an input mode is the element people type into.
+  it("renders every typed-into part as a form control", async () => {
+    const typed = await Effect.runPromise(Effect.forEach(components, ([name, component]) =>
+      Effect.forEach(
+        Object.keys(component).filter(key => /^[A-Z]/.test(key)),
+        part => Effect.map(
+          Effect.exit(draw(component, part)),
+          exit => exit._tag === "Success" && exit.value !== undefined && "inputmode" in exit.value.attrs
+            ? [{ part: `${name}.${part}`, tag: exit.value.tag }]
+            : [],
+        ),
+      ).pipe(Effect.map(found => found.flat()))))
+    const parts = typed.flat()
+    expect(parts.length).toBeGreaterThan(0)
+    expect(parts.filter(({ tag }) => tag !== "input" && tag !== "textarea")).toEqual([])
+  })
+})

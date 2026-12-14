@@ -1,5 +1,5 @@
 import { progress, type ProgressOptions } from "@ui-sdk/core/progress"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ProgressHandle = PrimitiveHandle<typeof progress>
 
@@ -13,7 +13,7 @@ const progressParts = createParts(progress, {
 
 export const Progress = {
   primitive: progress,
-  make: (options?: ProgressOptions) => makePrimitive(progress, options),
+  make: (options: PrimitiveInit<ProgressOptions>) => makePrimitive(progress, options),
   ...progressParts,
 } as const
 

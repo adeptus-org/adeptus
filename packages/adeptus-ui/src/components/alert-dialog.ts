@@ -1,5 +1,5 @@
 import { alertDialog, type AlertDialogOptions } from "@ui-sdk/core/alert-dialog"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type AlertDialogHandle = PrimitiveHandle<typeof alertDialog>
 
@@ -15,7 +15,7 @@ const alertDialogParts = createParts(alertDialog, {
 
 export const AlertDialog = {
   primitive: alertDialog,
-  make: (options?: AlertDialogOptions) => makePrimitive(alertDialog, options),
+  make: (options: PrimitiveInit<AlertDialogOptions>) => makePrimitive(alertDialog, options),
   ...alertDialogParts,
 } as const
 

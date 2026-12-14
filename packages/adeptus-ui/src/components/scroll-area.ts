@@ -1,5 +1,5 @@
 import { scrollArea, type ScrollAreaOptions } from "@ui-sdk/core/scroll-area"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ScrollAreaHandle = PrimitiveHandle<typeof scrollArea>
 
@@ -15,7 +15,7 @@ const scrollAreaParts = createParts(scrollArea, {
 
 export const ScrollArea = {
   primitive: scrollArea,
-  make: (options?: ScrollAreaOptions) => makePrimitive(scrollArea, options),
+  make: (options: PrimitiveInit<ScrollAreaOptions>) => makePrimitive(scrollArea, options),
   ...scrollAreaParts,
 } as const
 

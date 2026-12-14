@@ -1,5 +1,5 @@
 import { waterfall, type WaterfallOptions } from "@ui-sdk/core/waterfall"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type WaterfallHandle = PrimitiveHandle<typeof waterfall>
 
@@ -19,7 +19,7 @@ const waterfallParts = createParts(waterfall, {
 
 export const Waterfall = {
   primitive: waterfall,
-  make: (options?: WaterfallOptions) => makePrimitive(waterfall, options),
+  make: (options: PrimitiveInit<WaterfallOptions>) => makePrimitive(waterfall, options),
   ...waterfallParts,
 } as const
 

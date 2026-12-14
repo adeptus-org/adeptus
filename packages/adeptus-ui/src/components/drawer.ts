@@ -1,5 +1,5 @@
 import { drawer, type DrawerOptions } from "@ui-sdk/core/drawer"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DrawerHandle = PrimitiveHandle<typeof drawer>
 
@@ -18,7 +18,7 @@ const drawerParts = createParts(drawer, {
 
 export const Drawer = {
   primitive: drawer,
-  make: (options?: DrawerOptions) => makePrimitive(drawer, options),
+  make: (options: PrimitiveInit<DrawerOptions>) => makePrimitive(drawer, options),
   ...drawerParts,
 } as const
 

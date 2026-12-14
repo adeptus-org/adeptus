@@ -1,11 +1,11 @@
 import { otpInput } from "@ui-sdk/core/otp-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type OtpInputHandle = PrimitiveHandle<typeof otpInput>
 
 const otpInputParts = createParts(otpInput, {
   root: "div",
-  control: "div",
+  control: "input",
   group: "div",
   slot: "div",
   separator: "hr",
@@ -13,6 +13,6 @@ const otpInputParts = createParts(otpInput, {
 
 export const OtpInput = {
   primitive: otpInput,
-  make: (options?: Parameters<typeof otpInput>[0]) => makePrimitive(otpInput, options),
+  make: (options: PrimitiveInit<Parameters<typeof otpInput>[0]>) => makePrimitive(otpInput, options),
   ...otpInputParts,
 } as const

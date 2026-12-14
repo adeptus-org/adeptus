@@ -1,5 +1,5 @@
 import { triggerMenu, type TriggerMenuOptions } from "@ui-sdk/core/trigger-menu"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TriggerMenuHandle = PrimitiveHandle<typeof triggerMenu>
 
@@ -19,7 +19,7 @@ const triggerMenuParts = createParts(triggerMenu, {
 
 export const TriggerMenu = {
   primitive: triggerMenu,
-  make: (options?: TriggerMenuOptions) => makePrimitive(triggerMenu, options),
+  make: (options: PrimitiveInit<TriggerMenuOptions>) => makePrimitive(triggerMenu, options),
   ...triggerMenuParts,
 } as const
 

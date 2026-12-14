@@ -11,7 +11,7 @@ class Site extends Router.Service<Site>()("test/ui/Site", Route.tree([{ path: "/
 
 it("mounts both refs on the same element and releases them with the page", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const button = yield* Button.make()
+    const button = yield* Button.make({ id: "button-1" })
     const { part } = resolvePart(button, "root")
     const touched: Array<string> = []
     const author = Page.ref<HTMLButtonElement, { readonly name: string }>()((element, { name }) =>
