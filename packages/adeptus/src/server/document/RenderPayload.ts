@@ -61,16 +61,37 @@ const tellUnshippable = (query: DataContract, schema: "success" | "error") => (e
     `The ${query.source.definition.name} query's value does not match its ${schema} schema, so the server did not ship it:\n${error.message}`,
   )
 
-/** A query's value encoded with its JSON codec (`success`). None if it does not encode. */
+/** A value the first screen was drawn with that its own contract cannot ship. The
+ * browser could not adopt that screen: the document is a server error, as it is when
+ * a cache refuses to keep the value. */
+export class UnshippableValue extends Schema.TaggedError<UnshippableValue>()("UnshippableValue", {
+  query: Schema.String,
+  issue: Schema.String,
+}) {
+  override get message() {
+    return `The ${this.query} query's value does not match its success schema, so the server cannot ship the screen drawn from it:\n${this.issue}`
+  }
+}
+
+const encodeSuccess = (query: DataContract, data: unknown) =>
+  Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data)
+
+/** A query's value encoded with its JSON codec (`success`), for an answer that follows
+ * the first screen. None if it does not encode: the client loads it. */
 export const encodedSuccess = (query: DataContract, data: unknown): Effect.Effect<Option.Option<unknown>> =>
-  Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data).pipe(
+  encodeSuccess(query, data).pipe(
     Effect.tapError(tellUnshippable(query, "success")),
     Effect.option,
   )
 
-/** A query's value as the entry's result, encoded with its JSON codec. None if it does not encode. */
-const successOf = (query: DataContract, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
-  Effect.map(encodedSuccess(query, data), Option.map((value): ShippedEntry["result"] => ({ _tag: "Success", value })))
+/** A value the first screen holds, encoded with its JSON codec (`success`). One that
+ * does not encode is a defect (`UnshippableValue`). */
+export const screenSuccess = (query: DataContract, data: unknown): Effect.Effect<unknown> =>
+  encodeSuccess(query, data).pipe(
+    Effect.catch((error) => Effect.die(new UnshippableValue({ query: query.source.definition.name, issue: error.message }))),
+  )
+
+const asSuccess = (value: unknown): ShippedEntry["result"] => ({ _tag: "Success", value })
 
 /** An error a query declares, as the entry's result, encoded with its `error`. None if it does not encode. */
 export const failureOf = (query: DataContract, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
@@ -92,14 +113,21 @@ export const entryOf = (
 
 type EncodedRead = { readonly entry: PreparedEntry; readonly data: unknown }
 
-/** Prepare the encoded value now and keep the read's timing until the document is emitted. */
+const readEntry = (key: DataKey, query: DataContract, answer: Store.CacheRead, value: unknown): EncodedRead => ({
+  entry: { ...entryOf(key, query, answer.lifetime, asSuccess(value), inputsOfRead(answer)), at: answer.at },
+  data: answer.data,
+})
+
+/** Prepare a late answer's encoded value now and keep the read's timing until it is
+ * emitted. None if it does not encode. */
 export const shipped = (
   key: DataKey, query: DataContract, answer: Store.CacheRead,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
-  Effect.map(successOf(query, answer.data), Option.map((result) => ({
-    entry: { ...entryOf(key, query, answer.lifetime, result, inputsOfRead(answer)), at: answer.at },
-    data: answer.data,
-  })))
+  Effect.map(encodedSuccess(query, answer.data), Option.map((value) => readEntry(key, query, answer, value)))
+
+/** The same for an answer that goes with the first screen: a defect if it does not encode. */
+export const shippedWithScreen = (key: DataKey, query: DataContract, answer: Store.CacheRead): Effect.Effect<EncodedRead> =>
+  Effect.map(screenSuccess(query, answer.data), (value) => readEntry(key, query, answer, value))
 
 /** A shared key must identify a single revision and value. All readers
  * contribute their own storage restrictions and remaining lifetime. */
@@ -123,13 +151,13 @@ export const branchEntry = (reads: SharedReads) =>
       onNone: () => Effect.succeedNone,
       onSome: readers => Effect.gen(function*() {
         const [first] = readers
-        const encoded = yield* successOf(query, first.data)
+        const encoded = yield* screenSuccess(query, first.data)
         const timing = sharedTiming(readers, yield* Clock.currentTimeMillis)
         const dependencies = Arr.dedupe(readers.flatMap(read => read.inputs))
-        return Option.map(encoded, result => ({
-          entry: { ...entryOf(key, query, timing.lifetime, result, dependencies), ...timing },
+        return Option.some({
+          entry: { ...entryOf(key, query, timing.lifetime, asSuccess(encoded), dependencies), ...timing },
           data: first.data,
-        }))
+        })
       }),
     })
 
@@ -143,13 +171,10 @@ export const onceAnswers = Effect.fnUntraced(function*(
     const [first] = readers
     return Option.match(Arr.findFirst(branch, level => level.at.route.id === first.routeId), {
       onNone: () => Effect.succeedNone,
-      onSome: ({ query }) => Effect.gen(function*() {
-        const encoded = yield* encodedSuccess(query, first.data)
-        return Option.map(encoded, value => ({
-          datum: { key: first.key, query: query.source.definition.name, value },
-          inputs: Arr.dedupe(readers.flatMap(read => read.inputs)),
-        }))
-      }),
+      onSome: ({ query }) => Effect.map(screenSuccess(query, first.data), value => Option.some({
+        datum: { key: first.key, query: query.source.definition.name, value },
+        inputs: Arr.dedupe(readers.flatMap(read => read.inputs)),
+      })),
     })
   }))
 
