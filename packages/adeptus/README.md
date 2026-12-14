@@ -614,6 +614,8 @@ Freshness controls reuse on reads. It does not poll the server. Invalidate affec
 
 ## Choose the first read of a deferred resource
 
+A document sends its first byte only once the blocking data of its screen (`load` or `query` of each level) is loaded: until then its status (a redirect, a 404, a failure's 500) and its `<head>` are not known, so nothing is sent early that could be wrong. Keep blocking loaders fast, and move slow reads to `resources`: they stream after the first screen, which is sent as soon as the blocking data is here. `firstScreenTimeout` bounds the wait.
+
 ```ts
 resources: ({ params }) => ({
   report: Route.query(Report, { id: params.id }),
