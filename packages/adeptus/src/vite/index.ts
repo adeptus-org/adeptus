@@ -52,6 +52,8 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
       }
     })
   })
+  // Map the entry's stack traces to its source, as the plugin does.
+  process.setSourceMapsEnabled(true)
   const vite = await createServer({
     root, server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error",
     // Keep project middleware first, then endpoints, then Vite's static files.
@@ -157,6 +159,10 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
   const ssrPlugin: Plugin = {
     name: "router-ssr",
     configureServer(server) {
+      // Vite evaluates the server entry with inline source maps. Node applies them to
+      // stack traces, so a logged defect points at the source line, as Vite's own
+      // module runner does with its "node" interceptor.
+      process.setSourceMapsEnabled(true)
       if (server.config.server.middlewareMode) return
       const path = resolve(server.config.root, options.template ?? "index.html")
       const load = options.loadTemplate ?? (() => readFile(path, "utf8"))
