@@ -50,8 +50,10 @@ it.each([false, true])("redirects only explicit successful POSTs (enhanced: %s)"
   expect(result?.headers.get("location")).toBe(enhanced ? null : "/new")
 })
 
+const invalidDestinations = ["//other.test/", "https://[", "javascript:alert(1)", "blob:" + origin + "/id", "https://user@issues.test/"]
+
 it.each([false, true])("rejects invalid destinations on the server (enhanced: %s)", async enhanced => {
-  for (const redirect of ["//other.test/", "https://[", "javascript:alert(1)", "blob:" + origin + "/id"]) {
+  for (const redirect of invalidDestinations) {
     const entry = createServerEntry(app, { actions: [ServerActions.bind(editor, "create", write, { redirect })] })
     const response = await entry.handleRequest(post(enhanced))
     expect(response?.status).toBe(500)
@@ -73,9 +75,32 @@ it("can redirect native forms while enhanced forms revalidate in place", async (
   expect(nativeRedirect).toHaveBeenCalledOnce()
 })
 
-it("rejects a foreign Location even on a valid enhanced success", async () => {
+it("selects just the native override and keeps double-slash paths on the same host", async () => {
+  const redirect = vi.fn(() => origin + "//issues/42")
+  const actions = ServerActions.forPage(editor, { create: write }, { create: { redirect, nativeRedirect: "/issues" } })
+  const entry = createServerEntry(app, { actions })
+  const native = await entry.handleRequest(post(false))
+  expect(native?.status).toBe(303)
+  expect(native?.headers.get("location")).toBe("/issues")
+  expect(redirect).not.toHaveBeenCalled()
+  const enhanced = await entry.handleRequest(post(true))
+  expect(enhanced?.status).toBe(200)
+  expect(enhanced?.headers.get("location")).toBe(origin + "//issues/42")
+  expect(redirect).toHaveBeenCalledOnce()
+})
+
+it("rejects an invalid native override without falling back to the shared redirect", async () => {
+  const actions = ServerActions.forPage(editor, { create: write }, { create: { redirect: "/", nativeRedirect: "//other.test" } })
+  const entry = createServerEntry(app, { actions })
+  const native = await entry.handleRequest(post(false))
+  expect(native?.status).toBe(500)
+  expect(native?.headers.has("location")).toBe(false)
+  expect((await entry.handleRequest(post(true)))?.headers.get("location")).toBe("/")
+})
+
+it.each(invalidDestinations)("rejects an invalid Location on a valid enhanced success (%s)", async location => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ _tag: "Success", value: { id: "42" } }, {
-    headers: { "content-type": accept, location: "https://other.test/" },
+    headers: { "content-type": accept, location },
   }))
   const result = create.run({ url: new URL("/new", origin), intent: "create", formData: new FormData() })
   expect(await Effect.runPromise(Effect.flip(result))).toBeInstanceOf(FormRequestError)

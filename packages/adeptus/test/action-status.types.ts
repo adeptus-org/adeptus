@@ -1,0 +1,59 @@
+import { Effect, Schema, SubscriptionRef } from "effect"
+import { expectTypeOf } from "vitest"
+import { ActionStatus, FormAction, Route } from "../src"
+import { Page, RouterStatus, type RouterStatusShape, type ViewTools } from "../src/web"
+
+const editor = Route.define({
+  id: "editor",
+  actions: ({ action }) => ({
+    save: action({ run: () => Effect.succeed({ id: 42 }) }),
+    remove: action({ run: () => Effect.succeed(true) }),
+  }),
+})
+
+declare const status: RouterStatusShape
+const saved = SubscriptionRef.getUnsafe(status.action(editor, "save"))
+const removed = SubscriptionRef.getUnsafe(status.action(editor, "remove"))
+expectTypeOf(saved).toEqualTypeOf<ActionStatus<{ id: number }>>()
+expectTypeOf(removed).toEqualTypeOf<ActionStatus<boolean>>()
+// @ts-expect-error The selected route has no action named archive.
+status.action(editor, "archive")
+// @ts-expect-error An intent on its own cannot guarantee a particular result.
+status.action("save")
+if (saved._tag === "Succeeded") {
+  expectTypeOf(saved.result.id).toEqualTypeOf<number>()
+  // @ts-expect-error The codec does not give the view this field.
+  saved.result.title
+}
+
+const Status = ActionStatus(Schema.FiniteFromString)
+expectTypeOf<typeof Status.Type>().toEqualTypeOf<ActionStatus<number>>()
+expectTypeOf<typeof Status.cases.Succeeded.Encoded.result>().toEqualTypeOf<string>()
+expectTypeOf(Status.cases.Succeeded.fields.result).toEqualTypeOf(Schema.FiniteFromString)
+
+declare const tools: ViewTools
+tools.actionState(editor, "save", state => {
+  if (state._tag === "Succeeded") expectTypeOf(state.result.id).toEqualTypeOf<number>()
+})
+// @ts-expect-error The same contract governs element refs and components.
+tools.actionState(editor, "archive", () => {})
+
+const profile = Page.define({
+  path: "/profile",
+  actions: {
+    rename: FormAction.define({
+      input: Schema.Struct({ name: Schema.String }),
+      success: Schema.Boolean,
+      error: Schema.String,
+    }),
+  },
+  view: (page, ui): Page.TemplateRoot<RouterStatus> =>
+    ui.el("form", {}, ui.el("button", page.intent("rename"), "Save"), Feedback(ui, {})),
+})
+const Feedback = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ action: status.action(profile, "rename") }),
+}, (_, __, ui, { action }) => {
+  if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<boolean>()
+  return ui.el("p", {}, action._tag)
+})

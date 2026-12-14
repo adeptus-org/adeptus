@@ -1,11 +1,10 @@
 import * as ActionState from "../../core/router/actions/ActionState"
-import { Boolean as Bool, Cause, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
 import { heldAfter } from "../../core/effect/refs"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
-import { actionKeyOf } from "../../core/router/reads/Addresses"
-import type { RouterState } from "../../core/router/screen/State"
+import { RouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf, whenPlaced, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
 import { Dom } from "../Dom"
@@ -16,16 +15,15 @@ import { oncePlaced, watching } from "./ViewListeners"
 import type { Listeners, Watch } from "./ViewListeners"
 import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 
-/** A view can observe any route. Read the state as the router's schema has it,
- * which is the value the router keeps, before the routes type it. */
-const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
-
 /** What each view is handed: the router's tools, with the document of `Dom`. */
 export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
-  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store" | "services">,
+  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store"> & {
+    readonly services: Context.Context<RouterStatus>
+  },
   run: (job: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) => unknown,
 ) {
   const dom = yield* Dom
+  const status = Context.get(router.services, RouterStatus)
   /** Runs what a view asks for. Nobody waits for its fiber, so its failure (a change
    * that throws, say) is logged instead of lost. */
   const ask = (message: string, effect: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) =>
@@ -56,6 +54,14 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
         onFalse: () => MutableRef.setAndGet(at, shown),
       })
     }
+    const listen: ViewTools["follow"] = (ref, listener, options) => {
+      // Told now, as every listener of a view's is, and then each value after it.
+      const now = SubscriptionRef.getUnsafe(ref)
+      const life = during(options?.until)
+      life.while(() => listener(now))
+      whileLasts(life, "A listener a view follows a service with died",
+        Stream.runForEach(heldAfter(ref, now), (value) => Effect.sync(() => listener(value))))
+    }
     return {
       [withLifetime]: (until) => tools(href, own, until),
       [whenPlaced]: (run) => oncePlaced(own, run),
@@ -76,13 +82,8 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
           }
         }, listener))
       },
-      actionState: (intent, listener) => {
-        follow(watching((state) => {
-          // The page on display now: a layout that stays hears what its children send.
-          const shown = actionStatus(Option.fromNullishOr(erased(state).actions[actionKeyOf(new URL(state.screen.href, dom.base()), intent)]))
-          return { key: shown, said: shown }
-        }, listener))
-      },
+      actionState: (route, intent, listener) =>
+        listen(status.action(route, intent), listener),
       linkState: (to, listener, options) => {
         follow(watching((state) => {
           const shown = linkStatus(router.link(state, to, options?.key))
@@ -114,14 +115,7 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
           ask("A view could not retry its resource", Effect.flatMap(query.keyOfEffect(args), (key) =>
             Effect.when(router.retryResource(key), Effect.sync(whole.lasts))))
         }),
-      follow: (ref, listener, options) => {
-        // Told now, as every listener of a view's is, and then each value after it.
-        const now = SubscriptionRef.getUnsafe(ref)
-        const life = during(options?.until)
-        life.while(() => listener(now))
-        whileLasts(life, "A listener a view follows a service with died",
-          Stream.runForEach(heldAfter(ref, now), (value) => Effect.sync(() => listener(value))))
-      },
+      follow: listen,
       run: (effect) => whileLasts(whole, "An Effect a view ran died", effect),
       store: {
         update: (key, change) => ask("A view's change to the cache failed", router.store.update(key, change)),

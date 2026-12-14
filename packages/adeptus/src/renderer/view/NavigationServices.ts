@@ -31,25 +31,23 @@ export class Navigator extends Context.Service<Navigator, NavigatorShape>()("ade
   static readonly none: Layer.Layer<Navigator> = Layer.succeed(Navigator, inertNavigator)
 }
 
+export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
+
 /**
  * Reactive router status exposed as `SubscriptionRef`s so `Page.component({ uses, follows })`
  * can render pending/error/succeeded form actions, loading links, and current page info
  * declaratively without imperative DOM mutation.
  */
 export interface RouterStatusShape {
-  readonly action: {
-    /** Select a contract to infer its result. Other routes with this intent stay idle. */
-    <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
-    /** Observe the current page by name alone. Its success result is unknown. */
-    (intent: string): SubscriptionRef.SubscriptionRef<ActionStatus>
-  }
+  /** Watch the selected route's action on the current path. */
+  readonly action: <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K) => ActionRef<R, K>
   /** Reactive status of a link to `href` (`Idle | Loading | Failed`). */
   readonly link: (href: string, options?: LinkStateOptions) => SubscriptionRef.SubscriptionRef<LinkStatus>
   /** Reactive info of the currently displayed page (`href`, `routeId`, `params`). */
   readonly page: SubscriptionRef.SubscriptionRef<PageInfo>
 }
 
-const idleAction: ActionStatus = { _tag: "Idle" }
+const idleAction: ActionStatus<never> = { _tag: "Idle" }
 const idleLink: LinkStatus = { _tag: "Idle" }
 const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 

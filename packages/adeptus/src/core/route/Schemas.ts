@@ -8,6 +8,11 @@ import { validationIssues } from "../errors"
 export const Values = Schema.Record(Schema.String, Schema.Unknown)
 export type Values = typeof Values.Type
 
+/** A record with no prototype: a key the address gives (`constructor`, say) is only
+ * ever one of its own. */
+export const addressFields = <A>(entries: Iterable<readonly [string, A]>): Record<string, A> =>
+  Object.assign(Object.create(null), Object.fromEntries(entries))
+
 /** The fields a schema's failure names, or all of them when it names none. */
 export const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record<string, unknown>>) => {
   const issues = validationIssues(error.issue)

@@ -4,10 +4,10 @@ import { HttpServerResponse } from "effect/http"
 import { remainingAt, type CacheRead } from "../../core/cache/CacheContract"
 import { lifetimeHeader, lifetimeJson } from "../../core/query/RemoteLifetime"
 import { IfNoneMatch, listed } from "../HeaderLists"
+import { errorStatus } from "./ErrorStatus"
 
 const json = { "content-type": "application/json; charset=utf-8", vary: "Cookie, Authorization" }
 const noStore = { ...json, "cache-control": "private, no-store" }
-const errorStatus = Schema.decodeUnknownOption(Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 599 })))
 const encodeLifetime = Schema.encodeEffect(lifetimeJson)
 
 export const queryFailure = (body: string, status: number | undefined) =>

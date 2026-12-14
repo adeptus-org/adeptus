@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { FormAction, Query, Route, Session } from "@adeptus/core"
-import { App, Page, PublicConfig } from "@adeptus/core/web"
+import { App, Form, Page, PublicConfig } from "@adeptus/core/web"
 
 export class Identity extends PublicConfig.Service<Identity>()("notes/Identity", Schema.String) {}
 export const client = { session: Layer.unwrap(Effect.map(PublicConfig.read(Identity), Session.fixed)) }
@@ -27,7 +27,7 @@ export const notes = Page.define({
     el("h1", {}, "Notes"),
     el("form", { method: "post" },
       el("input", { name: "title", "aria-label": "New title" }),
-      el("button", { ...page.intent("create"), ref: Page.resetOnSuccess() }, "Create")),
+      el("button", { ...page.intent("create"), ref: Form.resetOnSuccess() }, "Create")),
     ...page.data.map(note => el("form", { method: "post" },
       el("h2", {}, note.title),
       el("input", { type: "hidden", name: "id", value: String(note.id) }),

@@ -8,6 +8,7 @@ import { intentOf } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
+import { errorStatus } from "./http/ErrorStatus"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
@@ -19,15 +20,18 @@ interface GuardedAddress {
   readonly formData: FormData
   readonly request: Request
 }
-interface Options<E, A> {
-  /** HTTP status for a declared domain error. Defaults to 422. */
-  readonly errorStatus?: (error: E) => number
+type Destination<A> = string | ((result: A) => string)
+interface Redirects<A> {
   /** Same-origin destination after success. Without it native forms return to
    * their URL and enhanced forms stay in place and revalidate. */
-  readonly redirect?: string | ((result: A) => string)
+  readonly redirect?: Destination<A>
   /** Override the destination for native forms only, e.g. a cart page when
    * JavaScript would otherwise open a drawer on the current screen. */
-  readonly nativeRedirect?: string | ((result: A) => string)
+  readonly nativeRedirect?: Destination<A>
+}
+interface Options<E, A> extends Redirects<A> {
+  /** HTTP status for a declared domain error. Defaults to 422. */
+  readonly errorStatus?: (error: E) => number
   /** Only these public fields may be echoed on the editable validation page. */
   readonly fields?: ReadonlyArray<string>
 }
@@ -78,17 +82,40 @@ const problem = (message: string, status: number) => new Response(message, {
 })
 const json = (tag: "Success" | "Failure", value: unknown, status: number, location?: string) =>
   new Response(JSON.stringify({ _tag: tag, value }), {
-    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie", ...(location ? { location } : {}) },
+    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie", ...(location && { location }) },
   })
-function locationOf(to: string, request: Request) {
-  const url = formDestination(to, new URL(request.url))
-  if (!url) return
-  // A path starting with // would be interpreted as another host.
-  return url.pathname.startsWith("//") ? url.href : url.pathname + url.search + url.hash
-}
+
+// A path starting with // would be interpreted as another host.
+const locationOf = (to: string, request: Request) =>
+  Option.map(formDestination(to, new URL(request.url)), url => Bool.match(url.pathname.startsWith("//"), {
+    onTrue: () => url.href,
+    onFalse: () => url.pathname + url.search + url.hash,
+  }))
 const invalidRedirect = () => problem("Invalid form redirect", 500)
-const redirect = (location: string | undefined) => location === undefined ? invalidRedirect()
-  : new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } })
+const redirect = (location: Option.Option<string>) => Option.match(location, {
+  onNone: invalidRedirect,
+  onSome: location => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
+})
+
+/** Native forms always navigate. An enhanced reply carries a destination only when requested. */
+function afterSave<A>(request: Request, enhanced: boolean, options: Redirects<A>, result: A, codec: Schema.Codec<A, unknown>) {
+  const location = (destination: Destination<A>) => Match.value(destination).pipe(
+    Match.when(Predicate.isFunction, choose => choose(result)),
+    Match.orElse(href => href),
+    href => locationOf(href, request),
+  )
+  const send = (location?: string) => Effect.map(
+    Schema.encodeEffect(Schema.toCodecJson(codec))(result).pipe(Effect.orDie),
+    value => json("Success", value, 200, location),
+  )
+  return Bool.match(enhanced, {
+    onFalse: () => Effect.succeed(redirect(location(options.nativeRedirect ?? options.redirect ?? request.url))),
+    onTrue: () => Option.match(Option.fromUndefinedOr(options.redirect), {
+      onNone: send,
+      onSome: to => Option.match(location(to), { onSome: send, onNone: () => Effect.succeed(invalidRedirect()) }),
+    }),
+  })
+}
 
 /** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
 function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
@@ -163,7 +190,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       // The action's own error, as the response a refused submission gets.
       const refusal = (error: E["Type"]): Effect.Effect<Response> => {
         const status = options.errorStatus?.(error) ?? 422
-        return Match.value({ valid: Number.isInteger(status) && status >= 400 && status <= 599, enhanced, unprocessable: status === 422 }).pipe(
+        return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced, unprocessable: status === 422 }).pipe(
           Match.when({ valid: false }, () => Effect.succeed(problem("Invalid action error status", 500))),
           Match.when({ enhanced: false, unprocessable: true }, () => Effect.succeed(invalid(request, intent, values, fields, []))),
           Match.when({ enhanced: false }, () => Effect.succeed(problem("Form submission refused", status))),
@@ -172,16 +199,10 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       }
       const outcome = yield* Effect.result(stage(request, "handler", Effect.suspend(() =>
         Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
-      if (Result.isFailure(outcome)) return yield* stage(request, "encode", refusal(outcome.failure))
-      return yield* stage(request, "encode", Effect.gen(function*() {
-        const destination = enhanced ? options.redirect : options.nativeRedirect ?? options.redirect
-        const target = Predicate.isFunction(destination) ? destination(outcome.success) : destination
-        const location = target === undefined ? undefined : locationOf(target, request)
-        if (destination !== undefined && !location) return invalidRedirect()
-        if (!enhanced) return redirect(location ?? locationOf(request.url, request))
-        const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie)
-        return json("Success", value, 200, location)
-      }))
+      return yield* stage(request, "encode", Effect.suspend(() => Result.match(outcome, {
+        onFailure: refusal,
+        onSuccess: result => afterSave(request, enhanced, options, result, form.success),
+      })))
     }))
 }
 

@@ -6,7 +6,7 @@ import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } fr
 import { RouteId } from "../../core/Ids"
 import { ActionStatus } from "../../core/route/Route"
 import { Values } from "../../core/route/Schemas"
-import type { AnyRoute, DataOf, HrefBuilder, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
+import type { ActionResultOf, AnyRoute, DataOf, HrefBuilder, IntentOf, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
 import { RenderId, ViewScope } from "../Markers"
 
 /**
@@ -77,11 +77,10 @@ export interface ViewTools<out H extends Host = Host> {
    * page reads, to go back to where the reader came from when that is one of its own:
    * `Option.match(tools.urlAt(-1), { onSome: tools.back, onNone: () => tools.navigate("/") })`. */
   readonly urlAt: (delta: number) => Option.Option<URL>
-  /** Calls `listener` now and whenever the latest run of an intent on this page
-   * changes, whatever sent it: pending while it runs (with what was sent), its error
-   * if it failed. For what one button shows, `submitState`: with two buttons of one
-   * intent, this speaks for both. */
-  readonly actionState: (intent: string, listener: (state: ActionStatus) => void) => void
+  /** Follow the route's action on the current path. For one button, use submitState. */
+  readonly actionState: <R extends AnyRoute, K extends IntentOf<R>>(
+    route: R, intent: K, listener: (state: ActionStatus<ActionResultOf<R, K>>) => void,
+  ) => void
   /** A route's address in the app this view is mounted in, from its params and
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
    * any feature's, imported without the app; one the app does not mount throws
@@ -156,16 +155,19 @@ export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonl
 /** Sends a form again as it was sent. A function, which a schema can only tell is one. */
 const Retry = Schema.declare((value): value is () => void => Predicate.isFunction(value))
 
+// A DOM submitter can send actions from different contracts.
+const submitted = ActionStatus(Schema.Unknown)
+
 /**
  * How the action sent by one element goes: what `ActionStatus` says, and, when it
  * failed, `retry`, which sends the form again with the same button. Only a failed
  * one has it, so a view that offers to try again needs no null to check.
  */
 export const SubmitStatus = Schema.Union([
-  ActionStatus.cases.Idle,
-  ActionStatus.cases.Pending,
-  ActionStatus.cases.Succeeded,
-  Schema.TaggedStruct("Failed", { message: ActionStatus.cases.Failed.fields.message, retry: Retry }),
+  submitted.cases.Idle,
+  submitted.cases.Pending,
+  submitted.cases.Succeeded,
+  Schema.TaggedStruct("Failed", { message: submitted.cases.Failed.fields.message, retry: Retry }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
 export type SubmitStatus = typeof SubmitStatus.Type
 

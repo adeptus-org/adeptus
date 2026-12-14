@@ -3,20 +3,42 @@
  * and what it has beyond its data (nothing, its failure, or its resources' states and
  * the entries that ship now and later).
  */
-import { Data, Effect, Option } from "effect"
-import type { RouteId } from "../../core/Ids"
+import { Array as Arr, Data, Effect, Match, Option } from "effect"
+import type { DataKey, RouteId } from "../../core/Ids"
 import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
+import { Screen, type FailedScreen } from "../../core/router/screen/State"
+import { errorStatus } from "../http/ErrorStatus"
 import type { Pending } from "./LateRead"
 import type { PreparedEntry } from "./PayloadTiming"
+import { entryOf, failureOf, type Queried, SPENT } from "./RenderPayload"
 import type { ResourceStates } from "./RenderScreen"
+
 /** A screen's status when the app says none. */
-export const statusOf: { readonly [Kind in ServerPayload["screen"]]: number } = {
+const defaults: { readonly [Kind in ServerPayload["screen"]]: number } = {
   NotFound: 404,
   Invalid: 400,
   Failed: 500,
   Loading: 200,
   Ready: 200,
 }
+
+interface Failure {
+  readonly level: Queried
+  readonly error: typeof FailedScreen.Type["error"]
+}
+
+/** The same level owns both the HTTP status and the error's wire contract. */
+export const failureAt = (screen: typeof Screen.Type, branch: ReadonlyArray<Queried>): Option.Option<Failure> =>
+  Option.flatMap(Option.liftPredicate(screen, Screen.isAnyOf(["Failed"])), ({ error }) =>
+    Option.map(Arr.findFirst(branch, ({ at }) => at.route.id === error.routeId), level => ({ level, error })))
+
+const declaredStatus = ({ level, error }: Failure) => Match.value(error).pipe(
+  Match.tag("LoadFailed", failure => Option.flatMap(level.at.route.statusOf(failure), errorStatus)),
+  Match.orElse(() => Option.none<number>()),
+)
+
+export const statusOf = (kind: ServerPayload["screen"], failure: Option.Option<Failure>, override: Option.Option<number>) =>
+  Option.getOrElse(Option.orElse(override, () => Option.flatMap(failure, declaredStatus)), () => defaults[kind])
 
 /** What a first screen has besides its data: nothing the server draws (it is loading,
  * or its address is none of a route's), the failure of its load, or the states of its
@@ -31,6 +53,23 @@ export type Beyond = Data.TaggedEnum<{
   }
 }>
 export const Beyond = Data.taggedEnum<Beyond>()
+
+/** Ship declared failures through their own codec, and defects as bare markers. */
+export const failedScreen = (failure: Option.Option<Failure>, keyAt: (level: Queried) => DataKey): Effect.Effect<Beyond> =>
+  Option.match(failure, {
+    onNone: () => Effect.succeed(Beyond.Failed({ entry: Option.none() })),
+    onSome: ({ level, error }) => Effect.map(
+      Match.valueTags(error, {
+        LoadFailed: ({ error }) => failureOf(level.query, error),
+        LoadDefect: ({ routeId, cause }) => Effect.as(
+          Effect.logError("The server could not load route " + routeId, cause),
+          Option.some<ShippedEntry["result"]>({ _tag: "Defect" }),
+        ),
+        ViewUnavailable: () => Effect.succeedNone,
+      }),
+      result => Beyond.Failed({ entry: Option.map(result, value => entryOf(keyAt(level), level.query, SPENT, value, [])) }),
+    ),
+  })
 
 export const nothingMore: Effect.Effect<Beyond> = Effect.succeed(Beyond.Nothing())
 
