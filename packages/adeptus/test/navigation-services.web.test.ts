@@ -171,7 +171,7 @@ it("RouterStatus.action tracks form submission Pending and Succeeded declarative
   })
 
   const SubmitStatusButton = Page.component(
-    { uses: { status: RouterStatus }, follows: ({ status }) => ({ save: status.action("save") }) },
+    { uses: { status: RouterStatus }, follows: ({ status }) => ({ save: status.action(page, "save") }) },
     (_props: {}, _services, { el }, { save }) =>
       el(
         "div",
@@ -276,14 +276,12 @@ it("keeps results scoped to the declared route even when intents or IDs coincide
   const Feedback = Page.component({
     uses: { status: RouterStatus },
     follows: ({ status }) => ({
-      current: status.action("save"),
       issue: status.action(editor, "save"),
       number: status.action(other, "save"),
       unmounted: status.action(foreign, "save"),
     }),
-  }, (_props: {}, _services, ui, { current, issue, number, unmounted }) =>
+  }, (_props: {}, _services, ui, { issue, number, unmounted }) =>
     ui.el("p", {}, [
-      current._tag === "Succeeded" ? JSON.stringify(current.result) : current._tag,
       issue._tag === "Succeeded" ? issue.result.id : issue._tag,
       number._tag === "Succeeded" ? number.result.toFixed() : number._tag,
       unmounted._tag,
@@ -303,10 +301,10 @@ it("keeps results scoped to the declared route even when intents or IDs coincide
     const router = Context.get(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     await Effect.runPromise(router.act(editor, "save", "/"))
-    await expect.poll(() => root.textContent).toBe('{"id":"ISS-4"}|ISS-4|Idle|Idle')
+    await expect.poll(() => root.textContent).toBe("ISS-4|Idle|Idle")
     await Effect.runPromise(router.navigate("/other"))
     await Effect.runPromise(router.act(other, "save", "/other"))
-    await expect.poll(() => root.textContent).toBe("42|Idle|42|Idle")
+    await expect.poll(() => root.textContent).toBe("Idle|42|Idle")
   } finally {
     await Effect.runPromise(mounted.close)
   }
@@ -366,5 +364,43 @@ it("resets only the submitting form on success and preserves edits made in fligh
   } finally {
     await Effect.runPromise(mounted.close)
     root.remove()
+  }
+})
+
+it("reports the new path's action on the first read when mounting another instance of the route", async () => {
+  const issue = Route.define({
+    id: "issue",
+    params: Schema.Struct({ id: Schema.String }),
+    actions: ({ action }) => ({
+      save: action({ run: ({ params }) => Effect.succeed(params.id), invalidates: () => [] }),
+    }),
+  })
+  const received: Array<string> = []
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/issues/:id", route: issue }]),
+    pages: { issue: { views: { ready: props => {
+      props.actionState(issue, "save", state => {
+        received.push(props.params.id + "/" + (state._tag === "Succeeded" ? state.result : state._tag))
+      })
+      return document.createElement("p")
+    } } } },
+  })
+  const root = document.createElement("main")
+  const mounted = await Effect.runPromise(
+    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/issues/one")))),
+  )
+  try {
+    const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
+    await Effect.runPromise(router.act(issue, "save", "/issues/one"))
+    expect(received).toEqual(["one/Idle", "one/Pending", "one/one"])
+    received.length = 0
+    await Effect.runPromise(router.navigate("/issues/two"))
+    expect(received).toEqual(["two/Idle"])
+    received.length = 0
+    await Effect.runPromise(router.back)
+    await expect.poll(() => received).toEqual(["one/one"])
+  } finally {
+    await Effect.runPromise(mounted.close)
   }
 })

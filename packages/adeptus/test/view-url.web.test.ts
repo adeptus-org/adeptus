@@ -74,7 +74,7 @@ it("a layout that stays reads the address of the page now under it, and hears th
     const watchSave = Page.ref<HTMLDivElement>()((_element, tools) =>
       Effect.sync(() => {
         held.tools = tools
-        tools.actionState("save", (state) => { heard.push(state._tag) })
+        tools.actionState(two, "save", (state) => { heard.push(state._tag) })
       }))
     const site = WebRouter.define({
       router: routerOf([{ path: "/", layout: shell, children: [{ path: "one", route: one }, { path: "two", route: two }] }]),

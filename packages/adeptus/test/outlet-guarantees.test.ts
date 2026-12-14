@@ -74,7 +74,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
     const site = WebRouter.define({ router: routerOf([{ path: "/p", route: route }]), pages: { page: { views: { ready: (props) => {
       tools.push(props)
       props.onUpdate((next) => updates.push(next.data))
-      props.actionState("save", (state) => statuses.push(state._tag))
+      props.actionState(route, "save", (state) => statuses.push(state._tag))
       return document.createElement("p")
     } } } } })
     const app = yield* built(Layer.provide(WebRouter.layer(site, { root: document.createElement("main") })

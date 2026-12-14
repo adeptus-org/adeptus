@@ -223,7 +223,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
         item: {
           views: {
             ready: (props) => {
-              props.actionState("rename", (state) => told.push(state))
+              props.actionState(item, "rename", (state) => told.push(state))
               return props.document.createTextNode(props.data)
             },
           },
