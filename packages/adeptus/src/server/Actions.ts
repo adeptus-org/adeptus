@@ -13,6 +13,7 @@ import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
 import { DEFAULT_MAX_FORM_BYTES, readForm } from "./FormBody"
+import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -329,7 +330,12 @@ export const handler = <Routes extends AnyRoute, Services, Reads, const B extend
   tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits = { maxFormBytes: DEFAULT_MAX_FORM_BYTES },
 ) => {
   const dispatch = dispatcher(tree, bindings, limits)
-  return (request: Request) => runRequest(request, dispatch(request)).pipe(
+  return (request: Request) => Effect.gen(function*() {
+    const headers = yield* collectHeaders
+    const response = yield* runRequest(request, Effect.provideService(dispatch(request), ResponseHeaders, headers.service))
+    yield* headers.writeTo(response.headers)
+    return response
+  }).pipe(
     Effect.catchCause(unlessInterrupted(cause =>
       Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)))),
   )

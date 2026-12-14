@@ -12,5 +12,7 @@ export { DocumentParts, DocumentShell, InvalidShell } from "./document/Shell"
 export type { ServerDom, Shell } from "./document/Shell"
 
 export { ServerActions } from "./Actions"
+export { InvalidCookie, ReservedHeader, ResponseHeaders, type CookieOptions } from "./ResponseHeaders"
+export { signedCookieSession, SignedSession, WeakSessionSecret, type SignedSessionOptions } from "./SignedSession"
 export { InvalidPublicConfig, Service as publicConfigService } from "../screen/PublicConfig"
 export type { ConfigInput, ConfigSchema, ConfigServiceClass, EncodedPublicConfig } from "../screen/PublicConfig"

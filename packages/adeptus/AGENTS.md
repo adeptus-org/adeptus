@@ -41,7 +41,7 @@ For a form backed by a server, put the named `FormAction.define` contracts in th
 - `@adeptus/core` — Route, Router, Query, Session, FormAction, Replay
 - `@adeptus/core/navigation` — layerBrowser, layerMemory
 - `@adeptus/core/web` — App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
-- `@adeptus/core/server` — createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions
+- `@adeptus/core/server` — createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions, ResponseHeaders, signedCookieSession, SignedSession
 - `@adeptus/core/node` — serve
 - `@adeptus/core/worker` — createWorker
 - `@adeptus/core/server/http` — queryRoute, mount

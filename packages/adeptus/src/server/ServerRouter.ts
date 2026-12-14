@@ -22,6 +22,7 @@ import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
 import { dispatcher, type ActionNeeds, type Binding } from "./Actions"
 import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
+import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
@@ -93,7 +94,7 @@ const headed = (response: Response, headers: Headers) => {
  */
 /** What the handler builds for each request before its `requestLayer`, which may
  * use them: the request's own history and store, and its scope. Never the caller's. */
-export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
+export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
 
 type Bindings = ReadonlyArray<Binding<unknown>>
 type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
@@ -137,6 +138,8 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
     const nonce = document ? nonceFor(options.scriptNonce, request) : undefined
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
+    // What the app adds to this response: its cookies and headers.
+    const appHeaders = yield* collectHeaders
     const privateRead = MutableRef.make(false)
     // A reusable document needs its emission time in the payload. Both the
     // encoder and the final response consult the same per-request headers.
@@ -169,6 +172,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       return yield* Effect.provide(reply, Context.merge(services, local))
     }).pipe(
       Effect.provideService(NoStoreSeen, Option.some(privateRead)),
+      Effect.provideService(ResponseHeaders, appHeaders.service),
       Effect.provideService(Scope.Scope, scope),
       Effect.provideService(CurrentRequest, Option.some(request)),
     )
@@ -187,13 +191,23 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         Effect.exit(Fiber.interrupt(preparation)),
         Effect.exit(drain),
       ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
-      if (reply._tag === "Direct") return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)
+      if (reply._tag === "Direct") {
+        yield* appHeaders.writeTo(reply.response.headers)
+        return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)
+      }
       const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
         said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
       }
+      // The app's own headers and cookies go last. A document that sets a cookie is
+      // its reader's alone: private, no-store.
+      const sent = (headers: Headers) => Effect.gen(function*() {
+        const out = (yield* appHeaders.setsCookies) ? privately(headers) : new Headers(headers)
+        yield* appHeaders.writeTo(out)
+        return out
+      })
       // A document nobody may keep goes so, whatever the app's headers say of it.
-      const kept = (personal: Option.Option<Personal>) =>
+      const kept =(personal: Option.Option<Personal>) =>
         Option.match(Option.orElse(personal, () => Option.as(Option.liftPredicate(MutableRef.get(privateRead), Boolean),
           { routeId: null, reason: "a no-store read" as const })), {
           onNone: () => Effect.succeed(said),
@@ -205,7 +219,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
               ),
               privately(said),
             ),
-        })
+        }).pipe(Effect.flatMap(sent))
       return yield* Match.value(reply).pipe(
         Match.tag("Done", ({ response, personal }) =>
           Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, PRIVATE))))),
