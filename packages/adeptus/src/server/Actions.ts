@@ -25,6 +25,9 @@ interface Options<E, A> {
   /** Same-origin destination after success. Without it native forms return to
    * their URL and enhanced forms stay in place and revalidate. */
   readonly redirect?: string | ((result: A) => string)
+  /** Override the destination for native forms only, e.g. a cart page when
+   * JavaScript would otherwise open a drawer on the current screen. */
+  readonly nativeRedirect?: string | ((result: A) => string)
   /** Only these public fields may be echoed on the editable validation page. */
   readonly fields?: ReadonlyArray<string>
 }
@@ -171,9 +174,10 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
         Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
       if (Result.isFailure(outcome)) return yield* stage(request, "encode", refusal(outcome.failure))
       return yield* stage(request, "encode", Effect.gen(function*() {
-        const target = Predicate.isFunction(options.redirect) ? options.redirect(outcome.success) : options.redirect
+        const destination = enhanced ? options.redirect : options.nativeRedirect ?? options.redirect
+        const target = Predicate.isFunction(destination) ? destination(outcome.success) : destination
         const location = target === undefined ? undefined : locationOf(target, request)
-        if (options.redirect !== undefined && !location) return invalidRedirect()
+        if (destination !== undefined && !location) return invalidRedirect()
         if (!enhanced) return redirect(location ?? locationOf(request.url, request))
         const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie)
         return json("Success", value, 200, location)

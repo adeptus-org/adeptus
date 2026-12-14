@@ -25,9 +25,10 @@
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "type": "module",
   "sideEffects": false,
-  "bin": { "adeptus": "dist/adeptus.js" },
+  "bin": { "adeptus": "adeptus.mjs" },
   "files": [
     "AGENTS.md",
+    "adeptus.mjs",
     "dist"
   ],
   "types": "./dist/index.d.ts",
