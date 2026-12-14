@@ -3,27 +3,28 @@ import { Page } from "@adeptus/core/web"
 import { analyzeSession } from "../Advisor"
 import type { AdvisorFinding, FindingSeverity } from "../Advisor"
 import { DevtoolsStore } from "../Store"
-import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import type { DevtoolsStoreShape } from "../Store"
+import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
 import { exportJournal } from "./ExportJournal"
 import { svgIcon } from "./Icons"
 
-export const selectTimelineEntry = (store: DevtoolsStoreShape, entry: TimelineEntry) =>
+export const selectTimelineEntry = (store: DevtoolsStoreShape, timeline: TimelineShape, entry: TimelineEntry) =>
   Match.value(store.mode).pipe(
     Match.when("popout", () => Effect.andThen(
-      SubscriptionRef.set(store.selectedEntry, entry),
+      SubscriptionRef.set(timeline.selectedEntry, entry),
       Effect.sync(() => { store.inspectorTabs.instance.api.setValue("event") }),
     )),
-    Match.when("docked", () => SubscriptionRef.update(store.selectedEntry, (previous) =>
+    Match.when("docked", () => SubscriptionRef.update(timeline.selectedEntry, (previous) =>
       Option.getOrUndefined(Option.liftPredicate(entry, (candidate) => candidate !== previous)))),
     Match.exhaustive,
   )
 
-const showFinding = (store: DevtoolsStoreShape, finding: AdvisorFinding) =>
-  Effect.flatMap(SubscriptionRef.get(store.entries), (entries) => {
+const showFinding = (store: DevtoolsStoreShape, timeline: TimelineShape, finding: AdvisorFinding) =>
+  Effect.flatMap(SubscriptionRef.get(timeline.entries), (entries) => {
     const target = Arr.findFirst(entries, ({ raw }) =>
       "_tag" in raw && raw.seq === finding.targetSeq && (raw.origin ?? "client") === (finding.targetOrigin ?? "client"))
     return Option.match(target, {
-      onSome: (entry) => selectTimelineEntry(store, entry),
+      onSome: (entry) => selectTimelineEntry(store, timeline, entry),
       onNone: () => Effect.void,
     })
   })
@@ -41,15 +42,15 @@ const findingsCount = Match.type<number>().pipe(
 
 const AdvisorBody = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      rawEvents: store.rawEvents,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
+      rawEvents: timeline.rawEvents,
       snapshot: store.snapshot,
       dismissedFindings: store.dismissedFindings,
     }),
   },
-  (_props: {}, { store }, ui, { rawEvents, snapshot, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
+  (_props: {}, { store, timeline }, ui, { rawEvents, snapshot, dismissedFindings }) => {
+    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
     return ui.el(
       "div",
       { class: "advisor-drawer" },
@@ -93,7 +94,7 @@ const AdvisorBody = Page.component(
                   class: "btn-ghost",
                   type: "button",
                   style: "margin-left:auto",
-                  on: { click: () => showFinding(store, f) },
+                  on: { click: () => showFinding(store, timeline, f) },
                 },
                 "Show in timeline",
               )),
@@ -131,19 +132,19 @@ export const AdvisorDrawer = Page.component(
 
 const OfflineCount = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({ entries: store.entries }),
+    uses: { timeline: Timeline },
+    follows: ({ timeline }) => ({ entries: timeline.entries }),
   },
   ({ lastSeen }: { lastSeen: number | undefined }, _services, ui, { entries }) => {
     const status = Option.match(Option.fromUndefinedOr(lastSeen), {
       onSome: (at) => `last at ${new Date(at).toTimeString().slice(0, 8)}`,
       onNone: () => "waiting to reconnect",
     })
-    return ui.el("div", { class: "lost-meta" }, `${entries.length} events kept · ${status}`)
+    return ui.el("div", { class: "lost-meta" }, `${entries.size} events kept · ${status}`)
   },
 )
 
-const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, lastSeen: number | undefined) =>
+const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, timeline: TimelineShape, lastSeen: number | undefined) =>
   ui.el(
     "div",
     { class: "lost-banner" },
@@ -173,7 +174,7 @@ const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, lastSeen: nu
         {
           class: "btn-ghost",
           type: "button",
-          on: { click: (ev) => exportJournal(store, ev.currentTarget) },
+          on: { click: (ev) => exportJournal(timeline, ev.currentTarget) },
         },
         svgIcon(ui, "download", 13),
         "Export journal",
@@ -183,12 +184,12 @@ const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, lastSeen: nu
 
 export const ConnectionBanner = Page.component(
   {
-    uses: { store: DevtoolsStore },
+    uses: { store: DevtoolsStore, timeline: Timeline },
     follows: ({ store }) => ({ popoutTabs: store.popoutTabs }),
   },
-  (_props: {}, { store }, ui, { popoutTabs }) =>
+  (_props: {}, { store, timeline }, ui, { popoutTabs }) =>
     Bool.match(!popoutTabs.connected && popoutTabs.selectedTabId !== undefined, {
-      onTrue: () => lostBanner(ui, store, popoutTabs.lastSeen),
+      onTrue: () => lostBanner(ui, store, timeline, popoutTabs.lastSeen),
       onFalse: () => ui.el("div", { hidden: true }),
     }),
 )

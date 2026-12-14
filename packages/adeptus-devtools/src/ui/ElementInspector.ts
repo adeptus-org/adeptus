@@ -11,7 +11,9 @@ import { drives } from "../Controls"
 import { DevtoolsStore } from "../Store"
 import { buildGroups, navigationGroups } from "../TimelineGroups"
 import { measurementFields, measurementScope } from "../Measurements"
-import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import type { DevtoolsStoreShape } from "../Store"
+import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
+import { Selection, type SelectionShape } from "../Selection"
 import { jsonTreeView } from "./JsonTree"
 import { drawDetail } from "./DrawDetail"
 import { serverPhases } from "./ServerPhases"
@@ -29,10 +31,10 @@ const renderModes = {
 
 const renderStateControl = (
   ui: TemplateUI,
-  store: DevtoolsStoreShape,
+  selection: SelectionShape,
   key: string,
   label: string,
-) => ui.option(Option.fromUndefinedOr(store.renderStateControls.get(key)), (handle) => {
+) => ui.option(Option.fromUndefinedOr(selection.renderStateControls.get(key)), (handle) => {
   // Each row follows only its own handle, even when multiple regions coexist.
   const RenderState = Page.component(
     { uses: {}, follows: () => ({ tick: handle.tick }) },
@@ -123,6 +125,7 @@ const stateDiff = (ui: TemplateUI, store: DevtoolsStoreShape, seq: number) => {
 const renderEventDetailBody = (
   ui: TemplateUI,
   store: DevtoolsStoreShape,
+  timeline: TimelineShape,
   entry: TimelineEntry,
   wide: boolean,
   entries: ReadonlyArray<TimelineEntry>,
@@ -148,7 +151,7 @@ const renderEventDetailBody = (
     "div",
     { class: detail.className },
     detail.summary,
-    eventActions(ui, store, entry, entries),
+    eventActions(ui, store, timeline, entry, entries),
     ui.when(causeEntries.length > 0, () => causeView(ui, causeEntries, causeActions(store, entry.key))),
     ui.option(Option.filter(seq, () => wide), (n) => stateDiff(ui, store, n)),
     ui.el(
@@ -163,7 +166,7 @@ const renderEventDetailBody = (
             on: {
               click: (e) => {
                 e.stopPropagation()
-                return store.travelTo(n)
+                return timeline.travelTo(n)
               },
             },
           },
@@ -390,11 +393,13 @@ const chaosControls = (
 const renderElementBody = (
   ui: TemplateUI,
   store: DevtoolsStoreShape,
+  timeline: TimelineShape,
+  selection: SelectionShape,
   info: ChannelProtocol.PickedElementInfo,
   selectedAncestorId: string | undefined,
   snapshot: Inspector.RouterInspectionSnapshot | null,
   inPane: boolean,
-): TemplateElement<DevtoolsStoreShape, never> => {
+): TemplateElement<Selection, never> => {
   const ancestors = info.ancestors ?? []
   const selected = ancestors.find((a) => a.id === selectedAncestorId) ?? ancestors.at(-1)
   const component = Option.fromUndefinedOr((selected ?? info).component)
@@ -484,7 +489,7 @@ const renderElementBody = (
             ui.el("span", { class: `rs-dot ${dotTone}` }),
             ui.el("span", { class: "rs-name" }, "view"),
             ui.el("span", { class: "anc-kind" }, "whole level"),
-            renderStateControl(ui, store, `screen:${scr.handleId}`, "Screen render state"),
+            renderStateControl(ui, selection, `screen:${scr.handleId}`, "Screen render state"),
           )
         }),
         ...nodeRegions.map((reg) => {
@@ -496,7 +501,7 @@ const renderElementBody = (
             ui.el("span", { class: "rs-name" }, reg.name),
             ui.when(reg.hidden === true, () =>
               ui.el("span", { class: "anc-kind", title: "Hidden in the DOM (e.g. inactive tab or display: none)" }, "hidden")),
-            renderStateControl(ui, store, `region:${reg.handleId}`, `${reg.name} render state`),
+            renderStateControl(ui, selection, `region:${reg.handleId}`, `${reg.name} render state`),
           )
         }),
       )),
@@ -570,7 +575,7 @@ const renderElementBody = (
                 class: "btn-warn",
                 type: "button",
                 style: "margin-left:auto",
-                on: { click: () => store.travelTo(s.lastLoadSeq) },
+                on: { click: () => timeline.travelTo(s.lastLoadSeq) },
               },
               svgIcon(ui, "history", 12),
               `#${s.lastLoadSeq}`,
@@ -614,7 +619,7 @@ const renderElementBody = (
             type: "button",
             style: "margin-left:auto",
             title: "Dismiss Element inspector",
-            on: { click: () => store.setPicked(null) },
+            on: { click: () => selection.setPicked(null) },
           },
           svgIcon(ui, "close", 13),
         )),
@@ -627,13 +632,14 @@ const renderElementBody = (
 // Journal bursts update only the event label while the user edits an element.
 export const InspectedEvent = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      selectedEntry: store.selectedEntry, entries: store.entries, navigationEntry: store.navigationEntry,
-      diffRevision: store.diffRevision,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ timeline }) => ({
+      selectedEntry: timeline.selectedEntry, entries: timeline.entries, navigationEntry: timeline.navigationEntry,
+      diffRevision: timeline.diffRevision,
     }),
   },
-  ({ label }: { label?: boolean }, { store }, ui, { selectedEntry, entries, navigationEntry }) => {
+  ({ label }: { label?: boolean }, { store, timeline }, ui, { selectedEntry, entries: log, navigationEntry }) => {
+    const entries = log.items
     const target = Bool.match(store.mainTabs.instance.api.getValue() === "navigation", {
       onFalse: () => selectedEntry ?? entries.at(-1),
       onTrue: () => {
@@ -646,7 +652,7 @@ export const InspectedEvent = Page.component(
         onNone: () => "Event", onSome: (seq) => `Event #${seq}`,
       })),
       onFalse: () => Option.match(Option.fromUndefinedOr(target), {
-        onSome: (entry) => renderEventDetailBody(ui, store, entry, true, entries),
+        onSome: (entry) => renderEventDetailBody(ui, store, timeline, entry, true, entries),
         onNone: () => ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
       }),
     })
@@ -656,13 +662,13 @@ export const InspectedEvent = Page.component(
 /** Right Inspector Pane in Pop-out mode: uses `@adeptus/ui` `Tabs` for `Element | Event #N`. */
 export const RightInspectorPane = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      picked: store.picked,
+    uses: { store: DevtoolsStore, selection: Selection },
+    follows: ({ store, selection }) => ({
+      picked: selection.picked,
       tabTick: store.inspectorTabs.tick,
     }),
   },
-  (_props: {}, { store }, ui, { picked }) => {
+  (_props: {}, { store, selection }, ui, { picked }) => {
     const activeTab = store.inspectorTabs.instance.api.getValue() ?? "element"
     const tabs = [
       { value: "element", icon: "target", title: () => "Element", content: () => InspectedElement(ui, { inPane: true }) },
@@ -705,7 +711,7 @@ export const RightInspectorPane = Page.component(
                   type: "button",
                   style: "margin-left:auto",
                   title: "Close Element inspector",
-                  on: { click: () => store.setPicked(null) },
+                  on: { click: () => selection.setPicked(null) },
                 },
                 svgIcon(ui, "close", 13),
               ),
@@ -741,21 +747,26 @@ export const RightInspectorPane = Page.component(
 
 const InspectedElement = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      picked: store.picked,
-      selectedAncestorId: store.selectedAncestorId,
+    uses: { store: DevtoolsStore, timeline: Timeline, selection: Selection },
+    follows: ({ store, selection }) => ({
+      picked: selection.picked,
+      selectedAncestorId: selection.selectedAncestorId,
       snapshot: store.snapshot,
     }),
   },
-  ({ inPane }: { inPane: boolean }, { store }, ui, { picked, selectedAncestorId, snapshot }) =>
+  ({ inPane }: { inPane: boolean }, { store, timeline, selection }, ui, { picked, selectedAncestorId, snapshot }) =>
     Option.match(Option.fromNullishOr(picked), {
       onNone: () => ui.el("div", { style: "display:none" }),
-      onSome: (info) => renderElementBody(ui, store, info, selectedAncestorId, snapshot, inPane),
+      onSome: (info) => renderElementBody(ui, store, timeline, selection, info, selectedAncestorId, snapshot, inPane),
     }),
 )
 
 export const DockedElementCard = (ui: TemplateUI, _props: {}) => InspectedElement(ui, { inPane: false })
 
-export const inlineEventDetail = (ui: TemplateUI, store: DevtoolsStoreShape, entry: TimelineEntry, entries: ReadonlyArray<TimelineEntry>) =>
-  renderEventDetailBody(ui, store, entry, false, entries)
+export const inlineEventDetail = (
+  ui: TemplateUI,
+  store: DevtoolsStoreShape,
+  timeline: TimelineShape,
+  entry: TimelineEntry,
+  entries: ReadonlyArray<TimelineEntry>,
+) => renderEventDetailBody(ui, store, timeline, entry, false, entries)

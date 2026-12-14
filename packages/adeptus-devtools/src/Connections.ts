@@ -1,7 +1,7 @@
 import type { Journal } from "@adeptus/core"
 import { Array as Arr, Boolean as Bool, Match, Number as Num, Option } from "effect"
 import { constUndefined, constVoid } from "effect/Function"
-import type { TimelineEntry } from "./Store"
+import type { TimelineEntry } from "./Timeline"
 
 type Sample = typeof Journal.TransportRecorded.Type
 type Identity = Pick<Sample, "origin" | "route" | "scopeId" | "channelId" | "transport">

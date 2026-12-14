@@ -1,11 +1,16 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Iterable, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
 import type { RefBinding } from "@adeptus/core/renderer/template"
 import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
 import { analyzeSession } from "../Advisor"
+import { Lab, type NetworkProfile } from "../Lab"
+import { Overhead } from "../Overhead"
+import type { OverheadReading } from "../Overhead"
+import { Selection } from "../Selection"
 import { DevtoolsStore } from "../Store"
-import type { NetworkProfile, TabId } from "../Store"
+import type { TabId } from "../Store"
+import { Timeline } from "../Timeline"
 import { ConnectionsView } from "./ConnectionsView"
 import { InstancesTab } from "./Instances"
 import { inspectionTools } from "./InspectionTools"
@@ -81,16 +86,16 @@ const originHost = Option.liftThrowable((origin: string) => new URL(origin).host
 // Keep journal updates out of the header controls, especially a URL being edited.
 const AdvisorButton = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      rawEvents: store.rawEvents,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
+      rawEvents: timeline.rawEvents,
       snapshot: store.snapshot,
       advisorOpen: store.advisorOpen,
       dismissedFindings: store.dismissedFindings,
     }),
   },
   (_props: {}, { store }, ui, { rawEvents, snapshot, advisorOpen, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
+    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
     const problems = findings.filter((f) => f.severity === "problem").length
     const suggestions = findings.length - problems
     const { tone, text } = Match.value({ problems, suggestions }).pipe(
@@ -143,10 +148,10 @@ const PaletteTrigger = Page.component(
 
 const RecordingButton = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({ entries: store.entries, paused: store.paused }),
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ timeline }) => ({ entries: timeline.entries, paused: timeline.paused }),
   },
-  (_props: {}, { store }, ui, { entries, paused }) => {
+  (_props: {}, { store, timeline }, ui, { entries, paused }) => {
     const popout = store.mode === "popout"
     const label = Match.value({ paused, popout }).pipe(
       Match.when({ paused: true }, () => "Paused ·"),
@@ -158,28 +163,52 @@ const RecordingButton = Page.component(
       {
         class: Bool.match(paused, { onTrue: () => "rec-pill paused", onFalse: () => "rec-pill" }),
         type: "button",
-        on: { click: () => SubscriptionRef.update(store.paused, (v) => !v) },
+        on: { click: () => SubscriptionRef.update(timeline.paused, (v) => !v) },
       },
       ui.when(popout, () => ui.el("span", { class: "rec-dot", "aria-hidden": "true" })),
-      `${label} ${entries.length}`,
+      `${label} ${entries.size}`,
     )
   },
+)
+
+const kilobytes = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+const overheadTitle = (reading: OverheadReading) => [
+  "What DevTools itself costs this page, over the last second:",
+  `${reading.eventsPerSecond} router events recorded a second`,
+  `${reading.kept} events kept, about ${kilobytes(reading.keptBytes)} as JSON`,
+  `${reading.batchMillis.toFixed(2)} ms to record each batch`,
+].join("\n")
+
+/** The panel's own cost, read once a second: events a second, what it keeps, time per batch. */
+const OverheadReadout = Page.component(
+  {
+    uses: { overhead: Overhead },
+    follows: ({ overhead }) => ({ reading: overhead.reading }),
+  },
+  (_props: {}, _services, ui, { reading }) =>
+    ui.el(
+      "span",
+      { class: "dt-overhead", role: "status", title: overheadTitle(reading) },
+      `${reading.eventsPerSecond} ev/s · ${kilobytes(reading.keptBytes)} · ${reading.batchMillis.toFixed(1)} ms`,
+    ),
 )
 
 /** Top chrome bar in Pop-out mode (tab switcher with `Switch`, URL bar, Picker, Recording, Dock back). */
 const PopoutTopBar = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
+    uses: { store: DevtoolsStore, timeline: Timeline, lab: Lab },
+    follows: ({ store, lab }) => ({
       snapshot: store.snapshot,
       popoutTabs: store.popoutTabs,
-      networkProfile: store.networkProfile,
+      networkProfile: lab.networkProfile,
       toolbarTick: store.topToolbar.tick,
       popoverTick: store.tabPopover.tick,
       followTick: store.followSwitch.tick,
     }),
   },
-  (_props: {}, { store }, ui, { snapshot, popoutTabs, networkProfile }) => {
+  (_props: {}, { store, timeline }, ui, { snapshot, popoutTabs, networkProfile }) => {
     const selected = popoutTabs.tabs.findIndex((t) => t.tabId === popoutTabs.selectedTabId)
     const activeTabInfo = popoutTabs.tabs[selected]
     const tabTitle = activeTabInfo?.title ?? "Waiting for app tab…"
@@ -331,6 +360,7 @@ const PopoutTopBar = Page.component(
         ),
       ),
       PaletteTrigger(ui, {}),
+      OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
       ui.el(
         "button",
@@ -352,7 +382,7 @@ const PopoutTopBar = Page.component(
           class: "icon-btn",
           type: "button",
           title: "Export trace JSON",
-          on: { click: (ev) => exportJournal(store,ev.currentTarget) },
+          on: { click: (ev) => exportJournal(timeline, ev.currentTarget) },
         },
         svgIcon(ui, "download", 14),
       ),
@@ -373,15 +403,15 @@ const PopoutTopBar = Page.component(
 /** Header bar in Docked drawer mode. */
 const DockedHeader = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      picking: store.picking,
-      xrayActive: store.xrayActive,
+    uses: { store: DevtoolsStore, selection: Selection, lab: Lab },
+    follows: ({ store, selection, lab }) => ({
+      picking: selection.picking,
+      xrayActive: selection.xrayActive,
       toolbarTick: store.topToolbar.tick,
-      networkProfile: store.networkProfile,
+      networkProfile: lab.networkProfile,
     }),
   },
-  (_props: {}, { store }, ui, { picking, xrayActive, networkProfile }) => {
+  (_props: {}, { store, selection }, ui, { picking, xrayActive, networkProfile }) => {
     return ui.el(
       "header",
       { class: "head" },
@@ -405,12 +435,13 @@ const DockedHeader = Page.component(
         ),
       ),
       PaletteTrigger(ui, {}),
+      OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
       Toolbar.Root(
         ui,
         store.topToolbar,
         { attrs: { class: "head-actions", "aria-label": "DevTools actions" } },
-        inspectionTools(ui, store, picking, xrayActive),
+        inspectionTools(ui, store, selection, picking, xrayActive),
         ui.option(store.controls.popout, (popout) =>
           Toolbar.Button(
             ui,
@@ -451,15 +482,15 @@ const workspaceClasses = {
 
 const WorkspaceBar = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
+    uses: { store: DevtoolsStore, selection: Selection },
+    follows: ({ store, selection }) => ({
       mainTabTick: store.mainTabs.tick,
       snapshot: store.snapshot,
-      picking: store.picking,
-      xrayActive: store.xrayActive,
+      picking: selection.picking,
+      xrayActive: selection.xrayActive,
     }),
   },
-  (_props: {}, { store }, ui, { snapshot, picking, xrayActive }) => {
+  (_props: {}, { store, selection }, ui, { snapshot, picking, xrayActive }) => {
     const isPopout = store.mode === "popout"
     const activeTab = store.mainTabs.instance.api.getValue() ?? "timeline"
     const classes = workspaceClasses[store.mode]
@@ -497,7 +528,7 @@ const WorkspaceBar = Page.component(
         }),
         ui.when(!isPopout, () => Tabs.Indicator(ui, store.mainTabs, { attrs: { class: "tab-ink" } })),
       ),
-      ui.when(isPopout, () => inspectionTools(ui, store, picking, xrayActive)),
+      ui.when(isPopout, () => inspectionTools(ui, store, selection, picking, xrayActive)),
     )
   },
 )
@@ -596,17 +627,17 @@ const WorkspaceTabs = Page.component(
 
 const Launcher = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      entries: store.entries,
+    uses: { store: DevtoolsStore, timeline: Timeline, lab: Lab },
+    follows: ({ store, timeline, lab }) => ({
+      entries: timeline.entries,
       snapshot: store.snapshot,
-      travelling: store.travelling,
-      networkProfile: store.networkProfile,
+      travelling: timeline.travelling,
+      networkProfile: lab.networkProfile,
     }),
   },
-  ({ claimed }: { claimed: boolean }, { store }, ui, { entries, snapshot, travelling, networkProfile }) => {
+  ({ claimed }: { claimed: boolean }, { store, timeline }, ui, { entries, snapshot, travelling, networkProfile }) => {
     const heldCount = snapshot?.held.length ?? 0
-    const failCount = entries.filter((e) => e.row.tone === "bad").length
+    const failCount = Iterable.size(Iterable.filter(entries, (e) => e.row.tone === "bad"))
 
     const frozenOverlay = () =>
       ui.when(travelling !== undefined, () =>
@@ -624,7 +655,7 @@ const Launcher = Page.component(
             ),
             ui.el(
               "button",
-              { class: "btn-warn", type: "button", on: { click: () => store.travelTo(undefined) } },
+              { class: "btn-warn", type: "button", on: { click: () => timeline.travelTo(undefined) } },
               "Back to live",
             ),
           ),
@@ -641,7 +672,7 @@ const Launcher = Page.component(
       onFalse: () => ({
         title: "Open Router DevTools",
         click: () => SubscriptionRef.set(store.open, true),
-        label: () => ui.el("span", { class: "count" }, String(entries.length)),
+        label: () => ui.el("span", { class: "count" }, String(entries.size)),
         held: `${heldCount} held`,
       }),
     })
