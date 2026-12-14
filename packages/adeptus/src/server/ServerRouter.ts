@@ -27,7 +27,7 @@ import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
-export { RenderIds, serializeLate, serializePayload } from "./document/RenderPayload"
+export { addressRenderIds, RenderIds, serializeLate, serializePayload } from "./document/RenderPayload"
 export { CurrentRequest, aborted } from "./Request"
 export type { HandlerOptions } from "./HandlerOptions"
 
