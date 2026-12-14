@@ -1,4 +1,4 @@
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef, Result } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Journal, Route, Router, Session } from "../src"
@@ -91,7 +91,10 @@ it("decodes BigInt params on initial navigation and closes the guard's attempt s
       load: ({ params }) => Effect.sync(() => { order.push("load"); return params.id }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/n/:id", route: page }]) })
-    router.subscribeRenderer(({ screen }) => { if (screen._tag === "Ready") order.push("draw") })
+    router.subscribeRenderer(({ screen }) => {
+      if (screen._tag === "Ready") order.push("draw")
+      return Result.succeed(undefined)
+    })
     yield* router.firstScreen
     yield* Deferred.await(finalized)
     expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", params: { id: 42n }, data: 42n })
@@ -142,8 +145,9 @@ it("interrupts an older navigation during Layer acquisition and still rotates af
     router.subscribeRenderer(({ screen }) => {
       if (screen._tag === "Loading" && failOnce) {
         failOnce = false
-        throw new Error("failed to draw the loading state")
+        return Result.fail(new Error("failed to draw the loading state"))
       }
+      return Result.succeed(undefined)
     })
     const navigation = yield* Effect.forkChild(Effect.flip(router.navigate("/team")))
     yield* Deferred.await(entered)

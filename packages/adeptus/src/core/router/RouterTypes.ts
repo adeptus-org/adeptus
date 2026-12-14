@@ -3,7 +3,7 @@
  * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
  * a `Router.Service` gives. `Router.make` builds one.
  */
-import type { Context, Effect, Fiber, Option, Stream } from "effect"
+import type { Context, Effect, Fiber, Option, Result, Stream } from "effect"
 import type { StoreShape } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
@@ -93,8 +93,9 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly snapshot: () => RouterState<Rt>
   /** Observers cannot cause a successful commit to fail. */
   readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
-  /** A renderer's synchronous drawing is part of the commit. */
-  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => void) => () => void
+  /** A renderer's synchronous drawing is part of the commit: it says whether it drew,
+   * and a failure it gives fails the commit (as a defect of its navigation). */
+  readonly subscribeRenderer: (render: (state: RouterState<Rt>) => Result.Result<void, unknown>) => () => void
   readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>

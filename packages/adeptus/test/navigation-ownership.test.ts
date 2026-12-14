@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Result } from "effect"
 import { expect, it, vi } from "vitest"
 import { Route, Router, Session } from "../src"
 import { Navigation, Renderer, Store } from "../src/advanced"
@@ -71,9 +71,8 @@ it("isolates subscriber defects and propagates a failed DOM commit to navigate",
   expect(followed).toBe(true)
   stop()
   const renderBug = new Error("DOM commit failed")
-  router.subscribeRenderer((state) => {
-    if (state.screen._tag === "Ready" && state.screen.routeId === "home") throw renderBug
-  })
+  router.subscribeRenderer((state) =>
+    state.screen._tag === "Ready" && state.screen.routeId === "home" ? Result.fail(renderBug) : Result.succeed(undefined))
   const exit = yield* Effect.exit(router.navigate("/"))
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(renderBug)
   expect(router.snapshot()).toMatchObject({ screen: { _tag: "Failed", href: "/" }, pending: null, origin: null })

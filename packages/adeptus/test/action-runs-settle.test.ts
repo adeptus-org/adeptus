@@ -1,6 +1,6 @@
 import * as ActionState from "../src/core/router/actions/ActionState"
 // Every run an action publishes as pending ends: a defect before its effect runs too.
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Result } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -80,9 +80,8 @@ describe("an action saved, whose drawing of done fails", () => {
     run((router) =>
       Effect.gen(function*() {
         const button = {}
-        router.subscribeRenderer((state) => {
-          if (state.actions["/#save"]?.status === "done") throw new Error("the renderer broke drawing done")
-        })
+        router.subscribeRenderer((state) =>
+          state.actions["/#save"]?.status === "done" ? Result.fail(new Error("the renderer broke drawing done")) : Result.succeed(undefined))
         const data = new FormData()
         data.set("intent", "save")
         const exit = yield* Effect.exit(router.submit("/", data, button))

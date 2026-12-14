@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Clock, Context, Deferred, Effect, Layer, Schema } from "effect"
+import { Clock, Context, Deferred, Effect, Layer, Schema, Result } from "effect"
 import { expect, it } from "vitest"
 import { Journal, Query, Route, ScreenId, Session } from "../src"
 import { Navigation, Store } from "../src/advanced"
@@ -121,9 +121,9 @@ it("keeps simultaneous changes private and compares each outlet against its own 
     }
     const primary = attach()
     const secondary = attach()
-    primary(initial, () => "mount")
-    secondary(updated, () => "mount")
-    primary(updated, () => "update")
+    primary(initial, () => Result.succeed("mount" as const))
+    secondary(updated, () => Result.succeed("mount" as const))
+    primary(updated, () => Result.succeed("update" as const))
     expect(events.map((event) => event.cause)).toEqual([
       "initial screen Ready",
       "initial screen Ready",
@@ -137,10 +137,10 @@ it("times and observes both draws without comparing states when only a journal i
     const events: Array<Draw> = []
     const outlet = document.createElement("main")
     const record = recording(outlet, collectDraws(events), yield* Clock.Clock)
-    record(initial, () => "mount")
+    record(initial, () => Result.succeed("mount" as const))
     record(updated, () => {
       outlet.setAttribute("data-ready", "")
-      return "update"
+      return Result.succeed("update" as const)
     })
     expect(events.map((event) => event.mutations)).toEqual([0, 1])
     for (const event of events) {
