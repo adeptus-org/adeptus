@@ -7,7 +7,6 @@ import { inspectedValue } from "./Inspect"
 import { KeptDrawing } from "./Kept"
 import { definitionOf, hostDefinition, nestedOwner } from "./Identity"
 import { localCells, type LocalState } from "./LocalState"
-import { componentRegions, liveNodes } from "./Nodes"
 import type { Component, TemplateRoot, TemplateElement } from "./Nodes"
 import type { TemplateUI } from "./Template"
 import type { Following } from "./Description"
@@ -146,11 +145,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       const inner: TemplateUI = reactive ? {
         ...tools,
         // A page may project regions into a component but the component cannot own them.
-        stream: (resource, branches, attrs) => {
-          const created = tools.stream(resource, branches, attrs)
-          componentRegions.add(created)
-          return created
-        },
+        stream: (resource, branches, attrs) => tools.stream(resource, branches, attrs).madeByComponent(),
       } : tools
       const again = (): TemplateRoot<N, CN> => boundary ?? rooted()
       const bind = (drawn: TemplateElement<N, CN>, now: Now<F>): TemplateElement<N, CN> => {
@@ -172,15 +167,13 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
           drawAgain: again,
         } } }
         // A transparent wrapper can draw a live child as its own root.
-        const nested = liveNodes.get(drawn)
-        if (reactive || nested) {
-          const { refs, names } = selected
-          const follows = refs ? names.map(name => following<HeldBy<F[typeof name]>>(refs[name], now[name])) : []
-          if (local) follows.push(local)
-          if (nested) follows.push(...nested.follows)
-          liveNodes.set(root, { follows, again })
-        }
-        return root
+        const nested = drawn.live
+        if (!reactive && !nested) return root
+        const { refs, names } = selected
+        const follows = refs ? names.map(name => following<HeldBy<F[typeof name]>>(refs[name], now[name])) : []
+        if (local) follows.push(local)
+        if (nested) follows.push(...nested.follows)
+        return { ...root, live: { follows, again } }
       }
       const rooted = (): TemplateRoot<N, CN> => {
         // An inspector can replace the props without calling the component again.

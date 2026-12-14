@@ -32,6 +32,10 @@ const branches = (routes: ReadonlyArray<MountedRoute>, layouts: ReadonlyArray<Se
     return branches(route.children, [...layouts, { route, parts }])
   })
 
+/** The pages of a frozen list of routes, ranked once: a cache of a pure function of an
+ * immutable value, which holds nothing else and goes with the list. Kept by identity, as
+ * the list is the tree's own and no two trees share one; a list that is not frozen may
+ * still change, and is ranked anew each time. */
 const compiled = new WeakMap<ReadonlyArray<MountedRoute>, ReadonlyArray<Selection>>()
 
 const pagesOf = (routes: ReadonlyArray<MountedRoute>): ReadonlyArray<Selection> => {

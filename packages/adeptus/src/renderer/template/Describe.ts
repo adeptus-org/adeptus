@@ -16,8 +16,8 @@ import type { RenderId } from "../Markers"
 import { InvalidTemplate } from "./errors"
 import { AttributeName, heardBy, TagName } from "./Description"
 import type { Described, Description, ElementDescription, TextDescription } from "./Description"
-import { componentRegions, liveNodes, pageResources, Region } from "./Nodes"
-import { definitionOf, identify, matchingParent, positionOf, resolveRoot, type Position, type Prior } from "./Identity"
+import { Region } from "./Nodes"
+import { definitionOf, matchingParent, positionOf, resolveRoot, type Position, type Prior } from "./Identity"
 import type { Attributes, TemplateNode, TemplateRoot } from "./Nodes"
 import type { ComponentTemplateMeta, InspectedDescription, RegionDescriptionMeta, TemplateTemplateMeta } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
@@ -181,7 +181,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
   ): Result.Result<ElementDescription, InvalidTemplate> => {
     const { node, definition, key, position, owner } = resolveRoot(source, slot, prior)
     const before = matchingParent(prior, node, position)
-    const live = Option.fromNullishOr(liveNodes.get(node))
+    const live = Option.fromNullishOr(node.live)
     if (Option.isSome(live) || owner !== undefined) unkept++
     // What only an inspector reads: carried on, only while one is.
     const inspected = writing.inspecting === true ? inspectedOf(node.inspected?.component, source.inspected?.template, slot) : undefined
@@ -200,8 +200,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
           ? visitAll(node.children, inside, before)
           : Result.succeed<ReadonlyArray<Description>>(textareaValue === "" ? [] : [{ _tag: "Text", text: textareaValue }]),
       }),
-      ({ tag, attributes, children }) =>
-        Result.tap(
+      ({ tag, attributes, children }): Result.Result<ElementDescription, InvalidTemplate> =>
           Result.liftPredicate(
             {
               _tag: "Element" as const,
@@ -221,14 +220,12 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
                 ),
               }))),
               ...(inspected === undefined ? {} : { inspected }),
+              // An HTML-only write never reconciles a mount: it needs no identity.
+              ...(writing.server ? {} : { identity: { definition, host: node[definitionOf], key, position, token: owner } }),
             },
             (described) => !voidTags.has(described.tag) || described.children.length === 0,
             () => invalid("VoidChildren", tag),
           ),
-          (described) => {
-            if (!writing.server) identify(described, { definition, host: node[definitionOf], key, position, token: owner })
-          },
-        ),
     )
   }
 
@@ -273,7 +270,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
 
   const region = (node: Region<unknown, unknown>, parent: Prior | undefined, slot: Position): Result.Result<ElementDescription, InvalidTemplate> => {
     const name = node.name
-    if (!node.belongsTo(pageResources.get(root))) return Result.fail(invalid("UnknownResource", name))
+    if (!node.belongsTo(root.resources)) return Result.fail(invalid("UnknownResource", name))
     const state = node.state
     const occurrence = Option.getOrElse(MutableHashMap.get(occurrences, name), () => 0)
     MutableHashMap.set(occurrences, name, occurrence + 1)
@@ -301,8 +298,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
       (wrapper) =>
         Result.map(children, (drawn) => {
           const inspected = writing.inspecting === true ? { ...wrapper.inspected, region: regionMeta() } : undefined
-          const described: ElementDescription = { ...wrapper, children: drawn, ...(inspected === undefined ? {} : { inspected }) }
-          if (!writing.server) identify(described, { position: place })
+          const described: ElementDescription = { ...wrapper, children: drawn, ...(inspected === undefined ? {} : { inspected }), ...(writing.server ? {} : { identity: { position: place } }) }
           return described
         }),
     )
@@ -357,7 +353,8 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     unkept++
     return Result.map(
       element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, "data-router-region": id }, children: [] }, "region", undefined, slot),
-      (wrapper) => ({ ...wrapper, children: [], preserveChildren: true }),
+      // Told apart by its region's id alone, as it was drawn: no identity of its wrapper's.
+      (wrapper) => ({ ...wrapper, identity: undefined, children: [], preserveChildren: true }),
     )
   }
 
@@ -375,7 +372,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
         if (within === "region") {
           return Result.fail(invalid(refusedIn.region, inner.name))
         }
-        if (within === "component" && componentRegions.has(inner)) {
+        if (within === "component" && inner.ofComponent) {
           return Result.fail(invalid(refusedIn.component, inner.name))
         }
         return Result.map(region(inner, parent, slot), (described) => [described])
