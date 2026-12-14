@@ -1,7 +1,8 @@
 import { slider, type SliderOptions } from "@ui-sdk/core/slider"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
-import { createParts, makePrimitive, partEl, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import type { PrimitiveParts } from "../handle"
+import { createParts, localPrimitive, makePrimitive, partEl, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type SliderHandle<V extends number | number[] = number | number[]> = PrimitiveHandle<typeof slider, V>
 
@@ -28,7 +29,7 @@ export interface SliderThumbOptions<CN = never> {
  */
 function Thumb<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>>(
   ui: Page.TemplateUI,
-  handle: SliderHandle,
+  handle: PrimitiveParts<typeof slider>,
   options?: SliderThumbOptions<CN>,
   ...children: C
 ) {
@@ -52,6 +53,8 @@ export const Slider = {
   primitive: slider,
   make: <V extends number | number[] = number>(options: PrimitiveInit<SliderOptions<V>>) =>
     makePrimitive<typeof slider, V>(slider, options),
+  local: <V extends number | number[] = number>(options: PrimitiveInit<SliderOptions<V>>) =>
+    localPrimitive<typeof slider, V>(slider, options),
   ...parts,
   Thumb,
 } as const

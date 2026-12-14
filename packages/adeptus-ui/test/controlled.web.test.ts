@@ -6,7 +6,7 @@ import { Navigation } from "@adeptus/core/advanced"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "vitest"
-import { SegmentedControl, Switch, resolvePart } from "../src/index"
+import { Dialog, SegmentedControl, Switch, resolvePart } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
@@ -30,9 +30,8 @@ const mount = Effect.fnUntraced(function*(draw: (ui: Page.TemplateUI) => Templat
 it("keeps two selectors on one ref, retaining the same focused item without echoing external updates", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const unit = yield* SubscriptionRef.make<Unit>("C")
-    const onValueChange = vi.fn((value: Unit | null) => {
-      for (const next of Option.toArray(Option.fromNullOr(value))) Effect.runSync(SubscriptionRef.set(unit, next))
-    })
+    const onValueChange = vi.fn((value: Unit | null) =>
+      Effect.forEach(Option.toArray(Option.fromNullOr(value)), next => SubscriptionRef.set(unit, next)))
     const controls = yield* Effect.forEach(["header", "dialog"], id =>
       SegmentedControl.make<Unit>({ id, value: "C", onValueChange }))
     const Selectors = Page.component(
@@ -157,7 +156,7 @@ it("keeps local controllers only on committed roots, including rebinds of an aut
 
     const visible = yield* SubscriptionRef.make(true)
     const checked = yield* SubscriptionRef.make(true)
-    const onCheckedChange = (next: boolean) => Effect.runSync(SubscriptionRef.set(checked, next))
+    const onCheckedChange = (next: boolean) => SubscriptionRef.set(checked, next)
     const mounted = vi.fn()
     const bind = Page.ref<HTMLButtonElement, { checked: boolean }>()((_, props) =>
       Effect.sync(() => { mounted(props.checked) }))
@@ -186,3 +185,57 @@ it("keeps local controllers only on committed roots, including rebinds of an aut
     }))
     expect(controller.getChecked()).toBeUndefined()
   })))
+
+it("opens a local dialog, which has no root, through its component's state", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const Invite = Page.component({
+      state: () => ({ open: false, dialog: Dialog.local({ id: "invite", open: false }) }),
+    }, (_props: {}, _services, ui) => {
+      const { open, dialog } = ui.state.value
+      return dialog.render({ open, onOpenChange: next => ui.state.update(s => ({ ...s, open: next })) }, () =>
+        ui.el("section", {},
+          Dialog.Trigger(ui, dialog, {}, "Invite"),
+          Dialog.Content(ui, dialog, {}, Dialog.Title(ui, dialog, {}, "Invite people"))))
+    })
+    const root = yield* mount(ui => ui.el("main", {}, Invite(ui, {})))
+    const trigger = () => root.querySelector<HTMLButtonElement>('[data-slot="dialog-trigger"]')
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    expect(root.querySelector("h2")).toBeNull()
+    trigger()?.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("h2")?.textContent).toBe("Invite people"))
+    expect(trigger()?.hasAttribute("data-open")).toBe(true)
+  }))))
+
+// A scoped control redraws only where a component follows its tick. Where
+// nothing does, the log says which control and how to follow it.
+const staleWarnings = () => {
+  const logged = vi.fn()
+  for (const method of ["log", "info", "warn", "error"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: ReadonlyArray<unknown>) => logged(args.join(" ")))
+  }
+  return () => logged.mock.calls.flat().filter(line => String(line).includes("nothing drew it again"))
+}
+
+it.each([
+  ["a template that does not follow its tick", false, 1],
+  ["a component that follows its tick", true, 0],
+] as const)("says once when a changed control is drawn by %s", (_name, follows, warnings) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const stale = staleWarnings()
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()))
+    const dialog = yield* Dialog.make({ id: `invite-${follows}`, defaultOpen: false })
+    const draw = (ui: Page.TemplateUI) =>
+      ui.el("section", {},
+        Dialog.Trigger(ui, dialog, {}, "Invite"),
+        Dialog.Content(ui, dialog, {}, Dialog.Title(ui, dialog, {}, "Invite people")))
+    const Followed = Page.component({ uses: {}, follows: () => ({ dialog: dialog.tick }) }, (_props: {}, _s, ui) => draw(ui))
+    const root = yield* mount(ui => follows ? Followed(ui, {}) : draw(ui))
+    const trigger = () => root.querySelector<HTMLButtonElement>('[data-slot="dialog-trigger"]')
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    trigger()?.click()
+    yield* Effect.sleep("1500 millis")
+    dialog.instance.api.setOpen(false)
+    yield* Effect.sleep("1500 millis")
+    expect(stale()).toHaveLength(warnings)
+    expect(root.querySelector("h2") !== null).toBe(false)
+  }))), 10_000)

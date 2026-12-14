@@ -2,6 +2,12 @@
 
 Use headless controls inside Adeptus templates. Each component exposes a scoped handle and functions for its parts. Your app owns the markup around those parts and the styling.
 
+> **Experimental.** The behavior of every control (its state, ARIA, focus and keys) comes from [`@ui-sdk/core`](https://www.npmjs.com/package/@ui-sdk/core), a third-party library licensed under Apache-2.0 that is still in beta. `@adeptus/ui` adapts it to Adeptus templates: it chooses each part's element, wires its attributes, handlers and refs, and ties its lifetime to an Effect `Scope`. Because the SDK can change between betas, `@adeptus/ui` pins one exact version and moves to a new one only with a release of its own, after its part catalog and keyboard pattern tests pass. Expect breaking changes until the SDK reaches 1.0, which `@adeptus/ui` will then depend on with a caret range.
+
+| `@adeptus/ui` | `@ui-sdk/core` | `@adeptus/core` | `effect` |
+| --- | --- | --- | --- |
+| 0.1.3 | 0.1.0-beta.25 (exact) | 0.1.3 | ^4.2.0 |
+
 Install the controls alongside Adeptus and Effect.
 
 ```sh
@@ -10,14 +16,15 @@ npm install effect@4.2.0 @adeptus/core@0.1.3 @adeptus/ui@0.1.3
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Every `make` takes a required `id`: the server and the browser draw the parts with it, so give each control on a page its own fixed ID, such as `Switch.make({ id: "compact" })`.
 
-For a controlled switch or segmented control owned by a single component, allocate `Switch.local({ id, checked })` or `SegmentedControl.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback. Update your state from the callback. The root ref activates the control on mount and releases its observers on detach. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription.
+Every control also has `local`, for a control owned by a single component: allocate `Switch.local({ id, checked })`, `Dialog.local({ id, open: false })` or `Tabs.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback, and update your state from the callback: a local control redraws only when its component does, so control every value it changes. The control starts when its first part mounts and releases its observers once none is mounted. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription. A `make` control redraws only where a `Page.component` follows its tick, as in `follows: () => ({ invite: invite.tick })`; when it changes on the page and nothing draws it again within a second, it logs a warning naming its id.
+
+A callback such as `onCheckedChange` or `onOpenChange` may return an Effect instead of running one: return `ui.state.update(…)` or `SubscriptionRef.set(…)` directly. The control runs it at once on a fiber of its own, with the services of whoever created it (the scope of `make`, or the page that draws a `local` control), and interrupts it when the control goes away. An action, such as a Menu's `onAction` or a Close part's `action`, may return an Effect too: the part stays pending until it ends, and a failure keeps it open with the error in its state.
 
 ## Style a switch
 
 Pass HTML attributes, listeners and refs in the part's `attrs` option. Use `slotProps` for inputs specific to a part, such as the tab value in `Tabs.Tab(ui, tabs, { slotProps: { value: "activity" }, attrs: { class: "tab" } }, "Activity")`.
 
 ```ts
-import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
@@ -31,7 +38,7 @@ export const Compact = Page.component({
   return toggle.render({
     checked,
     onCheckedChange: value =>
-      Effect.runSync(ui.state.update(s => ({ ...s, checked: value }))),
+      ui.state.update(s => ({ ...s, checked: value })),
   }, () => Switch.Root(ui, toggle,
     { attrs: { class: "density", "aria-label": "Compact mode" } },
     Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
@@ -62,6 +69,103 @@ Set `disabled`, `readOnly` or `required` to add `data-disabled`, `data-readonly`
 | `Dialog.Trigger` | `[aria-haspopup="dialog"]` | `[data-open]`, `[data-closed]` |
 
 For any other part, locate its `data-slot` in the browser's Elements panel and watch its attributes as you interact. The installed SDK describes the naming conventions under “Naming” in `node_modules/@ui-sdk/core/docs/core.md`.
+
+## Submit a control with a form
+
+A control that holds a value, such as a switch, checkbox, radio group, select, slider or segmented control, has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and current value into the form's `FormData`. Give the control a `name` and draw that part inside the `<form>`, next to the visible parts.
+
+```ts
+const newsletter = Switch.local({ id: "newsletter", name: "newsletter", checked: false })
+// Inside a form, within newsletter.render({ checked, onCheckedChange }, () => …)
+Switch.Root(ui, newsletter, { attrs: { "aria-label": "Newsletter" } }, Switch.Thumb(ui, newsletter))
+Switch.Input(ui, newsletter)
+```
+
+A checked switch submits `newsletter=on`, and an unchecked one submits nothing, like a native checkbox. Set `value` to submit something else, and `form` to tie the input to a form elsewhere on the page.
+
+## Choose a local or a scoped control
+
+| | `X.local({ id, … })` | `X.make({ id, … })` |
+| --- | --- | --- |
+| Lives | in one `Page.component`'s `state` | in a layer, for as long as its `Scope` |
+| Draws again | when its component's state changes | where a component follows `handle.tick` |
+| Use for | a control only that component reads | a control several components or a service read |
+
+Draw a scoped control in a `Page.component` that follows its tick, such as `follows: ({ settings }) => ({ invite: settings.invite.tick })`.
+
+## Show a toast
+
+`Toast` from `@adeptus/ui/toast` shows toasts as Effects. Draw a region with `Toast.make` and its parts once, then call `Toast.success("Saved")`, `Toast.error(…)` or `Toast.dismiss(id)` from any Effect. `Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" })` follows an Effect from a loading toast to its outcome without changing its result. `Toast.makeToaster()` makes a second queue; pass its `toaster` to the region that shows it.
+
+## Choose a part's element
+
+Each part draws a fixed element that matches its role, listed below. A part with other elements of the same meaning lets a call pick one with `as`: titles and headings take any level, as in `Dialog.Title(ui, dialog, { as: "h1" }, "Invite")`, and a nested `NavigationMenu.Root` can be a `div` instead of a `nav`. Build your own primitive's parts with `createParts`, `partEl`, `whenPart`, `resolvePart` and `readPartState` from `@adeptus/ui/primitive`. A slot spec's `as` lists the elements a call may choose, and `heading("h2")` makes a heading part.
+
+## Every control and its parts
+
+Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so.
+
+| Control | Parts |
+| --- | --- |
+| `Accordion` | Header `h3`, Item `div`, Panel, Root `div`, Trigger `button` |
+| `AlertDialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `span`, Title `h3`, Trigger `button` |
+| `Autocomplete` | Arrow `span`, Clear `button`, Content, Empty `div`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, Label `label`, List `div`, Separator `hr`, Status `div`, Trigger `button`, Viewport |
+| `Avatar` | Fallback `div`, Image `img`, Root `div` |
+| `Button` | Root `button` |
+| `Calendar` | Day, Grid `div`, Heading `h3`, MonthSelect `select`, Next `button`, Previous `button`, Root `div`, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
+| `Carousel` | Content `div`, Indicator `span`, IndicatorGroup `div`, Item `div`, Next `button`, PlayToggle `button`, Previous `button`, Root `div`, Viewport `div` |
+| `Checkbox` | Indicator `span`, Input `input`, Root `button` |
+| `CheckboxGroup` | Group `div`, GroupInput `input` |
+| `Collapsible` | Panel `div`, Root `div`, Trigger `button` |
+| `ColorPicker` | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div` |
+| `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create `div`, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
+| `Command` | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div` |
+| `DateInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `DatePicker` | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
+| `Dialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport |
+| `Drawer` | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport |
+| `Field` | Control `div`, Description `p`, Error `div`, Label `label`, Root `div` |
+| `FieldGroup` | Group `div` |
+| `FieldSet` | Description `p`, Legend `legend`, Set `fieldset` |
+| `FileInput` | Dropzone `div`, Input `input`, Item `div`, ItemRemove, List `div`, Root `div`, Trigger `button` |
+| `HoverCard` | Arrow `span`, Content, Trigger `button` |
+| `ImageCropper` | Flip `button`, Grid `div`, Handle `div`, Image `img`, Root `div`, Rotate `button`, Selection `div`, Viewport `div`, Zoom `button` |
+| `Input` | Root `input` |
+| `InputGroup` | Clear `button`, Group `div` |
+| `Label` | Root `label` |
+| `Listbox` | FormInput `input`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `div`, Root `div`, Separator `hr`, ValueInput `input` |
+| `Menu` | Arrow `span`, CheckboxItem `div`, Content, ContextTrigger `div`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `span`, RadioGroup `div`, RadioItem `div`, Separator `hr`, Shortcut `span`, Trigger `button`, Viewport |
+| `Menubar` | Root `div` |
+| `Meter` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
+| `NavigationMenu` | Content, Indicator `span`, Item `li`, Link `a`, LinkIcon `span`, List `ul`, Root `nav`, Trigger `button`, Viewport `div` |
+| `NumberInput` | Control `input`, Decrement `button`, Group `div`, HiddenInput `input`, Increment `button`, Root `div`, ScrubArea `div`, ScrubAreaCursor `div` |
+| `OtpInput` | Control `input`, Group `div`, Root `div`, Separator `hr`, Slot `div` |
+| `Pagination` | Ellipsis `span`, First `a` or `button`, Item `div`, Last `a` or `button`, Link `a` or `button`, List `div`, Next `a` or `button`, Previous `a` or `button`, Root `nav` |
+| `PasswordInput` | Control `div`, Root `div`, Toggle `button` |
+| `Popover` | Arrow `span`, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h3`, Trigger `button`, Viewport |
+| `Progress` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
+| `RadioGroup` | Group `div`, Indicator `span`, Input `input`, Root `button` |
+| `Rating` | Input `input`, Item `div`, Radio `input`, Root `div` |
+| `Resizable` | Handle `div`, Panel `div`, Root `div` |
+| `ScrollArea` | Content `div`, Corner `div`, Root `div`, ScrollToEnd `button`, Scrollbar `div`, Thumb `span`, Viewport `div` |
+| `SegmentedControl` | Indicator `span`, Input `input`, Item `button`, Root `div` |
+| `Select` | Arrow `span`, Clear `button`, Content, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, ScrollDownArrow `div`, ScrollUpArrow `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `div`, ValueIcon `span`, ValueInput `input`, Viewport |
+| `Separator` | Root `div` |
+| `Slider` | Control `div`, Indicator `div`, Input `input`, Root `div`, Thumb `div`, ThumbInput `input`, Track `div`, Value `output` |
+| `Switch` | Input `input`, Root `button`, Thumb `span` |
+| `Tabs` | Indicator `span`, List `div`, Panel `div`, Root `div`, Tab `button`, TabIcon `span` |
+| `Textarea` | Root `textarea` |
+| `TimeInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `Timeline` | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3` |
+| `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress `div`, Region `div`, Root `div`, Title `h3` |
+| `Toggle` | Icon `span`, Root `button` |
+| `ToggleGroup` | Group `div` |
+| `TokenInput` | Editor `div`, FormInput `input`, Root `div`, Token `div`, TokenRemove `button` |
+| `Toolbar` | Button `button`, Group `div`, Input `input`, Link `a`, Root `div`, Separator `hr` |
+| `Tooltip` | Arrow `span`, Content `div`, Shortcut `kbd`, Trigger `button` |
+| `Tree` | Checkbox `div`, Group `div`, Indicator `span`, Item `div`, Label `label`, Root `div` |
+| `TriggerMenu` | Content, Empty `div`, Group `div`, GroupLabel `div`, Hint `div`, Input `input`, Item `div`, ItemIcon `span`, List `div`, Separator `hr`, Status `div` |
+| `Waterfall` | Axis `div`, Bar `div`, Cell `div`, ColumnHeader `div`, HeaderRow `div`, Indicator `span`, Mark `div`, Root `div`, Row `div`, RowHeader `div`, Tick `div` |
 
 See the [trajectory switch](https://github.com/adeptus-org/adeptus/tree/main/examples/orbit/src/map.ts) and [metric selector](https://github.com/adeptus-org/adeptus/tree/main/examples/orbit/src/telemetry.ts) in Orbit.
 

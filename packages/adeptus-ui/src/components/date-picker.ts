@@ -1,5 +1,5 @@
 import { datePicker, type DatePickerOptions } from "@ui-sdk/core/date-picker"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DatePickerHandle = PrimitiveHandle<typeof datePicker>
 
@@ -13,7 +13,7 @@ const datePickerParts = createParts(datePicker, {
   hint: "div",
   clear: { tag: "button", defaultAttrs: { type: "button" } },
   preset: { tag: "button", defaultAttrs: { type: "button" } },
-  heading: "h3",
+  heading: heading("h3"),
   previous: { tag: "button", defaultAttrs: { type: "button" } },
   next: { tag: "button", defaultAttrs: { type: "button" } },
   "month-select": "select",
@@ -28,6 +28,7 @@ const datePickerParts = createParts(datePicker, {
 export const DatePicker = {
   primitive: datePicker,
   make: (options: PrimitiveInit<DatePickerOptions>) => makePrimitive(datePicker, options),
+  local: (options: PrimitiveInit<DatePickerOptions>) => localPrimitive(datePicker, options),
   ...datePickerParts,
 } as const
 

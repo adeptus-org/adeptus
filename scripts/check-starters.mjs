@@ -55,6 +55,7 @@ async function exercise(project, template, mode) {
     await page.getByRole("link", { name: "All trails" }).click()
     await page.getByRole("link", { name: "Dapa" }).click()
     await page.getByRole("heading", { name: "Notes for Dapa" }).waitFor()
+    if (!site) await page.waitForFunction(() => document.activeElement?.textContent === "Notes for Dapa")
     assert.equal(await page.title(), "Notes for Dapa")
     if (!site) assert.ok(await page.evaluate(() => window.currentDocument === document))
     if (template === "app" && mode === "dev") {
@@ -95,7 +96,7 @@ async function checkStaticPages(project, hydrate) {
     const html = await text(join(project, "dist", path, "index.html"))
     assert.match(html, /<title>[^<]+<\/title>/)
     assert.match(html, /href="\/assets\/[^"]+\.css"/)
-    if (path === "trails/La Cumbre") assert.match(html, /<h1>Notes for La Cumbre<\/h1>/)
+    if (path === "trails/La Cumbre") assert.match(html, /<h1 [^>]*data-router-focus[^>]*>Notes for La Cumbre<\/h1>/)
     if (hydrate) assert.match(html, /id="router-state"/)
     else assert.doesNotMatch(html, /<script\b|router-state/)
   }

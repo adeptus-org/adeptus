@@ -1,5 +1,5 @@
 import { tooltip, type TooltipOptions } from "@ui-sdk/core/tooltip"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TooltipHandle = PrimitiveHandle<typeof tooltip>
 
@@ -13,6 +13,7 @@ const parts = createParts(tooltip, {
 export const Tooltip = {
   primitive: tooltip,
   make: (options: PrimitiveInit<TooltipOptions>) => makePrimitive(tooltip, options),
+  local: (options: PrimitiveInit<TooltipOptions>) => localPrimitive(tooltip, options),
   ...parts,
 } as const
 

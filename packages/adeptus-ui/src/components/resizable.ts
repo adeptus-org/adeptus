@@ -1,5 +1,5 @@
 import { resizable, type ResizableOptions } from "@ui-sdk/core/resizable"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ResizableHandle = PrimitiveHandle<typeof resizable>
 
@@ -12,6 +12,7 @@ const resizableParts = createParts(resizable, {
 export const Resizable = {
   primitive: resizable,
   make: (options: PrimitiveInit<ResizableOptions>) => makePrimitive(resizable, options),
+  local: (options: PrimitiveInit<ResizableOptions>) => localPrimitive(resizable, options),
   ...resizableParts,
 } as const
 

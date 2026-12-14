@@ -12,8 +12,8 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { activation, handoff, type PrimitiveParts } from "./handle"
-export { makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
+import { activation, drawn, handoff, type PrimitiveParts, runs } from "./handle"
+export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
 type ElementEvents = NonNullable<Attributes["on"]>
@@ -23,6 +23,14 @@ type Activation = PrimitiveParts<Primitive>[typeof activation]
 const bindPartRef = Page.ref<HTMLElement, { readonly part: Part; readonly active: Activation }>()(
   Effect.fnUntraced(function*(element, { part, active }) {
     for (const start of Option.toArray(active)) yield* start
+    // A part is one element. Two on the page at once share its state and focus,
+    // as repeated parts do when nothing, such as an id or a value, tells them apart.
+    if (part.el !== undefined && part.el !== element && part.el.isConnected) {
+      yield* Effect.logWarning(
+        `The part "${part.slot}" is drawn on two elements at once, so they act as one. ` +
+          `Give each its own slotProps, such as a distinct id.`,
+      )
+    }
     return yield* Effect.acquireRelease(
       Effect.sync(() => {
         const attach = coreRef(part, { by: "framework", attaches: "all" })
@@ -147,14 +155,20 @@ type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
 
 const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
   const publish = handle[handoff]
-  const props = slotProps ?? {}
+  const props = handle[runs](slot, slotProps ?? {})
   const part = handle.instance.part(slot, props, publish !== undefined)
   const commit = publish && (() => {
     commitPart(part, props)
     publish()
   })
-  const active = Option.filter(handle[activation], () => slot === "root")
+  const active = handle[activation]
   return { part, props, present: isPresent(part, props), commit, active }
+}
+
+// Drawing a part, unlike reading it, tells the control it was drawn again.
+const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
+  handle[drawn]()
+  return resolve(handle, slot, slotProps)
 }
 
 /** Resolves a slot `Part` and checks presence.
@@ -194,7 +208,7 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = resolve(handle, slot, config.slotProps)
+  const slotPart = drawPart(handle, slot, config.slotProps)
   return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
 }
 
@@ -224,7 +238,7 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = resolve(handle, slot, config.slotProps)
+  const slotPart = drawPart(handle, slot, config.slotProps)
   return ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children))
 }
 
@@ -238,14 +252,22 @@ export type SlotSpec =
     readonly tag: HtmlTag
     /** Drawn instead of `tag` while the primitive gives the part no `href`. */
     readonly unlinked?: HtmlTag
+    /** Other elements the part means the same as, which a call can choose with `as`. */
+    readonly as?: ReadonlyArray<HtmlTag>
     readonly optional?: boolean
     readonly defaultAttrs?: Record<string, Attr>
   }
+
+const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
+
+/** A heading part drawn at `tag` unless a call picks another level with `as`. */
+export const heading = <T extends (typeof headingLevels)[number]>(tag: T) => ({ tag, as: headingLevels })
 
 type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S
   : S extends { readonly tag: infer T extends HtmlTag; readonly unlinked: infer U extends HtmlTag } ? T | U
   : S extends { readonly tag: infer T extends HtmlTag } ? T
   : never
+type AlternateTagOf<S extends SlotSpec> = S extends { readonly as: ReadonlyArray<infer A extends HtmlTag> } ? A : never
 type IsOptionalSlot<S extends SlotSpec> = S extends { readonly optional: true } ? true : false
 
 type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
@@ -256,32 +278,48 @@ export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, 
   & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> }
   & ({} extends Props ? { readonly slotProps?: Props } : { readonly slotProps: Props })
 
-type PartArguments<T extends HtmlTag, Props, CN, C extends Children> = {} extends Props
-  ? [options?: PartCallOptions<T, Props, CN>, ...children: C]
-  : [options: PartCallOptions<T, Props, CN>, ...children: C]
+// A part with other elements of the same meaning lets the call pick one.
+type TagOption<T extends HtmlTag, Alternates extends HtmlTag> = [Alternates] extends [never] ? {}
+  : { readonly as?: T }
 
-export type RequiredPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+type PartArguments<T extends HtmlTag, Props, CN, C extends Children, Alternates extends HtmlTag> = {} extends Props
+  ? [options?: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
+  : [options: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
+
+export type RequiredPartFn<
+  P extends Primitive,
+  T extends HtmlTag,
+  S extends SlotName<P> = SlotName<P>,
+  Alternates extends HtmlTag = never,
+> = <
   CN = never,
   const C extends Children = Children,
+  As extends T | Alternates = T,
 >(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
-  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+  ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
-export type OptionalPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+export type OptionalPartFn<
+  P extends Primitive,
+  T extends HtmlTag,
+  S extends SlotName<P> = SlotName<P>,
+  Alternates extends HtmlTag = never,
+> = <
   CN = never,
   const C extends Children = Children,
+  As extends T | Alternates = T,
 >(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
-  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+  ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
 export type PartsMap<P extends Primitive, S extends Readonly<Record<string, SlotSpec>>> = {
   readonly [K in keyof S & SlotName<P> as PascalCase<K>]: IsOptionalSlot<S[K]> extends true
-    ? OptionalPartFn<P, SlotTagOf<S[K]>, K>
-    : RequiredPartFn<P, SlotTagOf<S[K]>, K>
+    ? OptionalPartFn<P, SlotTagOf<S[K]>, K, AlternateTagOf<S[K]>>
+    : RequiredPartFn<P, SlotTagOf<S[K]>, K, AlternateTagOf<S[K]>>
 }
 
 const toPascal = (slot: string): string =>
@@ -305,7 +343,8 @@ export function createParts<
   const parts: Record<string, unknown> = {}
 
   for (const [slotName, spec] of Object.entries(slots)) {
-    const tag = typeof spec === "string" ? spec : spec.tag
+    const fixed = typeof spec === "string" ? spec : spec.tag
+    const alternates = typeof spec === "string" ? [] : spec.as ?? []
     const unlinked = typeof spec === "string" ? undefined : spec.unlinked
     const optional = typeof spec === "object" && spec.optional === true
     const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
@@ -313,9 +352,10 @@ export function createParts<
     const fn = (
       ui: Page.TemplateUI,
       handle: PrimitiveParts<Primitive>,
-      options?: PartCallOptions<HtmlTag, object, unknown>,
+      options?: PartCallOptions<HtmlTag, object, unknown> & { readonly as?: HtmlTag },
       ...children: ReadonlyArray<Child<unknown, unknown>>
     ) => {
+      const tag = alternates.find(alternate => alternate === options?.as) ?? fixed
       const attrs = defaultAttrs
         ? { ...defaultAttrs, ...options?.attrs }
         : options?.attrs
@@ -323,7 +363,7 @@ export function createParts<
       if (unlinked === undefined) {
         return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
       }
-      const slotPart = resolve(handle, slotName, config.slotProps)
+      const slotPart = drawPart(handle, slotName, config.slotProps)
       const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, children)
       return optional ? ui.when(slotPart.present, draw) : draw()
     }

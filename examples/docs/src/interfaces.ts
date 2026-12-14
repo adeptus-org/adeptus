@@ -131,6 +131,10 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
         body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.3.tgz) and place it next to your Quick start app's `package.json`. It shares your app's copies of `@adeptus/core` and `effect`. You can pull a single primitive from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
         code: `npm install ./adeptus-ui-0.1.3.tgz`,
+        callout: {
+          kind: "warning",
+          body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25 in 0.1.3). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
+        },
       },
       {
         id: "control-lifetime",
@@ -145,8 +149,7 @@ const makeFilters = Effect.gen(function* () {
   const toggle = yield* Switch.make({
     id: "show-archived",
     checked: false,
-    onCheckedChange: next =>
-      Effect.runSync(SubscriptionRef.set(archived, next)),
+    onCheckedChange: next => SubscriptionRef.set(archived, next),
   })
   return { archived, toggle }
 })
@@ -258,6 +261,46 @@ export const app = WebRouter.define({
 .filter[aria-checked="true"] > span::before {
   transform: translateX(0.8rem);
 }`,
+      },
+      {
+        id: "local-control",
+        title: "Keep a control in one component",
+        body: "Every control also has `local`, for a control that only one component reads. Allocate it in the component's `state`, pass the current value and its change callback to `render`, and return the state update from the callback: the control runs the Effect a callback returns. A local control redraws when its component's state changes, so control every value it changes. A control that several components read belongs in a layer, made with `make`, and each component that draws it follows its `tick`, like `follows: ({ filters }) => ({ toggle: filters.toggle.tick })`; a control that changes where nothing follows its tick says so in the browser's log.",
+        file: "src/invite.ts",
+        code: `import { Dialog } from "@adeptus/ui/dialog"
+import { Page } from "@adeptus/core/web"
+
+export const Invite = Page.component({
+  state: () => ({ open: false, dialog: Dialog.local({ id: "invite", open: false }) }),
+}, (_, __, ui) => {
+  const { open, dialog } = ui.state.value
+  return dialog.render({
+    open,
+    onOpenChange: next => ui.state.update(s => ({ ...s, open: next })),
+  }, () => ui.el("section", {},
+    Dialog.Trigger(ui, dialog, {}, "Invite"),
+    Dialog.Content(ui, dialog, {},
+      Dialog.Title(ui, dialog, {}, "Invite people"),
+      Dialog.Close(ui, dialog, {}, "Done"))))
+})`,
+      },
+      {
+        id: "form-controls",
+        subsection: true,
+        title: "Submit a control with a form",
+        body: "A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form's `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: \"newsletter\", name: \"newsletter\" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control's parts and the element each one draws.",
+      },
+      {
+        id: "toasts",
+        subsection: true,
+        title: "Show a toast",
+        body: "Draw a toast region once with `Toast.make` and its parts, then show toasts from any Effect: `Toast.success(\"Saved\")`, `Toast.error(...)`, `Toast.dismiss(id)`. `Toast.track({ loading: \"Saving\", success: \"Saved\", error: \"Not saved\" })` follows an Effect from a loading toast to its outcome without changing its result.",
+        file: "src/save.ts",
+        code: `import { Effect } from "effect"
+import { Toast } from "@adeptus/ui/toast"
+
+export const save = (write: Effect.Effect<void, string>) =>
+  write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))`,
       },
       {
         id: "available-primitives",

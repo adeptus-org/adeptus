@@ -1,6 +1,13 @@
-import { Effect } from "effect"
+import { Effect, Predicate } from "effect"
 import { describe, expect, it } from "vitest"
 import { Accordion, Dialog, SegmentedControl, Slider, Switch, Tabs, Tooltip, resolvePart } from "../src/index"
+import * as UI from "../src/index"
+
+it("offers every control both scoped and local in Page.component state", () => {
+  const controls = Object.entries(UI).filter(([, value]) => Predicate.hasProperty(value, "make"))
+  expect(controls.length).toBeGreaterThan(50)
+  expect(controls.filter(([, value]) => !Predicate.hasProperty(value, "local")).map(([name]) => name)).toEqual([])
+})
 
 describe("headless UI primitives", () => {
   it("creates scoped handles and cleans up automatically on Scope close", async () => {

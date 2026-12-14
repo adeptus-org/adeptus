@@ -164,7 +164,18 @@ async function checkReader(browser, baseURL) {
   await page.goto("/docs/")
   await page.locator("html[data-enhanced]").waitFor()
   assert.equal(await page.locator("h1").textContent(), "Introduction")
-  await page.getByRole("button", { name: "Copy page as Markdown" }).click()
+  // A control's spoken name starts with the words people see on it, so voice users can say them.
+  const mismatched = await page.evaluate(() =>
+    [...document.querySelectorAll("button[aria-label], a[aria-label]")]
+      .filter((el) => el.checkVisibility())
+      .map((el) => {
+        const shown = el.cloneNode(true)
+        for (const hidden of shown.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
+        return [el.getAttribute("aria-label"), shown.textContent.trim().replace(/\s+/g, " ")]
+      })
+      .filter(([label, text]) => text !== "" && !label.toLowerCase().startsWith(text.toLowerCase().replace(/…$/, ""))))
+  assert.deepEqual(mismatched, [])
+  await page.getByRole("button", { name: "Copy as Markdown" }).click()
   const markdown = await page.evaluate(() => window.copied)
   assert.ok(markdown.startsWith("# Introduction\n"))
   assert.ok(markdown.includes("### Match a URL"))
