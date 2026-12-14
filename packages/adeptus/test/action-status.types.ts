@@ -57,3 +57,28 @@ const Feedback = Page.component({
   if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<boolean>()
   return ui.el("p", {}, action._tag)
 })
+
+// A component the page draws follows the page's form by its contract: neither names the
+// other's type, so the page's view needs no annotation and a helper may read the status.
+const retitle = FormAction.define({
+  input: Schema.Struct({ title: Schema.String }),
+  success: Schema.FiniteFromString,
+  error: Schema.String,
+})
+const message = (action: ActionStatus<number>) =>
+  action._tag === "Succeeded" ? `Saved as ${action.result}` : action._tag === "Pending" ? "Saving…" : ""
+const Saved = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ action: status.form(retitle) }),
+}, (_props: {}, _services, ui, { action }) => {
+  expectTypeOf(action).toEqualTypeOf<ActionStatus<number>>()
+  return ui.el("p", { role: "status" }, message(action))
+})
+export const titled = Page.define({
+  path: "/titled",
+  actions: { retitle },
+  view: (page, ui) => ui.el("form", { method: "post" }, ui.el("button", page.intent("retitle"), "Save"), Saved(ui, {})),
+})
+expectTypeOf(SubscriptionRef.getUnsafe(status.form(retitle))).toEqualTypeOf<ActionStatus<number>>()
+// @ts-expect-error A form is followed by its FormAction contract, not by an intent's name.
+status.form("retitle")

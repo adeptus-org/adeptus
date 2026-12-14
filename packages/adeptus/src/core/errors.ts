@@ -108,6 +108,19 @@ export class QueryKeyDefect extends Schema.TaggedError<QueryKeyDefect>()("QueryK
   }
 }
 
+/** A route's own `key` named its data with a prefix the framework keeps for other
+ * names (`query:`, `tag:`, `route:`): it would be read as a query's entry, a tag or
+ * another route's address. A bug of the app's; the router dies with it. */
+export class ReservedDataKey extends Schema.TaggedError<ReservedDataKey>()("ReservedDataKey", {
+  routeId: RouteId,
+  key: Schema.String,
+  space: Schema.String,
+}) {
+  override get message() {
+    return `The key "${this.key}" of ${this.routeId} starts with "${this.space}", which names other data. Name the route's data without it.`
+  }
+}
+
 /** A route's resource is not a `Route.query`: what its types rule out, so a bug of
  * the app's. The router dies with it. */
 export class ResourceNotAQuery extends Schema.TaggedError<ResourceNotAQuery>()("ResourceNotAQuery", {

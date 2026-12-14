@@ -59,9 +59,8 @@ export interface Prior {
   readonly child: (position: Position) => Prior | undefined
 }
 
-const identities = new WeakMap<ElementDescription, Identity>()
-export const identify = (node: ElementDescription, identity: Identity) => { identities.set(node, identity) }
-export const identityOf = (node: ElementDescription) => identities.get(node)
+/** What a description says of who it is: carried on it, as data, for the browser. */
+export const identityOf = (node: ElementDescription): Identity | undefined => node.identity
 
 /** Only a deferred root needs a state owner. Reuse its model independently
  * of the tag it draws, which can change when the model changes. */

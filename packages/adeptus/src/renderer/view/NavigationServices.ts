@@ -1,6 +1,13 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import type { ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
+import type { ActionResultOf, ActionStatus, AnyRoute, contractOf, FormContract, IntentOf, LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
+
+/** A form as `FormAction.define` declares it, apart from any page: its contract, and the
+ * codec of what it gives back. */
+export interface DeclaredForm<S extends Schema.Top> {
+  readonly [contractOf]: FormContract
+  readonly success: S
+}
 
 export interface NavigatorGoOptions {
   readonly key?: string
@@ -52,6 +59,18 @@ export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRe
 export interface RouterStatusShape {
   /** Watch the selected route's action on the current path. */
   readonly action: <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K) => ActionRef<R, K>
+  /**
+   * Watch a `FormAction.define` contract on the page shown: the latest run of the
+   * action that a page or layout on screen declares with it, whatever its intent. Typed
+   * by the contract alone, so a component drawn by the page that declares the form can
+   * follow it without naming that page, whose type would then refer to itself:
+   *
+   * ```ts
+   * const Feedback = Page.component({ uses: { status: RouterStatus }, follows: ({ status }) => ({ action: status.form(rename) }) },
+   *   (_props: {}, _services, ui, { action }) => ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""))
+   * ```
+   */
+  readonly form: <S extends Schema.Top>(form: DeclaredForm<S>) => SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"]>>
   /** Reactive status of a link to `href` (`Idle | Loading | Failed`). */
   readonly link: (href: string, options?: LinkStateOptions) => SubscriptionRef.SubscriptionRef<LinkStatus>
   /** Reactive info of the currently displayed page (`href`, `routeId`, `params`). */
@@ -80,6 +99,7 @@ export const staticRouterStatus = (page: PageInfo = emptyPage): RouterStatusShap
   const navigationRef = Effect.runSync(SubscriptionRef.make<NavigationStatus>(idleNavigation))
   return {
     action: <A>() => Effect.runSync(SubscriptionRef.make<ActionStatus<A>>(idleAction)),
+    form: <S extends Schema.Top>() => Effect.runSync(SubscriptionRef.make<ActionStatus<S["Type"]>>(idleAction)),
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,

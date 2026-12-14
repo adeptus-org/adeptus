@@ -55,7 +55,14 @@ export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>,
         Effect.mapError((error) => new InvalidSearch({ path, ...addressIssues(error, schema.fields) })),
       )
       for (const [name, value] of Object.entries(values)) {
-        if (value !== undefined) query.set(name, value)
+        if (value === undefined) continue
+        if (Predicate.isString(value)) {
+          query.set(name, value)
+          continue
+        }
+        // A list repeats its name once for each value, in order.
+        query.delete(name)
+        for (const one of value) query.append(name, one)
       }
     }
     return [address, ...Option.toArray(Option.liftPredicate(query.toString(), (text) => text !== ""))].join("?")

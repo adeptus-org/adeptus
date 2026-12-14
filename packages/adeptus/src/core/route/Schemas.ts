@@ -50,9 +50,11 @@ export interface ParamsSchema extends Schema.ConstraintCodec<Values, Readonly<Re
 }
 
 /** A query's fields, each a codec from its text in the URL (`Schema.NumberFromString`,
- * `Schema.optional(Schema.String)`). The first value of each name is decoded; names
- * the schema does not have are ignored. Like the params', it needs no services. */
-export interface SearchSchema extends Schema.ConstraintCodec<Values, Readonly<Record<string, string | undefined>>> {
+ * `Schema.optional(Schema.String)`). The first value of each name is decoded; a field
+ * whose text is a list (`Schema.Array(Schema.String)`) takes every value of its name,
+ * and a link repeats the name for each. Names the schema does not have are ignored.
+ * Like the params', it needs no services. */
+export interface SearchSchema extends Schema.ConstraintCodec<Values, Readonly<Record<string, string | ReadonlyArray<string> | undefined>>> {
   readonly fields: Readonly<Record<string, Schema.Top>>
 }
 

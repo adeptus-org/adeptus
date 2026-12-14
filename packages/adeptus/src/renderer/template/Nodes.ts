@@ -58,6 +58,11 @@ export interface TemplateElement<out N = never, out C = never> extends Needing<N
   readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
   /** What an inspector reads of it: only while one inspects. */
   readonly inspected?: InspectedNode | undefined
+  /** Only on the root a component that follows refs drew: what it follows, and its
+   * root drawn again with what they hold by then. */
+  readonly live?: LiveNode | undefined
+  /** Only on a page's root: the resources its regions may name. */
+  readonly resources?: ReadonlySet<object> | undefined
 }
 
 /** A resource's place: its state drawn now, and drawn again as it arrives. */
@@ -71,9 +76,15 @@ export class Region<out N = never, out C = never> implements Needing<N, C> {
     private readonly source: { readonly name: string; readonly state: State },
     readonly current: () => TemplateNode<unknown, unknown>,
     readonly patch: (state: State) => Effect.Effect<TemplateNode<unknown, unknown>, InvalidTemplate>,
+    /** Made by a component that follows refs, which cannot hold one: it is refused
+     * there (`RegionInComponent`). A page's region projected into it is not. */
+    readonly ofComponent: boolean,
   ) {
     Object.freeze(this)
   }
+
+  /** The same region, as a component that follows refs made it. */
+  madeByComponent(): Region<N, C> { return new Region(this.attrs, this.source, this.current, this.patch, true) }
 
   belongsTo(resources: ReadonlySet<object> | undefined): boolean { return resources?.has(this.source) === true }
   get name() { return this.source.name }
@@ -100,6 +111,8 @@ export interface Component<out N = never, out C = never> extends Needing<N, C> {
   readonly draw: (token: Owner) => TemplateElement<N, C>
   /** What an inspector reads of it: only while one inspects. */
   readonly inspected?: InspectedNode | undefined
+  /** Only on a page's root: the resources its regions may name. */
+  readonly resources?: ReadonlySet<object> | undefined
 }
 
 export type TemplateRoot<N = never, C = never> = TemplateElement<N, C> | Component<N, C>
@@ -122,11 +135,3 @@ export interface LiveNode {
   readonly follows: ReadonlyArray<Following>
   readonly again: () => TemplateRoot<unknown, unknown>
 }
-export const liveNodes = new WeakMap<TemplateElement<unknown, unknown>, LiveNode>()
-
-/** The resources of each page a template was made for: what its regions may name. */
-export const pageResources = new WeakMap<TemplateRoot<unknown, unknown>, ReadonlySet<object>>()
-
-/** Regions created inside a `Page.component` that follows refs (rejected as `RegionInComponent`,
- * while page-created regions projected into the component via props/children are preserved). */
-export const componentRegions = new WeakSet<Region<unknown, unknown>>()

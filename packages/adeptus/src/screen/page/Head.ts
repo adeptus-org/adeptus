@@ -1,6 +1,7 @@
 import { Array as Arr, Predicate, Schema, type Context, SubscriptionRef } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
 import { escapeAttribute, escapeText, inScript } from "../../renderer/Html"
+import { safeAttribute } from "../../renderer/Urls"
 import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/view/ViewServices"
 import { heldNow, resolveUses } from "../../renderer/view/ViewServices"
 import type { PageInfo, ReadyProps } from "../../renderer/view/View"
@@ -45,15 +46,25 @@ export type DocumentHeadInput = Omit<DocumentHead, "meta" | "links"> & {
   readonly links?: ReadonlyArray<HeadTagInput> | undefined
 }
 
-const definedAttributes = (tag: HeadTagInput): HeadTag =>
-  Object.fromEntries(Object.entries(tag).filter((entry): entry is [string, string] => Predicate.isString(entry[1])))
+/** A tag's attributes as the document gets them: only those it defines, and an
+ * address that would run script written as an inert one. */
+const definedAttributes = (element: "meta" | "link") => (tag: HeadTagInput): HeadTag =>
+  Object.fromEntries(Object.entries(tag)
+    .filter((entry): entry is [string, string] => Predicate.isString(entry[1]))
+    .map(([name, value]) => [name, safeAttribute(element, name, value)]))
 
-/** The head as the document gets it: each tag with only the attributes it defines. */
+const safeHtmlAttributes = (attributes: Readonly<Record<string, HeadAttr>>): Record<string, HeadAttr> =>
+  Object.fromEntries(Object.entries(attributes)
+    .map(([name, value]) => [name, Predicate.isString(value) ? safeAttribute("html", name, value) : value]))
+
+/** The head as the document gets it: each tag with only the attributes it defines, and
+ * no address in it that would run script. The server's HTML and the browser's head both
+ * write this, so both say the same. */
 export const headOf = (input: DocumentHeadInput): DocumentHead => ({
   ...(input.title !== undefined ? { title: input.title } : {}),
-  ...(input.htmlAttributes !== undefined ? { htmlAttributes: input.htmlAttributes } : {}),
-  ...(input.meta !== undefined ? { meta: input.meta.map(definedAttributes) } : {}),
-  ...(input.links !== undefined ? { links: input.links.map(definedAttributes) } : {}),
+  ...(input.htmlAttributes !== undefined ? { htmlAttributes: safeHtmlAttributes(input.htmlAttributes) } : {}),
+  ...(input.meta !== undefined ? { meta: input.meta.map(definedAttributes("meta")) } : {}),
+  ...(input.links !== undefined ? { links: input.links.map(definedAttributes("link")) } : {}),
   ...(input.jsonLd !== undefined ? { jsonLd: input.jsonLd } : {}),
 })
 

@@ -5,7 +5,7 @@ import { Route } from "../src"
 import * as Template from "../src/renderer/template/Template"
 import { mountDescription } from "../src/renderer/template/TemplateDom"
 import { inspectionContext, inspectionIn, makeInspection, scopedInspection } from "../src/dom/Inspection"
-import { pageResources, Region } from "../src/renderer/template/Nodes"
+import { Region } from "../src/renderer/template/Nodes"
 import type { ViewTools } from "../src/dom/DomView"
 import type { ResourceState } from "../src/core/route/Route"
 
@@ -81,10 +81,10 @@ describe("devtools live component, ref, and region inspection", () => {
           if (state._tag === "Failed") return Effect.succeed(ui.el("p", { class: "err" }, "Owner failed!"))
           return Effect.succeed(ui.el("p", { class: "ready" }, "Owner: Alice"))
         },
+        false,
       )
 
-      const rootTemplate = ui.el("main", {}, Badge(ui, { title: "Atlas", highlighted: false }), regionNode)
-      pageResources.set(rootTemplate, new Set([resourceSource]))
+      const rootTemplate = { ...ui.el("main", {}, Badge(ui, { title: "Atlas", highlighted: false }), regionNode), resources: new Set([resourceSource]) }
 
       const described = Result.getOrThrow(
         Template.describe(rootTemplate, { inspecting: true, render: Option.none(), prefix: "t", cache: Option.none() }),
