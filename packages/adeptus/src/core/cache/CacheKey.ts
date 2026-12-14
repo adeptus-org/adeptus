@@ -11,7 +11,11 @@ export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
 export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
   key: Schema.String,
   issue: Schema.String,
-}) {}
+}) {
+  override get message() {
+    return `The value for ${this.key} does not match its schema:\n${this.issue}`
+  }
+}
 
 /** A cache entry's runtime evidence stays with its key all the way to a typed mutation. */
 export class CacheKey<in out A> {

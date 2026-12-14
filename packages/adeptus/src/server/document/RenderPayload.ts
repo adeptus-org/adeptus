@@ -54,9 +54,19 @@ export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, querie
     Effect.logWarning(`The query ${name} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
 })
 
+/** Says why a value broke the contract that ships it: a bug in the app, which the
+ * browser would otherwise meet as a screen it cannot draw, with nothing logged. */
+const tellUnshippable = (query: DataContract, schema: "success" | "error") => (error: Schema.SchemaError) =>
+  Effect.logError(
+    `The ${query.source.definition.name} query's value does not match its ${schema} schema, so the server did not ship it:\n${error.message}`,
+  )
+
 /** A query's value encoded with its JSON codec (`success`). None if it does not encode. */
 export const encodedSuccess = (query: DataContract, data: unknown): Effect.Effect<Option.Option<unknown>> =>
-  Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data))
+  Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.success))(data).pipe(
+    Effect.tapError(tellUnshippable(query, "success")),
+    Effect.option,
+  )
 
 /** A query's value as the entry's result, encoded with its JSON codec. None if it does not encode. */
 const successOf = (query: DataContract, data: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
@@ -64,10 +74,11 @@ const successOf = (query: DataContract, data: unknown): Effect.Effect<Option.Opt
 
 /** An error a query declares, as the entry's result, encoded with its `error`. None if it does not encode. */
 export const failureOf = (query: DataContract, error: unknown): Effect.Effect<Option.Option<ShippedEntry["result"]>> =>
-  Effect.option(Effect.map(
-    Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(error),
-    (encoded): ShippedEntry["result"] => ({ _tag: "Failure", error: encoded }),
-  ))
+  Schema.encodeUnknownEffect(Schema.toCodecJson(query.source.definition.error))(error).pipe(
+    Effect.map((encoded): ShippedEntry["result"] => ({ _tag: "Failure", error: encoded })),
+    Effect.tapError(tellUnshippable(query, "error")),
+    Effect.option,
+  )
 
 export const entryOf = (
   key: DataKey, query: DataContract, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
