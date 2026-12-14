@@ -2,7 +2,7 @@ import { NavigationId, type Journal } from "@adeptus/core"
 import { describe, expect, it } from "vitest"
 import { attemptKey, buildConnections, connectionCounts, stateAtCommit } from "../src/Connections"
 import { rowOf } from "../src/Rows"
-import type { TimelineEntry } from "../src/Store"
+import type { TimelineEntry } from "../src/Timeline"
 
 type Sample = typeof Journal.TransportRecorded.Type
 

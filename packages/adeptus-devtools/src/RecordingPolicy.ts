@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Option, Schema } from "effect"
 import { Journal } from "@adeptus/core"
-import type { TimelineEntry } from "./Store"
+import type { TimelineEntry } from "./Timeline"
 import { journalEvents } from "./TimelineGroups"
 
 export const Rule = Schema.Struct({

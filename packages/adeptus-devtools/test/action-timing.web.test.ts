@@ -2,7 +2,7 @@
 import { Effect, SubscriptionRef } from "effect"
 import { RunId } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
-import { Bridge, makeStore, Panel } from "../src"
+import { Bridge, Panel, Timeline } from "../src"
 import { matchesEntry } from "../src/Measurements"
 import { collapseSpans } from "../src/Trace"
 import * as Commands from "../src/Commands"
@@ -25,14 +25,14 @@ const done = { ...pending, seq: 2, at: 51, status: "done", server } as const
 const controls = () => ({ ...Controls.inert, command: vi.fn() })
 
 it("removes form values before retention and transport while leaving the original replay untouched", () =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+  Effect.runPromise(Effect.gen(function*() {
     const raw = { ...pending, fields: { password: "secret" } }
     const safe = { ...pending, fieldsRedacted: true }
-    const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 10, initialOpen: true, redaction: [] })
-    for (const ingest of [store.ingestEvents, store.replaceEvents]) {
+    const timeline = yield* Timeline
+    for (const ingest of [timeline.ingestEvents, timeline.replaceEvents]) {
       yield* ingest([raw, done])
-      expect(yield* SubscriptionRef.get(store.rawEvents)).toEqual([safe, done])
-      const entries = yield* SubscriptionRef.get(store.entries)
+      expect(yield* SubscriptionRef.get(timeline.rawEvents)).toEqual([safe, done])
+      const entries = yield* SubscriptionRef.get(timeline.entries)
       expect(entries.map(e => e.raw)).toEqual([safe, done])
       expect(entries.filter(e => matchesEntry(e, "phase=database")).map(e => e.raw)).toEqual([done])
     }
@@ -42,7 +42,9 @@ it("removes form values before retention and transport while leaving the origina
     bridge.dispose()
     expect(send).toHaveBeenCalledWith(expect.any(String), safe)
     expect(raw.fields.password).toBe("secret")
-  }))))
+  }).pipe(Effect.provide(Panel.services({
+    document, controls: controls(), mode: "popout", size: 10, initialOpen: true, redaction: [],
+  })))))
 
 it("uses the client clock for the action and still reports server timing when the start has expired", () => {
   expect(collapseSpans([pending, done]).spans).toMatchObject([

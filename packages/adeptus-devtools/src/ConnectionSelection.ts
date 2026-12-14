@@ -1,7 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, SubscriptionRef } from "effect"
 import { attemptKey, buildConnections, connectionCounts, connectionKey, type Connection, type TransportRecord } from "./Connections"
 import { matchesEntry } from "./Measurements"
-import type { DevtoolsStoreShape, TimelineEntry } from "./Store"
+import type { DevtoolsStoreShape } from "./Store"
+import type { TimelineEntry, TimelineShape } from "./Timeline"
 
 export interface ConnectionSelection {
   readonly query: string
@@ -25,10 +26,10 @@ export const atCommit = (store: DevtoolsStoreShape, commit: TimelineEntry) =>
     Effect.sync(() => store.mainTabs.instance.api.setValue("connections")),
   )
 
-export const openNavigation = (store: DevtoolsStoreShape, entry: TimelineEntry) =>
+export const openNavigation = (store: DevtoolsStoreShape, timeline: TimelineShape, entry: TimelineEntry) =>
   Effect.gen(function*() {
-    yield* SubscriptionRef.set(store.navigationEntry, entry)
-    yield* SubscriptionRef.set(store.selectedEntry, entry)
+    yield* SubscriptionRef.set(timeline.navigationEntry, entry)
+    yield* SubscriptionRef.set(timeline.selectedEntry, entry)
     store.inspectorTabs.instance.api.setValue("event")
     store.mainTabs.instance.api.setValue("navigation")
   })

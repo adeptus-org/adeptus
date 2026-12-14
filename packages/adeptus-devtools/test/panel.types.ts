@@ -1,4 +1,17 @@
-import type { Commands, Controls, Panel } from "../src"
+import type { Layer } from "effect"
+import type {
+  Commands,
+  Controls,
+  DevtoolsStore,
+  DevtoolsStoreShape,
+  Lab,
+  LabShape,
+  Panel,
+  Selection,
+  SelectionShape,
+  Timeline,
+  TimelineShape,
+} from "../src"
 
 type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
 
@@ -7,3 +20,16 @@ type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
 export const panel: Same<Panel.Panel, Required<Panel.Panel>> = true
 export const controls: Same<Controls.DevtoolsControls, Required<Controls.DevtoolsControls>> = true
 export const tools: Same<Commands.TabTools, Required<Commands.TabTools>> = true
+
+// The panel's state is split into services, each built by its own layer from the
+// services it names. The shell holds nothing of the recording, the picked element
+// or the lab.
+type Needs<L> = L extends Layer.Layer<infer _A, infer _E, infer R> ? R : never
+export const timelineNeeds: Same<Needs<ReturnType<typeof Timeline.layer>>, DevtoolsStore> = true
+export const selectionNeeds: Same<Needs<typeof Selection.layer>, DevtoolsStore | Timeline> = true
+export const labNeeds: Same<Needs<typeof Lab.layer>, DevtoolsStore> = true
+export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | Selection | Lab> = true
+export const shellOnly: Same<
+  Extract<keyof DevtoolsStoreShape, keyof TimelineShape | keyof SelectionShape | keyof LabShape>,
+  never
+> = true

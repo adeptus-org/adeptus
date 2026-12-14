@@ -4,6 +4,7 @@ import { constVoid } from "effect/Function"
 import { connectionKey, type Attempt, type Connection, type TransportRecord } from "../Connections"
 import { connectionView, initialConnections, openNavigation, selectRecord, type ConnectionSelection, type ConnectionView } from "../ConnectionSelection"
 import { DevtoolsStore } from "../Store"
+import { Timeline } from "../Timeline"
 import { channelActivity } from "./ConnectionActivity"
 import { ConnectionHistory } from "./ConnectionHistory"
 import { ConnectionInspector } from "./ConnectionInspector"
@@ -64,9 +65,9 @@ const withKey = (keys: ReadonlySet<string>, key: string, add: boolean) => {
 }
 
 export const ConnectionsView = Page.component({
-  uses: { store: DevtoolsStore },
-  follows: ({ store }) => ({ entries: store.entries, selection: store.connections }),
-}, (_props: {}, { store }, ui, { entries, selection }) => {
+  uses: { store: DevtoolsStore, timeline: Timeline },
+  follows: ({ store, timeline }) => ({ entries: timeline.entries, selection: store.connections }),
+}, (_props: {}, { store, timeline }, ui, { entries, selection }) => {
   const dock = store.mode === "docked"
   const view = connectionView(entries, selection)
   const { model, selected, record, selectedCommit, visible } = view
@@ -133,18 +134,18 @@ export const ConnectionsView = Page.component({
           ui.when(visible.length > 0 && (!detail || !record || !!selectedCommit), () => ConnectionHistory(ui, {
             model: { ...model, channels: matches }, selectedCommit,
             onCommit: c => SubscriptionRef.set(store.connections, { ...initialConnections, commit: c.entry }),
-            onNavigation: c => openNavigation(store, c.entry),
+            onNavigation: c => openNavigation(store, timeline, c.entry),
           })),
           ui.when(!dock && record?.phase === "gap" && !selectedCommit, () => ui.option(
             Arr.findLast(model.commits, c => c.origin === channel?.origin && c.index < (record?.index ?? 0)), c =>
             ui.el("div", { class: "cx-note cx-nav-link" }, svgIcon(ui, "navigate"), "Last preceding commit",
               ui.el("span", { class: "mono" }, `#${c.navigation}  ${c.href ?? "—"}`),
-              ui.el("button", { type: "button", on: { click: () => openNavigation(store, c.entry) } },
+              ui.el("button", { type: "button", on: { click: () => openNavigation(store, timeline, c.entry) } },
                 "Open Navigation", svgIcon(ui, "popout", 12))))),
         )),
       ConnectionInspector(ui, {
         model, channel, record, selectedCommit: Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(selectedCommit), () => !selection.selected)),
-        onLive: live, onRecord: reveal, onNavigation: c => openNavigation(store, c.entry),
+        onLive: live, onRecord: reveal, onNavigation: c => openNavigation(store, timeline, c.entry),
         onChannel: c => SubscriptionRef.set(store.connections, { ...initialConnections, selected: c.key, commit: selection.commit }),
       })),
     ui.when(dock, () => ScrubberBar(ui, {})))

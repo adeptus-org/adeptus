@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Match, Option } from "effect"
 import { constUndefined } from "effect/Function"
 import type { Journal } from "@adeptus/core"
 import type { TraceSpan } from "./Trace"
-import type { TimelineEntry } from "./Store"
+import type { TimelineEntry } from "./Timeline"
 
 const phases = {
   "ssr-seed": "Initial data",

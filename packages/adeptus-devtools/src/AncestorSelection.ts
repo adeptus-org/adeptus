@@ -2,9 +2,20 @@ import { Boolean as Bool, Effect, Option, Predicate, Stream, SubscriptionRef } f
 import { constVoid } from "effect/Function"
 import { Tree } from "@adeptus/ui"
 import type { HighlightRequest, HighlightStatus, PickedElementInfo } from "./ChannelProtocol"
-import type { DevtoolsStoreShape } from "./Store"
+import type { TabsHandle } from "@adeptus/ui"
+import type { DevtoolsControls } from "./Controls"
 
-type Host = Pick<DevtoolsStoreShape, "open" | "claimed" | "picking" | "travelling" | "mainTabs" | "inspectorTabs" | "controls" | "mode">
+/** What decides whether the page shows an outline, and where to ask for it. */
+interface Host {
+  readonly open: SubscriptionRef.SubscriptionRef<boolean>
+  readonly claimed: SubscriptionRef.SubscriptionRef<boolean>
+  readonly picking: SubscriptionRef.SubscriptionRef<boolean>
+  readonly travelling: SubscriptionRef.SubscriptionRef<number | undefined>
+  readonly mainTabs: TabsHandle
+  readonly inspectorTabs: TabsHandle
+  readonly controls: DevtoolsControls
+  readonly mode: "docked" | "popout"
+}
 
 const setChanged = <A>(ref: SubscriptionRef.SubscriptionRef<A>, value: A) =>
   Effect.when(SubscriptionRef.set(ref, value), Effect.map(SubscriptionRef.get(ref), current => current !== value)).pipe(Effect.asVoid)
