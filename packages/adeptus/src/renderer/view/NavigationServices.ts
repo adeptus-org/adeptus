@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import type { ActionFailureOf, ActionResultOf, ActionStatus, AnyRoute, contractOf, FormContract, IntentOf, LinkStatus } from "../../core/route/Route"
+import { contractOf, type ActionFailureOf, type ActionResultOf, type ActionStatus, type AnyRoute, type FormContract, type IntentOf, type LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
 /** A form as `FormAction.define` declares it, apart from any page: its contract, and the
@@ -98,6 +98,8 @@ export const idleNavigation: NavigationStatus = NavigationStatus.cases.Idle.make
 export interface Submitted {
   readonly route: AnyRoute
   readonly intent: string
+  /** The `FormAction` contract the form was posted with: what `RouterStatus.form` follows. */
+  readonly contract: FormContract
   readonly status: ActionStatus<unknown, unknown>
 }
 
@@ -124,7 +126,15 @@ export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option
     })
   return {
     action: (route, intent) => actionRefOf(Effect.runSync(SubscriptionRef.make(statusOf(route, intent)))),
-    form: <S extends Schema.Top, E extends Schema.Top>() => Effect.runSync(SubscriptionRef.make<ActionStatus<S["Type"], E["Type"]>>({ _tag: "Idle" })),
+    // The posted form's status, when it was posted with this contract: what a refused
+    // native form's page is drawn again with.
+    form: <S extends Schema.Top, E extends Schema.Top>(form: DeclaredForm<S, E>) => Effect.runSync(SubscriptionRef.make(
+      Option.match(Option.filter(submitted, (posted) => posted.contract === form[contractOf]), {
+        onNone: (): ActionStatus<S["Type"], E["Type"]> => ({ _tag: "Idle" }),
+        // The server decoded the posted status with this contract's own schemas.
+        onSome: (posted) => posted.status as ActionStatus<S["Type"], E["Type"]>,
+      }),
+    )),
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,
