@@ -107,7 +107,7 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
-`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
+`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, `status.form(contract)` follows a `FormAction.define` contract's latest run on the page shown (what a component drawn by that same page uses, as naming the page there would make its type refer to itself), and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
 
 ## Check what stays visible with Vitest
 
