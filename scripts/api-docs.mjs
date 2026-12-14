@@ -312,7 +312,7 @@ if (mode === "write") {
   await writeFile(join(output, "index.json"), JSON.stringify(index, null, 2) + "\n")
   console.log(`Wrote ${modules.length} API modules with ${index.reduce((total, module) => total + module.symbols, 0)} symbols to ${relative(root, output)}`)
 } else if (mode === "write-baseline") {
-  await writeFile(baselineFile, JSON.stringify(problems.sort(), null, 2) + "\n")
+  await writeFile(baselineFile, JSON.stringify(problems.toSorted((a, b) => a.localeCompare(b)), null, 2) + "\n")
   console.log(`Recorded ${problems.length} undocumented exports in ${relative(root, baselineFile)}`)
 } else {
   const baseline = new Set(JSON.parse(await readFile(baselineFile, "utf8")))

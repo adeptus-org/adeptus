@@ -47,3 +47,7 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 
 `prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://docs.example.com npm run build:docs`); without it the URLs point at the local preview.
 
+## Compile the snippets
+
+`npm run check:docs` type-checks the TypeScript of every guide against the installed packages, as part of `npm run check`. Whole files (`file: "src/app.ts"`) build up a project in reading order; articles that continue a tutorial share a `project`, `startsFrom` names the article a guide restarts from, and `prelude` adds server modules a guide only mentions. Excerpts labelled `src/x.ts · append`, `· replace <name>` or `· before <name>` edit that file; other excerpts compile only with `check: "compile"`, and `check: "skip"` leaves a snippet out.
+
