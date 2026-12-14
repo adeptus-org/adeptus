@@ -45,6 +45,30 @@ it("tells the journal what the server measured of a run, once it ends", async ()
   expect(runs.find((event) => event.status === "done")).toMatchObject({ server: timing })
 })
 
+it("tells the journal what the server measured of a run it refused", async () => {
+  const timing = { totalMs: 2, phases: [{ phase: "validation", startMs: 0, durationMs: 1 }] }
+  const fetch = async () => Response.json({ _tag: "Failure", error: "Taken" }, {
+    status: 422,
+    headers: { "content-type": "application/vnd.adeptus.action+json", "x-adeptus-action-timing": JSON.stringify(timing) },
+  })
+  const page = Route.define({ id: "books", actions: ({ action }) => ({ rename: action({ ...rename }) }) })
+  const events: Array<RouterEvent> = []
+  await Effect.runPromise(Effect.gen(function*() {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/books", route: page }]) })
+    yield* router.firstScreen
+    const data = new FormData()
+    data.set("intent", "rename")
+    data.set("title", "Comets")
+    yield* Effect.flip(router.submit("/books", data))
+  }).pipe(
+    Effect.provideService(FormAction.Fetch, fetch),
+    Effect.provideService(Journal.RouterJournal, { enabled: true, actionTimings: true, record: (event) => void events.push(event) }),
+    Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://forms.test/books"))),
+  ))
+  const runs = events.filter((event) => event._tag === "ActionRun")
+  expect(runs.find((event) => event.status === "error")).toMatchObject({ server: timing })
+})
+
 it("keeps the cause of a request that did not come back", async () => {
   const offline = new TypeError("Failed to fetch")
   const failed = await Effect.runPromise(Effect.flip(submit.pipe(Effect.provideService(FormAction.Fetch, () => Promise.reject(offline)))))
