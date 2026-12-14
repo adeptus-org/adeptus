@@ -1,5 +1,5 @@
 import { dialog, type DialogOptions } from "@ui-sdk/core/dialog"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DialogHandle = PrimitiveHandle<typeof dialog>
 
@@ -17,6 +17,7 @@ const parts = createParts(dialog, {
 export const Dialog = {
   primitive: dialog,
   make: (options: PrimitiveInit<DialogOptions>) => makePrimitive(dialog, options),
+  local: (options: PrimitiveInit<DialogOptions>) => localPrimitive(dialog, options),
   ...parts,
 } as const
 

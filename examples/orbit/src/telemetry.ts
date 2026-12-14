@@ -120,11 +120,9 @@ export const telemetry = (controlId: string) =>
           metric.render(
             {
               value: selected,
-              onValueChange: (next) => {
-                for (const value of Option.toArray(Option.fromNullOr(next))) {
-                  Effect.runSync(ui.state.update((state) => ({ ...state, selected: value })))
-                }
-              },
+              onValueChange: (next) =>
+                Effect.forEach(Option.toArray(Option.fromNullOr(next)), (value) =>
+                  ui.state.update((state) => ({ ...state, selected: value }))),
             },
             () =>
               SegmentedControl.Root(

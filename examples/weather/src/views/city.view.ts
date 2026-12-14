@@ -1,6 +1,6 @@
 import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle } from "@adeptus/ui"
 import type { Child } from "@adeptus/core/renderer/template"
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { tempCurveRef } from "../canvas/curve"
@@ -542,14 +542,14 @@ const ActiveTabContainer = Page.component(
       readonly daily: Child<CityControls | WeatherPrefs, never>
       readonly air: Child<CityControls | WeatherPrefs, never>
     },
-    { controls: { tabs, runNavigation }, nav },
+    { controls: { tabs }, nav },
     ui,
   ) =>
     tabs.render({
       value: props.activeTab,
       onValueChange: next => Option.match(Option.fromNullOr(next), {
-        onNone: () => undefined,
-        onSome: tab => runNavigation(nav.go(props.tabHrefs[tab])),
+        onNone: () => Effect.void,
+        onSome: tab => nav.go(props.tabHrefs[tab]),
       }),
     }, () => Tabs.Root(
       ui,

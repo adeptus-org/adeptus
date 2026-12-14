@@ -1,5 +1,5 @@
 import { command, type CommandOptions } from "@ui-sdk/core/command"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CommandHandle = PrimitiveHandle<typeof command>
 
@@ -22,6 +22,7 @@ const commandParts = createParts(command, {
 export const Command = {
   primitive: command,
   make: (options: PrimitiveInit<CommandOptions>) => makePrimitive(command, options),
+  local: (options: PrimitiveInit<CommandOptions>) => localPrimitive(command, options),
   ...commandParts,
 } as const
 

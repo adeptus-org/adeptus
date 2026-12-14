@@ -1,5 +1,5 @@
 import { menu, type MenuOptions } from "@ui-sdk/core/menu"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type MenuHandle = PrimitiveHandle<typeof menu>
 
@@ -24,6 +24,7 @@ const menuParts = createParts(menu, {
 export const Menu = {
   primitive: menu,
   make: (options: PrimitiveInit<MenuOptions>) => makePrimitive(menu, options),
+  local: (options: PrimitiveInit<MenuOptions>) => localPrimitive(menu, options),
   ...menuParts,
 } as const
 

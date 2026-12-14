@@ -1,5 +1,5 @@
 import { autocomplete, type AutocompleteOptions } from "@ui-sdk/core/autocomplete"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type AutocompleteHandle = PrimitiveHandle<typeof autocomplete>
 
@@ -26,6 +26,7 @@ const autocompleteParts = createParts(autocomplete, {
 export const Autocomplete = {
   primitive: autocomplete,
   make: (options: PrimitiveInit<AutocompleteOptions>) => makePrimitive(autocomplete, options),
+  local: (options: PrimitiveInit<AutocompleteOptions>) => localPrimitive(autocomplete, options),
   ...autocompleteParts,
 } as const
 

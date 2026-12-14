@@ -1,7 +1,7 @@
 import { select, type SelectOptions } from "@ui-sdk/core/select"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
-import { createParts, makePrimitive, partEl, readPartState, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, partEl, readPartState, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type SelectHandle = PrimitiveHandle<typeof select>
 
@@ -60,6 +60,7 @@ function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
 export const Select = {
   primitive: select,
   make: (options: PrimitiveInit<SelectOptions>) => makePrimitive(select, options),
+  local: (options: PrimitiveInit<SelectOptions>) => localPrimitive(select, options),
   ...selectParts,
   Value,
 } as const

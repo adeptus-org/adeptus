@@ -1,5 +1,5 @@
 import { popover, type PopoverOptions } from "@ui-sdk/core/popover"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type PopoverHandle = PrimitiveHandle<typeof popover>
 
@@ -17,6 +17,7 @@ const parts = createParts(popover, {
 export const Popover = {
   primitive: popover,
   make: (options: PrimitiveInit<PopoverOptions>) => makePrimitive(popover, options),
+  local: (options: PrimitiveInit<PopoverOptions>) => localPrimitive(popover, options),
   ...parts,
 } as const
 

@@ -7,7 +7,7 @@ import {
   type ToastRegionOptions as ToastOptions,
 } from "@ui-sdk/core/toast"
 import { Cause, Effect, Exit } from "effect"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ToastHandle = PrimitiveHandle<typeof toastRegion>
 
@@ -80,6 +80,7 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
 export const Toast = {
   primitive: toastRegion,
   make: (options: PrimitiveInit<ToastOptions>) => makePrimitive(toastRegion, options),
+  local: (options: PrimitiveInit<ToastOptions>) => localPrimitive(toastRegion, options),
   ...toastRegionParts,
   /** The shared queue, which a region without its own `toaster` shows. */
   ...toastsOf(toast),

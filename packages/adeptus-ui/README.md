@@ -10,14 +10,15 @@ npm install effect@4.2.0 @adeptus/core@0.1.3 @adeptus/ui@0.1.3
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Every `make` takes a required `id`: the server and the browser draw the parts with it, so give each control on a page its own fixed ID, such as `Switch.make({ id: "compact" })`.
 
-For a controlled switch or segmented control owned by a single component, allocate `Switch.local({ id, checked })` or `SegmentedControl.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback. Update your state from the callback. The root ref activates the control on mount and releases its observers on detach. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription.
+Every control also has `local`, for a control owned by a single component: allocate `Switch.local({ id, checked })`, `Dialog.local({ id, open: false })` or `Tabs.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback, and update your state from the callback: a local control redraws only when its component does, so control every value it changes. The control starts when its first part mounts and releases its observers once none is mounted. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription.
+
+A callback such as `onCheckedChange` or `onOpenChange` may return an Effect instead of running one: return `ui.state.update(…)` or `SubscriptionRef.set(…)` directly. The control runs it at once on a fiber of its own, with the services of whoever created it (the scope of `make`, or the page that draws a `local` control), and interrupts it when the control goes away. An action, such as a Menu's `onAction` or a Close part's `action`, may return an Effect too: the part stays pending until it ends, and a failure keeps it open with the error in its state.
 
 ## Style a switch
 
 Pass HTML attributes, listeners and refs in the part's `attrs` option. Use `slotProps` for inputs specific to a part, such as the tab value in `Tabs.Tab(ui, tabs, { slotProps: { value: "activity" }, attrs: { class: "tab" } }, "Activity")`.
 
 ```ts
-import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
@@ -31,7 +32,7 @@ export const Compact = Page.component({
   return toggle.render({
     checked,
     onCheckedChange: value =>
-      Effect.runSync(ui.state.update(s => ({ ...s, checked: value }))),
+      ui.state.update(s => ({ ...s, checked: value })),
   }, () => Switch.Root(ui, toggle,
     { attrs: { class: "density", "aria-label": "Compact mode" } },
     Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),

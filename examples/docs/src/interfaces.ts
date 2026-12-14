@@ -145,8 +145,7 @@ const makeFilters = Effect.gen(function* () {
   const toggle = yield* Switch.make({
     id: "show-archived",
     checked: false,
-    onCheckedChange: next =>
-      Effect.runSync(SubscriptionRef.set(archived, next)),
+    onCheckedChange: next => SubscriptionRef.set(archived, next),
   })
   return { archived, toggle }
 })

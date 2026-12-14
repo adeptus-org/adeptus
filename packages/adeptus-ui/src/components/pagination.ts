@@ -1,5 +1,5 @@
 import { pagination, type PaginationOptions } from "@ui-sdk/core/pagination"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type PaginationHandle = PrimitiveHandle<typeof pagination>
 
@@ -19,6 +19,7 @@ const paginationParts = createParts(pagination, {
 export const Pagination = {
   primitive: pagination,
   make: (options: PrimitiveInit<PaginationOptions>) => makePrimitive(pagination, options),
+  local: (options: PrimitiveInit<PaginationOptions>) => localPrimitive(pagination, options),
   ...paginationParts,
 } as const
 

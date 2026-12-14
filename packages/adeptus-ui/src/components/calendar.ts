@@ -1,5 +1,5 @@
 import { calendar, type CalendarOptions } from "@ui-sdk/core/calendar"
-import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CalendarHandle = PrimitiveHandle<typeof calendar>
 
@@ -20,6 +20,7 @@ const calendarParts = createParts(calendar, {
 export const Calendar = {
   primitive: calendar,
   make: (options: PrimitiveInit<CalendarOptions>) => makePrimitive(calendar, options),
+  local: (options: PrimitiveInit<CalendarOptions>) => localPrimitive(calendar, options),
   ...calendarParts,
 } as const
 

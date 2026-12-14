@@ -1,5 +1,5 @@
 import { combobox, type ComboboxOptions } from "@ui-sdk/core/combobox"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ComboboxHandle = PrimitiveHandle<typeof combobox>
 
@@ -38,6 +38,7 @@ const comboboxParts = createParts(combobox, {
 export const Combobox = {
   primitive: combobox,
   make: (options: PrimitiveInit<ComboboxOptions>) => makePrimitive(combobox, options),
+  local: (options: PrimitiveInit<ComboboxOptions>) => localPrimitive(combobox, options),
   ...comboboxParts,
 } as const
 
