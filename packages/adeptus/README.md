@@ -51,10 +51,21 @@ export default defineConfig({ plugins: [adeptus()] })
 
 The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default and prints the URL it answers for. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. On `SIGTERM` it stops accepting connections, waits up to `shutdownTimeout` (10 seconds) for open responses, then cuts them and releases the app's services. A document whose first screen is not ready within `firstScreenTimeout` (30 seconds) answers 504. Form actions accept submissions only from that origin and answer others with 403. Without `ORIGIN`, a loopback listener treats `localhost`, `127.0.0.1` and `[::1]` on its port as the same origin. It serves `dist/client/assets/` with `cache-control: public, max-age=31536000, immutable`, other public files with `no-cache` and an `ETag` answered with 304, and leaves compression to a proxy or CDN in front of it. Serve assets from the client directory only. Keep the unrendered `index.html` private.
 
-- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build.
+- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build. Add `sitemap: { origin: "https://example.com" }` to write `sitemap.xml` of those pages and a `robots.txt` that points to it (one of your own in `public/` is kept). A screen with no page to title it, an address no route has or a page that failed, gets its heading as its `<title>`, under the heads of the layouts that loaded.
 - For a browser-only app, use `adeptus({ output: "spa" })`.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
 - For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`. `devtools: { remoteBridge: true }` opens them to anyone who reaches the dev server.
+
+### Browser support
+
+The browser router runs on the Navigation API: Chromium-based browsers, Safari 26.2 and later, and current Firefox. Without it, what still works depends on the output:
+
+| Output | Without the Navigation API |
+| --- | --- |
+| `server` (the default, and the Cloudflare and Fetch adapters) | The server's pages work: links and native forms load whole documents. Nothing on the page hydrates, so enhanced forms and client-only interactions do not run. |
+| `static` with `hydrate: true` | The prerendered pages and their links work as plain documents. Nothing hydrates. |
+| `static` | Unaffected: no script runs. |
+| `spa` | The app cannot start. The generated browser entry tells the reader to update the browser instead of showing an error. |
 
 ### Share a layout
 
@@ -201,7 +212,11 @@ export default ServerActions.forPage(editor, {
 })
 ```
 
-With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Only the default export of each module is read: a named export is not a binding. The generated server entry refuses to start, with `InvalidDeclaration` naming the page and intent, when a form declared in a page's `actions` object has no binding. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them. Sync also writes `src/.adeptus/client.check.ts`: `tsc` then reports a service a route or page reads in the browser that neither `client.provide` nor the endpoints in `queries` supply, and an exported endpoint of a `Query.define`, which the browser cannot read.
+With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Only the default export of each module is read: a named export is not a binding. The generated server entry, and the one an app with no server modules gets, refuses to start, with `InvalidDeclaration` naming the page and intent, when a form declared in a page's `actions` object has no binding. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them. Sync also writes `src/.adeptus/client.check.ts`: `tsc` then reports a service a route or page reads in the browser that neither `client.provide` nor the endpoints in `queries` supply, and an exported endpoint of a `Query.define`, which the browser cannot read.
+
+In the browser a form posts with the global `fetch`. Provide `FormAction.Fetch` in `client.provide` (`Layer.succeed(FormAction.Fetch, myFetch)`) to send it through another one, a test's or one that adds a header. A request that does not come back fails with `FormRequestError`, whose `cause` holds what went wrong underneath; the action's status shows it as `Failed`.
+
+An input schema decodes every field the form sends: a name sent once holds its value, text or a `File`; a name sent more than once (checkboxes, a multiple select, `<input type="file" multiple>`) holds all its values. `FormAction.many(Schema.String)` decodes either as a list, `[]` when none was sent; `FormAction.many(Schema.File)` does the same for files, and `Schema.File` takes one. A form with a file input needs `enctype="multipart/form-data"` to send it without JavaScript, and `maxFormBytes` bounds what the server reads. The status's `input` keeps only the text fields.
 
 A submission larger than 1 MiB is answered with 413 before it is parsed, whether its `Content-Length` says so or its body grows past the limit. Export `options = { maxFormBytes }` from `src/app.server.ts`, or pass it to `createServerEntry`, to raise the limit for forms that upload files.
 
@@ -235,7 +250,7 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
-Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A `Failed` status carries `message`, `issues` (each field the input schema refused, by path) and `refusal` (the action's declared error, if it refused). `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the 422 page shows the same issues next to each field listed in `fields`.
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A submission that did not save is one of three cases: `Invalid` carries `issues` (each field the input schema refused, by path), `Refused` the action's declared `error`, typed by its contract, and `Failed` only a `message` (the request did not come back, a guard refused it, or a defect). Every case but `Idle` carries the fields as sent in `input`. `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the server answers a refused form by drawing the page it was posted from again, in the app's shell, with a 422 (or the binding's `errorStatus`) and the same status, so this component shows the issues there too. Only when that page cannot be drawn on the server (no shell, or a page the browser loads) does a bare form page answer, echoing the fields listed in `fields`.
 
 ```ts
 import { Match } from "effect"
@@ -248,8 +263,10 @@ export const Feedback = Page.component({
   ui.el("p", { role: "status" }, Match.valueTags(action, {
     Idle: () => "",
     Pending: () => "Saving…",
-    Failed: ({ message }) => message,
     Succeeded: ({ result }) => result ? "Saved" : "Unchanged",
+    Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
+    Refused: ({ error }) => error,
+    Failed: ({ message }) => message,
   })))
 
 export const Link = Page.component({
@@ -485,6 +502,8 @@ A route that returns `Route.query(...)` already has a public data contract. For 
 
 Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
 
+A document is sent `private, no-store` unless `headers(request)` says otherwise: return a `cache-control` there, by path, to let a CDN keep a public page (`public, s-maxage=60, stale-while-revalidate=600`); a document drawn from a `no-store` read or one that sets a cookie stays private whatever it says. To hold addresses to one spelling, set `trailingSlash: "never"` (or `"always"`) in the handler options (`options` in `src/app.server.ts`): the other spelling answers a 308 to it before anything runs.
+
 ### Show a page error and return the right HTTP status
 
 An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. Set `errorStatus` on the page to map a declared failure to a 4xx or 5xx document response. The callback receives the domain error directly. A page's error view receives a wrapper.
@@ -543,7 +562,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
 | `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
 | `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
-| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix |
+| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix, `mounts` combines several |
 | `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
 | `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
@@ -563,10 +582,10 @@ import { endpoint } from "./catalog"
 import { reads } from "./catalog.server"
 
 const routes = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandler(routes))
+export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRouter.toWebHandler(routes))
 ```
 
-Export these beside `render` in the server entry. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
 A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
 
@@ -624,6 +643,8 @@ Freshness controls reuse on reads. It does not poll the server. Invalidate affec
 
 ## Choose the first read of a deferred resource
 
+A document sends its first byte only once the blocking data of its screen (`load` or `query` of each level) is loaded: until then its status (a redirect, a 404, a failure's 500) and its `<head>` are not known, so nothing is sent early that could be wrong. Keep blocking loaders fast, and move slow reads to `resources`: they stream after the first screen, which is sent as soon as the blocking data is here. `firstScreenTimeout` bounds the wait.
+
 ```ts
 resources: ({ params }) => ({
   report: Route.query(Report, { id: params.id }),
@@ -642,7 +663,7 @@ These policies do not extend freshness. A cacheable result with `max-age=0, must
 
 ## Script nonces for server-rendered documents
 
-Pass `{ scriptNonce: true }` to `ServerRouter.handler(app, options)` to generate a fresh cryptographic nonce for each document request. The handler sets the `Content-Security-Policy` header to `script-src 'nonce-…'` and attaches the nonce to the scripts it emits, including those sent later in the stream.
+Pass `{ scriptNonce: true }` to `ServerRouter.handler(app, options)` to generate a fresh cryptographic nonce for each document request. The handler sets the `Content-Security-Policy` header to `script-src 'nonce-…'; object-src 'none'; base-uri 'none'` and attaches the nonce to the scripts it emits, including those sent later in the stream. Every document also gets `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` unless `headers` sets them. To refuse framing, return your own policy from `headers(request, nonce)` with `frame-ancestors 'none'` added to the default directives.
 
 Add `nonce="__ROUTER_NONCE__"` to the client entry script in your trusted HTML template. If Vite generates the HTML, set `html.cspNonce` to `"__ROUTER_NONCE__"` in the build configuration. The router replaces the placeholder before inserting route HTML and data.
 

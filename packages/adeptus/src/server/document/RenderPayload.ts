@@ -14,11 +14,22 @@ import type { InitialDatum, ShippedEntry } from "../../core/ServerPayload"
 import * as Store from "../../core/store/Store"
 import { holdsRedacted } from "../../core/redacted"
 import { withPublicJournal } from "./PublicJournal"
+import { CurrentRequest } from "../Request"
 
 /** Where each render's id comes from: a random UUID unless a test says otherwise. */
 export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<RenderId> }>("adeptus/server/RenderIds", {
   defaultValue: () => ({ next: Effect.sync(() => RenderId.make(crypto.randomUUID())) }),
 })
+
+/**
+ * Render ids named by the address drawn: the same page gives the same document each
+ * time it is built. For a prerendered site, where each address is drawn once and every
+ * document is its own: two builds of the same pages differ only where the pages do.
+ */
+export const addressRenderIds: { readonly next: Effect.Effect<RenderId> } = {
+  next: Effect.map(CurrentRequest, (request) =>
+    RenderId.make("page:" + Option.match(request, { onNone: () => "/", onSome: ({ url }) => new URL(url).pathname }))),
+}
 
 /** The payload's JSON, safe in a `<script>`. */
 export const serializeDocument = (payload: DocumentPayload): string =>

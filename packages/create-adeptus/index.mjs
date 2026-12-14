@@ -38,7 +38,7 @@ const nextSteps = {
 // Templates whose dev server runs on Node.js get the DevTools panel and its MCP
 // endpoint. The Vite bridge cannot load inside the Worker runtime of the
 // Cloudflare plugin, and the static template runs no JavaScript.
-const inspected = template => template === "app" || template === "spa"
+const inspected = template => template === "app" || template === "spa" || template === "cloudflare"
 const serverCode = template => template === "app" || template === "cloudflare"
 
 function readme(name, template) {
@@ -129,7 +129,7 @@ const plugins = {
   app: "adeptus({ devtools: true })",
   static: 'adeptus({ output: "static" })',
   spa: 'adeptus({ output: "spa", devtools: true })',
-  cloudflare: 'adeptus({ adapter: "cloudflare" }), cloudflare()',
+  cloudflare: 'adeptus({ adapter: "cloudflare", devtools: true }), cloudflare()',
 }
 
 async function options() {

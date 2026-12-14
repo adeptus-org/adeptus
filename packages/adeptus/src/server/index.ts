@@ -4,7 +4,7 @@
  * the client to hydrate (`WebRouter.layer({ hydrate: true })`). Over the standard
  * `Request` and `Response` alone: no code of any one runtime.
  */
-export { CurrentRequest, handler, InitialDatum, LateEntry, PAYLOAD_ID, RenderIds, serializeLate, serializePayload, ServerPayload, ServerRouter, ShippedEntry } from "./ServerRouter"
+export { addressRenderIds, CurrentRequest, handler, InitialDatum, LateEntry, PAYLOAD_ID, RenderIds, serializeLate, serializePayload, ServerPayload, ServerRouter, ShippedEntry } from "./ServerRouter"
 export type { HandlerOptions } from "./ServerRouter"
 export { createServerEntry, type ServerCheck, type ServerEntry, type ServerEntryOptions } from "./ServerEntry"
 export { createFetchHandler, type FetchOptions } from "./Fetch"

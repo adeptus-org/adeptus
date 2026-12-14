@@ -32,7 +32,10 @@ it.each(["marked", "parsed"])("writes one request nonce throughout the %s shell 
   const responses = await Promise.all([render(), render()])
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   const nonces = await Promise.all(responses.map(async (response) => {
-    const nonce = response.headers.get("content-security-policy")?.match(/^script-src 'nonce-([A-Za-z0-9+/]+)'$/)?.[1]
+    const nonce = response.headers.get("content-security-policy")?.match(/^script-src 'nonce-([A-Za-z0-9+/]+)'; object-src 'none'; base-uri 'none'$/)?.[1]
+    // A document also refuses content sniffing and keeps its path out of other origins' Referer.
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+    expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin")
     expect(nonce).toBeTruthy()
     const html = await response.text()
     const { document } = parseHTML(html)

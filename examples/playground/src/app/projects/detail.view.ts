@@ -1,5 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { SubmitStatus, Page } from "@adeptus/core/web"
+import { ChangeRefused } from "./domain"
 import { project } from "./routes"
 import type { ProjectSection } from "./routes"
 
@@ -12,10 +13,15 @@ const bindSubmitters = Page.ref<HTMLFormElement>()((form, tools) =>
       const status = form.querySelector<HTMLElement>(`.source-status[data-for="${name}"]`)!
       const retry = form.querySelector<HTMLButtonElement>(`.source-retry[data-for="${name}"]`)!
       tools.submitState(button, state => {
-        status.textContent = SubmitStatus.match(state, { Idle: () => "", Pending: () => "Saving…", Succeeded: () => "", Failed: ({ message }) => message })
-        status.toggleAttribute("data-error", state._tag === "Failed")
-        retry.hidden = state._tag !== "Failed"
-        retry.onclick = state._tag === "Failed" ? state.retry : null
+        status.textContent = SubmitStatus.match(state, {
+          Idle: () => "", Pending: () => "Saving…", Succeeded: () => "",
+          Invalid: () => "The change was not valid.",
+          Refused: ({ error }) => Schema.is(ChangeRefused)(error) ? error.message : "The change was refused.",
+          Failed: ({ message }) => message,
+        })
+        status.toggleAttribute("data-error", SubmitStatus.isAnyOf(["Invalid", "Refused", "Failed"])(state))
+        retry.hidden = !SubmitStatus.isAnyOf(["Refused", "Failed"])(state)
+        retry.onclick = SubmitStatus.isAnyOf(["Refused", "Failed"])(state) ? state.retry : null
       })
     }
   }))

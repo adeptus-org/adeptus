@@ -53,7 +53,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 .text-link, .back { font-weight: 550; }
 .link-feedback { display: block; font-size: .8rem; margin-top: .4rem; }
 .link-feedback:empty, .problem:empty, .action-feedback:empty { display: none; }
-.problem, [data-state="Failed"].link-feedback, [data-state="Failed"].action-feedback { color: #a32e24; }
+.problem, [data-state="Failed"].link-feedback, [data-state="Failed"].action-feedback, [data-state="Refused"].action-feedback, [data-state="Invalid"].action-feedback { color: #a32e24; }
 .metrics { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); margin: 0; }
 .metric + .metric { padding-left: 1.3rem; border-left: 1px solid var(--line); }
 .metric dt { color: var(--muted); letter-spacing: 0; }

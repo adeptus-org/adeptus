@@ -3,23 +3,65 @@ import { readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { normalizePath, type Plugin, type PluginOption } from "vite"
 import { marked } from "../server/document/Shell"
-import { Result } from "effect"
-import type { DispatchOptions } from "./Dispatch"
+import { Option, Result } from "effect"
+import type { DispatchOptions } from "../host/Dispatch"
 import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
 import { bridgeRefused, localHost } from "./ActionTimings"
 import { listenForClientDefects } from "./ClientDefects"
+import { loadBridge } from "./DevtoolsBridge"
 import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
+import { siteOrigin, type SitemapOptions } from "./Sitemap"
 
-export interface AdeptusOptions extends DispatchOptions {
-  /** Defaults to a server-rendered app. Static HTML has no client script unless hydrate is set. */
-  readonly output?: "server" | "static" | "spa"
+/**
+ * The plugin's options, by `output`: each output takes only the options it uses, so a
+ * combination the plugin cannot build (a static site on the Cloudflare adapter, a
+ * prerender list for a server) does not type-check.
+ */
+export type AdeptusOptions = ServerOutput | StaticOutput | SpaOutput
+
+/** A server-rendered app: the default. */
+export interface ServerOutput extends CommonOptions {
+  readonly output?: "server"
   /** The Cloudflare or Alchemy plugin builds and serves its own Worker environment. */
   readonly adapter?: "node" | "fetch" | "cloudflare"
+  /** The browser adopts the server's HTML: always, for a server. */
+  readonly hydrate?: true
+  /** Use the application's own HTTP host, keeping the two Vite build environments. */
+  readonly customHost?: boolean
+  /** A fresh nonce for each document's scripts (on by default). */
+  readonly scriptNonce?: boolean
+  readonly prerender?: never
+  readonly sitemap?: never
+}
+
+/** Pages written at build time. Static HTML has no client script unless `hydrate` is set. */
+export interface StaticOutput extends CommonOptions {
+  readonly output: "static"
   /** Public URLs for a static site. Defaults to pagePaths or all literal paths of the app. */
   readonly prerender?: readonly string[]
+  /** Write `sitemap.xml` of the prerendered pages and, unless `public/` has one, a
+   * `robots.txt` pointing to it. `origin` is the site's public origin. */
+  readonly sitemap?: SitemapOptions
   readonly hydrate?: boolean
+  readonly adapter?: never
+  readonly customHost?: never
+  readonly scriptNonce?: never
+}
+
+/** A browser-only app: the browser draws every page. */
+export interface SpaOutput extends CommonOptions {
+  readonly output: "spa"
+  readonly hydrate?: true
+  readonly adapter?: never
+  readonly customHost?: never
+  readonly scriptNonce?: never
+  readonly prerender?: never
+  readonly sitemap?: never
+}
+
+interface CommonOptions extends DispatchOptions {
   /** Opt into action timings only on a private loopback dev server. */
   readonly devtools?: boolean | {
     readonly actions?: boolean
@@ -32,9 +74,6 @@ export interface AdeptusOptions extends DispatchOptions {
   }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
-  /** Use the application's own HTTP host, keeping the two Vite build environments. */
-  readonly customHost?: boolean
-  readonly scriptNonce?: boolean
 }
 
 export function applicationPlugins(options: AdeptusOptions, routerPlugin: (options: RouterPluginOptions) => Plugin[]): PluginOption[] {
@@ -46,6 +85,8 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   const nonce = output === "server" && (options.scriptNonce ?? true)
   if (worker && output !== "server") throw new Error("The Cloudflare adapter requires server output. Publish static or SPA assets directly.")
   if (options.prerender && !staticSite) throw new Error("prerender requires output: 'static'")
+  if (options.sitemap && !staticSite) throw new Error("sitemap requires output: 'static'")
+  const site = Option.map(Option.fromUndefinedOr(options.sitemap), siteOrigin)
   if (!hydrate && !staticSite) throw new Error("hydrate: false requires output: 'static'")
   const clientDir = output === "server" ? "dist/client" : "dist"
   const serverDir = staticSite ? ".vp/adeptus-ssr" : "dist/server"
@@ -124,7 +165,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
             await builder.build(ssr)
             const serverRoot = resolve(root, ssr.config.build.outDir)
             if (staticSite) {
-              await prerender(resolve(root, client.config.build.outDir), resolve(serverRoot, "entry.server.js"), options.prerender, hydrate)
+              await prerender(resolve(root, client.config.build.outDir), resolve(serverRoot, "entry.server.js"), options.prerender, hydrate, site)
             } else if (options.adapter === "fetch") {
               const template = await readFile(resolve(root, client.config.build.outDir, "index.html"), "utf8")
               await writeFile(resolve(serverRoot, "fetch.mjs"), fetchMain(template, options.apiPrefixes))
@@ -150,11 +191,14 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
     load(id) {
       if (id === index) return generatedHtml
       if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools, actionTimings && !worker && !spa && !staticSite && !options.customHost)
-      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender)
+      // A server answers native forms: one of a page with no binding would answer 404.
+      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender, output === "server")
     },
     transform(source, id) {
-      if (!nonce && id === root + generatedEntry && this.environment.name !== "client") {
-        return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: false")
+      // The command decides the nonce, as the build marks the shell's scripts for one: never
+      // NODE_ENV or the mode, which a build run with NODE_ENV=development would turn off.
+      if (id === root + generatedEntry && this.environment.name !== "client") {
+        return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: " + String(nonce && !development))
       }
       if (this.environment.name !== "client" || unitTest) return
       const path = id.split("?")[0]
@@ -218,7 +262,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
           }
           next()
         })
-        const bridge = await vite.ssrLoadModule("@adeptus/devtools/vite")
+        const bridge = await loadBridge()
         bridge.attachDevtoolsBridge(vite, typeof options.devtools === "object" ? { headless: options.devtools.headless } : {})
       }
       if (generatedHtml && (spa || options.spaDev || worker)) {

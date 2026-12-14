@@ -61,11 +61,11 @@ it("marks the button that sent an action, and only it, while it runs and when it
     yield* Fiber.join(sent)
     expect(heart.getAttribute("data-router-action")).toBe("failed")
     expect(heart.hasAttribute("aria-busy")).toBe(false)
-    expect(told).toEqual(["Idle", "Pending", "Failed"])
-    // Each says only what its case knows: the fields while it runs, and how to send it again once it failed.
+    expect(told).toEqual(["Idle", "Pending", "Refused"])
+    // Each says only what its case knows: the fields while it runs, and the action's own error once it refused.
     expect(states[0]).toEqual({ _tag: "Idle" })
     expect(states[1]).toEqual({ _tag: "Pending", input: {} })
-    expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
+    expect(states[2]).toMatchObject({ _tag: "Refused", input: {}, error: new Refused(), retry: expect.any(Function) })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
 
 it("emits Succeeded with input and result on both submitState and actionState, including repeated runs", () =>

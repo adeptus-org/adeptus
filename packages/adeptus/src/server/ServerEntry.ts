@@ -1,4 +1,4 @@
-import { Effect, Layer, ManagedRuntime } from "effect"
+import { Effect, Layer, ManagedRuntime, Option } from "effect"
 import type { Loads } from "../core/loads/Loads"
 import { InvalidDeclaration } from "../core/errors"
 import { bindQuery, type Bindable } from "../core/query/QueryEndpoint"
@@ -8,7 +8,7 @@ import type { Definition } from "../dom/Definition"
 import type { ViewRenderer } from "../dom/DomView"
 import * as Templates from "../renderer/template"
 import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
-import { DocumentShell } from "./document/Shell"
+import { DocumentShell, marked, type Shell } from "./document/Shell"
 import type { HandlerOptions } from "./HandlerOptions"
 import { type Authorize, queryHandler } from "./http/QueryRoute"
 import { type Built, requestHandlers } from "./ServerRouter"
@@ -47,7 +47,7 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     /** Bind form actions to their implementation on the server. */
     readonly actions?: B
     /** Refuse to start when a form declared in a page's `actions` object has no binding in
-     * `actions`: its native POST would answer 404. The entry `adeptus sync` writes sets it. */
+     * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
     readonly requireEveryForm?: boolean
   }
 
@@ -79,6 +79,18 @@ export interface ServerEntry {
 }
 
 const defaults = Layer.merge(Session.anonymous, Templates.layer)
+
+/** The document shell a refused form's page is drawn in, read only when one is: none
+ * when the host gives no template, or one without the marks a document needs. */
+const shellOf = (template: (() => Promise<string>) | undefined): Effect.Effect<Option.Option<Shell>> =>
+  Option.match(Option.fromUndefinedOr(template), {
+    onNone: () => Effect.succeedNone,
+    onSome: (read) => Effect.promise(read).pipe(
+      Effect.flatMap((html) => Effect.fromResult(marked(html))),
+      Effect.asSome,
+      Effect.catchCause((cause) => Effect.as(Effect.logWarning("The document shell could not be read for a refused form; its form page answers.", cause), Option.none<Shell>())),
+    ),
+  })
 
 interface Placed {
   readonly role: "Page" | "Layout"
@@ -147,9 +159,9 @@ export function createServerEntry<
     render: (request, template) => runtime.runPromise(routes.document(request).pipe(
       Effect.provide(DocumentShell.layer(template)),
     )),
-    handleRequest(request) {
+    handleRequest(request, template) {
       const query = queries.get(new URL(request.url).pathname)
-      const reply = query ? routes.direct(request, query(request)) : routes.action(request)
+      const reply = query ? routes.direct(request, query(request)) : routes.action(request, shellOf(template))
       if (reply === undefined) return undefined
       return runtime.runPromise(reply)
     },

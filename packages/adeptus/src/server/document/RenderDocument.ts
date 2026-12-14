@@ -50,9 +50,19 @@ import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, MountedViews, ResourceStates, RouteRegion } from "./RenderScreen"
 import { accessDenied, unlessInterrupted } from "../Request"
 import type { HandlerOptions } from "../HandlerOptions"
+import type { Rejected } from "../Actions"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
+
+/** The title of a screen that has no page of its own to say one: the heading its
+ * fallback view shows. A screen still loading says nothing yet. */
+const fallbackHead = (screen: ServerPayload["screen"]): Option.Option<DocumentHead> =>
+  Match.value(screen).pipe(
+    Match.when("NotFound", () => Option.some({ title: "Page not found" })),
+    Match.when((kind) => kind === "Failed" || kind === "Invalid", () => Option.some({ title: "This page could not be opened" })),
+    Match.orElse(() => Option.none<DocumentHead>()),
+  )
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -68,6 +78,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
   nonce: string | undefined,
+  rejected: Option.Option<Rejected>,
 ): Effect.Effect<Reply, InvalidPages | InvalidRoutes, Reads | PR | SessionIdentity | Cache | Loads | Navigation | Scope.Scope | DocumentShell | ViewRenderer> =>
   Effect.gen(function*() {
     const url = new URL(request.url)
@@ -100,7 +111,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         : noPage
       return Context.merge(
         Context.make(Navigator, inertNavigator),
-        Context.make(RouterStatus, staticRouterStatus(page)),
+        Context.make(RouterStatus, staticRouterStatus(page, Option.map(rejected, (posted) => posted.submitted))),
       )
     }
     const drawViews = (screen: AppScreen, mounted: Option.Option<MountedViews>) =>
@@ -112,10 +123,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       screen: AppScreen,
       servicesOf: (part: { readonly params: object }) => Context.Context<never>,
     ): Effect.Effect<DocumentHead | undefined> => {
-      if (screen._tag !== "Ready") return Effect.succeed(undefined)
+      // A failed page has no head of its own: its layouts' heads, and the failure's title.
+      if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.succeed(undefined)
       const href = tools.url.pathname + tools.url.search
       const under = pageInfoOf({ routeId: screen.routeId, href, params: screen.params })
-      const parts = [...screen.layouts, screen]
+      const parts = screen._tag === "Ready" ? [...screen.layouts, screen] : screen.layouts
+      const fallback = Option.toArray(fallbackHead(screen._tag))
       return Effect.try(() => {
         const collected: Array<DocumentHead> = []
         for (const part of parts) {
@@ -131,6 +144,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             }, servicesOf(part)))
           }
         }
+        collected.push(...fallback)
         return collected.length > 0 ? mergeHeads(collected) : undefined
       }).pipe(
         Effect.catchCause(unlessInterrupted((cause) =>
@@ -140,10 +154,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const config = collectConfig(typeof options.config === "function" ? options.config(request) : options.config)
     /** The client will load its own data. A marked shell can still have the screen drawn. */
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null, initial: Option.Option<AppScreen>) => {
+      // A refused form whose page the client would load answers with its form page.
+      if (Option.isSome(rejected)) return Effect.succeed(done(rejected.value.fallback, Option.some({ routeId, reason: "a posted form" })))
       const payload: ServerPayload = {
         href: url.pathname + url.search, status, screen, routeId, rendered: false, render, identity, entries: [], pending: [],
         ...(config !== undefined ? { config } : {}),
       }
+      const head = Option.getOrUndefined(fallbackHead(screen))
       return Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.map(
@@ -152,9 +169,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
               tail: "None",
+              render, head,
             }, nonce), status, Option.none()),
           ),
-        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status, Option.none())),
+        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce, head, render), status, Option.none())),
       })
     }
     // A query or an Effect loader with an explicit public contract.
@@ -255,7 +273,11 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const screen = state.screen
       const failed = failureAt(screen, branch)
       // The state the router keeps, read typed by the routes it was built with.
-      const status = statusOf(screen._tag, failed, options.status?.(state) ?? Option.none())
+      // A screen drawn in answer to a refused form says so, unless it failed to load itself.
+      const status = Option.match(Option.filter(rejected, () => screen._tag === "Ready"), {
+        onNone: () => statusOf(screen._tag, failed, options.status?.(state) ?? Option.none()),
+        onSome: (posted) => posted.status,
+      })
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec
       // and with the time it may still be used: nothing else the store holds goes out.
@@ -352,7 +374,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         onSome: (kept) => kept.events,
       })
       const personal = Option.as(Option.liftPredicate(screenReads, reads => reads.some(read => !read.storable)),
-        { routeId: screen.routeId, reason: "a no-store read" as const })
+        { routeId: screen.routeId, reason: "a no-store read" as const }).pipe(
+        Option.orElse(() => Option.as(rejected, { routeId: screen.routeId, reason: "a posted form" as const })))
       const payloadFor = Effect.fnUntraced(function*(rendered: boolean) {
         const reusable = yield* Effect.when(options.reusable, Effect.succeed(Option.isNone(personal) && late.length === 0))
         const now = yield* Clock.currentTimeMillis
@@ -382,6 +405,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
           return {
             regions,
+            drawn: Option.isSome(drawn),
             parts: Shell.write(marked, {
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: yield* payloadFor(Option.isSome(drawn)),
@@ -403,7 +427,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               Outlet.mount(router, into, views, { ...fallbacks, head: false }),
               () => into.innerHTML,
             )).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
-          const html = yield* Option.match(Option.filter(root, () => Option.isSome(drawable)), {
+          // The router draws a parsed shell with its own state, which holds no posted form.
+          const html = yield* Option.match(Option.filter(root, () => Option.isSome(drawable) && Option.isNone(rejected)), {
             onNone: () => Effect.succeedNone,
             onSome: (into) => Effect.matchCauseEffect(draw(into), {
               onSuccess: (html) => Effect.succeedSome(html),
@@ -416,10 +441,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: Arr.empty<RouteRegion>(),
+            drawn: Option.isSome(html),
             parts: Shell.writeParsed(dom, yield* payloadFor(Option.isSome(html)), late.length > 0, nonce, head, render),
           }
         }),
       })
+      // A refused form whose page could not be drawn here answers with its form page.
+      if (Option.isSome(rejected) && !written.drawn) return done(rejected.value.fallback, personal)
       return yield* Arr.match(late, {
         onEmpty: () => Effect.succeed(complete(written.parts, status, personal)),
         onNonEmpty: (pending) =>

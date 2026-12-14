@@ -1,10 +1,10 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Data, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
 import type { Scope, Types } from "effect"
-import { InvalidDeclaration, validationIssues } from "../core/errors"
+import { ActionFailed, InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
-import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
-import { intentOf, issuesOf, type FieldIssue } from "../core/route/Actions"
+import { CurrentTree, nodeOf, rootsOf, addressChain, actionFields, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
+import { intentOf, issuesOf, type ActionStatus, type FieldIssue } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
@@ -14,6 +14,7 @@ import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
 import { DEFAULT_MAX_FORM_BYTES, readForm } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
+import type { Submitted } from "../renderer/view/NavigationServices"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -44,7 +45,7 @@ export interface FormLimits {
   readonly maxFormBytes: number
 }
 
-type Submit<R> =(at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
+type Submit<R> = (at: GuardedAddress, enhanced: boolean) => Effect.Effect<Answer, never, R>
 
 class Binding<R, Owner extends AnyRoute = AnyRoute> {
   readonly #submit: Submit<R>
@@ -145,23 +146,52 @@ function afterSave<A>(request: Request, enhanced: boolean, options: Redirects<A>
   })
 }
 
-/** A retryable native form. Only app-declared fields are shown, with the issues the
- * input schema found in them, the same `issues` an enhanced form's status carries.
+/** What a refused native form says above its fields: the input schema's count of
+ * issues in fields it does not echo, or the action's own refusal. */
+type Said =
+  | { readonly _tag: "Invalid"; readonly issues: ReadonlyArray<FieldIssue> }
+  | { readonly _tag: "Refused"; readonly message: string }
+
+/** The page a refused native form answers with when the app's own page cannot be drawn
+ * here (a standalone handler, a parsed shell, a page the client loads): the form again.
+ * Only app-declared fields are shown, with the issues the input schema found in them.
  * Issues of other fields are counted, never echoed: they may hold submitted secrets. */
-function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<FieldIssue>) {
+function formPage(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, said: Said, status: number) {
   const url = new URL(request.url)
+  const issues = said._tag === "Invalid" ? said.issues : []
   const fields = names.map((name, index) => {
     const own = issuesOf(issues, name)
     const id = "field-" + index
     const described = own.length > 0 ? ` aria-invalid="true" aria-describedby="${id}-issues"` : ""
-    const said = own.length > 0 ? `<span id="${id}-issues">${own.map(issue => escapeText(issue.message)).join(" ")}</span>` : ""
-    return `<p><label for="${id}">${escapeText(name)}</label> <input id="${id}" name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${described}> ${said}</p>`
+    const told = own.length > 0 ? `<span id="${id}-issues">${own.map(issue => escapeText(issue.message)).join(" ")}</span>` : ""
+    return `<p><label for="${id}">${escapeText(name)}</label> <input id="${id}" name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${described}> ${told}</p>`
   }).join("")
-  const hidden = issues.filter(issue => !names.some(name => issue.path[0] === name)).length
-  const summary = hidden > 0 ? ` ${hidden} other ${hidden === 1 ? "value was" : "values were"} not valid.` : ""
+  const summary = Match.valueTags(said, {
+    Invalid: () => {
+      const hidden = issues.filter(issue => !names.some(name => issue.path[0] === name)).length
+      return hidden > 0 ? ` ${hidden} other ${hidden === 1 ? "value was" : "values were"} not valid.` : ""
+    },
+    Refused: ({ message }) => " " + escapeText(message),
+  })
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.${summary}</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
-  return new Response(html, { status: 422, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })
 }
+
+/**
+ * What the dispatcher answers a submission with: a response, or, for a native form
+ * the action did not save (its fields refused, or the action refused them), what
+ * became of it. The integrated handler draws the page it was posted from with that
+ * status (`RouterStatus.action`); `fallback` is the form page for when it cannot.
+ */
+export type Answer = Data.TaggedEnum<{
+  Answered: { readonly response: Response }
+  Rejected: { readonly submitted: Submitted; readonly status: number; readonly fallback: Response }
+}>
+export const Answer = Data.taggedEnum<Answer>()
+export type Rejected = Data.TaggedEnum.Value<Answer, "Rejected">
+const answered = (response: Response): Answer => Answer.Answered({ response })
+/** The response an answer is when no page is drawn for it: a rejected form's form page. */
+export const responseOf = Answer.$match({ Answered: ({ response }) => response, Rejected: ({ fallback }) => fallback })
 
 type Run<Rt extends AnyRoute, F extends FormContract, R> = (at: {
   readonly params: ParamsOf<Rt>
@@ -211,33 +241,42 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
     Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
-      if (!ownedBy(at, route)) return problem("Form bound to a different route", 500)
+      if (!ownedBy(at, route)) return answered(problem("Form bound to a different route", 500))
       const values = formFields(at.formData)
       const fields = options.fields ?? []
-      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(values)))
+      // A native form the action did not save: the page it came from, drawn again with
+      // what became of it, or the form page.
+      const rejected = (status: ActionStatus<unknown, unknown>, said: Said, code: number) => Answer.Rejected({
+        submitted: { route, intent, status },
+        status: code,
+        fallback: formPage(at.request, intent, values, fields, said, code),
+      })
+      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(actionFields(at.formData))))
       if (Result.isFailure(decoded)) {
-        return Bool.match(enhanced, {
-          onTrue: () => problem("Invalid form fields", 422),
-          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue)),
-        })
+        if (enhanced) return answered(problem("Invalid form fields", 422))
+        const issues = validationIssues(decoded.failure.issue)
+        return rejected({ _tag: "Invalid", input: values, issues }, { _tag: "Invalid", issues }, 422)
       }
       const { match: { params, search }, request, formData } = at
       const context: Context.Context<GivesOf<Rt>> = at.context
-      // The action's own error, as the response a refused submission gets.
-      const refusal = (error: E["Type"]): Effect.Effect<Response> => {
+      // The action's own error, as the answer a refused submission gets.
+      const refusal = (error: E["Type"]): Effect.Effect<Answer> => {
         const status = options.errorStatus?.(error) ?? 422
-        return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced, unprocessable: status === 422 }).pipe(
-          Match.when({ valid: false }, () => Effect.succeed(problem("Invalid action error status", 500))),
-          Match.when({ enhanced: false, unprocessable: true }, () => Effect.succeed(invalid(request, intent, values, fields, []))),
-          Match.when({ enhanced: false }, () => Effect.succeed(problem("Form submission refused", status))),
-          Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => json("Failure", value, status))),
+        return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced }).pipe(
+          Match.when({ valid: false }, () => Effect.succeed(answered(problem("Invalid action error status", 500)))),
+          Match.when({ enhanced: false }, () => Effect.succeed(rejected(
+            { _tag: "Refused", input: values, error },
+            { _tag: "Refused", message: new ActionFailed({ intent, error }).message },
+            status,
+          ))),
+          Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => answered(json("Failure", value, status)))),
         )
       }
       const outcome = yield* Effect.result(stage(request, "handler", Effect.suspend(() =>
         Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
       return yield* stage(request, "encode", Effect.suspend(() => Result.match(outcome, {
         onFailure: refusal,
-        onSuccess: result => afterSave(request, enhanced, options, result, form.success),
+        onSuccess: result => Effect.map(afterSave(request, enhanced, options, result, form.success), answered),
       })))
     }))
 }
@@ -275,7 +314,7 @@ const crossOrigin = (request: Request) =>
  * before its branch Layers can supply the services counted by ActionNeeds. */
 export function dispatcher<Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
   tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits,
-): (request: Request) => Effect.Effect<Response, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
+): (request: Request) => Effect.Effect<Answer, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
 export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>, limits: FormLimits) {
   Result.getOrThrow(validateRoutes(rootsOf(tree)))
   const registered = new Map<AnyRoute, Map<string, Binding<R>>>()
@@ -290,40 +329,40 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     registered.set(binding.route, actions)
   }
   const dispatch = Effect.fn("ServerActions.dispatch")(function*(request: Request) {
-    if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
-    if (!sameOrigin(request)) return crossOrigin(request)
+    if (request.method !== "POST") return answered(new Response(null, { status: 405, headers: { allow: "POST" } }))
+    if (!sameOrigin(request)) return answered(crossOrigin(request))
     const url = new URL(request.url)
     const chain = yield* stage(request, "match", addressChain(rootsOf(tree), url))
-    if (Option.isNone(chain)) return problem("Unknown route", 404)
+    if (Option.isNone(chain)) return answered(problem("Unknown route", 404))
     const { layouts, page } = chain.value
-    if (!isDecoded(page)) return problem("Invalid address", 400)
+    if (!isDecoded(page)) return answered(problem("Invalid address", 400))
     const body = yield* Effect.result(stage(request, "body", readForm(request, limits.maxFormBytes)))
     if (Result.isFailure(body)) {
-      return Match.valueTags(body.failure, {
+      return answered(Match.valueTags(body.failure, {
         FormTooLarge: ({ limit }) => problem(`Form submission larger than ${limit} bytes`, 413),
         UnreadableForm: () => problem("Invalid form data", 400),
-      })
+      }))
     }
     const formData = body.success
     const intentOpt = intentOf(formData)
-    if (Option.isNone(intentOpt)) return problem("Missing action", 400)
+    if (Option.isNone(intentOpt)) return answered(problem("Missing action", 400))
     const intent = intentOpt.value
     const branch = [...layouts, page]
     const found = Arr.findLast(branch, (entry) => Object.hasOwn(entry.route.actionsOf, intent))
-    if (Option.isNone(found)) return problem("Unknown action", 404)
+    if (Option.isNone(found)) return answered(problem("Unknown action", 404))
     const at = found.value
     const binding = registered.get(at.route.descriptor)?.get(intent)
-    if (binding === undefined) return problem("Unknown action", 404)
+    if (binding === undefined) return answered(problem("Unknown action", 404))
     const context = yield* Effect.context<LevelServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
     const { outcome } = yield* stage(request, "guard", openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context))
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(outcome, {
-      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(locationOf(href, request)) })),
-      Refused: failure => Effect.succeed(Bool.match(accessDenied(failure), {
+      Redirect: ({ href }) => Effect.succeed(answered(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(locationOf(href, request)) }))),
+      Refused: failure => Effect.succeed(answered(Bool.match(accessDenied(failure), {
         onTrue: () => problem("Access denied", 403),
         onFalse: () => problem("Form submission failed", 500),
-      })),
+      }))),
       Open: ({ context }) => binding[execute]({ match: at, context, formData, request }, enhanced),
     })
   })
@@ -359,7 +398,7 @@ export const handler = <Routes extends AnyRoute, Services, Reads, const B extend
   const dispatch = dispatcher(tree, bindings, limits)
   return (request: Request) => Effect.gen(function*() {
     const headers = yield* collectHeaders
-    const response = yield* runRequest(request, Effect.provideService(dispatch(request), ResponseHeaders, headers.service))
+    const response = yield* runRequest(request, Effect.map(Effect.provideService(dispatch(request), ResponseHeaders, headers.service), responseOf))
     yield* headers.writeTo(response.headers)
     return response
   }).pipe(
@@ -381,7 +420,12 @@ type Settings<P extends FormPage> = {
 type Ambiguous<P extends FormPage> = {
   [K in Names<P>]: Types.IsUnion<P[typeof pageForms][K]>
 }[Names<P>]
-type Groupable<P extends FormPage> = [Names<P>] extends [never] ? never
+/** What a page with no form in its `actions` object is told: its forms, if it has any, are
+ * spread into an action callback, where only `ServerActions.bind` can see them. */
+interface NoFormsToGroup {
+  readonly "This page declares no form in an actions object: bind a FormAction spread into an action callback with ServerActions.bind(page, intent, form, run)": never
+}
+type Groupable<P extends FormPage> = [Names<P>] extends [never] ? NoFormsToGroup
   : string extends Names<P> ? never
   : true extends Types.IsUnion<P> | Types.IsUnion<P[typeof pageForms]> | Ambiguous<P> ? never
   : unknown
@@ -422,13 +466,15 @@ declare const writerPage: unique symbol
 type Provider<P> = { readonly [writerPage]: P }
 
 // Effect identifies services by string key. Independent applications may both
-// mount "/edit". Share the key only when both calls hold the same descriptor.
+// mount "/edit". Share the key only when both calls hold the same descriptor: the WeakMap
+// only remembers the key a descriptor was given.
 const keys = new WeakMap<FormPage, Context.Service<Provider<FormPage>, Writers<FormPage, never>>>()
-let nextKey = 0
 function keyFor(page: FormPage) {
   const existing = keys.get(page)
   if (existing) return existing
-  const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>("adeptus/server/actions/" + nextKey++)
+  // Named by the page, so a missing writer says whose it is; made unique by a random
+  // suffix, so two pages at the same path never share one, with no counter to keep.
+  const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>("adeptus/server/actions:" + String(page.id) + "#" + crypto.randomUUID())
   keys.set(page, key)
   return key
 }

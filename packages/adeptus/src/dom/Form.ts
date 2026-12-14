@@ -43,16 +43,20 @@ export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((butto
     })
   }))
 
-/** What a submission's status says of its fields: only a failure has issues. */
+/** What a submission's status says of its fields: only an invalid one has issues. */
 type Shown =
-  | { readonly _tag: "Failed"; readonly issues: ReadonlyArray<FieldIssue> }
-  | { readonly _tag: "Idle" | "Pending" | "Succeeded" }
+  | { readonly _tag: "Invalid"; readonly issues: ReadonlyArray<FieldIssue> }
+  | { readonly _tag: "Idle" | "Pending" | "Succeeded" | "Refused" | "Failed" }
+
+/** The issues the status gives a field: none unless the fields were refused. */
+const issuesIn = (status: Shown, name: string): ReadonlyArray<FieldIssue> =>
+  status._tag === "Invalid" ? issuesOf(status.issues, name) : []
 
 /**
- * One field of a form as the last submission left it: its issues, the attributes of
- * its control (`aria-invalid`, and `aria-describedby` naming the element that says
- * why), and that element's id. Spread `control` on the input, and draw the issues in
- * an element with `messageId` only when `invalid`.
+ * One field of a form as the last submission left it: its issues (of an `Invalid`
+ * status), the attributes of its control (`aria-invalid`, and `aria-describedby`
+ * naming the element that says why), and that element's id. Spread `control` on the
+ * input, and draw the issues in an element with `messageId` only when `invalid`.
  *
  * ```ts
  * const title = Form.field(action, { name: "title", id: "issue-title" })
@@ -60,7 +64,7 @@ type Shown =
  * ```
  */
 export const field = (status: Shown, control: { readonly name: string; readonly id: string }) => {
-  const issues = status._tag === "Failed" ? issuesOf(status.issues, control.name) : []
+  const issues = issuesIn(status, control.name)
   const messageId = control.id + "-issues"
   const invalid = issues.length > 0
   return {

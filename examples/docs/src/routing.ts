@@ -660,7 +660,7 @@ export const edit = Route.define({
       {
         id: "track-the-button",
         title: "Show status for one button",
-        body: "Add a small browser ref above `editor` in `src/views.ts`. Calling `tools.submitState(button, ...)` tracks submissions triggered by *that specific button*, even if another button on the page fires the same intent. Adeptus toggles `aria-busy` automatically while saving, and when a write fails, the `Failed` state gives you both a message and a `retry` callback.",
+        body: "Add a small browser ref above `editor` in `src/views.ts`. Calling `tools.submitState(button, ...)` tracks submissions triggered by *that specific button*, even if another button on the page fires the same intent. Adeptus toggles `aria-busy` automatically while saving, and a write that did not save is `Invalid` (the fields its schema refused), `Refused` (the action's own error) or `Failed`, which gives you both a message and a `retry` callback.",
         file: "src/views.ts · before editor",
         code: `import { Effect } from "effect"
 import { SubmitStatus } from "@adeptus/core/web"
@@ -675,6 +675,8 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
         Idle: () => "",
         Pending: () => "Saving…",
         Succeeded: () => "Saved",
+        Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
+        Refused: () => "The change was refused.",
         Failed: ({ message }) => message,
       })
     })

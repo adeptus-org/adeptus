@@ -1,4 +1,4 @@
-import { serverModule, type ServerEntry } from "./Dispatch"
+import { serverModule, type ServerEntry } from "../host/Dispatch"
 
 interface Owner {
   readonly dispose: NonNullable<ServerEntry["dispose"]>

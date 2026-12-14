@@ -18,15 +18,17 @@ import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
 import { observer, stage } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
+import type * as Shell from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
-import { dispatcher, type ActionNeeds, type Binding } from "./Actions"
+import { Answer, dispatcher, type ActionNeeds, type Binding } from "./Actions"
 import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
+import { canonicalOf, movedTo } from "./TrailingSlash"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
-export { RenderIds, serializeLate, serializePayload } from "./document/RenderPayload"
+export { addressRenderIds, RenderIds, serializeLate, serializePayload } from "./document/RenderPayload"
 export { CurrentRequest, aborted } from "./Request"
 export type { HandlerOptions } from "./HandlerOptions"
 
@@ -40,6 +42,19 @@ function nonceFor(option: boolean | ((request: Request) => string) | undefined, 
 }
 
 const PRIVATE = { "cache-control": "private, no-store" }
+
+/** What every document says of itself unless the app's headers say otherwise: no
+ * content sniffing, and only the origin in the Referer of a cross-origin request. */
+const DOCUMENT = { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
+
+/** The span a request is served in, by what it asks for: its method and path, never its
+ * query or body, which may hold what only its reader may see. What it loads and runs
+ * are spans under it, for a tracer the app provides. */
+const served = (kind: "document" | "action" | "query", request: Request) =>
+  Effect.withSpan("Adeptus." + kind, {
+    kind: "server",
+    attributes: { "http.request.method": request.method, "url.path": new URL(request.url).pathname },
+  })
 
 /** The headers the app said, and ours for each name it said nothing of. */
 const withDefaults = (said: Headers, ours: Readonly<Record<string, string>>) =>
@@ -97,6 +112,11 @@ const headed = (response: Response, headers: Headers) => {
 export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
 
 type Bindings = ReadonlyArray<Binding<unknown>>
+/** A response handed over as it is, with only the app's headers added. */
+interface Direct {
+  readonly _tag: "Direct"
+  readonly response: Response
+}
 type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
   Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
 
@@ -116,7 +136,7 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
   const routes = requestHandlers(app, { ...options, requestLayer: options.requestLayer ?? (() => Layer.empty) })
-  return (request: Request) => routes.action(request) ?? routes.document(request)
+  return (request: Request) => routes.action(request, Effect.asSome(Effect.service(DocumentShell))) ?? routes.document(request)
 }
 
 /** Documents, forms and HTTP reads share the request's acquisition, cancellation
@@ -133,9 +153,10 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
   const run = Effect.fnUntraced(function*<R>(
     request: Request,
     document: boolean,
-    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | { readonly _tag: "Direct"; readonly response: Response }, unknown, R>,
+    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | Direct, unknown, R>,
   ) {
-    const nonce = document ? nonceFor(options.scriptNonce, request) : undefined
+    // A form's answer can be a document too: the page it was posted from, drawn again.
+    const nonce = nonceFor(options.scriptNonce, request)
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
     // What the app adds to this response: its cookies and headers.
@@ -211,7 +232,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       }
       const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
-        said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
+        said.set("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`)
       }
       // The app's own headers and cookies go last. A document that sets a cookie is
       // its reader's alone: private, no-store.
@@ -236,7 +257,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         }).pipe(Effect.flatMap(sent))
       return yield* Match.value(reply).pipe(
         Match.tag("Done", ({ response, personal }) =>
-          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, PRIVATE))))),
+          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, { ...PRIVATE, ...DOCUMENT }))))),
         Match.tag("Streamed", (streamed) => Effect.gen(function*() {
           const headers = yield* kept(streamed.personal)
           const body = Stream.make(streamed.first).pipe(
@@ -248,7 +269,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
           const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
           const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
           yield* lifecycle.armBackstop(lifetime)
-          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML }) })
+          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML, ...DOCUMENT }) })
         })),
         Match.exhaustive,
       )
@@ -259,17 +280,33 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
     ))))
 
+  const asDirect = (response: Response): Reply | Direct => ({ _tag: "Direct", response })
   const direct = <R>(request: Request, response: Effect.Effect<Response, unknown, R>) =>
-    run(request, false, () => Effect.map(response, response => ({ _tag: "Direct" as const, response })))
+    run(request, false, () => Effect.map(response, asDirect)).pipe(served("query", request))
   return {
     direct,
-    action: (request: Request) => {
+    /** A form's submission. A native one the action did not save is answered with the
+     * page it was posted from, drawn in `shell` with what became of it
+     * (`RouterStatus.action`), or with its form page when there is no shell. */
+    action: <SR>(request: Request, shell: Effect.Effect<Option.Option<Shell.Shell>, never, SR>) => {
       if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
       observer(request)?.activate()
-      return direct(request, dispatch(request))
+      return run(request, false, (scope, _reusable, nonce) => Effect.flatMap(dispatch(request), Answer.$match({
+        Answered: ({ response }) => Effect.succeed(asDirect(response)),
+        Rejected: (rejected) => Effect.flatMap(shell, Option.match({
+          onNone: () => Effect.succeed(asDirect(rejected.fallback)),
+          onSome: (template) => respond(app, { ...options, reusable: Effect.succeed(false) }, request, scope, told, nonce, Option.some(rejected)).pipe(
+            Effect.provideService(DocumentShell, template),
+          ),
+        })),
+      }))).pipe(served("action", request))
     },
-    document: (request: Request) => run(request, true, (scope, reusable, nonce) =>
-      respond(app, { ...options, reusable }, request, scope, told, nonce)),
+    document: (request: Request) => Option.match(canonicalOf(options.trailingSlash ?? "ignore", new URL(request.url)), {
+      // An address the trailing-slash policy moves is answered before anything runs.
+      onSome: (to) => Effect.succeed(movedTo(to)),
+      onNone: () => run(request, true, (scope, reusable, nonce) =>
+        respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())).pipe(served("document", request)),
+    }),
   }
 }
 

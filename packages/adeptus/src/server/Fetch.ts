@@ -1,5 +1,5 @@
-import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
-import { serveRequest } from "../vite/Production"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
+import { serveRequest } from "../host/Production"
 
 export interface FetchOptions extends DispatchOptions {
   /** The built client index. A lazy loader runs only on a document request. */
