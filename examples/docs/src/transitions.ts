@@ -86,7 +86,7 @@ ui.el("img", {
         headers: ["Service", "What components can read or do"],
         rows: [
           ["`Navigator`", "Navigate from an event handler via `uses: { nav: Navigator }`: return `nav.go(href)`, `nav.go(href, { history: \"replace\" })`, `nav.back` or `nav.forward`."],
-          ["`RouterStatus`", "Follow, via `follows`: `status.navigation` (the navigation under way and its phase), `status.link(href)` (one link's `Idle`, `Loading` or `Failed`), `status.page` (the page on display) and `status.action(page, intent)` (the latest submission of one form)."],
+          ["`RouterStatus`", "Follow, via `follows`: `status.navigation` (the navigation under way and its phase), `status.link(href)` (one link's `Idle`, `Loading` or `Failed`), `status.page` (the page on display) `status.action(page, intent)` (the latest submission of one form: `Idle`, `Pending`, `Succeeded`, `Invalid` with `issues`, `Refused` with the declared `error` or `Failed` with a `message`) and `status.form(contract)` (the same, by the form's `FormAction` contract, for a component the page itself draws)."],
         ],
       },
     },

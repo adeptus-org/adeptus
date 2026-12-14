@@ -49,8 +49,8 @@ async function edit(file, before, after) {
 async function addRecovery() {
   await edit("app/assets/entry.ts", "import { run }", "import { defaultResolveFrame, run }")
   await edit("app/assets/entry.ts", "const app = run({", "const app = run({\n" + resolver)
-  await edit("server.tsx", 'const response = (status = 200) => ({ status, headers: { "Cache-Control": "no-store" } })',
-    'const response = (status = 200, headers: Record<string, string> = {}) => ({ status, headers: { "Cache-Control": "no-store", ...headers } })')
+  await edit("server.tsx", "const response = (status = 200) => ({ status })",
+    "const response = (status = 200, headers: Record<string, string> = {}) => ({ status, headers })")
   await edit("server.tsx", "error.status === 404 ? missing() : unavailable(error), response(errorStatus(error))",
     'error.status === 404 ? missing() : unavailable(error), response(errorStatus(error), error.status === 503 ? { "X-Market-View": "route-error" } : {})')
 }

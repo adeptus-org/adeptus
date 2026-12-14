@@ -151,7 +151,7 @@ export const services = Layer.empty`,
       {
         id: "next-steps",
         title: "Next steps",
-        body: "Rename `:name` to `:slug` in the `trail` path without touching `params` and run `npm run typecheck`. TypeScript catches the mismatch. Undo the edit when you're done.\n\nRead [Directory structure](/docs/directory-structure) to see how files grow with your app, start building a nested project editor in [Route definitions](/docs/routes), or jump into stateful views in [Components and state](/docs/components). Each walkthrough starts from a fresh `app` project.",
+        body: "Rename `:name` to `:slug` in the `trail` path without touching `params` and run `npm run typecheck`. TypeScript catches the mismatch. Undo the edit when you're done.\n\nRead [Directory structure](/docs/directory-structure) to see how files grow with your app, start building a nested project editor in [Pages and URLs](/docs/routes), or jump into stateful views in [Components and state](/docs/components). Each walkthrough starts from a fresh `app` project.",
       },
     ],
   },
@@ -184,8 +184,8 @@ const title: Effect.Effect<string, never, never> =
         table: {
           headers: ["Style", "When to use it"],
           rows: [
-            ["`Page.define` and `App.define` from `@adeptus/core/web`", "The default. A page declares its URL, data, actions, screens and view together, and `App.layout` nests pages. The starters, [Quick start](/docs/quick-start), [Directory structure](/docs/directory-structure) and [Authentication](/docs/auth) use it."],
-            ["`Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, drawn with `WebRouter.define` and `Page.template`", "When the route contract must exist without its view: a routes module that a server, tests or another renderer import without the templates, or one route tree shared by several apps. The project editor walkthrough from [Route definitions](/docs/routes) to [Errors and loading](/docs/errors) uses it to show each layer on its own."],
+            ["`Page.define` and `App.define` from `@adeptus/core/web`", "The default. A page declares its URL, data, actions, screens and view together, and `App.layout` nests pages. The starters, [Quick start](/docs/quick-start), [Directory structure](/docs/directory-structure), the project editor from [Pages and URLs](/docs/routes) to [Errors and loading](/docs/errors) and [Authentication](/docs/auth) use it."],
+            ["`Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, drawn with `WebRouter.define` and `Page.template`", "When the route contract must exist without its view: a routes module that a server, tests or another renderer import without the templates, or one route tree shared by several apps. [Route trees and WebRouter](/docs/route-tree) shows the project editor written this way."],
           ],
         },
         callout: {

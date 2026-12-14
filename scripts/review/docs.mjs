@@ -1,6 +1,6 @@
 // Run after npm run build:docs. All navigation and downloads stay on the local preview.
 import assert from "node:assert/strict"
-import { readdir } from "node:fs/promises"
+import { readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { preview } from "vite-plus"
@@ -219,8 +219,35 @@ async function checkReader(browser, baseURL) {
   await page.close()
 }
 
+// A guide's sections load with its page and search, never with the scripts every page
+// runs: those carry the guides' titles and summaries only.
+async function checkScripts() {
+  const html = await readFile(root + "dist/docs/quick-start/index.html", "utf8")
+  const pending = [...html.matchAll(/<script\b[^>]*\bsrc="\/assets\/([^"]+\.js)"/g)].map(([, file]) => file)
+  const loaded = new Map()
+  while (pending.length) {
+    const file = pending.pop()
+    if (loaded.has(file)) continue
+    const text = await readFile(root + "dist/assets/" + file, "utf8")
+    loaded.set(file, text)
+    for (const [, imported] of text.matchAll(/(?:from|import)\s*["`]\.\/([\w.-]+\.js)["`]/g)) pending.push(imported)
+  }
+  assert.ok(loaded.size > 0, "The guide page runs no script")
+  const pages = root + "src/generated/guides/page/"
+  for (const name of await readdir(pages)) {
+    const guide = JSON.parse(await readFile(pages + name, "utf8"))
+    for (const { id, body } of guide.sections) {
+      const words = /[A-Za-z][A-Za-z ]{40,}/.exec(body)?.[0]
+      if (!words) continue
+      for (const [file, text] of loaded) assert.ok(!text.includes(words), `${file} carries ${guide.slug}#${id}`)
+    }
+  }
+  console.log(`Checked that the ${loaded.size} scripts every page runs leave out the guides' sections`)
+}
+
 const server = await preview({ root, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
 try {
+  await checkScripts()
   const baseURL = server.resolvedUrls.local[0]
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch()

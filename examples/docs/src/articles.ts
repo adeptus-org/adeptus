@@ -5,7 +5,7 @@ import { architecture } from "./architecture"
 import { lifecycle } from "./lifecycle"
 import { services } from "./services"
 import { introduction } from "./introduction"
-import { routing } from "./routing"
+import { routeTree, routing } from "./routing"
 import { transitions } from "./transitions"
 import { interfaces } from "./interfaces"
 import { production } from "./production"
@@ -25,6 +25,7 @@ const chapters: ReadonlyArray<Article> = [
   extending,
   ...routing,
   transitions,
+  routeTree,
   ...interfaces,
   ...production,
   auth,
@@ -85,7 +86,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
             ["`Page.ref` / `Page.elementResource`", "Attach Effect-scoped DOM behaviors and imperative third-party widget lifecycles in the browser."],
             ["`Page.screen` / `Page.lazy` / `Page.head`", "Fallback screens, code-split view modules, and composable document `<head>` metadata."],
             ["`Motion`", "View Transition presets (`fadeIn`, `fadeOut`, `slideIn`, `slideOut`, `named`) with automatic outlet scoping."],
-            ["`Navigator` / `RouterStatus`", "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page` and `status.action(page, intent)`."],
+            ["`Navigator` / `RouterStatus`", "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page`, `status.action(page, intent)` and `status.form(contract)`."],
             ["`start` / `WebRouter.layer`", "Mount the app into a root element with Promises (`start`) or compose it into an Effect app (`WebRouter.layer`)."],
           ],
         },
