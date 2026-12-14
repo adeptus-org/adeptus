@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberSet, Stream, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
 import type { Chain } from "../../route/Route"
-import type { NavigationId } from "../../Ids"
+import type { NavigationId, ScreenId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { RouterJournal } from "../../journal/Journal"
@@ -14,6 +14,12 @@ import type { FailedNavigationState, ScreenData, State } from "./State"
 export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>]
 
 export type ScreenPatch = Partial<State> & Pick<State, "screen">
+
+/** The owner of a screen's work, and the screen it is for. */
+interface ScreenOwner {
+  readonly screenId: ScreenId
+  readonly scope: Scope.Closeable
+}
 
 /** Draws a state as it is published, in the same synchronous step, and says whether it
  * drew: a renderer's failure is a value, never thrown. */
@@ -75,16 +81,6 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
   const screenFibers = yield* FiberSet.make<unknown, unknown>()
   /** Which navigation took the screen last: an earlier navigation never takes it after. */
   const shown = yield* Ref.make(0)
-  /** What owns the app's work for the screen on display (`router.forScreen`): it lives
-   * as long as that screen's id, through any update in place. Another screen gets an
-   * owner of its own before anyone hears of it, so work started for it as soon as it
-   * is heard is never ended with the screen before. Its work ends all at once: one
-   * piece that takes its time to end holds back none of the rest. */
-  const screenOwner = () => Scope.makeUnsafe("parallel")
-  const owner = MutableRef.make(screenOwner())
-  yield* Effect.addFinalizer(() => Effect.suspend(() => Scope.close(MutableRef.get(owner), Exit.void)))
-  /** Runs the effect for the screen on display, until that screen ends. */
-  const forScreen = <A, E>(effect: Effect.Effect<A, E>) => Effect.suspend(() => Effect.forkIn(effect, MutableRef.get(owner)))
   const { loading, notFound, invalid } = yield* ScreenNames
 
   // The router's state: one SubscriptionRef, the only place it is kept.
@@ -106,6 +102,37 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
   }))
   const now = () => SubscriptionRef.getUnsafe(ref)
 
+  /** What owns the app's work for the screen on display (`router.forScreen`): it lives
+   * as long as that screen's id, through any update in place. It follows from the
+   * state, never changed inside a change of it: whoever asks for the owner of the
+   * screen on display (a change just made, or work started as soon as another screen
+   * is heard of) gets the one of that screen's id, made then if it has none yet, and
+   * the one before is retired. Its work ends all at once: one piece that takes its
+   * time to end holds back none of the rest. */
+  const owner = MutableRef.make<ScreenOwner>({ screenId: now().screen.screenId, scope: Scope.makeUnsafe("parallel") })
+  yield* Effect.addFinalizer(() => Effect.suspend(() => Scope.close(MutableRef.get(owner).scope, Exit.void)))
+  /** The owner of the screen on display, and the one it retired, if it took its place now. */
+  const ownerOfShown = (): readonly [Scope.Closeable, Option.Option<Scope.Closeable>] => {
+    const screenId = now().screen.screenId
+    const held = MutableRef.get(owner)
+    if (held.screenId === screenId) return [held.scope, Option.none()]
+    const next: ScreenOwner = { screenId, scope: Scope.makeUnsafe("parallel") }
+    MutableRef.set(owner, next)
+    return [next.scope, Option.some(held.scope)]
+  }
+  /** What was run for the screen before ends with it, told at once (its interruption
+   * is started here, not awaited); only its owner is closed. */
+  const retire = (retired: Option.Option<Scope.Closeable>) =>
+    Option.match(retired, {
+      onNone: () => Effect.void,
+      onSome: (retired) => Effect.asVoid(Effect.forkIn(Scope.close(retired, Exit.void), scope, { startImmediately: true })),
+    })
+  /** Runs the effect for the screen on display, until that screen ends. */
+  const forScreen = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.suspend(() => {
+      const [current, retired] = ownerOfShown()
+      return Effect.andThen(retire(retired), Effect.forkIn(effect, current))
+    })
   /** What failed as a state was drawn: the renderer's own drawing (the first of
    * them), and what observers of the state threw. */
   interface Drawn {
@@ -138,26 +165,16 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
   const update = Effect.fnUntraced(function*<A>(change: (state: State) => readonly [A, Option.Option<State>], afterDraw: Option.Option<(result: A) => Effect.Effect<void>>) {
-    // The change and the closing of the owner it retires are one step: an interruption
-    // between them would leave that owner, and what runs in it, open for good.
+    // The change itself is pure: what it makes is the state, and nothing else. The
+    // owner it retires (another screen's id) is closed right after, in the same
+    // uninterruptible step: an interruption between them would leave that owner, and
+    // what runs in it, open for good. One updated in place keeps it.
     const [said, changed] = yield* Effect.uninterruptible(Effect.gen(function*() {
-      const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
+      const [said, changed] = yield* SubscriptionRef.modifySome(ref, (state) => {
         const [said, next] = change(state)
-        // Another screen: its own owner, in the same step that makes it the state.
-        const retired = Option.map(
-          Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
-          () => MutableRef.getAndSet(owner, screenOwner()),
-        )
-        return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => publishState(publication, state))] as const
+        return [[said, Option.isSome(next)] as const, Option.map(next, (publication) => publishState(publication, state))] as const
       })
-      // What was run for the screen before ends with it, told at once (its interruption
-      // is started here, not awaited); only its owner is closed. One updated in place
-      // keeps it.
-      yield* Effect.forEach(
-        Option.toArray(retired),
-        (retired) => Effect.forkIn(Scope.close(retired, Exit.void), scope, { startImmediately: true }),
-        { discard: true },
-      )
+      yield* retire(ownerOfShown()[1])
       return [said, changed] as const
     }))
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
