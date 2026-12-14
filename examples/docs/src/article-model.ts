@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 
 export const groups = [
   "Getting started",
@@ -60,3 +60,21 @@ export const Article = Schema.Struct({
 })
 
 export type Article = typeof Article.Type
+
+/** What every page knows of each guide: the menu, the pager and the document's title
+ * read it. A guide's sections load with its page. */
+export const ArticleSummary = Article.mapFields(Struct.pick(["slug", "title", "summary", "group"]))
+export type ArticleSummary = typeof ArticleSummary.Type
+
+/** What search reads of a section: its prose, and the file and code it shows. */
+export const SearchSection = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  prose: Schema.String,
+  code: Schema.String,
+})
+export type SearchSection = typeof SearchSection.Type
+
+/** The sections of every guide, loaded when the reader opens search. */
+export const SearchIndex = Schema.Array(Schema.Struct({ slug: Schema.String, sections: Schema.Array(SearchSection) }))
+export type SearchIndex = typeof SearchIndex.Type

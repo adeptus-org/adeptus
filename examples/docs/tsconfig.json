@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "vite.config.ts", "cloudflare.config.ts"]
+  "include": ["src", "vite.config.ts", "guide-data.ts", "cloudflare.config.ts"]
 }

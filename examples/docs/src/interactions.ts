@@ -1,28 +1,40 @@
 import { Effect } from "effect"
-import { markdown } from "./markdown"
 import { tree } from "./trail"
-import { articles } from "./articles"
-import { apiHref, apiIndex, articleHref } from "./paths"
+import { apiHref, apiIndex, articleHref, articleIndex, searchIndex } from "./paths"
 import { moduleTitle } from "./api-model"
+import type { SearchIndex, SearchSection } from "./article-model"
+import { copyCode } from "./clipboard"
 
-const pages = [
-  { title: "Overview", href: "/", context: "Getting started", text: "Introduction to Adeptus", sections: [] },
-  ...articles.map((article) => ({
-    title: article.title,
-    href: articleHref(article.slug),
-    context: article.group,
-    text: article.summary,
-    sections: article.sections,
-  })),
-  // The API reference's modules by name; their symbols load with each page.
-  ...Effect.runSync(Effect.orElseSucceed(apiIndex, () => [])).map((module) => ({
-    title: moduleTitle(module),
-    href: apiHref(module.pkg, module.module),
-    context: "API reference",
-    text: module.summary,
-    sections: [],
-  })),
-]
+interface SearchPage {
+  readonly title: string
+  readonly href: string
+  readonly context: string
+  readonly text: string
+  readonly sections: ReadonlyArray<SearchSection>
+}
+
+/** The pages search finds, with the sections of each guide once `index` has loaded. */
+function searchPages(index: SearchIndex): ReadonlyArray<SearchPage> {
+  const sections = new Map(index.map((guide) => [guide.slug, guide.sections]))
+  return [
+    { title: "Overview", href: "/", context: "Getting started", text: "Introduction to Adeptus", sections: [] },
+    ...articleIndex.map((article) => ({
+      title: article.title,
+      href: articleHref(article.slug),
+      context: article.group,
+      text: article.summary,
+      sections: sections.get(article.slug) ?? [],
+    })),
+    // The API reference's modules by name; their symbols load with each page.
+    ...Effect.runSync(Effect.orElseSucceed(apiIndex, () => [])).map((module) => ({
+      title: moduleTitle(module),
+      href: apiHref(module.pkg, module.module),
+      context: "API reference",
+      text: module.summary,
+      sections: [],
+    })),
+  ]
+}
 
 const MAX_RESULTS = 24
 
@@ -73,7 +85,7 @@ function appendHighlighted(target: HTMLElement, text: string, words: readonly st
   }
 }
 
-function searchResults(query: string) {
+function searchResults(pages: ReadonlyArray<SearchPage>, query: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word))
   const entries = pages.flatMap((page) => {
@@ -87,27 +99,12 @@ function searchResults(query: string) {
     const results = []
     if (matches(page.title + " " + page.text)) results.push({ ...main, rank: matches(page.title) ? 0 : 2 })
     for (const section of page.sections) {
-      const tableText = section.table?.rows.map(([a, b]) => `${a} ${b}`).join(" ") ?? ""
-      const listText = section.list?.join(" ") ?? ""
-      const calloutText = section.callout?.body ?? ""
-      const searchable = [
-        page.title,
-        section.title,
-        section.body,
-        section.note,
-        calloutText,
-        listText,
-        tableText,
-        section.file,
-        section.code,
-      ].join(" ")
-      if (matches(searchable)) {
-        const snippetSource = [section.body, calloutText, section.note, listText, tableText].filter(Boolean).join(" ")
+      if (matches([page.title, section.title, section.prose, section.code].join(" "))) {
         results.push({
           title: section.title,
           href: page.href + "#" + section.id,
           context: `${page.context} › ${page.title}`,
-          snippet: makeSnippet(snippetSource, words),
+          snippet: makeSnippet(section.prose, words),
           rank: matches(section.title) ? 1 : 3,
         })
       }
@@ -133,9 +130,9 @@ function setActiveResult(dialog: HTMLDialogElement, nextIndex: number) {
   })
 }
 
-function showResults(dialog: HTMLDialogElement, query: string) {
+function showResults(dialog: HTMLDialogElement, pages: ReadonlyArray<SearchPage>, query: string) {
   const container = dialog.querySelector<HTMLElement>(".search-results")!
-  const { entries, words } = searchResults(query)
+  const { entries, words } = searchResults(pages, query)
   const visible = words.length ? entries.slice(0, MAX_RESULTS) : entries
   container.replaceChildren(
     ...visible.map((result, i) => {
@@ -173,39 +170,39 @@ function showResults(dialog: HTMLDialogElement, query: string) {
         : `${entries.length} ${entries.length === 1 ? "result" : "results"}`
 }
 
-function openSearch(dialog: HTMLDialogElement) {
-  if (dialog.open) return
-  const input = dialog.querySelector<HTMLInputElement>("#search-input")!
-  input.value = ""
-  showResults(dialog, "")
-  dialog.showModal()
-  input.focus()
-}
-
-async function copyText(button: HTMLButtonElement) {
-  const article = articles.find((item) => item.slug === button.dataset.copyPage)
-  const code = button.closest(".code-block")?.querySelector("pre code")
-  const contents = article ? markdown(article, location.origin) : code?.textContent
-  if (!contents) return
-  const label = button.querySelector<HTMLElement>("[aria-live]")!
-  try {
-    await navigator.clipboard.writeText(contents)
-    label.textContent = "Copied"
-  } catch {
-    if (code) {
-      const range = document.createRange()
-      range.selectNodeContents(code)
-      const selection = window.getSelection()
-      selection?.removeAllRanges()
-      selection?.addRange(range)
-      label.textContent = "Code selected"
-    } else {
-      label.textContent = "Copy unavailable"
-    }
+/** Search over the guides' titles and summaries at once, and over their sections from
+ * the moment their index has loaded: the first search asks for it. */
+function makeSearch() {
+  let pages = searchPages([])
+  let loading: Promise<void> | undefined
+  const sections = () =>
+    (loading ??= Effect.runPromise(searchIndex).then(
+      (index) => {
+        pages = searchPages(index)
+      },
+      // Titles and summaries still find every page.
+      (error: unknown) => console.error("Could not load the search index", error),
+    ))
+  const show = (dialog: HTMLDialogElement) => {
+    const input = dialog.querySelector<HTMLInputElement>("#search-input")!
+    showResults(dialog, pages, input.value)
   }
-  window.setTimeout(() => {
-    label.textContent = article ? "Copy as markdown" : "Copy"
-  }, 2000)
+  return {
+    show,
+    open(dialog: HTMLDialogElement) {
+      if (dialog.open) return
+      const input = dialog.querySelector<HTMLInputElement>("#search-input")!
+      input.value = ""
+      show(dialog)
+      dialog.showModal()
+      input.focus()
+      void sections().then(() => {
+        if (dialog.open) show(dialog)
+      })
+    },
+    /** Run `then` once the results include every section. */
+    complete: (then: () => void) => void sections().then(then),
+  }
 }
 
 function highlightSection() {
@@ -269,6 +266,7 @@ export function startInteractions() {
   document.documentElement.toggleAttribute("data-apple-keyboard", /Mac|iPhone|iPad/.test(navigator.platform))
   const controller = new AbortController()
   const { signal } = controller
+  const search = makeSearch()
 
   window.addEventListener("scroll", highlightSection, { signal, passive: true })
   window.addEventListener("resize", highlightSection, { signal })
@@ -291,7 +289,7 @@ export function startInteractions() {
         input.value = sample.dataset.trail ?? ""
         updateTrail()
       } else if (event.target.closest("[data-search-open]") && dialog) {
-        openSearch(dialog)
+        search.open(dialog)
       } else if (
         dialog?.open &&
         (event.target === dialog || event.target.closest("[data-search-close], .search-results a"))
@@ -306,8 +304,8 @@ export function startInteractions() {
           /* Storage is optional. */
         }
       } else {
-        const copy = event.target.closest<HTMLButtonElement>("button[data-copy], button[data-copy-page]")
-        if (copy) void copyText(copy)
+        const copy = event.target.closest<HTMLButtonElement>("button[data-copy]")
+        if (copy) void copyCode(copy)
       }
     },
     { signal },
@@ -321,7 +319,7 @@ export function startInteractions() {
       if (input.id === "trail-url") return updateTrail()
       if (input.id !== "search-input") return
       const dialog = input.closest("dialog")
-      if (dialog) showResults(dialog, input.value)
+      if (dialog) search.show(dialog)
     },
     { signal },
   )
@@ -333,23 +331,23 @@ export function startInteractions() {
       if (!dialog) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
-        openSearch(dialog)
+        search.open(dialog)
       } else if (dialog.open) {
         if (event.key === "Escape") {
           event.preventDefault()
           dialog.close()
           return
         }
-        const links = Array.from(dialog.querySelectorAll<HTMLAnchorElement>(".search-results a"))
-        const activeIndex = links.findIndex((link) => link.dataset.active === "true")
-        if (links.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        const links = () => Array.from(dialog.querySelectorAll<HTMLAnchorElement>(".search-results a"))
+        const activeIndex = () => links().findIndex((link) => link.dataset.active === "true")
+        if (links().length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault()
-          const current = activeIndex === -1 ? 0 : activeIndex
+          const current = Math.max(activeIndex(), 0)
           setActiveResult(dialog, event.key === "ArrowDown" ? current + 1 : current - 1)
         } else if (event.key === "Enter" && document.activeElement?.id === "search-input") {
           event.preventDefault()
-          const target = links[activeIndex === -1 ? 0 : activeIndex]
-          target?.click()
+          // A query typed before the sections loaded is answered once they have.
+          search.complete(() => links()[Math.max(activeIndex(), 0)]?.click())
         }
       } else if (event.key === "Escape") {
         const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open], .toc-mobile[open]")

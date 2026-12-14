@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
-import { Article } from "./article-model"
-import { articles } from "./articles"
+import { Article, ArticleSummary, SearchIndex } from "./article-model"
 import { ApiIndex, ApiModule, moduleTitle } from "./api-model"
 
 export const overviewHead = {
@@ -17,13 +16,37 @@ const Overview = Query.define("docs/Overview", {
 
 export class ArticleMissing extends Schema.TaggedError<ArticleMissing>()("ArticleMissing", { slug: Schema.String }) {}
 
-const articlesBySlug = new Map(articles.map((article) => [article.slug, article]))
+// The guides, written by guide-data.ts: their index in the main bundle, each guide's
+// sections in a chunk of their own, loaded when its page is opened, and the text search
+// reads in another, loaded when the reader opens search.
+const generatedGuides = import.meta.glob<unknown>("./generated/guides/index.json", { eager: true, import: "default" })
+const generatedPages = import.meta.glob<unknown>("./generated/guides/page/*.json", { import: "default" })
+const generatedSearch = import.meta.glob<unknown>("./generated/guides/search.json", { import: "default" })
+
+/** Every guide, in reading order: the menu, search and the pager share it. The index is
+ * build output, so one that does not decode is a broken build and stops it. */
+export const articleIndex = Schema.decodeUnknownSync(Schema.Array(ArticleSummary))(Object.values(generatedGuides)[0])
+
+const articlesBySlug = new Map(articleIndex.map((article) => [article.slug, article]))
+
+/** The sections of every guide, for search. Like the index, they are build output. */
+export const searchIndex: Effect.Effect<SearchIndex> = Effect.fromNullishOr(Object.values(generatedSearch)[0]).pipe(
+  Effect.flatMap((load) => Effect.promise(load)),
+  Effect.flatMap(Schema.decodeUnknownEffect(SearchIndex)),
+  Effect.orDie,
+)
+
 const ArticleBySlug = Query.define("docs/ArticleBySlug", {
   args: { slug: Schema.String },
   success: Article,
   error: ArticleMissing,
   fetch: ({ slug }) =>
-    Effect.fromNullishOr(articlesBySlug.get(slug)).pipe(Effect.mapError(() => new ArticleMissing({ slug }))),
+    Effect.fromNullishOr(generatedPages[`./generated/guides/page/${slug}.json`]).pipe(
+      Effect.mapError(() => new ArticleMissing({ slug })),
+      Effect.flatMap((load) => Effect.promise(load)),
+      Effect.flatMap(Schema.decodeUnknownEffect(Article)),
+      Effect.catchTag("SchemaError", Effect.die),
+    ),
 })
 
 // The API reference, written by scripts/api-docs.mjs: a small index in the main bundle,
