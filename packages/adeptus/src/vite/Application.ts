@@ -8,6 +8,7 @@ import type { DispatchOptions } from "./Dispatch"
 import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
 import { localHost, privateBridge } from "./ActionTimings"
+import { listenForClientDefects } from "./ClientDefects"
 import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
 
@@ -174,6 +175,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       },
     },
     async configureServer(vite) {
+      if (hydrate) listenForClientDefects(vite)
       if (output === "server") {
         // Vite already invalidates edits to existing imports. Update the index
         // when the set of modules changes, including the first and last group.
