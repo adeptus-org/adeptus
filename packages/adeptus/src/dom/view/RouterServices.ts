@@ -4,7 +4,8 @@ import { actionRefs } from "./ActionRefs"
 import type { Router } from "../../core/router/Router"
 import type { RouterState } from "../../core/router/screen/State"
 import { Followers } from "../../renderer/view/Followers"
-import { Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
+import { idleNavigation, Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
+import type { NavigationStatus } from "../../renderer/view/NavigationServices"
 import type { LinkStateOptions, PageInfo } from "../../renderer/view/View"
 import { pageInfoOf } from "../../renderer/view/View"
 import { linkStatus } from "./ViewStatus"
@@ -32,6 +33,17 @@ interface LinkInputs {
   readonly href: string
 }
 
+/** The navigation under way in a state: the one its origin says is loading or
+ * drawing, or the one still waiting for its data; none once it settled or failed. */
+const navigationOf = (state: Pick<RouterState<AnyRoute>, "origin" | "pending">): NavigationStatus => {
+  const origin = state.origin
+  if (origin !== null && origin.phase !== "failed") {
+    return { _tag: "Pending", href: origin.href, phase: origin.phase === "pending" ? "loading" : "committing" }
+  }
+  if (state.pending !== null) return { _tag: "Pending", href: state.pending.href, phase: "loading" }
+  return idleNavigation
+}
+
 /**
  * Builds the built-in `Navigator` and `RouterStatus` services for a mounted browser `Outlet`.
  * `sync(state)` updates only the `SubscriptionRef`s whose values actually changed.
@@ -45,6 +57,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const initial = router.snapshot()
   const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(pageInfoOf(initial.screen)))
   let lastPage = pageInfoOf(initial.screen)
+  const navigationRef = Effect.runSync(SubscriptionRef.make(navigationOf(initial)))
 
   const actions = actionRefs(router.tree, router.snapshot, base)
   /** The ref each link is handed out as, by its href and key. */
@@ -100,6 +113,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
 
   const status = {
     page: pageRef,
+    navigation: navigationRef,
     action: actions.observe,
     link: (href: string, options?: LinkStateOptions): SubscriptionRef.SubscriptionRef<LinkStatus> => {
       const cacheKey = `${options?.key ?? ""}\0${href}`
@@ -132,6 +146,8 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
       lastPage = nextPage
       Effect.runSync(SubscriptionRef.set(pageRef, nextPage))
     }
+    const navigation = navigationOf(state)
+    if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation)) Effect.runSync(SubscriptionRef.set(navigationRef, navigation))
     actions.sync(state)
     // A link reads only the pending navigation, the last one that failed, and the
     // address it is resolved against: a state that moves none of them moves no link.
