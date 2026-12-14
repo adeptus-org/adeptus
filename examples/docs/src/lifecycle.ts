@@ -10,7 +10,7 @@ export const lifecycle: Article = {
     {
       id: "first-request",
       title: "Inspect the first response",
-      body: "Open [Route definitions](/docs/routes) in a new tab, open your browser's Network panel, filter by **Document**, and reload. Search the raw HTML response for `<h1`: the full article is already there, readable before any JavaScript executes.\n\nThis [documentation site](/docs/examples#docs) is itself an Adeptus app in `examples/docs`. In development, the dev server hands each request and the HTML shell to `render` in `src/entry.server.ts`. In production, that exact same `render` function runs once at build time to prerender static HTML files.",
+      body: "Open [Pages and URLs](/docs/routes) in a new tab, open your browser's Network panel, filter by **Document**, and reload. Search the raw HTML response for `<h1`: the full article is already there, readable before any JavaScript executes.\n\nThis [documentation site](/docs/examples#docs) is itself an Adeptus app in `examples/docs`. In development, the dev server hands each request and the HTML shell to `render` in `src/entry.server.ts`. In production, that exact same `render` function runs once at build time to prerender static HTML files.",
     },
     {
       id: "match-the-url",

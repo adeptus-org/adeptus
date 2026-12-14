@@ -62,7 +62,7 @@ export const app = App.define({ pages: [guide] })`,
     {
       id: "split-a-feature",
       title: "Split a feature into modules",
-      body: "Move a page into its own module when it gets long. Export the page, import it in `src/app.ts`, and keep it in the same `App.define` list.\n\nFor separate route and view modules, the [project editor walkthrough](/docs/routes#nest-pages) uses the underlying `Route.tree` and `WebRouter.define` APIs. The schema and loader live in `src/project.ts`, path mapping lives in `src/routes.ts`, and shared navigation lives in `src/layout.ts`. The views in `src/views.ts` are [registered by route ID](/docs/navigation#connect-the-pages).",
+      body: "Move a page into its own module when it gets long. Export the page, import it in `src/app.ts`, and keep it in the same `App.define` list.\n\nThe [project editor walkthrough](/docs/routes#nest-pages) keeps one page per module: the detail page in `src/project.ts`, the editor in `src/editor.ts`, and the layout that holds them in `src/layout.ts`, [registered in `src/app.ts`](/docs/navigation#connect-the-pages). When the routes must exist without their views, declare them in a module of their own with [Route trees and WebRouter](/docs/route-tree).",
     },
     {
       id: "server-entry",

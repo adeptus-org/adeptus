@@ -5,7 +5,7 @@ import { architecture } from "./architecture"
 import { lifecycle } from "./lifecycle"
 import { services } from "./services"
 import { introduction } from "./introduction"
-import { routing } from "./routing"
+import { routeTree, routing } from "./routing"
 import { transitions } from "./transitions"
 import { interfaces } from "./interfaces"
 import { production } from "./production"
@@ -25,6 +25,7 @@ const chapters: ReadonlyArray<Article> = [
   extending,
   ...routing,
   transitions,
+  routeTree,
   ...interfaces,
   ...production,
   auth,
