@@ -4,9 +4,10 @@ import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } 
 export type NavigationMenuHandle = PrimitiveHandle<typeof navigationMenu>
 
 const navigationMenuParts = createParts(navigationMenu, {
-  root: "div",
-  list: "div",
-  item: "div",
+  // A navigation landmark, or a plain element when nested in another menu's content.
+  root: { tag: "nav", as: ["div"] },
+  list: { tag: "ul", as: ["ol", "div"] },
+  item: { tag: "li", as: ["div"] },
   trigger: { tag: "button", defaultAttrs: { type: "button" } },
   content: { tag: "div", optional: true },
   link: "a",

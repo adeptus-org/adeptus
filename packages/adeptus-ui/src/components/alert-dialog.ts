@@ -1,5 +1,5 @@
 import { alertDialog, type AlertDialogOptions } from "@ui-sdk/core/alert-dialog"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type AlertDialogHandle = PrimitiveHandle<typeof alertDialog>
 
@@ -7,7 +7,7 @@ const alertDialogParts = createParts(alertDialog, {
   trigger: { tag: "button", defaultAttrs: { type: "button" } },
   backdrop: { tag: "div", optional: true },
   content: { tag: "div", optional: true },
-  title: "h3",
+  title: heading("h3"),
   description: "p",
   close: { tag: "button", defaultAttrs: { type: "button" } },
   shortcut: "span",

@@ -1,5 +1,5 @@
 import { timeline, type TimelineOptions } from "@ui-sdk/core/timeline"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TimelineHandle = PrimitiveHandle<typeof timeline>
 
@@ -9,7 +9,7 @@ const timelineParts = createParts(timeline, {
   marker: "span",
   connector: "span",
   time: "div",
-  title: "h3",
+  title: heading("h3"),
   description: "p",
 })
 

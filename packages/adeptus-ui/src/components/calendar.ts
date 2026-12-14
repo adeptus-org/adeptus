@@ -1,11 +1,11 @@
 import { calendar, type CalendarOptions } from "@ui-sdk/core/calendar"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CalendarHandle = PrimitiveHandle<typeof calendar>
 
 const calendarParts = createParts(calendar, {
   root: "div",
-  heading: "h3",
+  heading: heading("h3"),
   previous: { tag: "button", defaultAttrs: { type: "button" } },
   next: { tag: "button", defaultAttrs: { type: "button" } },
   "month-select": "select",

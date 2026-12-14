@@ -1,6 +1,7 @@
 export { definePrimitive } from "@ui-sdk/core"
 export {
   createParts,
+  heading,
   makePrimitive,
   partEl,
   readPartState,
