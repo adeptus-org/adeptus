@@ -150,7 +150,8 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
     load(id) {
       if (id === index) return generatedHtml
       if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools, actionTimings && !worker && !spa && !staticSite && !options.customHost)
-      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender)
+      // A server answers native forms: one of a page with no binding would answer 404.
+      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender, output === "server")
     },
     transform(source, id) {
       if (!nonce && id === root + generatedEntry && this.environment.name !== "client") {

@@ -65,11 +65,12 @@ if (import.meta.hot) {
 }
 `
 
-export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean) => `
+export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean) => `
 ${application}
 import { createServerEntry } from "@adeptus/core/server"
 const entry = createServerEntry(app, {
   queries,
+  requireEveryForm: ${everyForm},
   scriptNonce: ${nonce},
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(

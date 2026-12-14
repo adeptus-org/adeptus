@@ -47,7 +47,7 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     /** Bind form actions to their implementation on the server. */
     readonly actions?: B
     /** Refuse to start when a form declared in a page's `actions` object has no binding in
-     * `actions`: its native POST would answer 404. The entry `adeptus sync` writes sets it. */
+     * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
     readonly requireEveryForm?: boolean
   }
 
