@@ -9,7 +9,7 @@ import type { ParamsAt } from "../core/route/TreeTypes"
 import { screen, template } from "../renderer/template/Template"
 import type { ClientNeedsOf, NeedsOf, TemplatePage, TemplateRoot, TemplateScreen, TemplateUI, TemplateView } from "../renderer/template/Template"
 import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomView"
-import { head, type DocumentHeadInput, type HeadPage, type HeadSpec, type Transitions } from "../screen/page/Page"
+import { head, lazy, type DocumentHeadInput, type HeadPage, type HeadSpec, type Lazy, type Transitions } from "../screen/page/Page"
 
 type ParamFields = ParamsSchema["fields"]
 type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
@@ -57,11 +57,22 @@ type PageScreens<
     readonly error?: Screen<ErrorViewProps<NoInfer<E>>, Failure>
   }
 }
+/** How a page is drawn once its data is here. */
+export type PageDraw<R extends AnyRoute, Needs = never, ClientNeeds = never> =
+  (page: TemplatePage<R>, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
+/** A view in a module of its own, loaded beside the page's data. Its module cannot
+ * name the page's type, which refers back to it: it types the page by what it reads
+ * of it (`(page: { readonly data: Note }, ui: Page.TemplateUI) => …`). Nor is the
+ * page's data inferred from it: the page's `load` or `query` says what it is. */
+export type LazyDraw<Needs = never, ClientNeeds = never> = (page: never, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
 type PageOptions<Path extends string, Params, Search, R extends AnyRoute, Needs, ClientNeeds> = {
   readonly path: Path
   readonly params?: Params
   readonly search?: Search
-  readonly view: (page: TemplatePage<R>, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
+  /** Draws the page once its data is here: written in place, or in a module of its
+   * own that loads beside the data (`Page.lazy(() => import("./note.view").then((m) => m.noteView))`),
+   * which keeps it out of the app's first chunk. */
+  readonly view: PageDraw<R, Needs, ClientNeeds> | Lazy<LazyDraw<Needs, ClientNeeds>>
   readonly transitions?: Transitions
 } & Declared<{ params: Params; search: Search }> & ParamsAt<Path, R>
 
@@ -71,7 +82,7 @@ export interface DeclaredPage<Needs = unknown, ClientNeeds = unknown, Screens ex
   readonly id: string
   readonly [pageSpec]: () => {
     readonly views: {
-      readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds>
+      readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds> | Lazy<TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds>>
       readonly loading?: TemplateView<FrameProps<AnyRoute>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
       readonly error?: TemplateView<ErrorViewProps<unknown>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
     }
@@ -169,7 +180,7 @@ function declare(group: boolean): unknown {
     readonly actions?: ErasedSpec["actions"] | Definitions
     readonly params?: ParamFields
     readonly search?: SearchFields
-    readonly view: (page: never, ui: TemplateUI) => TemplateRoot<unknown, unknown>
+    readonly view: PageDraw<AnyRoute, unknown, unknown> | Lazy<LazyDraw<unknown, unknown>>
     readonly head?: (page: never) => DocumentHeadInput
     readonly transitions?: Transitions
   }) => {
@@ -185,7 +196,10 @@ function declare(group: boolean): unknown {
       search: search && Schema.Struct(search),
       [pageSpec]: () => ({
         views: {
-          ready: template(route, view),
+          ready: Predicate.isFunction(view)
+            ? template(route, view)
+            // What it reads of the page is what its module said: unchecked against the page.
+            : lazy(() => view.load().then((draw) => template(route, draw as PageDraw<AnyRoute, unknown, unknown>))),
           loading: screens?.loading && screen<FrameProps<AnyRoute>>()(screens.loading),
           error: screens?.error && screen<ErrorViewProps<unknown>>()(screens.error),
         },
