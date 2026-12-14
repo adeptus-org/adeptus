@@ -54,6 +54,7 @@ export function render(request: Request, template: string) {
 export const production: ReadonlyArray<Article> = [
   {
     slug: "server-rendering",
+    project: "trail-server",
     title: "Server rendering",
     summary:
       "Send complete HTML on the first request, stream a slower trail report as it finishes, and hand off seamlessly to browser navigation.",
@@ -238,6 +239,7 @@ curl -NsS http://localhost:5174/`,
   },
   {
     slug: "http",
+    project: "trail-server",
     title: "Effect HTTP",
     summary:
       "Share one typed query contract between SSR and browser navigation while keeping your database code strictly on the server.",
@@ -305,6 +307,8 @@ curl -i http://localhost:5174/_data/missing`,
   },
   {
     slug: "sessions",
+    project: "trail-sessions",
+    startsFrom: "server-rendering",
     title: "Sessions and config",
     summary:
       "Pass a public session identity from the server to the browser so switching accounts never leaks the previous user's cached data.",
@@ -475,6 +479,8 @@ curl -i http://127.0.0.1:3000/missing`,
   },
   {
     slug: "testing",
+    project: "trail-testing",
+    startsFrom: "server-rendering",
     title: "Testing and debugging",
     summary:
       "Test route matching in milliseconds, assert against real streamed HTML in memory, and track down startup or streaming bugs quickly.",

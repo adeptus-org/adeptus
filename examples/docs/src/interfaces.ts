@@ -325,6 +325,7 @@ export const save = (write: Effect.Effect<void, string>) =>
   },
   {
     slug: "devtools",
+    project: "trail-notes",
     title: "DevTools",
     summary:
       "Inspect live components, trace slow navigations, and connect external tools or AI agents to your running dev tab.",

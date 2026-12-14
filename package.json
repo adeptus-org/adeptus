@@ -34,8 +34,8 @@
     "test:memory": "ADEPTUS_TEST_CACHE=memory vp test run",
     "typecheck": "tsc --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
     "check:agents": "node scripts/check-agent-recipes.mjs",
-    "check": "vp run lint --quiet && vp run typecheck && vp run check:agents && vp run check:api && vp test run",
-    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs scripts/api-docs.mjs",
+    "check": "vp run lint --quiet && vp run typecheck && vp run check:agents && vp run check:docs && vp run check:api && vp test run",
+    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs scripts/api-docs.mjs scripts/check-docs-snippets.mjs",
     "fmt": "vp fmt",
     "dev": "vp -C examples/playground dev",
     "dev:docs": "vp -C examples/docs run dev",
@@ -75,7 +75,8 @@
     "qa:orbit": "vp -C examples/orbit run test:browser",
     "qa:release": "node scripts/release.mjs",
     "check:api": "node scripts/api-docs.mjs --check",
-    "docs:api": "node scripts/api-docs.mjs"
+    "docs:api": "node scripts/api-docs.mjs",
+    "check:docs": "node scripts/check-docs-snippets.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.12.0",

@@ -52,7 +52,7 @@ export const architecture: ReadonlyArray<Article> = [
             ["`onLoadError: (err) => ...`", "Decide dynamically per error tag: keep network timeouts at `\"origin\"`, send `MissingProject` to `\"destination\"`."],
           ],
         },
-        file: "src/project.ts",
+        file: "src/project.ts · excerpt",
         code: `export const project = Route.define({
   id: "project",
   params: Schema.Struct({ id: Schema.String }),
@@ -139,14 +139,24 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
         title: "In-memory driver",
         body: "You don't need a browser—or even `happy-dom`—to run an Adeptus router. `makeMemory` and `layerMemory` from `@adeptus/core/navigation` implement the exact same `Navigation` service entirely in memory.\n\nIt mints unique `EntryId`s on push and replace, clones entry state with `structuredClone` (catching non-serializable bugs in tests just like a real browser), runs the same `FiberHandle` superseding interruption when a second navigation overtakes the first, and exposes `entries()`, `index()`, `state()`, and `setState()` for direct assertions.",
         file: "test/navigation.test.ts",
-        code: `import { Effect, Layer } from "effect"
+        code: `import { Effect, Layer, Schema } from "effect"
 import { expect, test } from "vite-plus/test"
-import { Session } from "@adeptus/core"
+import { Route, Router, Session } from "@adeptus/core"
 import { layerMemory } from "@adeptus/core/navigation"
 import { Renderer, Store } from "@adeptus/core/advanced"
-import { Projects } from "../src/app"
 
-test("navigates and interrupts cleanly in memory", async () => {
+const project = Route.define({
+  id: "project",
+  params: Schema.Struct({ id: Schema.String }),
+  search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["overview", "notes"])) }),
+  load: ({ params }) => Effect.succeed(params.id),
+})
+class Projects extends Router.Service<Projects>()(
+  "test/Projects",
+  Route.tree([{ path: "/projects/:id", route: project }]),
+) {}
+
+test("navigates in memory", async () => {
   const program = Effect.gen(function* () {
     const router = yield* Projects
     yield* router.navigate("/projects/atlas?tab=notes")

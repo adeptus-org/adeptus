@@ -9,6 +9,14 @@ export const auth: Article = {
   summary:
     "Sign readers in with a signed session cookie, guard private pages, tell the browser whose data it holds, and keep forms safe from other sites.",
   group: "Server and HTTP",
+  prelude: [
+    {
+      file: "src/accounts.server.ts",
+      code: `import { Effect } from "effect"
+export const checkPassword = (email: string, _password: string) =>
+  email === "ada@example.com" ? Effect.succeed({ id: "ada" }) : Effect.fail("Check your e-mail and password")`,
+    },
+  ],
   sections: [
     {
       id: "model",
@@ -29,7 +37,7 @@ export const auth: Article = {
 import { signedCookieSession } from "@adeptus/core/server"
 
 export const services = Layer.unwrap(Effect.gen(function* () {
-  const secret = yield* Config.redacted("SESSION_SECRET")
+  const secret = yield* Config.Redacted("SESSION_SECRET")
   return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
 }))`,
     },
@@ -576,7 +584,7 @@ export const troubleshooting: Article = {
       id: "playwright",
       title: "Playwright waits after an enhanced form",
       body: "A click on a submit button of an enhanced form starts a navigation event that the router cancels or holds, and Playwright can wait for a navigation that never comes. Click with `{ noWaitAfter: true }` and wait for what the reader sees instead, such as the status text or the new heading.",
-      file: "test/e2e.spec.ts",
+      file: "test/e2e.spec.ts · Playwright",
       code: `await page.getByRole("button", { name: "Save" }).click({ noWaitAfter: true })
 await page.getByRole("status").getByText("Saved").waitFor()`,
     },
