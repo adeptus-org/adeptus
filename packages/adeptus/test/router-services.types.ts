@@ -4,7 +4,7 @@ import type { Effect, Option } from "effect"
 import type { ScreenState } from "../src/core/router/screen/Screens"
 import type { Lifetimes } from "../src/core/router/session/Generations"
 import type { Owners } from "../src/core/router/session/Owners"
-import type { Redirecting } from "../src/core/router/navigation/Redirects"
+import type { FirstRedirect, Redirecting } from "../src/core/router/navigation/Redirects"
 import type { ScreenResources } from "../src/core/router/resources/Resources"
 import type { ResourceStart, Started } from "../src/core/router/resources/ResourceStart"
 import type { ResourceRevalidation } from "../src/core/router/resources/ResourceRevalidation"
@@ -29,7 +29,7 @@ type Owner = ReturnType<Owners["Service"]["mountOwner"]>
 // @ts-expect-error an owner hands out the turn of an answer, not its counter
 export type Revision = Owner["revision"]
 
-export const firstRedirect: Same<Redirecting["Service"]["firstRedirect"], () => Option.Option<string>> = true
+export const firstRedirect: Same<Redirecting["Service"]["firstRedirect"], () => Option.Option<FirstRedirect>> = true
 
 // Binding, starting and revalidating a screen's resources are three services.
 // @ts-expect-error revalidation is its own service

@@ -9,11 +9,13 @@ import type { ViewRenderer } from "../dom/DomView"
 import * as Templates from "../renderer/template"
 import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
 import { DocumentShell, marked, type Shell } from "./document/Shell"
+import * as KeptDocuments from "./document/KeptDocuments"
 import type { HandlerOptions } from "./HandlerOptions"
 import { type Authorize, queryHandler } from "./http/QueryRoute"
 import { type Built, requestHandlers } from "./ServerRouter"
 
-type Platform = Session.SessionIdentity | ViewRenderer
+/** What every entry gives each request: its session, its renderer, and its kept documents. */
+type Platform = Session.SessionIdentity | ViewRenderer | KeptDocuments.KeptDocuments
 type Queries = ReadonlyArray<Bindable<unknown, unknown>>
 type Actions = ReadonlyArray<Binding<unknown>>
 type QueryNeeds<T> = T extends Bindable<infer _E, infer R> ? R : never
@@ -49,6 +51,12 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     /** Refuse to start when a form declared in a page's `actions` object has no binding in
      * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
     readonly requireEveryForm?: boolean
+    /** Keep in memory, between requests, the documents whose headers say anyone may keep
+     * them (`public` with `s-maxage` or `max-age`, from `headers`): each is served while
+     * fresh, and while within its `stale-while-revalidate` it is served stale and drawn
+     * again behind it. `revalidate(paths)`, or `KeptDocuments` in an action, forgets them
+     * at once. None are kept by default. */
+    readonly keepDocuments?: KeptDocuments.MemoryOptions
   }
 
 /** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
@@ -74,6 +82,9 @@ export interface ServerEntry {
   readonly pages: ReadonlyArray<string>
   readonly render: (request: Request, template: string) => Promise<Response>
   readonly handleRequest: (request: Request, template?: () => Promise<string>) => Promise<Response> | undefined
+  /** Forgets the kept documents of these paths (`keepDocuments`): the next request for
+   * one draws it anew. */
+  readonly revalidate: (paths: ReadonlyArray<string>) => Promise<void>
   /** Releases the application's services once the host has drained its requests. */
   readonly dispose: () => Promise<void>
 }
@@ -144,7 +155,8 @@ export function createServerEntry<
 ): ServerEntry {
   type Required = Needs<Routes, Reads, PR, QR | QA, B>
   const requestLayer = services<Required, A>(options)
-  const runtime = ManagedRuntime.make(Layer.merge(appServices<A>(options), defaults))
+  const kept = Option.match(Option.fromUndefinedOr(options?.keepDocuments), { onNone: () => KeptDocuments.none, onSome: KeptDocuments.memory })
+  const runtime = ManagedRuntime.make(Layer.mergeAll(appServices<A>(options), defaults, kept))
   if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
   const routes = requestHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | QA | Built>>()
@@ -156,9 +168,9 @@ export function createServerEntry<
   return {
     apiPrefixes: [...queries.keys()],
     pages: pagesOf(app.tree.mounted),
-    render: (request, template) => runtime.runPromise(routes.document(request).pipe(
-      Effect.provide(DocumentShell.layer(template)),
-    )),
+    render: (request, template) => runtime.runPromise(Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) =>
+      documents.serve(request, (drawn) => routes.document(drawn).pipe(Effect.provide(DocumentShell.layer(template)))))),
+    revalidate: (paths) => runtime.runPromise(Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths))),
     handleRequest(request, template) {
       const query = queries.get(new URL(request.url).pathname)
       const reply = query ? routes.direct(request, query(request)) : routes.action(request, shellOf(template))
