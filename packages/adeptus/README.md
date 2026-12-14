@@ -295,6 +295,42 @@ export const services = (request: Request) =>
   })
 ```
 
+### Sign in with a session cookie
+
+`signedCookieSession` keeps the caller's identity in an HMAC-signed `HttpOnly`, `SameSite=Lax` cookie with a signed expiry. Build it for each request. It provides `SessionIdentity`, which the router ships with each render, and `SignedSession`, whose `signIn` and `signOut` set or expire the cookie on the action's response.
+
+```ts
+// src/app.server.ts
+import { Config, Effect, Layer } from "effect"
+import { signedCookieSession } from "@adeptus/core/server"
+
+export const services = Layer.unwrap(Effect.gen(function*() {
+  const secret = yield* Config.redacted("SESSION_SECRET") // at least 32 characters
+  return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
+}))
+```
+
+```ts
+// src/login.actions.server.ts
+import { Effect } from "effect"
+import { ServerActions, SignedSession } from "@adeptus/core/server"
+import { login } from "./app"
+import { checkPassword } from "./accounts.server"
+
+export default ServerActions.forPage(login, {
+  signIn: ({ input }) => Effect.gen(function*() {
+    const user = yield* checkPassword(input.email, input.password)
+    yield* Effect.orDie((yield* SignedSession).signIn(user.id))
+    return true
+  }),
+  signOut: () => Effect.as(Effect.orDie(Effect.flatMap(SignedSession, session => session.signOut)), true),
+}, { signIn: { redirect: "/" }, signOut: { redirect: "/login" } })
+```
+
+Guard private routes with `SignedSession`'s `identity`: a guard runs before a route's services and loaders, for documents and form actions alike. Query endpoints have no route, so authorize them as described in [Use Effect HTTP](#use-effect-http). Every form action keeps its same-origin check (`Origin`, `Sec-Fetch-Site` or `Referer`) whatever the session does.
+
+For other cookies and headers, use `ResponseHeaders` from an action, a guard, a query endpoint or the request's Layer: `append(name, value)`, `setCookie(name, value, options)` and `expireCookie(name)`. They go out with the action's 303, JSON or 422 reply, and with a document once its first screen is drawn. A document that sets a cookie is sent `private, no-store`. Adeptus writes `content-type`, `cache-control`, `location` and `set-cookie` itself: `append` refuses them with `ReservedHeader`.
+
 If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself.
 
 For optimistic updates or a custom client handler, keep the callback form of `actions` and pass the shared form contract explicitly to `ServerActions.bind`.
