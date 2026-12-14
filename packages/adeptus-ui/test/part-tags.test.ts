@@ -66,6 +66,33 @@ describe("part tags", () => {
   })
 })
 
+// Every part of every control, as the server draws it: its element and the
+// ARIA it carries before anyone interacts. A change here changes markup apps style.
+describe("part catalog", () => {
+  const aria = (attrs: Readonly<Record<string, unknown>>) =>
+    Object.entries(attrs)
+      .filter(([name, value]) => (name === "role" || name.startsWith("aria-")) && value !== undefined && !/^aria-(controls|labelledby|describedby|owns|activedescendant)$/.test(name))
+      .map(([name, value]) => `${name}=${String(value)}`)
+      .sort()
+  const drawWith = (component: Component, part: string, slotProps: object) =>
+    Effect.scoped(Effect.map(component.make({ id: "catalog" }), handle =>
+      (component[part] as (ui: Page.TemplateUI, handle: unknown, options: object) => Drawn | undefined)(recorder, handle, { slotProps })))
+
+  it.each(components)("draws every part of %s", async (_name, component) => {
+    const parts = Object.keys(component).filter(key => /^[A-Z]/.test(key)).sort()
+    expect(parts.length).toBeGreaterThan(0)
+    const catalog = await Effect.runPromise(Effect.forEach(parts, part =>
+      Effect.exit(draw(component, part)).pipe(
+        Effect.flatMap(exit => exit._tag === "Success" ? Effect.succeed(exit) : Effect.exit(drawWith(component, part, { value: "a", index: 0 }))),
+        Effect.map(exit =>
+          exit._tag === "Failure" ? `${part}: needs its slot props`
+            : exit.value === undefined ? `${part}: absent until shown`
+            : [`${part}: <${exit.value.tag}>`, ...aria(exit.value.attrs)].join(" ")),
+      )))
+    expect(catalog).toMatchSnapshot()
+  })
+})
+
 describe("tag choices", () => {
   it.each([
     ["NavigationMenu", "Root", "nav"],
