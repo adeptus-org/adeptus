@@ -188,7 +188,7 @@ export default ServerActions.forPage(newIssue, {
 })
 ```
 
-For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
+For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A fixed path is checked when it is bound and a cross-origin one throws `InvalidDeclaration`. A function's destination is known only after the write: if it leaves the origin, the server logs a warning and answers as if there were no redirect. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
 
 Use `{ add: { nativeRedirect: "/cart" } }` when JavaScript opens a cart drawer in place and a native POST should open the cart page. `nativeRedirect` accepts the same values as `redirect` and overrides it only for native forms.
 

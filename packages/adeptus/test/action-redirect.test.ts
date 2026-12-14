@@ -52,12 +52,23 @@ it.each([false, true])("redirects only explicit successful POSTs (enhanced: %s)"
 
 const invalidDestinations = ["//other.test/", "https://[", "javascript:alert(1)", "blob:" + origin + "/id", "https://user@issues.test/"]
 
-it.each([false, true])("rejects invalid destinations on the server (enhanced: %s)", async enhanced => {
+it("refuses a fixed destination off this origin when it is bound, before any write", () => {
   for (const redirect of invalidDestinations) {
-    const entry = createServerEntry(app, { actions: [ServerActions.bind(editor, "create", write, { redirect })] })
+    const refused = expect.objectContaining({ _tag: "InvalidDeclaration", reason: "path-not-same-origin", subject: redirect })
+    expect(() => ServerActions.bind(editor, "create", write, { redirect })).toThrow(refused)
+    expect(() => ServerActions.forPage(editor, { create: write }, { create: { nativeRedirect: redirect } })).toThrow(refused)
+    expect(() => ServerActions.service(editor, { create: { redirect } })).toThrow(refused)
+  }
+})
+
+it.each([false, true])("drops a chosen destination off this origin after the write instead of failing it (enhanced: %s)", async enhanced => {
+  for (const to of invalidDestinations) {
+    const saved = vi.fn(write)
+    const entry = createServerEntry(app, { actions: [ServerActions.bind(editor, "create", saved, { redirect: () => to })] })
     const response = await entry.handleRequest(post(enhanced))
-    expect(response?.status).toBe(500)
-    expect(response?.headers.has("location")).toBe(false)
+    expect(saved).toHaveBeenCalledOnce()
+    expect(response?.status).toBe(enhanced ? 200 : 303)
+    expect(response?.headers.get("location")).toBe(enhanced ? null : "/new")
   }
 })
 
@@ -89,12 +100,12 @@ it("selects just the native override and keeps double-slash paths on the same ho
   expect(redirect).toHaveBeenCalledOnce()
 })
 
-it("rejects an invalid native override without falling back to the shared redirect", async () => {
-  const actions = ServerActions.forPage(editor, { create: write }, { create: { redirect: "/", nativeRedirect: "//other.test" } })
+it("drops an invalid native override without falling back to the shared redirect", async () => {
+  const actions = ServerActions.forPage(editor, { create: write }, { create: { redirect: "/", nativeRedirect: () => "//other.test" } })
   const entry = createServerEntry(app, { actions })
   const native = await entry.handleRequest(post(false))
-  expect(native?.status).toBe(500)
-  expect(native?.headers.has("location")).toBe(false)
+  expect(native?.status).toBe(303)
+  expect(native?.headers.get("location")).toBe("/new")
   expect((await entry.handleRequest(post(true)))?.headers.get("location")).toBe("/")
 })
 

@@ -103,22 +103,43 @@ const redirect = (location: Option.Option<string>) => Option.match(location, {
   onSome: location => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
 })
 
-/** Native forms always navigate. An enhanced reply carries a destination only when requested. */
+// Static destinations are checked against a stand-in origin when they are bound.
+const anyOrigin = new URL("http://adeptus.invalid/")
+
+/** A fixed destination must be a path of this app, before any submission can commit a write. */
+function checkDestinations(api: BindApi, options: Redirects<never>) {
+  for (const to of [options.redirect, options.nativeRedirect]) {
+    if (Predicate.isString(to) && Option.isNone(formDestination(to, anyOrigin))) {
+      throw new InvalidDeclaration({ api, reason: "path-not-same-origin", subject: to })
+    }
+  }
+}
+
+/** Native forms always navigate. An enhanced reply carries a destination only when requested.
+ * A destination chosen from the result is known only after the write: one that leaves this
+ * origin is dropped with a warning, and the saved submission answers as if it had none. */
 function afterSave<A>(request: Request, enhanced: boolean, options: Redirects<A>, result: A, codec: Schema.Codec<A, unknown>) {
-  const location = (destination: Destination<A>) => Match.value(destination).pipe(
-    Match.when(Predicate.isFunction, choose => choose(result)),
-    Match.orElse(href => href),
-    href => locationOf(href, request),
-  )
-  const send = (location?: string) => Effect.map(
+  const location = (destination: Destination<A>) => {
+    const href = Predicate.isFunction(destination) ? destination(result) : destination
+    return Option.match(locationOf(href, request), {
+      onSome: Effect.succeedSome,
+      onNone: () => Effect.as(
+        Effect.logWarning(`A form redirect left this origin and was dropped after the action saved: ${JSON.stringify(href)}`),
+        Option.none<string>(),
+      ),
+    })
+  }
+  const send = (location: Option.Option<string>) => Effect.map(
     Schema.encodeEffect(Schema.toCodecJson(codec))(result).pipe(Effect.orDie),
-    value => json("Success", value, 200, location),
+    value => json("Success", value, 200, Option.getOrUndefined(location)),
   )
+  const here = locationOf(request.url, request)
   return Bool.match(enhanced, {
-    onFalse: () => Effect.succeed(redirect(location(options.nativeRedirect ?? options.redirect ?? request.url))),
+    onFalse: () => Effect.map(location(options.nativeRedirect ?? options.redirect ?? request.url),
+      (to) => redirect(Option.orElse(to, () => here))),
     onTrue: () => Option.match(Option.fromUndefinedOr(options.redirect), {
-      onNone: send,
-      onSome: to => Option.match(location(to), { onSome: send, onNone: () => Effect.succeed(invalidRedirect()) }),
+      onNone: () => send(Option.none()),
+      onSome: to => Effect.flatMap(location(to), send),
     }),
   })
 }
@@ -165,19 +186,20 @@ export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
   if (Predicate.isFunction(formOrRun)) {
     const forms = route[pageForms]
     if (forms && Object.hasOwn(forms, intent) && !Predicate.isFunction(runOrOptions)) {
-      return bindForm(route, intent, forms[intent], formOrRun, runOrOptions)
+      return bindForm("ServerActions.bind", route, intent, forms[intent], formOrRun, runOrOptions)
     }
   } else if (Predicate.isFunction(runOrOptions)) {
-    return bindForm(route, intent, formOrRun, runOrOptions, options)
+    return bindForm("ServerActions.bind", route, intent, formOrRun, runOrOptions, options)
   }
   throw new InvalidDeclaration({ api: "ServerActions.bind", reason: "contract-mismatch", subject: intent })
 }
 
 function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
-  route: Rt, intent: string, definition: Definition<I, A, E>,
+  api: BindApi, route: Rt, intent: string, definition: Definition<I, A, E>,
   run: Run<Rt, Definition<I, A, E>, R>,
   options: Options<E["Type"], A["Type"]> = {},
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt> {
+  checkDestinations(api, options)
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
     Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
@@ -332,6 +354,7 @@ type Groupable<P extends FormPage> = [Names<P>] extends [never] ? never
   : unknown
 
 type GroupApi = "ServerActions.forPage" | "ServerActions.service"
+type BindApi = GroupApi | "ServerActions.bind"
 function intents(api: GroupApi, page: FormPage, settings: Settings<FormPage>, handlers?: Writers<FormPage, unknown>) {
   const forms = page[pageForms]
   const names = Object.keys(forms ?? {})
@@ -359,7 +382,7 @@ export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, 
 export function forPage(page: FormPage, handlers: Writers<FormPage, unknown>, settings: Settings<FormPage> = {}): unknown {
   const api = "ServerActions.forPage"
   return intents(api, page, settings, handlers).map(name =>
-    bindForm(page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
+    bindForm(api, page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
 }
 
 declare const writerPage: unique symbol
@@ -390,7 +413,7 @@ export function service(page: FormPage, settings: Settings<FormPage> = {}): unkn
   const names = intents(api, page, settings)
   const Key = keyFor(page)
   const bindings = names.map(name =>
-    bindForm(page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
+    bindForm(api, page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
       Object.hasOwn(settings, name) ? settings[name] : undefined))
   return { Key, bindings }
 }
