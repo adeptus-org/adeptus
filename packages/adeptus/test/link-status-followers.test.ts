@@ -13,10 +13,11 @@ interface FakeState {
   readonly pending: { readonly href: string; readonly key: null } | null
   readonly linkFailure: null
   readonly actions: {}
+  readonly origin: null
 }
 
 const fake = () => {
-  let state: FakeState = { screen: { routeId: null, href: "/" }, pending: null, linkFailure: null, actions: {} }
+  let state: FakeState = { screen: { routeId: null, href: "/" }, pending: null, linkFailure: null, actions: {}, origin: null }
   const reads: Array<string> = []
   const router = {
     tree: {},
