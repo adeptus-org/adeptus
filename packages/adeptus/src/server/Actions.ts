@@ -4,7 +4,7 @@ import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
-import { intentOf } from "../core/route/Actions"
+import { intentOf, issuesOf, type FieldIssue } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
@@ -145,14 +145,21 @@ function afterSave<A>(request: Request, enhanced: boolean, options: Redirects<A>
   })
 }
 
-/** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
-function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
+/** A retryable native form. Only app-declared fields are shown, with the issues the
+ * input schema found in them, the same `issues` an enhanced form's status carries.
+ * Issues of other fields are counted, never echoed: they may hold submitted secrets. */
+function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<FieldIssue>) {
   const url = new URL(request.url)
-  const fields = names.map(name => {
-    const invalid = issues.includes(name)
-    return `<label>${escapeText(name)} <input name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${invalid ? ' aria-invalid="true"' : ''}>${invalid ? ' <span>Invalid value.</span>' : ''}</label>`
+  const fields = names.map((name, index) => {
+    const own = issuesOf(issues, name)
+    const id = "field-" + index
+    const described = own.length > 0 ? ` aria-invalid="true" aria-describedby="${id}-issues"` : ""
+    const said = own.length > 0 ? `<span id="${id}-issues">${own.map(issue => escapeText(issue.message)).join(" ")}</span>` : ""
+    return `<p><label for="${id}">${escapeText(name)}</label> <input id="${id}" name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${described}> ${said}</p>`
   }).join("")
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
+  const hidden = issues.filter(issue => !names.some(name => issue.path[0] === name)).length
+  const summary = hidden > 0 ? ` ${hidden} other ${hidden === 1 ? "value was" : "values were"} not valid.` : ""
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.${summary}</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
   return new Response(html, { status: 422, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })
 }
 
@@ -211,7 +218,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       if (Result.isFailure(decoded)) {
         return Bool.match(enhanced, {
           onTrue: () => problem("Invalid form fields", 422),
-          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue).flatMap((issue) => issue.path.slice(0, 1))),
+          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue)),
         })
       }
       const { match: { params, search }, request, formData } = at

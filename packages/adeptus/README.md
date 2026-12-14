@@ -207,7 +207,7 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
-Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean.
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A `Failed` status carries `message`, `issues` (each field the input schema refused, by path) and `refusal` (the action's declared error, if it refused). `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the 422 page shows the same issues next to each field listed in `fields`.
 
 ```ts
 import { Match } from "effect"

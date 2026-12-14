@@ -31,7 +31,10 @@ it("dispatches the native action once after authorization and returns an editabl
   const rejected = await run(post("ab"))
   expect(rejected.status).toBe(422)
   const html = await rejected.text()
-  expect(html).toContain('name="title" value="ab" aria-invalid="true"')
+  expect(html).toContain('name="title" value="ab" aria-invalid="true" aria-describedby="field-0-issues"')
+  // The schema's own issue, by the field it is about, as an enhanced form's status says it.
+  expect(html).toMatch(/<span id="field-0-issues">[^<]*3[^<]*<\/span>/)
+  expect(html).toContain('name="viewport"')
   expect(html).not.toContain("not-public")
   expect((await run(post("Valid", "rename", { origin }))).status).toBe(403)
   expect((await run(post("Valid", "rename", { origin: "https://other.test", "x-user": "reader" }))).status).toBe(403)
