@@ -705,7 +705,7 @@ export const extending: Article = {
     {
       id: "reference",
       title: "Read the signatures",
-      body: "The [API reference](/docs/api-reference) is generated from the packages' type declarations and lists every export of each entry point with its signature and documentation.",
+      body: "The [API reference](/api) is generated from the packages' type declarations and lists every export of each entry point with its signature and documentation.",
     },
   ],
 }

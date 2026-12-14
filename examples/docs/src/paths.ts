@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
 import { Article } from "./article-model"
 import { articles } from "./articles"
+import { ApiIndex, ApiModule, moduleTitle } from "./api-model"
 
 export const overviewHead = {
   title: "Adeptus · Full-stack TypeScript with Effect",
@@ -25,6 +26,38 @@ const ArticleBySlug = Query.define("docs/ArticleBySlug", {
     Effect.fromNullishOr(articlesBySlug.get(slug)).pipe(Effect.mapError(() => new ArticleMissing({ slug }))),
 })
 
+// The API reference, written by scripts/api-docs.mjs: a small index in the main bundle,
+// and each module's JSON in a chunk of its own, loaded when its page is opened.
+const generatedIndex = import.meta.glob<unknown>("./generated/api/index.json", { eager: true, import: "default" })
+const generatedModules = import.meta.glob<unknown>("./generated/api/*/*.json", { import: "default" })
+
+/** Every module of the reference, from the generated index (none before it is generated). */
+export const apiIndex: Effect.Effect<ApiIndex, Schema.SchemaError> =
+  Schema.decodeUnknownEffect(ApiIndex)(Object.values(generatedIndex)[0] ?? [])
+
+export class ApiModuleMissing extends Schema.TaggedError<ApiModuleMissing>()("ApiModuleMissing", {
+  pkg: Schema.String,
+  module: Schema.String,
+}) {}
+
+const ApiReference = Query.define("docs/ApiReference", {
+  success: ApiIndex,
+  fetch: () => Effect.orDie(apiIndex),
+})
+
+const ApiModuleById = Query.define("docs/ApiModuleById", {
+  args: { pkg: Schema.String, module: Schema.String },
+  success: ApiModule,
+  error: ApiModuleMissing,
+  fetch: ({ pkg, module }) =>
+    Effect.fromNullishOr(module === "index" && pkg === "" ? undefined : generatedModules[`./generated/api/${pkg}/${module}.json`]).pipe(
+      Effect.mapError(() => new ApiModuleMissing({ pkg, module })),
+      Effect.flatMap((load) => Effect.promise(load)),
+      Effect.flatMap(Schema.decodeUnknownEffect(ApiModule)),
+      Effect.catchTag("SchemaError", Effect.die),
+    ),
+})
+
 export const indexRoute = Route.define({
   id: "overview",
   query: () => Route.query(Overview, {}),
@@ -41,6 +74,22 @@ const articleAt = <const Id extends string>(id: Id) =>
 const introductionAt = <const Id extends string>(id: Id) =>
   Route.define({ id, query: () => Route.query(ArticleBySlug, { slug: "introduction" }) })
 
+const apiIndexAt = <const Id extends string>(id: Id) =>
+  Route.define({ id, query: () => Route.query(ApiReference, {}) })
+
+const apiModuleAt = <const Id extends string>(id: Id) =>
+  Route.define({
+    id,
+    params: Schema.Struct({ pkg: Schema.String, module: Schema.String }),
+    query: ({ params }) => Route.query(ApiModuleById, params),
+    onLoadError: "destination",
+  })
+
+export const apiIndexRoute = apiIndexAt("api")
+export const apiIndexDirectoryRoute = apiIndexAt("api-directory")
+export const apiModuleRoute = apiModuleAt("api-module")
+export const apiModuleDirectoryRoute = apiModuleAt("api-module-directory")
+
 export const docsRoute = introductionAt("docs")
 export const docsDirectoryRoute = introductionAt("docs-directory")
 export const articleRoute = articleAt("article")
@@ -55,11 +104,23 @@ export class DocsRouter extends Router.Service<DocsRouter>()(
     { path: "/docs/", route: docsDirectoryRoute },
     { path: "/docs/:slug", route: articleRoute },
     { path: "/docs/:slug/", route: directoryRoute },
+    { path: "/api", route: apiIndexRoute },
+    { path: "/api/", route: apiIndexDirectoryRoute },
+    { path: "/api/:pkg/:module", route: apiModuleRoute },
+    { path: "/api/:pkg/:module/", route: apiModuleDirectoryRoute },
   ]),
 ) {}
 
 export const articleHref = (slug: string) =>
   slug === "introduction" ? DocsRouter.tree.href(docsRoute) : DocsRouter.tree.href(articleRoute, { slug })
+
+export const apiHref = (pkg?: string, module?: string) =>
+  pkg && module ? DocsRouter.tree.href(apiModuleRoute, { pkg, module }) : DocsRouter.tree.href(apiIndexRoute)
+
+const apiHead = {
+  title: "API reference · Adeptus",
+  description: "Every export of @adeptus/core, @adeptus/ui and @adeptus/devtools, with its declaration and documentation.",
+}
 
 const missingHead = {
   title: "Page not found · Adeptus",
@@ -70,6 +131,14 @@ export const headFor = Effect.fnUntraced(function* (url: URL) {
   const match = yield* DocsRouter.tree.match(url)
   if (match._tag !== "Matched") return missingHead
   if (match.routeId === "overview") return overviewHead
+  if (match.routeId === "api" || match.routeId === "api-directory") return apiHead
+  if ("pkg" in match.params) {
+    const { pkg, module } = match.params
+    const found = (yield* Effect.orDie(apiIndex)).find((entry) => entry.pkg === pkg && entry.module === module)
+    return found
+      ? { title: `${moduleTitle(found)} · API · Adeptus`, description: found.summary || apiHead.description }
+      : missingHead
+  }
   const article = articlesBySlug.get("slug" in match.params ? match.params.slug : "introduction")
   return article ? { title: `${article.title} · Adeptus`, description: article.summary } : missingHead
 })

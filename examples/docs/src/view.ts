@@ -3,9 +3,9 @@ import type { Child } from "@adeptus/core/renderer/template"
 import { articles, type Article } from "./articles"
 import { groups } from "./article-model"
 import trailSource from "./trail.ts?raw"
-import { articleHref } from "./paths"
+import { apiHref, articleHref } from "./paths"
 
-type El = Page.TemplateUI["el"]
+export type El = Page.TemplateUI["el"]
 
 const groupIcons = {
   "Getting started": "book",
@@ -18,7 +18,7 @@ const groupIcons = {
   Reference: "api",
 }
 
-function icon(el: El, name: string) {
+export function icon(el: El, name: string) {
   return el("span", { class: "icon", style: `--icon:url('/icons.svg#${name}')`, "aria-hidden": "true" })
 }
 
@@ -76,7 +76,7 @@ function navigation(el: El, current: string) {
     el(
       "div",
       { class: "sidebar-footer" },
-      el("a", { class: "side-utility", href: articleHref("api-reference"), "aria-current": current === "api-reference" ? "page" : undefined }, "API reference"),
+      el("a", { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined }, "API reference"),
       el("a", { class: "side-utility", href: articleHref("examples"), "aria-current": current === "examples" ? "page" : undefined }, "Examples"),
       el("a", { class: "side-utility external", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
     ),
@@ -105,15 +105,11 @@ function header(el: El, current: string) {
         "a",
         {
           href: articleHref("introduction"),
-          class: ["overview", "examples", "api-reference"].includes(current) ? "" : "selected",
+          class: ["overview", "examples", "api"].includes(current) ? "" : "selected",
         },
         "Documentation",
       ),
-      el(
-        "a",
-        { href: articleHref("api-reference"), class: current === "api-reference" ? "selected" : "" },
-        "API reference",
-      ),
+      el("a", { href: apiHref(), class: current === "api" ? "selected" : "" }, "API reference"),
       el("a", { href: articleHref("examples"), class: current === "examples" ? "selected" : "" }, "Examples"),
     ),
     el(
@@ -187,7 +183,7 @@ function searchDialog(el: El) {
   )
 }
 
-function shell(el: El, slug: string, ...content: Child[]) {
+export function shell(el: El, slug: string, ...content: Child[]) {
   return el(
     "div",
     { class: "docs-shell" },
@@ -203,7 +199,7 @@ function shell(el: El, slug: string, ...content: Child[]) {
   )
 }
 
-function inline(el: El, text: string): Child[] {
+export function inline(el: El, text: string): Child[] {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((?:https:\/\/|\/)[^)\s]+\))/u).map((part) => {
     if (part.startsWith("`") && part.endsWith("`")) return el("code", {}, part.slice(1, -1))
     if (part.startsWith("**") && part.endsWith("**")) return el("strong", {}, part.slice(2, -2))
@@ -232,7 +228,7 @@ function codeTokens(el: El, code: string) {
   })
 }
 
-function codeBlock(el: El, file: string, code: string) {
+export function codeBlock(el: El, file: string, code: string) {
   return el(
     "div",
     { class: "code-block" },

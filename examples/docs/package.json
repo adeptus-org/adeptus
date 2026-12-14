@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node downloads.mjs && node server.mjs",
-    "build": "node downloads.mjs && vp build && node prerender.mjs",
+    "dev": "node downloads.mjs && node ../../scripts/api-docs.mjs && node server.mjs",
+    "build": "node downloads.mjs && node ../../scripts/api-docs.mjs && vp build && node prerender.mjs",
     "deploy": "vp run build && cf deploy dist",
     "preview": "vp preview",
     "typecheck": "tsc --noEmit"

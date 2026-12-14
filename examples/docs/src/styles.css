@@ -1762,3 +1762,52 @@ footer a:hover {
     font-size: 16px;
   }
 }
+
+/* API reference */
+.api-category {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: calc(var(--header) + 24px);
+}
+.api-category > h2 {
+  font-size: 24px;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+}
+.api-category > .doc-section:first-of-type {
+  border-top: 0;
+  margin-top: 20px;
+  padding-top: 0;
+}
+.api-symbol h3 code,
+.api-member h4 code {
+  font: 600 16px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.api-member h4 {
+  margin-top: 24px;
+  font-size: 15px;
+}
+.api-kind,
+.api-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--faint);
+  font: 500 12px/1.6 var(--mono);
+  vertical-align: middle;
+}
+.api-tags .api-tag {
+  margin-left: 0;
+  margin-right: 6px;
+}
+.api-deprecated {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.api-modules li {
+  overflow-wrap: anywhere;
+}
