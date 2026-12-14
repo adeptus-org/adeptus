@@ -33,7 +33,7 @@ function bindings(files: ReadonlyArray<string>) {
 }
 
 function entry(configured: boolean) {
-  return `import { createServerEntry } from "@adeptus/core/server"
+  return `import { createServerEntry, type ServerCheck } from "@adeptus/core/server"
 import * as source from "../app"
 import { actions } from "./actions.server"
 ${configured ? `import * as server from "../app.server"
@@ -42,11 +42,16 @@ import { Layer } from "effect"
 const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, dispose: (): void | Promise<void> => undefined }
 const { appLayer, services, options, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
-` : ""}
+type Provided = Layer.Success<typeof appLayer> | Layer.Success<ReturnType<typeof requestLayer>>
+` : "type Provided = never\n"}
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
+const target = app ?? main
 
-const entry = createServerEntry(app ?? main, {
+/** Names the services that pages, queries and actions read and src/app.server.ts does not provide. */
+export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided> = "ok"
+
+const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
