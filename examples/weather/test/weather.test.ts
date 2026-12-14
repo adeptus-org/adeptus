@@ -84,6 +84,15 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     expect(html).toContain("Air Quality Index")
   })
 
+  it("answers an unknown city with 404 and its error screen, without calling Open-Meteo", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal("fetch", fetch)
+    const response = await render(new Request("http://weather.test/city/atlantis"), template)
+    expect(response.status).toBe(404)
+    expect(await response.text()).toContain("atlantis")
+    expect(fetch.mock.calls.every(([input]) => !String(input instanceof Request ? input.url : input).includes("atlantis"))).toBe(true)
+  })
+
   it("renders the requested tab before hydration with stable tab and panel ids", async () => {
     vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }))
     const response = await render(new Request("http://weather.test/city/zurich?tab=daily"), template)
