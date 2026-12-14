@@ -8,6 +8,7 @@ import { redirectIn } from "../screen/Failures"
 import { redirectedAnew } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
 import { pageIdentity } from "../screen/Identity"
+import { sameMatch } from "../screen/Matches"
 import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import { Revalidation, type BranchAnswer } from "../reads/Shapes"
@@ -128,7 +129,7 @@ export const make = Effect.fnUntraced(function*() {
    * ancestors, which may have received their own answers while it was pending. */
   const recheck = (to: Destination, chain: ChainLoaded, at: Found, key: DataKey, page: Option.Option<ScreenId>, source: Source) => {
     const ancestors = (screen: ScreenData) => Option.map(partAt(screen, at, page), () =>
-      Arr.takeWhile(layoutsOf(screen), (layout) => layout.params !== at.params))
+      Arr.takeWhile(layoutsOf(screen), (layout) => !sameMatch(layout, at)))
     const policy = Bool.match(source === "placeholder", {
       onFalse: () => Revalidation.Refresh(),
       onTrue: () => Revalidation.Confirm({

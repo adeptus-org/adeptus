@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, Option, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
 import type { BranchMatch, BranchOutcome, Stopped } from "../../route/Branch"
@@ -10,6 +10,7 @@ import { Owners } from "./Owners"
 import { ScreenState } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import { pageOf } from "../screen/Parts"
+import { sameAddress } from "../screen/Matches"
 import type { MountedProvider } from "../../route/BranchSpec"
 import type { Found } from "../screen/State"
 import { ProviderKey, Providers, type Lease } from "./Providers"
@@ -48,7 +49,9 @@ export const make = Effect.fnUntraced(function*<Services>(
     const screen = now().screen
     const parts = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     return Arr.findFirst(parts, part => liveOwner(part).pipe(
-      Option.filter(owner => owner.found.route === at.route && Equal.equals(part.params, at.params)),
+      // An action matches its address anew: the level displayed for the same address
+      // is its own, whichever visit mounted it.
+      Option.filter(owner => owner.found.route === at.route && sameAddress(part, at)),
       Option.flatMap(owner => Option.fromUndefinedOr(levels.get(owner.found))),
       Option.filter(({ leases }) =>
         leases.length === parents.length + 1 && parents.every((parent, index) => parent === leases[index])),

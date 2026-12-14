@@ -9,6 +9,7 @@ import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
+import { matchOf, type MatchToken } from "../screen/Matches"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
@@ -47,7 +48,7 @@ export const make = Effect.fnUntraced(function*() {
   /** A part of the screen as a key's new value leaves it: its data, if the key is
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
+  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<MatchToken, BindingUpdate>) => {
     const owner = liveOwner(part)
     const arrived = Option.toArray(owner).flatMap(({ resources }) => Array.from(resources))
       .filter(([name, entry]) =>
@@ -55,7 +56,7 @@ export const make = Effect.fnUntraced(function*() {
       .map(([name, read]) => [name, showRead(read, { _tag: "Ready", value: raw })] as const)
     const resources = Option.map(Option.liftPredicate(arrived, entries => entries.length > 0),
       entries => ({ ...part.resources, ...Object.fromEntries(entries) }))
-    const plan = Option.filter(Option.fromUndefinedOr(plans.get(part.params)), plan =>
+    const plan = Option.filter(Option.fromUndefinedOr(plans.get(matchOf(part))), plan =>
       part.key === key && !Object.is(part.data, data) && Option.exists(owner, active => active === plan.owner))
     return Option.match(plan, {
       onNone: () => Option.map(resources, next => ({ part: { ...part, resources: next }, jobs: [] })),
@@ -74,11 +75,11 @@ export const make = Effect.fnUntraced(function*() {
       const data = yield* shownOver(key, held.data)
       const shown = now().screen
       const url = new URL(shown.href, backend.currentUrl())
-      const plans = new Map<object, BindingUpdate>()
+      const plans = new Map<MatchToken, BindingUpdate>()
       const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
         if (part.key !== key || Object.is(part.data, data)) return
         for (const owner of Option.toArray(liveOwner(part))) {
-          plans.set(part.params, yield* planBindings(owner, url, page, data, constFalse))
+          plans.set(matchOf(part), yield* planBindings(owner, url, page, data, constFalse))
         }
       })
       for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())

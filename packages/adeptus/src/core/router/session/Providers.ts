@@ -1,5 +1,6 @@
 import { Boolean as Bool, Context, Effect, Equal, Fiber, Hash, Layer, Option, RcMap, Scope } from "effect"
 import type { BranchMatch, Stopped } from "../../route/Branch"
+import { sameAddress } from "../screen/Matches"
 
 /** The parent is either the session scope or the concrete parent provider.
  * Two concurrent navigations can share this Layer before either has committed. */
@@ -12,7 +13,7 @@ export class ProviderKey implements Equal.Equal {
 
   [Equal.symbol](other: Equal.Equal): boolean {
     return other instanceof ProviderKey && this.parent === other.parent &&
-      this.match.route === other.match.route && Equal.equals(this.match.params, other.match.params)
+      this.match.route === other.match.route && sameAddress(this.match, other.match)
   }
 
   [Hash.symbol](): number {

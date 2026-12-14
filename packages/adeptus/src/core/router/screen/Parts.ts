@@ -1,6 +1,7 @@
-import { Array as Arr, Boolean as Bool, Equal, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Option } from "effect"
 import type { ScreenId } from "../../Ids"
 import { layoutsOf, Screen } from "./State"
+import { sameAddress, sameMatch } from "./Matches"
 import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, Source } from "./State"
 
 // The parts of a screen that hold data of their own (its page, its layouts), found and changed.
@@ -12,7 +13,7 @@ import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, S
 type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params">
 export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) =>
   a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped &&
-  (!a.scoped || Equal.equals(a.params, b.params))
+  (!a.scoped || sameAddress(a, b))
 export const sameLayouts = Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */
@@ -26,14 +27,14 @@ export const isScreen = (screenId: ScreenId) => (screen: ScreenData) => screen.s
 
 /** The page on display, if it is still this one: this screen, drawn for this match. */
 export const shownPage = (screen: ScreenData, found: Found, screenId: ScreenId): Option.Option<ReadyData> =>
-  Option.filter(pageOf(screen), (page) => page.screenId === screenId && page.params === found.params)
+  Option.filter(pageOf(screen), (page) => page.screenId === screenId && sameMatch(page, found))
 
 /** The part of a screen a match draws: its page (of this screen's id) when one is
  * named, or else the layout of its params. None if the screen does not show it. */
 export const partAt = (screen: ScreenData, found: Found, page: Option.Option<ScreenId>): Option.Option<Part> =>
   Option.match(page, {
     onSome: (screenId): Option.Option<Part> => shownPage(screen, found, screenId),
-    onNone: () => Arr.findFirst(layoutsOf(screen), (layout) => layout.params === found.params),
+    onNone: () => Arr.findFirst(layoutsOf(screen), (layout) => sameMatch(layout, found)),
   })
 
 /** The screen with that part changed. None if the screen does not show it. */
@@ -47,10 +48,10 @@ export const withPart = (
     onSome: (screenId): Option.Option<ScreenData> => Option.map(shownPage(screen, found, screenId), change),
     onNone: () =>
       Option.map(
-        Option.filter(Option.liftPredicate(screen, hasLayouts), (screen) => screen.layouts.some((layout) => layout.params === found.params)),
+        Option.filter(Option.liftPredicate(screen, hasLayouts), (screen) => screen.layouts.some((layout) => sameMatch(layout, found))),
         (screen) => ({
           ...screen,
-          layouts: screen.layouts.map((layout) => Bool.match(layout.params === found.params, { onTrue: () => change(layout), onFalse: () => layout })),
+          layouts: screen.layouts.map((layout) => Bool.match(sameMatch(layout, found), { onTrue: () => change(layout), onFalse: () => layout })),
         }),
       ),
   })
