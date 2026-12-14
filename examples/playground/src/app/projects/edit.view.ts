@@ -11,7 +11,7 @@ const bindSave = Page.ref<HTMLElement>()((root, tools) =>
       note.toggleAttribute("data-error", state._tag === "Failed")
       note.textContent = SubmitStatus.match(state, {
         Idle: () => "",
-        Pending: ({ input }) => `Guardando «${input.title ?? ""}»… El encabezado ya lo muestra.`,
+        Pending: ({ input }) => `Saving “${input.title ?? ""}”… The heading already shows the new title.`,
         Succeeded: () => "",
         Failed: ({ message }) => message,
       })
@@ -20,10 +20,10 @@ const bindSave = Page.ref<HTMLElement>()((root, tools) =>
 
 export const projectEditView = Page.template(projectEdit, (page, { el }) =>
   el("section", { ref: bindSave() },
-    el("header", {}, el("h2", { class: "detail-heading", tabindex: -1, "data-router-focus": "" }, "Editar título"),
+    el("header", {}, el("h2", { class: "detail-heading", tabindex: -1, "data-router-focus": "" }, "Edit title"),
       el("p", { class: "view-description" },
-        `Clave en el cache: ${page.dataKey.name}. El encabezado es del layout y comparte esta clave: el cambio se ve ahí al instante, y en el catálogo al volver.`)),
+        `The editor and the layout share the cache key ${page.dataKey.name}. The heading updates immediately. The catalog shows the new title when you return.`)),
     el("form", { class: "search", method: "post", action: page.href(projectEdit, { id: page.params.id }) },
-      el("input", { name: "title", value: page.data.title, "aria-label": "Título" }),
-      el("button", { name: "intent", value: "rename" }, "Guardar")),
+      el("input", { name: "title", value: page.data.title, "aria-label": "Title" }),
+      el("button", { name: "intent", value: "rename" }, "Save")),
     el("p", { class: "action-status", role: "status" })))

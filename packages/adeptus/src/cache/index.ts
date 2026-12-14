@@ -1,17 +1,16 @@
 /**
- * Caches that keep what the router reads, for an app that wants one: by default a
- * router keeps nothing (`Store.none`, in the core), and every read loads. Each of these
- * is a Layer of the `Cache` port, read through the `Loads` the framework adds under it,
- * to give where the router is built (`WebRouter.platform({ cache })`, `start(app, { cache })`,
- * `ServerRouter.handler(app, { cache })`), or under `Store.ports` in a Layer of one's own:
+ * Cache Layers for a router. The web platform uses `memory` by default and
+ * server requests use `none`. Pass a Layer to `WebRouter.platform({ cache })`,
+ * `start(app, { cache })`, `ServerRouter.handler(app, { cache })` or `Store.ports`.
+ * The framework provides `Loads` to all cache implementations.
  *
- * - `memory` keeps what is read for as long as the page (or the request) lasts;
- * - `sessionStorage` and `localStorage` keep it, besides memory, in the tab's storage
- *   or in the storage every tab of the origin shares, with the times each response
- *   allowed;
- * - `storage(layer)` keeps it over any `KeyValueStore`.
+ * - `none` shares concurrent loads and discards their results after the read.
+ * - `memory` reuses answers within one mount or request under each read's policy.
+ * - `sessionStorage` and `localStorage` also persist eligible answers in the tab's
+ *   storage or in the storage every tab of the origin shares.
+ * - `storage(layer)` backs the in-memory cache with any `KeyValueStore`.
  *
- * The core never imports this module: a router that keeps nothing ships none of it.
+ * The web platform selects its default here. The router core depends only on the port.
  */
 import { Effect, Layer } from "effect"
 import type { Scope } from "effect"
@@ -20,6 +19,8 @@ import { Cache } from "../core/cache/CachePort"
 import * as Loads from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
+
+export { none } from "../core/cache/Cache"
 
 /** The memory cache, kept besides memory over the `KeyValueStore` provided, and the
  * loads it is read through. */
@@ -45,10 +46,12 @@ export const localStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.
   storage(KeyValueStore.layerStorage(() => window.localStorage))
 
 /** The page's tab storage: outlives a reload, not the tab. */
-export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> = storage(KeyValueStore.layerStorage(() => globalThis.sessionStorage))
+export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> =
+  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.sessionStorage))
 
 /** The page's storage of every tab, which outlives the browser. */
-export const localStorage: Layer.Layer<Cache, never, Loads.Loads> = storage(KeyValueStore.layerStorage(() => globalThis.localStorage))
+export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
+  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.localStorage))
 
 /** A store over a memory cache of its own, and loads of its own, over the
  * `KeyValueStore` provided: what a program that reads the store directly builds. */

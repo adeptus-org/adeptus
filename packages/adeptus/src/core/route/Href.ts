@@ -8,7 +8,7 @@ type AddressSearch<R> = SearchOf<R> & LayoutSearch<R>
 
 /** What a link takes for the query: nothing without a `search` schema, an optional
  * `{ search }` when every field of it is optional, a required one otherwise. */
-type SearchOption<Search> = [keyof Search] extends [never] ? []
+export type SearchOption<Search> = [keyof Search] extends [never] ? []
   : {} extends Search ? [options?: { readonly search?: Search }]
   : [options: { readonly search: Search }]
 
@@ -23,8 +23,12 @@ export type HrefArgs<Rt> = Rt extends unknown ? [keyof ParamsOf<Rt>] extends [ne
 export type HrefInput<R extends AnyRoute> = R extends { readonly "~types": unknown } ? readonly [route: R, ...args: HrefArgs<R>] : never
 
 type Inherited<Routes> = Routes extends unknown ? "~layoutSearch" extends keyof Routes ? Routes : never : never
+// Two unnamed descriptors can have the same structural type. A link must
+// then satisfy the search fields of every possible enclosing layout.
+type InheritedSearch<Routes, R> = Types.UnionToIntersection<LayoutSearch<Extract<Routes, R>>>
 type InputAt<Routes, R extends AnyRoute> = string extends R["id"] ? HrefInput<R>
   : [Inherited<Routes>] extends [never] ? HrefInput<R>
+  : R extends { readonly id: undefined } ? readonly [route: R, ...args: HrefArgs<R & { readonly "~layoutSearch"?: () => InheritedSearch<Routes, R> }>]
   : R extends { readonly "~types": unknown } ? readonly [route: R, ...args: HrefArgs<Extract<Routes, { readonly id: R["id"] }>>] : never
 
 /** Each possible descriptor has to accept the supplied arguments. */

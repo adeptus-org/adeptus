@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from 
 import type { Journal } from "@adeptus/core"
 import { constVoid } from "effect/Function"
 import { uncovered, type TraceGap } from "./TraceGaps"
-import { formatMs, parseReadableKey } from "./TraceLabels"
+import { formatMs, parseReadableKey, serverMillis } from "./TraceLabels"
 import {
   actionTone, drawDetails, httpDetails, loadTone, navigationTone, optimisticTone, phaseTitle, querySource, resourceDetails,
   resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, type Kind, type Tone,
@@ -113,7 +113,16 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
         chips: [chip(`→ ${e.screen ?? e.outcome}`)], tone: navigationTone(e.outcome),
       }),
       ActionRun: e => Bool.match(e.status === "pending", {
-        onFalse: constVoid,
+        // A paginated trace or a rotated recording can lose the pending event.
+        // Keep the report on the completion marker without inventing a client duration.
+        onFalse: () => {
+          if (e.server && !actions.has(runKey(e))) {
+            add(`act-${e.run}-end-${e.seq}`, {
+              kind: "action", label: e.intent, route: e.route, tone: actionTone[e.status],
+              chips: [chip(`Server ${serverMillis(e.server.totalMs)}`), chip(`run ${e.run}`)],
+            })
+          }
+        },
         onTrue: () => {
           const id = `act-${e.run}-${e.seq}`
           const fields = { kind: "action" as const, label: e.intent, route: e.route }
@@ -125,7 +134,8 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
               actions.add(runKey(e))
               const durationMs = Math.max(0, end.at - e.at)
               add(id, {
-                ...fields, chips: [chip("action"), chip(`run ${e.run}`)], startMs: relMs, durationMs,
+                ...fields, startMs: relMs, durationMs,
+                chips: [chip(end.server ? `Server ${serverMillis(end.server.totalMs)}` : "action"), chip(`run ${e.run}`)],
                 barLabel: formatMs(durationMs), tone: actionTone[end.status], raw: [e, end], seq: end.seq,
               })
             },

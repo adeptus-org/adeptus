@@ -1,7 +1,7 @@
 import { Context, Effect, type SubscriptionRef } from "effect"
 import { expectTypeOf } from "vitest"
 import { Route } from "../src"
-import { Page } from "../src/web"
+import { Page, RouterStatus } from "../src/web"
 
 const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) => {
   expectTypeOf(state.value).toEqualTypeOf<number>()
@@ -36,6 +36,36 @@ const Widget = Page.component({
 
 const ReservedKey = Page.component({ state: () => 0 }, (props: { key: string }, _, ui) => ui.el("b", {}, props.key))
 const route = Route.define({ id: "local", load: () => Effect.void })
+const Feedback = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, props: { readonly intent: "create" | "remove" }) => {
+    // @ts-expect-error The renderer removes key before selecting refs.
+    expectTypeOf(props.key)
+    return { action: status.action(props.intent) }
+  },
+}, (props, _, ui, { action }) => {
+  expectTypeOf(props.intent).toEqualTypeOf<"create" | "remove">()
+  expectTypeOf(action._tag).toEqualTypeOf<"Idle" | "Pending" | "Succeeded" | "Failed">()
+  return ui.el("p", {}, action._tag)
+})
+const Spinner = Page.component({
+  uses: { status: RouterStatus },
+  state: () => false,
+  follows: ({ status }, { href }: { readonly href: string }) => ({ link: status.link(href) }),
+}, ({ href }, _, ui, { link }) => {
+  expectTypeOf(href).toEqualTypeOf<string>()
+  expectTypeOf(ui.state.value).toEqualTypeOf<boolean>()
+  return ui.el("a", { href }, link._tag)
+})
+Page.template(route, (_, ui) => {
+  Feedback(ui, { intent: "create", key: 1 })
+  // @ts-expect-error Only declared intents are accepted by the component.
+  Feedback(ui, { intent: "unknown" })
+  // @ts-expect-error The selected ref requires the link address.
+  Spinner(ui, {})
+  return Spinner(ui, { href: "/" })
+})
+
 const view = Page.template(route, (_, ui) => {
   Counter(ui, {})
   Counter(ui, { key: 1 })

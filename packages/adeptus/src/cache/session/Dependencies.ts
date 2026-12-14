@@ -12,10 +12,15 @@ export const retainedInputs = (s: State, retains: (key: string) => boolean) => {
   return keys
 }
 
-export const visibleReads = (s: State, key: string, active: ReadonlySet<string>) =>
-  entryOf(s, key).once && !active.has(key) ? noReads : recorded(s, key)
+/** Stored projections keep observing while cached. A one-shot answer
+ * releases its observations when its last consumer leaves. */
+export const observing = (s: State, key: string, active: ReadonlySet<string>) =>
+  !entryOf(s, key).once || active.has(key)
 
-/** A hydrated one-shot value can observe a family without disclosing the
+export const visibleReads = (s: State, key: string, active: ReadonlySet<string>) =>
+  observing(s, key, active) ? recorded(s, key) : noReads
+
+/** A hydrated value can observe a family without disclosing the
  * private arguments of a child. Local loads replace this with exact edges. */
 export const familyDependents = (s: State, names: Iterable<string>, active: ReadonlySet<string>, includeTags: boolean) => {
   if (HashMap.size(s.queryFamilies) === 0) return []
@@ -24,7 +29,7 @@ export const familyDependents = (s: State, names: Iterable<string>, active: Read
   for (const key of changed) {
     for (const name of Option.toArray(queryNameOfKey(key))) families.add(name)
   }
-  return [...s.queryFamilies].filter(([key, watched]) => active.has(key) &&
+  return [...s.queryFamilies].filter(([key, watched]) => observing(s, key, active) &&
     watched.some((family) => families.has(family) || (includeTags && changed.has(tagOf(family))))).map(([key]) => key)
 }
 

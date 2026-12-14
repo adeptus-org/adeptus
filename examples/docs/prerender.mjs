@@ -1,17 +1,15 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
-import { pagePaths, render } from "./.vp/ssr/entry.server.js"
+import { mkdir, writeFile } from "node:fs/promises"
+import { articles, markdown } from "./.vp/adeptus-ssr/entry.server.js"
 
-const shell = await readFile("dist/index.html", "utf8")
-for (const pathname of [...pagePaths, "/404.html"]) {
-  const response = await render(new Request(new URL(pathname, "http://prerender.local")), shell)
-  const html = await response.text()
-  const missing = pathname === "/404.html"
-  if (response.status !== (missing ? 404 : 200) || !html.includes("<h1")) {
-    throw new Error(`Rendering ${pathname} did not produce a documentation page (HTTP ${response.status})`)
-  }
-  const file = missing ? "dist/404.html" : join("dist", pathname, "index.html")
-  await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, html)
+const index = ["# Adeptus", "> Full-stack TypeScript with Effect.", "## Guides"]
+const guides = []
+await mkdir("dist/docs", { recursive: true })
+for (const article of articles) {
+  const path = `/docs/${article.slug}.md`
+  const guide = markdown(article)
+  index.push(`- [${article.title}](${path}): ${article.summary.replace(/\s+/g, " ")}`)
+  guides.push(guide)
+  await writeFile("dist" + path, guide + "\n")
 }
-console.log(`Generated ${pagePaths.length} documentation pages and 404.html`)
+await writeFile("dist/llms.txt", index.join("\n") + "\n")
+await writeFile("dist/llms-full.txt", guides.join("\n\n---\n\n") + "\n")

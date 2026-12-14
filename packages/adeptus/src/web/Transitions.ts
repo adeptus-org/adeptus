@@ -11,6 +11,7 @@ import { Dom } from "../dom/Dom"
 import { isElement } from "../renderer/Nodes"
 import { install } from "./MotionSheet"
 import type { Motion } from "../screen/page/Motion"
+import { motionsAt } from "../screen/view/ViewRegistry"
 import type { Views } from "../dom/DomView"
 
 export interface TransitionOptions {
@@ -99,7 +100,7 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
      * document that can move it now. */
     const movementOf = (change: Renderer.Change, drawing: Option.Option<Drawing>): Option.Option<Movement> => {
       // A screen of no route (an address none matches) has no views, so no motion.
-      const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), views.of)
+      const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), (id) => motionsAt(views, id))
       const motions = Arr.getSomes([
         Option.flatMap(drawnAs(change.from), (drawn) => drawn.exit),
         Option.flatMap(drawnAs(change.to), (drawn) => drawn.enter),

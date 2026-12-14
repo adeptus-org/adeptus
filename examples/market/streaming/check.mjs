@@ -49,7 +49,7 @@ function checkLate(doc, state) {
   })
   assert.equal(new Set(ids).size, ids.length)
   const patches = doc.querySelectorAll("template[data-router-patch]")
-  assert.equal(patches.length, 1, "El servidor debe enviar un único parche HTML de operaciones")
+  assert.equal(patches.length, 1, "The server must send a single HTML patch for trades")
   const patch = patches[0]
   assert.deepEqual([...patch.content.querySelectorAll("tr[data-trade-id]")].map(row => row.dataset.tradeId), ids)
   return ids
@@ -75,7 +75,7 @@ async function checkWire(clientFirst) {
     let first = ""
     while (!/<script\b[^>]*\bid=["']router-state["'][^>]*>[\s\S]*?<\/script>/i.test(first) || !releasePath.test(first)) {
       const { value, done } = await reader.read()
-      assert.ok(!done, "Terminó la respuesta antes del primer fragmento")
+      assert.ok(!done, "The response ended before the first chunk")
       first += value
     }
     // Raw HTTP can request the client module but cannot execute it. The browser
@@ -88,7 +88,7 @@ async function checkWire(clientFirst) {
     for (;;) {
       const part = await Promise.race([waiting, delay(80, noBytes, { ref: false })])
       if (part === noBytes) break
-      assert.ok(!part.done, "El servidor cerró el documento con operaciones pendientes")
+      assert.ok(!part.done, "The server closed the document while trades were pending")
       first += part.value
       waiting = reader.read()
     }
@@ -105,13 +105,13 @@ async function checkWire(clientFirst) {
     const lateDoc = parseHTML("<!doctype html><html><body>" + tail).document
     const ids = checkLate(lateDoc, state)
     if (!clientFirst) await readClientModule(response.url, signal)
-    console.log("HTTP", clientFirst ? "módulo primero" : "HTML primero", "· ficha abierta antes del POST, filas tardías", ids.join(", "))
+    console.log("HTTP", clientFirst ? "module first" : "HTML first", "· summary visible before POST, trade rows streamed later", ids.join(", "))
   } finally {
     abort.abort()
   }
 }
 
-const note = "Conservar esta selección"
+const note = "Keep this selection"
 
 // Keep the actual nodes and observe child-list mutations independently of the
 // application's diagnostics. Include a table inserted as part of a larger subtree.
@@ -166,22 +166,22 @@ async function readDom(before) {
 
 async function checkpoint(before, { table, client, open = false }) {
   const state = await readDom(before)
-  assert.equal(state.identity, true, "Cambió un nodo de la ficha o el formulario servido")
+  assert.equal(state.identity, true, "A server-rendered node changed in the summary or form")
   assert.equal(state.focused, true)
   assert.equal(state.value, note)
   assert.deepEqual(state.selection, [2, 8, "backward"])
-  assert.deepEqual(state.removed, [], "Se desconectó la ficha, un contenedor o el formulario")
-  assert.equal(state.insertions, table ? 1 : 0, "Inserciones reales de tabla en la región")
+  assert.deepEqual(state.removed, [], "The summary, a container or the form was detached")
+  assert.equal(state.insertions, table ? 1 : 0, "Actual table insertions in the region")
   assert.equal(state.region, table ? "Ready" : "Loading")
-  if (open) assert.equal(state.parser, "loading", "El documento debe seguir abierto en el punto de control")
+  if (open) assert.equal(state.parser, "loading", "The document must remain open at this checkpoint")
   if (table) {
-    assert.ok(state.ids.length > 0 && state.sameTable && state.sameRows, "Las filas deben pertenecer a la primera tabla insertada")
+    assert.ok(state.ids.length > 0 && state.sameTable && state.sameRows, "Rows must belong to the first table inserted")
   } else {
     assert.deepEqual(state.ids, [])
   }
   assert.equal(state.client, client ? "mounted" : "off")
   if (!client) {
-    assert.equal(state.router, null, "El router arrancó antes de pulsar el botón de arranque")
+    assert.equal(state.router, null, "The router started before the start button was pressed")
     assert.notEqual(state.adopted, "true")
   } else {
     assert.ok(state.router)
@@ -240,12 +240,12 @@ async function checkPage(page, order) {
   const hasTable = () => page.locator('[data-testid=trades][data-state="Ready"] tr[data-trade-id]').first().waitFor()
   let gateUrl
   let serverRows
-  if (order === "cliente primero") {
+  if (order === "client first") {
     await start.click()
     await page.locator('html[data-market-client="mounted"]').waitFor({ state: "attached" })
     await checkpoint(before, { table: false, client: true, open: true })
     gateUrl = await releaseAndWait(() => input.press("Enter"))
-  } else if (order === "HTML primero") {
+  } else if (order === "HTML first") {
     gateUrl = await releaseAndWait(() => release.click())
     await hasTable()
     await page.waitForLoadState("domcontentloaded")
@@ -291,10 +291,10 @@ async function checkPage(page, order) {
 async function checkBrowser(name, driver) {
   const browser = await driver.launch()
   try {
-    for (const order of ["cliente primero", "HTML primero", "botones seguidos"]) {
+    for (const order of ["client first", "HTML first", "both buttons in one task"]) {
       const page = await browser.newPage()
       const ids = await checkPage(page, order)
-      console.log(name, browser.version(), order, "· 1 lectura SSR, 1 inserción DOM ·", ids.join(", "))
+      console.log(name, browser.version(), order, "· 1 SSR read, 1 DOM insertion ·", ids.join(", "))
       await page.close()
     }
     await checkLateNavigation(browser, url)

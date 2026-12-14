@@ -48,7 +48,7 @@ it("reflects edits from the stage inspector in every control and accepts the nex
   expect(root.querySelector(".app-shell")?.getAttribute("data-cinema")).toBe("off")
 
   await Effect.runPromise(stage().setFollow("override", "snow"))
-  await expect.poll(() => checked(".sim-item")).toBe("Nieve")
+  await expect.poll(() => checked(".sim-item")).toBe("Snow")
   expect(root.querySelector(".hero-stage")?.getAttribute("data-atmosphere")).toBe("snow")
 
   await Effect.runPromise(stage().setFollow("hour", 12))
@@ -69,18 +69,18 @@ it("reflects edits from the stage inspector in every control and accepts the nex
 it("navigates once on tab activation, including arrow keys, and follows history", async () => {
   const { root, mounted } = await mountCity()
   const selected = () => root.querySelector<HTMLButtonElement>(".ui-tab[aria-selected=true]")!
-  await expect.poll(() => selected()?.textContent).toContain("Por hora")
+  await expect.poll(() => selected()?.textContent).toContain("Hourly")
   selected().focus()
   selected().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }))
   await expect.poll(() => mounted.snapshot().screen.href).toBe("/city/zurich?tab=daily")
-  await expect.poll(() => selected().textContent).toContain("7 días")
+  await expect.poll(() => selected().textContent).toContain("7 days")
   root.querySelectorAll<HTMLButtonElement>(".ui-tab")[2].click()
   await expect.poll(() => mounted.snapshot().screen.href).toBe("/city/zurich?tab=air")
-  await expect.poll(() => selected().textContent).toContain("aire")
+  await expect.poll(() => selected().textContent).toContain("air")
   await mounted.back()
-  await expect.poll(() => selected().textContent).toContain("7 días")
+  await expect.poll(() => selected().textContent).toContain("7 days")
   await mounted.back()
-  await expect.poll(() => selected().textContent).toContain("Por hora")
+  await expect.poll(() => selected().textContent).toContain("Hourly")
 })
 
 it("retains the studio on tab changes, resets it for another city and keeps the shell preferences", async () => {
@@ -93,17 +93,17 @@ it("retains the studio on tab changes, resets it for another city and keeps the 
   await Effect.runPromise(stage().setFollow("override", "snow"))
   await Effect.runPromise(stage().setFollow("hour", 12))
   await expect.poll(hour).toBe("12")
-  await expect.poll(() => selected(".sim-item")).toBe("Nieve")
+  await expect.poll(() => selected(".sim-item")).toBe("Snow")
   await expect.poll(() => selected(".seg-item")).toBe("°F")
 
   await mounted.navigate("/city/zurich?tab=daily")
-  await expect.poll(() => root.querySelector(".ui-tab[aria-selected=true]")?.textContent).toContain("7 días")
+  await expect.poll(() => root.querySelector(".ui-tab[aria-selected=true]")?.textContent).toContain("7 days")
   expect(root.querySelector(".ui-tab[aria-selected=true]")?.id).toBe("weather-zurich-forecast-tab-daily")
   expect(hour()).toBe("12")
-  expect(selected(".sim-item")).toBe("Nieve")
+  expect(selected(".sim-item")).toBe("Snow")
 
   await mounted.navigate("/city/sydney")
-  await expect.poll(() => root.querySelector(".hero-city")?.textContent).toContain("Sídney")
+  await expect.poll(() => root.querySelector(".hero-city")?.textContent).toContain("Sydney")
   expect(stage().getFollows()).toMatchObject({ unit: "F", override: "auto", hour: 0 })
   expect(root.querySelector(".ui-tab[aria-selected=true]")?.id).toBe("weather-sydney-forecast-tab-hourly")
   expect(hour()).toBe("0")

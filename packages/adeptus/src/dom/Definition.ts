@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
-import type { AnyRoute, AsLayout, GivenAt, RouteTree } from "../core/route/Route"
+import type { AnyRoute, IdOf, AsLayout, GivenAt, RouteTree } from "../core/route/Route"
 import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
 import type { RouterOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
@@ -21,8 +21,8 @@ export type { Screens } from "./defaults"
  * the ids no route has, which the pages cannot be. The record's own type says what is
  * missing; this says what is left over, also of a variable or a spread, where
  * TypeScript checks no excess property. */
-export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, Routes["id"]>] extends [never] ? unknown
-  : { readonly "pages of routes that are not in `routes`": Exclude<Extract<keyof P, string>, Routes["id"]> }
+export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, IdOf<Routes>>] extends [never] ? unknown
+  : { readonly "pages of routes that are not in `routes`": Exclude<Extract<keyof P, string>, IdOf<Routes>> }
 
 
 /** What a view says its components use: nothing for a view of its own DOM code, which
@@ -115,7 +115,7 @@ const making = <P, PR>(pages: P | Effect.Effect<P, never, PR>): Effect.Effect<P,
  * ```ts
  * export class Shop extends Router.Service<Shop>()("app/Shop", Route.tree([
  *   { path: "/", route: catalog },
- *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] },
+ *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "edit", route: projectEdit }] },
  * ])) {}
  *
  * export const app = WebRouter.define({
@@ -128,7 +128,7 @@ const making = <P, PR>(pages: P | Effect.Effect<P, never, PR>): Effect.Effect<P,
  *   },
  *   screens: { notFound: notFoundView },
  * })
- * app.href(projectEdit, { id })   // /projects/<id>/editar
+ * app.href(projectEdit, { id })   // /projects/<id>/edit
  * ```
  */
 export const define = <

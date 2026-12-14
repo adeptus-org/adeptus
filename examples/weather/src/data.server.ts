@@ -33,7 +33,7 @@ const openMeteo = Effect.fn("OpenMeteo.get")(
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.timeoutOrElse({
     duration: "3500 millis",
-    orElse: () => Effect.fail(new WeatherError({ kind: "timeout", message: "Open-Meteo tardó demasiado en responder." })),
+    orElse: () => Effect.fail(new WeatherError({ kind: "timeout", message: "Open-Meteo took too long to respond." })),
   }),
 )
 
@@ -85,13 +85,13 @@ const OpenMeteoAir = Schema.Struct({
 })
 
 const formatHourLabel = (iso: string, index: number): string => {
-  if (index === 0) return "Ahora"
+  if (index === 0) return "Now"
   const hh = iso.slice(11, 16)
   return hh || `+${index}h`
 }
 
-const dayFormatter = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" })
-const shortDateFormatter = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", timeZone: "UTC" })
+const dayFormatter = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" })
+const shortDateFormatter = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone: "UTC" })
 
 const capitalize = (s: string) => (s.length > 0 ? s[0].toUpperCase() + s.slice(1) : s)
 
@@ -108,7 +108,7 @@ const fallbackHourly = (city: CityMeta): ReadonlyArray<HourlyPoint> => {
     return {
       hourIndex: i,
       time: `2026-12-11T${String(hour).padStart(2, "0")}:00`,
-      label: i === 0 ? "Ahora" : `${String(hour).padStart(2, "0")}:00`,
+      label: i === 0 ? "Now" : `${String(hour).padStart(2, "0")}:00`,
       tempC,
       apparentC: Math.round((tempC - 1.1) * 10) / 10,
       precipProb,
@@ -146,7 +146,7 @@ const fallbackExtended = (city: CityMeta): ExtendedForecast => {
     const code = codes[i % codes.length]
     return {
       date: iso,
-      dayName: i === 0 ? "Hoy" : i === 1 ? "Mañana" : capitalize(dayFormatter.format(date)),
+      dayName: i === 0 ? "Today" : i === 1 ? "Tomorrow" : capitalize(dayFormatter.format(date)),
       shortDate: shortDateFormatter.format(date),
       code,
       minC: Math.round(city.fallbackTemp - 4 + (i % 3)),
@@ -201,7 +201,7 @@ const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta) 
       const current: HourlyPoint = {
         hourIndex: 0,
         time: data.current.time,
-        label: "Ahora",
+        label: "Now",
         tempC: data.current.temperature_2m,
         apparentC: data.current.apparent_temperature,
         precipProb: hourly[0]?.precipProb ?? 0,
@@ -241,7 +241,7 @@ const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta)
         const date = new Date(`${iso}T12:00:00Z`)
         return {
           date: iso,
-          dayName: i === 0 ? "Hoy" : i === 1 ? "Mañana" : capitalize(dayFormatter.format(date)),
+          dayName: i === 0 ? "Today" : i === 1 ? "Tomorrow" : capitalize(dayFormatter.format(date)),
           shortDate: shortDateFormatter.format(date),
           code: data.daily.weather_code[i],
           minC: Math.round(data.daily.temperature_2m_min[i]),
@@ -306,7 +306,7 @@ const readOverview = Effect.fn("weather.readOverview")(function*() {
 
 const requireCity = (slug: string) => Option.match(Option.fromUndefinedOr(cityBySlug(slug)), {
   onSome: Effect.succeed,
-  onNone: () => Effect.fail(new WeatherError({ kind: "not-found", message: `No encontramos la ciudad "${slug}".` })),
+  onNone: () => Effect.fail(new WeatherError({ kind: "not-found", message: `We couldn’t find the city "${slug}".` })),
 })
 
 export const weatherReads = Layer.mergeAll(

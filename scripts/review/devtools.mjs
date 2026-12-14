@@ -171,7 +171,7 @@ try {
   }
   console.log("SSR reload", draws(events).map(e => e.plan), "resource producers", producers(events))
   assert.ok(tabId)
-  await p.locator('#view .ui-tab:has-text("7 días")').click()
+  await p.locator('#view .ui-tab:has-text("7 days")').click()
   await p.waitForURL("**/city/zurich?tab=daily")
   const changed = await until(() => trace({ cursor }), x => x.events.some(e => e._tag === "NavigationEnded"))
   assert.equal(draws(changed.events).filter(e => e.patches > 0).length, 1)
@@ -374,7 +374,7 @@ try {
   await overlay.waitFor({ state: "detached" })
   await until(() => xray.getAttribute("aria-pressed"), value => value === "false")
   await popup.close()
-  // Render Atmósfera in Node, with no browser router and no journal in the HTML.
+  // Render Atmosphere in Node, with no browser router and no journal in the HTML.
   const producer = { url: address, runId: "weather-test", origin: "server", token: process.env.ROUTER_DEVTOOLS_TOKEN }
   const deliveries = []
   // The private Route.tree brand belongs to the module instance that created
@@ -394,7 +394,7 @@ try {
     Effect.provide(Layer.mergeAll(Session.anonymous, Templates.layer, shell,
       Headless.layer({ ...producer, onError: error => deliveries.push(error.message) }))),
   ))
-  assert.match(html, /Zürich|Zúrich|Zurich|zurich/u)
+  assert.match(html, /Zurich/u)
   assert.deepEqual(deliveries, [])
   const headless = await request(new URL("/__adeptus/devtools/runs?run=weather-test", address)).then(r => r.json())
   assert.ok(headless.events.some(e => e._tag === "LoaderEnded" && e.origin === "server" && e.route === "weather-city"))

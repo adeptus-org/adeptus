@@ -9,8 +9,8 @@ export const cacheView = Page.template(cacheLab, (_, ui) =>
     {},
     heading(
       ui,
-      "Laboratorio de caché",
-      "Compara lo que recibe el navegador con las solicitudes que realmente llegan al origen.",
+      "HTTP cache lab",
+      "Compare what the browser receives with the requests that reach the origin.",
     ),
     CacheLab(ui, {}),
   ),

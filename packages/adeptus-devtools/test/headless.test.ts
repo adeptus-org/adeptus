@@ -39,6 +39,11 @@ const sensitive: ReadonlyArray<Journal.RouterEvent> = [
     previousRoute: "weather", nextRoute: "weather", previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
     previousKey: cityKey, nextKey: Store.DataKey.make("private-other"), reason: "key-changed",
   },
+  {
+    _tag: "ActionRun", seq: 5, at: 9, run: RunId.make(1), route: "weather", status: "done",
+    intent: "save", href: "/account?token=private-query", operationId: "private-run-1",
+    server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
+  },
 ]
 const record = (events: ReadonlyArray<Journal.RouterEvent>) => Effect.gen(function*() {
   const journal = yield* Journal.RouterJournal
@@ -76,11 +81,14 @@ describe("Headless router journal", () => {
     expect(batch.runId).toBe("ssr-weather")
     expect(batch.dropped).toBe(0)
     expect(batch.events).toHaveLength(sensitive.length)
-    expect(batch.events[0]).toMatchObject({ href: "/", operationId: "op-1" })
+    expect(batch.events[0]).toMatchObject({ href: "/", operationId: "op-1", fieldsRedacted: true })
     expect(batch.events[2]).toMatchObject({ key: "key-1", outcome: "failure", parentIds: ["op-1"] })
     expect(batch.events[3]).toMatchObject({ keys: ["key-1", "key-2"] })
     expect(batch.events[4]).toMatchObject({ patches: 12, mutations: 0, label: "dom-patch" })
     expect(batch.events[5]).toMatchObject({ previousKey: "key-1", nextKey: "key-2", reason: "key-changed" })
+    expect(batch.events[6]).toMatchObject({
+      operationId: "op-1", server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
+    })
     expect(Headless.popoutUrl(options)).toBe("http://localhost:5173/__adeptus/devtools/popout?run=ssr-weather")
     expect(sensitive[2]).toMatchObject({ key: "private-city", error: "private-error" })
   })

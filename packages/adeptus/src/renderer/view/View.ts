@@ -180,6 +180,8 @@ export type ElementOf<P> = HostOf<P>["element"]
  * invariance keeps a view from asking for more than its route gives it, whether it is
  * written in the table or passed by name. */
 export interface ViewData<in out Params, in out Data, in out Res, in out Search = {}> {
+  /** The identity of this mounted level, including when drawing a layout. */
+  readonly routeId: RouteId
   /** The store key for `data` (the route's `key`), typed by it. */
   readonly dataKey: CacheKey<Data>
   readonly params: Params
@@ -315,6 +317,7 @@ export const ServerViewInput = Schema.Union([
     params: Schema.Unknown,
     search: Schema.Unknown,
     data: Schema.Unknown,
+    routeId: RouteId,
     dataKey: Schema.Unknown,
     resources: Schema.Unknown,
     under: PageInfo,

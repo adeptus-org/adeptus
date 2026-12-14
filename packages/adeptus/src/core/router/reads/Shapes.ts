@@ -47,15 +47,12 @@ export interface LevelRead {
   readonly routeId: RouteId
   readonly key: DataKey
   readonly data: unknown
-  readonly keep: boolean
   /** Whether its response lets anybody keep it. */
   readonly storable: boolean
   readonly version?: string | undefined
   /** The time its answer had left as it was read, at `at`. */
   readonly lifetime: Lifetime
   readonly at: number
-  /** The keys its answer was built from. */
-  readonly builtFrom: ReadonlyArray<string>
-  /** Query keys observed by this revision of a one-shot read. */
+  /** Direct and transitive inputs observed by the revision used for this screen. */
   readonly inputs: ReadonlyArray<string>
 }

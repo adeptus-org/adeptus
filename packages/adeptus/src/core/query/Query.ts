@@ -18,7 +18,7 @@ import { fromPorts } from "../store/Store"
 import { Cache } from "../cache/CachePort"
 import { Loads } from "../loads/Loads"
 
-export { endpoint } from "./QueryEndpoint"
+export { client, endpoint } from "./QueryEndpoint"
 export type { Endpoint } from "./QueryEndpoint"
 
 /**

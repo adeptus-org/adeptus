@@ -82,8 +82,9 @@ describe("a query built from others, on a server's render", () => {
     expect(payload.entries[0]).toMatchObject({
       query: "test/composite/ProjectDetail",
       result: { _tag: "Success", value: { title: "Project 1", owner: "Owner o-1" } },
-      builtFrom: [ProjectById.keyOf({ id: "1" }), OwnerOf.keyOf({ id: "o-1" })],
+      builtFrom: [Query.tagOf(ProjectById.definition.name), Query.tagOf(OwnerOf.definition.name)],
     })
+    expect(payload.entries[0]?.builtFrom).not.toContain(OwnerOf.keyOf({ id: "o-1" }))
     expect(html).not.toContain("do not ship")
     expect(html).not.toContain("private@example.test")
   })

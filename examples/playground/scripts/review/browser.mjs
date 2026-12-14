@@ -24,7 +24,7 @@ async function atHome(t, init) {
   await page.locator("[data-project=atlas]").waitFor()
   return page
 }
-test("el foco permanece en el destino después de reemplazar loadingView", async t => {
+test("focus stays on the destination when the page replaces the loading view", async t => {
   const page = await atHome(t)
   await page.evaluate(() => { const move=navigation.navigate("/activity"); void Promise.allSettled([move.committed,move.finished]) })
   await page.locator(".activity-list li").first().waitFor()
@@ -32,14 +32,14 @@ test("el foco permanece en el destino después de reemplazar loadingView", async
   assert.deepEqual(active,["H1",true])
 })
 for (const method of ["pushState","replaceState"]) {
-  test("URL y contenido siguen sincronizados después de history." + method, async t => {
+  test("the URL and page stay in sync after history." + method, async t => {
     const page = await atHome(t)
     await page.evaluate(method => history[method]({widget:true},"","/activity"), method)
-    // La respuesta de la demo tarda 600ms. Esperar al contenido definitivo, no al skeleton.
+    // The demo responds after 600 ms. Wait for the activity list to replace the skeleton.
     await page.waitForFunction(() => location.pathname === "/activity" && document.querySelector(".activity-list"), undefined, {timeout:3000})
   })
 }
-test("Atrás devuelve también el desplazamiento horizontal de la entrada", async t => {
+test("Back restores the horizontal scroll position", async t => {
   const page = await atHome(t)
   await page.addStyleTag({content:"html{scroll-behavior:auto!important} body{min-width:2000px!important}"})
   await page.evaluate(()=>window.scrollTo({left:350,top:0,behavior:"instant"}))
@@ -54,7 +54,7 @@ test("Atrás devuelve también el desplazamiento horizontal de la entrada", asyn
   await page.waitForFunction(()=>window.scrollX===350, undefined, {timeout:1500})
 })
 
-test("el reemplazo HMR cierra el ámbito de los controles antes de volver a montarlos", async t => {
+test("HMR closes the controls’ scope before mounting them again", async t => {
   const page = await atHome(t, () => {
     window.controlSignals = []
     const add = EventTarget.prototype.addEventListener
@@ -74,7 +74,7 @@ test("el reemplazo HMR cierra el ámbito de los controles antes de volver a mont
   assert.deepEqual(await page.evaluate(() => window.controlSignals.map(signal => signal?.aborted)), [true, false])
   await page.locator("[data-project=atlas]").waitFor()
 })
-test("lo que viaja del enlace pulsado lleva su nombre en la View Transition", async t => {
+test("the selected artwork gets its view transition name from the clicked link", async t => {
   const page = await atHome(t)
   await page.emulateMedia({reducedMotion:"no-preference"})
   await page.evaluate(() => {

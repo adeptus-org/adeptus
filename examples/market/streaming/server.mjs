@@ -83,9 +83,9 @@ export async function startMarketServer(port = 0) {
         .replaceAll("__CLIENT_MODULE__", mixed ? "/effect-ui-client.js" : "/client.js")
         .replaceAll("__REPEAT_URL__", mixed ? effectUiRestart : restart)
         .replaceAll("__COMPARE_URL__", mixed ? restart : effectUiRestart)
-        .replaceAll("__COMPARE_LABEL__", mixed ? "Comparar con Page.template" : "Comparar con Effect UI")
+        .replaceAll("__COMPARE_LABEL__", mixed ? "Compare with Page.template" : "Compare with Effect UI")
       const response = await endpoints.renderMarket(request, () => {
-        if (++run.reads !== 1) throw new Error("El servidor inició dos lecturas de operaciones")
+        if (++run.reads !== 1) throw new Error("The server requested trades twice")
         return gate.promise
       }, template)
       await send(response, outgoing, request.signal)
@@ -93,7 +93,7 @@ export async function startMarketServer(port = 0) {
       if (!request.signal.aborted) {
         console.error(error)
         if (!outgoing.headersSent) outgoing.writeHead(500, { "content-type": "text/plain; charset=utf-8" })
-        outgoing.end("La ficha no pudo abrirse.")
+        outgoing.end("Could not open the market summary.")
       }
     } finally {
       runs.delete(id)
@@ -117,6 +117,6 @@ export async function startMarketServer(port = 0) {
 
 if (import.meta.main) {
   const server = await startMarketServer(Number(process.env.PORT ?? 4187))
-  console.log(`Prueba de streaming en ${server.origin}`)
+  console.log(`Streaming demo at ${server.origin}`)
   for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => server.close())
 }

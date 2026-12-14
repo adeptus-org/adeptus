@@ -6,6 +6,8 @@
  */
 export { CurrentRequest, handler, InitialDatum, LateEntry, PAYLOAD_ID, RenderIds, serializeLate, serializePayload, ServerPayload, ServerRouter, ShippedEntry } from "./ServerRouter"
 export type { HandlerOptions } from "./ServerRouter"
+export { createServerEntry, type ServerEntry, type ServerEntryOptions } from "./ServerEntry"
+export { createFetchHandler, type FetchOptions } from "./Fetch"
 export { DocumentParts, DocumentShell, InvalidShell } from "./document/Shell"
 export type { ServerDom, Shell } from "./document/Shell"
 

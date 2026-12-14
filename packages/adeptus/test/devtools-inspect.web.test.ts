@@ -218,7 +218,7 @@ it("drops stale handles when a template reuses a former component and ref's DOM 
   const view = Template.template(route, ({ data }, ui) => data ? Badge(ui, {}) : ui.el("section", {}, "plain"))
   const describe = (data: boolean) => Result.getOrThrow(Template.describe(view.describe({
     data, params: {}, resources: {}, search: {}, url: tools.url, href: tools.href, services,
-    under: { href: "/", routeId: route.id, params: {} }, dataKey: route.cacheKey({ params: {}, url: tools.url }),
+    under: { href: "/", routeId: route.id, params: {} }, routeId: route.id, dataKey: route.cacheKey({ params: {}, url: tools.url }),
   }), { inspecting: true, render: Option.none(), prefix: "test", cache: Option.none() })).node
   const mounted = mountDescription(tools, Option.none(), describe(true))
   document.body.append(mounted.root)

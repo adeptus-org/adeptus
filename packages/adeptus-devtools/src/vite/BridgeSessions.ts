@@ -4,6 +4,7 @@ import { constFalse, constVoid } from "effect/Function"
 import { Inspector, Journal, type Replay } from "@adeptus/core"
 import { BRIDGE_EVENTS, BridgeFrame, type BridgeCommand } from "../BridgeProtocol"
 import { journalEvents, journalPage } from "../JournalPage"
+import { withoutActionFields } from "../Metadata"
 
 const { RouterInspectionSnapshot } = Inspector
 const { RouterEvent } = Journal
@@ -33,7 +34,7 @@ export const createBridgeStore = (options: BridgeStoreOptions = {}) => {
     Option.match(decodeEvent(raw), {
       onNone: constFalse,
       onSome: (event) => {
-        events.push(event)
+        events.push(withoutActionFields(event))
         cursor++
         Bool.match(events.length > maxEvents, {
           onTrue: () => events.splice(0, events.length - maxEvents),

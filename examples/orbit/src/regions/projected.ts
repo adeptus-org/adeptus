@@ -14,7 +14,7 @@ export const Projected = Page.component(
           class: "orb-btn",
           on: { click: () => ui.state.update((n) => n + 1) },
         },
-        "Incrementar ",
+        "Increment ",
         ui.el("span", { "data-count": "" }, ui.state.value),
       ),
       slot,

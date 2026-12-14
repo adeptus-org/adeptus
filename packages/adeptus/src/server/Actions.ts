@@ -1,16 +1,16 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
-import type { Context, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
+import type { Scope, Types } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
-import { actionMediaType } from "../core/route/FormAction"
-import type { Definition } from "../core/route/FormAction"
+import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
 import { intentOf } from "../core/route/Actions"
-import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
+import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
+import { measure, stage } from "./ActionTiming"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -19,11 +19,12 @@ interface GuardedAddress {
   readonly formData: FormData
   readonly request: Request
 }
-interface Options<E> {
+interface Options<E, A> {
   /** HTTP status for a declared domain error. Defaults to 422. */
   readonly errorStatus?: (error: E) => number
-  /** Destination of a successful native POST. Defaults to this form's URL. */
-  readonly redirect?: string
+  /** Same-origin destination after success. Without it native forms return to
+   * their URL and enhanced forms stay in place and revalidate. */
+  readonly redirect?: string | ((result: A) => string)
   /** Only these public fields may be echoed on the editable validation page. */
   readonly fields?: ReadonlyArray<string>
 }
@@ -49,7 +50,7 @@ export type { Binding }
 
 /** A binding opens its own branch. Without placement information, keep
  * the conservative set of inputs for all guards and Layers. */
-type BranchNeeds<Routes, Id, At = Extract<Routes, { readonly id: Id }>> =
+type BranchNeeds<Routes, At> =
   [At] extends [never] ? LevelServicesOf<Routes>
     : "~branchNeeds" extends keyof At ? At extends { readonly "~branchNeeds"?: () => infer Needs } ? Needs : never
     : LevelServicesOf<Routes>
@@ -57,7 +58,7 @@ type BranchNeeds<Routes, Id, At = Extract<Routes, { readonly id: Id }>> =
 /** Distribute over bindings before subtracting services. A layout above one
  * binding cannot satisfy the requirements of an action on another branch. */
 export type ActionNeeds<Routes, B> = B extends Binding<infer R, infer Owner>
-  ? BranchNeeds<Routes, Owner["id"]> | Exclude<R, GivenAt<Routes, Owner["id"]>>
+  ? Extract<Routes, Owner> extends infer At ? BranchNeeds<Routes, At> | Exclude<R, GivenAt<At, IdOf<At>>> : never
   : never
 
 // Only dispatch builds this value, from one decoded match after its own guards passed.
@@ -72,18 +73,19 @@ function ownedBy<Rt extends AnyRoute>(at: GuardedAddress, route: Rt): at is Guar
 const problem = (message: string, status: number) => new Response(message, {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store" },
 })
-const json = (tag: "Success" | "Failure", value: unknown, status: number) =>
+const json = (tag: "Success" | "Failure", value: unknown, status: number, location?: string) =>
   new Response(JSON.stringify({ _tag: tag, value }), {
-    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie" },
+    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie", ...(location ? { location } : {}) },
   })
-function redirect(to: string, request: Request) {
-  const url = new URL(to, request.url)
-  const location = Bool.match(url.pathname.startsWith("//"), { onTrue: () => url.href, onFalse: () => url.pathname + url.search + url.hash })
-  return Bool.match(url.origin === new URL(request.url).origin, {
-    onTrue: () => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
-    onFalse: () => problem("Invalid form redirect", 500),
-  })
+function locationOf(to: string, request: Request) {
+  const url = formDestination(to, new URL(request.url))
+  if (!url) return
+  // A path starting with // would be interpreted as another host.
+  return url.pathname.startsWith("//") ? url.href : url.pathname + url.search + url.hash
 }
+const invalidRedirect = () => problem("Invalid form redirect", 500)
+const redirect = (location: string | undefined) => location === undefined ? invalidRedirect()
+  : new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } })
 
 /** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
 function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
@@ -96,19 +98,57 @@ function invalid(request: Request, intent: string, values: FormFields, names: Re
   return new Response(html, { status: 422, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })
 }
 
-export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
+type Run<Rt extends AnyRoute, F extends FormContract, R> = (at: {
+  readonly params: ParamsOf<Rt>
+  readonly search: SearchOf<Rt>
+  readonly request: Request
+  readonly formData: FormData
+  readonly input: F["input"]["Type"]
+}) => Effect.Effect<F["success"]["Type"], F["error"]["Type"], R>
+
+// A union would let a handler return one form's result for a different contract.
+type SingleIntent<K, Form> = true extends Types.IsUnion<K> | Types.IsUnion<Form>
+  ? { readonly "narrow the intent to a single form before binding": K } : unknown
+
+/** Infer all three codecs from one form declared on the page. */
+export function bind<Rt extends AnyRoute & WithForms<Definitions>, K extends keyof Rt[typeof pageForms] & string, R>(
+  route: Rt, intent: K & SingleIntent<K, Rt[typeof pageForms][K]>,
+  run: Run<Rt, Rt[typeof pageForms][K], R>,
+  options?: Options<Rt[typeof pageForms][K]["error"]["Type"], Rt[typeof pageForms][K]["success"]["Type"]>,
+): Binding<Exclude<R, GivesOf<Rt>>, Rt>
+/** Custom actions built with the action callback supply the shared contract explicitly. */
+export function bind<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
   route: Rt, intent: IntentOf<Rt>, definition: Definition<I, A, E>,
-  run: (at: { readonly params: ParamsOf<Rt>; readonly search: SearchOf<Rt>; readonly request: Request;
-    readonly formData: FormData; readonly input: I["Type"] }) => Effect.Effect<A["Type"], E["Type"], R>,
-  options: Options<E["Type"]> = {},
-): Binding<Exclude<R, GivesOf<Rt>>, Rt> => {
+  run: Run<Rt, Definition<I, A, E>, R>, options?: Options<E["Type"], A["Type"]>,
+): Binding<Exclude<R, GivesOf<Rt>>, Rt>
+export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
+  route: Rt, intent: string,
+  formOrRun: Definitions[string] | Run<Rt, Definitions[string], R>,
+  runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown, unknown>, options?: Options<unknown, unknown>,
+) {
+  if (Predicate.isFunction(formOrRun)) {
+    const forms = route[pageForms]
+    if (forms && Object.hasOwn(forms, intent) && !Predicate.isFunction(runOrOptions)) {
+      return bindForm(route, intent, forms[intent], formOrRun, runOrOptions)
+    }
+  } else if (Predicate.isFunction(runOrOptions)) {
+    return bindForm(route, intent, formOrRun, runOrOptions, options)
+  }
+  throw new InvalidDeclaration({ api: "ServerActions.bind", reason: "contract-mismatch", subject: intent })
+}
+
+function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
+  route: Rt, intent: string, definition: Definition<I, A, E>,
+  run: Run<Rt, Definition<I, A, E>, R>,
+  options: Options<E["Type"], A["Type"]> = {},
+): Binding<Exclude<R, GivesOf<Rt>>, Rt> {
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
     Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
       if (!ownedBy(at, route)) return problem("Form bound to a different route", 500)
       const values = formFields(at.formData)
       const fields = options.fields ?? []
-      const decoded = yield* Effect.result(Schema.decodeUnknownEffect(form.input, { errors: "all" })(values))
+      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(values)))
       if (Result.isFailure(decoded)) {
         return Bool.match(enhanced, {
           onTrue: () => problem("Invalid form fields", 422),
@@ -127,12 +167,17 @@ export const bind = <Rt extends AnyRoute, I extends Schema.Codec<unknown, Action
           Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => json("Failure", value, status))),
         )
       }
-      const outcome = yield* Effect.result(Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))
-      if (Result.isFailure(outcome)) return yield* refusal(outcome.failure)
-      return yield* Bool.match(enhanced, {
-        onTrue: () => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie), (value) => json("Success", value, 200)),
-        onFalse: () => Effect.succeed(redirect(options.redirect ?? request.url, request)),
-      })
+      const outcome = yield* Effect.result(stage(request, "handler", Effect.suspend(() =>
+        Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
+      if (Result.isFailure(outcome)) return yield* stage(request, "encode", refusal(outcome.failure))
+      return yield* stage(request, "encode", Effect.gen(function*() {
+        const target = Predicate.isFunction(options.redirect) ? options.redirect(outcome.success) : options.redirect
+        const location = target === undefined ? undefined : locationOf(target, request)
+        if (options.redirect !== undefined && !location) return invalidRedirect()
+        if (!enhanced) return redirect(location ?? locationOf(request.url, request))
+        const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie)
+        return json("Success", value, 200, location)
+      }))
     }))
 }
 
@@ -141,7 +186,7 @@ function sameOrigin(request: Request) {
   const url = new URL(request.url)
   const origin = Option.fromNullOr(request.headers.get("origin"))
   const site = request.headers.get("sec-fetch-site")
-  const referer = Option.filter(Option.fromNullOr(request.headers.get("referer")), URL.canParse)
+  const referer = Option.filter(Option.fromNullOr(request.headers.get("referer")), value => URL.canParse(value))
   return Match.value({ site, origin }).pipe(
     Match.when({ site: "cross-site" }, () => false),
     Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.contains(origin, url.origin)),
@@ -172,11 +217,11 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
     if (!sameOrigin(request)) return problem("Cross-origin submission refused", 403)
     const url = new URL(request.url)
-    const chain = yield* addressChain(rootsOf(tree), url)
+    const chain = yield* stage(request, "match", addressChain(rootsOf(tree), url))
     if (Option.isNone(chain)) return problem("Unknown route", 404)
     const { layouts, page } = chain.value
     if (!isDecoded(page)) return problem("Invalid address", 400)
-    const body = yield* Effect.result(Effect.tryPromise({ try: () => request.formData(), catch: () => undefined }))
+    const body = yield* Effect.result(stage(request, "body", Effect.tryPromise({ try: () => request.formData(), catch: () => undefined })))
     if (Result.isFailure(body)) return problem("Invalid form data", 400)
     const formData = body.success
     const intentOpt = intentOf(formData)
@@ -190,10 +235,10 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (binding === undefined) return problem("Unknown action", 404)
     const context = yield* Effect.context<LevelServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
-    const { outcome } = yield* openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context)
+    const { outcome } = yield* stage(request, "guard", openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context))
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(outcome, {
-      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),
+      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(locationOf(href, request)) })),
       Refused: failure => Effect.succeed(Bool.match(accessDenied(failure), {
         onTrue: () => problem("Access denied", 403),
         onFalse: () => problem("Form submission failed", 500),
@@ -216,4 +261,86 @@ export const handler = <Routes extends AnyRoute, Services, Reads, const B extend
   )
 }
 
-export const ServerActions = { bind, handler }
+type FormPage = AnyRoute & WithForms<Definitions>
+type Names<P extends FormPage> = keyof P[typeof pageForms] & string
+type Writers<P extends FormPage, R> = {
+  readonly [K in Names<P>]: Run<P, P[typeof pageForms][K], R>
+}
+type Settings<P extends FormPage> = {
+  readonly [K in Names<P>]?: Options<P[typeof pageForms][K]["error"]["Type"], P[typeof pageForms][K]["success"]["Type"]>
+}
+
+// A group covers every declared form. Each key must select exactly one contract.
+type Ambiguous<P extends FormPage> = {
+  [K in Names<P>]: Types.IsUnion<P[typeof pageForms][K]>
+}[Names<P>]
+type Groupable<P extends FormPage> = [Names<P>] extends [never] ? never
+  : string extends Names<P> ? never
+  : true extends Types.IsUnion<P> | Types.IsUnion<P[typeof pageForms]> | Ambiguous<P> ? never
+  : unknown
+
+type GroupApi = "ServerActions.forPage" | "ServerActions.service"
+function intents(api: GroupApi, page: FormPage, settings: Settings<FormPage>, handlers?: Writers<FormPage, unknown>) {
+  const forms = page[pageForms]
+  const names = Object.keys(forms ?? {})
+  if (!names.length) throw new InvalidDeclaration({ api, reason: "no-forms", subject: String(page.id) })
+  for (const name of [...Object.keys(settings), ...Object.keys(handlers ?? {})]) {
+    if (!Object.hasOwn(forms, name)) throw new InvalidDeclaration({ api, reason: "unknown-intent", subject: name })
+  }
+  return names
+}
+
+function writer(api: GroupApi, handlers: Writers<FormPage, unknown>, name: string) {
+  if (!Object.hasOwn(handlers, name) || !Predicate.isFunction(handlers[name])) {
+    throw new InvalidDeclaration({ api, reason: "missing-handler", subject: name })
+  }
+  return handlers[name]
+}
+
+/** Implement every form on a page. Each writer can require its own Effect services.
+ * Use `bind` to expose only a subset, or for actions built with a callback. */
+export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, unknown>>(
+  page: P & Groupable<P>,
+  handlers: H & Record<Exclude<keyof H, Names<P>>, never>,
+  settings?: Settings<NoInfer<P>>,
+): ReadonlyArray<Binding<Exclude<Effect.Services<ReturnType<H[Names<P>]>>, GivesOf<P>>, P>>
+export function forPage(page: FormPage, handlers: Writers<FormPage, unknown>, settings: Settings<FormPage> = {}): unknown {
+  const api = "ServerActions.forPage"
+  return intents(api, page, settings, handlers).map(name =>
+    bindForm(page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
+}
+
+declare const writerPage: unique symbol
+type Provider<P> = { readonly [writerPage]: P }
+
+// Effect identifies services by string key. Independent applications may both
+// mount "/edit". Share the key only when both calls hold the same descriptor.
+const keys = new WeakMap<FormPage, Context.Service<Provider<FormPage>, Writers<FormPage, never>>>()
+let nextKey = 0
+function keyFor(page: FormPage) {
+  const existing = keys.get(page)
+  if (existing) return existing
+  const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>("adeptus/server/actions/" + nextKey++)
+  keys.set(page, key)
+  return key
+}
+
+/** Register `bindings` once. Supply the page's writers with `Layer.succeed(Key, ...)`
+ * or build them from per-request services in `Layer.effect`. */
+export function service<P extends FormPage>(
+  page: P & Groupable<P>, settings?: Settings<NoInfer<P>>,
+): {
+  readonly Key: Context.Service<Provider<P>, Writers<P, GivesOf<P>>>
+  readonly bindings: ReadonlyArray<Binding<Provider<P>, P>>
+}
+export function service(page: FormPage, settings: Settings<FormPage> = {}): unknown {
+  const api = "ServerActions.service"
+  const names = intents(api, page, settings)
+  const Key = keyFor(page)
+  const bindings = names.map(name =>
+    bindForm(page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
+      Object.hasOwn(settings, name) ? settings[name] : undefined))
+  return { Key, bindings }
+}
+
+export const ServerActions = { bind, forPage, service, handler, measure }

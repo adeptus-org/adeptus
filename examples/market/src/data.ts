@@ -1,4 +1,4 @@
-import { Layer, Schema } from "effect"
+import { Schema } from "effect"
 import { Query } from "@adeptus/core"
 import { failure, Market, MarketDetails, MarketError, MarketId, Trade } from "./market"
 
@@ -20,13 +20,9 @@ export class MarketTrades extends Query.Service<MarketTrades>()("public/MarketTr
   args: { id: MarketId }, success: Schema.Array(Trade), error: MarketError,
 }) {}
 
-const onTransportError = () => failure("network", "No se pudo leer la respuesta del servidor de mercados.")
+const onTransportError = () => failure("network", "Could not read the response from the market server.")
 export const marketListEndpoint = Query.endpoint(MarketList, { path: "/public-demo/_data/list", onTransportError })
 export const marketDetailEndpoint = Query.endpoint(MarketDetail, { path: "/public-demo/_data/detail", onTransportError })
 export const marketTradesEndpoint = Query.endpoint(MarketTrades, { path: "/public-demo/_data/trades", onTransportError })
 
-export const marketClient = Layer.mergeAll(
-  MarketList.toLayer(marketListEndpoint.fetch),
-  MarketDetail.toLayer(marketDetailEndpoint.fetch),
-  MarketTrades.toLayer(marketTradesEndpoint.fetch),
-)
+export const marketClient = Query.client([marketListEndpoint, marketDetailEndpoint, marketTradesEndpoint])

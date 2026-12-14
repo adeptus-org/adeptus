@@ -20,8 +20,8 @@ export class AppRouter extends Router.Service<AppRouter>()("demo/AppRouter", Rou
     layout: projectLayout,
     index: project,
     children: [
-      { path: "editar", route: projectEdit },
-      { path: "responsable", route: projectOwner },
+      { path: "edit", route: projectEdit },
+      { path: "owner", route: projectOwner },
     ],
   },
   { path: "/activity", route: activity },

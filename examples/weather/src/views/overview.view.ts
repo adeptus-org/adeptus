@@ -33,12 +33,12 @@ const OverviewStage = Page.component(
       ui.el(
         "div",
         { class: "overview-hero" },
-        ui.el("span", { class: "eyebrow" }, "RADAR METEOROLÓGICO GLOBAL"),
-        ui.el("h1", { class: "overview-title", tabindex: -1, "data-router-focus": "" }, "Ocho atmósferas en tiempo real"),
+        ui.el("span", { class: "eyebrow" }, "GLOBAL WEATHER RADAR"),
+        ui.el("h1", { class: "overview-title", tabindex: -1, "data-router-focus": "" }, "Live weather in eight cities"),
         ui.el(
           "p",
           { class: "overview-subtitle" },
-          "Entra a Reikiavik para ver nieve caer en vivo, a Buenos Aires para tormenta eléctrica, o arrastra el scrubber de 24 horas en cualquier estación.",
+          "Try snow in Reykjavík or a thunderstorm in Buenos Aires. Drag the 24-hour slider at any station to see how the day unfolds.",
         ),
       ),
       ui.el(
@@ -78,9 +78,9 @@ const OverviewStage = Page.component(
             ui.el(
               "div",
               { class: "city-card-stats" },
-              ui.el("span", {}, `Viento ${formatWind(item.windKmh, unit)}`),
-              ui.el("span", {}, `Humedad ${Math.round(item.humidity)}%`),
-              ui.el("span", { class: "city-card-cta" }, "Abrir →"),
+              ui.el("span", {}, `Wind ${formatWind(item.windKmh, unit)}`),
+              ui.el("span", {}, `Humidity ${Math.round(item.humidity)}%`),
+              ui.el("span", { class: "city-card-cta" }, "Open →"),
             ),
           )
         }),

@@ -12,8 +12,8 @@ import { project } from "../src/app/projects/routes"
 it("reconciles catalog membership and row subscriptions across updates", () => {
   const id = Schema.decodeUnknownSync(ProjectId)
   const atlas: ProjectCard = { id: atlasId, title: "Atlas", artwork: "atlas", discipline: "Atlas" }
-  const orbita: ProjectCard = { id: id("aaada226-9e99-4df9-9448-c613bdd6b3c9"), title: "Órbita", artwork: "orbita", discipline: "Órbita" }
-  const prisma: ProjectCard = { id: id("19da2070-e637-420d-8aa3-92d5c2554914"), title: "Prisma", artwork: "prisma", discipline: "Prisma" }
+  const orbit: ProjectCard = { id: id("aaada226-9e99-4df9-9448-c613bdd6b3c9"), title: "Orbit", artwork: "orbita", discipline: "Orbit" }
+  const prism: ProjectCard = { id: id("19da2070-e637-420d-8aa3-92d5c2554914"), title: "Prism", artwork: "prisma", discipline: "Prism" }
   const lifetime = new AbortController()
   const signals = new Map<string, AbortSignal>()
   let update!: Parameters<Page.Props<typeof catalog, "ready">["onUpdate"]>[0]
@@ -21,8 +21,8 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   const at = new URL("https://app.test")
   const host = document.createElement("main")
   host.append(templateRenderer.mount(catalogView, {
-    url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbita],
-    params: {}, resources: {}, search: {}, dataKey: catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") }), navigate: noop,
+    url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbit],
+    params: {}, resources: {}, search: {}, routeId: catalog.id, dataKey: catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") }), navigate: noop,
     // The demo app's own links: the view draws them where it mounts its routes.
     href: app.href as ViewTools["href"],
     linkState: (href, _notify, options) => signals.set(href, options!.until!),
@@ -33,14 +33,14 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   }, Option.none()))
   const row = host.querySelector('[data-project="atlas"]')!
   const titles = () => Array.from(host.querySelectorAll(".project-title"), (n) => n.textContent)
-  update({ data: [prisma, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at })
-  expect(titles()).toEqual(["Prisma", "Atlas II"])
+  update({ data: [prism, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at })
+  expect(titles()).toEqual(["Prism", "Atlas II"])
   expect(host.querySelector('[data-project="atlas"]')).toBe(row)
-  expect(signals.get(app.href(project, { id: orbita.id }))?.aborted).toBe(true)
-  expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(false)
+  expect(signals.get(app.href(project, { id: orbit.id }))?.aborted).toBe(true)
+  expect(signals.get(app.href(project, { id: prism.id }))?.aborted).toBe(false)
   update({ data: [], resources: {}, search: {}, url: at })
-  expect(host.querySelector(".project-list")!.textContent).toBe("Ningún proyecto coincide.")
-  expect(signals.get(app.href(project, { id: prisma.id }))?.aborted).toBe(true)
+  expect(host.querySelector(".project-list")!.textContent).toBe("No projects match your search.")
+  expect(signals.get(app.href(project, { id: prism.id }))?.aborted).toBe(true)
   update({ data: [atlas], resources: {}, search: {}, url: at })
   expect(titles()).toEqual(["Atlas"])
   lifetime.abort()

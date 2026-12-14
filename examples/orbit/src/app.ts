@@ -16,46 +16,46 @@ const loading = Page.screen<ViewTools>((_, ui) =>
     "div",
     { class: "orbit-start", role: "status" },
     ui.el("img", { src: "/orbit.svg", alt: "", width: 42, height: 42 }),
-    "Conectando con la estación…",
+    "Connecting to the station…",
   ),
 )
 const fallback = Page.screen((page, ui) =>
   ui.el(
     "div",
     { class: "card fallback" },
-    ui.el("h1", {}, "Ruta no disponible"),
-    ui.el("a", { class: "orb-btn", href: page.href(monitor) }, "Volver al monitor"),
+    ui.el("h1", {}, "Page unavailable"),
+    ui.el("a", { class: "orb-btn", href: page.href(monitor) }, "Back to monitor"),
   ),
 )
 
 export const app = WebRouter.define({
   router: OrbitRouter,
   pages: {
-    "orbit-shell": { views: { ready: shellView }, head: Page.head(shell, () => ({ title: "Órbita" })) },
+    "orbit-shell": { views: { ready: shellView }, head: Page.head(shell, () => ({ title: "Orbit" })) },
     monitor: {
       views: { ready: monitorView },
       transitions,
-      head: Page.head(monitor, () => ({ title: "Monitor · Órbita" })),
+      head: Page.head(monitor, () => ({ title: "Monitor · Orbit" })),
     },
     operations: {
       views: { ready: operationsView },
       transitions,
-      head: Page.head(operations, () => ({ title: "Operaciones · Órbita" })),
+      head: Page.head(operations, () => ({ title: "Operations · Orbit" })),
     },
     streaming: {
       views: { ready: streamingView },
       transitions,
-      head: Page.head(streaming, () => ({ title: "Streaming · Órbita" })),
+      head: Page.head(streaming, () => ({ title: "Streaming · Orbit" })),
     },
     regions: {
       views: { ready: regionsView },
       transitions,
-      head: Page.head(regions, () => ({ title: "Regiones · Órbita" })),
+      head: Page.head(regions, () => ({ title: "Regions · Orbit" })),
     },
     cache: {
       views: { ready: cacheView },
       transitions,
-      head: Page.head(cacheLab, () => ({ title: "Caché HTTP · Órbita" })),
+      head: Page.head(cacheLab, () => ({ title: "HTTP cache · Orbit" })),
     },
   },
   screens: { loading, notFound: fallback, error: fallback },

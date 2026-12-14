@@ -2,11 +2,11 @@
 // Who owns a web router's store: each its own by default, two mounted in one graph
 // (one MemoMap) never read each other's entries; the same one, shared deliberately,
 // when the app gives it to both.
-import { Effect, Layer, Option, Schema } from "effect"
+import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
-import { Query, Route } from "../src"
+import { Query, Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
-import { Dom, WebRouter } from "../src/web"
+import { Dom, Page, start, WebRouter } from "../src/web"
 import type { Renderer } from "../src/advanced"
 import { Window } from "happy-dom"
 import { routerOf } from "./support/router"
@@ -16,8 +16,72 @@ import { headless } from "./support/headless"
 
 const mount = (text: string, root: HTMLElement) => {
   const home = Route.define({ id: "home", load: () => Effect.succeed(text) })
-  return WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/"), cache: Caches.memory })))
+  return WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root }).pipe(Layer.provide(WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })))
 }
+
+it.each([
+  { mode: "default", options: {}, policy: "private, max-age=60", reads: 1 },
+  { mode: "default", options: {}, policy: "private, max-age=0, must-revalidate", reads: 2 },
+  { mode: "default", options: {}, policy: "no-cache", reads: 2 },
+  { mode: "default", options: {}, policy: "no-store", reads: 2 },
+  { mode: "opt-out", options: { cache: Caches.none }, policy: "private, max-age=60", reads: 2 },
+])("start ($mode) respects $policy when returning to a route", async ({ options, policy, reads }) => {
+  let fetches = 0
+  const greeting = Query.define("test/web-platform/greeting", {
+    success: Schema.String,
+    fetch: (_, { respond }) => Effect.sync(() => {
+      respond(new Headers({ "cache-control": policy }))
+      return `hello ${++fetches}`
+    }),
+  })
+  const home = Route.define({ id: "home", query: () => Route.query(greeting, {}) })
+  const away = Route.define({ id: "away" })
+  const site = WebRouter.define({
+    router: routerOf([{ path: "/", route: home }, { path: "/away", route: away }]),
+    pages: {
+      home: { views: { ready: Page.template(home, (props, ui) => ui.el("p", {}, props.data)) } },
+      away: { views: { ready: () => document.createTextNode("away") } },
+    },
+  })
+  const root = document.createElement("main")
+  const app = await start(site, { root, navigation: Navigation.layerMemory("https://app.test/"), ...options })
+  try {
+    await expect.poll(() => root.textContent).toBe("hello 1")
+    await app.navigate("/away")
+    expect(root.textContent).toBe("away")
+    await app.navigate("/")
+    await expect.poll(() => root.textContent).toBe(`hello ${reads}`)
+    expect(fetches).toBe(reads)
+  } finally {
+    await app.dispose()
+  }
+})
+
+it("reuses a fresh load by address until the session changes", async () => {
+  const identity = await Effect.runPromise(SubscriptionRef.make("alice"))
+  let reads = 0
+  const account = Route.define({
+    params: Schema.Struct({ tab: Schema.String }),
+    load: ({ params }) => Effect.map(SubscriptionRef.get(identity), user => `${user} ${params.tab} ${++reads}`),
+  })
+  const site = WebRouter.define({
+    router: routerOf([{ path: "/:tab", route: account }]),
+    pages: { "/:tab": { views: { ready: props => document.createTextNode(props.data) } } },
+  })
+  const root = document.createElement("main")
+  const app = await start(site, { root, navigation: Navigation.layerMemory("https://app.test/profile"), session: Session.fromRef(identity) })
+  try {
+    await expect.poll(() => root.textContent).toBe("alice profile 1")
+    await app.navigate("/settings")
+    expect(root.textContent).toBe("alice settings 2")
+    await app.navigate("/profile")
+    expect(root.textContent).toBe("alice profile 1")
+    await Effect.runPromise(SubscriptionRef.set(identity, "bob"))
+    await expect.poll(() => root.textContent).toBe("bob profile 3")
+  } finally {
+    await app.dispose()
+  }
+})
 
 /** What a router draws in, from the platform the app gives: its own history and document. */
 const platformOf = (start: string) =>

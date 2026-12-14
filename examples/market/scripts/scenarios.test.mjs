@@ -4,7 +4,7 @@ import { feed, trade } from "../test/support/coinbase.ts"
 import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
 
 inBrowsers((current) => {
-  it("filtra el catálogo en memoria, conserva la URL de origen y entrega el recurso después del detalle", async () => {
+  it("filters the catalog in memory, preserves the original URL and loads trades after the summary", async () => {
     const { page, base, fixtures } = current()
     const critical = Promise.withResolvers()
     const secondary = Promise.withResolvers()
@@ -16,10 +16,12 @@ inBrowsers((current) => {
       await page.goto(base + catalog)
       const list = page.getByTestId("catalog")
       await list.waitFor()
-      await list.locator('input[name="q"]').fill("imposible")
-      await click(list.getByRole("button", { name: "Filtrar" }))
+      assert.equal(await page.locator("html").getAttribute("lang"), "en")
+      assert.equal(await list.getByRole("heading").innerText(), "USD markets")
+      await list.getByLabel("Filter by symbol").fill("no-match")
+      await click(list.getByRole("button", { name: "Filter" }))
       await page.getByTestId("empty").waitFor()
-      assert.match(page.url(), /[?&]q=imposible/)
+      assert.match(page.url(), /[?&]q=no-match/)
       await page.evaluate(() => void navigation.back())
       await list.locator(`a[href="${detail}"]`).first().waitFor()
       assert.deepEqual(calls, ["/products"])
@@ -46,7 +48,7 @@ inBrowsers((current) => {
     }
   })
 
-  it("muestra un fallo HTTP en la primera pantalla y reintenta la lectura", async () => {
+  it("shows an HTTP error on the first screen and retries the request", async () => {
     const { page, base, fixtures } = current()
     let offline = true
     const calls = fixtures((url) => {
@@ -58,12 +60,12 @@ inBrowsers((current) => {
     await page.getByTestId("route-error").waitFor()
     assert.deepEqual(calls, ["/products"])
     offline = false
-    await click(page.getByRole("button", { name: "Reintentar", exact: true }))
+    await click(page.getByRole("button", { name: "Retry", exact: true }))
     await page.getByTestId("catalog").waitFor()
     assert.equal(calls.filter((path) => path === "/products").length, 2)
   })
 
-  it("aísla un recurso fallido de los datos críticos y permite refrescar la lectura", async () => {
+  it("keeps the summary visible when trades fail and allows a refresh", async () => {
     const { page, base, fixtures } = current()
     let unavailable = true
     let failRefresh = false
@@ -86,7 +88,7 @@ inBrowsers((current) => {
       document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected, [testid, tag])
     try {
       await state("action-feedback", "Idle")
-      await page.getByRole("button", { name: "Actualizar cotización" }).click({ noWaitAfter: true })
+      await page.getByRole("button", { name: "Refresh quote" }).click({ noWaitAfter: true })
       await state("action-feedback", "Pending")
       release.resolve()
       await state("action-feedback", "Failed")
@@ -104,7 +106,7 @@ inBrowsers((current) => {
     }
   })
 
-  it("filtra el canal, actualiza el DOM, reconecta y cierra la suscripción al salir", { timeout: 25000 }, async () => {
+  it("filters the feed, updates the DOM, reconnects and unsubscribes on exit", { timeout: 25000 }, async () => {
     const { page, base, fixtures } = current()
     fixtures()
     const subscriptions = []
@@ -118,12 +120,12 @@ inBrowsers((current) => {
         ws.send(tick(24, "SOL-USD"))
         ws.send(tick(25, "BTC-USD"))
         ws.send(tick(26, "BTC-USD"))
-        if (subscriptions.length === 1) ws.close({ code: 1000, reason: "Fin de la prueba" })
+        if (subscriptions.length === 1) ws.close({ code: 1000, reason: "End of test" })
       })
     })
     await page.goto(base + live)
     await page.locator('[data-testid=live][data-state=failed]').waitFor()
-    await click(page.getByRole("button", { name: "Reconectar" }))
+    await click(page.getByRole("button", { name: "Reconnect" }))
     const active = page.locator('[data-testid=live][data-state=live][data-count="2"]')
     await active.waitFor()
     assert.equal(await active.locator('[data-trade-id="24"]').count(), 0)

@@ -5,6 +5,7 @@ import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule }
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { atCommit, inspectTransport } from "../ConnectionSelection"
 import { operationLabels } from "./OperationLabels"
+import { serverMillis } from "../TraceLabels"
 import { htmlElement } from "./DomTargets"
 import { selectTimelineEntry } from "./TimelineNotices"
 
@@ -92,7 +93,8 @@ const linkLabel = ({ raw }: TimelineEntry) =>
     {
       onNone: () => "",
       onSome: (e) =>
-        [e._tag, "phase" in e && e.phase, "status" in e && e.status, "outcome" in e && e.outcome]
+        [e._tag, "phase" in e && e.phase, "status" in e && e.status, "outcome" in e && e.outcome,
+          e._tag === "ActionRun" && e.server && `Server ${serverMillis(e.server.totalMs)}`]
           .filter(Boolean)
           .join(" · "),
     },

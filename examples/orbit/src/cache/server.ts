@@ -68,10 +68,10 @@ export const cacheRoutes = () => {
           language: Match.value(req.headers["accept-language"]).pipe(
             Match.withReturnType<Probe["language"]>(),
             Match.when(
-              (value) => value?.startsWith("en") === true,
-              () => "en",
+              (value) => value?.startsWith("es") === true,
+              () => "es",
             ),
-            Match.orElse(() => "es"),
+            Match.orElse(() => "en"),
           ),
         }
         const directive = Option.getOrElse(

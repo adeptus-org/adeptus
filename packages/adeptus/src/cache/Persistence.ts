@@ -74,7 +74,7 @@ export const open = Effect.fnUntraced(function*(
   // token) counts none.
   const countOf = (previous: string) => Option.match(Schema.decodeUnknownOption(CountedVersion)(previous), { onNone: () => 0, onSome: ([count]) => count })
   const nextToken = (previous: string) => `${countOf(previous) + 1}.${random.nextIntUnsafe().toString(36)}`
-  const nextVersion = (name: string) => Effect.map(version(name), nextToken)
+  const nextVersion = (name: string) => Effect.map(version(name), previous => ({ previous, token: nextToken(previous) }))
   // The storage may refuse a write (its quota, a private window): memory still holds
   // the value, so the cache goes on, and the log says what was not kept.
   const unkept = (message: string) => Effect.ignore({ log: "Warn", message })

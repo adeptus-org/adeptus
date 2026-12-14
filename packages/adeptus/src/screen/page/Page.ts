@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { AnyRoute, ErrorOf } from "../../core/route/Route"
+import type { AnyRoute, IdOf, ErrorOf } from "../../core/route/Route"
 import { DocumentHead, head, HeadAttr, HeadTag } from "./Head"
 import type { HeadPage, HeadSpec } from "./Head"
 import { MotionInput } from "./Motion"
@@ -108,4 +108,4 @@ export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignVie
 /** A page for each route. `Needs` is what their ready views' components may use: any,
  * for what the app is handed (`WebRouter.define` reads what each says); none, for a
  * table the app types by hand (`PagesOf` on the web). */
-export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = { readonly [R in Routes as R["id"]]: Spec<R, T, Needs, ClientNeeds> }
+export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = { readonly [R in Routes as IdOf<R>]: Spec<R, T, Needs, ClientNeeds> }

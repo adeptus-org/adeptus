@@ -45,24 +45,26 @@ export const formContractOf = (spec: {
 /**
  * How an action of a page is doing, for the view that shows it: never sent (`Idle`),
  * running (`Pending`, with the fields sent), finished cleanly (`Succeeded`, with the
- * fields sent), or failed (`Failed`, with what to tell). A view matches on it
+ * fields sent and the decoded result), or failed (`Failed`, with what to tell). A view matches on it
  * (`ActionStatus.match`), so each case has only what that case knows.
  */
 export const ActionStatus = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
   /** The fields sent, while it runs. */
   Schema.TaggedStruct("Pending", { input: FormFields }),
-  /** The fields sent, once the run finished cleanly. */
-  Schema.TaggedStruct("Succeeded", { input: FormFields }),
+  /** The server's decoded response, or the return value of a custom action. */
+  Schema.TaggedStruct("Succeeded", { input: FormFields, result: Schema.Unknown }),
   Schema.TaggedStruct("Failed", { message: Schema.String }),
 ]).pipe(Schema.toTaggedUnion("_tag"))
-export type ActionStatus = typeof ActionStatus.Type
+export type ActionStatus<A = unknown> =
+  | Exclude<typeof ActionStatus.Type, { readonly _tag: "Succeeded" }>
+  | (typeof ActionStatus.cases.Succeeded.Type & { readonly result: A })
 
 /**
  * A change the route's page sends, from a native `<form method="post">` whose
  * submitter (or a field) is named `intent` with the action's name as its value.
  * The router hears it in the `navigate` event and runs the action instead of
- * navigating: the URL and the history stay as they are.
+ * navigating. The URL stays in place unless the action requests a redirect.
  *
  * - `input` decodes the form's fields (all but `intent`) with a schema.
  * - `optimistic` is what the route's data looks like once the change is made: shown

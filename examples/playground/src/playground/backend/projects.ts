@@ -26,18 +26,18 @@ export interface Stored {
 
 export const initialProjects = (): Array<Stored> => [
   {
-    id: "e5696d41-50d9-4ee1-8dfe-44c16eca044d", artwork: "atlas", title: "Atlas", discipline: "Diseño editorial", year: 2025,
-    summary: "Un atlas de recorridos a pie. Mapas plegables, tipografía de gran formato y un código de color para orientarse entre barrios.",
+    id: "e5696d41-50d9-4ee1-8dfe-44c16eca044d", artwork: "atlas", title: "Atlas", discipline: "Editorial design", year: 2025,
+    summary: "A walking atlas with foldout maps, large type and color-coded routes to help readers find their way between neighborhoods.",
     favorite: false,
   },
   {
-    id: "732215c3-80d5-42c1-b515-10842e90b860", artwork: "orbita", title: "Órbita", discipline: "Identidad visual", year: 2026,
-    summary: "Una identidad flexible para un ciclo de cine. Cada proyección suma un círculo a una composición que cambia a lo largo de la temporada.",
+    id: "732215c3-80d5-42c1-b515-10842e90b860", artwork: "orbita", title: "Orbit", discipline: "Visual identity", year: 2026,
+    summary: "A visual identity for a film series. Each screening adds a circle to a composition that evolves throughout the season.",
     favorite: false,
   },
   {
-    id: "62f6c459-e617-40b8-8506-e77225feae2b", artwork: "prisma", title: "Prisma", discipline: "Dirección de arte", year: 2024,
-    summary: "Un sistema gráfico para una colección de objetos de vidrio. Los pliegues y las transparencias traducen la luz a formas impresas.",
+    id: "62f6c459-e617-40b8-8506-e77225feae2b", artwork: "prisma", title: "Prism", discipline: "Art direction", year: 2024,
+    summary: "A print series for a collection of glass objects. Folds and translucent layers recreate the way light moves through glass.",
     favorite: false,
   },
 ]
@@ -84,7 +84,7 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
       .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline })))
   }
   const match = url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(favorite|title))?$/)
-  if (!match) return send(404, { message: "Ruta desconocida." })
+  if (!match) return send(404, { message: "Unknown route." })
   const id = match[1]!.toLowerCase()
   const fail = url.searchParams.get("fail")
   const action = match[2]
@@ -96,12 +96,12 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
       return send(404, {
         presentation: "destination",
         message: project
-          ? `El servidor devolvió 404 al buscar ${project.title}.`
-          : "El identificador es válido, pero ningún proyecto del catálogo lo utiliza (404).",
+          ? `The server returned a 404 for ${project.title}.`
+          : "The ID is valid, but no project in the catalog uses it (404).",
       })
     }
     if (fail === "origin") {
-      return send(503, { presentation: "origin", message: `No se pudo abrir ${project.title}. Comprueba la conexión e inténtalo otra vez.` })
+      return send(503, { presentation: "origin", message: `Couldn’t open ${project.title}. Check your connection and try again.` })
     }
     const etag = `"${revisionOf(project)}"`
     const headers = { "cache-control": "private, no-cache", etag }
@@ -109,20 +109,20 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
       ? new Response(null, { status: 304, headers })
       : Response.json(project, { headers })
   }
-  if (!action || request.method !== "POST") return send(405, { message: "Método no permitido." })
+  if (!action || request.method !== "POST") return send(405, { message: "Method not allowed." })
   const raw = await request.text() || "{}"
   const body = action === "title" ? Schema.decodeUnknownOption(TitleBody)(raw) : Schema.decodeUnknownOption(FavoriteBody)(raw)
-  if (Option.isNone(body)) return send(400, { message: "El cuerpo no es lo que este cambio espera." })
+  if (Option.isNone(body)) return send(400, { message: "Invalid request body for this action." })
   await delay(700)
   const projects = catalog.read()
   const project = projects.find(candidate => candidate.id === id)
-  if (!project) return send(404, { message: "Ese proyecto no existe." })
-  if (fail === "action") return send(500, { message: "El servidor rechazó el cambio. Se deshizo." })
+  if (!project) return send(404, { message: "Project not found." })
+  if (fail === "action") return send(500, { message: "The server rejected the change. We’ve undone it." })
   if (action === "favorite") {
     project.favorite = !project.favorite
   } else {
     const title = "title" in body.value && typeof body.value.title === "string" ? body.value.title.trim() : ""
-    if (!title) return send(422, { message: "El título no puede estar vacío." })
+    if (!title) return send(422, { message: "Enter a project title." })
     project.title = title
   }
   catalog.write(projects)

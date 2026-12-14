@@ -149,6 +149,8 @@ export interface ElementDescription {
   readonly ref: Option.Option<Ref>
   readonly on: Events
   readonly children: ReadonlyArray<Description>
+  /** For an explicit textarea value, update the live control when the declaration changes. */
+  readonly textareaValue?: string
   /** Only on the element of a component that follows refs. */
   readonly live?: Live | undefined
   /** True on a projected `ui.stream` region placeholder during a component's own `live.again()`
@@ -171,6 +173,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
     ref: Schema.Option(RefSchema),
     on: Schema.Record(Schema.String, Handler),
     children: Schema.Array(Schema.suspend((): Schema.Schema<Description> => Description)),
+    textareaValue: Schema.optional(Schema.String),
     live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
     preserveChildren: Schema.optional(Schema.Boolean),
   }),

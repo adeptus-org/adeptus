@@ -52,7 +52,7 @@ export const outcomeOf = <A, E>(exit: Exit.Exit<A, E>): Outcome =>
   })
 
 /** What a span is told of an event: its plain fields, none of the app's data or form. */
-const told = new Set(["_tag", "seq", "at", "data", "error", "fields", "traceId", "spanId", "operationId", "parentIds", "simulatedWaits"])
+const told = new Set(["_tag", "seq", "at", "data", "error", "fields", "server", "traceId", "spanId", "operationId", "parentIds", "simulatedWaits"])
 const attributesOf = (event: RouterEvent): Record<string, unknown> =>
   Object.fromEntries(Object.entries(event).filter(([name]) => !told.has(name)).map(([name, value]) => [`router.${name}`, value]))
 

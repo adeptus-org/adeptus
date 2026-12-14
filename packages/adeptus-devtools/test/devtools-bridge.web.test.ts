@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IncomingMessage, ServerResponse } from "node:http"
+import { Socket } from "node:net"
 import { Effect, Match, Option, Schema } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId } from "@adeptus/core"
@@ -6,6 +8,7 @@ import { Dom } from "@adeptus/core/web"
 import { Devtools } from "../src"
 import * as Bridge from "../src/Bridge"
 import { BRIDGE_EVENTS } from "../src/BridgeProtocol"
+import { serveTab } from "../src/vite/BridgeHttp"
 import { respondMcp } from "../src/vite/BridgeMcp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
 
@@ -48,6 +51,39 @@ const call = (sessions: BridgeSessions, name: string, args: Record<string, unkno
 }
 
 describe("Vite bridge sessions", () => {
+  it("keeps server timings in both action reports without forwarding form fields from older clients", () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("editor", "/edit")
+    const action = { _tag: "ActionRun", run: 1, href: "/edit", route: "edit", intent: "save", operationId: "submit" }
+    const server = { totalMs: 2, phases: [{ phase: "validation", startMs: 0, durationMs: 1 }] }
+    const pending = { ...action, seq: 1, at: 1, status: "pending", fields: { password: "secret" } }
+    const done = { ...action, seq: 2, at: 11, status: "error", server: { ...server, payload: "secret" } }
+    for (const payload of [pending, done]) app.hot.send(BRIDGE_EVENTS.event, { tabId: "editor", payload })
+    for (const result of [call(sessions, "get_trace"), call(sessions, "get_chain", { operationId: "submit" })]) {
+      expect(result).toMatchObject({ events: [{ status: "pending", fieldsRedacted: true }, { status: "error", server }] })
+      expect(JSON.stringify(result)).not.toMatch(/password|secret/)
+    }
+  })
+
+  it("marks omitted form inputs in the recording and warns in the exported Vitest file", async () => {
+    const store = createBridgeStore()
+    store.pushEvent({
+      _tag: "ActionRun", seq: 1, at: 0, run: 1, href: "/edit", route: "edit",
+      intent: "save", status: "pending", fields: { password: "secret" },
+    })
+    expect(store.getRecording().events[0]).toMatchObject({ status: "pending", fieldsRedacted: true })
+    const request = new IncomingMessage(new Socket())
+    const response = new ServerResponse(request)
+    const end = vi.spyOn(response, "end")
+    await serveTab(request, response, "GET /test", new URLSearchParams(), { tabId: "editor", store, dispatch: () => false })
+    expect(response.getHeader("cache-control")).toBe("no-store")
+    const code = String(end.mock.calls[0]?.[0])
+    expect(code).toContain('"fieldsRedacted": true')
+    expect(code).toContain("DevTools removed form inputs")
+    expect(code).not.toMatch(/password|secret/)
+  })
+
   it("Vite dev bridge forwards events, snapshots, and remote commands cleanly", async () => {
     const store = createBridgeStore({ maxEvents: 100 })
     const listeners = new Map<string, (data: unknown) => void>()

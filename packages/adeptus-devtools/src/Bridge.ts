@@ -3,6 +3,7 @@ import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
 import type { Inspect } from "@adeptus/core/renderer/template"
 import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame } from "./BridgeProtocol"
+import { withoutActionFields } from "./Metadata"
 
 type RouterEvent = Journal.RouterEvent
 type RouterHandle = Inspector.RouterHandle
@@ -148,7 +149,7 @@ export const attach = (
   hot.on(BRIDGE_EVENTS.command, onCommand)
 
   return {
-    sendEvent: (event: RouterEvent) => send(BRIDGE_EVENTS.event, () => encodeEvent(event)),
+    sendEvent: (event: RouterEvent) => send(BRIDGE_EVENTS.event, () => encodeEvent(withoutActionFields(event))),
     sendSnapshot,
     pushSnapshot,
     dispose: () => {

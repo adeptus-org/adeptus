@@ -1,24 +1,25 @@
 # Market
 
-Aplicación de mercados construida con el paquete `@adeptus/core`. La lista y las fichas obtienen datos de Coinbase Exchange. La vista en vivo abre su WebSocket al montarse.
+Market is an Adeptus app that reads public data from Coinbase Exchange. Open the [catalog](http://localhost:5176/public-demo/) to filter USD trading pairs. Choose [BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) to see a 24-hour summary and recent trades. Select **Watch live** to open a WebSocket. Leaving the live view closes the connection.
 
-El [catálogo local](http://localhost:5176/public-demo/) y la [ficha BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) se sirven con `npm run dev:ssr`. La ficha entrega el resumen por SSR y envía las operaciones en la misma respuesta al completarse la lectura.
+## Run locally
 
-La lectura de precios y operaciones usa el servidor de Market. Un clic hace un GET al origen de la aplicación para el precio compuesto y otro para las operaciones tardías. El botón de reintento de operaciones repite solo esta última lectura.
+Install the workspace dependencies and build the framework from the repository root. Then run `npm run dev:ssr` in this directory. The server listens on port 5176 by default.
 
-Ejecuta los comandos desde este directorio después de instalar el workspace y compilar el paquete del framework.
+On a direct visit, the server renders the summary first and streams recent trades in the same HTTP response. When you follow a link in the app, the browser sends two GET requests to the Market server. One loads the quote and the other loads recent trades. If the trades request fails, **Retry trades** fetches only the trades.
 
-| Comando | Uso |
+| Command | What it does |
 | --- | --- |
-| `npm run dev` | Abrir el catálogo en `/public-demo/` con Vite+. |
-| `npm run dev:ssr` | Servir el catálogo y las fichas con SSR. El puerto predeterminado es 5176. |
-| `npm run build` | Compilar los archivos públicos en `dist/client` y el servidor en `dist/server`. |
-| `npm run deploy` | Compilar Market y desplegar el Worker con sus assets. |
-| `npm run preview` | Probar el build de producción con SSR, endpoints de lectura y CSP. |
-| `npm test` | Comprobar las lecturas y respuestas SSR con datos controlados. |
-| `npm run qa` | Verificar interacciones y navegación en Chromium y WebKit. |
-| `npm run demo:stream` | Servir una ficha con datos controlados para observar el streaming paso a paso. |
-| `npm run qa:stream` | Comprobar el streaming y la hidratación en Chromium y WebKit. |
-| `npm run qa:live` | Verificar la integración con Coinbase en la red real. |
+| `npm run dev` | Open the catalog in Vite+ with client-side rendering. |
+| `npm run dev:ssr` | Serve the catalog and market summaries with server-side rendering. |
+| `npm run build` | Build the browser assets in `dist/client` and the server in `dist/server`. |
+| `npm start` | Run the built Node.js server on port 3000 or `PORT`. |
+| `npm run preview` | Preview the production build with SSR, data endpoints and a Content Security Policy. |
+| `npm run deploy` | Build Market and deploy the Worker and its assets to Cloudflare. |
+| `npm test` | Test data fetching and SSR with local fixtures. |
+| `npm run qa` | Check navigation and interactions in Chromium and WebKit. |
+| `npm run demo:stream` | Start a local demo that lets you control when trades arrive. |
+| `npm run qa:stream` | Test streaming and hydration in Chromium and WebKit. |
+| `npm run qa:live` | Check the integration against the live Coinbase API. |
 
-Puedes abrir directamente [la ficha BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) con el servidor SSR en marcha.
+Use the [shared Alchemy stack](../infra/README.md) to deploy this app with a D1 catalog. See [Market with Alchemy](alchemy-spike/README.md) for a standalone Worker that reads its catalog from Cloudflare D1.

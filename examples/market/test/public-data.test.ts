@@ -15,13 +15,13 @@ const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | 
   Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(FetchHttpClient.layer),
     Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))))))
 
-describe("REST público", () => {
-  it("proyecta la lista sin inventar símbolos ausentes y respeta el orden de la selección", async () => {
+describe("Public REST API", () => {
+  it("lists featured markets in order and skips missing symbols", async () => {
     vi.stubGlobal("fetch", async () => Response.json(["DOGE-USD", "SOL-USD", id].map(product)))
     expect((await inStore(MarketList.get({}))).map((m) => m.id)).toEqual([id, "SOL-USD"])
   })
 
-  it.each([404, 429, 500])("conserva HTTP %i y no consulta estadísticas después del fallo", async (status) => {
+  it.each([404, 429, 500])("preserves HTTP %i and skips the stats request after a failure", async (status) => {
     const fetch = vi.fn(async () => new Response(null, { status }))
     vi.stubGlobal("fetch", fetch)
     expect(await inStore(Effect.flip(MarketDetail.get({ id })))).toMatchObject({ kind: "http", status })
@@ -29,28 +29,28 @@ describe("REST público", () => {
   })
 
   it.each([
-    ["JSON corrupto", '{"id":'],
-    ["cuerpo vacío", ""],
-    ["símbolo diferente", JSON.stringify(product("ETH-USD"))],
-    ["campo ausente", JSON.stringify({ id })],
-  ])("rechaza %s con un error tipado", async (_, body) => {
+    ["malformed JSON", '{"id":'],
+    ["an empty body", ""],
+    ["a different symbol", JSON.stringify(product("ETH-USD"))],
+    ["a missing field", JSON.stringify({ id })],
+  ])("rejects %s with a typed error", async (_, body) => {
     vi.stubGlobal("fetch", async () => new Response(body))
     expect(await inStore(Effect.flip(MarketById.get({ id })))).toMatchObject({ kind: "invalid-data" })
   })
 
-  it("rechaza una cotización no numérica y una hora ilegible", async () => {
+  it("rejects a nonnumeric price and an invalid timestamp", async () => {
     vi.stubGlobal("fetch", async (url: URL) => Response.json(url.pathname.endsWith("/stats")
       ? { ...stats, low: "n/a" } : [{ ...trade(3), time: "n/a" }]))
     expect(await inStore(Effect.flip(StatsByMarket.get({ id })))).toMatchObject({ kind: "invalid-data" })
     expect(await inStore(Effect.flip(MarketTrades.get({ id })))).toMatchObject({ kind: "invalid-data" })
   })
 
-  it("distingue una red caída de una respuesta de Coinbase", async () => {
+  it("distinguishes a network outage from a Coinbase response", async () => {
     vi.stubGlobal("fetch", async () => { throw new TypeError("offline") })
     expect(await inStore(Effect.flip(MarketById.get({ id })))).toMatchObject({ kind: "network", status: null })
   })
 
-  it.each([["default", undefined], ["no-cache", "no-cache"]] as const)("aplica la política %s al fetch del proveedor y comunica su respuesta al router", async (cache, expected) => {
+  it.each([["default", undefined], ["no-cache", "no-cache"]] as const)("applies the %s cache policy to the upstream request and reports the response headers to the router", async (cache, expected) => {
     const response = Response.json(marketIds.map(product), { headers: { "cache-control": "public, max-age=5" } })
     const fetch = vi.fn<typeof globalThis.fetch>(async () => response)
     vi.stubGlobal("fetch", fetch)
@@ -66,7 +66,7 @@ describe("REST público", () => {
     expect(respond).toHaveBeenCalledWith(response.headers)
   })
 
-  it("aborta el transporte al cancelar la query mientras llega el cuerpo", async () => {
+  it("aborts the request when the query is canceled while reading the response body", async () => {
     const entered = Promise.withResolvers<AbortSignal>()
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       const signal = init.signal!
@@ -88,7 +88,7 @@ describe("REST público", () => {
     expect(respond).not.toHaveBeenCalled()
   })
 
-  it("interrumpe una lectura pendiente al agotar el plazo", async () => {
+  it("interrupts a pending read when it times out", async () => {
     const started = Promise.withResolvers<AbortSignal>()
     vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
       const signal = init.signal!
@@ -123,8 +123,8 @@ function installSocket() {
 }
 const frame = (trade_id: number, product_id = id) => ({ ...trade(trade_id), type: "ticker", product_id })
 
-describe("ticker de Coinbase", () => {
-  it("se suscribe al par, ignora otros mensajes y libera el socket al tomar dos precios", async () => {
+describe("Coinbase ticker", () => {
+  it("subscribes to the pair, ignores unrelated messages and closes the socket after two prices", async () => {
     const socket = installSocket()
     const result = Effect.runPromise(MarketFeed(id).pipe(Stream.take(2), Stream.runCollect))
     const ws = await socket
@@ -141,12 +141,12 @@ describe("ticker de Coinbase", () => {
   })
 
   it.each([
-    ["JSON inválido", "invalid-data", (ws: SocketStub) => ws.onmessage?.({ data: "bad" })],
-    ["ticker inválido", "invalid-data", (ws: SocketStub) => ws.frame({ ...frame(4), price: "NaN" })],
-    ["suscripción rechazada", "disconnected", (ws: SocketStub) => ws.frame({ type: "error", message: "invalid" })],
-    ["cierre remoto", "disconnected", (ws: SocketStub) => ws.onclose?.()],
-    ["error del transporte", "network", (ws: SocketStub) => ws.onerror?.()],
-  ] as const)("propaga %s y cierra una sola vez", async (_, kind, send) => {
+    ["invalid JSON", "invalid-data", (ws: SocketStub) => ws.onmessage?.({ data: "bad" })],
+    ["an invalid ticker message", "invalid-data", (ws: SocketStub) => ws.frame({ ...frame(4), price: "NaN" })],
+    ["a rejected subscription", "disconnected", (ws: SocketStub) => ws.frame({ type: "error", message: "invalid" })],
+    ["a remote disconnect", "disconnected", (ws: SocketStub) => ws.onclose?.()],
+    ["a transport error", "network", (ws: SocketStub) => ws.onerror?.()],
+  ] as const)("propagates %s and closes the socket exactly once", async (_, kind, send) => {
     const socket = installSocket()
     const result = Effect.runPromise(Effect.flip(Stream.runDrain(MarketFeed(id))))
     const ws = await socket
@@ -156,7 +156,7 @@ describe("ticker de Coinbase", () => {
     expect(ws.onclose).toBeNull()
   })
 
-  it("una confirmación sin precios vence a los veinte segundos y cierra la conexión", async () => {
+  it("closes the connection if no prices arrive within 20 seconds of confirmation", async () => {
     const socket = installSocket()
     await Effect.runPromise(Effect.gen(function*() {
       const result = yield* Effect.forkScoped(Effect.flip(Stream.runDrain(MarketFeed(id))))

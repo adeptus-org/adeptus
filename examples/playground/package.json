@@ -1,25 +1,26 @@
 {
   "name": "@adeptus-example/playground",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "dev:ssr": "node server.mjs",
-    "build": "vp build && vp build --ssr src/entry.server.ts --outDir dist/server",
+    "dev:ssr": "vp dev --mode ssr --port 5174",
+    "start": "node dist/server/start.mjs",
+    "build": "vp build",
     "preview": "vp preview",
-    "typecheck": "tsc --noEmit && tsc -p cloud/tsconfig.json",
+    "typecheck": "adeptus sync && tsc --noEmit && tsc -p cloud/tsconfig.json",
     "test": "vp test run",
     "e2e": "node scripts/e2e.mjs",
     "review:navigation": "node --test scripts/review/navigation.mjs scripts/review/browser.mjs",
-    "build:worker": "vp build --outDir dist/client && vp -C cloud build",
-    "deploy": "vp run build:worker && cd cloud && cf deploy --prebuilt"
+    "build:worker": "vp build --mode cloudflare",
+    "deploy": "vp run build:worker && cf deploy --prebuilt"
   },
   "dependencies": {
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.0",
-    "@adeptus/devtools": "0.1.0",
-    "@adeptus/ui": "0.1.0"
+    "@adeptus/core": "0.1.1",
+    "@adeptus/devtools": "0.1.1",
+    "@adeptus/ui": "0.1.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",

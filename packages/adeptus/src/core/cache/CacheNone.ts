@@ -7,9 +7,9 @@ import type { ExpiryBatch } from "./CacheContract"
 
 /**
  * The cache that keeps nothing. Every read loads (the loads in flight still share one
- * load per key), and every answer lands as one nobody keeps (`keep: false`): a server
- * ships it once, a screen holds it while it shows it, and a history entry keeps it if
- * its response lets it (`storable`). It holds no value, so it has no version (`""`),
+ * load per key). Local retention (`keep: false`) is independent of whether
+ * the response allows the receiving cache or history to reuse it (`storable`).
+ * It holds no value, so it has no version (`""`),
  * adopts nothing, and `set` and `update` change nothing.
  *
  * What it remembers is only what keeps reads correct and expiries reaching the screen,

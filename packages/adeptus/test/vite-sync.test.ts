@@ -1,0 +1,176 @@
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { createServer, resolveConfig } from "vite"
+import { afterEach, expect, it } from "vitest"
+import { adeptus } from "../src/vite"
+import { syncActions } from "../src/vite/Sync"
+
+const roots: string[] = []
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "adeptus-sync-")))
+  roots.push(root)
+  const src = join(root, "src")
+  mkdirSync(src)
+  writeFileSync(join(src, "app.ts"), "export const app = { tree: {} }")
+  return { root, src, index: join(src, ".adeptus/actions.server.ts"), entry: join(src, ".adeptus/entry.server.ts") }
+}
+
+it("emits sorted static imports without executing modules, catches stale files and cleans the last entry", () => {
+  const { root, src, index, entry } = fixture()
+  expect(syncActions(root)).toBe(false)
+  expect(existsSync(join(src, ".adeptus"))).toBe(false)
+  const group = join(src, "write.actions.server.ts")
+  mkdirSync(join(src, "nested"))
+  const child = join(src, "nested", "action.actions.server.ts")
+  const ignored = ["node_modules", ".hidden"]
+  for (const name of ignored) {
+    mkdirSync(join(src, name))
+    writeFileSync(join(src, name, "ignored.actions.server.ts"), "")
+  }
+  writeFileSync(group, "throw new Error('must not execute')")
+  writeFileSync(child, "")
+  writeFileSync(join(src, "private.server.ts"), "")
+  expect(() => syncActions(root, true)).toThrow(/stale/)
+  expect(existsSync(entry)).toBe(false)
+  expect(syncActions(root)).toBe(true)
+  const saved = statSync(index)
+  const generated = readFileSync(index, "utf8")
+  expect(generated).toContain('import group0 from "../nested/action.actions.server"')
+  expect(generated).toContain('import group1 from "../write.actions.server"')
+  expect(generated).toContain("[...group0, ...group1]")
+  expect(generated).not.toMatch(/ignored|private/)
+  expect(syncActions(root, true)).toBe(true)
+  expect(syncActions(root)).toBe(true)
+  expect(statSync(index).ino).toEqual(saved.ino)
+  unlinkSync(child)
+  unlinkSync(group)
+  expect(() => syncActions(root, true)).toThrow(/stale/)
+  expect(syncActions(root)).toBe(false)
+  expect(existsSync(index)).toBe(false)
+  expect(existsSync(entry)).toBe(false)
+})
+
+it("typechecks generated imports with the starter's tsconfig and detects an unmet service", () => {
+  const { root, src } = fixture()
+  const modules = fileURLToPath(new URL("../../../node_modules", import.meta.url))
+  symlinkSync(modules, join(root, "node_modules"), "junction")
+  writeFileSync(join(root, "tsconfig.json"), readFileSync(new URL("../../create-adeptus/templates/tsconfig.json", import.meta.url)))
+  writeFileSync(join(src, "app.ts"), `
+    import { FormAction } from "@adeptus/core"
+    import { App, Page } from "@adeptus/core/web"
+    import { Schema } from "effect"
+    export const edit = Page.define({
+      path: "/",
+      actions: { save: FormAction.define({ input: Schema.Struct({}), success: Schema.Boolean, error: Schema.Never }) },
+      view: (_, ui) => ui.el("div", {}),
+    })
+    export default App.define({ pages: [edit] })
+  `)
+  writeFileSync(join(src, "save.actions.server.ts"), `
+    import { ServerActions } from "@adeptus/core/server"
+    import { Context } from "effect"
+    import { edit } from "./app"
+    export class Writer extends Context.Service<Writer, boolean>()("test/Writer") {}
+    export default ServerActions.forPage(edit, { save: () => Writer })
+  `)
+  const check = () => spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
+    cwd: root, encoding: "utf8",
+  })
+  syncActions(root)
+  const missing = check()
+  expect(missing.status).not.toBe(0)
+  expect(missing.stdout).toMatch(/entry\.server\.ts.*requestLayer/s)
+  writeFileSync(join(src, "app.server.ts"), `
+    import { Layer } from "effect"
+    import { Writer } from "./save.actions.server"
+    export const services = Layer.succeed(Writer, true)
+  `)
+  syncActions(root)
+  const valid = check()
+  expect(valid.status, valid.stdout + valid.stderr).toBe(0)
+})
+
+it("uses optional request services and keeps a custom entry in control", () => {
+  const { root, src, entry, index } = fixture()
+  writeFileSync(join(src, "app.server.ts"), "export const services = {}")
+  expect(syncActions(root)).toBe(true)
+  expect(readFileSync(entry, "utf8")).toContain('import * as server from "../app.server"')
+  const manual = join(src, "entry.server.ts")
+  writeFileSync(manual, "custom")
+  writeFileSync(join(src, "one.actions.server.ts"), "")
+  expect(syncActions(root)).toBe(false)
+  expect(existsSync(entry)).toBe(false)
+  expect(readFileSync(index, "utf8")).toContain("one.actions.server")
+  expect(readFileSync(manual, "utf8")).toBe("custom")
+})
+
+it("leaves user edits and linked directories alone", () => {
+  const { root, src, entry, index } = fixture()
+  const group = join(src, "new.actions.server.ts")
+  writeFileSync(group, "")
+  const generated = join(src, ".adeptus")
+  symlinkSync(root, generated, "junction")
+  expect(() => syncActions(root)).toThrow(/generated source/)
+  expect(existsSync(join(root, "entry.server.ts"))).toBe(false)
+  unlinkSync(generated)
+  syncActions(root)
+  const previous = readFileSync(index, "utf8")
+  const edited = readFileSync(entry, "utf8") + "// User changes"
+  writeFileSync(entry, edited)
+  unlinkSync(group)
+  expect(() => syncActions(root)).toThrow(/Refusing to replace/)
+  expect(readFileSync(entry, "utf8")).toBe(edited)
+  expect(readFileSync(index, "utf8")).toBe(previous)
+})
+
+it.each(["static", "spa"] as const)("skips actions for %s output", async output => {
+  const { root, src, entry, index } = fixture()
+  writeFileSync(join(src, "one.actions.server.ts"), "")
+  await resolveConfig({ root, configFile: false, plugins: [adeptus({ output })] }, "build")
+  expect(existsSync(entry)).toBe(false)
+  expect(existsSync(index)).toBe(false)
+})
+
+it("updates a running Vite server as action modules are added, moved and deleted", async () => {
+  const { root, src, entry } = fixture()
+  writeFileSync(join(src, "entry.client.ts"), "")
+  const host = join(root, "host.ts")
+  writeFileSync(host, `
+    export const createServerEntry = (_, { actions = [] }) => ({
+      render: () => new Response(""),
+      handleRequest: () => Response.json(actions),
+    })
+  `)
+  const vite = await createServer({
+    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus()], resolve: { alias: { "@adeptus/core/server": host } },
+  })
+  try {
+    await vite.listen()
+    const post = async () => (await fetch(vite.resolvedUrls!.local[0], { method: "POST" })).json()
+    const file = join(src, "write.actions.server.ts")
+    const moved = join(src, "save.actions.server.ts")
+    expect(await post()).toEqual([])
+    writeFileSync(file, 'export default ["first"]')
+    vite.watcher.emit("add", file)
+    expect(await post()).toEqual(["first"])
+    renameSync(file, moved)
+    writeFileSync(moved, 'export default ["second"]')
+    vite.watcher.emit("unlink", file)
+    vite.watcher.emit("add", moved)
+    expect(await post()).toEqual(["second"])
+    unlinkSync(moved)
+    vite.watcher.emit("unlink", moved)
+    expect(existsSync(entry)).toBe(false)
+    expect(await post()).toEqual([])
+  } finally {
+    await vite.close()
+  }
+})

@@ -18,7 +18,7 @@ const UnitSegmentedControl = Page.component(
     unitControl.render({ value: unit }, () => SegmentedControl.Root(
       ui,
       unitControl,
-      { attrs: { class: "seg-control", "aria-label": "Unidad de temperatura" } },
+      { attrs: { class: "seg-control", "aria-label": "Temperature unit" } },
       SegmentedControl.Indicator(ui, unitControl, { attrs: { class: "seg-indicator" } }),
       SegmentedControl.Item(ui, unitControl, { slotProps: { value: "C" }, attrs: { class: "seg-item" } }, "°C"),
       SegmentedControl.Item(ui, unitControl, { slotProps: { value: "F" }, attrs: { class: "seg-item" } }, "°F"),
@@ -38,10 +38,10 @@ const CinemaSwitch = Page.component(
       cinemaSwitch.render({ checked: cinema }, () => Switch.Root(
         ui,
         cinemaSwitch,
-        { attrs: { class: "ui-switch", "aria-label": "Física atmosférica" } },
+        { attrs: { class: "ui-switch", "aria-label": "Weather animation" } },
         Switch.Thumb(ui, cinemaSwitch, { attrs: { class: "ui-switch-thumb" } }),
       )),
-      ui.el("span", { class: "switch-label" }, Bool.match(cinema, { onTrue: () => "Física 60fps", onFalse: () => "Estático" })),
+      ui.el("span", { class: "switch-label" }, Bool.match(cinema, { onTrue: () => "60 fps", onFalse: () => "Still" })),
     ),
 )
 
@@ -68,7 +68,7 @@ const CitySwitcherDialog = Page.component(
         controls.cityDialog,
         { attrs: { class: "nav-btn" } },
         ui.el("span", { class: "nav-btn-dot", "aria-hidden": "true" }),
-        "Estaciones",
+        "Stations",
       ),
       Dialog.Backdrop(ui, controls.cityDialog, { attrs: { class: "dialog-backdrop" } }),
       Dialog.Content(
@@ -78,14 +78,14 @@ const CitySwitcherDialog = Page.component(
         ui.el(
           "div",
           { class: "dialog-header" },
-          Dialog.Title(ui, controls.cityDialog, { attrs: { class: "dialog-title" } }, "Estaciones globales"),
-          Dialog.Close(ui, controls.cityDialog, { attrs: { class: "dialog-close", "aria-label": "Cerrar" } }, "×"),
+          Dialog.Title(ui, controls.cityDialog, { attrs: { class: "dialog-title" } }, "Weather stations worldwide"),
+          Dialog.Close(ui, controls.cityDialog, { attrs: { class: "dialog-close", "aria-label": "Close" } }, "×"),
         ),
         Dialog.Description(
           ui,
           controls.cityDialog,
           { attrs: { class: "dialog-desc" } },
-          "Navegación instantánea, streaming SSR y motor atmosférico en vivo.",
+          "Switch cities instantly with streaming SSR and real-time weather effects.",
         ),
         ui.el(
           "div",
@@ -155,7 +155,7 @@ const CinemaShell = Page.component(
             ui.el(
               "span",
               { class: "brand-text" },
-              ui.el("strong", {}, "Atmósfera"),
+              ui.el("strong", {}, "Atmosphere"),
               ui.el("small", {}, "SSR · Headless UI"),
             ),
           ),

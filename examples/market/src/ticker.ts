@@ -12,7 +12,7 @@ export const MarketFeed = (id: string) => Stream.callback<Tick, MarketError>(Eff
   const socket = yield* Effect.acquireRelease(
     Effect.try({
       try: () => new WebSocket(tickerUrl),
-      catch: () => failure("network", "No se pudo abrir el canal de Coinbase."),
+      catch: () => failure("network", "Could not connect to the Coinbase feed."),
     }),
     (socket) => Effect.sync(() => {
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
@@ -24,25 +24,25 @@ export const MarketFeed = (id: string) => Stream.callback<Tick, MarketError>(Eff
     try {
       socket.send(JSON.stringify({ type: "subscribe", product_ids: [id], channels: ["ticker"] }))
     } catch {
-      fail(failure("network", "No se pudo suscribir al canal de Coinbase."))
+      fail(failure("network", "Could not subscribe to the Coinbase feed."))
     }
   }
   socket.onmessage = ({ data }) => {
     const frame = decodeFrame(data)
-    if (Option.isNone(frame)) return fail(failure("invalid-data", "Se recibió un mensaje ilegible."))
-    if (frame.value.type === "error") return fail(failure("disconnected", "Coinbase rechazó la suscripción."))
+    if (Option.isNone(frame)) return fail(failure("invalid-data", "Could not read a message from the feed."))
+    if (frame.value.type === "error") return fail(failure("disconnected", "Coinbase rejected the subscription."))
     // Subscription confirmations and future control messages carry no trade.
     if (frame.value.type !== "ticker") return
     const tick = decodeTick(frame.value)
-    if (Option.isNone(tick)) return fail(failure("invalid-data", "Se recibió un precio con formato inesperado."))
+    if (Option.isNone(tick)) return fail(failure("invalid-data", "The feed returned an invalid price."))
     if (tick.value.product_id === id) Queue.offerUnsafe(queue, tick.value)
   }
-  socket.onerror = () => fail(failure("network", "Falló la conexión con el canal de Coinbase."))
-  socket.onclose = () => fail(failure("disconnected", "Coinbase cerró el canal en vivo."))
+  socket.onerror = () => fail(failure("network", "Could not connect to the Coinbase feed."))
+  socket.onclose = () => fail(failure("disconnected", "Coinbase closed the live feed."))
 }), { bufferSize: 32, strategy: "sliding" }).pipe(
   Stream.timeoutOrElse({
     duration: "20 seconds",
-    orElse: () => Stream.fail(failure("timeout", "No hubo operaciones para este mercado en 20 segundos.")),
+    orElse: () => Stream.fail(failure("timeout", "No trades arrived for this market in the last 20 seconds.")),
   }),
 )
 

@@ -25,6 +25,8 @@ export const RouterInfo = Schema.Struct({
   key: Schema.optional(Schema.NullOr(Schema.String)),
   /** How many redirects (a guard's) led here: a chain of them is cut, never looped. */
   redirects: Schema.optional(Schema.Number),
+  /** A successful POST led here. Read this destination after the write. */
+  afterAction: Schema.optional(Schema.Boolean),
 })
 export type RouterInfo = typeof RouterInfo.Type
 

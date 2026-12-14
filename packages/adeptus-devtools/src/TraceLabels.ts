@@ -75,3 +75,6 @@ export const formatMs = Match.type<number>().pipe(
   Match.when(ms => ms < 1000, ms => `${Math.round(ms)}ms`),
   Match.orElse(seconds),
 )
+
+/** Keep submillisecond phases readable without rounding a small positive sample to zero. */
+export const serverMillis = (ms: number) => ms > 0 && ms < 0.001 ? "<0.001ms" : `${Number(ms.toFixed(3))}ms`

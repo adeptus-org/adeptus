@@ -59,9 +59,9 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     const response = await render(new Request("http://weather.test/"), template)
     expect(response.status).toBe(200)
     const html = await response.text()
-    expect(html).toContain("Atmósfera")
+    expect(html).toContain("Atmosphere")
     expect(html).toContain("Bogotá")
-    expect(html).toContain("Tokio")
+    expect(html).toContain("Tokyo")
     // UI SDK SegmentedControl + Switch SSR ARIA attributes
     expect(html).toContain('data-slot="segmented-control"')
     expect(html).toContain('role="switch"')
@@ -81,7 +81,7 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     expect(html).toContain('data-slot="slider"')
     // Streamed 7-day Accordion & Air Quality resources
     expect(html).toContain('data-slot="accordion"')
-    expect(html).toContain("Índice de Calidad del Aire")
+    expect(html).toContain("Air Quality Index")
   })
 
   it("renders the requested tab before hydration with stable tab and panel ids", async () => {

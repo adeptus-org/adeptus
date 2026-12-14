@@ -4,17 +4,18 @@
   "type": "module",
   "scripts": {
     "dev": "node server.mjs",
-    "build": "vp build && vp build --ssr src/entry.server.ts",
+    "build": "vp build",
     "start": "node server.mjs --production",
     "typecheck": "tsc --noEmit && tsc -p cloud/api/tsconfig.json",
     "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
     "deploy:api": "cd cloud/api && cf deploy",
-    "deploy:storefront": "vp run build && cd cloud/storefront && cf deploy"
+    "deploy:storefront": "vp run build:worker && cf deploy --prebuilt",
+    "build:worker": "vp build --mode cloudflare"
   },
   "dependencies": {
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.0"
+    "@adeptus/core": "0.1.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",

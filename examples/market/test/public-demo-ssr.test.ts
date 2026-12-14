@@ -27,21 +27,23 @@ function provider(reply: (url: URL, signal: AbortSignal | null) => Response | Pr
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe("el segundo demo en su entrada SSR", () => {
-  it("dibuja el filtro en la URL a partir de una sola lectura del catálogo", async () => {
+describe("Market SSR", () => {
+  it("renders the URL filter with a single catalog read", async () => {
     const upstream = provider()
     const response = await request("/public-demo/?q=eth")
     const html = await response.text()
     expect(response.status).toBe(200)
     expect(payload(html)).toMatchObject({ rendered: true, screen: "Ready", href: "/public-demo/?q=eth" })
     const { document } = parseHTML(html)
+    expect(document.documentElement.lang).toBe("en")
+    expect(document.querySelector("h1")?.textContent).toBe("USD markets")
     const rows = document.querySelectorAll("[data-testid=catalog] .pair")
     expect(Array.from(rows, (node) => node.getAttribute("href"))).toEqual(["/public-demo/item/ETH-USD"])
     expect(document.querySelector("script[src='/src/entry.client.ts']")).toBeTruthy()
     expect(upstream).toHaveBeenCalledTimes(1)
   })
 
-  it.each(["success", "empty", "failure"] as const)("entrega el detalle antes de las operaciones (%s)", async (outcome) => {
+  it.each(["success", "empty", "failure"] as const)("streams the market summary before the trades (%s)", async (outcome) => {
     const delayed = Promise.withResolvers<Response>()
     const upstream = provider((url) => url.pathname === trades ? delayed.promise : responseFor(url))
     const response = await request(detail)
@@ -71,8 +73,11 @@ describe("el segundo demo en su entrada SSR", () => {
       const tailDom = parseHTML("<html><body>" + tail).document
       const patch = tailDom.querySelector<HTMLTemplateElement>("template[data-router-patch]")
       expect(patch?.getAttribute("data-router-render")).toBe(state.render)
-      if (outcome === "success") expect(patch?.content.querySelector("tr[data-trade-id='48'] td")).toBeTruthy()
-      if (outcome === "empty") expect(patch?.content.querySelector("p")?.textContent).toMatch(/no registra operaciones/)
+      if (outcome === "success") {
+        const cells = patch!.content.querySelectorAll("tr[data-trade-id='48'] td")
+        expect(Array.from(cells, cell => cell.textContent)).toEqual(["12:34:56", "101.23", "0.1"])
+      }
+      if (outcome === "empty") expect(patch?.content.querySelector("p")?.textContent).toMatch(/No trades yet/)
       if (outcome === "failure") expect(patch?.content.querySelector("[role=alert]")?.textContent).toContain("429")
       const script = tailDom.querySelector("script[data-router-late]")
       const late = Schema.decodeUnknownSync(Schema.fromJsonString(LateEntry))(script?.textContent)
@@ -91,10 +96,10 @@ describe("el segundo demo en su entrada SSR", () => {
   })
 
   it.each([
-    ["/public-demo/item/not-a-market", 400, "Invalid", "Mercado no disponible"],
-    ["/public-demo/unknown", 404, "NotFound", "Página no encontrada"],
-    ["/public-demo/live/BTC-USD", 200, "Loading", "Cargando datos del mercado"],
-  ])("resuelve %s antes de consultar al proveedor", async (path, status, screen, message) => {
+    ["/public-demo/item/not-a-market", 400, "Invalid", "Market unavailable"],
+    ["/public-demo/unknown", 404, "NotFound", "Page not found"],
+    ["/public-demo/live/BTC-USD", 200, "Loading", "Loading market data"],
+  ])("handles %s without contacting the provider", async (path, status, screen, message) => {
     const upstream = provider()
     const socket = vi.fn()
     vi.stubGlobal("WebSocket", socket)
@@ -107,7 +112,7 @@ describe("el segundo demo en su entrada SSR", () => {
     expect(socket).not.toHaveBeenCalled()
   })
 
-  it.each(["/", "/public-demo"])("redirige %s al catálogo conservando la búsqueda", async (path) => {
+  it.each(["/", "/public-demo"])("redirects %s to the catalog and preserves the query string", async (path) => {
     const upstream = provider()
     const response = await request(path + "?q=eth&ref=test")
     expect(response.status).toBe(302)
@@ -116,7 +121,7 @@ describe("el segundo demo en su entrada SSR", () => {
   })
 
   it.each([[404, 404], [429, 429], [500, 502]])(
-    "traduce el HTTP %i de Coinbase a %i y transporta el error tipado", async (upstreamStatus, httpStatus) => {
+    "maps Coinbase HTTP %i to %i and includes the typed error in the payload", async (upstreamStatus, httpStatus) => {
       const upstream = provider(() => new Response(null, { status: upstreamStatus }))
       const response = await request("/public-demo/item/MISSING-USD")
       const html = await response.text()
@@ -130,7 +135,7 @@ describe("el segundo demo en su entrada SSR", () => {
     },
   )
 
-  it("aborta el fetch de operaciones pendiente cuando se desconecta el cliente", async () => {
+  it("aborts the pending trades request when the client disconnects", async () => {
     const entered = Promise.withResolvers<void>()
     const ended = Promise.withResolvers<void>()
     provider((url, signal) => {

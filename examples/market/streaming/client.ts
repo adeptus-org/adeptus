@@ -9,12 +9,12 @@ import * as Cache from "@adeptus/core/cache"
 async function mountClient() {
   const root = document.querySelector<HTMLElement>("#view")
   const served = root?.querySelector<HTMLElement>(":scope > [data-testid=detail]")
-  if (!root || !served) throw new Error("Falta la ficha del servidor.")
+  if (!root || !served) throw new Error("Missing server-rendered market summary.")
 
   const running = await start(app, { root, hydrate: true, cache: Cache.memory, provide: marketClient })
   await Effect.runPromise(running.router.firstScreen)
   if (root.firstElementChild !== served || root.dataset.route !== detail.id) {
-    throw new Error("El Outlet no montó la ficha recibida del servidor.")
+    throw new Error("The Outlet did not mount the server-rendered market summary.")
   }
 
   observeMarket(running, root)

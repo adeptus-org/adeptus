@@ -174,8 +174,8 @@
   .cache-trace td:nth-child(2) { grid-column: span 2; text-align: right }
   .cache-trace [data-cache-value] { display: grid; gap: 2px }
   .cache-trace [data-cache-value]::before { font: 11px var(--probe-mono); color: var(--probe-dim) }
-  .cache-trace [data-cache-value="origin"]::before { content: "Origen" }
-  .cache-trace [data-cache-value="response"]::before { content: "Cliente" }
-  .cache-trace [data-cache-value="version"]::before { content: "Versión" }
+  .cache-trace [data-cache-value="origin"]::before { content: "Origin" }
+  .cache-trace [data-cache-value="response"]::before { content: "Client" }
+  .cache-trace [data-cache-value="version"]::before { content: "Version" }
   .cache-trace .probe-outcome { grid-column: span 2 }
 }

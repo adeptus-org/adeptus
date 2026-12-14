@@ -3,7 +3,7 @@
 import { Deferred, Effect, Exit, Option, Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { describe, expect, it, vi } from "vitest"
-import { Inspector, NavigationId, type Journal } from "@adeptus/core"
+import { Inspector, NavigationId, RunId, type Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Channel from "../src/Channel"
 
@@ -36,6 +36,30 @@ const makeSnapshot = (href: string): RouterInspectionSnapshot => ({
 })
 
 describe("devtools BroadcastChannel protocol", () => {
+  it("strips submitted fields from live events and the pop-out's replacement history", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const hub = yield* Channel.makeMemoryHub
+      const event = {
+        _tag: "ActionRun", seq: 1, at: 1, run: RunId.make(1), route: "edit", href: "/edit", intent: "save", status: "pending",
+      } as const
+      const raw = { ...event, fields: { password: "secret" } }
+      const safe = { ...event, fieldsRedacted: true }
+      const tab = yield* Channel.attachAppTab(hub.peer(), {
+        tabId: "editor", getSummary: () => Effect.succeed(makeTabSummary("editor", "/edit", true)),
+        getEvents: () => Effect.succeed([raw]), getHandle: Option.none,
+        travel: constVoid, resume: constVoid, onClaimedChange: constVoid,
+      })
+      const onHistory = vi.fn()
+      const onEvent = vi.fn()
+      yield* Channel.attachPopout(hub.peer(), {
+        onTabsChanged: constVoid, onHistory, onEvent, onSnapshot: constVoid,
+        onDiff: constVoid, onImpacted: constVoid, onDockBack: constVoid,
+      }, { popoutId: "pop", initialTabId: "editor" })
+      yield* Effect.promise(() => vi.waitFor(() => expect(onHistory).toHaveBeenCalledWith([safe], null)))
+      yield* tab.sendEvent(raw)
+      yield* Effect.promise(() => vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(safe)))
+    }))))
+
   it("targets one app and one inspector without re-inspecting the router on hover or scroll", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const hub = yield* Channel.makeMemoryHub

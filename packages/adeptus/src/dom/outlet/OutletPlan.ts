@@ -166,6 +166,7 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
         onSome: (view) => ({ tools, onUpdate, adopt, dataKey, services }) => {
           const props = {
             ...tools,
+            routeId: screen.routeId,
             dataKey: dataKey(screen),
             params: screen.params,
             search: screen.search,

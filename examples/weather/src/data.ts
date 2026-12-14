@@ -1,4 +1,4 @@
-import { Layer, Schema } from "effect"
+import { Schema } from "effect"
 import { Query } from "@adeptus/core"
 import { AirQuality, CitySlug, CitySummary, CityWeather, ExtendedForecast, WeatherError } from "./domain"
 
@@ -30,16 +30,12 @@ export class AirQualityQuery extends Query.Service<AirQualityQuery>()("weather/a
 }) {}
 
 const onTransportError = () =>
-  new WeatherError({ kind: "upstream", message: "No se pudo conectar con el servidor meteorológico." })
+  new WeatherError({ kind: "upstream", message: "Couldn’t connect to the weather service." })
 
 export const citiesEndpoint = Query.endpoint(CitiesOverview, { path: "/_data/cities", onTransportError })
 export const cityEndpoint = Query.endpoint(CityWeatherQuery, { path: "/_data/city", onTransportError })
 export const extendedEndpoint = Query.endpoint(ExtendedForecastQuery, { path: "/_data/extended", onTransportError })
 export const airEndpoint = Query.endpoint(AirQualityQuery, { path: "/_data/air", onTransportError })
 
-export const weatherClient = Layer.mergeAll(
-  CitiesOverview.toLayer(citiesEndpoint.fetch),
-  CityWeatherQuery.toLayer(cityEndpoint.fetch),
-  ExtendedForecastQuery.toLayer(extendedEndpoint.fetch),
-  AirQualityQuery.toLayer(airEndpoint.fetch),
-)
+export const queries = [citiesEndpoint, cityEndpoint, extendedEndpoint, airEndpoint] as const
+export const weatherClient = Query.client(queries)

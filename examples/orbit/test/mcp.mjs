@@ -1,4 +1,4 @@
-// Run against Órbita's development server. Commands address only this run's
+// Run against Orbit's development server. Commands address only this run's
 // browser tab, even if other consoles are connected to the same Vite bridge.
 import assert from "node:assert/strict"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -49,7 +49,7 @@ async function until(label, read, accept) {
 // The router cancels the form navigation. Playwright can keep waiting for
 // it before resolving a second locator, so use the same visible button twice.
 async function verifyRefreshes(page, trace, cursor) {
-  const button = page.getByRole("button", { name: "Actualizar pases" })
+  const button = page.getByRole("button", { name: "Refresh passes" })
   await button.scrollIntoViewIfNeeded()
   const box = await button.boundingBox()
   assert.ok(box)
@@ -90,25 +90,25 @@ async function exerciseChannels(page) {
   }
   const stat = async (label) => Number(await page.locator(`[data-stat="${label}"]`).textContent())
   await channel("ws", "online").waitFor()
-  await control("sse", "online", "Pausar", "paused")
-  const before = await stat("Secuencia")
+  await control("sse", "online", "Pause", "paused")
+  const before = await stat("Sequence")
   assert.ok(before > 0)
 
   // The source emits once per second and replays only its last 12 frames.
   // Outwait that window while the other connection drops and rejoins.
   await Promise.all([
     sleep(14_000),
-    control("ws", "online", "Simular corte", "offline").then(() => channel("ws", "online").waitFor()),
+    control("ws", "online", "Simulate disconnect", "offline").then(() => channel("ws", "online").waitFor()),
   ])
-  await control("sse", "paused", "Reanudar", "online")
+  await control("sse", "paused", "Resume", "online")
   await until(
     "replay burst in Orbit",
-    () => stat("Recuperadas"),
+    () => stat("Replayed"),
     (n) => n >= 12,
   )
-  await control("sse", "online", "Pausar", "paused")
-  await control("ws", "online", "Pausar", "paused")
-  return { before, replayed: await stat("Recuperadas"), missing: await stat("Perdidas") }
+  await control("sse", "online", "Pause", "paused")
+  await control("ws", "online", "Pause", "paused")
+  return { before, replayed: await stat("Replayed"), missing: await stat("Missed") }
 }
 
 async function verifyTransportTrace(trace, network, { before, replayed, missing }) {
@@ -180,7 +180,7 @@ async function verifyTransportTrace(trace, network, { before, replayed, missing 
   assert.equal(gaps[0].missing, missing)
   assert.equal(gaps[0].firstSequence, before + 1)
   assert.equal(gaps[0].lastSequence, before + missing)
-  console.log("Transportes", { ...totals, missing, replayed })
+  console.log("Transports", { ...totals, missing, replayed })
 }
 
 // A short successful response makes EventSource reconnect by itself. This
@@ -191,7 +191,7 @@ async function verifyNativeReconnect(page, trace) {
     (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 100\n\n: end\n\n" }),
     { times: 1 },
   )
-  await page.locator('[data-channel="sse"]').getByRole("button", { name: "Reanudar", exact: true }).click()
+  await page.locator('[data-channel="sse"]').getByRole("button", { name: "Resume", exact: true }).click()
   const { events } = await until(
     "automatic EventSource retry",
     () => trace(0),
@@ -312,9 +312,9 @@ try {
     )
     assert.ok(!next.truncated, "Trace retention was exceeded")
     const states = Object.entries({
-      Inclinación: "ready",
-      Temperatura: mode === "fault" ? "error" : "ready",
-      Frecuencia: "ready",
+      Inclination: "ready",
+      Temperature: mode === "fault" ? "error" : "ready",
+      Frequency: "ready",
     })
     await Promise.all(
       states.map(([name, status]) =>
@@ -324,7 +324,7 @@ try {
           .waitFor({ timeout: 5000 }),
       ),
     )
-    await page.locator('[data-kind="Navegación"] [data-read-count="1"][data-arrival]').nth(2).waitFor({ timeout: 5000 })
+    await page.locator('[data-kind="Navigation"] [data-read-count="1"][data-arrival]').nth(2).waitFor({ timeout: 5000 })
     console.log(href, describe(next.events))
     return next
   }
@@ -366,7 +366,7 @@ try {
     () => network,
     (n) => n.sse > 0 && n.websocket > 0,
   )
-  const href = "/operaciones"
+  const href = "/operations"
   assert.equal((await call("navigate", { tabId, href })).status, "dispatched")
   await page.waitForURL(new URL(href, base).href)
   const counters = await exerciseChannels(page)

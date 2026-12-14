@@ -36,6 +36,8 @@ import { PendingChanges } from "../actions/PendingChanges"
 /** The loads of a navigation's resources started before it commits, by key. */
 export interface Started {
   readonly prepared: Map<Found, ResourcePlan>
+  /** Shared forced reads of a form's destination, including deferred resources. */
+  readonly afterAction: RefreshReads.RefreshRead | undefined
   /** The document's initial readers share even a fallback that the cache cannot keep. */
   readonly initialReads: Option.Option<RefreshReads.RefreshRead>
   readonly loads: Map<DataKey, Fiber.Fiber<CacheRead, LoadErrorData>>
@@ -88,11 +90,12 @@ export const make = Effect.fnUntraced(function*() {
    * may ship. */
   const startResources = (at: Found, url: URL, data: unknown, into: Started) => {
     const start = (name: string, read: ResourceRead) => {
-      const held = Option.isSome(read.keyError) || Option.isSome(pending(read, into)) ||
-        into.loads.has(read.key) || Option.isSome(onceHeld(read)) || (delivers && Option.isSome(store.peek(read.key)))
+      const held = Option.isSome(read.keyError) || into.loads.has(read.key) || (!into.afterAction &&
+        (Option.isSome(pending(read, into)) || Option.isSome(onceHeld(read)) || (delivers && Option.isSome(store.peek(read.key)))))
       return Effect.when(Effect.gen(function*() {
-        const force = !delivers && Option.exists(store.peek(read.key), held => held.stale)
-        const load = readResourceKey(name, read, force, true)
+        const force = !!into.afterAction || (!delivers && Option.exists(store.peek(read.key), held => held.stale))
+        const job = readResourceKey(name, read, force, true)
+        const load = into.afterAction ? into.afterAction.read(read.key, job) : job
         const fiber = yield* Effect.forkIn(Effect.tap(load, () => Effect.sync(() => into.received(read.key))), scope)
         into.loads.set(read.key, fiber)
         for (const render of Option.toArray(server)) render.onResourceStarted(read.key, fiber)
@@ -131,7 +134,7 @@ export const make = Effect.fnUntraced(function*() {
         held => !privatePending || !blocksPrevious(read.key, read.asked, held.data))
       const held = Option.filter(
         Option.orElse(present, () => Option.filter(keptOf(early, read.key), () => !privatePending)),
-        () => Option.isNone(read.keyError),
+        () => !early.afterAction && Option.isNone(read.keyError),
       )
       for (const hit of Option.toArray(Option.filter(held, () => observer !== undefined && !early.loads.has(read.key)))) {
         const source = Match.value(present).pipe(

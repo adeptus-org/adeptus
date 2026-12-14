@@ -98,7 +98,7 @@ export const writeScreen = Effect.fnUntraced(function*<E>(
       onNone: () => Effect.succeedNone,
       onSome: ({ dataKey, resources, servicesOf }) =>
         draw(Option.flatMap(lookup(part.routeId), (route) => route.ready.now()), kind, Option.some(part.routeId), {
-          _tag: "Ready", ...tools, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part),
+          _tag: "Ready", ...tools, routeId: part.routeId, params: part.params, search: part.search, data: part.data, dataKey: dataKey(part),
           resources: Option.getOrElse(Option.fromNullishOr(resources.get(part.routeId)), () => loadingResources(part)),
           services: servicesOf(part),
           under,

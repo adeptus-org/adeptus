@@ -9,22 +9,22 @@ import { Projected } from "./regions/projected"
 import { regions, streaming } from "./routes"
 
 const cases = {
-  nested: ["Anidadas", "La rama ready de la misión crea otra región. Comprueba en qué fase deja de ser válida."],
+  nested: ["Nested", "The mission’s ready branch creates another region. Check which stage rejects it."],
   siblings: [
-    "Hermanas",
-    "Cada recurso tiene una región propia. La página decide su posición y las dos se resuelven por separado.",
+    "Siblings",
+    "Each resource has its own region. The page places both regions and they resolve independently.",
   ],
   owned: [
-    "Componente con estado",
-    "El componente crea la región y su propio contador. Comprueba si el renderer puede registrar la región.",
+    "Stateful component",
+    "The component creates the region and its own counter. Check whether the renderer can register the region.",
   ],
   projected: [
-    "Región proyectada",
-    "La página crea la región y la pasa al componente como slot. El contador pertenece al componente.",
+    "Projected region",
+    "The page creates the region and passes it to the component as a slot. The component owns the counter.",
   ],
   grouped: [
-    "Revelado conjunto",
-    "Dos regiones hermanas bajo un único indicador de espera. CSS las revela al terminar ambas, incluso si una falla.",
+    "Group reveal",
+    "Two sibling regions share one loading indicator. CSS reveals both when they finish, even if one fails.",
   ],
 } satisfies Record<CaseId, readonly [string, string]>
 
@@ -36,7 +36,7 @@ const step = (ui: Page.TemplateUI, stage: string, label: string, result: Outcome
       "summary",
       {},
       ui.el("span", {}, label),
-      ui.el("strong", {}, icon(ui, result.ok ? "tick" : "warn", 14), result.ok ? "Aceptado" : result.reason),
+      ui.el("strong", {}, icon(ui, result.ok ? "tick" : "warn", 14), result.ok ? "Accepted" : result.reason),
     ),
     ui.el("pre", {}, ui.el("code", {}, result.ok ? result.html : result.reason + " · " + result.detail)),
   )
@@ -49,23 +49,23 @@ const inspect = (ui: Page.TemplateUI, id: CaseId, childFirst: boolean) => {
   return ui.el(
     "section",
     { class: "card region-report" },
-    ui.el("h2", {}, icon(ui, "layers"), "Prueba del renderer"),
+    ui.el("h2", {}, icon(ui, "layers"), "Renderer test"),
     ui.el("p", {}, cases[id][1]),
     ui.el(
       "div",
       { class: "steps" },
-      step(ui, "first", "Plantilla inicial", initial),
+      step(ui, "first", "Initial template", initial),
       Option.match(dynamic, {
-        onSome: (result) => step(ui, "patch", "Parche tardío", result),
+        onSome: (result) => step(ui, "patch", "Late patch", result),
         onNone: () =>
-          ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "Sin parche · no se creó la región"),
+          ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "No patch · no region created"),
       }),
-      step(ui, "settled", "Plantilla con datos", ready),
+      step(ui, "settled", "Template with data", ready),
     ),
     ui.el(
       "p",
       { class: "probe-hint" },
-      "Abre una fase para ver su salida. Esta prueba usa estados controlados y ejecuta la plantilla en aislamiento, sin montar los casos rechazados en la navegación.",
+      "Expand a stage to see its output. This test renders the template in isolation with controlled states. Rejected cases never mount during navigation.",
     ),
   )
 }
@@ -79,16 +79,16 @@ const sensorView = (ui: Page.TemplateUI, label: string) => {
       ui.el("strong", {}, value),
     )
   return {
-    loading: () => card("loading", "Esperando…"),
+    loading: () => card("loading", "Waiting…"),
     ready: (p: Packet) => card("ready", p.reading),
-    error: () => card("failed", "Fallo del sensor"),
+    error: () => card("failed", "Sensor failure"),
   }
 }
 
 const orders = [
-  ["child", "Temperatura primero"],
-  ["parent", "Inclinación primero"],
-  ["fault", "Fallo térmico"],
+  ["child", "Temperature first"],
+  ["parent", "Inclination first"],
+  ["fault", "Temperature fault"],
 ] as const
 export const regionsView = Page.template(regions, (page, ui) => {
   const id = page.search.example ?? "nested"
@@ -97,38 +97,38 @@ export const regionsView = Page.template(regions, (page, ui) => {
   const href = (example: CaseId, sequence = order, n = run) =>
     page.href(regions, { search: { example, order: sequence, run: String(n) } })
   const next = (run % 99999999) + 1
-  const primary = () => ui.stream(page.resources.mission, sensorView(ui, "Inclinación"))
-  const secondary = () => ui.stream(page.resources.reading, sensorView(ui, "Temperatura"))
+  const primary = () => ui.stream(page.resources.mission, sensorView(ui, "Inclination"))
+  const secondary = () => ui.stream(page.resources.reading, sensorView(ui, "Temperature"))
   const live = Match.value(id).pipe(
     Match.whenOr("owned", "projected", () => Projected(ui, { slot: secondary() })),
     Match.when("grouped", () => Group(ui, primary(), secondary())),
     Match.orElse(() => ui.el("div", { class: "orbit-siblings" }, primary(), secondary())),
   )
   const demo = {
-    nested: "Control en vivo · Regiones hermanas",
-    siblings: "En vivo · Regiones hermanas",
-    owned: "Control en vivo · Región proyectada",
-    projected: "En vivo · Región proyectada",
-    grouped: "En vivo · Revelado conjunto",
+    nested: "Live control · Sibling regions",
+    siblings: "Live · Sibling regions",
+    owned: "Live control · Projected region",
+    projected: "Live · Projected region",
+    grouped: "Live · Group reveal",
   }[id]
   const detail = Match.value(id).pipe(
     Match.whenOr(
       "owned",
       "projected",
-      () => "Pulsa Incrementar durante la espera. El contador debe sobrevivir a la llegada de Temperatura.",
+      () => "Click Increment while you wait. The counter should keep its value when Temperature arrives.",
     ),
     Match.when(
       "grouped",
-      () => "El grupo oculta las respuestas parciales. En DevTools puedes ver que cada consulta termina por separado.",
+      () => "The group hides partial results. In DevTools, you can see each query finish independently.",
     ),
     Match.orElse(
-      () => "Cambia el sensor más rápido o provoca un fallo. Solo cambia la región que recibe el resultado.",
+      () => "Choose which sensor responds first or trigger a fault. Only the region receiving the result changes.",
     ),
   )
   return ui.el(
     "article",
     { class: "stream-lab", "data-case": id },
-    labHeading(ui, "Regiones", page.href(streaming), href(id, order, next)),
+    labHeading(ui, "Regions", page.href(streaming), href(id, order, next)),
     ui.el(
       "div",
       { class: "card mode-picker case-picker" },
@@ -168,7 +168,7 @@ export const regionsView = Page.template(regions, (page, ui) => {
             ),
           ),
           live,
-          ui.el("small", {}, "Ejecución ", run, " · Cada cambio de latencia usa una clave nueva."),
+          ui.el("small", {}, "Run ", run, " · Each change in latency uses a new key."),
         ),
       ),
       ui.el(
@@ -177,7 +177,7 @@ export const regionsView = Page.template(regions, (page, ui) => {
         ui.el(
           "h2",
           {},
-          ui.el("span", {}, icon(ui, "write", 16), "Código de la prueba"),
+          ui.el("span", {}, icon(ui, "write", 16), "Test code"),
           ui.el("code", {}, "regions/", id, ".ts"),
         ),
         ui.el("pre", { tabindex: 0 }, ui.el("code", {}, source[id])),

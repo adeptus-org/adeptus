@@ -21,7 +21,7 @@ const apiRun = <A, E>(read: (s: ProjectApi["Service"]) => Effect.Effect<A, E>) =
     ),
   )
 
-it("find no debe producir Project con una respuesta sin el UUID ni el resto del proyecto", async () => {
+it("find rejects a response missing the project UUID and other required fields", async () => {
   vi.stubGlobal("fetch", async () => Response.json({ title: 9 }))
   // Adapted: the original asked for a Project; the answer is now refused, in E.
   const exit = await apiRun((s) => Effect.exit(s.find(atlasId)))
@@ -30,19 +30,19 @@ it("find no debe producir Project con una respuesta sin el UUID ni el resto del 
   expect(Option.isNone(project) || Schema.is(Project)(project.value)).toBe(true)
 })
 
-it("la lista debe fallar si el servidor devuelve 503 en JSON", async () => {
-  vi.stubGlobal("fetch", async () => Response.json({ message: "indisponible" }, { status: 503 }))
+it("list fails when the server returns a 503 with a JSON body", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ message: "unavailable" }, { status: 503 }))
   const exit = await apiRun((s) => Effect.exit(s.list("")))
   expect(exit._tag).toBe("Failure")
 })
 
-it("fallo de red del catálogo llega como error recuperable, no como Die", async () => {
+it("a catalog network failure is a recoverable error", async () => {
   vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")))
   const exit = await apiRun((s) => Effect.exit(s.list("")))
   expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause)).toBe(true)
 })
 
-it("server rechaza JSON null antes de la escritura del titulo", async () => {
+it("the server rejects a JSON null before updating the title", async () => {
   const request = new Request("https://app.test/api/projects/" + atlasId + "/title", { method: "POST", body: "null" })
   const response = await projectsApi(request, memoryCatalog())
   expect(response.status).toBe(400)

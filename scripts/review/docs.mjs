@@ -1,9 +1,11 @@
 // Run after npm run build:docs. All navigation and downloads stay on the local preview.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { preview } from "vite-plus"
@@ -212,37 +214,69 @@ async function checkStarter() {
     assert.ok(starter, "Missing starter archive")
     execFileSync("tar", ["-xzf", join(downloads, starter), "--strip-components=1"], { cwd: directory })
     const npm = (...args) => execFileSync("npm", args, { cwd: directory, stdio: "inherit" })
-    npm("install", "--prefer-offline", "--no-fund", "--no-audit")
+    // preview() sets NODE_ENV=production, but the starter build needs Vite and TypeScript.
+    npm("install", "--include=dev", "--prefer-offline", "--no-fund", "--no-audit")
     npm("run", "typecheck")
     npm("run", "build")
-    const app = await preview({
-      root: directory,
-      configFile: false,
-      preview: { host: "127.0.0.1", port: 0 },
-      logLevel: "error",
+    const env = { ...process.env, HOST: "127.0.0.1", PORT: "0" }
+    delete env.ORIGIN
+    const app = spawn(process.execPath, ["dist/server/start.mjs"], {
+      cwd: directory,
+      env,
+      stdio: ["ignore", "pipe", "inherit"],
     })
+    const closed = once(app, "close")
+    const timeout = setTimeout(() => app.kill("SIGKILL"), 45_000)
     try {
+      const lines = createInterface({ input: app.stdout })
+      let baseURL
+      for await (const line of lines) {
+        const port = /listening on port (\d+)/.exec(line)
+        if (port) {
+          baseURL = "http://127.0.0.1:" + port[1]
+          break
+        }
+      }
+      assert.ok(baseURL, "The built starter exited before announcing its port")
       for (const engine of [chromium, webkit]) {
         const browser = await engine.launch()
         try {
-          const page = await browser.newPage({ baseURL: app.resolvedUrls.local[0] })
+          const page = await browser.newPage({ baseURL })
           page.setDefaultTimeout(8000)
-          await page.goto("/")
+          const errors = []
+          page.on("pageerror", error => errors.push(error.message))
+          const home = await page.goto("/")
+          assert.equal(home.status(), 200)
+          assert.match(await home.text(), /<h1>Trail notes<\/h1>/)
+          await page.locator("html[data-app-ready]").waitFor()
+          const requests = []
+          page.on("request", request => {
+            if (request.isNavigationRequest()) requests.push(request.url())
+          })
           await page.getByRole("link", { name: "Calima" }).click()
           await page.waitForURL("**/trails/Calima")
           const detail = page.getByRole("heading", { name: "Notes for Calima" })
           await detail.waitFor()
-          await page.reload()
+          assert.deepEqual(requests, [], "Hydrated links should keep the document")
+          const response = await page.reload()
+          assert.equal(response.status(), 200)
+          assert.match(await response.text(), /<h1>Notes for Calima<\/h1>/)
+          await page.locator("html[data-app-ready]").waitFor()
+          assert.equal(await page.title(), "Notes for Calima · Trail notes")
           await detail.waitFor()
           await page.goBack()
           await page.getByRole("heading", { name: "Trail notes" }).waitFor()
-          console.log(engine.name(), "passed the standalone quick start")
+          assert.deepEqual(errors, [])
+          console.log(engine.name(), "passed the standalone SSR quick start")
         } finally {
           await browser.close()
         }
       }
     } finally {
-      await app.close()
+      app.kill("SIGTERM")
+      const [code] = await closed
+      clearTimeout(timeout)
+      assert.equal(code, 0)
     }
   } finally {
     await rm(directory, { recursive: true, force: true })

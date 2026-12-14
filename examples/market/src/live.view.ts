@@ -21,8 +21,8 @@ const mountTicker = Page.ref<HTMLElement>()((page, _tools, signal) =>
     function showTick(tick: Tick) {
       page.dataset.state = "live"
       page.dataset.count = String(++count)
-      status.textContent = "En vivo"
-      tally.textContent = `${count} ${count === 1 ? "evento recibido" : "eventos recibidos"} · Últimas 12 operaciones`
+      status.textContent = "Live"
+      tally.textContent = `${count} ${count === 1 ? "event received" : "events received"} · Last 12 trades`
       empty.hidden = true
       table.hidden = false
       const row = tableBody.insertRow(0)
@@ -44,14 +44,14 @@ const mountTicker = Page.ref<HTMLElement>()((page, _tools, signal) =>
       empty.hidden = false
       table.hidden = true
       tableBody.replaceChildren()
-      status.textContent = "Conectando…"
-      toggle.textContent = "Detener"
+      status.textContent = "Connecting…"
+      toggle.textContent = "Stop"
       runMarketFeed(id, connected, showTick, (error) => {
         page.dataset.state = "failed"
         empty.hidden = true
         problem.textContent = error.message
-        status.textContent = "Conexión interrumpida"
-        toggle.textContent = "Reconectar"
+        status.textContent = "Connection lost"
+        toggle.textContent = "Reconnect"
         connection = undefined
       })
     }
@@ -61,28 +61,28 @@ const mountTicker = Page.ref<HTMLElement>()((page, _tools, signal) =>
       connection = undefined
       page.dataset.state = "paused"
       empty.hidden = true
-      status.textContent = "Conexión detenida"
-      toggle.textContent = "Reconectar"
+      status.textContent = "Feed stopped"
+      toggle.textContent = "Reconnect"
     }, { signal })
     connect()
   }))
 
 export const liveView = Page.template(live, (page, { el }) => {
   const id = page.data
-  const columns = ["Hora UTC", `Precio · ${id.split("-")[1]}`, "ID de operación"]
+  const columns = ["Time (UTC)", `Price · ${id.split("-")[1]}`, "Trade ID"]
   return el("section", { class: "page", "data-testid": "live", "data-market": id, ref: mountTicker() },
-    marketLink(el, page.href(catalog), "← Todos los mercados", "mercados", "back"),
+    marketLink(el, page.href(catalog), "← All markets", "markets", "back"),
     el("header", { class: "intro" },
-      el("p", { class: "kicker" }, "Coinbase Exchange · WebSocket"), marketHeading(el, `${id} en vivo`)),
+      el("p", { class: "kicker" }, "Coinbase Exchange · WebSocket"), marketHeading(el, `${id} live`)),
     el("section", { class: "panel live-panel" },
       el("div", { class: "live-tools" },
-        el("span", { class: "stream-status", role: "status" }, "Conectando…"),
-        el("button", { class: "secondary", type: "button" }, "Detener")),
+        el("span", { class: "stream-status", role: "status" }, "Connecting…"),
+        el("button", { class: "secondary", type: "button" }, "Stop")),
       el("p", { class: "problem", role: "alert" }),
       el("p", { class: "muted tally" }),
-      el("p", { class: "muted empty" }, "Esperando la primera operación…"),
+      el("p", { class: "muted empty" }, "Waiting for the first trade…"),
       el("table", { class: "trades", hidden: true },
         el("thead", {}, el("tr", {}, ...columns.map(title => el("th", { scope: "col" }, title)))),
         el("tbody", {}))),
-    marketLink(el, page.href(detail, { id }), "Consultar resumen de 24 horas →", "ver-resumen", "text-link"))
+    marketLink(el, page.href(detail, { id }), "View 24-hour summary →", "view-summary", "text-link"))
 })

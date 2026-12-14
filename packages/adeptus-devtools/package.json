@@ -1,6 +1,22 @@
 {
   "name": "@adeptus/devtools",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git",
+    "directory": "packages/adeptus-devtools"
+  },
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
+  "keywords": [
+    "adeptus",
+    "effect",
+    "typescript",
+    "devtools"
+  ],
   "publishConfig": {
     "access": "public"
   },
@@ -8,6 +24,7 @@
   "type": "module",
   "sideEffects": false,
   "files": [
+    "AGENTS.md",
     "dist"
   ],
   "types": "./dist/index.d.ts",
@@ -34,8 +51,8 @@
   },
   "peerDependencies": {
     "effect": "^4.2.0",
-    "@adeptus/core": "0.1.0",
-    "@adeptus/ui": "0.1.0",
+    "@adeptus/core": "0.1.1",
+    "@adeptus/ui": "0.1.1",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -46,8 +63,8 @@
   "devDependencies": {
     "@types/node": "^24.2.0",
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.0",
-    "@adeptus/ui": "0.1.0",
+    "@adeptus/core": "0.1.1",
+    "@adeptus/ui": "0.1.1",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",

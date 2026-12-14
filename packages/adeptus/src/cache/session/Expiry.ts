@@ -36,7 +36,7 @@ export const make = Effect.gen(function*() {
     const active = retainedInputs(current, retained)
     const keys = dependentsOf(current, [...direct, ...familyDependents(current, direct, active, true)], active)
     const markers = yield* Effect.forEach(wanted, (name) => Effect.map(durable.nextEpoch(name), (v) => [name, v] as const))
-    const revisions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), (v) => [name, v] as const))
+    const revisions = yield* Effect.forEach(keys, (name) => Effect.map(nextVersion(name), ({ token }) => [name, token] as const))
     return yield* Effect.uninterruptible(Effect.gen(function*() {
       yield* Effect.forEach(markers, ([name, revision]) =>
         durable.setEpoch(name, revision), { discard: true })

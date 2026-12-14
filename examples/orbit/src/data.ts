@@ -58,7 +58,7 @@ export class Thermal extends Query.Service<Thermal>()("orbit/thermal", {
 }) {}
 export class Spectrum extends Query.Service<Spectrum>()("orbit/spectrum", { ...packet, freshness: "http" }) {}
 
-const onTransportError = () => new OrbitError({ message: "El enlace con la estación no responde." })
+const onTransportError = () => new OrbitError({ message: "The ground station isn’t responding." })
 export const missionApi = Query.endpoint(Mission, { path: "/lab-api/mission", onTransportError })
 export const passesApi = Query.endpoint(Passes, { path: "/lab-api/passes", onTransportError })
 export const attitudeApi = Query.endpoint(Attitude, { path: "/lab-api/attitude", onTransportError })

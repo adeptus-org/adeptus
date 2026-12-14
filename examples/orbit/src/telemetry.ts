@@ -9,9 +9,9 @@ const Metric = Schema.Literals(["signal", "latency", "rate"])
 type Metric = typeof Metric.Type
 
 const series = {
-  signal: { label: "Señal", unit: "dBm", color: "#b19bff", step: 8 },
-  latency: { label: "Latencia", unit: "ms", color: "#6dd7fe", step: 12 },
-  rate: { label: "Descarga", unit: "Mbps", color: "#64dfb8", step: 10 },
+  signal: { label: "Signal", unit: "dBm", color: "#b19bff", step: 8 },
+  latency: { label: "Latency", unit: "ms", color: "#6dd7fe", step: 12 },
+  rate: { label: "Download", unit: "Mbps", color: "#64dfb8", step: 10 },
 } satisfies Record<Metric, object>
 
 const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric, gradient: string) => {
@@ -37,7 +37,7 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric, 
           preserveAspectRatio: "none",
           role: "img",
           "aria-label":
-            label + " en los últimos 60 segundos, de " + Math.min(...values) + " a " + Math.max(...values) + " " + unit,
+            label + " over the last 60 seconds, from " + Math.min(...values) + " to " + Math.max(...values) + " " + unit,
         },
         ui.svg(
           "defs",
@@ -73,7 +73,7 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric, 
       ui.el(
         "div",
         { class: "scale-x" },
-        ...["−60 s", "−45 s", "−30 s", "−15 s", "Ahora"].map((text) => ui.el("span", {}, text)),
+        ...["−60 s", "−45 s", "−30 s", "−15 s", "Now"].map((text) => ui.el("span", {}, text)),
       ),
     ),
   )
@@ -113,7 +113,7 @@ export const telemetry = (controlId: string) =>
           ui.el(
             "h2",
             {},
-            "Telemetría",
+            "Telemetry",
             ui.el("span", { class: "slash" }, "/"),
             ui.el("span", { class: "muted" }, vehicle[props.id].name),
           ),
@@ -130,7 +130,7 @@ export const telemetry = (controlId: string) =>
               SegmentedControl.Root(
                 ui,
                 metric,
-                { attrs: { class: "metric-switch", "aria-label": "Métrica" } },
+                { attrs: { class: "metric-switch", "aria-label": "Metric" } },
                 item("signal"),
                 item("latency"),
                 item("rate"),
@@ -142,7 +142,7 @@ export const telemetry = (controlId: string) =>
           { class: "reading" },
           ui.el("strong", { "data-reading": selected }, last[selected]),
           ui.el("span", {}, series[selected].unit),
-          ui.el("span", { class: "battery" }, icon(ui, "bolt", 14), last.battery, "% batería"),
+          ui.el("span", { class: "battery" }, icon(ui, "bolt", 14), last.battery, "% battery"),
         ),
         graph(ui, samples, selected, `${controlId}-plot-fill`),
       )

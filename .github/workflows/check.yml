@@ -1,29 +1,108 @@
-name: Verify the framework
-on: [push, pull_request]
+name: Verify Adeptus
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    name: Build, types and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npm exec -- playwright install --with-deps chromium webkit
       - run: npm run build
+      - name: Verify example builds and Cloudflare entries
+        env:
+          SUPPLY_API_ORIGIN: https://api.example.com
+        run: |
+          node scripts/check-example-builds.mjs
+          npm run build:worker --workspace @adeptus-example/market
+          npm run build:worker --workspace @adeptus-example/playground
+          npm run build:worker --workspace @adeptus-example/supply
+          npm ci --prefix examples/infra
+          npm run typecheck --prefix examples/infra
       - run: npm run check
-      - run: npm run qa:docs
-      - run: npm run qa:devtools
-      - run: npm run qa:package
-      - run: npm run qa:public
-      - run: npm run qa:adopcion
-      - run: npm run qa:stream
-      - run: npm run e2e
-      - run: npm run qa:supply
+      - run: npm run test:memory
+
+  browser:
+    name: Browser tests (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [docs, market, playground, orbit, supply]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm exec -- playwright install --with-deps chromium webkit
+      - if: matrix.suite == 'docs'
+        run: |
+          npm run build:docs
+          npm run qa:docs
+      - if: matrix.suite == 'market'
+        run: |
+          npm run qa:public
+          npm run qa:adopcion
+          npm run qa:stream
+      - if: matrix.suite == 'playground'
+        run: npm run e2e
+      - if: matrix.suite == 'orbit'
+        run: |
+          npm run qa:orbit
+          npm run qa:devtools
+          npm run test:browser --workspace @adeptus-example/weather
+      - if: matrix.suite == 'supply'
         env:
           SUPPLY_PRODUCTION: "1"
+        run: |
+          npm run build:supply
+          npm run qa:supply
+
+  packages:
+    name: Install from npm archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ADEPTUS_RELEASE_DIR: dist/release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm exec -- playwright install --with-deps chromium webkit
+      - run: npm run qa:package
+      - run: npm run pack:release
+      - run: npm run qa:starters
+      - run: npm run qa:application
+      - run: npm run qa:release -- --archives-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: dist/release/*.tgz
+          if-no-files-found: error
+          retention-days: 7

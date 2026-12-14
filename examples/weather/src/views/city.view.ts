@@ -24,24 +24,24 @@ import { linkPendingRef } from "./link-pending"
 
 const ATMOSPHERE_OPTIONS: ReadonlyArray<{ readonly value: AtmosphereOverride; readonly label: string }> = [
   { value: "auto", label: "Auto" },
-  { value: "snow", label: "Nieve" },
-  { value: "rain", label: "Lluvia" },
-  { value: "storm", label: "Tormenta" },
-  { value: "clear-day", label: "Sol" },
-  { value: "clear-night", label: "Noche" },
-  { value: "fog", label: "Niebla" },
-  { value: "cloudy", label: "Nubes" },
+  { value: "snow", label: "Snow" },
+  { value: "rain", label: "Rain" },
+  { value: "storm", label: "Storm" },
+  { value: "clear-day", label: "Sun" },
+  { value: "clear-night", label: "Night" },
+  { value: "fog", label: "Fog" },
+  { value: "cloudy", label: "Clouds" },
 ]
 
 const atmosphereLabel = (mode: Atmosphere): string => {
   switch (mode) {
-    case "snow": return "Nevada activa"
-    case "rain": return "Lluvia en curso"
-    case "storm": return "Tormenta eléctrica"
-    case "clear-day": return "Cielo despejado"
-    case "clear-night": return "Noche estrellada"
-    case "fog": return "Neblina densa"
-    case "cloudy": return "Cielo cubierto"
+    case "snow": return "Snowfall"
+    case "rain": return "Raining"
+    case "storm": return "Thunderstorm"
+    case "clear-day": return "Clear skies"
+    case "clear-night": return "Starry night"
+    case "fog": return "Dense fog"
+    case "cloudy": return "Overcast"
   }
 }
 
@@ -55,7 +55,7 @@ const AtmosphereSimulatorBar = Page.component(
     atmosphereControl.render({ value: override }, () => SegmentedControl.Root(
       ui,
       atmosphereControl,
-      { attrs: { class: "sim-control", "aria-label": "Simulador de atmósfera" } },
+      { attrs: { class: "sim-control", "aria-label": "Weather simulator" } },
       SegmentedControl.Indicator(ui, atmosphereControl, { attrs: { class: "sim-indicator" } }),
       ...ATMOSPHERE_OPTIONS.map((opt) =>
         SegmentedControl.Item(
@@ -120,7 +120,7 @@ const AtmosphericStage = Page.component(
               ref: linkPendingRef({ href: props.homeHref, key: "back-overview" }),
             },
             ui.el("span", { class: "back-link-dot", "aria-hidden": "true" }),
-            "← Radar global",
+            "← Global radar",
           ),
           ui.el(
             "div",
@@ -133,13 +133,13 @@ const AtmosphericStage = Page.component(
                   class: "ghost-pill",
                   on: { click: () => studio.setHour(0) },
                 },
-                "Volver a ahora",
+                "Back to now",
               )),
             ui.el(
               "form",
               { method: "post", class: "refresh-form" },
               ui.el("input", { type: "hidden", name: "intent", value: "refresh" }),
-              ui.el("button", { type: "submit", class: "ghost-pill" }, "Actualizar"),
+              ui.el("button", { type: "submit", class: "ghost-pill" }, "Refresh"),
             ),
           ),
         ),
@@ -152,11 +152,11 @@ const AtmosphericStage = Page.component(
             ui.el(
               "div",
               { class: "hero-badges" },
-              ui.el("span", { class: "time-chip" }, isNow ? `Ahora · ${props.weather.updatedAt}` : `Pronóstico · ${point.label}`),
+              ui.el("span", { class: "time-chip" }, isNow ? `Now · ${props.weather.updatedAt}` : `Forecast · ${point.label}`),
               ui.el(
                 "span",
                 { class: "source-chip" },
-                props.weather.source === "live" ? "En vivo" : "Demo offline",
+                props.weather.source === "live" ? "Live" : "Offline demo",
               ),
             ),
             ui.el("h1", { class: "hero-city", tabindex: -1, "data-router-focus": "" }, props.weather.name),
@@ -173,13 +173,13 @@ const AtmosphericStage = Page.component(
               ui.el("div", { class: "hero-temp" }, formatTemp(point.tempC, unit)),
             ),
             ui.el("div", { class: "hero-condition" }, displayCondition),
-            ui.el("div", { class: "hero-feels" }, `Sensación térmica ${formatTemp(point.apparentC, unit)}`),
+            ui.el("div", { class: "hero-feels" }, `Feels like ${formatTemp(point.apparentC, unit)}`),
           ),
         ),
         ui.el(
           "div",
           { class: "hero-sim-row" },
-          ui.el("span", { class: "sim-caption" }, "Motor atmosférico"),
+          ui.el("span", { class: "sim-caption" }, "Atmosphere engine"),
           AtmosphereSimulatorBar(ui, {}),
         ),
         ui.el(
@@ -188,25 +188,25 @@ const AtmosphericStage = Page.component(
           ui.el(
             "div",
             { class: "metric-pill" },
-            ui.el("span", { class: "metric-label" }, "Precipitación"),
+            ui.el("span", { class: "metric-label" }, "Precipitation"),
             ui.el("strong", {}, `${Math.round(point.precipProb)}%`),
           ),
           ui.el(
             "div",
             { class: "metric-pill" },
-            ui.el("span", { class: "metric-label" }, "Viento"),
+            ui.el("span", { class: "metric-label" }, "Wind"),
             ui.el("strong", {}, formatWind(point.windKmh, unit)),
           ),
           ui.el(
             "div",
             { class: "metric-pill" },
-            ui.el("span", { class: "metric-label" }, "Humedad"),
+            ui.el("span", { class: "metric-label" }, "Humidity"),
             ui.el("strong", {}, `${Math.round(point.humidity)}%`),
           ),
           ui.el(
             "div",
             { class: "metric-pill" },
-            ui.el("span", { class: "metric-label" }, "Índice UV"),
+            ui.el("span", { class: "metric-label" }, "UV index"),
             ui.el("strong", {}, String(point.uvIndex)),
           ),
         ),
@@ -234,13 +234,13 @@ const HourScrubber = Page.component(
         ui.el(
           "div",
           {},
-          ui.el("h2", { class: "scrubber-title" }, "Línea de tiempo · 24 horas"),
-          ui.el("p", { class: "scrubber-sub" }, "Arrastra el deslizador o usa las flechas ← → para recorrer el día."),
+          ui.el("h2", { class: "scrubber-title" }, "24-hour timeline"),
+          ui.el("p", { class: "scrubber-sub" }, "Drag the slider or use the ← and → keys to move through the day."),
         ),
         ui.el(
           "div",
           { class: "scrubber-readout" },
-          ui.el("span", { class: "readout-time" }, active ? active.label : "Ahora"),
+          ui.el("span", { class: "readout-time" }, active ? active.label : "Now"),
           ui.el("strong", { class: "readout-temp" }, active ? formatTemp(active.tempC, unit) : ""),
         ),
       ),
@@ -264,7 +264,7 @@ const HourScrubber = Page.component(
               { attrs: { class: "ui-slider-track" } },
               Slider.Indicator(ui, scrubber, { attrs: { class: "ui-slider-indicator" } }),
               Slider.Thumb(ui, scrubber, {
-                ariaLabel: "Seleccionar hora del pronóstico",
+                ariaLabel: "Select forecast hour",
                 attrs: { class: "ui-slider-thumb" },
               }),
             ),
@@ -400,11 +400,11 @@ const DailyAccordion = Page.component(
             ui.el(
               "div",
               { class: "acc-details" },
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Amanecer"), ui.el("strong", {}, day.sunrise)),
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Atardecer"), ui.el("strong", {}, day.sunset)),
+              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Sunrise"), ui.el("strong", {}, day.sunrise)),
+              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Sunset"), ui.el("strong", {}, day.sunset)),
               ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Precip."), ui.el("strong", {}, `${day.precipProb}%`)),
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Ráfagas"), ui.el("strong", {}, formatWind(day.windMaxKmh, unit))),
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "UV Máx."), ui.el("strong", {}, String(day.uvMax))),
+              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Gusts"), ui.el("strong", {}, formatWind(day.windMaxKmh, unit))),
+              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Max UV"), ui.el("strong", {}, String(day.uvMax))),
             ),
           ),
         )
@@ -447,12 +447,12 @@ const AirQualityPanel = Page.component(
         ui.el(
           "div",
           { class: "air-card-head" },
-          ui.el("span", { class: "air-label" }, "Índice de Calidad del Aire (US AQI)"),
+          ui.el("span", { class: "air-label" }, "Air Quality Index (US AQI)"),
           tooltipBadge(
             ui,
             controls.aqiTooltip,
-            "Qué es el US AQI",
-            "Escala de 0 a 500 que mide partículas finas y ozono. Por debajo de 50 se considera aire excelente.",
+            "What is the US AQI?",
+            "The US AQI rates air quality on a scale of 0 to 500 using pollutants such as fine particles and ozone. Lower numbers mean cleaner air.",
           ),
         ),
         ui.el(
@@ -477,16 +477,16 @@ const AirQualityPanel = Page.component(
         ui.el(
           "div",
           { class: "air-card-head" },
-          ui.el("span", { class: "air-label" }, "Radiación UV"),
+          ui.el("span", { class: "air-label" }, "UV radiation"),
           tooltipBadge(
             ui,
             controls.uvTooltip,
-            "Sobre el índice UV",
-            "Valores de 0–2 son bajos; 3–5 moderados; 6+ requieren protección solar y gafas.",
+            "About the UV index",
+            "A UV index of 0–2 is low and 3–5 is moderate. At 6 or higher, wear sunscreen and sunglasses.",
           ),
         ),
         ui.el("strong", { class: "air-big" }, String(props.air.uvNow)),
-        ui.el("p", { class: "air-sub" }, props.air.uvNow >= 6 ? "Usa protector solar" : "Exposición moderada o baja"),
+        ui.el("p", { class: "air-sub" }, props.air.uvNow >= 6 ? "Use sunscreen" : "Low or moderate exposure"),
       ),
       ui.el(
         "div",
@@ -494,12 +494,12 @@ const AirQualityPanel = Page.component(
         ui.el(
           "div",
           { class: "air-card-head" },
-          ui.el("span", { class: "air-label" }, "Partículas y Ozono"),
+          ui.el("span", { class: "air-label" }, "Particles and ozone"),
           tooltipBadge(
             ui,
             controls.windTooltip,
-            "Partículas en suspensión",
-            "PM2.5 son partículas menores a 2.5 micrómetros; el viento actual ayuda a dispersarlas.",
+            "Airborne particles",
+            "PM2.5 particles are 2.5 micrometers or smaller. Wind helps disperse them.",
           ),
         ),
         ui.el(
@@ -507,8 +507,8 @@ const AirQualityPanel = Page.component(
           { class: "air-micro-list" },
           ui.el("div", {}, ui.el("span", {}, "PM2.5"), ui.el("strong", {}, `${props.air.pm25} µg/m³`)),
           ui.el("div", {}, ui.el("span", {}, "PM10"), ui.el("strong", {}, `${props.air.pm10} µg/m³`)),
-          ui.el("div", {}, ui.el("span", {}, "Ozono"), ui.el("strong", {}, `${props.air.ozone} µg/m³`)),
-          ui.el("div", {}, ui.el("span", {}, "Viento"), ui.el("strong", {}, formatWind(props.windKmh, unit))),
+          ui.el("div", {}, ui.el("span", {}, "Ozone"), ui.el("strong", {}, `${props.air.ozone} µg/m³`)),
+          ui.el("div", {}, ui.el("span", {}, "Wind"), ui.el("strong", {}, formatWind(props.windKmh, unit))),
         ),
       ),
     ),
@@ -520,11 +520,11 @@ const ForecastTabsBar = Page.component(
     Tabs.List(
       ui,
       tabs,
-      { attrs: { class: "ui-tabs-list", "aria-label": "Secciones del pronóstico" } },
+      { attrs: { class: "ui-tabs-list", "aria-label": "Forecast sections" } },
       Tabs.Indicator(ui, tabs, { attrs: { class: "ui-tabs-indicator" } }),
-      Tabs.Tab(ui, tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab" } }, "Por hora (24h)"),
-      Tabs.Tab(ui, tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab" } }, "Próximos 7 días"),
-      Tabs.Tab(ui, tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab" } }, "Atmósfera y aire"),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "hourly" }, attrs: { class: "ui-tab" } }, "Hourly (24h)"),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab" } }, "Next 7 days"),
+      Tabs.Tab(ui, tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab" } }, "Atmosphere and air"),
     ),
 )
 
@@ -609,14 +609,14 @@ export const cityView = Page.template(city, (page, ui) => {
         activeTab,
         tabHrefs,
         daily: ui.stream(page.resources.extended, {
-          loading: () => skeletonPanel(ui, "Cargando pronóstico de 7 días…"),
+          loading: () => skeletonPanel(ui, "Loading the 7-day forecast…"),
           ready: (extended) => DailyAccordion(ui, { days: extended.days }),
-          error: () => ui.el("p", { class: "panel-error" }, "No pudimos cargar el pronóstico extendido."),
+          error: () => ui.el("p", { class: "panel-error" }, "Couldn’t load the extended forecast."),
         }),
         air: ui.stream(page.resources.air, {
-          loading: () => skeletonPanel(ui, "Midiendo calidad del aire y radiación UV…"),
+          loading: () => skeletonPanel(ui, "Checking air quality and UV levels…"),
           ready: (air) => AirQualityPanel(ui, { air, windKmh: page.data.current.windKmh }),
-          error: () => ui.el("p", { class: "panel-error" }, "No pudimos leer la calidad del aire."),
+          error: () => ui.el("p", { class: "panel-error" }, "Couldn’t load air quality data."),
         }),
       }),
     ),

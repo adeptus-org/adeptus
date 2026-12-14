@@ -28,50 +28,50 @@ export const CITIES: ReadonlyArray<CityMeta> = [
     slug: "bogota",
     name: "Bogotá",
     country: "Colombia",
-    region: "Andes · 2.640 m",
+    region: "Andes · 2,640 m",
     lat: 4.711,
     lon: -74.0721,
     timezone: "America/Bogota",
-    tagline: "Brisa andina y cielos cambiantes",
+    tagline: "Andean breezes and shifting skies",
     fallbackTemp: 17,
     fallbackCode: 2,
     fallbackIsDay: true,
   },
   {
     slug: "tokyo",
-    name: "Tokio",
-    country: "Japón",
-    region: "Kanto · Pacífico",
+    name: "Tokyo",
+    country: "Japan",
+    region: "Kanto · Pacific coast",
     lat: 35.6762,
     lon: 139.6503,
     timezone: "Asia/Tokyo",
-    tagline: "Neón nocturno y brisa de bahía",
+    tagline: "Neon nights and a breeze off the bay",
     fallbackTemp: 13,
     fallbackCode: 0,
     fallbackIsDay: false,
   },
   {
     slug: "reykjavik",
-    name: "Reikiavik",
-    country: "Islandia",
-    region: "Atlántico Norte",
+    name: "Reykjavík",
+    country: "Iceland",
+    region: "North Atlantic",
     lat: 64.1466,
     lon: -21.9426,
     timezone: "Atlantic/Reykjavik",
-    tagline: "Aire ártico y nieve ligera",
+    tagline: "Arctic air and light snow",
     fallbackTemp: -2,
     fallbackCode: 73,
     fallbackIsDay: true,
   },
   {
     slug: "new-york",
-    name: "Nueva York",
-    country: "Estados Unidos",
-    region: "Costa Este",
+    name: "New York",
+    country: "United States",
+    region: "East Coast",
     lat: 40.7128,
     lon: -74.006,
     timezone: "America/New_York",
-    tagline: "Horizonte eléctrico y lluvia pasajera",
+    tagline: "A bright skyline and passing showers",
     fallbackTemp: 9,
     fallbackCode: 61,
     fallbackIsDay: true,
@@ -79,12 +79,12 @@ export const CITIES: ReadonlyArray<CityMeta> = [
   {
     slug: "madrid",
     name: "Madrid",
-    country: "España",
-    region: "Meseta Central",
+    country: "Spain",
+    region: "Central Plateau",
     lat: 40.4168,
     lon: -3.7038,
     timezone: "Europe/Madrid",
-    tagline: "Sol seco y tardes doradas",
+    tagline: "Dry heat and golden afternoons",
     fallbackTemp: 21,
     fallbackCode: 0,
     fallbackIsDay: true,
@@ -97,33 +97,33 @@ export const CITIES: ReadonlyArray<CityMeta> = [
     lat: -34.6037,
     lon: -58.3816,
     timezone: "America/Argentina/Buenos_Aires",
-    tagline: "Brisa del estuario y tormentas de verano",
+    tagline: "Estuary breezes and summer storms",
     fallbackTemp: 25,
     fallbackCode: 95,
     fallbackIsDay: true,
   },
   {
     slug: "sydney",
-    name: "Sídney",
+    name: "Sydney",
     country: "Australia",
-    region: "Mar de Tasmania",
+    region: "Tasman Sea",
     lat: -33.8688,
     lon: 151.2093,
     timezone: "Australia/Sydney",
-    tagline: "Cielo despejado sobre la bahía",
+    tagline: "Clear skies over the harbor",
     fallbackTemp: 24,
     fallbackCode: 1,
     fallbackIsDay: true,
   },
   {
     slug: "zurich",
-    name: "Zúrich",
-    country: "Suiza",
-    region: "Alpes · Lago",
+    name: "Zurich",
+    country: "Switzerland",
+    region: "Alps · Lake Zurich",
     lat: 47.3769,
     lon: 8.5417,
     timezone: "Europe/Zurich",
-    tagline: "Neblina alpina y aire cristalino",
+    tagline: "Alpine mist and crisp air",
     fallbackTemp: 6,
     fallbackCode: 45,
     fallbackIsDay: true,
@@ -229,24 +229,24 @@ export interface WeatherDescriptor {
 export const describeWeather = (code: number, isDay: boolean): WeatherDescriptor => {
   if (code === 0) {
     return isDay
-      ? { label: "Cielo despejado", atmosphere: "clear-day", icon: "☀" }
-      : { label: "Noche estrellada", atmosphere: "clear-night", icon: "☾" }
+      ? { label: "Clear skies", atmosphere: "clear-day", icon: "☀" }
+      : { label: "Starry night", atmosphere: "clear-night", icon: "☾" }
   }
   if (code === 1 || code === 2) {
     return isDay
-      ? { label: "Parcialmente nublado", atmosphere: "cloudy", icon: "⛅" }
-      : { label: "Nubes nocturnas", atmosphere: "clear-night", icon: "☁" }
+      ? { label: "Partly cloudy", atmosphere: "cloudy", icon: "⛅" }
+      : { label: "Cloudy night", atmosphere: "clear-night", icon: "☁" }
   }
-  if (code === 3) return { label: "Cielo cubierto", atmosphere: "cloudy", icon: "☁" }
-  if (code === 45 || code === 48) return { label: "Neblina", atmosphere: "fog", icon: "🌫" }
+  if (code === 3) return { label: "Overcast", atmosphere: "cloudy", icon: "☁" }
+  if (code === 45 || code === 48) return { label: "Mist", atmosphere: "fog", icon: "🌫" }
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    return { label: code >= 63 || code >= 81 ? "Lluvia intensa" : "Lluvia ligera", atmosphere: "rain", icon: "🌧" }
+    return { label: code >= 63 || code >= 81 ? "Heavy rain" : "Light rain", atmosphere: "rain", icon: "🌧" }
   }
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-    return { label: "Nieve", atmosphere: "snow", icon: "❄" }
+    return { label: "Snow", atmosphere: "snow", icon: "❄" }
   }
-  if (code >= 95) return { label: "Tormenta eléctrica", atmosphere: "storm", icon: "⛈" }
-  return { label: "Variable", atmosphere: "cloudy", icon: "⛅" }
+  if (code >= 95) return { label: "Thunderstorm", atmosphere: "storm", icon: "⛈" }
+  return { label: "Changeable", atmosphere: "cloudy", icon: "⛅" }
 }
 
 export const convertTemp = (tempC: number, unit: TempUnit): number =>
@@ -259,8 +259,8 @@ export const formatWind = (kmh: number, unit: TempUnit): string =>
   unit === "F" ? `${Math.round(kmh * 0.621371)} mph` : `${Math.round(kmh)} km/h`
 
 export const aqiCategory = (aqi: number): { readonly category: string; readonly advice: string } => {
-  if (aqi <= 50) return { category: "Excelente", advice: "Aire limpio, ideal para actividades al aire libre." }
-  if (aqi <= 100) return { category: "Moderada", advice: "Calidad aceptable para la mayoría de personas." }
-  if (aqi <= 150) return { category: "Sensible", advice: "Grupos sensibles deberían reducir esfuerzo intenso." }
-  return { category: "Elevada", advice: "Conviene limitar exposición prolongada en exteriores." }
+  if (aqi <= 50) return { category: "Excellent", advice: "Clean air, ideal for outdoor activities." }
+  if (aqi <= 100) return { category: "Moderate", advice: "Air quality is acceptable for most people." }
+  if (aqi <= 150) return { category: "Sensitive groups", advice: "Sensitive groups should reduce strenuous activity." }
+  return { category: "High", advice: "Limit prolonged exposure outdoors." }
 }

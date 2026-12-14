@@ -73,6 +73,13 @@ function navigation(el: El, current: string) {
         ),
       ),
     ),
+    el(
+      "div",
+      { class: "sidebar-footer" },
+      el("a", { class: "side-utility", href: articleHref("api-reference"), "aria-current": current === "api-reference" ? "page" : undefined }, "API reference"),
+      el("a", { class: "side-utility", href: articleHref("examples"), "aria-current": current === "examples" ? "page" : undefined }, "Examples"),
+      el("a", { class: "side-utility external", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
+    ),
     el("a", { class: "mobile-effect-link", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
   )
 }
@@ -89,7 +96,7 @@ function header(el: El, current: string) {
         { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
         el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
       ),
-      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.1.0")]),
+      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.1.1")]),
     ),
     el(
       "nav",
@@ -154,20 +161,29 @@ function searchDialog(el: El) {
       { class: "search-row" },
       icon(el, "search"),
       el("input", {
-        type: "search",
+        type: "text",
+        role: "searchbox",
         id: "search-input",
         "aria-label": "Search documentation",
         placeholder: "Search documentation…",
         autocomplete: "off",
+        spellcheck: false,
       }),
       el(
         "button",
         { type: "button", class: "close-search", "aria-label": "Close search", "data-search-close": true },
-        icon(el, "close"),
+        el("kbd", { "aria-hidden": "true" }, "ESC"),
       ),
     ),
     el("p", { class: "search-status", role: "status" }),
-    el("div", { class: "search-results" }),
+    el("div", { class: "search-results", role: "listbox", "aria-label": "Search results" }),
+    el(
+      "div",
+      { class: "search-footer", "aria-hidden": "true" },
+      el("span", {}, el("kbd", {}, "↑"), el("kbd", {}, "↓"), " Navigate"),
+      el("span", {}, el("kbd", {}, "↵"), " Open"),
+      el("span", {}, el("kbd", {}, "ESC"), " Close"),
+    ),
   )
 }
 
@@ -188,8 +204,10 @@ function shell(el: El, slug: string, ...content: Child[]) {
 }
 
 function inline(el: El, text: string): Child[] {
-  return text.split(/(`[^`]+`|\[[^\]]+\]\((?:https:\/\/|\/)[^)\s]+\))/u).map((part) => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((?:https:\/\/|\/)[^)\s]+\))/u).map((part) => {
     if (part.startsWith("`") && part.endsWith("`")) return el("code", {}, part.slice(1, -1))
+    if (part.startsWith("**") && part.endsWith("**")) return el("strong", {}, part.slice(2, -2))
+    if (part.startsWith("*") && part.endsWith("*")) return el("em", {}, part.slice(1, -1))
     const link = /^\[([^\]]+)\]\(((?:https:\/\/|\/)[^)\s]+)\)$/u.exec(part)
     if (!link) return part
     const [, label, href] = link
@@ -272,10 +290,81 @@ function trailControls(el: El) {
 }
 
 const collections = [
-  { title: "Getting started", icon: "book", links: ["introduction", "quick-start", "directory-structure"] },
-  { title: "Building your app", icon: "components", links: ["routes", "data-loading", "actions"] },
-  { title: "Going to production", icon: "launch", links: ["server-rendering", "testing", "deployment"] },
+  { title: "Getting started", icon: "book", links: ["introduction", "quick-start", "screen-first"] },
+  { title: "Core architecture", icon: "components", links: ["navigation-drivers", "routes", "transitions"] },
+  { title: "Data & production", icon: "launch", links: ["data-loading", "server-rendering", "devtools"] },
 ]
+
+const agentLoop = [
+  {
+    step: "01",
+    title: "Declare",
+    body: "Describe routes, schemas, queries, and `provides` layers once in plain TypeScript.",
+  },
+  {
+    step: "02",
+    title: "Compile",
+    body: "`tsc --noEmit` catches broken params, missing services, and client/server leaks immediately.",
+  },
+  {
+    step: "03",
+    title: "Test in memory",
+    body: "`layerMemory` + `TestClock` verify navigation, interruption, and rollbacks in milliseconds—zero DOM.",
+  },
+  {
+    step: "04",
+    title: "Inspect live via MCP",
+    body: "`/__adeptus/mcp` reads live traces, hydration reports, bottlenecks, and Chaos Lab rules.",
+  },
+]
+
+const pillars = [
+  {
+    icon: "ui",
+    title: "Screen-first state machine",
+    href: "screen-first",
+    body: "Models the entire screen (`Ready`, `Loading`, `Failed`, `Invalid`, `NotFound`). `when-ready` commits and `onLoadError: \"origin\"` eliminate half-rendered pages and spinner flicker.",
+  },
+  {
+    icon: "routes",
+    title: "Navigation API & in-memory",
+    href: "navigation-drivers",
+    body: "Runs natively on `window.navigation` with real precommit and Stop-button fiber interruption—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
+  },
+  {
+    icon: "components",
+    title: "Effect-native lifetimes",
+    href: "services",
+    body: "Reference-counted `provides` layers (`RcMap`) keep shared layouts mounted, while `Page.ref` isolates browser-only `ClientNeeds` from the server at compile time.",
+  },
+  {
+    icon: "cache",
+    title: "Query graph & RFC 9111 cache",
+    href: "cache",
+    body: "`Query.get()` tracks dependencies, propagates `no-store`, and clamps lifetimes automatically—paired with CSRF-checked forms and per-`RunId` concurrent rollbacks.",
+  },
+  {
+    icon: "launch",
+    title: "Outlet-scoped View Transitions",
+    href: "transitions",
+    body: "Built-in `Motion` presets animate only `[data-router-outlet]` while layouts stay still, with shared-element flight (`data-router-flight`) and 50+ `@adeptus/ui` primitives.",
+  },
+  {
+    icon: "terminal",
+    title: "Real runtime MCP & Replay",
+    href: "devtools",
+    body: "Not a docs proxy: `/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
+  },
+]
+
+const mcpExample = `// POST /__adeptus/mcp — live app runtime, not a docs proxy
+list_tabs()
+get_snapshot({ tabId: "tab-1" })
+get_hydration_report({ tabId: "tab-1" })
+get_bottleneck({ tabId: "tab-1" })
+get_chain({ operationId: "nav-42", origin: "client" })
+set_chaos_rule({ match: "projects/Notes", delayMillis: 1200 })
+navigate({ tabId: "tab-1", href: "/projects/atlas" })`
 
 export function overview(el: El) {
   return el(
@@ -300,19 +389,19 @@ export function overview(el: El) {
         el(
           "div",
           { class: "hero-copy" },
-          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.1.0"),
+          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.1.1"),
           el(
             "h1",
             { tabindex: -1, "data-router-focus": true },
             "Full-stack apps",
             " ",
             el("br", {}),
-            el("em", {}, "with Effect."),
+            el("em", {}, "built for agents."),
           ),
           el(
             "p",
             {},
-            "Write routes, data loaders, and views in TypeScript. Render the first page on the server and keep navigating in the browser.",
+            "A screen-first TypeScript framework on Effect and the Navigation API. Strict schemas, in-memory navigation tests, and a real runtime MCP let AI agents write, run, and verify complete web apps—without guessing.",
           ),
           el(
             "div",
@@ -338,6 +427,83 @@ export function overview(el: El) {
               ),
             ),
           ),
+        ),
+        el(
+          "section",
+          { class: "story-section", id: "why-ai" },
+          el("div", { class: "section-eyebrow" }, "Built for the AI era"),
+          el(
+            "div",
+            { class: "story-intro" },
+            el("h2", {}, "Why agents write better apps with Adeptus"),
+            el(
+              "p",
+              {},
+              ...inline(
+                el,
+                "Most frameworks leave agents guessing through `useEffect` race conditions, mocked DOMs, and static documentation proxies. Adeptus closes the entire loop—from strict compile-time contracts to millisecond in-memory tests and live runtime inspection.",
+              ),
+            ),
+          ),
+          el(
+            "ol",
+            { class: "agent-loop" },
+            ...agentLoop.map(({ step, title, body }) =>
+              el(
+                "li",
+                {},
+                el("span", { class: "loop-step" }, step),
+                el("h3", {}, title),
+                el("p", {}, ...inline(el, body)),
+              ),
+            ),
+          ),
+          el(
+            "div",
+            { class: "pillars-grid" },
+            ...pillars.map(({ icon: symbol, title, href, body }) =>
+              el(
+                "a",
+                { class: "pillar-card", href: articleHref(href) },
+                el(
+                  "div",
+                  { class: "pillar-head" },
+                  icon(el, symbol),
+                  el("h3", {}, title),
+                  el("span", { class: "pillar-arrow", "aria-hidden": "true" }, icon(el, "arrow")),
+                ),
+                el("p", {}, ...inline(el, body)),
+              ),
+            ),
+          ),
+        ),
+        el(
+          "section",
+          { class: "mcp-spotlight", id: "runtime-mcp" },
+          el(
+            "div",
+            { class: "mcp-copy" },
+            el("div", { class: "section-eyebrow" }, "Live runtime MCP"),
+            el("h2", {}, "An MCP that actually knows your app"),
+            el(
+              "p",
+              {},
+              ...inline(
+                el,
+                "Most framework MCPs are just search wrappers over static docs. Adeptus ships a real runtime MCP server directly inside `@adeptus/devtools/vite` (`/__adeptus/mcp`), wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
+              ),
+            ),
+            el(
+              "p",
+              {},
+              ...inline(
+                el,
+                "An agent building your app can open a route, inspect every active layout and query, pull the critical-path bottleneck of the last navigation, verify SSR hydration reports, inject artificial delays or failures in Chaos Lab, and export any recorded session straight into Vitest via `Replay.toVitest`.",
+              ),
+            ),
+            el("a", { class: "learn", href: articleHref("devtools") + "#automation" }, "Explore DevTools & MCP", icon(el, "arrow")),
+          ),
+          codeBlock(el, "/__adeptus/mcp", mcpExample),
         ),
         el(
           "section",
@@ -370,16 +536,61 @@ export function overview(el: El) {
   )
 }
 
+const calloutIcons = {
+  note: "info",
+  tip: "lightbulb",
+  warning: "alert",
+} as const
+
+function calloutBlock(el: El, kind: keyof typeof calloutIcons, text: string) {
+  return el(
+    "aside",
+    { class: `callout callout-${kind}` },
+    el("span", { class: "callout-badge", "aria-hidden": "true" }, icon(el, calloutIcons[kind])),
+    el("div", { class: "callout-body" }, el("p", {}, ...inline(el, text))),
+  )
+}
+
+function tableBlock(el: El, table: NonNullable<Article["sections"][number]["table"]>) {
+  return el(
+    "div",
+    { class: "table-wrap" },
+    el(
+      "table",
+      { class: "ref-table" },
+      ...(table.headers
+        ? [
+            el(
+              "thead",
+              {},
+              el("tr", {}, el("th", {}, table.headers[0]), el("th", {}, table.headers[1])),
+            ),
+          ]
+        : []),
+      el(
+        "tbody",
+        {},
+        ...table.rows.map(([col1, col2]) =>
+          el("tr", {}, el("td", {}, ...inline(el, col1)), el("td", {}, ...inline(el, col2))),
+        ),
+      ),
+    ),
+  )
+}
+
 function sectionView(el: El, section: Article["sections"][number]) {
-  const { id, title, body, code, file, note, demo, subsection } = section
+  const { id, title, body, code, file, note, callout, table, list, demo, subsection } = section
   return el(
     "section",
     { id, class: subsection ? "doc-section subsection" : "doc-section" },
     el(subsection ? "h3" : "h2", {}, el("a", { href: `#${id}` }, title)),
     ...body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
+    ...(list ? [el("ul", { class: "doc-list" }, ...list.map((item) => el("li", {}, ...inline(el, item))))] : []),
+    ...(table ? [tableBlock(el, table)] : []),
     ...(code ? [codeBlock(el, file ?? "TypeScript", code)] : []),
     ...(demo === "route" ? [trailControls(el)] : []),
-    ...(note ? [el("aside", { class: "note" }, icon(el, "book"), el("p", {}, ...inline(el, note)))] : []),
+    ...(callout ? [calloutBlock(el, callout.kind, callout.body)] : []),
+    ...(note ? [calloutBlock(el, "note", note)] : []),
   )
 }
 
@@ -403,23 +614,7 @@ export function articlePage(el: El, article: Article) {
         el(
           "header",
           { class: "article-header" },
-          el(
-            "div",
-            { class: "article-meta" },
-            el("span", { class: "article-group" }, article.group),
-            el(
-              "button",
-              {
-                type: "button",
-                class: "copy-page enhanced",
-                "data-copy-page": article.slug,
-                title: "Copy page as Markdown",
-                "aria-label": "Copy page as Markdown",
-              },
-              icon(el, "copy"),
-              el("span", { "aria-live": "polite" }, "Copy page"),
-            ),
-          ),
+          el("span", { class: "article-group" }, article.group),
           el("h1", { tabindex: -1, "data-router-focus": true }, article.title),
           el("p", { class: "lead" }, ...inline(el, article.summary)),
         ),
@@ -454,6 +649,18 @@ export function articlePage(el: El, article: Article) {
       el(
         "aside",
         { class: "toc" },
+        el(
+          "button",
+          {
+            type: "button",
+            class: "copy-page enhanced",
+            "data-copy-page": article.slug,
+            title: "Copy page as Markdown",
+            "aria-label": "Copy page as Markdown",
+          },
+          icon(el, "copy"),
+          el("span", { "aria-live": "polite" }, "Copy as markdown"),
+        ),
         el("nav", { "aria-label": "On this page" }, el("h2", {}, "On this page"), ...sectionLinks()),
       ),
     ),

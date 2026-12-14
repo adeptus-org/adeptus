@@ -9,7 +9,7 @@ import { MarketList, MarketDetail, MarketTrades, marketStatsTag } from "./data"
 const productsUrl = (import.meta.env.VITE_MARKET_REST_ORIGIN ?? "https://api.exchange.coinbase.com") + "/products"
 const productPath = (id: string) => "/" + encodeURIComponent(id)
 
-const networkError = () => failure("network", "No se pudo leer la respuesta de Coinbase.")
+const networkError = () => failure("network", "Could not read the response from Coinbase.")
 const request = Effect.fn("Coinbase.get")(
   function*<A>(path: string, schema: Schema.Codec<A, unknown>, ctx: Query.Fetch) {
     const client = HttpClient.withScope(yield* HttpClient.HttpClient)
@@ -17,12 +17,12 @@ const request = Effect.fn("Coinbase.get")(
       headers: { "user-agent": "Adeptus-Market/0.1" },
     })).pipe(Effect.mapError(networkError))
     yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.mapError(() => failure("http", `Coinbase respondió con HTTP ${response.status}.`, response.status)),
+      Effect.mapError(() => failure("http", `Coinbase returned HTTP ${response.status}.`, response.status)),
     )
     // Keep read failures distinct from malformed JSON and schema violations.
     const body = yield* response.text.pipe(Effect.mapError(networkError))
     const value = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body).pipe(
-      Effect.mapError(() => failure("invalid-data", "La respuesta de Coinbase tiene un formato inesperado.")),
+      Effect.mapError(() => failure("invalid-data", "Coinbase returned data in an unexpected format.")),
     )
     ctx.respond(new Headers(response.headers))
     return value
@@ -30,7 +30,7 @@ const request = Effect.fn("Coinbase.get")(
   Effect.scoped,
   Effect.timeoutOrElse({
     duration: "12 seconds",
-    orElse: () => Effect.fail(failure("timeout", "Coinbase tardó más de 12 segundos en responder.")),
+    orElse: () => Effect.fail(failure("timeout", "Coinbase did not respond within 12 seconds.")),
   }),
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.provideService(FetchHttpClient.RequestInit, { credentials: "omit" }),
@@ -42,7 +42,7 @@ export const MarketById = Query.define("public/MarketById", {
   error: MarketError,
   fetch: Effect.fnUntraced(function*({ id }, ctx) {
     const market = yield* request(productPath(id), Market, ctx)
-    if (market.id !== id) return yield* failure("invalid-data", "Coinbase respondió con otro mercado.")
+    if (market.id !== id) return yield* failure("invalid-data", "Coinbase returned a different market.")
     return market
   }),
 })

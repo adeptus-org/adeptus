@@ -3,12 +3,12 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
-import { InitialDatum, ShippedEntry, type ReceivedLate } from "../src/core/ServerPayload"
+import { ShippedEntry, type ReceivedLate } from "../src/core/ServerPayload"
 import { matchChain, rootsOf } from "../src/core/route/Route"
 import * as Shipped from "../src/core/router/firstscreen/Shipped"
 import { ownState } from "../src/core/router/history/Entry"
-import { datumAt, entryAt } from "../src/server/document/PayloadTiming"
-import { onceAnswers, sharedReads } from "../src/server/document/RenderPayload"
+import { entryAt } from "../src/server/document/PayloadTiming"
+import { branchEntry, sharedReads } from "../src/server/document/RenderPayload"
 import { layerMemory, memoryCache } from "./support/defaults"
 import { headless } from "./support/headless"
 
@@ -214,29 +214,20 @@ it.each([
     })
     const routes = Route.tree(shared ? [{ path: "/", layout, index: page }] : [{ path: "/", route: page }])
     const key = yield* source.keyOfEffect({})
-    const base = { key, query: source.definition.name, lifetime: timing, at: 1000 }
-    const datum = Schema.fromJsonString(InitialDatum)
-    const inline = entryAt({ ...base, result: { _tag: "Success", value: "old" } }, 1500)
-    // A shared value can exhaust its freshness before onceAnswers merges
-    // the levels, or later while the document is being serialized.
+    // A shared value can exhaust its freshness before the levels are
+    // combined, or later while the document is being serialized.
     const chain = Option.getOrThrow(yield* matchChain(rootsOf(routes), new URL("https://app.test/")))
     if (chain.page._tag !== "Decoded") throw new Error("expected a decoded page")
     const levels = [...chain.layouts, chain.page]
     const now = yield* Clock.currentTimeMillis
-    const [prepared] = yield* onceAnswers(
-      sharedReads(levels.map(({ route }) => ({
-        key, routeId: route.id, lifetime: timing, at: shared ? now - 500 : now,
-        data: "old", keep: false, storable: true, builtFrom: [], inputs: [],
-      }))),
-      levels.map(at => ({ at, query: Route.query(source, {}) })),
-      { entries: [], pending: [] },
-    )
-    const initial = datumAt(prepared, shared ? now : now + 500)
+    const reads = sharedReads(levels.map(({ route }) => ({
+      key, routeId: route.id, lifetime: timing, at: shared ? now - 500 : now,
+      data: "old", storable: true, inputs: [],
+    })))
+    const { entry } = Option.getOrThrow(yield* branchEntry(reads)({ key, query: Route.query(source, {}) }))
+    const initial = entryAt(entry, shared ? now : now + 500)
     const router = yield* Router.make({
-      routes,
-      hydrate: cache === memoryCache
-        ? { identity: "", entries: [inline] }
-        : { identity: "", entries: [], initialData: [Schema.decodeUnknownSync(datum)(Schema.encodeSync(datum)(initial))] },
+      routes, hydrate: { identity: "", entries: [Schema.decodeUnknownSync(wire)(Schema.encodeSync(wire)(initial))] },
     })
     yield* router.firstScreen
     yield* settle

@@ -103,6 +103,9 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
       "previous key": event.previousKey ?? "—", "next key": event.nextKey ?? "—",
     }),
     NavigationEnded: ({ navigation, outcome }) => ({ navigation, outcome }),
+    ActionRun: ({ run, intent, status, fieldsRedacted }) => ({
+      run, intent, status, ...(fieldsRedacted && { "form fields": "removed" }),
+    }),
     OptimisticUpdated: ({ phase }) => ({ phase }),
     RouterPhaseRecorded: ({ navigation, fiberId, phase, label }) => ({
       navigation, fiber: fiberId, phase, target: label,
@@ -165,6 +168,7 @@ export const measurementFields = (event: Journal.RouterEvent) =>
 export const matchesEntry = (entry: TimelineEntry, query: string): boolean => {
   const { row, raw } = entry
   const includes = (field?: string) => field?.toLowerCase().includes(query)
+  if ("_tag" in raw && raw._tag === "ActionRun" && raw.server?.phases.some(({ phase }) => includes(`phase=${phase}`))) return true
   return [row.title, row.detail, row.tag, row.kind, row.badge, entry.key, entry.route].some(includes) ||
     ("_tag" in raw && (includes(raw._tag) || Object.entries(raw).some(([k,v]) =>
       (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && includes(`${k}=${v}`)) || measurementFields(raw).some(([name, value]) => includes(`${name} ${value}`))))

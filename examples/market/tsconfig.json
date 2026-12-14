@@ -23,6 +23,7 @@
     "test",
     "vite.config.ts",
     "streaming",
-    "cloud"
+    "cloud",
+    "cloudflare.config.ts"
   ]
 }

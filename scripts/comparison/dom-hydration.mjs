@@ -1,6 +1,21 @@
 import assert from "node:assert/strict"
 import { setTimeout as delay } from "node:timers/promises"
 
+// WebKit can wait for EOF before running a parser-inserted module. Tests that
+// hold back the trades response need the same module to run while HTML streams.
+export async function startDuringStream(page) {
+  if (page.context().browser().browserType().name() !== "webkit") return
+  await page.waitForFunction(() => document.getElementById("router-state"), undefined, { polling: 20 })
+  await page.evaluate(() => {
+    const entry = document.querySelector('script[type="module"][src]')
+    const start = document.createElement("script")
+    start.type = "module"
+    start.nonce = entry.nonce
+    start.src = entry.src
+    document.head.append(start)
+  })
+}
+
 // Only element objects are counted. #view itself is checked separately from
 // its descendants, so a stable mount point cannot conceal wholesale replacement.
 export async function hydration(browser, site, fixture) {
@@ -37,6 +52,7 @@ export async function hydration(browser, site, fixture) {
     })
     const logOffset = fixture.log.length
     scripts.resolve()
+    await startDuringStream(page)
     await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
     const result = await before.evaluate(({ selectors, nodes, elements }) => {
       const after = new Set(document.querySelectorAll("#view *"))

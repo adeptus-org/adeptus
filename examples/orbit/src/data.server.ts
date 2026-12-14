@@ -20,7 +20,7 @@ const receive = (args: typeof Attitude.args.Type, index: 0 | 1 | 2, reading: str
     const delay = delays(mode, run)[index]
     const start = yield* Clock.currentTimeMillis
     yield* Effect.sleep(delay)
-    yield* Effect.fail(new OrbitError({ message: "Sensor térmico desconectado" })).pipe(
+    yield* Effect.fail(new OrbitError({ message: "Temperature sensor disconnected" })).pipe(
       Effect.when(Effect.succeed(mode === "fault" && index === 1)),
     )
     const at = yield* Clock.currentTimeMillis
@@ -46,17 +46,17 @@ export const reads = Layer.mergeAll(
       })
     }),
   ),
-  Attitude.toLayer((args) => receive(args, 0, "98,2°")),
+  Attitude.toLayer((args) => receive(args, 0, "98.2°")),
   Thermal.toLayer((args, { respond }) =>
     Effect.gen(function* () {
       respond(new Headers({ "Cache-Control": "private, max-age=8, must-revalidate" }))
-      return yield* receive(args, 1, "18,6 °C")
+      return yield* receive(args, 1, "18.6 °C")
     }),
   ),
   Spectrum.toLayer((args, { respond }) =>
     Effect.gen(function* () {
       respond(new Headers({ "Cache-Control": spectrumPolicy(args.mode) }))
-      return yield* receive(args, 2, "8,2 GHz")
+      return yield* receive(args, 2, "8.2 GHz")
     }),
   ),
 )

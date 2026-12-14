@@ -1,5 +1,6 @@
-import { Duration, Effect, Match as Matching, Option, Predicate, Result, Schema } from "effect"
+import { Duration, Effect, Match as Matching, Option, Predicate, Schema } from "effect"
 import type { Layer } from "effect"
+import type { RouteId } from "../Ids"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
 import { buildAction } from "./Actions"
@@ -10,17 +11,17 @@ import type { MountedProvider } from "./BranchSpec"
 import * as Keys from "./Keys"
 import * as Loader from "./Loader"
 import { RouteDescriptor } from "./Mount"
-import type { MountRole } from "./Mount"
+import type { MountPoint } from "./Mount"
 import * as Queries from "./Queries"
 import type { ParamsSchema, SearchSchema } from "./Schemas"
 import { routeResources } from "./Shapes"
-import type { DefinedRoute, MountedRoute } from "./Shapes"
+import type { AnyRoute, DefinedRoute, MountedRoute } from "./Shapes"
 import type { ErasedSpec, Resources, RouteOptions, SourceKind } from "./Spec"
 
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
 
-type NoLoad<T> = Omit<T, "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: never; readonly query?: never }
+export type NoLoad<T> = Omit<T, "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: never; readonly query?: never }
 
 const DEFAULT_STALE = Duration.seconds(30)
 
@@ -41,15 +42,14 @@ const emptyLoad = () => routeQuery(EmptyRouteData, {})
  *
  * ```ts
  * export const project = Route.define({
- *   id: "project",
  *   params: Schema.Struct({ id: ProjectId }),
  *   query: ({ params }) => Route.query(ProjectById, { id: params.id }),
  * })
  * ```
  */
 export function define<
-  const Id extends string,
   Data,
+  const Id extends RouteId | undefined = undefined,
   const S extends ParamsSchema | undefined = undefined,
   const SS extends SearchSchema | undefined = undefined,
   E = never,
@@ -64,7 +64,7 @@ export function define<
   spec: RouteOptions<Id, S, SS, Data, E, R, Res, Acts, GE, GR, P, Kind>,
 ): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, GE, GR, P, Kind extends true | "RouteQuery" ? true : false>
 export function define<
-  const Id extends string,
+  const Id extends RouteId | undefined = undefined,
   Data extends null = null,
   const S extends ParamsSchema | undefined = undefined,
   const SS extends SearchSchema | undefined = undefined,
@@ -77,6 +77,11 @@ export function define<
   spec: NoLoad<RouteOptions<Id, S, SS, Data, never, never, Res, Acts, GE, GR, P, undefined>>,
 ): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, GE, GR, P>
 export function define(options: ErasedSpec): unknown {
+  return descriptor(options)
+}
+
+/** Shared construction after the declaration's callbacks have been checked against their schemas. */
+export function descriptor(options: ErasedSpec): AnyRoute {
   const spec = Object.freeze({ ...options })
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
@@ -97,9 +102,10 @@ export function define(options: ErasedSpec): unknown {
   const keys = Keys.make({ spec, source, owner: () => route })
 
   /** The route at a path of a tree, with the routes under it. */
-  const mount = (path: string, role: MountRole, children: ReadonlyArray<MountedRoute>, search: ReadonlyArray<SearchSchema>): MountedRoute => {
+  const mount = (point: MountPoint): MountedRoute => {
+    const { id, path, role, children, search } = point
     return {
-      id: spec.id,
+      id,
       descriptor: route,
       dataSchema: spec.dataSchema,
       transport: spec.ssr && spec.dataSchema
@@ -115,9 +121,10 @@ export function define(options: ErasedSpec): unknown {
       persists: spec.persist === true,
       source,
       placementOf,
+      errorStatus: spec.errorStatus,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
-      keyOf: keys.forMount(path, role),
+      keyOf: keys.forMount(point),
       resourcesOf: resources,
       role,
       children,
@@ -129,13 +136,11 @@ export function define(options: ErasedSpec): unknown {
 
   const route = Object.assign(new RouteDescriptor(mount), {
     ...spec,
+    id: spec.id,
     params: spec.params,
     search: spec.search,
     load: Loader.direct(source),
-    cacheKeyResult: keys.cacheKeyResult,
-    // The synchronous facade: it throws what the Result says.
-    cacheKey: (address: { params: Values; search?: Values; url: URL }) => Result.getOrThrow(keys.cacheKeyResult(address)),
-    cacheKeyEffect: keys.cacheKeyEffect,
+    ...Option.match(Option.fromUndefinedOr(spec.id), { onNone: () => ({}), onSome: keys.direct }),
     [routeResources]: resources,
   })
   Object.freeze(route)

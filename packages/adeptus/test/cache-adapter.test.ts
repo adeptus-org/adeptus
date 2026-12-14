@@ -94,5 +94,6 @@ it.each([
   const handle = served(ServerRouter.handler(app, { cache }), shell)
   const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(await response.text()))
-  expect(payload.initialData?.[0]?.observes).toEqual({ queries })
+  expect(payload.entries[0]?.builtFrom).toEqual(queries.map(Query.tagOf))
+  expect(payload.initialData).toBeUndefined()
 })

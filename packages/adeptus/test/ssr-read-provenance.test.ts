@@ -66,7 +66,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
   expect(late.result).toEqual({ _tag: "Success", value: "same" })
   // Its own reuse window and dependencies, as its read told them: never the later revision's.
   expect(late.lifetime).toEqual({ freshFor: 0, usableFor: null })
-  expect(late.builtFrom ?? []).toEqual([original.keyOf({})])
+  expect(late.builtFrom ?? []).toEqual([Query.tagOf(original.definition.name)])
 })
 
 it("ships the data that decided a ready branch when another level's encoder lets a replacement commit", async () => {

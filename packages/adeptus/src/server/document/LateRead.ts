@@ -9,7 +9,8 @@ import { resourceFailure } from "../../core/router/screen/Failures"
 import type { LateEntry } from "../../core/ServerPayload"
 import type { CacheRead } from "../../core/store/Store"
 import { entryAt } from "./PayloadTiming"
-import { encodedSuccess, entryOf, failureOf, observations, shipped, SPENT } from "./RenderPayload"
+import { observations, publicEntry } from "./PayloadDependencies"
+import { encodedSuccess, entryOf, failureOf, shipped, SPENT } from "./RenderPayload"
 
 /** A resource of the first screen that the server loads: a query's entry. */
 export interface Pending {
@@ -49,7 +50,7 @@ export const prepareLate = Effect.fnUntraced(function*(pending: Pending, disclos
   const result = yield* Exit.match(read, {
     onSuccess: answer => Match.value(answer).pipe(
       Match.when({ storable: true }, () => Effect.map(shipped(key, query, answer), Option.map(({ entry, data }) =>
-        ready(data, now => entryAt(entry, now))))),
+        ready(data, now => publicEntry(entryAt(entry, now), disclosed))))),
       // Each SSR binding must authorize disclosure of a shared private value.
       Match.when(() => allowsNoStore(query) && pending.bindings.every(binding => allowsNoStore(binding.query)),
         () => Effect.map(encodedSuccess(query, answer.data), Option.map(value => ready(answer.data, () => ({

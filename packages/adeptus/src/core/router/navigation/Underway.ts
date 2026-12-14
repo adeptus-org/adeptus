@@ -44,7 +44,7 @@ export const make = () => {
       )
     })
 
-  return { nextNavigation, isNewest, idle, counted }
+  return { nextNavigation, isNewest, latest: () => MutableRef.get(started), idle, counted }
 }
 
 export type Underway = ReturnType<typeof make>

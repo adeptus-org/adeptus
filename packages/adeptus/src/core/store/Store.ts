@@ -59,5 +59,5 @@ export const layer: Layer.Layer<Store, never, Ports> = Layer.effect(Store, fromP
 export const ports = <E, R>(cache: Layer.Layer<Cache, E, R>): Layer.Layer<Ports, E, Exclude<R, Loads.Loads>> =>
   cache.pipe(Layer.provideMerge(Loads.layer))
 
-/** The cache that keeps nothing, and its loads: a router's default. */
-export const none: Layer.Layer<Ports> = ports(CacheNone)
+/** The cache that keeps nothing, and its loads. */
+export const none: Layer.Layer<Ports> = /* @__PURE__ */ ports(CacheNone)

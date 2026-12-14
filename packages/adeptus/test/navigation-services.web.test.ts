@@ -259,3 +259,112 @@ it("ServerRouter renders views using Navigator and RouterStatus with no extra re
   expect(html).toContain('data-ssr-href="/?tab=all"')
   expect(html).toContain("SSR Home")
 })
+
+it("keeps results scoped to the declared route even when intents or IDs coincide", async () => {
+  const editor = Route.define({
+    id: "editor",
+    actions: ({ action }) => ({ save: action({ run: () => Effect.succeed({ id: "ISS-4" }) }) }),
+  })
+  const other = Route.define({
+    id: "other",
+    actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(42) }) }),
+  })
+  const foreign = Route.define({
+    id: "editor",
+    actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(false) }) }),
+  })
+  const Feedback = Page.component({
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({
+      current: status.action("save"),
+      issue: status.action(editor, "save"),
+      number: status.action(other, "save"),
+      unmounted: status.action(foreign, "save"),
+    }),
+  }, (_props: {}, _services, ui, { current, issue, number, unmounted }) =>
+    ui.el("p", {}, [
+      current._tag === "Succeeded" ? JSON.stringify(current.result) : current._tag,
+      issue._tag === "Succeeded" ? issue.result.id : issue._tag,
+      number._tag === "Succeeded" ? number.result.toFixed() : number._tag,
+      unmounted._tag,
+    ].join("|")))
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: editor }, { path: "/other", route: other }]),
+    pages: {
+      editor: { views: { ready: Page.template(editor, (_, ui) => Feedback(ui, {})) } },
+      other: { views: { ready: Page.template(other, (_, ui) => Feedback(ui, {})) } },
+    },
+  })
+  const root = document.createElement("main")
+  const mounted = await Effect.runPromise(
+    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+  )
+  try {
+    const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
+    await Effect.runPromise(router.act(editor, "save", "/"))
+    await expect.poll(() => root.textContent).toBe('{"id":"ISS-4"}|ISS-4|Idle|Idle')
+    await Effect.runPromise(router.navigate("/other"))
+    await Effect.runPromise(router.act(other, "save", "/other"))
+    await expect.poll(() => root.textContent).toBe("42|Idle|42|Idle")
+  } finally {
+    await Effect.runPromise(mounted.close)
+  }
+})
+
+it("resets only the submitting form on success and preserves edits made in flight", async () => {
+  const root = document.createElement("main")
+  document.body.replaceChildren(root)
+  const gate = Effect.runSync(Deferred.make<void>())
+  const editor = Route.define({
+    id: "editor",
+    actions: ({ action }) => ({
+      save: action({
+        run: ({ input }) => input.title === "refuse" ? Effect.fail("invalid")
+          : input.title === "wait" ? Deferred.await(gate) : Effect.void,
+        invalidates: () => [],
+      }),
+    }),
+  })
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: editor }]),
+    pages: { editor: { views: { ready: Page.template(editor, (page, ui) =>
+      ui.el("div", {}, ...["one", "two"].map(name =>
+        ui.el("form", { id: name },
+          ui.el("input", { name: "title", value: "initial" }),
+          ui.el("button", { ...page.intent("save"), ref: Page.resetOnSuccess() }, "Save"))))) } } },
+  })
+  const mounted = await Effect.runPromise(
+    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+  )
+  try {
+    const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
+    const button = root.querySelector("button")!
+    const input = root.querySelector("input")!
+    const other = root.querySelector<HTMLInputElement>("#two input")!
+    other.value = "other"
+    const send = (title: string) => {
+      input.value = title
+      const fields = new FormData()
+      fields.set("intent", "save")
+      fields.set("title", title)
+      return router.submit("/", fields, button)
+    }
+    await Effect.runPromise(Effect.exit(send("refuse")))
+    expect(input.value).toBe("refuse")
+    await Effect.runPromise(send("success"))
+    expect(input.value).toBe("initial")
+    expect(other.value).toBe("other")
+    const pending = Effect.runFork(send("wait"))
+    await expect.poll(() => button.getAttribute("aria-busy")).toBe("true")
+    input.value = "new draft"
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    await Effect.runPromise(Deferred.succeed(gate, undefined))
+    await Effect.runPromise(Fiber.join(pending))
+    expect(input.value).toBe("new draft")
+  } finally {
+    await Effect.runPromise(mounted.close)
+    root.remove()
+  }
+})

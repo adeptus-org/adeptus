@@ -16,13 +16,13 @@ export async function activityApi(request: Request, served: ActivityStats): Prom
   }
   served.full++
   const at = new Date(bucket * 5000)
-  const when = at.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  const when = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })
   return Response.json({
     generatedAt: when,
     items: [
-      { when: `Hoy, ${when}`, what: "Órbita: nueva versión del cartel principal" },
-      { when: "Ayer, 18:05", what: "Atlas: pruebas de color del tercer recorrido" },
-      { when: "Martes", what: "Prisma: sesión de fotos con fondos translúcidos" },
+      { when: `Today, ${when}`, what: "Orbit: Updated the main poster" },
+      { when: "Yesterday, 6:05 PM", what: "Atlas: Prepared color proofs for the third route" },
+      { when: "Tuesday", what: "Prism: Shot photos against translucent backdrops" },
     ],
   }, { headers })
 }

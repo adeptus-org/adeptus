@@ -23,7 +23,7 @@ mounted.then(
   (error: unknown) => {
     const view = document.querySelector<HTMLElement>("#view") ?? document.body
     view.setAttribute("role", "alert")
-    view.textContent = error instanceof Error ? error.message : "No se pudo iniciar Atmósfera."
+    view.textContent = error instanceof Error ? error.message : "Atmosphere couldn’t start."
   },
 )
 

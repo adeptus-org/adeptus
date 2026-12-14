@@ -27,7 +27,7 @@ mounted.then(() => {
     notice.className = "compatibility-note"
     notice.setAttribute("role", "status")
     if (view.querySelector('[data-testid="catalog"], [data-testid="detail"]')) {
-      notice.textContent = "Vista del servidor. Puedes navegar por las fichas. El canal en vivo requiere la API de navegación del navegador."
+      notice.textContent = "You can browse market summaries on this server-rendered page. Live trades require a browser that supports the Navigation API."
       view.prepend(notice)
       // The server accepts GET document requests. Refresh stays usable without the router.
       const form = view.querySelector<HTMLFormElement>("form.refresh")
@@ -42,7 +42,7 @@ mounted.then(() => {
     return
   }
   view.setAttribute("role", "alert")
-  view.textContent = error instanceof Error ? error.message : "No se pudo iniciar Adeptus."
+  view.textContent = error instanceof Error ? error.message : "Adeptus could not start."
 })
 if (import.meta.hot) {
   import.meta.hot.accept()

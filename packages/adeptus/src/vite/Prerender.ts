@@ -1,0 +1,105 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { Schema } from "effect"
+import type { Plugin } from "vite"
+import { directivesOf } from "../core/cache/Freshness"
+import { serverModule } from "./Dispatch"
+
+const pageState = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  identity: Schema.String,
+  rendered: Schema.Boolean,
+  screen: Schema.String,
+  pending: Schema.Array(Schema.Unknown),
+})))
+const payload = /<script type="application\/json" id="router-state"[^>]*>([^<]*)<\/script>/
+const origin = "http://prerender.local"
+
+function fileFor(pathname: string): string {
+  if (pathname === "/") return "index.html"
+  if (!pathname.startsWith("/") || pathname.includes("//") || /[?#\\]/.test(pathname)) {
+    throw new Error("Expected an absolute pathname, received " + pathname)
+  }
+  const segments = pathname.replace(/\/$/, "").slice(1).split("/").map(decodeURIComponent)
+  for (const part of segments) {
+    if (!part || part === "." || part === ".." || /[\\/:\0]/.test(part)) {
+      throw new Error("Invalid static path " + pathname)
+    }
+  }
+  return join(...segments, "index.html")
+}
+
+function documentFor(pathname: string, html: string, hydrate: boolean, missing: boolean) {
+  const match = payload.exec(html)
+  if (!match) throw new Error("Missing Adeptus document payload for " + pathname)
+  const state = pageState(match[1])
+  if (state.identity) throw new Error("Cannot publish a session-specific page at " + pathname)
+  if (!state.rendered || state.screen !== (missing ? "NotFound" : "Ready")) {
+    throw new Error("Cannot prerender " + pathname + " (" + state.screen +
+      "). Each loader in the branch needs a public query or ssr: true and dataSchema.")
+  }
+  if (hydrate) {
+    // A directory host may serve /trail as /trail/ or /trail/index.html.
+    // Record the actual route before the async client script can run.
+    if (missing) return html
+    const path = encodeURIComponent(new URL(pathname, origin).pathname)
+    return html.replace(/<html\b/i, tag => tag + ' data-adeptus-static="' + path + '"')
+  }
+  if (state.pending.length) throw new Error("Deferred data at " + pathname + " requires hydration or a blocking loader.")
+  return html.replace(match[0], "")
+}
+
+/** Build public documents only after both environments have finished. */
+export async function prerender(directory: string, entryFile: string, paths: readonly string[] | undefined, hydrate: boolean) {
+  const source = await import(pathToFileURL(entryFile).href + "?build=" + crypto.randomUUID())
+  const entry = serverModule(source)
+  try {
+    const listed = paths ?? Schema.decodeUnknownSync(Schema.Array(Schema.String))(source.pagePaths)
+    if (!listed.includes("/")) throw new Error("Static sites must include / in pagePaths or prerender.")
+    const shell = await readFile(join(directory, "index.html"), "utf8")
+    const outputs = new Set<string>()
+    for (const pathname of [...listed, "/404.html"]) {
+      const missing = pathname === "/404.html"
+      const file = missing ? "404.html" : fileFor(pathname)
+      if (outputs.has(file)) throw new Error("Multiple static URLs target " + file)
+      outputs.add(file)
+      const response = await entry.render(new Request(new URL(pathname, origin)), shell)
+      const html = await response.text()
+      const policy = directivesOf(response.headers.get("cache-control") ?? "")
+      if (policy.has("private") || policy.has("no-store") ||
+          /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i.test(response.headers.get("vary") ?? "")) {
+        throw new Error("Cannot publish a private response at " + pathname +
+          ". Static pages require public reads and a public cache policy in custom server entries.")
+      }
+      if (response.status !== (missing ? 404 : 200) || response.headers.has("set-cookie") ||
+          response.headers.get("content-security-policy")?.includes("nonce-")) {
+        throw new Error("Cannot publish " + pathname + " (HTTP " + response.status +
+          "). Check redirects, request-specific cookies and nonces.")
+      }
+      const document = documentFor(pathname, html, hydrate, missing)
+      const destination = join(directory, file)
+      await mkdir(dirname(destination), { recursive: true })
+      await writeFile(destination, document, { flag: file === "index.html" ? "w" : "wx" })
+    }
+  } finally {
+    await entry.dispose?.()
+  }
+}
+
+export const staticPreview: Plugin["configurePreviewServer"] = (server) => {
+  const directory = resolve(server.config.root, server.config.build.outDir)
+  server.middlewares.use((req, _res, next) => {
+    const url = new URL(req.url ?? "/", "http://localhost")
+    if (url.pathname.endsWith("/") || !/\.[^/]+$/.test(url.pathname)) {
+      req.url = url.pathname.replace(/\/$/, "") + "/index.html" + url.search
+    }
+    next()
+  })
+  return () => {
+    server.middlewares.use((req, res, next) => {
+      if (!/text\/html|\*\/\*/.test(req.headers.accept ?? "*/*")) return next()
+      void readFile(join(directory, "404.html")).then(html =>
+        res.writeHead(404, { "content-type": "text/html; charset=utf-8" }).end(html), next)
+    })
+  }
+}

@@ -26,7 +26,7 @@ const projectEdit = Route.define({ id: "project-edit", params, load: ({ params }
 const projectNew = Route.define({ id: "project-new", load: () => Effect.succeed("new") })
 const bySlug = Route.define({ id: "by-slug", params: Schema.Struct({ slug: Schema.String }), load: () => Effect.void })
 
-const projects: TreeEntry = { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] }
+const projects: TreeEntry = { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "edit", route: projectEdit }] }
 
 /** What a tree that cannot be made throws, or null. */
 const refusal = (entries: ReadonlyArray<TreeEntry>) => {
@@ -64,8 +64,8 @@ it("checks each parameter name when the path comes from a widened entry", () => 
 })
 
 it("compares whole paths: a layout's child and a page at the top with the same URLs", () => {
-  const error = refusal([projects, { path: "/projects/:id/editar", route: landingAt }])
-  expect(error).toMatchObject({ _tag: "InvalidTree", collisions: [{ routeIds: ["project-edit", "landing-at"], paths: ["/projects/:id/editar", "/projects/:id/editar"] }] })
+  const error = refusal([projects, { path: "/projects/:id/edit", route: landingAt }])
+  expect(error).toMatchObject({ _tag: "InvalidTree", collisions: [{ routeIds: ["project-edit", "landing-at"], paths: ["/projects/:id/edit", "/projects/:id/edit"] }] })
 })
 const landingAt = Route.define({ id: "landing-at", params, load: () => Effect.void })
 
@@ -94,7 +94,7 @@ it("links a page under its layout, and the link leads back to that page under th
   Effect.runPromise(Effect.gen(function*() {
     const tree = Route.tree([{ path: "/", route: catalog }, projects])
     const href = tree.href(projectEdit, { id: "7" })
-    expect(href).toBe("/projects/7/editar")
+    expect(href).toBe("/projects/7/edit")
     expect(tree.href(catalog)).toBe("/")
     const chain = Option.getOrThrow(yield* matchChain(rootsOf(tree), new URL(href, "https://app.test")))
     expect(chain.layouts.map((layout) => layout.route.id)).toEqual(["project-layout"])
@@ -105,7 +105,7 @@ it("keeps the layout, and its key, while its pages change", () =>
   Effect.runPromise(Effect.gen(function*() {
     let layoutLoads = 0
     const counted = Route.define({ id: "counted", params, key: ({ params }) => `counted:${params.id}`, load: () => Effect.sync(() => ++layoutLoads) })
-    const tree = Route.tree([{ path: "/projects/:id", layout: counted, index: project, children: [{ path: "editar", route: projectEdit }] }])
+    const tree = Route.tree([{ path: "/projects/:id", layout: counted, index: project, children: [{ path: "edit", route: projectEdit }] }])
     const memory = yield* Navigation.makeMemory("https://app.test/projects/7")
     const router = yield* Router.make({ routes: tree }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* router.firstScreen
@@ -147,11 +147,11 @@ const linkingPages = {
   "titled-edit": { views: { ready: (props: Page.Props<typeof titledEdit, "ready">) => props.document.createTextNode(props.data) } },
 }
 const appA = WebRouter.define({
-  router: routerOf([{ path: "/projects/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }]),
+  router: routerOf([{ path: "/projects/:id", layout: titled, index: titledIndex, children: [{ path: "edit", route: titledEdit }] }]),
   pages: linkingPages,
 })
 const appB = WebRouter.define({
-  router: routerOf([{ path: "/archive/:id", layout: titled, index: titledIndex, children: [{ path: "editar", route: titledEdit }] }]),
+  router: routerOf([{ path: "/archive/:id", layout: titled, index: titledIndex, children: [{ path: "edit", route: titledEdit }] }]),
   pages: linkingPages,
 })
 
@@ -167,8 +167,8 @@ const mounted = <Routes extends AnyRoute, Reads, Layouts extends AnyRoute, Self>
 
 it("links one route at the path each app gives it, and reads each router only by its own app", () =>
   Effect.runPromise(Effect.provide(Effect.gen(function*() {
-    expect(appA.href(titledEdit, { id: "7" })).toBe("/projects/7/editar")
-    expect(appB.href(titledEdit, { id: "7" })).toBe("/archive/7/editar")
+    expect(appA.href(titledEdit, { id: "7" })).toBe("/projects/7/edit")
+    expect(appB.href(titledEdit, { id: "7" })).toBe("/archive/7/edit")
     const scope = yield* Scope.make()
     const context = yield* mounted(appA, "https://app.test/projects/7", document.createElement("main"), scope)
     const own = yield* Effect.exit(Effect.provide(appA.router, context))
@@ -188,7 +188,7 @@ it("draws the same links on a server and in the browser, from the same app", () 
     const scope = yield* Scope.make()
     yield* mounted(appB, "https://app.test/archive/7", host, scope)
     yield* Effect.promise(() => expect.poll(() => host.querySelector("a")).not.toBeNull())
-    expect(server).toBe("/archive/7/editar")
+    expect(server).toBe("/archive/7/edit")
     expect(host.querySelector("a")?.getAttribute("href")).toBe(server)
     yield* Scope.close(scope, Exit.void)
   }), headless)))

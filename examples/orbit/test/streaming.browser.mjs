@@ -212,7 +212,7 @@ async function measure(browser, base, mode, holdClient = false) {
       assert.deepEqual(network, ["spectrum"])
       assert.ok(mcp.spectrum.some((e) => e.source === "network" && e.storable === false))
       assert.ok(!patches.includes("spectrum"))
-      assert.ok(!html.includes("8,2 GHz"))
+      assert.ok(!html.includes("8.2 GHz"))
       assert.deepEqual(patches, ["thermal", "attitude"])
       // A running client need not wait for the much slower Attitude reading.
       if (clientReady < documentEnd) assert.ok(spectrum[0].start - start < documentEnd)
@@ -237,14 +237,14 @@ async function measure(browser, base, mode, holdClient = false) {
       assert.deepEqual(patches, ["spectrum", "thermal", "attitude"])
       assert.deepEqual(visible, patches)
       assert.equal(late[0].entry.result._tag, "Once")
-      assert.equal(late[0].entry.result.value.reading, "8,2 GHz")
+      assert.equal(late[0].entry.result.value.reading, "8.2 GHz")
       assert.equal(spectrumEvent.outcome, "arrived")
       assert.equal(spectrumEvent.once, true)
       assert.ok(mcp.spectrum.some((e) => e.source === "stream" && e.storable === false))
       // Navigate away and restore the exact same key from history. The document
       // may have supplied the first screen, but it cannot satisfy this new read.
-      await page.locator('nav a[href="/operaciones"]').click()
-      await page.waitForURL(base + "operaciones")
+      await page.locator('nav a[href="/operations"]').click()
+      await page.waitForURL(base + "operations")
       const [fresh] = await Promise.all([
         page.waitForResponse((r) => new URL(r.url()).pathname === "/lab-api/spectrum", { timeout: 5000 }),
         page.goBack(),
@@ -300,7 +300,7 @@ try {
   const base = server.resolvedUrls.local[0]
   browser = await chromium.launch()
   // Prime Vite without including a prior tab's journal in any measurement.
-  await (await fetch(base + "operaciones")).text()
+  await (await fetch(base + "operations")).text()
   for (const mode of ["cacheable", "reverse", "client", "once", "zero", "random"]) await measure(browser, base, mode)
   for (const mode of ["once", "zero"]) await measure(browser, base, mode, true)
 } finally {

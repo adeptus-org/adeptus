@@ -15,7 +15,7 @@ const bindRefresh = Page.ref<HTMLFormElement>()((form, tools) =>
     const retry = form.querySelector<HTMLButtonElement>('[data-testid="retry-action"]')!
     tools.submitState(submit, (state) => {
       feedback.dataset.state = state._tag
-      feedback.textContent = state._tag === "Pending" ? "Actualizando…" : state._tag === "Failed" ? state.message : ""
+      feedback.textContent = state._tag === "Pending" ? "Refreshing…" : state._tag === "Failed" ? state.message : ""
       retry.hidden = state._tag !== "Failed"
       retry.onclick = state._tag === "Failed" ? state.retry : null
     })
@@ -32,25 +32,25 @@ function marketSummary(el: ElementBuilder, market: Market, stats: MarketStats) {
   }
   return el("div", { class: "panel" },
     el("dl", { class: "metrics" },
-      metric(`Último precio · ${market.quote_currency}`, usd.format(Number(stats.last))),
-      metric("Mínimo", usd.format(Number(stats.low))),
-      metric("Máximo", usd.format(Number(stats.high))),
-      metric(`Volumen · ${market.base_currency}`, units.format(Number(stats.volume))),
+      metric(`Last price · ${market.quote_currency}`, usd.format(Number(stats.last))),
+      metric("Low", usd.format(Number(stats.low))),
+      metric("High", usd.format(Number(stats.high))),
+      metric(`Volume · ${market.base_currency}`, units.format(Number(stats.volume))),
     ),
   )
 }
 
 function refreshForm(el: ElementBuilder, id: string, action: string) {
   return el("form", { id, class: "refresh", method: "post", action, ref: bindRefresh() },
-    el("button", { class: "secondary", type: "submit", name: "intent", value: "refresh" }, "Actualizar cotización"),
+    el("button", { class: "secondary", type: "submit", name: "intent", value: "refresh" }, "Refresh quote"),
     el("span", { class: "action-feedback", role: "status", "data-testid": "action-feedback" }),
-    el("button", { class: "secondary", type: "button", hidden: true, "data-testid": "retry-action" }, "Reintentar"),
+    el("button", { class: "secondary", type: "button", hidden: true, "data-testid": "retry-action" }, "Retry"),
   )
 }
 
 function tradesTable(el: ElementBuilder, market: Market, trades: readonly Trade[]) {
-  if (!trades.length) return el("p", { class: "muted" }, "El mercado todavía no registra operaciones.")
-  const columns = ["Hora UTC", `Precio · ${market.quote_currency}`, `Cantidad · ${market.base_currency}`]
+  if (!trades.length) return el("p", { class: "muted" }, "No trades yet for this market.")
+  const columns = ["Time (UTC)", `Price · ${market.quote_currency}`, `Size · ${market.base_currency}`]
   const rows = trades.map(trade => el("tr", { key: trade.trade_id, "data-trade-id": trade.trade_id },
     el("td", {}, utc(trade.time)), el("td", {}, usd.format(Number(trade.price))), el("td", {}, units.format(Number(trade.size))),
   ))
@@ -67,21 +67,21 @@ export const detailView = Page.template(detail, (page, ui) => {
   const formId = `refresh-${id}`
 
   return el("section", { class: "page", "data-testid": "detail" },
-    marketLink(el, page.href(catalog), "← Todos los mercados", "mercados", "back"),
+    marketLink(el, page.href(catalog), "← All markets", "markets", "back"),
     el("header", { class: "intro" },
-      el("p", { class: "kicker" }, "Resumen de 24 horas"),
+      el("p", { class: "kicker" }, "24-hour summary"),
       marketHeading(el, id)),
     marketSummary(el, market, stats),
     el("div", { class: "actions" },
-      marketLink(el, page.href(live, { id }), "Ver en vivo →", "ver-vivo", "primary"),
+      marketLink(el, page.href(live, { id }), "Watch live →", "watch-live", "primary"),
       refreshForm(el, formId, page.href(detail, { id }))),
     el("section", { class: "panel recent" },
-      el("h2", {}, "Últimas operaciones"),
+      el("h2", {}, "Recent trades"),
       ui.stream(page.resources.trades, {
-        loading: () => el("p", { class: "muted", role: "status" }, "Cargando operaciones…"),
+        loading: () => el("p", { class: "muted", role: "status" }, "Loading trades…"),
         error: error => el("div", {},
           el("p", { class: "problem", role: "alert" }, error.message),
-          el("button", { class: "secondary", type: "button", ref: retryTrades({ id }) }, "Reintentar operaciones")),
+          el("button", { class: "secondary", type: "button", ref: retryTrades({ id }) }, "Retry trades")),
         ready: trades => tradesTable(el, market, trades),
       }, { "data-testid": "trades" })),
   )

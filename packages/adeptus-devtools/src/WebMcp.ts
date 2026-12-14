@@ -2,7 +2,7 @@ import { Boolean as Bool, Effect, Option, Predicate, type Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { Journal } from "@adeptus/core"
 import { journalPage } from "./JournalPage"
-import { makeMetadata } from "./Metadata"
+import { makeMetadata, withoutActionFields } from "./Metadata"
 import { readQuery, readTools } from "./Queries"
 
 export interface Tool {
@@ -59,7 +59,15 @@ export const makeJournal = (
   document: Document,
   options?: { readonly size?: number },
 ): Effect.Effect<Journal.Kept, never, Scope.Scope> => Effect.gen(function*() {
-  const kept = yield* Journal.make(options)
+  const storage = yield* Journal.make(options)
+  let cursor = 0
+  const kept: Journal.Kept = {
+    ...storage,
+    record: event => {
+      storage.record(withoutActionFields(event))
+      cursor++
+    },
+  }
   const available = Option.orElse(detect(document), () => detect(document.defaultView?.navigator))
   return yield* Option.match(available, {
     onNone: () => Effect.succeed(kept),
@@ -70,7 +78,6 @@ export const makeJournal = (
       )
       const { signal } = controller
       const metadata = makeMetadata()
-      let cursor = 0
       for (const { name, description, properties, required } of readTools) {
         register(context, {
           name, description,
@@ -89,13 +96,7 @@ export const makeJournal = (
           }),
         }, signal)
       }
-      return {
-        ...kept,
-        record: (event: Journal.RouterEvent) => {
-          kept.record(event)
-          cursor++
-        },
-      }
+      return kept
     }),
   })
 })

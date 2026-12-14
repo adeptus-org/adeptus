@@ -55,13 +55,13 @@ const makeLive = Effect.gen(function* () {
     yield* Effect.when(SubscriptionRef.set(shared, update.shared), Effect.succeed(changed))
     yield* SubscriptionRef.update(link, (was) => ({ ...was, ws: "online" as const, peers: update.peers }))
     yield* Match.value(update.result).pipe(
-      Match.when("saved", () => inform("Nota guardada · v" + update.shared.version)),
+      Match.when("saved", () => inform("Note saved · v" + update.shared.version)),
       Match.when("conflict", () =>
-        inform("Conflicto de versión. Otra consola editó la nota. Revisa la última versión."),
+        inform("Version conflict. Another console edited the note. Review the latest version."),
       ),
-      Match.when("invalid", () => inform("Nota inválida. Máximo 180 caracteres.")),
+      Match.when("invalid", () => inform("Invalid note. Use up to 180 characters.")),
       Match.when("sync", () =>
-        inform("Nota sincronizada · v" + update.shared.version).pipe(Effect.when(Effect.succeed(changed))),
+        inform("Note synced · v" + update.shared.version).pipe(Effect.when(Effect.succeed(changed))),
       ),
       Match.exhaustive,
     )
@@ -75,14 +75,14 @@ const makeLive = Effect.gen(function* () {
   const connect = (observers: Observers) => Effect.andThen(sse.connect(observers.sse), ws.connect(observers.ws))
   const save = Effect.fn("Orbit.save")(function* (note: string, version: number) {
     const command = validate({ note, version })
-    if (Option.isNone(command)) return yield* inform("Nota inválida. Máximo 180 caracteres.")
+    if (Option.isNone(command)) return yield* inform("Invalid note. Use up to 180 characters.")
     const socket = active.current
     if (!socket || socket.readyState !== WebSocket.OPEN)
-      return yield* inform("Sin conexión. Vuelve a intentarlo al reconectar.")
+      return yield* inform("Offline. Try again after reconnecting.")
     yield* Effect.try(() => socket.send(JSON.stringify(command.value))).pipe(
       Effect.match({
-        onFailure: () => "No se envió la nota. Inténtalo de nuevo.",
-        onSuccess: () => "Enviando…",
+        onFailure: () => "Couldn’t send the note. Try again.",
+        onSuccess: () => "Sending…",
       }),
       Effect.flatMap(inform),
     )

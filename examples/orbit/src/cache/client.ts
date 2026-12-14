@@ -19,8 +19,8 @@ const request = (url: string, options: RequestInit) =>
       new ProbeError({
         message:
           options.cache === "only-if-cached"
-            ? "Sin copia disponible o modo incompatible con este navegador."
-            : "Falló la conexión con el laboratorio.",
+            ? "No cached copy is available, or the browser doesn’t support this mode."
+            : "Couldn’t connect to the lab.",
       }),
   })
 
@@ -32,14 +32,14 @@ const read = <A>(response: Response, schema: Schema.Codec<A>) =>
     }),
   ).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-    Effect.mapError(() => new ProbeError({ message: "El laboratorio devolvió una respuesta inesperada." })),
+    Effect.mapError(() => new ProbeError({ message: "The lab returned an unexpected response." })),
   )
 
 const control = Effect.fn("Orbit.cache.control")(function* (path: string, options: RequestInit) {
   const response = yield* request(prefix + path, { ...options, cache: "no-store" })
   return yield* Bool.match(response.ok, {
     onTrue: () => read(response, Report),
-    onFalse: () => Effect.fail(new ProbeError({ message: "La sesión expiró. Reinicia la prueba para crear otra." })),
+    onFalse: () => Effect.fail(new ProbeError({ message: "Session expired. Reset the experiment to start a new session." })),
   })
 })
 
@@ -91,15 +91,15 @@ const trace = Effect.fn("Orbit.cache.read")(function* (before: Report, settings:
     Match.value(representation).pipe(
       Match.when(
         () => !response.ok,
-        () => "Fallo",
+        () => "Failed",
       ),
       Match.when(
         () => origin?.status === 304,
-        () => "Revalidada",
+        () => "Revalidated",
       ),
-      Match.when("reused", () => "Reutilizada"),
-      Match.when("new", () => "Nueva"),
-      Match.when("unobserved", () => "Sin evidencia"),
+      Match.when("reused", () => "Reused"),
+      Match.when("new", () => "New"),
+      Match.when("unobserved", () => "Unobserved"),
       Match.exhaustive,
     )
   const headers = Array.from(response.headers.entries()).filter(([name]) =>
@@ -149,7 +149,7 @@ export const initial = (): Model => ({
   mode: "default",
   directive: "default",
   target: "browser",
-  language: "es",
+  language: "en",
   report: null,
   busy: false,
   error: "",

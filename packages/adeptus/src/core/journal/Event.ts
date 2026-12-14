@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { ServerTiming } from "./ActionTiming"
 import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../Ids"
 import { ExpiryBatch } from "../cache/CacheContract"
 import { NavigationKind } from "../Navigation"
@@ -162,8 +163,12 @@ export const ActionRun = Schema.TaggedStruct("ActionRun", {
   intent: Schema.String,
   href: Schema.String,
   status: RunStatus,
+  /** Request-relative durations on the terminal event of a traced form. */
+  server: Schema.optionalKey(ServerTiming),
   /** The form's text fields, as it was sent: what a replay sends again. Told as it starts. */
   fields: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** DevTools removed the form inputs. Replaying an empty form could perform a different write. */
+  fieldsRedacted: Schema.optionalKey(Schema.Literal(true)),
   /** Structured Effect `Cause` summary when `status === "error"`. */
   cause: Schema.optionalKey(Schema.Array(CauseEntry)),
 })

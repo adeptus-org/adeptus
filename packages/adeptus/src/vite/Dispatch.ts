@@ -7,6 +7,7 @@ const callable = <F extends (...args: Array<never>) => unknown>() =>
 
 /** Validate the module from Vite or a dynamic import at the server boundary. */
 const Entry = Schema.Struct({
+  apiPrefixes: Schema.optional(Schema.Array(Schema.String)),
   render: callable<(request: Request, template: string) => Response | Promise<Response>>(),
   handleRequest: Schema.optional(callable<(request: Request, template: () => Promise<string>) =>
     Response | undefined | Promise<Response | undefined>>()),
@@ -29,10 +30,13 @@ type Target = "endpoint" | "document" | "pass"
 
 /** Only a document can fall through to SSR. Unknown paths within an API stay 404,
  * even if the browser asked for HTML. Vite keeps its assets and other middleware. */
-export const targetFor = (url: URL, method: string, accept: string | null, options: DispatchOptions): Target =>
+export const targetFor = (
+  url: URL, method: string, accept: string | null, options: DispatchOptions, entry?: Pick<ServerEntry, "apiPrefixes">,
+): Target =>
   Match.value(url.pathname).pipe(
     Match.withReturnType<Target>(),
-    Match.when(path => (options.apiPrefixes ?? defaultPrefixes).some(prefix => matchesPrefix(path, prefix)), () => "endpoint"),
+    Match.when(path => (options.apiPrefixes ?? defaultPrefixes).some(prefix => matchesPrefix(path, prefix)) ||
+      entry?.apiPrefixes?.some(prefix => matchesPrefix(path, prefix)) === true, () => "endpoint"),
     Match.when(path => asset.test(path), () => "pass"),
     Match.when(() => method !== "GET" && method !== "HEAD", () => "endpoint"),
     Match.when(() => listed(Accept, accept ?? "*/*").some(type => type === "text/html" || type === "*/*"), () => "document"),
@@ -50,5 +54,5 @@ export const respond = async (request: Request, entry: ServerEntry, template: ()
 
 /** Dispatch application endpoints first. Load the HTML shell only if the response needs it. */
 export function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>, options: DispatchOptions = {}): Promise<Response> {
-  return respond(request, entry, template, targetFor(new URL(request.url), request.method, request.headers.get("accept"), options))
+  return respond(request, entry, template, targetFor(new URL(request.url), request.method, request.headers.get("accept"), options, entry))
 }

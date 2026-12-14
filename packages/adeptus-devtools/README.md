@@ -4,7 +4,9 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
-From an Adeptus checkout, run `npm ci` and `npm run dev:docs`. The [DevTools guide](http://localhost:5178/docs/devtools) includes the local `@adeptus/devtools` and `@adeptus/ui` archives. Install both alongside `@adeptus/core` and `effect`. Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
+Install `@adeptus/devtools@0.1.1` and `@adeptus/ui@0.1.1` alongside `@adeptus/core@0.1.1` and `effect@4.2.0`. With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
+
+Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
 
 ```ts
 import { Devtools } from "@adeptus/devtools"
@@ -18,7 +20,7 @@ const mounted = start(app, {
 })
 ```
 
-Remove the old `routerPlugin({ devtools })` option. Import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `@adeptus/devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
+For a custom SSR server, import `devtoolsBridge`, `attachDevtoolsBridge` and `createBridgeStore` from `@adeptus/devtools/vite`. Install the bridge before the SSR handler for the pop-out, command endpoints and MCP.
 
 ```ts
 import { defineConfig } from "vite-plus"
@@ -29,6 +31,26 @@ export default defineConfig({ plugins: [devtoolsBridge(), routerPlugin()] })
 ```
 
 Restart a running Vite process after changing its plugin graph. Keep it on a trusted development host. The Vite API exposes the live journal and can navigate a tab, run simulations and invalidate data.
+
+## Follow a form submission
+
+Server timing is off by default. To enable it alongside the generated panel, set `adeptus({ devtools: { actions: true } })` in `vite.config.ts` and restart Vite. Submit a form with JavaScript enabled on the local Node dev server. Only enhanced POST requests on loopback can receive the timing header. Preview, Workers and custom hosts omit it.
+
+In **Timeline**, select the action marked **Server**. The row measures the browser's entire submission. **Server timing** shows how much time the server spent on each recorded phase, relative to the start of its own request. Overlapping bars can represent work inside the handler. Use **Isolate chain** to follow the submission through optimistic updates and any linked refreshes. In `get_trace` and `get_chain`, look for `server` on the final `ActionRun`.
+
+Database calls are opt-in. Wrap an Effect in the handler to time it, then search the timeline for `phase=database`.
+
+```ts
+import { ServerActions } from "@adeptus/core/server"
+
+const save = ServerActions.measure("database", saveName(input.name))
+```
+
+The optional categories are `database`, `service` and `external`. The timing header contains only fixed phase names and numbers, up to 32 measurements and 4 KiB. No trace lookup endpoint or shared identifier is needed. A browser extension or same-origin script can see the timings. Even a duration can reveal which branch ran.
+
+Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. Enabling timings also restricts the generated DevTools HTTP bridge to direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
+
+DevTools removes submitted fields before recording an action. To replay an exported Vitest test, replace each `"fieldsRedacted": true` in the recording with a `"fields"` object containing synthetic values.
 
 ## Inspect a recording
 
@@ -43,7 +65,7 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 
 A resource labeled **query producer** ran its query (`source=network` in the journal). A producer can compute locally. Even if it calls Fetch, the browser can satisfy the request from cache. For a single instrumented request, `LoaderEnded` and `ResourceReadRecorded` expose the status Fetch delivered. Fetch can present a 200 after the origin returned a 304.
 
-If your adapter can correlate an origin response to this exact attempt, record both observations together. For example, [Órbita's HTTP lab](../../examples/orbit/src/cache/README.md) checks a per-attempt receipt separately from the response body.
+If your adapter can correlate an origin response to this exact attempt, record both observations together. For example, [Orbit's HTTP lab](../../examples/orbit/src/cache/README.md) checks a per-attempt receipt separately from the response body.
 
 ```ts
 import { Http } from "@adeptus/devtools"
@@ -88,7 +110,7 @@ In **Channel history**, select a navigation marker to see which channels were op
 
 The **live** filter in Timeline shows `TransportRecorded` events. Search for `channelId=2`, `attempt=2` or `phase=gap`. Each channel has an independent clock and a count of accepted messages in retained windows. Only the opening latency draws a duration bar. Time spent waiting for messages stays outside navigation timing. Activity windows start with the first message, flush after one second or on close, and carry counts and optional sequence metadata. They contain no payload or link to a specific render.
 
-The DevTools and headless layers include `Transport.layer`. With a standalone enabled journal, provide `Transport.layer` once around the entire recording. It owns the counters for `scopeId` (one per call) and `channelId` (one per returned observer). An absent layer or a disabled journal returns inert observers. [Órbita](../../examples/orbit/src/shell.ts) selects the named export `noopTransport` at mount time in production. This keeps the [adapter](../../examples/orbit/src/live/transport.ts) independent of the build mode and lets Vite drop the recorder and its timers.
+The DevTools and headless layers include `Transport.layer`. With a standalone enabled journal, provide `Transport.layer` once around the entire recording. It owns the counters for `scopeId` (one per call) and `channelId` (one per returned observer). An absent layer or a disabled journal returns inert observers. [Orbit](../../examples/orbit/src/shell.ts) selects the named export `noopTransport` at mount time in production. This keeps the [adapter](../../examples/orbit/src/live/transport.ts) independent of the build mode and lets Vite drop the recorder and its timers.
 
 ## Inspect an element
 

@@ -1,102 +1,96 @@
 # Switchyard Supply
 
-Demo de navegación comercial con Adeptus. El catálogo contiene 14 productos ficticios y 23 imágenes WebP locales. Las rutas usan `Route.define`, las lecturas usan `Query.define` y las páginas usan `Page.template`. El servidor y el navegador montan la misma definición de `WebRouter`.
+Switchyard is a storefront built with Adeptus. Its catalog includes 14 fictional products and 23 local WebP images. The server and browser use the same WebRouter definition with typed routes, queries and page templates.
 
-## Workers de Cloudflare
+## Run locally
 
-La configuración define `adeptus-supply` para la tienda y `adeptus-supply-api` para el catálogo. Para probar ambos sin desplegar, usa el modo local de la siguiente sección.
-
-Al abrir una ficha directamente, el Worker de la tienda ejecuta las queries de Adeptus contra el Worker de la API por HTTPS y entrega el detalle en el HTML inicial. Al hidratar, el cliente adopta una vez el detalle enviado en el documento y conserva el DOM de la ficha. El catálogo y la bolsa se hidratan desde sus entradas de caché. Al elegir otro producto, el navegador pide su detalle directamente al dominio de la API. El catálogo contiene resúmenes y las variantes, la descripción y el inventario de cada producto llegan en su respuesta de detalle.
-
-La bolsa usa una cookie propia de la tienda. El navegador envía sus cambios al Worker de la tienda, que los reenvía por HTTPS a la API. Un Durable Object con SQLite conserva cada bolsa y serializa sus cambios. Las imágenes, el CSS y el JavaScript se sirven desde el Worker de la tienda.
-
-## Ejecutar
-
-Supply es un proyecto del workspace que declara `@adeptus/core` como dependencia. Instala las dependencias y compila el framework siguiendo el README de la raíz. Desde este directorio, inicia la tienda con Vite+.
+Install the workspace dependencies from the repository root with `npm ci`. In this directory, start the development server.
 
 ```sh
-SUPPLY_LOCAL_API=1 npm run dev
+npm run dev
 ```
 
-La tienda se abre en [127.0.0.1:5183](http://127.0.0.1:5183) con la API de desarrollo en el mismo proceso y las bolsas en memoria. Para usar la API desplegada, omite `SUPPLY_LOCAL_API` y configura `SUPPLY_API_ORIGIN` con la URL del Worker. `PORT` cambia el puerto de la tienda. Para medir con el build de producción, ejecuta
+Open [127.0.0.1:5183](http://127.0.0.1:5183). The local API runs in the same process and keeps carts in memory. Use `PORT` to select another port. Set `SUPPLY_API_ORIGIN` to your deployed API URL to use a remote API, or set `SUPPLY_LOCAL_API=1` to force the local one.
+
+For a production build, run the following commands.
 
 ```sh
 npm run build
-SUPPLY_LOCAL_API=1 npm run start
+npm run start
 ```
 
-### Publicar ambos Workers
+## Deploy to Cloudflare
 
-Con una cuenta de Cloudflare autenticada por `cf auth login`, ejecuta desde este directorio
+The storefront Worker renders a product page by querying the API Worker over HTTPS. The initial document contains the product details. Hydration preserves the product DOM and reuses the server response. Subsequent product selections request details directly from the API. The catalog contains summaries, while each detail includes variant prices, images and inventory.
+
+The storefront uses a first-party cart cookie. Browser writes pass through the storefront Worker to the API. A Durable Object backed by SQLite serializes updates and stores each cart. Checkout, gift card delivery and newsletter signup are simulated.
+
+The [Alchemy stack](../infra/README.md) provisions both Workers, binds the cart namespace and passes the API URL to the storefront.
+
+For a direct CLI deployment, sign in with `cf auth login` and review the Worker names in `cloud/api/cloudflare.config.ts` and `cloudflare.config.ts`. Deploy the API first, then set its URL before deploying the storefront.
 
 ```sh
 npm run deploy:api
+export SUPPLY_API_ORIGIN=https://your-api.workers.dev
 npm run deploy:storefront
 ```
 
-Para otra cuenta, configura `SUPPLY_API_ORIGIN` al desplegar la tienda con la URL que imprima el primer comando. El despliegue del storefront incluye el build SSR y los assets.
+The storefront deployment builds the client and server together. Images, CSS and JavaScript come from the storefront Worker.
 
-## Recorridos
+## Try these routes
 
-| Recorrido                                        | Qué observar                                                                                                                                                                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                              | Arrastra la superficie o usa las flechas. La rueda desplaza el catálogo, el gesto de pinza y los controles de zoom cambian su escala. Surface y Rows comparten URL. Atrás recupera la posición al salir de una ficha.     |
-| `/collections/field-kit` y `/categories/apparel` | Al entrar desde el catálogo ya cargado, el título, el color y los productos cambian mientras el servidor confirma el inventario. Los dos límites de precio se guardan en `filter.v.price.gte` y `filter.v.price.lte`.     |
-| `/products/mile-marker-tee?Size=Medium`          | La ficha translúcida se abre sobre el catálogo. En un acceso directo, el HTML ya incluye imágenes, variantes y enlaces del carrusel. Elegir una talla reemplaza la misma entrada del historial. Extra large está agotada. |
-| `/search?q=radio`, `/stickers`                   | La búsqueda refleja el término en la URL. Stickers abre una bandeja sobre el catálogo y cada calcomanía lleva a su ficha.                                                                                                 |
-| Bolsa y `/cart`                                  | La cabecera abre la bolsa sobre la ruta actual. La URL directa presenta una página completa. Las cantidades y subtotales pertenecen a la sesión y sobreviven a una recarga.                                               |
-| `/products/digital-gift-card`, `/checkout`       | La tarjeta admite seis valores, destinatario, mensaje y fecha. El checkout muestra el resumen local de la compra simulada.                                                                                                |
-| `/about`, `/faq`, `/terms-of-service`            | Las páginas informativas se abren sobre el catálogo. El menú también ofrece la suscripción de prueba.                                                                                                                     |
+| Route | What to try |
+| --- | --- |
+| `/` | Drag the surface or use the arrow keys. Scroll to pan, then pinch or use the controls to zoom. Surface and Rows share the URL. Back restores the previous position. |
+| `/collections/field-kit` and `/categories/apparel` | Watch the title, color and products change as the API confirms inventory. The two price bounds use `filter.v.price.gte` and `filter.v.price.lte`. |
+| `/products/mile-marker-tee?Size=Medium` | Inspect images, variants and carousel links in the first document. Changing size replaces the current history entry. Extra large is out of stock. |
+| `/search?q=radio` and `/stickers` | Search terms appear in the URL. The sticker tray opens over the catalog and links to individual products. |
+| `/cart` | Open the cart from the header for an overlay or visit the URL for a full page. Quantities and totals survive a reload. |
+| `/products/digital-gift-card` and `/checkout` | Choose one of six amounts, a recipient, a message and a delivery date. Review the simulated order locally. |
+| `/about`, `/faq` and `/terms-of-service` | Open an information page over the catalog. Try the simulated subscription in the menu. |
 
-### Del canvas a otra ficha
+## Move between products
 
-Desde `/`, abre **Relay Radio** y elige **Mile Marker Tee** en la banda inferior. Con **High latency**, la miniatura de la camiseta pulsa mientras la URL y la ficha siguen en la radio. Si eliges otro producto durante la espera, el indicador pasa a esa miniatura. Cuando llega el detalle del último producto elegido, cambia la URL, la cámara viaja hasta él y se muestran sus datos. Si la petición falla, puedes volver a intentar desde el mismo carrusel. Todas las fichas comparten la misma banda de productos, en el orden del catálogo. Las flechas recorren toda la tienda y conectan el último producto con el primero. En pantallas estrechas puedes deslizar la banda para ver más miniaturas.
+Select **High latency** under **Menu → Network lab**. Open **Relay Radio**, then select **Mile Marker Tee** on the bottom strip. The shirt thumbnail pulses while the URL and panel still show the radio. Select another product before the request completes. The indicator moves to the latest selection. Once its details arrive, the URL changes, the camera moves and the panel updates. Use the carousel to retry a failed request.
 
-Atrás vuelve al catálogo y Adelante recupera la última ficha abierta. En móvil el panel ocupa la parte inferior y el carrusel permanece accesible mientras se desplaza el detalle. Con movimiento reducido, la miniatura pendiente tiene un indicador fijo y la cámara se posiciona directamente.
+The strip follows catalog order and wraps at either end. Swipe it on narrow screens. The mobile panel scrolls independently. Reduced motion uses a fixed indicator and skips the camera animation. Back returns to the catalog and Forward restores the latest product.
 
-## Comparar con latencia
+## Compare network profiles
 
-Abre **Menu → Network lab**, selecciona un perfil y abre una ficha por primera vez. Para el recorrido entre fichas, observa cuándo cambia la URL, cuándo comienza el movimiento del canvas y cuándo aparece el selector de variantes del destino. Usa las miniaturas para ir de A a B, volver a A y elegir B de nuevo. Cada clic hace un GET del producto, incluso cuando acabas de visitarlo. **Reload this document** inicia una nueva petición SSR con el perfil activo.
+Visit A, B, A and B again. Each selection sends a product GET even when the product was recently visited. Earlier requests may finish after the selection changes. Only the selected product can update the panel. **Reload this document** triggers a fresh SSR request with the current profile.
 
-| Perfil                                           | Espera antes de responder | Transferencia                                |
-| ------------------------------------------------ | ------------------------: | -------------------------------------------- |
-| Real network (predeterminado con la API externa) |             0 ms añadidos | Red real                                     |
-| Fast                                             |                     35 ms | Normal                                       |
-| High latency                                     |                  1.200 ms | Normal                                       |
-| Limited bandwidth                                |                    300 ms | Bloques de 512 bytes a 4 KiB/s por respuesta |
-| Service unavailable                              |                    100 ms | HTTP 503                                     |
+| Profile | Added delay | Transfer |
+| --- | ---: | --- |
+| Real network | 0 ms | Actual network |
+| Fast | 35 ms | Normal |
+| High latency | 1,200 ms | Normal |
+| Limited bandwidth | 300 ms | 512-byte chunks at 4 KiB/s per response |
+| Service unavailable | 100 ms | HTTP 503 |
 
-El perfil se guarda en cookies de la sesión. La opción **Apply to product images too** extiende el perfil a las siguientes peticiones de imágenes. El documento, el código del cliente y los controles del laboratorio siguen disponibles para recuperar la tienda.
+The profile lives in a session cookie. **Apply to product images too** extends it to subsequent image requests. Documents, application code and the lab controls stay available so you can restore service.
 
-La caché del servidor vive durante la petición SSR. El navegador puede reutilizar el catálogo completo durante 30 segundos (`Cache-Control: private, max-age=30`). Con esos datos, el cliente puede mostrar una colección, categoría o búsqueda mientras espera la confirmación de la API. El resultado filtrado, la ficha de producto y la bolsa usan `private, no-store`, así que cada nueva consulta pasa por el perfil de red activo.
+The server cache lasts one SSR request. A browser can reuse the complete catalog for 30 seconds. It can draw a collection, category or search from those summaries while waiting for confirmation. Filtered responses, product details and carts use `private, no-store`. In DevTools, filter by API domain and compare the artificial delay in `Server-Timing` with the full request duration.
 
-Las miniaturas se construyen con los resúmenes del catálogo. En una ráfaga de selecciones, los GET de productos anteriores pueden completar su transferencia. El panel presenta únicamente el destino que siga seleccionado.
+| Request | Purpose |
+| --- | --- |
+| `GET /api/catalog` | Summaries and facets. Supports `collection`, `category`, `min`, `max` and `q`. |
+| `GET /api/products/:slug` | Product images, options, prices and inventory. |
+| `GET /api/cart` | The current session's cart. |
+| `POST /api/cart` and `PATCH /api/cart` | Add a line or set its quantity. A PATCH with quantity zero removes it. |
+| `GET /api/network` and `POST /api/network` | Inspect or change the profile, including during simulated failures. |
+| `POST /api/newsletter` | Validate an address and simulate signup. |
 
-En DevTools, filtra por el dominio de la API para ver los GET del carrusel. Cada respuesta pública expone en `Server-Timing` la demora artificial añadida. La duración observada en el navegador incluye la red y el procesamiento. Para comparar frameworks, ambos frontends pueden consumir esta misma API con el mismo perfil y recorrido. Cloudflare puede atender ambos Workers desde el mismo centro de datos. El sitio público de Shopify tiene su propia infraestructura y otros recursos.
+## Reference
 
-| Método y URL                            | Función                                                                                |
-| --------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /api/catalog`                      | Resúmenes de productos y facetas. Admite `collection`, `category`, `min`, `max` y `q`. |
-| `GET /api/products/:slug`               | Ficha con fotografías, opciones, precios e inventario por variante.                    |
-| `GET /api/cart`                         | Bolsa de la sesión.                                                                    |
-| `POST /api/cart`, `PATCH /api/cart`     | Añadir o fijar la cantidad de una línea. Cantidad cero en PATCH la elimina.            |
-| `GET /api/network`, `POST /api/network` | Leer o cambiar el perfil. El panel funciona también durante el fallo simulado.         |
-| `POST /api/newsletter`                  | Validar una dirección y devolver la confirmación simulada.                             |
+[Shopify Supply](https://shopify.supply/) inspired the shared catalog URL, cart overlay and variant history behavior. Switchyard has its own brand, catalog and visual design. Adeptus renders the view from JSON responses.
 
-En Cloudflare cada bolsa persiste en SQLite. Las compras, la entrega de tarjetas y la suscripción son simuladas.
-
-## Referencia y alcance
-
-En Shopify Supply observamos que Surface y Rows conservan la misma URL, la bolsa de la cabecera se abre sobre la página y las variantes reemplazan la entrada del historial. Una colección cambió de URL y empezó a reorganizar sus productos antes de recibir el fragmento HTML de Remix. En esta implementación la confirmación llega como JSON, y el renderer de Adeptus actualiza la vista. La marca, el catálogo y la composición visual de Switchyard son propios. [Tienda de referencia](https://shopify.supply/) · [Colección de referencia](https://shopify.supply/collections/dev-mode) · [Bolsa directa](https://shopify.supply/cart)
-
-## Verificar
+## Verify
 
 ```sh
 npm exec -- playwright install chromium webkit
 npm run build
 SUPPLY_PRODUCTION=1 npm test
-SUPPLY_PRODUCTION=1 ENGINE=webkit node --test store.test.mjs product-navigation.test.mjs
-npm run test:live
+SUPPLY_PRODUCTION=1 ENGINE=webkit node --test test/store.test.mjs test/product-navigation.test.mjs
 ```
 
-Las pruebas de `npm test` arrancan su servidor aislado en un puerto libre. La prueba `cloud/live.test.mjs` visita los dos Workers públicos y comprueba una navegación desde el carrusel y que añadir un producto a la bolsa funciona sin JavaScript. Puedes cambiar los hosts de esta última con `SUPPLY_STOREFRONT_ORIGIN` y `SUPPLY_API_ORIGIN`. Las pruebas locales comprueban contenido SSR, hidratación, estados intermedios con latencia, caché e historial, transiciones, filtros, gestos de interfaz, mutaciones de la bolsa y aislamiento entre sesiones.
+Local tests start an isolated server on an available port and cover SSR, hydration, latency, history, filters, gestures and cart isolation. To check your deployed Workers, set `SUPPLY_STOREFRONT_ORIGIN` and `SUPPLY_API_ORIGIN` and run `npm run test:live`. The live test navigates from the carousel and adds a product without JavaScript.

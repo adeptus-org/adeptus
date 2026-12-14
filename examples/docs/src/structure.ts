@@ -4,50 +4,69 @@ export const structure: Article = {
   slug: "directory-structure",
   title: "Directory structure",
   summary:
-    "Trail notes starts with two TypeScript files. Follow a change from the address bar to the page, then see where to put a second feature or a server entry.",
+    "Trail notes starts with just two TypeScript files. See where each piece lives, how a URL change flows through the app, and where to put new features or a server entry.",
   group: "Getting started",
   sections: [
     {
       id: "project-root",
       title: "The project root",
-      body: "Unpack the [Quick start](/docs/quick-start#set-up) project and open the folder that contains `package.json`. Run npm commands from here. Keep the bundled archive next to the manifest, since npm reads it when installing `@adeptus/core`.",
+      body: "Once you unpack the [Quick start](/docs/quick-start#set-up) archive, you'll find a minimal project layout. Run all `npm` commands from this folder, and leave the `.tgz` archive beside `package.json` since npm installs `@adeptus/core` directly from it.",
       file: "Trail notes",
       code: `trail-notes/
-├── index.html
+├── vite.config.ts
 ├── package.json
 ├── tsconfig.json
 ├── README.md
-├── adeptus-core-0.1.0.tgz
+├── adeptus-core-0.1.1.tgz
 └── src/
-    ├── app.ts
-    └── entry.client.ts`,
+    └── app.ts`,
     },
     {
       id: "browser-entry",
       subsection: true,
-      title: "The browser entry",
-      body: "`index.html` loads `src/entry.client.ts` and provides a `<main>` element with the ID `view`. The entry imports the app from `src/app.ts` and calls `start` with `#view` as the target. If you rename the element, update the selector in the entry too.\n\nKeep code that depends on the browser here, such as reading a saved preference from `localStorage` before mounting the app.",
+      title: "The Vite plugin",
+      body: "`vite.config.ts` registers `adeptus()`. During development the plugin serves a generated document with a `<main id=\"view\">` outlet. Its browser entry imports `app` from `src/app.ts` and hydrates that outlet. Add `src/style.css` for a global stylesheet.\n\nIf you need to perform extra work before mounting, add a [custom browser entry](/docs/server-rendering#hydrate-the-client) in `src/entry.client.ts` and restart Vite.",
     },
     {
       id: "routes-and-pages",
       subsection: true,
       title: "Routes and pages",
-      body: "Open `src/app.ts`. The `trail` route describes the `name` parameter and loads the heading. `Route.tree` assigns it a URL. The `detail` template shows the heading, and `WebRouter.define` connects that template to the route.\n\nTry changing `/trails/:name` to `/walks/:name` in the tree. Open the home page and follow Calima. The link now leads to `/walks/Calima` because `page.href` builds it from the route. The file names and the heading stay the same.",
+      body: "In `src/app.ts`, `Page.define` gives `trail` its URL pattern, parameter schema, loader, title, and view. `App.define` registers it alongside `home`.\n\nChange `/trails/:name` to `/walks/:name` in the `trail` definition. Open the home page and click Calima. The link automatically points to `/walks/Calima` because `page.href` builds the URL from the page and its parameters.",
+    },
+    {
+      id: "share-a-layout",
+      title: "Share a layout",
+      body: "In Trail notes, replace the final `App.define` call to show a header on every page. The layout keeps its own view while `outlet()` displays the active child. Child pages keep their full paths, so links to them stay the same. The page with the layout’s own path becomes its index. You can also put one layout inside another.",
+      file: "src/app.ts",
+      code: `const guide = App.layout({
+  path: "/",
+  pages: [home, trail],
+  view: (_, { el, outlet }) =>
+    el("section", {}, el("header", {}, "Trail guide"), outlet()),
+})
+
+export const app = App.define({ pages: [guide] })`,
+    },
+    {
+      id: "layout-links",
+      subsection: true,
+      title: "Link to a nested page",
+      body: "For a path like `/teams/:team`, use the same parameter schema in the layout and each child. For a query field required by a layout, use `app.href` to check the entire address. Within a view, `page.href` knows the fields on the target page. Share a single `const search = { lang: Schema.String }` between the layout and its pages to pass the current language with `page.href(home, { search: page.search })`.",
     },
     {
       id: "split-a-feature",
       title: "Split a feature into modules",
-      body: "When several pages share a layout, give the layout its own module. The [project editor](/docs/routes#nest-pages) keeps the project schema and loader in `src/project.ts`, maps paths in `src/routes.ts` and draws the shared navigation in `src/layout.ts`.\n\nFor a new editor screen, add the route to the tree, write its template in `src/views.ts` and [register the view](/docs/navigation#connect-the-pages) under its route ID in `src/app.ts`. You can move these modules into a feature folder by updating their imports.",
+      body: "Move a page into its own module when it gets long. Export the page, import it in `src/app.ts`, and keep it in the same `App.define` list.\n\nFor separate route and view modules, the [project editor walkthrough](/docs/routes#nest-pages) uses the underlying `Route.tree` and `WebRouter.define` APIs. The schema and loader live in `src/project.ts`, path mapping lives in `src/routes.ts`, and shared navigation lives in `src/layout.ts`. The views in `src/views.ts` are [registered by route ID](/docs/navigation#connect-the-pages).",
     },
     {
       id: "server-entry",
       title: "The server entry",
-      body: "The [server rendering guide](/docs/server-rendering#handle-a-request) starts from a fresh copy of Trail notes. It adds `vite.config.ts` at the root and `src/entry.server.ts` to render incoming requests. Both entries import `src/app.ts`, so the browser and server use the same routes and templates.\n\nKeep private data access in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` defines the shared query and endpoint. The server supplies the read implementation, and the browser uses the endpoint for later navigations.",
+      body: "The default server entry renders `src/app.ts` for each request. Export `queries` from that module to connect the browser to the corresponding endpoints. You can add browser services with `export const client = { provide: myLayer }`. The generated client makes the query services available to your layer and keeps the other queries connected if you override one. For a session or other dependencies, export `services` from `src/app.server.ts` as a Layer or a function from `Request` to a Layer. Add [form handlers](/docs/actions#action-writers) in `src/**/*.actions.server.ts`. A [custom server entry](/docs/server-rendering#handle-a-request) in `src/entry.server.ts` takes precedence.\n\nKeep database clients and secrets in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` holds the shared query contract while the server supplies the real implementation and the browser talks to it over an endpoint.",
     },
     {
       id: "tests-and-builds",
       title: "Tests and build output",
-      body: "Put [route and rendering tests](/docs/testing#test-urls) in `test/` alongside `src/`. The starter’s `tsconfig.json` checks only `src`. Extend its `include` list as you add tests and Vite configuration.\n\nThe starter builds into `dist/`. The [two-entry build](/docs/deployment#build-both-entries) puts browser assets in `dist/client/` and the server handler in `dist/server/`. Serve the browser assets publicly and load the handler from your server process.",
+      body: "Place [route and rendering tests](/docs/testing#test-urls) in `test/` next to `src/` and add it to `tsconfig.json`.\n\n`npm run build` writes the browser assets to `dist/client/` and the server to `dist/server/`. Keep the server files and the raw document shell private. See [Build and deploy](/docs/deployment#build-both-entries).",
       file: "tsconfig.json · include",
       code: `"include": ["src", "test", "vite.config.ts"]`,
     },

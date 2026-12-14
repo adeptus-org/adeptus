@@ -2,7 +2,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import type { RouteId } from "../../core/Ids"
 import type { Target } from "../../core/Renderer"
 import { flatten, rootsOf } from "../../core/route/Route"
-import type { AnyRoute, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
+import type { AnyRoute, IdOf, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import type { ViewUnavailable } from "../../core/errors"
 import type { AnyHeadSpec } from "../page/Head"
 import type { PagesOf } from "../page/Page"
@@ -17,16 +17,21 @@ const drawnLookup = Symbol("Views.lookup")
 /** A route's drawn slots by its id, for any route: what the renderer reads. */
 type Lookup<T extends ViewTools> = (id: RouteId) => Option.Option<DrawnRoute<T>>
 
-type DrawnAt<R, K, T extends ViewTools> = R extends AnyRoute ? [R["id"] & K] extends [never] ? never
+type DrawnAt<R, K, T extends ViewTools> = R extends AnyRoute ? [IdOf<R> & K] extends [never] ? never
   : DrawnSlots<ReadyProps<R, T>, FrameProps<R, T>, ErrorViewProps<ErrorOf<R>, T>> : never
 
 /** A literal id selects the slots of its route. A union of ids yields a union of slots. */
 export interface Views<in out R extends AnyRoute, T extends ViewTools = ViewTools> {
-  readonly of: <K extends R["id"]>(id: K) => Option.Option<DrawnAt<R, K, T>>
+  readonly of: <K extends IdOf<R>>(id: K) => Option.Option<DrawnAt<R, K, T>>
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
   /** Every route's drawn slots, erased: the renderer's, through `lookupFor` only. */
   readonly [drawnLookup]: Lookup<T>
 }
+
+/** Transitions receive screen ids at runtime. They only read motion metadata. */
+export const motionsAt = <R extends AnyRoute, T extends ViewTools>(
+  views: Views<R, T>, id: RouteId,
+): Option.Option<Pick<DrawnRoute<T>, "enter" | "exit">> => views[drawnLookup](id)
 
 /** The tree each table was made for, by the table. */
 const registries = new WeakMap<object, ReadonlyArray<MountedRoute>>()

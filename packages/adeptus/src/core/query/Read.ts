@@ -1,10 +1,11 @@
-import { Context, Effect, Fiber, Option, Ref, Schema, Scope, Tracer } from "effect"
+import { Boolean as Bool, Context, Effect, Fiber, Option, Ref, Schema, Scope, Tracer } from "effect"
 import { constTrue } from "effect/Function"
 import { cacheOwner } from "../cache/CacheKey"
+import { revokes, type VersionedRead } from "../cache/CacheLookup"
 import { inputsOfRead, type CacheSource, type ReadOptions } from "../cache/CacheContract"
 import { fromPorts, remainingAt } from "../store/Store"
 import { entryKey, tagOf } from "./Key"
-import { QueryAttempt } from "./ReadPolicy"
+import { QueryAttempt, type Read } from "./ReadPolicy"
 import { queryTiming, revalidating, shorterLifetime, timedLoad } from "./Timing"
 import type { Definition, Fetcher } from "./Types"
 
@@ -38,6 +39,25 @@ export const fromReader: ReadOwner = run => Effect.suspend(() => {
 })
 
 export const fresh = (source: CacheSource) => source === "network" || source === "cache"
+
+/** Only consecutive no-store reads advance the observed revision. An intervening
+ * write or expiry breaks the chain, leaving the conflict visible at commit. */
+const observation = (got: VersionedRead, previous: Option.Option<Read>): Read =>
+  Option.match(previous, {
+    onNone: () => ({
+      keep: got.storable, version: got.version, inputs: inputsOfRead(got), lifetime: got.lifetime, at: got.at,
+    }),
+    onSome: prior => ({
+      keep: prior.keep && got.storable,
+      version: Bool.match(!prior.keep && revokes(got, prior.version), {
+        onTrue: () => got.version,
+        onFalse: () => prior.version,
+      }),
+      inputs: [...new Set([...prior.inputs, ...inputsOfRead(got)])],
+      lifetime: shorterLifetime(remainingAt(prior.lifetime, prior.at, got.at), got.lifetime),
+      at: got.at,
+    }),
+  })
 
 /** The reader observes only answers it will actually use. In particular,
  * get() skips a stale candidate while it awaits a replacement. */
@@ -81,21 +101,8 @@ export const readEntry = Effect.fnUntraced(function*<Args, A, E, R>(
   }).pipe(Effect.catch((error) => checkedFailure(definition, error))))
   const observed = Option.filter(parent, () => options.accepts(got.source))
   for (const attempt of Option.toArray(observed)) {
-    yield* Ref.update(attempt.reads, (seen) => {
-      // A result that used two revisions of a child must retry. Keeping the
-      // first revision detects that change when the parent commits.
-      const previous = seen.get(key)
-      return new Map(seen).set(key, {
-        keep: (previous?.keep ?? true) && got.storable,
-        version: previous?.version ?? got.version,
-        inputs: [...new Set([...(previous?.inputs ?? []), ...inputsOfRead(got)])],
-        lifetime: Option.match(Option.fromUndefinedOr(previous), {
-          onNone: () => got.lifetime,
-          onSome: (previous) => shorterLifetime(remainingAt(previous.lifetime, previous.at, got.at), got.lifetime),
-        }),
-        at: got.at,
-      })
-    })
+    yield* Ref.update(attempt.reads, seen =>
+      new Map(seen).set(key, observation(got, Option.fromUndefinedOr(seen.get(key)))))
   }
   const data = yield* Schema.decodeUnknownEffect(Schema.toType(definition.success))(got.data).pipe(
     Effect.catch((issue) => Effect.die(new QueryContractMismatch({ query: definition.name, channel: "success", issue: issue.message }))),

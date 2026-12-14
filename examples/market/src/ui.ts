@@ -5,9 +5,9 @@ import { Page } from "@adeptus/core/web"
 import type { MarketError } from "./market"
 import { catalog } from "./routes"
 
-export const usd = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 6, minimumFractionDigits: 2 })
-export const units = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 5 })
-const clock = new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
+export const usd = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6, minimumFractionDigits: 2 })
+export const units = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 })
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" })
 
 export function utc(time: string) {
   const timestamp = Date.parse(time)
@@ -23,8 +23,8 @@ const linkFeedbackRef = Page.ref<HTMLSpanElement, { readonly href: string; reado
         node.dataset.state = state._tag
         node.textContent = LinkStatus.match(state, {
           Idle: () => "",
-          Loading: () => "Cargando…",
-          Failed: ({ message }) => `${message} Vuelve a abrir el enlace para reintentar.`,
+          Loading: () => "Loading…",
+          Failed: ({ message }) => `${message} Open the link again to retry.`,
         })
       }, { key, until: signal })
     }),
@@ -47,14 +47,14 @@ export function marketHeading(el: ElementBuilder, text: string) {
 
 export const errorView = Page.screen<ErrorViewProps<MarketError>>((page, { el, option }) =>
   el("section", { class: "panel message", "data-testid": "route-error", role: "alert" },
-    marketHeading(el, "Mercado no disponible"),
+    marketHeading(el, "Market unavailable"),
     el("p", {}, page.error.message),
-    option(page.retry, (retry) => el("button", { type: "button", on: { click: () => retry() } }, "Reintentar")),
-    marketLink(el, page.href(catalog), "← Todos los mercados", "mercados", "back")))
+    option(page.retry, (retry) => el("button", { type: "button", on: { click: () => retry() } }, "Retry")),
+    marketLink(el, page.href(catalog), "← All markets", "markets", "back")))
 
 export const loadingView = Page.screen<ViewTools>((_, { el }) =>
-  el("p", { class: "panel message", role: "status" }, "Cargando datos del mercado…"))
+  el("p", { class: "panel message", role: "status" }, "Loading market data…"))
 
 export const notFoundView = Page.screen<ViewTools>((page, { el }) =>
-  el("section", { class: "panel message" }, marketHeading(el, "Página no encontrada"),
-    marketLink(el, page.href(catalog), "← Todos los mercados", "mercados", "back")))
+  el("section", { class: "panel message" }, marketHeading(el, "Page not found"),
+    marketLink(el, page.href(catalog), "← All markets", "markets", "back")))
