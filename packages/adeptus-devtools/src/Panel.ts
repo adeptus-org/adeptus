@@ -9,6 +9,7 @@ import { describe, mountDescription, uiIn } from "@adeptus/core/renderer/templat
 import { DevtoolsStore, makeStore } from "./Store"
 import type { DevtoolsControls, NetworkProfile } from "./Store"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
+import { fromRules, type Redaction } from "./ReproPack"
 import { devtoolsCss } from "./Styles"
 import { htmlElement } from "./ui/DomTargets"
 import { DevtoolsShell } from "./ui/Shell"
@@ -44,6 +45,9 @@ export interface PanelOptions {
   readonly mode?: "docked" | "popout" | undefined
   /** Only enable for a pop-out that owns the entire document and its styles. */
   readonly standalone?: boolean | undefined
+  /** Names of the app's own secrets, beside the built-in ones: a field or query
+   * parameter that matches one is withheld from a saved repro pack. */
+  readonly redact?: Redaction | undefined
 }
 
 const profileOf = (snapshot: Inspector.RouterInspectionSnapshot): NetworkProfile => {
@@ -84,6 +88,7 @@ export const mount = (
       initialOpen: options.open ?? false,
       size: options.size ?? 5_000,
       controls,
+      redaction: options.redact ?? [],
     })
 
     const syncTools = Effect.fnUntraced(function*({ picking, xray }: InspectionTools) {
@@ -250,6 +255,8 @@ export const mount = (
             Match.orElse(() => selected?.inspectionTools),
           )
           yield* Option.match(Option.fromUndefinedOr(tools), { onSome: syncTools, onNone: () => Effect.void })
+          // A pack saved here withholds what the selected app withholds.
+          if (selected !== undefined) yield* SubscriptionRef.set(store.redaction, fromRules(selected.redact ?? []))
           yield* SubscriptionRef.set(store.popoutTabs, { tabs, selectedTabId, connected, lastSeen })
           const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
           yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))

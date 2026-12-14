@@ -1,4 +1,4 @@
-import { DateTime, Effect, Match, Predicate, Schema } from "effect"
+import { DateTime, Effect, Match, Option, Predicate, Schema } from "effect"
 import { identity } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
 
@@ -8,34 +8,63 @@ import { Inspector, Journal } from "@adeptus/core"
  * alone is not one. */
 export const sensitiveName = /token|secret|passw(?:or)?d|pwd|session|cookie|credential|auth|bearer|api[-_]?key|private[-_]?key|access[-_]?key|signature|email/i
 
+/** The names an app adds to `sensitiveName`: a field or query parameter that matches
+ * any of them is withheld too. */
+export type Redaction = ReadonlyArray<RegExp>
+
+/** A redaction pattern as it crosses to a pop-out window. */
+export const RedactionRule = Schema.Struct({ source: Schema.String, flags: Schema.String })
+export type RedactionRule = typeof RedactionRule.Type
+
+export const toRules = (redaction: Redaction): Array<RedactionRule> =>
+  redaction.map(({ source, flags }) => ({ source, flags }))
+
+const compile = Option.liftThrowable((source: string, flags: string) => new RegExp(source, flags))
+
+/** The patterns a peer sent, without any this engine cannot compile. */
+export const fromRules = (rules: ReadonlyArray<RedactionRule>): Redaction =>
+  rules.flatMap(({ source, flags }) => Option.toArray(compile(source, flags)))
+
 const redacted = "[REDACTED]"
 
+const sensitive = (redaction: Redaction) => (name: string) =>
+  sensitiveName.test(name) || redaction.some((pattern) => {
+    // A global or sticky pattern remembers where its last match ended.
+    pattern.lastIndex = 0
+    return pattern.test(name)
+  })
+
 /** An address whose query names a sensitive parameter keeps the parameter, without its value. */
-const redactQuery = (text: string) => {
+const redactQuery = (isSensitive: (name: string) => boolean) => (text: string) => {
   const query = text.indexOf("?")
   if (query < 0 || !(text.startsWith("/") || /^https?:\/\//.test(text))) return text
   const end = text.indexOf("#", query)
   const search = text.slice(query + 1, end < 0 ? undefined : end)
   const params = new URLSearchParams(search)
-  if (![...params.keys()].some((name) => sensitiveName.test(name))) return text
-  for (const name of new Set(params.keys())) if (sensitiveName.test(name)) params.set(name, redacted)
+  if (![...params.keys()].some(isSensitive)) return text
+  for (const name of new Set(params.keys())) if (isSensitive(name)) params.set(name, redacted)
   return text.slice(0, query + 1) + params.toString() + (end < 0 ? "" : text.slice(end))
 }
 
 /** Recursively redacts sensitive fields, and sensitive query parameters of addresses,
- * before exporting a shareable `.repro.json` pack. */
-export const redactValue: (value: unknown) => unknown = Match.type<unknown>().pipe(
-  Match.when(Array.isArray, values => values.map(redactValue)),
-  Match.when(Predicate.isString, redactQuery),
-  Match.when(Predicate.isObject, value => {
-    const out: Record<string, unknown> = Object.create(null)
-    for (const [key, child] of Object.entries(value)) {
-      out[key] = sensitiveName.test(key) ? redacted : redactValue(child)
-    }
-    return out
-  }),
-  Match.orElse(identity),
-)
+ * before exporting a shareable `.repro.json` pack: the names `sensitiveName` matches
+ * and those the app's `redaction` adds. */
+export const redactValue = (redaction: Redaction): (value: unknown) => unknown => {
+  const isSensitive = sensitive(redaction)
+  const redact: (value: unknown) => unknown = Match.type<unknown>().pipe(
+    Match.when(Array.isArray, values => values.map(redact)),
+    Match.when(Predicate.isString, redactQuery(isSensitive)),
+    Match.when(Predicate.isObject, value => {
+      const out: Record<string, unknown> = Object.create(null)
+      for (const [key, child] of Object.entries(value)) {
+        out[key] = isSensitive(key) ? redacted : redact(child)
+      }
+      return out
+    }),
+    Match.orElse(identity),
+  )
+  return redact
+}
 
 export const ReproPack = Schema.Struct({
   version: Schema.Literal(1),
@@ -64,12 +93,16 @@ export const buildReproPack = (options: {
   readonly events: ReadonlyArray<Journal.RouterEvent>
   readonly snapshot: Inspector.RouterInspectionSnapshot | null
   readonly origin: string
-}): ReproPack => ({
-  version: 1,
-  createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
-  origin: options.origin,
-  href: options.snapshot?.href ?? "/",
-  events: options.events.map((e) => eventOf(redactValue(e))),
-  rules: options.snapshot?.rules ?? [],
-  cacheCount: options.snapshot?.cache.length ?? 0,
-})
+  readonly redaction: Redaction
+}): ReproPack => {
+  const redact = redactValue(options.redaction)
+  return {
+    version: 1,
+    createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
+    origin: options.origin,
+    href: options.snapshot?.href ?? "/",
+    events: options.events.map((e) => eventOf(redact(e))),
+    rules: options.snapshot?.rules ?? [],
+    cacheCount: options.snapshot?.cache.length ?? 0,
+  }
+}

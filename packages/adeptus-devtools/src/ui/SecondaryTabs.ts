@@ -625,7 +625,7 @@ export const AgentTab = Page.component(
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email)`),
+          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`),
           ui.el(
             "div",
             { class: "ev-actions" },
@@ -635,8 +635,10 @@ export const AgentTab = Page.component(
                 class: "btn-primary",
                 type: "button",
                 on: {
-                  click: () => Effect.map(DateTime.now, (now) => {
-                    const pack = buildReproPack({ events: rawEvents, snapshot, origin })
+                  click: () => Effect.gen(function*() {
+                    const now = yield* DateTime.now
+                    const redaction = yield* SubscriptionRef.get(store.redaction)
+                    const pack = buildReproPack({ events: rawEvents, snapshot, origin, redaction })
                     store.downloadText(`adeptus-${now.epochMilliseconds}.repro.json`, "application/json", JSON.stringify(pack, null, 2))
                   }),
                 },

@@ -39,6 +39,7 @@ import type {
   TreeHandle,
 } from "@adeptus/ui"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
+import type { Redaction } from "./ReproPack"
 import { makeRenderStateControls } from "./RenderStateControls"
 
 export type TabId = "timeline" | "navigation" | "connections" | "cache" | "lab" | "routes" | "instances" | "agent"
@@ -192,6 +193,8 @@ export interface DevtoolsStoreShape {
   readonly previewRouteId: SubscriptionRef.SubscriptionRef<string | undefined>
   readonly networkProfile: SubscriptionRef.SubscriptionRef<NetworkProfile>
   readonly prefs: SubscriptionRef.SubscriptionRef<DevtoolsPrefs>
+  /** What a saved repro pack withholds beside the built-in names. */
+  readonly redaction: SubscriptionRef.SubscriptionRef<Redaction>
   readonly setNetworkProfile: (profile: NetworkProfile) => Effect.Effect<void>
   readonly savePref: (patch: DevtoolsPrefs) => Effect.Effect<void>
   readonly resetLayout: () => Effect.Effect<void>
@@ -264,6 +267,7 @@ export const makeStore = (options: {
   readonly initialOpen: boolean
   readonly size: number
   readonly controls: DevtoolsControls
+  readonly redaction: Redaction
 }): Effect.Effect<DevtoolsStoreShape, never, Scope.Scope> =>
   Effect.gen(function*() {
     const open = yield* SubscriptionRef.make(options.mode === "popout" || options.initialOpen)
@@ -315,6 +319,7 @@ export const makeStore = (options: {
     const dismissedFindings = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
     const previewRouteId = yield* SubscriptionRef.make<string | undefined>(undefined)
     const networkProfile = yield* SubscriptionRef.make<NetworkProfile>("off")
+    const redaction = yield* SubscriptionRef.make(options.redaction)
 
     const savePref = (patch: DevtoolsPrefs): Effect.Effect<void> =>
       SubscriptionRef.update(prefs, (prev) => {
@@ -630,6 +635,7 @@ export const makeStore = (options: {
       previewRouteId,
       networkProfile,
       prefs,
+      redaction,
       setNetworkProfile,
       savePref,
       resetLayout,

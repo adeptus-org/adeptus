@@ -26,7 +26,7 @@ it("removes form values before retention and transport while leaving the origina
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const raw = { ...pending, fields: { password: "secret" } }
     const safe = { ...pending, fieldsRedacted: true }
-    const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 10, initialOpen: true })
+    const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 10, initialOpen: true, redaction: [] })
     for (const ingest of [store.ingestEvents, store.replaceEvents]) {
       yield* ingest([raw, done])
       expect(yield* SubscriptionRef.get(store.rawEvents)).toEqual([safe, done])
