@@ -631,6 +631,7 @@ export const InspectedEvent = Page.component(
     uses: { store: DevtoolsStore },
     follows: ({ store }) => ({
       selectedEntry: store.selectedEntry, entries: store.entries, navigationEntry: store.navigationEntry,
+      diffRevision: store.diffRevision,
     }),
   },
   ({ label }: { label?: boolean }, { store }, ui, { selectedEntry, entries, navigationEntry }) => {

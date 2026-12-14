@@ -1,5 +1,7 @@
 import { Context, Effect, Schema } from "effect"
 import type { Scope } from "effect"
+import { NavigationId } from "../Ids"
+import { OriginPhase } from "../router/screen/State"
 import { ChaosRule, HeldCall } from "./Chaos"
 import type { ChaosController } from "./Chaos"
 import type { Timing } from "./RouterTiming"
@@ -51,10 +53,34 @@ export const RouteEntryInfo = Schema.Struct({
 })
 export type RouteEntryInfo = typeof RouteEntryInfo.Type
 
+/** The navigation under way that the screen has not taken yet: its data is loading
+ * and the URL has not moved. */
+export const PendingNavigationInfo = Schema.Struct({
+  id: NavigationId,
+  href: Schema.String,
+  key: Schema.NullOr(Schema.String),
+})
+export type PendingNavigationInfo = typeof PendingNavigationInfo.Type
+
+/** The navigation under way as seen from where it started, by its phase, with why it
+ * failed there (the error's tag and message) when it did. */
+export const OriginInfo = Schema.Struct({
+  id: NavigationId,
+  phase: OriginPhase,
+  href: Schema.String,
+  key: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.Struct({ _tag: Schema.String, message: Schema.String })),
+})
+export type OriginInfo = typeof OriginInfo.Type
+
 /** Point-in-time inspection snapshot of a live router: routes, cache graph, optimistic overlays, and chaos state. */
 export const RouterInspectionSnapshot = Schema.Struct({
   href: Schema.String,
   screen: Schema.String,
+  /** The navigation loading behind the screen, if any. */
+  pending: Schema.NullOr(PendingNavigationInfo),
+  /** The navigation under way from where it started, if any. */
+  origin: Schema.NullOr(OriginInfo),
   levels: Schema.Array(RouteLevelInfo),
   routes: Schema.optionalKey(Schema.Array(RouteEntryInfo)),
   cache: Schema.Array(CacheEntryInfo),

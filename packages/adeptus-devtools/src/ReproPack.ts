@@ -1,19 +1,36 @@
-import { Boolean as Bool, DateTime, Effect, Match, Predicate, Schema } from "effect"
+import { DateTime, Effect, Match, Predicate, Schema } from "effect"
 import { identity } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
 
-const REDACTED_KEYS = new Set(["email", "token", "password", "passwd", "secret", "authorization", "apikey", "api_key", "cookie"])
+/** Names of fields and query parameters whose values are withheld from a pack:
+ * credentials, tokens, keys, sessions, cookies and contact details, however cased or
+ * joined (`accessToken`, `refresh_token`, `x-api-key`, `sessionId`). A cache `key`
+ * alone is not one. */
+export const sensitiveName = /token|secret|passw(?:or)?d|pwd|session|cookie|credential|auth|bearer|api[-_]?key|private[-_]?key|access[-_]?key|signature|email/i
 
-/** Recursively redacts sensitive fields before exporting a shareable `.repro.json` pack. */
+const redacted = "[REDACTED]"
+
+/** An address whose query names a sensitive parameter keeps the parameter, without its value. */
+const redactQuery = (text: string) => {
+  const query = text.indexOf("?")
+  if (query < 0 || !(text.startsWith("/") || /^https?:\/\//.test(text))) return text
+  const end = text.indexOf("#", query)
+  const search = text.slice(query + 1, end < 0 ? undefined : end)
+  const params = new URLSearchParams(search)
+  if (![...params.keys()].some((name) => sensitiveName.test(name))) return text
+  for (const name of new Set(params.keys())) if (sensitiveName.test(name)) params.set(name, redacted)
+  return text.slice(0, query + 1) + params.toString() + (end < 0 ? "" : text.slice(end))
+}
+
+/** Recursively redacts sensitive fields, and sensitive query parameters of addresses,
+ * before exporting a shareable `.repro.json` pack. */
 export const redactValue: (value: unknown) => unknown = Match.type<unknown>().pipe(
   Match.when(Array.isArray, values => values.map(redactValue)),
+  Match.when(Predicate.isString, redactQuery),
   Match.when(Predicate.isObject, value => {
     const out: Record<string, unknown> = Object.create(null)
     for (const [key, child] of Object.entries(value)) {
-      out[key] = Bool.match(REDACTED_KEYS.has(key.toLowerCase()), {
-        onTrue: () => "[REDACTED]",
-        onFalse: () => redactValue(child),
-      })
+      out[key] = sensitiveName.test(key) ? redacted : redactValue(child)
     }
     return out
   }),

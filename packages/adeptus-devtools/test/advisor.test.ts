@@ -103,7 +103,7 @@ describe("DevTools Advisor (Screen 18)", () => {
     ]
     const snapshot: Inspector.RouterInspectionSnapshot = {
       href: "/city/tokyo",
-      screen: "Ready",
+      screen: "Ready", pending: null, origin: null,
       levels: [],
       cache: [],
       rules: [{ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true }],
@@ -144,6 +144,29 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
     const parsed = parseReproPack(raw)
     expect(Option.isSome(parsed)).toBe(true)
     expect(Option.getOrThrow(parsed).events).toHaveLength(1)
+  })
+
+  it("redacts common secret names however they are written, and sensitive query values", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      {
+        _tag: "NavigationStarted", seq: 1, at: 1, navigation: NavigationId.make(1),
+        href: "/callback?code=1&access_token=leak-a&state=ok#top", kind: "push", by: "user",
+      },
+      {
+        _tag: "LoaderEnded", seq: 2, at: 2, route: "account", key: Store.DataKey.make("query:account:{}"),
+        outcome: "success", millis: 3,
+        data: {
+          accessToken: "leak-b", refresh_token: "leak-c", "x-api-key": "leak-d", session: "leak-e",
+          sessionId: "leak-f", Authorization: "Bearer leak-g", profile: { privateKey: "leak-h" }, keyboard: "visible",
+        },
+      },
+    ]
+    const raw = JSON.stringify(buildReproPack({ events, snapshot: null, origin: "http://localhost:5173" }))
+    expect(raw).not.toMatch(/leak-/)
+    // What replay needs stays: the cache key, other fields, and the rest of the address.
+    expect(raw).toContain("query:account:{}")
+    expect(raw).toContain(`"keyboard":"visible"`)
+    expect(raw).toContain("/callback?code=1&access_token=%5BREDACTED%5D&state=ok#top")
   })
 })
 

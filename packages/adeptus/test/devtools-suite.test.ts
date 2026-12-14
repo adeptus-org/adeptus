@@ -187,6 +187,9 @@ describe("devtools architecture suite", () => {
         const snapDuringHold = yield* handle!.inspect!
         expect(snapDuringHold.held).toHaveLength(1)
         expect(snapDuringHold.rules).toHaveLength(1)
+        // The held navigation shows in the snapshot before the screen takes it.
+        expect(snapDuringHold.pending).toMatchObject({ href: "/dashboard" })
+        expect(snapDuringHold.origin).toMatchObject({ href: "/dashboard", phase: "pending", error: null })
 
         // Release the held loader and let navigation commit
         const released = yield* chaos.release(held[0]!.id)
@@ -204,6 +207,7 @@ describe("devtools architecture suite", () => {
         expect(roundtripped.routes?.every((r) => typeof r.path === "string")).toBe(true)
         expect(snap.href).toBe("/dashboard")
         expect(snap.screen).toBe("Ready")
+        expect(snap).toMatchObject({ pending: null, origin: null })
         expect(roundtripped.levels).toContainEqual(expect.objectContaining({
           routeId: "dashboard", guarded: true, scoped: true, serviceKeys: expect.arrayContaining(["test/Viewer"]),
         }))
@@ -277,8 +281,13 @@ describe("devtools architecture suite", () => {
       ],
     }
 
-    const code = Replay.toVitest(recording, { routesImport: "./routes", routesExport: "appTree" })
+    // A new project exports `app` from src/app.ts, and its tests live in test/.
+    const starter = Replay.toVitest(recording)
+    expect(starter).toContain(`import { app } from "../src/app"`)
+    expect(starter).toContain("Router.make({ routes: app.tree })")
+    const code = Replay.toVitest(recording, { appImport: "./routes", appExport: "appTree", routes: "appTree" })
     expect(code).toContain(`import { appTree } from "./routes"`)
+    expect(code).toContain("Router.make({ routes: appTree })")
     expect(code).toContain("Replay.drive(recording")
     expect(code).toContain("Replay.answers(recording)")
     expect(code).toContain("TestClock.layer()")

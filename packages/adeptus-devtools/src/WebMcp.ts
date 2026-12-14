@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Option, Predicate, type Scope } from "effect"
+import { Boolean as Bool, Effect, Option, Predicate, Record, Schema, type Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { Journal } from "@adeptus/core"
 import { journalPage } from "./JournalPage"
@@ -8,12 +8,8 @@ import { readQuery, readTools } from "./Queries"
 export interface Tool {
   readonly name: string
   readonly description: string
-  readonly inputSchema: {
-    readonly type: "object"
-    readonly properties: Readonly<Record<string, unknown>>
-    readonly required?: ReadonlyArray<string>
-    readonly additionalProperties: false
-  }
+  /** A JSON Schema with an object root, generated from the query's own Schema. */
+  readonly inputSchema: { readonly [key: string]: unknown }
   readonly annotations: { readonly readOnlyHint: true; readonly debugging: true; readonly untrustedContentHint: true }
   readonly execute: (args?: unknown) => Promise<unknown>
 }
@@ -78,10 +74,10 @@ export const makeJournal = (
       )
       const { signal } = controller
       const metadata = makeMetadata()
-      for (const { name, description, properties, required } of readTools) {
+      for (const [name, { description, parameters }] of Record.toEntries(readTools)) {
         register(context, {
           name, description,
-          inputSchema: { type: "object", properties, required, additionalProperties: false },
+          inputSchema: { type: "object", ...Schema.toJsonSchemaDocument(parameters).schema, additionalProperties: false },
           annotations: { readOnlyHint: true, debugging: true, untrustedContentHint: true },
           execute: (args = {}) => Bool.match(signal.aborted, {
             onTrue: () => Promise.resolve({ error: "DevTools session closed" }),

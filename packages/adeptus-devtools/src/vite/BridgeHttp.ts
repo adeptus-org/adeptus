@@ -14,24 +14,35 @@ export const sendJson = (res: ServerResponse, status: number, body: unknown) => 
   res.end(JSON.stringify(body))
 }
 
-export const withJson = async (req: IncomingMessage, res: ServerResponse, handle: (body: unknown) => void) => {
+const maxBody = 1_048_576
+
+/** The request's body as text, or null when it is larger than the bridge accepts
+ * or the client left before sending all of it. */
+export const readText = async (req: IncomingMessage): Promise<string | null> => {
+  const chunks: Array<Buffer> = []
+  let size = 0
   try {
-    const chunks: Array<Buffer> = []
-    let size = 0
     for await (const chunk of req) {
       const part = Buffer.from(chunk)
       size += part.length
-      Bool.match(size > 1_048_576, {
-        onTrue: () => {
-          throw new RangeError("Payload too large")
-        },
-        onFalse: () => chunks.push(part),
-      })
+      if (size > maxBody) return null
+      chunks.push(part)
     }
-    handle(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"))
-  } catch (error) {
-    sendJson(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: String(error) } })
+  } catch {
+    return null
   }
+  return Buffer.concat(chunks).toString("utf8")
+}
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
+export const withJson = async (req: IncomingMessage, res: ServerResponse, handle: (body: unknown) => void) => {
+  const text = await readText(req)
+  const body = text === null ? Option.none() : decodeJson(text || "{}")
+  return Option.match(body, {
+    onNone: () => sendJson(res, 400, { error: "Expected a JSON body of at most 1 MiB" }),
+    onSome: handle,
+  })
 }
 
 const readPage = (params: URLSearchParams, res: ServerResponse, { tabId, store }: BridgeTab) => {

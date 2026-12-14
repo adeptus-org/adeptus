@@ -19,7 +19,7 @@ import { adeptus } from "@adeptus/core/vite"
 export default defineConfig({ plugins: [adeptus({ devtools: true })] })
 ```
 
-The endpoint is `POST /__adeptus/mcp` on the dev server's origin, using JSON-RPC over HTTP. Register it with an MCP client, for example in `.mcp.json` for the default Vite port:
+Vite prints the endpoint (`➜  MCP: http://localhost:5173/__adeptus/mcp`): a Streamable HTTP MCP server that only answers loopback requests from the dev server's own origin. Connect with `claude mcp add --transport http adeptus <url>`, or register it in `.mcp.json`:
 
 ```json
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }
@@ -31,10 +31,11 @@ Keep the dev server on a trusted loopback host. The bridge can navigate tabs and
 
 1. `list_tabs` returns the connected tabs. A single tab is selected automatically; otherwise pass its `tabId` in every later call. An app tab must be open in a browser.
 2. After a hard reload of a server-rendered URL, `get_hydration_report` says whether the client adopted the server HTML.
-3. `navigate` with `href` only dispatches the navigation. Poll `get_snapshot` until the expected `href` and screen settle.
-4. `get_bottleneck` measures the latest completed navigation. `get_trace` and `get_chain` show its spans and causal links.
+3. `navigate` with a same-origin path waits for that navigation to end and returns its outcome, screen and duration. `wait_for_idle` waits for late resources; `get_snapshot` asks the tab for a fresh snapshot with the pending navigation and its origin.
+4. `get_bottleneck` measures the latest completed navigation. Read `get_trace` with `view: "summary"` first, then filter by navigation, tags, route or origin; `get_chain` shows causal links. `get_console` lists errors and `get_dom` an accessible outline of the page.
 5. In a dedicated tab, `set_chaos_rule` with `match` set to a route id and `delayMillis` or `fail` checks pending and error screens. Always call `clear_chaos_rules` and `release_all_held` afterwards.
-6. `invalidate` with `keys` reloads the matching data on screen.
+6. `invalidate` with `keys` reloads the matching data on screen. `back`, `forward` and `reload` drive the tab's history.
+7. `export_vitest` turns the recording into a Vitest file: save it under `test/` and run it before and after a fix.
 
 ## Record an observed HTTP revalidation
 

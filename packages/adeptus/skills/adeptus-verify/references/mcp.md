@@ -6,21 +6,14 @@
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }
 ```
 
-Change the port if Vite prints another one. Without an MCP client, POST JSON-RPC with `Content-Type: application/json`:
-
-```sh
-curl -s http://localhost:5173/__adeptus/mcp -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tabs","arguments":{}}}'
-```
-
-Parse `result.content[0].text` as JSON. Check `error` and `result.isError`. `tools/list` describes each tool's arguments.
+Vite prints the URL (`➜  MCP: http://localhost:5173/__adeptus/mcp`); use that port. It is a Streamable HTTP MCP server that only answers loopback requests from the dev server's own origin: connect with `claude mcp add --transport http adeptus <url>` or any MCP client. Each tool result is one JSON text block, and `result.isError` carries the reason. `tools/list` describes each tool's arguments.
 
 ## Loop
 
 1. Open the app in a browser tab on a trusted local host. `list_tabs` returns the connected tabs. A single tab is selected automatically; otherwise pass `tabId` in every call.
 2. Hard reload a server-rendered URL. `get_hydration_report` shows whether the client adopted the server HTML (`HydrationDecided.adopted` and its `reason`). Missing observations are inconclusive.
-3. Call `navigate` with `href`. A `dispatched` answer only acknowledges transport. Poll `get_snapshot` with a bounded timeout until the expected href and screen settle.
-4. `get_bottleneck` measures the latest completed navigation. `get_trace` and `get_chain` (with `operationId` and `origin`) show its spans and causal links before you attribute a sequential wait. Note truncated coverage, and pass the returned `cursor` to the next `get_trace`.
+3. Call `navigate` with a same-origin path. It waits for that navigation to end and returns its outcome, screen and duration. Call `wait_for_idle` before asserting on late resources; `get_snapshot` asks the tab for a fresh snapshot with the pending navigation and its origin.
+4. `get_bottleneck` measures the latest completed navigation. Read `get_trace` with `view: "summary"` first, then filter it; `get_chain` (with `operationId` and `origin`) shows causal links before you attribute a sequential wait. `get_console` lists errors and `get_dom` the page's accessible outline. Note truncated coverage, and pass the returned `cursor` to the next `get_trace`.
 5. In a fresh tab, `set_chaos_rule` with `match` set to a route ID and `delayMillis: 800` checks the pending UI. Repeat with `fail` on a separate run to check the error placement. Cache hits can bypass chaos, so navigate to an uncached key.
 6. Always call `clear_chaos_rules`, and `release_all_held` if you used `hold`. Confirm the cleanup with `get_snapshot`.
-7. Export a failing recording from the inspector and turn it into a test with `Replay.toVitest`.
+7. `export_vitest` turns the recording into a Vitest file: save it under `test/` and run it before and after the fix.

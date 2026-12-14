@@ -9,7 +9,7 @@ import * as Picker from "../src/Picker"
 import * as XrayOverlay from "../src/XrayOverlay"
 
 const snapshot: Inspector.RouterInspectionSnapshot = {
-  href: "/city/quito", screen: "Ready", optimistic: [], held: [], rules: [],
+  href: "/city/quito", screen: "Ready", pending: null, origin: null, optimistic: [], held: [], rules: [],
   levels: [
     { routeId: "shell", kind: "layout", key: "cities", guarded: false, scoped: false, serviceKeys: [] },
     { routeId: "city", kind: "page", key: "city:quito", guarded: true, scoped: true, serviceKeys: ["prefs"] },

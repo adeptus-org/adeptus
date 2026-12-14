@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from "vitest"
 import { Route } from "../src"
 import { Navigation } from "../src/advanced"
 import { start, WebRouter } from "../src/web"
+import { DevDefects } from "../src/web/advanced"
+import { listenForClientDefects } from "../src/vite/ClientDefects"
 import { routerOf } from "./support/router"
 
 afterEach(() => vi.restoreAllMocks())
@@ -38,4 +40,42 @@ it("logs a loader's defect with its route and cause, once", async () => {
   } finally {
     await running.dispose()
   }
+})
+
+it("forwards each defect once to the dev server, which prints it and shows Vite's overlay", async () => {
+  const sent: Array<{ readonly event: string; readonly data: DevDefects.ClientDefect }> = []
+  vi.spyOn(console, "log").mockImplementation(() => undefined)
+  const root = document.createElement("main")
+  const running = await start(app, { root, navigation: Navigation.layerMemory("https://app.test/") })
+  const stop = DevDefects.forward(running, { send: (event, data) => void sent.push({ event, data }) })
+  try {
+    await running.navigate("/broken").catch(() => undefined)
+    await expect.poll(() => sent.length).toBe(1)
+    await running.navigate("/").catch(() => undefined)
+    expect(sent).toEqual([{
+      event: DevDefects.event,
+      data: { routeId: "broken", href: "/broken", cause: expect.stringContaining("reading 'price'") },
+    }])
+  } finally {
+    stop()
+    await running.dispose()
+  }
+
+  // The dev server's side of the same channel.
+  type Listener = (data: unknown, client: { readonly send: (payload: unknown) => void }) => void
+  const listeners = new Map<string, Listener>()
+  const errors: Array<string> = []
+  const client = { send: vi.fn() }
+  listenForClientDefects({
+    ws: { on: (event: string, listener: Listener) => void listeners.set(event, listener) },
+    config: { logger: { error: (message: string) => void errors.push(message) } },
+  })
+  listeners.get(DevDefects.event)?.(sent[0]?.data, client)
+  listeners.get(DevDefects.event)?.({ unexpected: true }, client)
+  expect(errors).toEqual([expect.stringContaining("Adeptus could not load route broken at /broken in the browser")])
+  expect(errors[0]).toContain("reading 'price'")
+  expect(client.send).toHaveBeenCalledTimes(1)
+  expect(client.send).toHaveBeenCalledWith({
+    type: "error", err: expect.objectContaining({ plugin: "adeptus", stack: expect.stringContaining("reading 'price'") }),
+  })
 })

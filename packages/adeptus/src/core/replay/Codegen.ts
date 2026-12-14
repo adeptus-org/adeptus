@@ -4,10 +4,12 @@ import { Recording } from "./Recording"
 export interface VitestCodegenOptions {
   /** Test title inside `it(...)`. */
   readonly name?: string | undefined
-  /** Module specifier that exports the app's route tree (default: `"../src/routes"`). */
-  readonly routesImport?: string | undefined
-  /** Exported identifier for the route tree (default: `"tree"`). */
-  readonly routesExport?: string | undefined
+  /** Module that exports the app, relative to the test file (default: `"../src/app"`, as in a new project). */
+  readonly appImport?: string | undefined
+  /** The name the app is exported under (default: `"app"`). */
+  readonly appExport?: string | undefined
+  /** Expression for the route tree over the imported app (default: `` `${appExport}.tree` ``). */
+  readonly routes?: string | undefined
   /** Base origin for `Navigation.makeMemory` (default: `"https://app.test"`). */
   readonly origin?: string | undefined
   /** Milliseconds to let trailing fibers settle after the last recorded input (default: 1000). */
@@ -18,12 +20,14 @@ const encodeRecording = Schema.encodeSync(Schema.toCodecJson(Recording))
 
 /**
  * Turns a recorded browser session into a standalone, deterministic Vitest regression test
- * using `TestClock`, `Navigation.makeMemory`, `Replay.answers`, and `Replay.drive`.
+ * using `TestClock`, `Navigation.makeMemory`, `Replay.answers`, and `Replay.drive`. By
+ * default it replays against the `app` exported by `src/app.ts`, from a test in `test/`.
  */
 export const toVitest = (recording: Recording, options: VitestCodegenOptions = {}): string => {
   const name = options.name ?? `replays recorded session from ${recording.start}`
-  const routesImport = options.routesImport ?? "../src/routes"
-  const routesExport = options.routesExport ?? "tree"
+  const appImport = options.appImport ?? "../src/app"
+  const appExport = options.appExport ?? "app"
+  const routes = options.routes ?? `${appExport}.tree`
   const origin = (options.origin ?? "https://app.test").replace(/\/$/, "")
   const settleMillis = options.settleMillis ?? 1_000
   const startUrl = new URL(recording.start, `${origin}/`).href
@@ -36,7 +40,7 @@ import { describe, expect, it } from "vitest"
 import { Journal, Replay, Router, Session } from "@adeptus/core"
 import { Navigation, Renderer, Store } from "@adeptus/core/advanced"
 import * as Cache from "@adeptus/core/cache"
-import { ${routesExport} } from ${JSON.stringify(routesImport)}
+import { ${appExport} } from ${JSON.stringify(appImport)}
 
 const recordedJson = ${encoded} as const
 
@@ -58,7 +62,7 @@ describe("recorded session replay", () => {
     const program = Effect.gen(function*() {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const memory = yield* Navigation.makeMemory(${JSON.stringify(startUrl)})
-      const router = yield* Router.make({ routes: ${routesExport} }).pipe(
+      const router = yield* Router.make({ routes: ${routes} }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Replay.drive(recording, {

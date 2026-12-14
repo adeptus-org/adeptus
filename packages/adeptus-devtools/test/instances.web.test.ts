@@ -12,7 +12,7 @@ import { instanceTree } from "../src/InstanceTree"
 import * as Panel from "../src/Panel"
 
 const router: Inspector.RouterInspectionSnapshot = {
-  href: "/sydney", screen: "Ready", cache: [], optimistic: [], held: [], rules: [],
+  href: "/sydney", screen: "Ready", pending: null, origin: null, cache: [], optimistic: [], held: [], rules: [],
   levels: [
     { routeId: "shell", kind: "layout", key: "shell", guarded: false, scoped: true, serviceKeys: ["Preferences"] },
     { routeId: "weather", kind: "page", key: "sydney", guarded: true, scoped: false, serviceKeys: ["Preferences"] },
