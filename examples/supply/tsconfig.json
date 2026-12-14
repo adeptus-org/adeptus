@@ -15,6 +15,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "cloud/**/*.ts", "cloudflare.config.ts", "vite.config.ts"],
+  "include": ["src/**/*.ts", "src/.adeptus/*.ts", "cloud/**/*.ts", "cloudflare.config.ts", "vite.config.ts"],
   "exclude": ["cloud/api/worker.ts", "**/.cloudflare", "**/dist", "**/node_modules"]
 }

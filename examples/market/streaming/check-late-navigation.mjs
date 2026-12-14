@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 const btc = "/public-demo/item/BTC-USD"
 const eth = "/public-demo/item/ETH-USD"
 const region = "[data-testid=trades]"
-const submit = 'form.refresh button[name="intent"]'
+const submit = 'form.refresh button[name="intent"]:not([hidden])'
 
 async function begin(page, origin) {
   page.setDefaultTimeout(12_000)

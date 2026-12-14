@@ -1,0 +1,233 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1d232b, #e8ebef);
+  --muted: light-dark(#5b6573, #a3acb9);
+  --paper: light-dark(#f6f4ef, #14171c);
+  --card: light-dark(#ffffff, #1d2229);
+  --line: light-dark(#dcd8ce, #343b46);
+  --accent: light-dark(#2f5d50, #8cc7b5);
+  --danger: light-dark(#a33a2b, #f0a596);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+main:focus {
+  outline: none;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+h1:focus {
+  outline: none;
+}
+
+a {
+  color: var(--accent);
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+
+.narrow {
+  max-width: 24rem;
+  margin: 4rem auto;
+}
+
+.muted,
+.empty {
+  color: var(--muted);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.brand {
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted);
+}
+
+.stack,
+.fields {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.add {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.add .fields {
+  grid-template-columns: 1fr 11rem;
+}
+
+.add .status {
+  grid-column: 1 / -1;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+input,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+textarea {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.625rem;
+  background: var(--paper);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.issue {
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--muted);
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  padding: 0.5rem 1rem;
+  background: var(--accent);
+  color: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+button.quiet {
+  background: none;
+  color: var(--muted);
+  padding: 0.25rem 0.5rem;
+}
+
+button.quiet:hover {
+  color: var(--danger);
+}
+
+.tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.task form {
+  margin: 0;
+}
+
+.task a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.task.done a {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.task time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.check {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: none;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.check[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--card);
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+}
+
+.danger {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 32rem) {
+  .add,
+  .add .fields {
+    grid-template-columns: 1fr;
+  }
+}

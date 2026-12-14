@@ -1,5 +1,5 @@
 import { Page } from "@adeptus/core/web"
-import type { about, faq, terms } from "../routes"
+import type { Catalog } from "../domain/data"
 import { CatalogFloor } from "./catalog.view"
 import { closeOnEscapeRef, fold, type El } from "./shared"
 
@@ -9,18 +9,17 @@ const infoTitles: Readonly<Record<string, string>> = {
   "terms-of-service": "Terms of service",
 }
 
-export const infoPage = <R extends typeof about | typeof faq | typeof terms>(route: R) =>
-  Page.template(route, (page, ui) =>
+/** An information sheet over the catalog: `slug` names the sheet. */
+export const infoPage = (slug: string) => (page: { readonly data: Catalog; readonly url: URL }, ui: Page.TemplateUI) =>
+  ui.el(
+    "div",
+    { class: "sheet-scene" },
     ui.el(
       "div",
-      { class: "sheet-scene" },
-      ui.el(
-        "div",
-        { inert: true, "aria-hidden": "true", class: "sheet-backdrop" },
-        CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) }),
-      ),
-      infoView(route.id, ui.el),
+      { inert: true, "aria-hidden": "true", class: "sheet-backdrop" },
+      CatalogFloor(ui, { data: page.data, url: new URL("/", page.url) }),
     ),
+    infoView(slug, ui.el),
   )
 
 export function infoView(slug: string, el: El) {

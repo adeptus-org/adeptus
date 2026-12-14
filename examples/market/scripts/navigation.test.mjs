@@ -29,7 +29,7 @@ inBrowsers((current) => {
       assert.equal(await page.evaluate(() => document.getElementById("view") === null), true)
       const state = JSON.stringify({
         href: catalog, render: "split-test", identity: "", status: 200, screen: "Ready",
-        routeId: "market-catalog", rendered: true, pending: [],
+        routeId: "/public-demo/", rendered: true, pending: [],
         entries: [{ query: "public/MarketList", key: "query:public/MarketList:{}", lifetime: { freshFor: 60000, usableFor: 60000 },
           result: { _tag: "Success", value: [product("BTC-USD")] } }],
       })

@@ -21,17 +21,23 @@ test("the native refresh rejects invalid forms and is scoped to detail pages", a
   const reads = provider.log.length
   for (const [path, body, status] of [
     [detail, new URLSearchParams(), 400],
-    [detail, new URLSearchParams({ intent: "unknown" }), 400],
+    [detail, new URLSearchParams({ intent: "unknown" }), 404],
     [detail, "intent=refresh", 400], // text/plain is not a form encoding
     [catalog, new URLSearchParams({ intent: "refresh" }), 404],
     [catalog + "live/BTC-USD", new URLSearchParams({ intent: "refresh" }), 404],
     [detail + "/other", new URLSearchParams({ intent: "refresh" }), 404],
   ]) {
-    const response = await fetch(site.origin + path, { method: "POST", body, redirect: "manual" })
+    const response = await fetch(site.origin + path, { method: "POST", body, redirect: "manual", headers: { origin: site.origin } })
     assert.equal(response.status, status, path)
     assert.equal(response.headers.get("location"), null)
     await response.body?.cancel()
   }
+  const foreign = await fetch(site.origin + detail, {
+    method: "POST", body: new URLSearchParams({ intent: "refresh" }), redirect: "manual",
+    headers: { origin: "https://elsewhere.example" },
+  })
+  assert.equal(foreign.status, 403)
+  await foreign.body?.cancel()
   assert.equal(provider.log.length, reads)
 })
 
@@ -87,7 +93,7 @@ for (const engine of engines) {
           page.getByRole("button", { name: "Refresh quote" }).click(),
         ])
         assert.equal(post.status(), 303)
-        assert.equal(await post.headerValue("location"), url)
+        assert.equal(new URL(await post.headerValue("location"), url).href, url)
         assert.equal(get.status(), 200)
         assert.equal(page.url(), url)
         assert.equal(await price.innerText(), "888.99")

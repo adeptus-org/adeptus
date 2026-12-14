@@ -1,83 +1,31 @@
-import { Boolean as Bool, Effect, Layer, Match, Option } from "effect"
-import { Session } from "@adeptus/core"
-import * as Cache from "@adeptus/core/cache"
-import * as Templates from "@adeptus/core/renderer/template"
-import { DocumentShell, ServerActions, ServerRouter } from "@adeptus/core/server"
-import { cartForm } from "./actions/cart"
-import { request as inventory, Transport } from "./api/client"
-import { app } from "./app"
-import { shell as shop } from "./routes"
-import { networkSettings } from "./server/network"
-import { identityOf, shopperSession, withSessionCookie } from "./server/shopper"
-import { Preferences, SupplyConfig } from "./services"
+// The shop on Node (`vp dev` and `node dist/server/start.mjs`). The generated entry
+// serves pages, forms and queries; this one also answers the inventory under /api and the
+// product images under /art, which no page, query or form describes.
+import { readFile } from "node:fs/promises"
+import { Option, Predicate } from "effect"
+import { createSupplyBackend } from "./server/backend"
+import { proxyApi } from "./server/proxy"
+import { storefront } from "./server/storefront"
 
-/** The same bindings serve document POSTs and enhanced submissions in Node and Workers. */
-const cartAction = (intent: "add" | "update", method: "POST" | "PATCH") =>
-  ServerActions.bind(
-    shop,
-    intent,
-    cartForm,
-    ({ input }) =>
-      inventory("/api/cart", cartForm.success, {
-        method,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      }),
-    {
-      nativeRedirect: "/cart",
-      errorStatus: (error) => error.status,
-      fields: ["slug", "variantId", "quantity", "lineId", "sendOn"],
-    },
-  )
+// A deployed inventory API when SUPPLY_API_ORIGIN names one, unless SUPPLY_LOCAL_API=1:
+// otherwise this server keeps the inventory and its bags in memory.
+const deployed = Option.fromUndefinedOr(process.env.SUPPLY_API_ORIGIN).pipe(
+  Option.filter((origin) => origin !== "" && process.env.SUPPLY_LOCAL_API !== "1"),
+  Option.map((origin) => new URL(origin).origin),
+)
+// The product images: the source's public files in development, the client build's in production.
+const images = new URL(import.meta.env.PROD ? "../client/art/" : "../public/art/", import.meta.url)
+const missing = (error: unknown) => Predicate.hasProperty(error, "code") && error.code === "ENOENT"
 
-const cartActions = ServerActions.handler(app.tree, [cartAction("add", "POST"), cartAction("update", "PATCH")])
-
-/** Only documents need a renderer and a shell. */
-export async function render(request: Request, template: string, apiOrigin: string) {
-  const { cookie, fresh } = shopperSession(request)
-  const session = await identityOf(cookie)
-  const url = new URL(request.url)
-  const origin = new URL(apiOrigin).origin
-  const remote = origin !== url.origin
-  const { profile } = networkSettings(cookie, Bool.match(remote, { onTrue: () => "real", onFalse: () => "fast" }))
-  const headers = new Headers(request.headers)
-  headers.set("cookie", cookie)
-  const document = new Request(url, { headers, signal: request.signal })
-  const handle = ServerRouter.handler(app, {
-    cache: Cache.memory,
-    config: SupplyConfig.encode({ session, apiOrigin: origin, network: profile }),
-    requestLayer: () =>
-      Layer.mergeAll(
-        Session.fixed(session),
-        Templates.layer,
-        Layer.succeed(Transport, { origin, cookie, ...(remote && { publicProfile: () => profile }) }),
-        // A server knows no shopper's theme or layout: every first screen is drawn the same.
-        Preferences.none,
-      ),
-    status: ({ screen }) =>
-      Match.value(screen).pipe(
-        Match.when({ _tag: "Failed", error: { _tag: "LoadFailed" } }, ({ error }) => Option.some(error.error.status)),
-        Match.orElse(() => Option.none()),
-      ),
-  })
-  const response = await Effect.runPromise(handle(document).pipe(Effect.provide(DocumentShell.layer(template))), {
-    signal: request.signal,
-  })
-  return withSessionCookie(response, fresh, url)
-}
-
-export async function submit(request: Request, apiOrigin: string) {
-  const { cookie, fresh } = shopperSession(request)
-  const response = await Effect.runPromise(
-    cartActions(request).pipe(
-      Effect.provideService(Transport, { origin: apiOrigin, cookie }),
-      Effect.provide(Preferences.none),
+export const { render, handleRequest, apiPrefixes, pages, dispose } = storefront({
+  apiOrigin: deployed,
+  api: Option.match(deployed, {
+    onNone: () => createSupplyBackend(),
+    onSome: (origin) => (request: Request) => proxyApi(request, origin),
+  }),
+  asset: (path) =>
+    readFile(new URL(path.slice("/art/".length), images)).then(
+      (bytes) => new Response(bytes),
+      (error: unknown) => (missing(error) ? new Response(null, { status: 404 }) : Promise.reject(error)),
     ),
-    { signal: request.signal },
-  )
-  return withSessionCookie(
-    response,
-    Option.filter(fresh, () => response.status < 400),
-    new URL(request.url),
-  )
-}
+})

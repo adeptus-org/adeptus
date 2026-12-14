@@ -62,7 +62,7 @@ async function exercise(engine, address) {
       // The journal arrives over Vite asynchronously. Match this tab and
       // count only observations, not the control reads or an earlier run.
       for (let attempt = 0; attempt < 50; attempt++) {
-        const { events, trace } = await call("get_trace", { tabId, cursor: 0, limit: 2000 })
+        const { events, spans: allSpans } = await call("get_trace", { tabId, cursor: 0, limit: 500 })
         const reads = events.filter((e) => e._tag === "HttpReadRecorded")
         if (reads.length < total) {
           await sleep(100)
@@ -95,7 +95,7 @@ async function exercise(engine, address) {
             [],
           )
         }
-        const spans = trace.spans.filter((span) => span.raw.some((e) => e._tag === "HttpReadRecorded"))
+        const spans = allSpans.filter((span) => span.events.some((index) => events[index]._tag === "HttpReadRecorded"))
         assert.equal(spans.length, total)
         assert.equal(spans.at(-1).label, "Fetch 200")
         return
