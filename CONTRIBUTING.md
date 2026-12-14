@@ -20,11 +20,12 @@ Pull requests and pushes to `main` run [verification](.github/workflows/check.ym
 
 ## Release process
 
-1. Review the changes, update the version in the root and each package, align the internal dependencies and example manifests, and refresh the lockfile. Run `npm run pack:release`, then `npm run qa:release`. The audit checks the filenames, version, license, package exports, workspace peers and npm registry integrity. It performs a dry run for each new package.
+1. Review the changes and move the Unreleased entries of `CHANGELOG.md` under the new version, following the versioning policy at its top. Update the version in the root and each package, align the internal dependencies and example manifests, and refresh the lockfile. Run `npm run pack:release`, then `npm run qa:release`. The audit checks the filenames, version, license, package exports, workspace peers and npm registry integrity. It performs a dry run for each new package.
 2. Wait for the checks on `main` to pass. Push a stable release tag such as `v0.1.2` on that exact commit. **Pushing a matching tag starts publication automatically.** The tag must match the workspace version.
 3. [Publish to npm](.github/workflows/publish.yml) reruns verification and publishes the verified archives with OIDC and provenance. To retry a partial release, rerun the failed jobs on the same tag. Matching versions are skipped and any integrity mismatch stops the release.
-4. Install the release in a clean directory using `npm create adeptus@X.Y.Z demo -- --template app`. Run the type check, build and production server, then verify a direct request to `/trails/Calima` and browser navigation.
+4. Install the release in a clean directory using `npm create adeptus@X.Y.Z demo -- --template app`. Run the type check, tests, build and production server, then verify a direct request to `/trails/Calima` and browser navigation.
+5. `npm run qa:release` warns about `0.0.0-*` placeholder versions that are still installable. A maintainer logged in to npm deprecates each one with the printed `npm deprecate` command, for example `npm deprecate @adeptus/core@0.0.0-stage "Placeholder release. Install the latest version."`. The publishing workflow has no token for this.
 
 The four [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/) use `adeptus-org/adeptus`, workflow `publish.yml`, environment `npm` and direct publishing permission. To test authentication without releasing, push a temporary tag named `v-oidc-check-<unique-id>` on a reviewed commit. Only the diagnostic job runs. It checks token exchange for all four packages using npm dry runs. Remove the diagnostic tag afterwards.
 
-Report possible vulnerabilities privately through the repository's security reporting channel. Do not open a public issue containing private data.
+Report possible vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Do not open a public issue containing private data. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
