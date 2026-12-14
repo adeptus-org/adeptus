@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Match, Option } from "effect"
+import { Boolean as Bool, Effect, Match, Option, Stream } from "effect"
 import { constVoid } from "effect/Function"
 import type { HighlightStatus, PickedAncestor } from "./ChannelProtocol"
 
@@ -76,9 +76,15 @@ const bounds = (view: Window, element: Element, rect: DOMRect, availableHeight: 
 }
 
 type Resolve = () => Element | undefined
+
+/** The height the docked drawer covers at the bottom of the window, as it changes. */
+export interface DrawerInset {
+  readonly current: () => number
+  readonly changes: Stream.Stream<number>
+}
 type Report = (handleId: string, status: HighlightStatus) => void
 
-const mount = (document: Document, view: Window & typeof globalThis, report: Report) => {
+const mount = (document: Document, view: Window & typeof globalThis, report: Report, covered: () => number) => {
   const host = document.createElement("div")
   host.setAttribute("data-adeptus-highlight", "")
   host.setAttribute("aria-hidden", "true")
@@ -111,18 +117,7 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   let observed: Element | undefined
   let last: HighlightStatus | undefined
   let frame: number | undefined
-  const panel = document.querySelector("[data-adeptus-devtools]")?.shadowRoot
-  const drawer = () => panel?.querySelector(".sheet.open:not(.popout)")
-  const availableHeight = () => {
-    const rect = drawer()?.getBoundingClientRect()
-    return Option.match(
-      Option.filter(Option.fromNullishOr(rect), (r) => r.height > 0),
-      {
-        onNone: () => view.innerHeight,
-        onSome: (r) => Math.max(0, Math.min(view.innerHeight, r.top)),
-      },
-    )
-  }
+  const availableHeight = () => Math.max(0, view.innerHeight - covered())
   const target = () =>
     Option.filter(Option.fromNullishOr(resolve()), (el) => el.isConnected && el.ownerDocument === document)
   const draw = (element: Element, height: number): HighlightStatus => {
@@ -173,32 +168,6 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   }
   const resize = new view.ResizeObserver(schedule)
   resize.observe(document.documentElement)
-  // The dock lives in another shadow root. Observe its shell, never the
-  // timeline inside it, whose live rows change even while the app is idle.
-  const drawerSize = new view.ResizeObserver(schedule)
-  const watchDrawer = () => {
-    drawerChanges.disconnect()
-    drawerSize.disconnect()
-    for (const surface of Option.toArray(Option.fromNullishOr(panel))) {
-      const root = surface.querySelector(".root") ?? surface
-      drawerChanges.observe(root, { childList: true })
-      for (const child of root.children) {
-        drawerChanges.observe(child, { attributes: true, attributeFilter: ["class", "style"] })
-      }
-      for (const sheet of Option.toArray(Option.fromNullishOr(drawer()))) drawerSize.observe(sheet)
-    }
-  }
-  const drawerChanges = new view.MutationObserver((records) => {
-    Bool.match(
-      records.some((record) => record.attributeName !== "style"),
-      { onTrue: watchDrawer, onFalse: constVoid },
-    )
-    schedule()
-  })
-  watchDrawer()
-  const onDrawerAnimation = (event: Event) =>
-    Bool.match(event.target === drawer(), { onTrue: schedule, onFalse: constVoid })
-  panel?.addEventListener("animationend", onDrawerAnimation)
   const mutations = new view.MutationObserver((records) =>
     Bool.match(
       records.some((record) => record.target !== host),
@@ -210,6 +179,8 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   for (const type of events) view.addEventListener(type, schedule, true)
 
   return {
+    /** Redraws on the next frame, after something it cannot observe moved. */
+    schedule,
     show: (ancestor: PickedAncestor, preview: boolean, lookup: Resolve) => {
       const { id, label, component } = ancestor
       // A different inspector may have requested the same handle.
@@ -253,9 +224,6 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
     },
     clear: () => {
       mutations.disconnect()
-      drawerChanges.disconnect()
-      drawerSize.disconnect()
-      panel?.removeEventListener("animationend", onDrawerAnimation)
       resize.disconnect()
       for (const type of events) view.removeEventListener(type, schedule, true)
       for (const id of Option.toArray(Option.fromUndefinedOr(frame))) view.cancelAnimationFrame(id)
@@ -264,20 +232,26 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   }
 }
 
-/** Only an active highlight owns DOM nodes, observers or a scheduled frame. */
-export const make = Effect.fnUntraced(function* (document: Document, report: Report) {
+/** Only an active highlight owns DOM nodes, observers or a scheduled frame. It keeps
+ * clear of the docked drawer. */
+export const make = Effect.fnUntraced(function* (
+  document: Document,
+  report: Report,
+  drawer: DrawerInset,
+) {
   let overlay: ReturnType<typeof mount> | undefined
   const clear = () => {
     overlay?.clear()
     overlay = undefined
   }
   yield* Effect.addFinalizer(() => Effect.sync(clear))
+  yield* Effect.forkScoped(Stream.runForEach(drawer.changes, () => Effect.sync(() => overlay?.schedule())))
   return {
     show: (ancestor: PickedAncestor, preview: boolean, resolve: Resolve) =>
       Option.match(Option.fromNullOr(document.defaultView), {
         onNone: () => report(ancestor.id, "unavailable"),
         onSome: (view) => {
-          overlay ??= mount(document, view, report)
+          overlay ??= mount(document, view, report, drawer.current)
           overlay.show(ancestor, preview, resolve)
         },
       }),

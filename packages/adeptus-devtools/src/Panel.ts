@@ -6,6 +6,7 @@ import type { Scope } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import { describe, mountDescription, uiIn } from "@adeptus/core/renderer/template"
+import type { DrawerInset } from "./Highlight"
 import { DevtoolsStore, makeStore } from "./Store"
 import type { DevtoolsControls, NetworkProfile } from "./Store"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
@@ -37,6 +38,8 @@ export interface Panel {
   readonly setPicked?: (info: ChannelProtocol.PickedElementInfo | null) => void
   readonly setHighlightStatus?: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
   readonly setTravelling?: (seq: number | undefined) => void
+  /** What the docked drawer covers of the window, for overlays drawn on the page. */
+  readonly drawer: DrawerInset
 }
 
 export interface PanelOptions {
@@ -282,5 +285,9 @@ export const mount = (
         void run(store.setPicked(info))
       },
       setTravelling: (seq) => void run(SubscriptionRef.set(store.travelling, seq)),
+      drawer: {
+        current: () => SubscriptionRef.getUnsafe(store.drawerInset),
+        changes: SubscriptionRef.changes(store.drawerInset),
+      },
     }
   })

@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
+import type { RefBinding } from "@adeptus/core/renderer/template"
 import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
 import { analyzeSession } from "../Advisor"
 import { DevtoolsStore } from "../Store"
@@ -34,6 +35,43 @@ const networkBadge: Record<NetworkProfile, string> = {
   "slow-3g": "3G",
   offline: "OFFLINE",
 }
+
+const drawerGeometry = {}
+
+/** Publishes how much of the window the open drawer covers, as it opens, is resized
+ * and closes, so an overlay on the page can keep clear of it. */
+const measureDrawer = (inset: SubscriptionRef.SubscriptionRef<number>): RefBinding<HTMLElement> => ({
+  _tag: "RefBinding",
+  definition: drawerGeometry,
+  capture: inset,
+  run: (sheet) => Effect.acquireRelease(
+    Effect.sync(() => {
+      const view = sheet.ownerDocument.defaultView
+      const measure = () => {
+        const rect = sheet.getBoundingClientRect()
+        const covered = rect.height > 0 ? Math.max(0, (view?.innerHeight ?? rect.bottom) - rect.top) : 0
+        // A DOM callback: the edge where the measurement enters the store.
+        Effect.runSync(SubscriptionRef.set(inset, covered))
+      }
+      const resize = Option.map(Option.fromNullOr(view), (window) => new window.ResizeObserver(measure))
+      for (const observer of Option.toArray(resize)) observer.observe(sheet)
+      sheet.addEventListener("animationend", measure)
+      sheet.addEventListener("transitionend", measure)
+      view?.addEventListener("resize", measure)
+      measure()
+      return { view, resize, measure }
+    }),
+    ({ view, resize, measure }) => Effect.andThen(
+      Effect.sync(() => {
+        for (const observer of Option.toArray(resize)) observer.disconnect()
+        sheet.removeEventListener("animationend", measure)
+        sheet.removeEventListener("transitionend", measure)
+        view?.removeEventListener("resize", measure)
+      }),
+      SubscriptionRef.set(inset, 0),
+    ),
+  ),
+})
 
 const findingCount = (count: number, label: string) =>
   Bool.match(count === 1, { onTrue: () => `1 ${label}`, onFalse: () => `${count} ${label}s` })
@@ -649,6 +687,7 @@ export const DevtoolsShell = Page.component(
         "div",
         {
           class: Bool.match(isPopout, { onTrue: () => "sheet popout open", onFalse: () => "sheet open" }),
+          ref: isPopout ? undefined : measureDrawer(store.drawerInset),
           style: Option.fromUndefinedOr(prefs.dockHeight).pipe(
             Option.filter((height) => !isPopout && height !== 0),
             Option.map((height) => `--dock-h:${height}px`),

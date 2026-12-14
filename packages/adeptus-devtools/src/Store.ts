@@ -195,6 +195,8 @@ export interface DevtoolsStoreShape {
   readonly prefs: SubscriptionRef.SubscriptionRef<DevtoolsPrefs>
   /** What a saved repro pack withholds beside the built-in names. */
   readonly redaction: SubscriptionRef.SubscriptionRef<Redaction>
+  /** The height the docked drawer covers at the bottom of the window, or 0 while it is closed. */
+  readonly drawerInset: SubscriptionRef.SubscriptionRef<number>
   readonly setNetworkProfile: (profile: NetworkProfile) => Effect.Effect<void>
   readonly savePref: (patch: DevtoolsPrefs) => Effect.Effect<void>
   readonly resetLayout: () => Effect.Effect<void>
@@ -320,6 +322,7 @@ export const makeStore = (options: {
     const previewRouteId = yield* SubscriptionRef.make<string | undefined>(undefined)
     const networkProfile = yield* SubscriptionRef.make<NetworkProfile>("off")
     const redaction = yield* SubscriptionRef.make(options.redaction)
+    const drawerInset = yield* SubscriptionRef.make(0)
 
     const savePref = (patch: DevtoolsPrefs): Effect.Effect<void> =>
       SubscriptionRef.update(prefs, (prev) => {
@@ -636,6 +639,7 @@ export const makeStore = (options: {
       networkProfile,
       prefs,
       redaction,
+      drawerInset,
       setNetworkProfile,
       savePref,
       resetLayout,
