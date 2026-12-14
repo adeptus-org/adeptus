@@ -330,6 +330,26 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
   return (request: Request) => Effect.provideService(dispatch(request), CurrentTree, Option.some(tree))
 }
 
+interface Placed {
+  readonly descriptor: AnyRoute & Partial<WithForms<Definitions>>
+  readonly path: string
+  readonly children: ReadonlyArray<Placed>
+}
+
+/** Refuse a tree with a form no binding serves: a native POST to it would be a 404.
+ * A form is one declared in a page's `actions` object (`FormAction.define`). */
+export function requireEveryForm(tree: { readonly mounted: ReadonlyArray<Placed> }, bindings: ReadonlyArray<Binding<unknown>>): void {
+  const visit = (placed: Placed): void => {
+    for (const intent of Object.keys(placed.descriptor[pageForms] ?? {})) {
+      if (!bindings.some((binding) => binding.route === placed.descriptor && binding.intent === intent)) {
+        throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "missing-handler", subject: `the form ${intent} of ${placed.path}` })
+      }
+    }
+    placed.children.forEach(visit)
+  }
+  tree.mounted.forEach(visit)
+}
+
 /** Standalone form handler. Only this entry point needs a fresh default store.
  * The integrated handler supplies its request's configured store instead.
  * Submissions over `maxFormBytes` (1 MiB by default) are answered with 413. */
