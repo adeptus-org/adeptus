@@ -28,6 +28,7 @@ import { Dom } from "../Dom"
 import { isFocusable } from "../../renderer/Nodes"
 import { makeDocumentHead } from "./DocumentHeadDom"
 import * as Marks from "./Marks"
+import * as Announcer from "./Announcer"
 import { findMark, outletMark, slotMark } from "./OutletMarks"
 import type { Mark } from "./OutletMarks"
 import { nothing, viewsOn } from "./OutletScreen"
@@ -396,6 +397,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
     }
 
     const marks = yield* Marks.make(router, { pendingAfter, run })
+    const announcer = yield* Announcer.make<Rt>(dom.document, outlet, { pendingAfter, run, warn })
     const documentHead = options.head === false ? undefined : makeDocumentHead({
       document: dom.document, render: options.head?.render ?? options.adopt?.render, base: dom.base, lookup, servicesOf, run,
     })
@@ -413,6 +415,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       builtin.sync(state)
       documentHead?.sync(state.screen)
       marks.follow(state)
+      announcer.follow(state)
     }
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -420,6 +423,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         end(viewsOn(MutableRef.get(shown)))
         documentHead?.clear()
         marks.clear()
+        announcer.clear()
         // Unmounted: what it drew goes with it.
         outlet.replaceChildren()
         delete outlet.dataset.route
