@@ -19,28 +19,69 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Added
 
-- Projects created with `create-adeptus` include an `AGENTS.md`, a `CLAUDE.md` that imports it, a Vitest navigation test (`npm test`) and `src/app.server.ts` in the `app` template.
-- The `app` and `spa` starters install `@adeptus/devtools` and `@adeptus/ui` for development, enable `adeptus({ devtools: true })` and register the DevTools MCP endpoint in `.mcp.json`.
-- The starter focuses the page heading after each navigation (`data-router-focus`) and styles links whose navigation is pending or failed (`data-navigation`).
+- `router.preload(href)` warms a destination without committing: it runs the guards, reads the layouts' and page's data through the store and prepares the views. Links marked `data-router-prefetch="intent"` (pointer resting on them or focus) or `"viewport"` (once on screen) preload their destination; the `prefetch` option of `start` and `WebRouter.layer` sets the default for every link (`"none"` unless set).
+- `RouterStatus.navigation` is `Idle`, or `Pending` with the `href` and `phase` (`loading` or `committing`) of the navigation under way, for a page-wide progress indicator.
+- The outlet announces each new screen's title, a navigation still pending after `pendingAfter`, and a navigation that failed at its origin in visually hidden live regions.
+- `ResponseHeaders` from `@adeptus/core/server` appends headers and sets or expires cookies from actions, guards, query endpoints and the request's Layer.
+- `signedCookieSession` keeps the session identity and its expiry in an HMAC-signed, `HttpOnly`, `SameSite=Lax` cookie, and provides `SessionIdentity` and `SignedSession` (`signIn`, `signOut`).
+- `createServerEntry` takes `appLayer`, built once for the server and released by `dispose`, beside the per-request `requestLayer`. The generated entry reads `appLayer` and `services` from `src/app.server.ts`, and the framework's logs use the application's `Logger`.
+- `queryRoute(endpoint, { authorize })` and `authorizeQuery` in `createServerEntry` check a query endpoint's request before its arguments are decoded. A typed failure answers 403.
+- A failed action's status carries `issues` (each field the input schema refused, with its path and message) and `refusal` (the action's declared error). `Form.field` gives an input `aria-invalid` and `aria-describedby`, and the native 422 page shows the issues next to each listed field.
+- `Page.define` accepts `view: Page.lazy(() => import(...))`, loaded beside the page's data in a chunk of its own.
+- `Page.head` may return `jsonLd`, written as `<script type="application/ld+json">` elements, and may mix `name`, `property` and `http-equiv` meta tags.
+- `Query.Service` takes `placeholder`, like `Query.define`. A query whose error includes `Query.TransportError` can be an endpoint with only its `path`.
+- `Cache.memoryWith({ idleTime })` sets how long the memory cache keeps an entry nothing uses (five minutes with `Cache.memory`).
+- `adeptus sync` writes `src/.adeptus/client.check.ts`: `tsc` reports a service the browser reads that neither `client.provide` nor the exported endpoints supply.
+- Documents wait at most `firstScreenTimeout` (30 seconds) for their first screen and answer 504 after it. The Node server's `close` waits at most `shutdownTimeout` (10 seconds) for open responses.
+- `@adeptus/ui`: every control has `local` beside `make`; callbacks and actions may return an Effect, which the control runs; `Toast` shows toasts as Effects and `Toast.track` follows an Effect; a part can be drawn as another element of the same meaning with `as`.
+- In development, loader defects shown in the browser are also printed in the terminal and Vite's error overlay, and server stack traces point at the source.
+- The DevTools MCP endpoint runs on Effect's `McpServer` over Streamable HTTP with read-only, destructive and idempotent hints, and adds `get_recording`, `export_vitest`, `get_console`, `get_dom`, `wait_for_idle` and `clear_journal`. `navigate`, `back`, `forward` and `reload` wait for the navigation to end and return its outcome; `get_snapshot` asks the tab for a fresh snapshot with the pending and origin navigation.
+- Projects created with `create-adeptus` include an `AGENTS.md`, a `CLAUDE.md` that imports it, a Vitest navigation test (`npm test`) and `src/app.server.ts` in the `app` template. The `app` and `spa` starters install `@adeptus/devtools` and `@adeptus/ui` for development, enable `adeptus({ devtools: true })` and register the MCP endpoint in `.mcp.json`. Their headings take the focus after a navigation.
 - `@adeptus/core` and `@adeptus/ui` ship Agent Skills in `skills/`. `npx skills sync` links them into a project, and `npx skills add adeptus-org/adeptus` installs them from GitHub.
-- The core agent guide explains when to use `Page.define` or `Route.define`, `commit` and `onLoadError`, and how to keep an optimistic action on the server.
+- The documentation site starts from `npm create adeptus`, adds guides for authentication and sessions, security, deployment targets, the Vite plugin and CLI, connecting a coding agent, performance, troubleshooting, a comparison with its methodology, versioning and extending the router, and a generated API reference for every entry point of the three packages, including a catalogue of journal events. `llms.txt` lists guides and API modules with absolute URLs.
 - `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and Dependabot updates for npm and GitHub Actions.
 
 ### Changed
 
-- The starters accept Node.js 22.18 and later 22.x, 24.11 and later 24.x, and 26 or later, matching Vite+ and Vitest.
-- `create-adeptus --core <archive>` expects the `@adeptus/ui` and `@adeptus/devtools` archives in the same folder.
-- The generated README points to the guide in `node_modules/@adeptus/core` and prints `cd <folder>` in the next steps.
+- `router.navigate` and `nav.go` use `history: "auto"` by default: the current entry is replaced when the address is the one on display. An address that cannot be read fails with `InvalidHref` instead of `NavigationAborted`.
+- Interrupting `router.navigate` (a timeout, an ended fiber) gives the navigation up while it is being decided, as Stop does. A committed navigation goes on.
+- A load nobody waits for any more goes on for a grace period, which a returning reader joins, and is then interrupted, aborting its `signal`. An interrupted `Query.define` read with no other reader ends its fetch.
+- A page that declares search fields keys its data by those fields alone, so tracking parameters and parameter order no longer make a new entry.
+- A parameterized tag's `.all` expires every entry tagged with any of its arguments.
+- With `commit: "immediate"`, the loading screen is drawn inside the layouts the destination shares with the current screen instead of replacing them.
+- After a navigation, the focus moves to the element marked `data-router-focus`, or to the outlet when the page marks nothing, and stays where the reader put it when that element remains on screen.
+- `subscribeRenderer` renderers return a `Result` instead of throwing their drawing failures.
+- The generated server entry refuses to start when a form declared in a page's `actions` has no server binding, naming the page and intent. Every host refuses an app with a page under an endpoint prefix (`PageUnderEndpoint`).
+- A form redirect to another origin is refused when it is bound; one chosen from the result after the write is dropped with a warning.
+- `Replay.toVitest` imports `app` from `../src/app` and replays through `app.tree` by default.
+- The Node server serves `assets/` with a one-year immutable cache and other public files with an `ETag`.
+- The starters accept Node.js 22.18 and later 22.x, 24.11 and later 24.x, and 26 or later, matching Vite+ and Vitest. `create-adeptus --core <archive>` expects the `@adeptus/ui` and `@adeptus/devtools` archives in the same folder.
+- `Page.define` infers a page's data before typing its actions, so a page with path params, a loader and an optimistic action compiles, and a `dataSchema` of readonly arrays accepts a loader returning mutable ones. Type errors in routes and links name the mistake instead of an unrelated overload.
 
 ### Fixed
 
 - A navigation that asks for HTML renders the page even when its last path segment contains a dot. A static file with that name still wins.
-- The router's default error screen describes a loader's typed error generically instead of showing its message. Loader defects during browser navigation are logged in the browser console with their route.
-- Server rendering logs the query and the schema issue when a loader's value cannot be encoded by its schema.
-- Every `@adeptus/ui` slot draws with its element, including form inputs, and every control's `make` requires an `id`.
+- Back and Forward between fragments of one page are left to the browser and keep the page mounted.
+- In the emulated commit mode (browsers without a precommit handler), Escape stops a pending navigation.
+- A first screen whose value its schema cannot encode answers 500 instead of shipping a document the browser cannot adopt. Server rendering logs the query and the schema issue.
+- The router's default error screen describes a loader's typed error generically. Loader defects during browser navigation are logged with their route.
+- On a loopback listener, `localhost`, `127.0.0.1` and `[::1]` on the same port count as one origin for form actions, and the Node server prints the URL it answers for.
+- The memory cache releases the stored copy of entries it forgets, and link status refs are released once nothing follows them, keeping memory bounded in long sessions.
+- Keyed lists move the fewest children when they change, and describing large templates is faster.
+- Template listeners receive `currentTarget` typed as their element.
+- Every `@adeptus/ui` slot draws with its element, every control's `make` requires an `id`, each subpath resolves under default conditions, and `layer.css` survives tree shaking.
+- A head's structured data survives normalization of its tags.
+
+### Security
+
+- Form submissions larger than `maxFormBytes` (1 MiB by default) are answered with 413 before they are parsed.
+- Template attributes the browser follows (`href`, `src`, `action` and similar) write addresses that would run script as `about:blank#blocked`.
+- The DevTools bridge and MCP endpoint answer only loopback requests from the dev server's own pages, also when Vite listens on the network. `devtools: { remoteBridge: true }` opens them deliberately.
+- DevTools repro packs withhold values of fields and query parameters whose names look like credentials, tokens, keys, sessions, cookies or e-mail addresses.
 
 ### Removed
 
+- The unused `basePath` option of the DevTools bridge.
 - An unrelated workflow skill that was published in the repository's `skills/` folder.
 
 ## [0.1.3] - 2026-12-14
