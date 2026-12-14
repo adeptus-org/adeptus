@@ -114,7 +114,7 @@ export const make = Effect.fnUntraced(function*() {
     // A sibling loader, a view or the browser's commit can outlive the cache's idle
     // period. Keep claims until the screen that follows these keys is on display.
     const keys = new Set<string>(branch.filter((at) => Result.isSuccess(at.prepared)).map((at) => dataKeyOf(at, url)))
-    const expiries = forBranch(branch)
+    const expiries = yield* forBranch(branch)
     const redirects = (request.info.redirects ?? 0) + 1
     const to: Destination = {
       request,

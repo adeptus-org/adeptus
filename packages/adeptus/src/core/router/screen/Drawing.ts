@@ -57,6 +57,8 @@ export const make = Effect.fnUntraced(function*() {
     owns: () => boolean,
   ) {
     const to = makePatch().screen
+    // Set inside the state change the renderer publishes, which runs synchronously:
+    // a cell, read once the renderer is done.
     const published = MutableRef.make(false)
     yield* renderer.show(
       { cause, from: now().screen, to },

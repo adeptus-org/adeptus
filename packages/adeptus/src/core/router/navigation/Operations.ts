@@ -62,7 +62,7 @@ export const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations, 
   const awaitOperation = (href: string, start: (token: string) => void) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function*() {
-        const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
+        const token = yield* Effect.sync(() => `navigation:${MutableRef.incrementAndGet(tokenCount)}`)
         const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
         const operation: Operation = { token, deferred, href, attempt: 0, abandoned: yield* Deferred.make<void>() }
         MutableHashMap.set(tokens, token, operation)
