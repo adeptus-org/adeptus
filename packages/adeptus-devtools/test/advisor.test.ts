@@ -103,7 +103,7 @@ describe("DevTools Advisor (Screen 18)", () => {
     ]
     const snapshot: Inspector.RouterInspectionSnapshot = {
       href: "/city/tokyo",
-      screen: "Ready",
+      screen: "Ready", pending: null, origin: null,
       levels: [],
       cache: [],
       rules: [{ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true }],

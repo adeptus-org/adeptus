@@ -7,7 +7,7 @@ import { Panel } from "../src"
 
 const sampleSnapshot: Inspector.RouterInspectionSnapshot = {
   href: "/projects/42/edit",
-  screen: "Ready",
+  screen: "Ready", pending: null, origin: null,
   levels: [
     { routeId: "project", kind: "layout", key: "query:demo/ProjectById:{\"id\":\"42\"}", guarded: true, scoped: true, serviceKeys: ["app/Auth"] },
     { routeId: "project.edit", kind: "page", key: "query:demo/ProjectEdit:{\"id\":\"42\"}", guarded: false, scoped: false, serviceKeys: [] },

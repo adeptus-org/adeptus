@@ -1,6 +1,8 @@
 export {
   CacheEntryInfo,
   OptimisticOverlayInfo,
+  OriginInfo,
+  PendingNavigationInfo,
   RegionOverrideMode,
   RouteEntryInfo,
   RouteLevelInfo,
