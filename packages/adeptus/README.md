@@ -292,7 +292,7 @@ A component drawn by the very page it observes cannot name that page: `status.ac
 
 ```ts
 export const rename = FormAction.define({
-  input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  input: Schema.Struct({ name: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a name" })) }),
   success: Schema.Boolean,
   error: Schema.String,
 })
