@@ -375,12 +375,13 @@ export const RoutesTab = Page.component(
       previewRouteId: store.previewRouteId,
     }),
   },
-  (_props: {}, { store }, ui, { snapshot, snapshotAt, now, rawEvents, previewRouteId }) =>
+  (_props: {}, { store }, ui, { snapshot, snapshotAt, now, rawEvents: log, previewRouteId }) =>
     Option.match(Option.fromNullishOr(snapshot), {
       onNone: () => waiting(ui),
       onSome: (snapshot) => {
         const elapsed = Math.max(0, now - snapshotAt)
         const routes = (snapshot.routes ?? []).map((route) => observedRoute(snapshot, elapsed, route))
+        const rawEvents = log.items
         const lastHydration = Arr.findLast(rawEvents, (event) => event._tag === "HydrationDecided")
         const previewRoute = routes.find((r) => r.id === previewRouteId) ?? routes.find((r) => !r.active) ?? routes[0]
         const pastLoadsFor = (routeId: string) =>
@@ -627,7 +628,7 @@ export const AgentTab = Page.component(
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`),
+          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.size} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`),
           ui.el(
             "div",
             { class: "ev-actions" },
@@ -640,7 +641,7 @@ export const AgentTab = Page.component(
                   click: () => Effect.gen(function*() {
                     const now = yield* DateTime.now
                     const redaction = yield* SubscriptionRef.get(store.redaction)
-                    const pack = buildReproPack({ events: rawEvents, snapshot, origin, redaction })
+                    const pack = buildReproPack({ events: rawEvents.items, snapshot, origin, redaction })
                     store.downloadText(`adeptus-${now.epochMilliseconds}.repro.json`, "application/json", JSON.stringify(pack, null, 2))
                   }),
                 },

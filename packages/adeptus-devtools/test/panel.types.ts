@@ -6,6 +6,7 @@ import type {
   DevtoolsStoreShape,
   Lab,
   LabShape,
+  Overhead,
   Panel,
   Selection,
   SelectionShape,
@@ -28,7 +29,8 @@ type Needs<L> = L extends Layer.Layer<infer _A, infer _E, infer R> ? R : never
 export const timelineNeeds: Same<Needs<ReturnType<typeof Timeline.layer>>, DevtoolsStore> = true
 export const selectionNeeds: Same<Needs<typeof Selection.layer>, DevtoolsStore | Timeline> = true
 export const labNeeds: Same<Needs<typeof Lab.layer>, DevtoolsStore> = true
-export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | Selection | Lab> = true
+export const overheadNeeds: Same<Needs<typeof Overhead.layer>, Timeline> = true
+export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | Selection | Lab | Overhead> = true
 export const shellOnly: Same<
   Extract<keyof DevtoolsStoreShape, keyof TimelineShape | keyof SelectionShape | keyof LabShape>,
   never

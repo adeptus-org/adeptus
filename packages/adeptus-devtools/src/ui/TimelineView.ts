@@ -102,8 +102,9 @@ const Waterfall = Page.component(
     { navigation }: { navigation?: boolean },
     { store, timeline },
     ui,
-    { navigationEntry, policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
+    { navigationEntry, policy, entries: log, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
   ) => {
+    const entries = log.items
     const viewMode = Bool.match(navigation === true, {
       onTrue: () => "spans", onFalse: () => store.traceView.instance.api.getValue() ?? "spans",
     })

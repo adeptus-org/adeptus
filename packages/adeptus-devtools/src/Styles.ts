@@ -532,6 +532,7 @@ export const devtoolsCss = `${Styles.css}
 .tab-menu-toggle .tm-toggle-icon { display: inline-flex; color: var(--text-3); }
 .url-bar .url-icon { display: inline-flex; color: var(--text-3); flex-shrink: 0; }
 .rec-pill { display: inline-flex; align-items: center; gap: 6px; }
+.dt-overhead { font: 500 10.5px/1 var(--mono); color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rec-pill .rec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); flex-shrink: 0; }
 .rec-pill.paused .rec-dot { background: var(--text-3); }
 .launcher-label { color: var(--text-2); font-weight: 500; }

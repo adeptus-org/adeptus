@@ -225,7 +225,8 @@ export const ScrubberBar = Page.component(
       connections: store.connections,
     }),
   },
-  (_props: {}, { store, timeline }, ui, { entries, travelling, comparePair, connections }) => {
+  (_props: {}, { store, timeline }, ui, { entries: log, travelling, comparePair, connections }) => {
+    const entries = log.items
     const inConnections = store.mainTabs.instance.api.getValue() === "connections"
     const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(connections.commit), () => inConnections))
     const position = commit?.journalSeq ?? travelling

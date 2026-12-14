@@ -69,7 +69,7 @@ export const ConnectionsView = Page.component({
   follows: ({ store, timeline }) => ({ entries: timeline.entries, selection: store.connections }),
 }, (_props: {}, { store, timeline }, ui, { entries, selection }) => {
   const dock = store.mode === "docked"
-  const view = connectionView(entries, selection)
+  const view = connectionView(entries.items, selection)
   const { model, selected, record, selectedCommit, visible } = view
   const channel = selected?.channel
   const patch: Patch = update => SubscriptionRef.update(store.connections, current => ({ ...current, ...update }))

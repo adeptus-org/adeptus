@@ -5,6 +5,7 @@ import { Command, Dialog } from "@adeptus/ui"
 import { formatMs, parseReadableKey } from "../TraceLabels"
 import { Lab, type LabShape, type NetworkProfile } from "../Lab"
 import { DevtoolsStore, type DevtoolsStoreShape } from "../Store"
+import type { BoundedLog } from "../BoundedLog"
 import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
@@ -78,11 +79,10 @@ const cacheCommands = (
 }
 
 // Read backwards, stopping as soon as four distinct local states are available.
-const recentCommands = (timeline: TimelineShape, entries: ReadonlyArray<TimelineEntry>): Array<PaletteCommand> => {
+const recentCommands = (timeline: TimelineShape, entries: BoundedLog<TimelineEntry>): Array<PaletteCommand> => {
   const seen = new Set<number>()
   return pipe(
-    entries.keys(),
-    Iterable.map((i) => entries[entries.length - i - 1]),
+    entries.newestFirst(),
     Iterable.flatMap(({ journalSeq, row }) => Arr.fromNullishOr(journalSeq).map((seq) => ({ seq, row }))),
     Iterable.filter(({ seq }) => !seen.has(seq)),
     Iterable.take(4),

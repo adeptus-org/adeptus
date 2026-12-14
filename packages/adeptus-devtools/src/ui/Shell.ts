@@ -1,10 +1,12 @@
-import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Iterable, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
 import type { RefBinding } from "@adeptus/core/renderer/template"
 import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
 import { analyzeSession } from "../Advisor"
 import { Lab, type NetworkProfile } from "../Lab"
+import { Overhead } from "../Overhead"
+import type { OverheadReading } from "../Overhead"
 import { Selection } from "../Selection"
 import { DevtoolsStore } from "../Store"
 import type { TabId } from "../Store"
@@ -93,7 +95,7 @@ const AdvisorButton = Page.component(
     }),
   },
   (_props: {}, { store }, ui, { rawEvents, snapshot, advisorOpen, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
+    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
     const problems = findings.filter((f) => f.severity === "problem").length
     const suggestions = findings.length - problems
     const { tone, text } = Match.value({ problems, suggestions }).pipe(
@@ -164,9 +166,33 @@ const RecordingButton = Page.component(
         on: { click: () => SubscriptionRef.update(timeline.paused, (v) => !v) },
       },
       ui.when(popout, () => ui.el("span", { class: "rec-dot", "aria-hidden": "true" })),
-      `${label} ${entries.length}`,
+      `${label} ${entries.size}`,
     )
   },
+)
+
+const kilobytes = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+const overheadTitle = (reading: OverheadReading) => [
+  "What DevTools itself costs this page, over the last second:",
+  `${reading.eventsPerSecond} router events recorded a second`,
+  `${reading.kept} events kept, about ${kilobytes(reading.keptBytes)} as JSON`,
+  `${reading.batchMillis.toFixed(2)} ms to record each batch`,
+].join("\n")
+
+/** The panel's own cost, read once a second: events a second, what it keeps, time per batch. */
+const OverheadReadout = Page.component(
+  {
+    uses: { overhead: Overhead },
+    follows: ({ overhead }) => ({ reading: overhead.reading }),
+  },
+  (_props: {}, _services, ui, { reading }) =>
+    ui.el(
+      "span",
+      { class: "dt-overhead", role: "status", title: overheadTitle(reading) },
+      `${reading.eventsPerSecond} ev/s · ${kilobytes(reading.keptBytes)} · ${reading.batchMillis.toFixed(1)} ms`,
+    ),
 )
 
 /** Top chrome bar in Pop-out mode (tab switcher with `Switch`, URL bar, Picker, Recording, Dock back). */
@@ -334,6 +360,7 @@ const PopoutTopBar = Page.component(
         ),
       ),
       PaletteTrigger(ui, {}),
+      OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
       ui.el(
         "button",
@@ -408,6 +435,7 @@ const DockedHeader = Page.component(
         ),
       ),
       PaletteTrigger(ui, {}),
+      OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
       Toolbar.Root(
         ui,
@@ -609,7 +637,7 @@ const Launcher = Page.component(
   },
   ({ claimed }: { claimed: boolean }, { store, timeline }, ui, { entries, snapshot, travelling, networkProfile }) => {
     const heldCount = snapshot?.held.length ?? 0
-    const failCount = entries.filter((e) => e.row.tone === "bad").length
+    const failCount = Iterable.size(Iterable.filter(entries, (e) => e.row.tone === "bad"))
 
     const frozenOverlay = () =>
       ui.when(travelling !== undefined, () =>
@@ -644,7 +672,7 @@ const Launcher = Page.component(
       onFalse: () => ({
         title: "Open Router DevTools",
         click: () => SubscriptionRef.set(store.open, true),
-        label: () => ui.el("span", { class: "count" }, String(entries.length)),
+        label: () => ui.el("span", { class: "count" }, String(entries.size)),
         held: `${heldCount} held`,
       }),
     })

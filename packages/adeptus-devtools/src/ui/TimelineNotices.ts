@@ -50,7 +50,7 @@ const AdvisorBody = Page.component(
     }),
   },
   (_props: {}, { store, timeline }, ui, { rawEvents, snapshot, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents, snapshot).filter((f) => !dismissedFindings.has(f.id))
+    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
     return ui.el(
       "div",
       { class: "advisor-drawer" },
@@ -140,7 +140,7 @@ const OfflineCount = Page.component(
       onSome: (at) => `last at ${new Date(at).toTimeString().slice(0, 8)}`,
       onNone: () => "waiting to reconnect",
     })
-    return ui.el("div", { class: "lost-meta" }, `${entries.length} events kept · ${status}`)
+    return ui.el("div", { class: "lost-meta" }, `${entries.size} events kept · ${status}`)
   },
 )
 

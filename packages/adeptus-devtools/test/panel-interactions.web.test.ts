@@ -291,9 +291,9 @@ describe("DevTools panel interactions", () => {
       const selection = yield* Selection
       yield* timeline.ingestEvents([event(1), event(2)])
       yield* timeline.ingestEvents([event(3), event(4)])
-      expect((yield* SubscriptionRef.get(timeline.rawEvents)).map((e) => e.seq)).toEqual([2, 3, 4])
+      expect((yield* SubscriptionRef.get(timeline.rawEvents)).items.map((e) => e.seq)).toEqual([2, 3, 4])
       yield* timeline.replaceEvents([event(5), event(6), event(7), event(8)])
-      expect((yield* SubscriptionRef.get(timeline.entries)).map((e) => e.journalSeq)).toEqual([6, 7, 8])
+      expect((yield* SubscriptionRef.get(timeline.entries)).items.map((e) => e.journalSeq)).toEqual([6, 7, 8])
       yield* timeline.recordDomChange([document.body])
       const last = (yield* SubscriptionRef.get(timeline.entries)).at(-1)!
       expect(last.causedBySeq).toBeUndefined()

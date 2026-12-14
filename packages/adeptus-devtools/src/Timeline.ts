@@ -1,8 +1,10 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Match, Option, String as Str, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Duration, Effect, Layer, Match, Option, PubSub, Stream, String as Str, SubscriptionRef } from "effect"
+import type { Scope } from "effect"
 import { constUndefined, constVoid } from "effect/Function"
 import type { Journal } from "@adeptus/core"
 import { ScrollArea, Slider, Toolbar } from "@adeptus/ui"
 import type { ScrollAreaHandle, SliderHandle, ToolbarHandle } from "@adeptus/ui"
+import { BoundedLog } from "./BoundedLog"
 import type { BridgeCommand } from "./BridgeProtocol"
 import { initialConnections } from "./ConnectionSelection"
 import { withoutActionFields } from "./Metadata"
@@ -38,13 +40,36 @@ export interface ReplayInfo {
   readonly count: number
 }
 
+/** What one change did to the recording, for whoever follows it batch by batch. */
+export type TimelineChange =
+  | {
+    readonly _tag: "Appended"
+    /** The events kept from the batch, and its rows. */
+    readonly events: ReadonlyArray<Journal.RouterEvent>
+    readonly entries: ReadonlyArray<TimelineEntry>
+    /** How many of the oldest events the batch pushed out. */
+    readonly dropped: number
+    /** Events kept after it. */
+    readonly kept: number
+    /** The panel's own time to record it. */
+    readonly took: Duration.Duration
+  }
+  | {
+    readonly _tag: "Replaced"
+    readonly kept: number
+    readonly took: Duration.Duration
+  }
+
 /**
  * The recording: the router events a panel keeps, the rows it draws of them, how
  * it filters and groups them, and travel through them.
  */
 export interface TimelineShape {
-  readonly entries: SubscriptionRef.SubscriptionRef<ReadonlyArray<TimelineEntry>>
-  readonly rawEvents: SubscriptionRef.SubscriptionRef<ReadonlyArray<Journal.RouterEvent>>
+  /** The latest rows, the latest events: each batch appends to them without copying what they keep. */
+  readonly entries: SubscriptionRef.SubscriptionRef<BoundedLog<TimelineEntry>>
+  readonly rawEvents: SubscriptionRef.SubscriptionRef<BoundedLog<Journal.RouterEvent>>
+  /** Subscribes now: the stream holds each change of the recorded events after it. */
+  readonly changes: Effect.Effect<Stream.Stream<TimelineChange>, never, Scope.Scope>
   readonly policy: SubscriptionRef.SubscriptionRef<Policy>
   readonly paused: SubscriptionRef.SubscriptionRef<boolean>
   readonly searchQuery: SubscriptionRef.SubscriptionRef<string>
@@ -90,8 +115,8 @@ const elementPreview = (el: Element): string => {
   return `${el.localName}${id}${classes}`.slice(0, 160)
 }
 
-const sequences = (list: ReadonlyArray<TimelineEntry>) =>
-  list.map(e => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
+const sequences = (list: BoundedLog<TimelineEntry>) =>
+  Array.from(list, e => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
 
 const keyOfEvent = Match.type<Journal.RouterEvent>().pipe(
   Match.tag("LoaderStarted", "LoaderEnded", "CacheHit", "OptimisticUpdated", "LateEntrySettled", event => event.key),
@@ -101,8 +126,11 @@ const keyOfEvent = Match.type<Journal.RouterEvent>().pipe(
 
 const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   const { connections, controls } = yield* DevtoolsStore
-  const entries = yield* SubscriptionRef.make<ReadonlyArray<TimelineEntry>>([])
-  const rawEvents = yield* SubscriptionRef.make<ReadonlyArray<Journal.RouterEvent>>([])
+  const size = Math.max(0, Math.trunc(options.size))
+  const entries = yield* SubscriptionRef.make(BoundedLog.empty<TimelineEntry>(size))
+  const rawEvents = yield* SubscriptionRef.make(BoundedLog.empty<Journal.RouterEvent>(size))
+  const changed = yield* Effect.acquireRelease(PubSub.unbounded<TimelineChange>(), PubSub.shutdown)
+  const changes = Effect.map(PubSub.subscribe(changed), Stream.fromSubscription)
   const policy = yield* SubscriptionRef.make(initialPolicy)
   const paused = yield* SubscriptionRef.make(false)
   const searchQuery = yield* SubscriptionRef.make("")
@@ -200,49 +228,55 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     }
   }
 
-  const size = Math.max(0, Math.trunc(options.size))
-  const append = <A>(prev: ReadonlyArray<A>, batch: ReadonlyArray<A>): ReadonlyArray<A> => {
-    const start = Math.max(0, prev.length + batch.length - size)
-    return Bool.match(start === 0, {
-      onTrue: () => prev.concat(batch),
-      onFalse: () => {
-        const next = prev.slice(start)
-        for (let i = Math.max(0, batch.length - size); i < batch.length; i++) next.push(batch[i])
-        return next
-      },
-    })
-  }
   const whenRecording = (publish: Effect.Effect<void>) =>
     Effect.asVoid(Effect.when(publish, Effect.map(SubscriptionRef.get(paused), Bool.not)))
   // A standalone Panel can receive events or import a journal without Devtools.layer.
   const forPanel = (current: Policy, batch: ReadonlyArray<Journal.RouterEvent>) =>
     batch.filter(event => accepts(current, event)).map(withoutActionFields)
-  const publishEvents = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
+  const record = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
     const current = yield* SubscriptionRef.get(policy)
     const events = forPanel(current, batch)
+    if (events.length === 0) return Option.none()
     const rows = events.map(toTimelineEntry)
-    yield* Effect.when(Effect.andThen(
-      SubscriptionRef.update(rawEvents, prev => append(prev, events)),
-      SubscriptionRef.update(entries, prev => append(prev, rows)),
-    ), Effect.succeed(rows.length > 0))
+    const previous = yield* SubscriptionRef.get(rawEvents)
+    const next = previous.append(events)
+    yield* SubscriptionRef.set(rawEvents, next)
+    yield* SubscriptionRef.update(entries, prev => prev.append(rows))
+    const keptFrom = Math.max(0, events.length - size)
+    return Option.some({
+      events: events.slice(keptFrom),
+      entries: rows.slice(keptFrom),
+      dropped: previous.size + events.length - next.size,
+      kept: next.size,
+    })
+  })
+  const publishEvents = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
+    const [took, recorded] = yield* Effect.timed(record(batch))
+    if (Option.isSome(recorded)) {
+      yield* PubSub.publish(changed, { _tag: "Appended", ...recorded.value, took })
+    }
   }, whenRecording)
   const ingestEvents = (batch: ReadonlyArray<Journal.RouterEvent>) =>
     Arr.match(batch, { onEmpty: () => Effect.void, onNonEmpty: publishEvents })
 
-  const replaceEvents = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
+  const replace = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
     navigations.clear()
     actionStarts.clear()
     // A replacement is a different recording. Never follow an operation
     // with the same id into a different tab.
     const current = yield* SubscriptionRef.get(policy)
     yield* SubscriptionRef.set(policy, { ...current, chain: undefined })
-    const retained = append([], forPanel(current, list))
-    const built = retained.map(toTimelineEntry)
+    const retained = BoundedLog.from(size, forPanel(current, list))
     yield* SubscriptionRef.set(rawEvents, retained)
-    yield* SubscriptionRef.set(entries, built)
+    yield* SubscriptionRef.set(entries, BoundedLog.from(size, retained.items.map(toTimelineEntry)))
     yield* SubscriptionRef.set(selectedEntry, undefined)
     yield* SubscriptionRef.set(navigationEntry, undefined)
     yield* SubscriptionRef.set(connections, initialConnections)
+    return retained.size
+  })
+  const replaceEvents = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
+    const [took, kept] = yield* Effect.timed(replace(list))
+    yield* PubSub.publish(changed, { _tag: "Replaced", kept, took })
   })
 
   const publishDomChange = Effect.fnUntraced(function*(present: Arr.NonEmptyReadonlyArray<Element>) {
@@ -255,7 +289,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       raw: present.slice(0, 12).map(elementPreview),
       boundary: false,
     }
-    yield* SubscriptionRef.update(entries, prev => append(prev, [entry]))
+    yield* SubscriptionRef.update(entries, prev => prev.append([entry]))
   })
   const recordDomChange = Effect.fnUntraced(function*(elements: ReadonlyArray<Element>) {
     const present = elements.filter(el => el.isConnected)
@@ -277,6 +311,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   return Timeline.of({
     entries,
     rawEvents,
+    changes,
     policy,
     paused,
     searchQuery,
