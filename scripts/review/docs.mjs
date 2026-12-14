@@ -1,18 +1,21 @@
 // Run after npm run build:docs. All navigation and downloads stay on the local preview.
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
-import { once } from "node:events"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { createInterface } from "node:readline"
+import { readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { preview } from "vite-plus"
 
 const root = fileURLToPath(new URL("../../examples/docs/", import.meta.url))
 const entries = await readdir(root + "dist/docs", { withFileTypes: true })
-const routes = ["/", "/docs", ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name)]
+const api = (await readdir(root + "dist/api", { recursive: true, withFileTypes: true }))
+  .filter((entry) => entry.isFile() && entry.name === "index.html")
+  .map((entry) => "/api" + entry.parentPath.slice((root + "dist/api").length).replaceAll("\\", "/"))
+const routes = [
+  "/",
+  "/docs",
+  ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name),
+  ...api.map((path) => path.replace(/\/$/, "") || "/api"),
+]
 const missing = "/docs/no-such-guide"
 
 async function readDocuments(browser, baseURL, javaScriptEnabled) {
@@ -131,8 +134,8 @@ async function checkNavigation(browser, baseURL, documents) {
   const section = "/docs/components#keyed-list"
   await search("Quick start", quickStart)
   const download = page.waitForEvent("download")
-  await page.getByRole("link", { name: "Download the starter" }).click()
-  assert.match((await download).suggestedFilename(), /^trail-notes-.*\.tgz$/)
+  await page.getByRole("link", { name: "core", exact: true }).click()
+  assert.match((await download).suggestedFilename(), /^adeptus-core-.*\.tgz$/)
   await search("Keep votes when the order changes", section)
   await page.waitForFunction(() => {
     const heading = document.querySelector("#keyed-list h2")
@@ -216,84 +219,6 @@ async function checkReader(browser, baseURL) {
   await page.close()
 }
 
-// Exercise the archive a reader downloads outside any workspace resolution.
-async function checkStarter() {
-  const directory = await mkdtemp(join(tmpdir(), "adeptus-quick-start-"))
-  try {
-    const downloads = join(root, "dist/downloads")
-    const starter = (await readdir(downloads)).find((file) => /^trail-notes-.*\.tgz$/.test(file))
-    assert.ok(starter, "Missing starter archive")
-    execFileSync("tar", ["-xzf", join(downloads, starter), "--strip-components=1"], { cwd: directory })
-    const npm = (...args) => execFileSync("npm", args, { cwd: directory, stdio: "inherit" })
-    // preview() sets NODE_ENV=production, but the starter build needs Vite and TypeScript.
-    npm("install", "--include=dev", "--prefer-offline", "--no-fund", "--no-audit")
-    npm("run", "typecheck")
-    npm("run", "build")
-    const env = { ...process.env, HOST: "127.0.0.1", PORT: "0" }
-    delete env.ORIGIN
-    const app = spawn(process.execPath, ["dist/server/start.mjs"], {
-      cwd: directory,
-      env,
-      stdio: ["ignore", "pipe", "inherit"],
-    })
-    const closed = once(app, "close")
-    const timeout = setTimeout(() => app.kill("SIGKILL"), 45_000)
-    try {
-      const lines = createInterface({ input: app.stdout })
-      let baseURL
-      for await (const line of lines) {
-        const port = /listening on port (\d+)/.exec(line)
-        if (port) {
-          baseURL = "http://127.0.0.1:" + port[1]
-          break
-        }
-      }
-      assert.ok(baseURL, "The built starter exited before announcing its port")
-      for (const engine of [chromium, webkit]) {
-        const browser = await engine.launch()
-        try {
-          const page = await browser.newPage({ baseURL })
-          page.setDefaultTimeout(8000)
-          const errors = []
-          page.on("pageerror", error => errors.push(error.message))
-          const home = await page.goto("/")
-          assert.equal(home.status(), 200)
-          assert.match(await home.text(), /<h1>Trail notes<\/h1>/)
-          await page.locator("html[data-app-ready]").waitFor()
-          const requests = []
-          page.on("request", request => {
-            if (request.isNavigationRequest()) requests.push(request.url())
-          })
-          await page.getByRole("link", { name: "Calima" }).click()
-          await page.waitForURL("**/trails/Calima")
-          const detail = page.getByRole("heading", { name: "Notes for Calima" })
-          await detail.waitFor()
-          assert.deepEqual(requests, [], "Hydrated links should keep the document")
-          const response = await page.reload()
-          assert.equal(response.status(), 200)
-          assert.match(await response.text(), /<h1>Notes for Calima<\/h1>/)
-          await page.locator("html[data-app-ready]").waitFor()
-          assert.equal(await page.title(), "Notes for Calima · Trail notes")
-          await detail.waitFor()
-          await page.goBack()
-          await page.getByRole("heading", { name: "Trail notes" }).waitFor()
-          assert.deepEqual(errors, [])
-          console.log(engine.name(), "passed the standalone SSR quick start")
-        } finally {
-          await browser.close()
-        }
-      }
-    } finally {
-      app.kill("SIGTERM")
-      const [code] = await closed
-      clearTimeout(timeout)
-      assert.equal(code, 0)
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
-}
-
 const server = await preview({ root, preview: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
 try {
   const baseURL = server.resolvedUrls.local[0]
@@ -313,5 +238,3 @@ try {
 } finally {
   await server.close()
 }
-
-await checkStarter()

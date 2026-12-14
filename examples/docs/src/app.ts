@@ -1,5 +1,10 @@
 import { Page, WebRouter, type ErrorViewProps } from "@adeptus/core/web"
 import {
+  type ApiModuleMissing,
+  apiIndexDirectoryRoute,
+  apiIndexRoute,
+  apiModuleDirectoryRoute,
+  apiModuleRoute,
   type ArticleMissing,
   articleRoute,
   directoryRoute,
@@ -8,11 +13,12 @@ import {
   DocsRouter,
   indexRoute,
 } from "./paths"
+import { apiIndexPage, apiModulePage } from "./api-view"
 import { articlePage, notFound, overview } from "./view"
 
 const missing = Page.screen((_, ui) => notFound(ui.el.bind(ui)))
-const failure = Page.screen<ErrorViewProps<ArticleMissing>>(({ error }, ui) => {
-  if (error._tag === "LoadFailed" && error.error._tag === "ArticleMissing") return notFound(ui.el.bind(ui))
+const failure = Page.screen<ErrorViewProps<ArticleMissing | ApiModuleMissing>>(({ error }, ui) => {
+  if (error._tag === "LoadFailed") return notFound(ui.el.bind(ui))
   return ui.el(
     "main",
     { role: "alert" },
@@ -20,6 +26,11 @@ const failure = Page.screen<ErrorViewProps<ArticleMissing>>(({ error }, ui) => {
     ui.el("a", { href: "/" }, "Back to overview"),
   )
 })
+
+const apiModule = <R extends typeof apiModuleRoute | typeof apiModuleDirectoryRoute>(route: R) =>
+  Page.template(route, (page, ui) => apiModulePage(ui.el.bind(ui), page.data))
+const apiIndex = <R extends typeof apiIndexRoute | typeof apiIndexDirectoryRoute>(route: R) =>
+  Page.template(route, (page, ui) => apiIndexPage(ui.el.bind(ui), page.data))
 
 export const app = WebRouter.define({
   router: DocsRouter,
@@ -35,6 +46,10 @@ export const app = WebRouter.define({
     "article-directory": {
       views: { ready: Page.template(directoryRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
     },
+    api: { views: { ready: apiIndex(apiIndexRoute) } },
+    "api-directory": { views: { ready: apiIndex(apiIndexDirectoryRoute) } },
+    "api-module": { views: { ready: apiModule(apiModuleRoute) } },
+    "api-module-directory": { views: { ready: apiModule(apiModuleDirectoryRoute) } },
   },
   screens: {
     notFound: missing,

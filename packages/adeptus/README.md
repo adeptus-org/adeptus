@@ -2,7 +2,7 @@
 
 Adeptus is a full-stack TypeScript framework for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
-Create an app with Node.js 24.22.0 and npm. The starter includes Vite, Effect and a working pair of pages.
+Create an app with Node.js 22.18+, 24.11+ or 26 and npm. The starter includes Vite, Effect, a working pair of pages and a navigation test.
 
 ```sh
 npm create adeptus@latest my-app -- --template app
@@ -11,7 +11,14 @@ npm install
 npm run dev
 ```
 
-For an existing Vite 8 project, install `@adeptus/core` and `effect@4.2.0`. This guide describes the source in this checkout. When working from npm, use the README included with your installed version. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
+For an existing Vite 8 project, install the framework and Effect. `@adeptus/ui` (headless controls) and `@adeptus/devtools` (the inspector and its MCP endpoint, with `@adeptus/ui` as a peer) are optional. Install the Adeptus packages at the same exact version.
+
+```sh
+npm install @adeptus/core effect@^4.2
+npm install -D @adeptus/devtools @adeptus/ui
+```
+
+This README matches the version it ships with. The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists what changed between versions, and the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) are complete applications.
 
 ## One Vite plugin
 
@@ -165,7 +172,7 @@ export const editor = Page.define({
   path: "/profile",
   actions: {
     rename: FormAction.define({
-      input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      input: Schema.Struct({ name: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a name" })) }),
       success: Schema.Boolean,
       error: Schema.String,
     }),
@@ -179,6 +186,8 @@ export const editor = Page.define({
 
 export const app = App.define({ pages: [editor] })
 ```
+
+`Schema.Trim` removes surrounding spaces while decoding, so `"Ada "` arrives as `"Ada"` and a blank name fails with the message. `Schema.Trimmed` would instead refuse any value with surrounding spaces.
 
 Create `src/profile.actions.server.ts`. The default export handles every intent on this page. TypeScript infers the input, result and errors from the contracts. Here `saveName` authenticates the request, checks ownership and returns an `Effect<boolean, string>`.
 
@@ -347,7 +356,7 @@ import { Config, Effect, Layer } from "effect"
 import { signedCookieSession } from "@adeptus/core/server"
 
 export const services = Layer.unwrap(Effect.gen(function*() {
-  const secret = yield* Config.redacted("SESSION_SECRET") // at least 32 characters
+  const secret = yield* Config.Redacted("SESSION_SECRET") // at least 32 characters
   return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
 }))
 ```

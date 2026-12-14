@@ -2,24 +2,30 @@ import type { Article } from "./article-model"
 
 export const structure: Article = {
   slug: "directory-structure",
+  project: "trail-notes",
   title: "Directory structure",
   summary:
-    "Trail notes starts with just two TypeScript files. See where each piece lives, how a URL change flows through the app, and where to put new features or a server entry.",
+    "A new `app` project keeps its application code in one file. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
   group: "Getting started",
   sections: [
     {
       id: "project-root",
       title: "The project root",
-      body: "Once you unpack the [Quick start](/docs/quick-start#set-up) archive, you'll find a minimal project layout. Run all `npm` commands from this folder, and leave the `.tgz` archive beside `package.json` since npm installs `@adeptus/core` directly from it.",
-      file: "Trail notes",
+      body: "`npm create adeptus@latest trail-notes -- --template app` from the [Quick start](/docs/quick-start#set-up) writes this layout. Run all `npm` commands from this folder. `src/.adeptus/` appears after `npm run typecheck` or the first `npm run dev`: it holds generated server imports and stays out of Git.",
+      file: "trail-notes/",
       code: `trail-notes/
-├── vite.config.ts
+├── AGENTS.md          instructions for coding agents
+├── CLAUDE.md          imports AGENTS.md
+├── .mcp.json          the DevTools MCP endpoint of the dev server
+├── README.md
 ├── package.json
 ├── tsconfig.json
-├── README.md
-├── adeptus-core-0.1.3.tgz
+├── vite.config.ts     adeptus({ devtools: true })
 └── src/
-    └── app.ts`,
+    ├── app.ts         pages and the app
+    ├── app.server.ts  server-only services
+    ├── app.test.ts    a navigation test
+    └── style.css`,
     },
     {
       id: "browser-entry",
@@ -36,8 +42,8 @@ export const structure: Article = {
     {
       id: "share-a-layout",
       title: "Share a layout",
-      body: "In Trail notes, replace the final `App.define` call to show a header on every page. The layout keeps its own view while `outlet()` displays the active child. Child pages keep their full paths, so links to them stay the same. The page with the layout’s own path becomes its index. You can also put one layout inside another.",
-      file: "src/app.ts",
+      body: "In `src/app.ts`, replace the final `App.define` call to show a header on every page. The layout keeps its own view while `outlet()` displays the active child. Child pages keep their full paths, so links to them stay the same. The page with the layout’s own path becomes its index. You can also put one layout inside another.",
+      file: "src/app.ts · replace app",
       code: `const guide = App.layout({
   path: "/",
   pages: [home, trail],

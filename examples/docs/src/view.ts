@@ -3,9 +3,9 @@ import type { Child } from "@adeptus/core/renderer/template"
 import { articles, type Article } from "./articles"
 import { groups } from "./article-model"
 import trailSource from "./trail.ts?raw"
-import { articleHref } from "./paths"
+import { apiHref, articleHref } from "./paths"
 
-type El = Page.TemplateUI["el"]
+export type El = Page.TemplateUI["el"]
 
 const groupIcons = {
   "Getting started": "book",
@@ -18,7 +18,7 @@ const groupIcons = {
   Reference: "api",
 }
 
-function icon(el: El, name: string) {
+export function icon(el: El, name: string) {
   return el("span", { class: "icon", style: `--icon:url('/icons.svg#${name}')`, "aria-hidden": "true" })
 }
 
@@ -76,7 +76,7 @@ function navigation(el: El, current: string) {
     el(
       "div",
       { class: "sidebar-footer" },
-      el("a", { class: "side-utility", href: articleHref("api-reference"), "aria-current": current === "api-reference" ? "page" : undefined }, "API reference"),
+      el("a", { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined }, "API reference"),
       el("a", { class: "side-utility", href: articleHref("examples"), "aria-current": current === "examples" ? "page" : undefined }, "Examples"),
       el("a", { class: "side-utility external", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
     ),
@@ -105,15 +105,11 @@ function header(el: El, current: string) {
         "a",
         {
           href: articleHref("introduction"),
-          class: ["overview", "examples", "api-reference"].includes(current) ? "" : "selected",
+          class: ["overview", "examples", "api"].includes(current) ? "" : "selected",
         },
         "Documentation",
       ),
-      el(
-        "a",
-        { href: articleHref("api-reference"), class: current === "api-reference" ? "selected" : "" },
-        "API reference",
-      ),
+      el("a", { href: apiHref(), class: current === "api" ? "selected" : "" }, "API reference"),
       el("a", { href: articleHref("examples"), class: current === "examples" ? "selected" : "" }, "Examples"),
     ),
     el(
@@ -187,7 +183,7 @@ function searchDialog(el: El) {
   )
 }
 
-function shell(el: El, slug: string, ...content: Child[]) {
+export function shell(el: El, slug: string, ...content: Child[]) {
   return el(
     "div",
     { class: "docs-shell" },
@@ -203,7 +199,7 @@ function shell(el: El, slug: string, ...content: Child[]) {
   )
 }
 
-function inline(el: El, text: string): Child[] {
+export function inline(el: El, text: string): Child[] {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((?:https:\/\/|\/)[^)\s]+\))/u).map((part) => {
     if (part.startsWith("`") && part.endsWith("`")) return el("code", {}, part.slice(1, -1))
     if (part.startsWith("**") && part.endsWith("**")) return el("strong", {}, part.slice(2, -2))
@@ -232,7 +228,7 @@ function codeTokens(el: El, code: string) {
   })
 }
 
-function codeBlock(el: El, file: string, code: string) {
+export function codeBlock(el: El, file: string, code: string) {
   return el(
     "div",
     { class: "code-block" },
@@ -329,7 +325,7 @@ const pillars = [
     icon: "routes",
     title: "Navigation API & in-memory",
     href: "navigation-drivers",
-    body: "Runs natively on `window.navigation` with real precommit and Stop-button fiber interruption—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
+    body: "Runs on `window.navigation`, with the browser's own precommit where it has one and Stop interrupting the pending navigation—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
   },
   {
     icon: "components",
@@ -353,18 +349,19 @@ const pillars = [
     icon: "terminal",
     title: "Real runtime MCP & Replay",
     href: "devtools",
-    body: "Not a docs proxy: `/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
+    body: "`/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
   },
 ]
 
-const mcpExample = `// POST /__adeptus/mcp — live app runtime, not a docs proxy
-list_tabs()
-get_snapshot({ tabId: "tab-1" })
-get_hydration_report({ tabId: "tab-1" })
-get_bottleneck({ tabId: "tab-1" })
-get_chain({ operationId: "nav-42", origin: "client" })
+const mcpExample = `// Streamable HTTP on the Vite dev server: /__adeptus/mcp
+list_tabs()                          // one tab: later calls pick it
+navigate({ href: "/projects/atlas" }) // waits for the navigation to end
+get_trace({ view: "summary" })        // navigations, counts, failures
+get_bottleneck()                      // critical path of that navigation
+get_chain({ operationId, origin: "client" }) // an event's causes
 set_chaos_rule({ match: "projects/Notes", delayMillis: 1200 })
-navigate({ tabId: "tab-1", href: "/projects/atlas" })`
+get_console({ level: "error" })
+export_vitest()                       // a replay test for test/`
 
 export function overview(el: El) {
   return el(
@@ -490,7 +487,7 @@ export function overview(el: El) {
               {},
               ...inline(
                 el,
-                "Most framework MCPs are just search wrappers over static docs. Adeptus ships a real runtime MCP server directly inside `@adeptus/devtools/vite` (`/__adeptus/mcp`), wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
+                "A documentation MCP knows the framework. The DevTools MCP knows your running app: `@adeptus/devtools/vite` serves it on the dev server at `/__adeptus/mcp`, wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
               ),
             ),
             el(
@@ -501,7 +498,7 @@ export function overview(el: El) {
                 "An agent building your app can open a route, inspect every active layout and query, pull the critical-path bottleneck of the last navigation, verify SSR hydration reports, inject artificial delays or failures in Chaos Lab, and export any recorded session straight into Vitest via `Replay.toVitest`.",
               ),
             ),
-            el("a", { class: "learn", href: articleHref("devtools") + "#automation" }, "Explore DevTools & MCP", icon(el, "arrow")),
+            el("a", { class: "learn", href: articleHref("agents") }, "Connect your agent", icon(el, "arrow")),
           ),
           codeBlock(el, "/__adeptus/mcp", mcpExample),
         ),
