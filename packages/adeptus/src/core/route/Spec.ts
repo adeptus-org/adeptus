@@ -80,8 +80,10 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
   readonly query?: never
   readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
   /** Override the derived identity only when several addresses share the
-   * same data. A page defaults to its id, pathname and search. A layout uses
-   * its id and matched path prefix. Each resource uses its own query key. */
+   * same data. A page defaults to its id, pathname and the search fields it and
+   * its layouts declare, in order of name (a route that declares none: the whole
+   * search). A layout uses its id and matched path prefix. Each resource uses its
+   * own query key. A load that reads undeclared search from `url` names its own key. */
   readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** Typed tags this data answers to, besides its key, for an action's `invalidates`
    * (e.g. `Query.tag("projects")`). */
