@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema, Predicate } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Query, Route, type ActionStatus } from "@adeptus/core"
 import { App, Form, Page, RouterStatus } from "@adeptus/core/web"
@@ -52,8 +52,11 @@ const withJournal = <A>(f: (saved: Saved) => readonly [A, Saved]) =>
     return result
   }))
 
+// Refused fields say why next to themselves; the status line says what else went wrong.
 const status = (action: ActionStatus<unknown>) =>
-  action._tag === "Failed" && action.issues.length === 0 ? action.message : ""
+  action._tag === "Failed" ? action.message
+    : action._tag === "Refused" && Predicate.hasProperty(action.error, "message") ? String(action.error.message)
+    : ""
 
 /** A labelled input with the issues the last submission found in it. */
 const field = (ui: Page.TemplateUI, label: string, type: string, shown: ReturnType<typeof Form.field>) =>

@@ -52,10 +52,14 @@ const RefreshFeedback = Page.component({
       Match.valueTags(refresh, {
         Idle: () => "",
         Pending: () => "Refreshing…",
+        Invalid: () => "The refresh was not valid.",
+        Refused: ({ error }) => error.message,
         Failed: ({ message }) => message,
         Succeeded: () => "",
       })),
-    el("button", { ...intent, class: "secondary", hidden: refresh._tag !== "Failed", "data-testid": "retry-action" }, "Retry")))
+    el("button", {
+      ...intent, class: "secondary", hidden: refresh._tag !== "Refused" && refresh._tag !== "Failed", "data-testid": "retry-action",
+    }, "Retry")))
 
 export const detail = Page.define({
   path: "/public-demo/item/:id",
