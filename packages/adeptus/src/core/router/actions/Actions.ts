@@ -1,10 +1,10 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import * as AfterSave from "./AfterSave"
-import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
+import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, ActionRequestFailed, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
 import { RunId } from "../../Ids"
 import { contractOf, formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
-import { ReceiveRedirect } from "../../route/FormAction"
+import { FormRequestError, ReceiveRedirect } from "../../route/FormAction"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, BuiltAction, IntentOf, RouteTree, Values } from "../../route/Route"
 import type { ActionError } from "../../errors"
 import { detached } from "../../effect/services"
@@ -210,7 +210,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
                   fail(Option.match(
                     Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
                     {
-                      onSome: (error): ActionError<E> => new ActionFailed({ intent, error }),
+                      // A request that did not come back is no refusal of the action's own.
+                      onSome: (error): ActionError<E> => Schema.is(FormRequestError)(error)
+                        ? new ActionRequestFailed({ intent, status: error.status, message: error.message })
+                        : new ActionFailed({ intent, error }),
                       onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
                     },
                   )),

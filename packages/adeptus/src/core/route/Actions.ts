@@ -2,6 +2,7 @@ import { Effect, Predicate, Schema, Option } from "effect"
 import type { Codec } from "../cache/CacheContract"
 import type { Values } from "./Schemas"
 import type { Invalidated } from "../query/RouteQuery"
+import type { FormRequestError } from "./FormAction"
 
 /** A form's fields, by name, as an action receives them before its own schema. */
 export const FormFields = Schema.Record(Schema.String, Schema.String)
@@ -49,21 +50,35 @@ export const FieldIssue = Schema.Struct({
 })
 export type FieldIssue = typeof FieldIssue.Type
 
-/** Only a successful submission carries the action's decoded result. A failure says
- * why in `message`; when the fields did not decode, `issues` lists each refused field,
- * and when the action refused with its declared error, `refusal` holds that error. */
-export const ActionStatus = <S extends Schema.Top>(result: S) =>
+/**
+ * How a submission of one action went:
+ *
+ * - `Idle`: none sent from this page.
+ * - `Pending`: on its way.
+ * - `Succeeded`: made, with the action's decoded `result`.
+ * - `Invalid`: the fields did not fit the action's input schema; `issues` lists each
+ *   refused field, by its path (the field's name first), and why.
+ * - `Refused`: the action ran and refused with its own declared `error`, typed.
+ * - `Failed`: anything else (the request did not come back, a guard refused it, a
+ *   defect), with only a `message` to tell.
+ *
+ * Every state but `Idle` has the fields as they were sent in `input`.
+ */
+export const ActionStatus = <S extends Schema.Top, E extends Schema.Top>(result: S, error: E) =>
   Schema.TaggedUnion({
     Idle: {},
     Pending: { input: FormFields },
     Succeeded: { input: FormFields, result },
-    Failed: { message: Schema.String, issues: Schema.Array(FieldIssue), refusal: Schema.Option(Schema.Unknown) },
+    Invalid: { input: FormFields, issues: Schema.Array(FieldIssue) },
+    Refused: { input: FormFields, error },
+    Failed: { input: FormFields, message: Schema.String },
   })
+/** A submission's status, typed by the action's result `A` and its declared error `E`. */
+export type ActionStatus<A, E = unknown> = ReturnType<typeof ActionStatus<Schema.Schema<A>, Schema.Schema<E>>>["Type"]
 
-/** The issues of one field of a failed submission: the field `name`, or its nested paths. */
+/** The issues of one field of an invalid submission: the field `name`, or its nested paths. */
 export const issuesOf = (issues: ReadonlyArray<FieldIssue>, name: string): ReadonlyArray<FieldIssue> =>
   issues.filter((issue) => issue.path[0] === name)
-export type ActionStatus<A> = ReturnType<typeof ActionStatus<Schema.Schema<A>>>["Type"]
 
 /**
  * A change the route's page sends, from a native `<form method="post">` whose
@@ -182,7 +197,7 @@ type RunOf<Action> = Action extends AnyAction
   : never
 export type ActionServices<Acts> = Effect.Services<RunOf<Acts[keyof Acts]>>
 export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } }
-  ? Effect.Error<RunOf<Acts[keyof Acts]>> : unknown
+  ? Exclude<Effect.Error<RunOf<Acts[keyof Acts]>>, FormRequestError> : unknown
 
 /** The actions a route declares, by name. */
 export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } } ? Acts : ActionsFor<Values, unknown, Values>
@@ -190,5 +205,6 @@ export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: 
 export type IntentOf<Rt> = keyof ActionsOf<Rt> & string
 /** What one action of a route gives when it is made. */
 export type ActionResultOf<Rt, K extends IntentOf<Rt>> = Effect.Success<RunOf<ActionsOf<Rt>[K]>> extends { readonly result: infer A } ? A : never
-/** What one action of a route fails with, as its `run` says. */
-export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = Effect.Error<RunOf<ActionsOf<Rt>[K]>>
+/** What one action of a route refuses with, as its `run` says: its own declared error.
+ * A request that does not come back is none of the action's (`ActionRequestFailed`). */
+export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = Exclude<Effect.Error<RunOf<ActionsOf<Rt>[K]>>, FormRequestError>

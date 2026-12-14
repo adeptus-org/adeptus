@@ -14,8 +14,8 @@ const editor = Route.define({
 declare const status: RouterStatusShape
 const saved = SubscriptionRef.getUnsafe(status.action(editor, "save"))
 const removed = SubscriptionRef.getUnsafe(status.action(editor, "remove"))
-expectTypeOf(saved).toEqualTypeOf<ActionStatus<{ id: number }>>()
-expectTypeOf(removed).toEqualTypeOf<ActionStatus<boolean>>()
+expectTypeOf(saved).toEqualTypeOf<ActionStatus<{ id: number }, never>>()
+expectTypeOf(removed).toEqualTypeOf<ActionStatus<boolean, never>>()
 // @ts-expect-error The selected route has no action named archive.
 status.action(editor, "archive")
 // @ts-expect-error An intent on its own cannot guarantee a particular result.
@@ -26,8 +26,8 @@ if (saved._tag === "Succeeded") {
   saved.result.title
 }
 
-const Status = ActionStatus(Schema.FiniteFromString)
-expectTypeOf<typeof Status.Type>().toEqualTypeOf<ActionStatus<number>>()
+const Status = ActionStatus(Schema.FiniteFromString, Schema.String)
+expectTypeOf<typeof Status.Type>().toEqualTypeOf<ActionStatus<number, string>>()
 expectTypeOf<typeof Status.cases.Succeeded.Encoded.result>().toEqualTypeOf<string>()
 expectTypeOf(Status.cases.Succeeded.fields.result).toEqualTypeOf(Schema.FiniteFromString)
 
@@ -55,5 +55,8 @@ const Feedback = Page.component({
   follows: ({ status }) => ({ action: status.action(profile, "rename") }),
 }, (_, __, ui, { action }) => {
   if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<boolean>()
+  // The form's declared error, without the request that did not come back (that is Failed).
+  if (action._tag === "Refused") expectTypeOf(action.error).toEqualTypeOf<string>()
+  if (action._tag === "Invalid") expectTypeOf(action.issues.map((issue) => issue.message)).toEqualTypeOf<Array<string>>()
   return ui.el("p", {}, action._tag)
 })

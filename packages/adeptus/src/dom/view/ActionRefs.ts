@@ -3,7 +3,7 @@ import type { ActionStatus, AnyRoute, IntentOf } from "../../core/route/Route"
 import type { MountedTree } from "../../core/route/Mount"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { ActionRunData, RouterState } from "../../core/router/screen/State"
-import type { ActionRef } from "../../renderer/view/NavigationServices"
+import { actionRefOf, type ActionRef } from "../../renderer/view/NavigationServices"
 import { actionStatus } from "./ViewStatus"
 
 type State = typeof RouterState.Type
@@ -41,15 +41,13 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
       return entry
     })
 
-  function observe<R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): ActionRef<R, K>
-  function observe(route: AnyRoute, intent: string) {
-    return Option.match(tree.mountedOf(route), {
-      onNone: () => Effect.runSync(SubscriptionRef.make<ActionStatus<unknown>>({ _tag: "Idle" })),
+  const observe = <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): ActionRef<R, K> =>
+    actionRefOf(Option.match(tree.mountedOf(route), {
+      onNone: () => Effect.runSync(SubscriptionRef.make<ActionStatus<unknown, unknown>>({ _tag: "Idle" })),
       // New views mount before the outlet publishes to surviving views.
       // Read the new path even when a previous view has already used this ref.
       onSome: ({ id }) => Effect.runSync(watcher({ intent, routeId: id })(snapshot(), base())),
-    })
-  }
+    }))
   const sync = (state: State) => {
     const url = base()
     Effect.runSync(Effect.forEach(MutableHashMap.values(entries), update => update(state, url), { discard: true }))

@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect"
+import { Effect, Match, Option } from "effect"
 import { Page, RouterStatus } from "@adeptus/core/web"
 import type { ViewTools } from "@adeptus/core/web"
 import { CloseProductLink } from "../components/close-product-link"
@@ -58,7 +58,12 @@ const AddToBagControls = Page.component(
       el(
         "span",
         { role: "status", "data-form-status": "" },
-        add._tag === "Failed" ? add.message : add._tag === "Pending" ? "Updating bag…" : "",
+        Match.valueTags(add, {
+          Idle: () => "", Pending: () => "Updating bag…", Succeeded: () => "",
+          Invalid: () => "Choose a size and quantity.",
+          Refused: ({ error }) => error.message,
+          Failed: ({ message }) => message,
+        }),
       ),
     ),
 )

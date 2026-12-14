@@ -68,7 +68,7 @@ export const services = Layer.succeed(Profiles, { rename: name => Effect.succeed
 - The plugin discovers `*.actions.server.ts` modules. `npm run typecheck` runs `adeptus sync` first and checks that `services` supplies what the handlers need.
 - `services` can also be a function from `Request` to a Layer for request-scoped identity. Export `appLayer` from the same module for services built once for the server (pools, clients); `services` is built over it for each request. Enforce authorization inside the handler, and with `authorizeQuery` for query endpoints.
 - Actions set cookies and headers with `ResponseHeaders` from `@adeptus/core/server`; `signedCookieSession` keeps a signed session cookie.
-- The form works without JavaScript: a native POST gets a 303, invalid input a 422. With JavaScript the router submits it and revalidates.
+- The form works without JavaScript: a native POST gets a 303; invalid input or a refusal gets its page drawn again with a 422 and the `Invalid` or `Refused` status. With JavaScript the router submits it and revalidates.
 - To move after a successful write, pass a third argument such as `{ rename: { redirect: result => app.href(detail, { id: result.id }) } }`. The destination must be same-origin.
 
 ## Show the change before the server answers
