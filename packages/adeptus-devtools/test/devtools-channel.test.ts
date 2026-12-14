@@ -1,6 +1,6 @@
 // Deterministic Effect tests for the BroadcastChannel multi-tab & pop-out protocol
 // using Channel.makeMemoryHub (exact Schema encode/decode across isolated peers).
-import { Deferred, Effect, Exit, Option, Scope } from "effect"
+import { Deferred, Effect, Exit, Option, Scope, Stream } from "effect"
 import { constVoid } from "effect/Function"
 import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId, RunId, type Journal } from "@adeptus/core"
@@ -256,6 +256,17 @@ describe("devtools BroadcastChannel protocol", () => {
       yield* Effect.sleep("20 millis")
       expect(observedSelected).toBe("tab-b")
       expect(tabBClaimed).toBe(true)
+    })))
+  })
+
+  it("delivers a message sent as soon as a port has subscribed, before its reader runs", async () => {
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const hub = yield* Channel.makeMemoryHub
+      const listener = hub.peer()
+      const sender = hub.peer()
+      const messages = yield* listener.subscribe
+      yield* sender.send({ _tag: "Bye", tabId: "early" })
+      expect(Option.getOrUndefined(yield* Stream.runHead(messages))).toEqual({ _tag: "Bye", tabId: "early" })
     })))
   })
 })
