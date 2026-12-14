@@ -1,0 +1,62 @@
+# Queries, streamed resources and public configuration
+
+## One read for the server and the browser
+
+A `Query.Service` declares the read's schemas. The server supplies the real implementation. The browser reaches it through a same-origin endpoint.
+
+```ts
+import { Effect, Schema } from "effect"
+import { Query } from "@adeptus/core"
+
+export class Title extends Query.Service<Title>()("app/Title", {
+  success: Schema.String,
+  error: Schema.String,
+}) {}
+
+export const endpoint = Query.endpoint(Title, {
+  path: "/_data/title",
+  onTransportError: () => "Title unavailable",
+})
+export const server = Title.toLayer(() => Effect.succeed("Home"))
+export const client = Title.toLayer(endpoint.fetch)
+```
+
+With the generated entries, export `queries = [endpoint]` from `src/app.ts`. The browser entry provides `toLayer(endpoint.fetch)` for each one. Supply the server layer through `services` in `src/app.server.ts`. A page selects a read with `query: ({ params }) => Route.query(MyQuery, args)`. Include every input that changes the answer in the arguments.
+
+## Stream slower reads
+
+`resources` declares reads that start once the page is committed and arrive independently. The page draws each with `ui.stream` and its `loading`, `ready` and `error` branches.
+
+```ts
+import { Effect, Schema } from "effect"
+import { Query, Route } from "@adeptus/core"
+import { Page } from "@adeptus/core/web"
+
+const Report = Query.define("app/Report", {
+  args: { id: Schema.String },
+  success: Schema.String,
+  fetch: ({ id }) => Effect.as(Effect.sleep("1 second"), "Report " + id),
+})
+export const project = Page.define({
+  path: "/projects/:id",
+  params: { id: Schema.String },
+  load: () => Effect.succeed("Project"),
+  ssr: true,
+  dataSchema: Schema.String,
+  resources: ({ params }) => ({ report: Route.query(Report, { id: params.id }) }),
+  view: (page, ui) =>
+    ui.el("article", {},
+      ui.el("h1", {}, page.data),
+      ui.stream(page.resources.report, {
+        loading: () => ui.el("p", {}, "Loading the report…"),
+        ready: report => ui.el("p", {}, report),
+        error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
+      })),
+})
+```
+
+On the server the document streams each resource as it settles. Check the raw chunks with `curl -N` and verify late arrival in the browser. A third argument to `Route.query` in `resources` sets the delivery policy: `"auto"` (default), `"hydrate-no-store"` or `"client"`.
+
+## Public runtime configuration
+
+`PublicConfig.Service` from `@adeptus/core/web` declares serializable settings that the browser may read. Read them with `PublicConfig.read` before startup. Never put credentials there, and inspect the emitted HTML for unintended values.

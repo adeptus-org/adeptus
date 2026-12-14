@@ -1,21 +1,66 @@
 ---
 name: adeptus-core
-description: Design or change Adeptus screens, routes, queries, navigation policy, scoped services, page components and transitions.
+description: Use when adding or changing pages, layouts, routes, links, search parameters, data loading or components in an Adeptus app, or when deciding what stays on screen while a navigation loads or fails (commit "when-ready" or "immediate", onLoadError). Covers Page.define with App.define and Route.define with WebRouter.define.
 ---
 
-Read node_modules/@adeptus/core/AGENTS.md for examples matching the installed version. Inspect the existing Route.tree and WebRouter.define together.
+# Build Adeptus pages
 
-## Choose the owner
+Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
 
-- Put durable identity in params and shareable controls in a search Schema.Struct. Generate links with tree.href. Preserve unrelated search values when changing one control.
-- Give each route a stable id or use its inferred path key in pages. Keep a persistent layout above siblings sharing services. Return a Layer from provides when construction depends on params. Check scope disposal when leaving that branch.
-- Describe a reusable read with Query.define and select it with query: ({ params }) => Route.query(ById, params). Include all inputs that change the answer. Choose load for a standalone Effect. Move independent slow reads into resources.
-- Define writes inside actions: ({ action }) => ({ ... }). Derive optimistic data immutably from data and input. Return affected Route.query entries from invalidates. Exercise rejection and rollback.
+## 1. Choose how to declare pages
 
-## Decide what stays visible
+- **Default:** `Page.define` and `App.define` from `@adeptus/core/web` in `src/app.ts`. The `adeptus()` Vite plugin builds the document, the browser entry and the server entry from `app`.
+- **Only when the route must exist without its view** (a routes module for tests, a server or another renderer, or one tree shared by several apps): `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, then `WebRouter.define` with `Page.template`. See [references/routes-and-views.md](references/routes-and-views.md).
+- Keep one style per app. Read the existing `src/app.ts` before adding a page.
 
-Read (yield* router.state).screen. With commit "when-ready" and onLoadError "origin", keep the previous Ready screen interactive during a transition and surface failure at the origin. Use "destination" for a destination error page. Use commit "immediate" for a Loading screen at the new URL. Cover first load, Failed, Invalid and NotFound separately. Supersede a slow navigation and assert that only the winner publishes.
+## 2. Declare the page
 
-## Render
+```ts
+import { Effect, Schema } from "effect"
+import { App, Page } from "@adeptus/core/web"
 
-Use Page.template(route, (page, ui) => ...) for route data, Page.component for keyed local state and subscriptions. Define Page.ref once outside rendering, pass its capture at the element and release listeners with the mount scope. Supply ClientNeeds at browser startup. Configure enter and exit beside views using Motion.fadeIn or Motion.slideOut from @adeptus/core/web. Verify focus and navigation with motion disabled.
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  search: { tab: Schema.optional(Schema.Literals(["notes", "map"])) },
+  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  ssr: true,
+  dataSchema: Schema.String,
+  head: page => ({ title: page.data }),
+  view: (page, { el }) =>
+    el("article", {},
+      el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
+      el("a", { href: page.hrefSelf({ search: { tab: "map" } }) }, "Map")),
+})
+const home = Page.define({
+  path: "/",
+  view: (page, { el }) => el("a", { href: page.href(trail, { name: "Calima" }) }, "Calima"),
+})
+export const app = App.define({ pages: [home, trail] })
+```
+
+- Identity goes in path `params`, shareable controls in `search`. Decode both with Schema. Build links with `page.href`, `page.hrefSelf` or `app.href`, never by string concatenation.
+- `ssr: true` with `dataSchema` renders a plain `load` on the server. Every field the schema encodes reaches the browser. A `query: ({ params }) => Route.query(MyQuery, params)` already has a public contract.
+- Mark the heading that should take focus after a navigation with `data-router-focus` and `tabindex: -1`.
+- Use `App.layout({ path, pages, view })` with `ui.outlet()` for a shell that stays mounted.
+
+## 3. Decide what stays visible
+
+| Option | Behavior |
+| --- | --- |
+| `commit: "when-ready"` (default) | The current screen stays until the data is ready, then URL and view change together. |
+| `commit: "immediate"` | The URL changes at once and `screens.loading` shows. |
+| `onLoadError: "origin"` (default) | A failed `"when-ready"` load keeps the current screen. The link gets `data-navigation="failed"`. |
+| `onLoadError: "destination"` | The failure moves to the new URL and shows `screens.error`. |
+
+Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. Read [references/navigation.md](references/navigation.md) for the error screens, a function `onLoadError`, `RouterStatus` and a test.
+
+## 4. Draw and interact
+
+- The `view` draws loaded data. `Page.component({ state }, draw)` owns local state. `uses` and `follows` subscribe to services such as `RouterStatus`.
+- Allocate services that live with a page or layout in `provides`. A factory receives the decoded params.
+- Use `Page.ref` for browser objects that need an element and cleanup. Never read browser services in a loader.
+
+## 5. Check
+
+Run `npm run typecheck`. Test navigation with `layerMemory` and `TestClock` as in the adeptus-verify skill. Open the page with JavaScript disabled to check the server HTML.

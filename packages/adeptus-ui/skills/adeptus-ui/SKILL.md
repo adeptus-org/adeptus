@@ -1,27 +1,51 @@
 ---
 name: adeptus-ui
-description: Compose accessible @adeptus/ui primitives, controlled and uncontrolled handles, scoped state and reactive subscriptions in Adeptus pages.
+description: Use when adding, wiring or styling @adeptus/ui controls (switch, tabs, dialog, select, menu and the other headless primitives) in Adeptus pages, or when deciding whether a control's state is local, shared through route services or kept in the URL.
 ---
 
-Read node_modules/@adeptus/ui/AGENTS.md. Enumerate public controls from the installed package.json exports and inspect each subpath's declarations for its parts and events. Import layer.css once as @adeptus/ui/layer.css. Supply application styles.
+# Compose @adeptus/ui controls
 
-## Choose one state owner
+Read `node_modules/@adeptus/ui/AGENTS.md` for the switch recipes and `node_modules/@adeptus/core/AGENTS.md` for pages. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
 
-- Use the local Switch or SegmentedControl constructor inside Page.component state for one controlled instance. Assign a unique id stable across SSR and hydration. Keep the handle alive across redraws.
-- For shared controls allocate SubscriptionRef.make(initial) and Switch.make in a scoped Layer provided by the owning route. In onCheckedChange set the ref. Use the Settings example in the package guide with this component configuration.
+## 1. Choose one state owner
+
+| The state is… | Own it with |
+| --- | --- |
+| Used by one component | The control's `local` constructor inside `Page.component` state |
+| Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components `follows` the ref |
+| Shareable or restorable with Back | A `search` field. Derive the value from `page.search` and navigate on change |
+
+## 2. Wire the control
 
 ```ts
-const subscription = {
-  uses: { settings: Settings },
-  follows: ({ settings }: { settings: Settings["Service"] }) =>
-    ({ checked: settings.checked }),
-}
+import { Effect } from "effect"
+import { Page } from "@adeptus/core/web"
+import { Switch } from "@adeptus/ui/switch"
+
+export const Notifications = Page.component({
+  state: () => ({ checked: true, toggle: Switch.local({ id: "notifications", checked: true }) }),
+}, (_, __, ui) => {
+  const { checked, toggle } = ui.state.value
+  return toggle.render({
+    checked,
+    onCheckedChange: value => Effect.runSync(ui.state.update(s => ({ ...s, checked: value }))),
+  }, () => Switch.Root(ui, toggle, { attrs: { "aria-label": "Notifications" } }, Switch.Thumb(ui, toggle, {})))
+})
 ```
 
-Pass that configuration to Page.component. Read the toggle from the second argument and checked from the fourth. Return toggle.render({ checked }, () => Switch.Root(ui, toggle, {}, Switch.Thumb(ui, toggle, {}), "Compact mode")). Keep every part inside that callback.
+- Give every control an `id` that is the same on the server and in the browser, and unique on the page.
+- Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
+- Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
+- For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
 
-- For an uncontrolled switch pass defaultChecked and follow toggle.tick. For URL-backed choices derive the value from decoded search and navigate on change.
+## 3. Style
 
-## Compose and check
+Select parts by role and data attributes, for example `[role="switch"][data-checked]`. The selector table in `node_modules/@adeptus/ui/README.md` covers the common parts. For others, inspect the part's `data-slot` and attributes in the browser while changing its state. Supply the visual styles in the application CSS.
 
-Pass DOM attributes under attrs and primitive inputs under slotProps. Give each control an accessible name. Check Tab order, Space activation, focus return on Escape for overlays, disabled behavior and cleanup after leaving the route. Hydrate with the same ids and initial values. Verify two instances remain independent.
+## 4. Check
+
+- Every control has an accessible name.
+- Tab order, Space and Enter activation, Escape closing an overlay and focus returning to its trigger.
+- Disabled and read-only states.
+- Two instances on one page stay independent.
+- Server HTML and the hydrated control show the same initial value, and leaving the route cleans up listeners.

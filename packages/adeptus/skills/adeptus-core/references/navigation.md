@@ -1,0 +1,74 @@
+# Navigation policy
+
+A navigation either waits at its origin (`commit: "when-ready"`, the default) or moves at once (`commit: "immediate"`). Both options live on the page or route.
+
+## When-ready: keep the current screen
+
+The current screen stays interactive while the next one loads. The element that started the navigation, usually a link, carries `data-navigation`:
+
+- `"pending"` after a short delay while the data loads.
+- `"committing"` once the data is ready and the screen is being drawn.
+- `"failed"` when the load fails and the error stays at the origin.
+
+```css
+a[data-navigation="pending"] { opacity: 0.6; cursor: progress; }
+a[data-navigation="failed"] { text-decoration: line-through; }
+```
+
+`onLoadError` chooses where a failed load is shown. `"origin"` keeps the current screen. `"destination"` moves to the new URL and renders the page's `screens.error`. A function chooses per error. In `Page.define`, annotate the function's parameter when the loader reads `params`, because the error type is not inferred there yet.
+
+## Immediate: show a loading screen
+
+`commit: "immediate"` changes the URL at once and renders `screens.loading` until the data arrives. A failure always shows at the destination.
+
+```ts
+import { Effect, Schema } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
+  get message() { return this.trail + " is closed" }
+}
+const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
+  if (name === "Dapa") return yield* new Closed({ trail: name })
+  return "Notes for " + name
+})
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => loadTrail(params.name),
+  onLoadError: (error: Closed) => error.trail === "Dapa" ? "destination" : "origin",
+  errorStatus: () => 404,
+  screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
+  view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
+})
+const report = Page.define({
+  path: "/report",
+  load: () => Effect.as(Effect.sleep("2 seconds"), "Ready"),
+  commit: "immediate",
+  screens: { loading: (_, ui) => ui.el("p", { role: "status" }, "Preparing the report…") },
+  view: (page, { el }) => el("h1", {}, page.data),
+})
+export const app = App.define({ pages: [trail, report] })
+```
+
+`errorStatus` maps a declared failure to the HTTP status of a server-rendered document. In `screens.error`, narrow `props.error._tag === "LoadFailed"` before reading `props.error.error`. `NotFound`, `InvalidSearch` and `InvalidRouteParams` describe the address instead.
+
+## Follow a navigation in a component
+
+`RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`) and `status.page`.
+
+```ts
+import { Page, RouterStatus } from "@adeptus/core/web"
+
+export const Link = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, { href }: { href: string; label: string }) =>
+    ({ link: status.link(href), current: status.page }),
+}, ({ href, label }, _, ui, { link, current }) =>
+  ui.el("a", { href, "aria-current": current.href === href ? "page" : undefined },
+    link._tag === "Loading" ? "Opening…" : label))
+```
+
+## Test it
+
+Fork `router.navigate(href)`, move the `TestClock`, then read `router.state`. During a `"when-ready"` navigation, `state.screen.href` is still the origin and `state.origin.phase` is `"pending"`. After a failure at the origin, `router.navigate` fails and `state.origin.phase` is `"failed"`. With `"immediate"`, `state.screen._tag` is `"Loading"` at the new href, then `"Ready"` or `"Failed"`. The recipe "Check what stays visible with Vitest" in `node_modules/@adeptus/core/AGENTS.md` shows the layers.
