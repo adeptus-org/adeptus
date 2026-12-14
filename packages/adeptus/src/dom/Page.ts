@@ -5,7 +5,7 @@ import type { ViewTools } from "./DomView"
 /** A page drawn in a document: `screen/page/Page`'s, its views typed by the DOM host.
  * What the web exports as `Page`. */
 export { DocumentHead, ForeignViews, head, HeadAttr, HeadTag, InvalidPages, lazy, State, Transitions } from "../screen/page/Page"
-export type { HeadPage, HeadSpec, Lazy } from "../screen/page/Page"
+export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput, Lazy } from "../screen/page/Page"
 export { component, ref, screen, ServiceNotProvided, template, uiIn as ui } from "../renderer/template/Template"
 export { elementResource, type ElementResource } from "./ElementResource"
 export { paramsOf } from "../renderer/view/View"
