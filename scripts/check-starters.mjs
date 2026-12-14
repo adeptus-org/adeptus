@@ -281,7 +281,7 @@ try {
     assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
     const manifest = JSON.parse(await text(join(project, "package.json")))
     assert.match(manifest.engines.node, /^\^22\./)
-    const inspected = template === "app" || template === "spa"
+    const inspected = template === "app" || template === "spa" || template === "cloudflare"
     assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)
     assert.equal(readdirSync(project).includes(".mcp.json"), inspected)
     if (inspected) {

@@ -5,8 +5,13 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Connect, Plugin, ViteDevServer } from "vite"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 import { adeptus, type AdeptusOptions } from "../src/vite"
+
+const attached = vi.hoisted(() => ({ count: 0 }))
+vi.mock("../src/vite/DevtoolsBridge", () => ({
+  loadBridge: async () => ({ attachDevtoolsBridge: () => { attached.count++ } }),
+}))
 
 const roots: Array<string> = []
 afterEach(() => {
@@ -25,7 +30,8 @@ async function middlewares(devtools: AdeptusOptions["devtools"]) {
     watcher: { on: () => vite.watcher },
     ws: { on: () => undefined },
     environments: {},
-    ssrLoadModule: async () => ({ attachDevtoolsBridge: () => undefined }),
+    // The server environment may run in another runtime (workerd): the bridge never goes through it.
+    ssrLoadModule: () => Promise.reject(new Error("The server environment is not runnable in this process")),
   }
   const config = plugin.config as (config: object, env: object) => unknown
   config({ root }, { command: "serve", mode: "development" })
@@ -54,4 +60,10 @@ it("refuses the bridge to another machine whenever devtools is on", async () => 
 
 it("serves the bridge on the network only when the app opts in", async () => {
   expect(call(await middlewares({ remoteBridge: true }), "192.168.1.30").status).toBe(0)
+})
+
+it("attaches the bridge in the Vite process, whatever runs the server environment", async () => {
+  const before = attached.count
+  await middlewares(true)
+  expect(attached.count).toBe(before + 1)
 })
