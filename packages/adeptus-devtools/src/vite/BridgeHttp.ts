@@ -1,102 +1,121 @@
-import type { IncomingMessage, ServerResponse } from "node:http"
-import { Boolean as Bool, Match, Option, Schema } from "effect"
+import { ByteSize, Effect, Option, Schema } from "effect"
+import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Replay } from "@adeptus/core"
-import { BridgeCommand } from "../BridgeProtocol"
-import type { BridgeTab } from "./BridgeSessions"
+import { BRIDGE_PATHS, BridgeCommand } from "../BridgeProtocol"
+import type { BridgeSessions, BridgeTab } from "./BridgeSessions"
+import type { createRuns } from "./HeadlessRuns"
 
 const decodeCommand = Schema.decodeUnknownOption(Schema.toCodecJson(BridgeCommand))
 const encodeRecording = Schema.encodeSync(Schema.toCodecJson(Replay.Recording))
 
-export const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-  res.statusCode = status
-  res.setHeader("content-type", "application/json; charset=utf-8")
-  res.setHeader("cache-control", "no-store")
-  res.end(JSON.stringify(body))
-}
+/** The largest body the bridge reads. */
+export const maxBody = 1_048_576
 
-const maxBody = 1_048_576
+const noStore = { "cache-control": "no-store" }
 
-/** The request's body as text, or null when it is larger than the bridge accepts
- * or the client left before sending all of it. */
-export const readText = async (req: IncomingMessage): Promise<string | null> => {
-  const chunks: Array<Buffer> = []
-  let size = 0
-  try {
-    for await (const chunk of req) {
-      const part = Buffer.from(chunk)
-      size += part.length
-      if (size > maxBody) return null
-      chunks.push(part)
-    }
-  } catch {
-    return null
-  }
-  return Buffer.concat(chunks).toString("utf8")
-}
+export const json = (status: number, body: unknown) =>
+  HttpServerResponse.jsonUnsafe(body, { status, headers: noStore, contentType: "application/json; charset=utf-8" })
+
+/** The request's body as text, or none when it is larger than the bridge reads or the
+ * client left before sending all of it. */
+export const boundedText = (request: HttpServerRequest.HttpServerRequest) => request.text.pipe(
+  Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(maxBody)),
+  Effect.option,
+)
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
-export const withJson = async (req: IncomingMessage, res: ServerResponse, handle: (body: unknown) => void) => {
-  const text = await readText(req)
-  const body = text === null ? Option.none() : decodeJson(text || "{}")
-  return Option.match(body, {
-    onNone: () => sendJson(res, 400, { error: "Expected a JSON body of at most 1 MiB" }),
+/** The request's JSON body, an empty one read as `{}`, or none. */
+const jsonBody = Effect.flatMap(HttpServerRequest.HttpServerRequest, boundedText).pipe(
+  Effect.map(Option.flatMap((text) => decodeJson(text || "{}"))),
+)
+const withJson = <E, R>(handle: (body: unknown) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+  Effect.flatMap(jsonBody, Option.match({
+    onNone: () => Effect.succeed(json(400, { error: "Expected a JSON body of at most 1 MiB" })),
     onSome: handle,
-  })
-}
+  }))
 
-const readPage = (params: URLSearchParams, res: ServerResponse, { tabId, store }: BridgeTab) => {
-  const integer = (key: string) => Option.getOrUndefined(Option.map(Option.fromNullishOr(params.get(key)), Number))
-  const cursor = integer("cursor")
-  const since = integer("since")
-  const limit = integer("limit")
-  const invalid =
-    (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < 0 || since !== undefined)) ||
-    (since !== undefined && !Number.isSafeInteger(since)) ||
-    (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
-  return Bool.match(invalid, {
-    onTrue: () =>
-      sendJson(res, 400, {
-        error: "Expected a positive limit and either a non-negative cursor or legacy since sequence.",
-      }),
-    onFalse: () => sendJson(res, 200, { tabId, ...store.readJournal(cursor, limit, since) }),
-  })
-}
+const SafeInt = Schema.NumberFromString.check(Schema.isInt())
+/** A page of the journal: from an arrival cursor, or from a legacy sequence, never both. */
+const JournalPage = Schema.Struct({
+  cursor: Schema.optionalKey(SafeInt.check(Schema.isGreaterThanOrEqualTo(0))),
+  since: Schema.optionalKey(SafeInt),
+  limit: Schema.optionalKey(SafeInt.check(Schema.isGreaterThanOrEqualTo(1))),
+}).check(Schema.makeFilter((page) => page.cursor === undefined || page.since === undefined))
 
-export const serveTab = (
-  req: IncomingMessage,
-  res: ServerResponse,
-  endpoint: string,
-  params: URLSearchParams,
-  tab: BridgeTab,
-) => {
-  const { tabId, store } = tab
-  return Match.value(endpoint).pipe(
-    Match.when("GET /journal", () => readPage(params, res, tab)),
-    Match.when("DELETE /journal", () => {
-      store.clear()
-      sendJson(res, 200, { tabId, cleared: true })
-    }),
-    Match.when("GET /snapshot", () => sendJson(res, 200, { tabId, snapshot: store.getSnapshot() })),
-    Match.when("GET /recording", () => sendJson(res, 200, encodeRecording(store.getRecording()))),
-    Match.when("GET /test", () => {
-      res.statusCode = 200
-      res.setHeader("content-type", "text/plain; charset=utf-8")
-      res.setHeader("cache-control", "no-store")
-      res.end(Replay.toVitest(store.getRecording()))
-    }),
-    Match.when("POST /command", () =>
-      withJson(req, res, (body) =>
-        Option.match(decodeCommand(body), {
-          onNone: () => sendJson(res, 400, { error: "Invalid BridgeCommand payload" }),
-          onSome: (command) =>
-            Bool.match(tab.dispatch(command), {
-              onFalse: () => sendJson(res, 503, { error: "Tab disconnected", tabId }),
-              onTrue: () => sendJson(res, 202, { tabId, status: "dispatched", sent: command._tag }),
-            }),
-        }),
-      ),
-    ),
-    Match.orElse(() => sendJson(res, 404, { error: `Unknown devtools bridge endpoint: ${endpoint}` })),
+const readPage = ({ tabId, store }: BridgeTab) =>
+  HttpServerRequest.schemaSearchParams(JournalPage).pipe(
+    Effect.map(({ cursor, since, limit }) => json(200, { tabId, ...store.readJournal(cursor, limit, since) })),
+    Effect.catch(() => Effect.succeed(json(400, {
+      error: "Expected a positive limit and either a non-negative cursor or legacy since sequence.",
+    }))),
   )
+
+const searchOf = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
+  Option.match(HttpServerRequest.toURL(request), { onNone: () => new URLSearchParams(), onSome: (url) => url.searchParams }))
+
+/** The tab a request names with `?tabId`, or the only one; otherwise why there is none. */
+const withTab = <R>(
+  sessions: BridgeSessions,
+  handle: (tab: BridgeTab) => Effect.Effect<HttpServerResponse.HttpServerResponse, never, R>,
+) => Effect.flatMap(searchOf, (search) => {
+  const selected = sessions.select(search.get("tabId") ?? undefined)
+  return "tab" in selected ? handle(selected.tab) : Effect.succeed(json(selected.status, { error: selected.error, tabs: sessions.listTabs() }))
+})
+
+/** What the bridge needs beside the live tabs: headless runs when enabled, and the
+ * pop-out page as the dev server transforms it. */
+export interface BridgeHttpOptions {
+  readonly sessions: BridgeSessions
+  readonly runs: Option.Option<ReturnType<typeof createRuns>>
+  readonly popoutPage: (url: string) => Effect.Effect<string>
 }
+
+const routes = ({ sessions, runs, popoutPage }: BridgeHttpOptions) => {
+  const path = (endpoint: string) => `${BRIDGE_PATHS.devtools}${endpoint}` as const
+  const unavailable = Effect.succeed(json(404, { error: "Headless capture is disabled" }))
+  const withRuns = <R>(handle: (registry: ReturnType<typeof createRuns>) => Effect.Effect<HttpServerResponse.HttpServerResponse, never, R>) =>
+    Option.match(runs, { onNone: () => unavailable, onSome: handle })
+  return HttpRouter.addAll([
+    HttpRouter.route("GET", path("/popout"), Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      Effect.map(popoutPage(request.url), (page) => HttpServerResponse.html(page)))),
+    HttpRouter.route("GET", path("/tabs"), Effect.sync(() => json(200, { tabs: sessions.listTabs() }))),
+    HttpRouter.route("POST", path("/runs"), withRuns((registry) => Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      registry.authorized(request.headers.authorization)
+        ? withJson((body) => Effect.succeed(registry.accept(body)
+          ? json(202, { accepted: true })
+          : json(400, { error: "Invalid run batch" })))
+        : Effect.succeed(json(401, { error: "Invalid token" }))))),
+    HttpRouter.route("GET", path("/runs"), withRuns((registry) => Effect.map(searchOf, (search) => {
+      const { status, body } = registry.get(search)
+      return json(status, body)
+    }))),
+    HttpRouter.route("GET", path("/journal"), withTab(sessions, readPage)),
+    HttpRouter.route("DELETE", path("/journal"), withTab(sessions, ({ tabId, store }) => Effect.sync(() => {
+      store.clear()
+      return json(200, { tabId, cleared: true })
+    }))),
+    HttpRouter.route("GET", path("/snapshot"), withTab(sessions, ({ tabId, store }) =>
+      Effect.sync(() => json(200, { tabId, snapshot: store.getSnapshot() })))),
+    HttpRouter.route("GET", path("/recording"), withTab(sessions, ({ store }) =>
+      Effect.sync(() => json(200, encodeRecording(store.getRecording()))))),
+    HttpRouter.route("GET", path("/test"), withTab(sessions, ({ store }) =>
+      Effect.sync(() => HttpServerResponse.text(Replay.toVitest(store.getRecording()), {
+        headers: noStore, contentType: "text/plain; charset=utf-8",
+      })))),
+    HttpRouter.route("POST", path("/command"), withTab(sessions, (tab) => withJson((body) => Effect.succeed(
+      Option.match(decodeCommand(body), {
+        onNone: () => json(400, { error: "Invalid BridgeCommand payload" }),
+        onSome: (command) => tab.dispatch(command)
+          ? json(202, { tabId: tab.tabId, status: "dispatched", sent: command._tag })
+          : json(503, { error: "Tab disconnected", tabId: tab.tabId }),
+      }))))),
+    HttpRouter.route("*", path("/*"), Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      Effect.succeed(json(404, { error: `Unknown devtools bridge endpoint: ${request.method} ${request.url}` })))),
+  ])
+}
+
+/** The bridge's HTTP endpoints over the live tabs, as a web handler. The caller
+ * admits only this machine's own requests. */
+export const bridgeHandler = (options: BridgeHttpOptions) =>
+  HttpRouter.toWebHandler(routes(options), { disableLogger: true })
