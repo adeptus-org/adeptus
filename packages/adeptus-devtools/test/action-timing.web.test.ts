@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest"
 import { Bridge, makeStore, Panel } from "../src"
 import { matchesEntry } from "../src/Measurements"
 import { collapseSpans } from "../src/Trace"
+import * as Commands from "../src/Commands"
+import * as Controls from "../src/Controls"
 
 const pending = {
   _tag: "ActionRun", seq: 1, at: 1, operationId: "submit-7", run: RunId.make(7),
@@ -20,13 +22,13 @@ const server = {
   ],
 } as const
 const done = { ...pending, seq: 2, at: 51, status: "done", server } as const
-const controls = () => ({ invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn() })
+const controls = () => ({ ...Controls.inert, command: vi.fn() })
 
 it("removes form values before retention and transport while leaving the original replay untouched", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const raw = { ...pending, fields: { password: "secret" } }
     const safe = { ...pending, fieldsRedacted: true }
-    const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 10, initialOpen: true })
+    const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 10, initialOpen: true, redaction: [] })
     for (const ingest of [store.ingestEvents, store.replaceEvents]) {
       yield* ingest([raw, done])
       expect(yield* SubscriptionRef.get(store.rawEvents)).toEqual([safe, done])
@@ -35,7 +37,7 @@ it("removes form values before retention and transport while leaving the origina
       expect(entries.filter(e => matchesEntry(e, "phase=database")).map(e => e.raw)).toEqual([done])
     }
     const send = vi.fn()
-    const bridge = Bridge.attach({ send, on: vi.fn(), off: vi.fn() }, vi.fn())
+    const bridge = Bridge.attach({ send, on: vi.fn(), off: vi.fn() }, vi.fn(), Commands.noTools)
     bridge.sendEvent(raw)
     bridge.dispose()
     expect(send).toHaveBeenCalledWith(expect.any(String), safe)

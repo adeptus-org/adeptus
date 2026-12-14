@@ -4,21 +4,15 @@ import { describe, expect, it, vi } from "vitest"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import { makeStore, Panel } from "../src"
-import type { DevtoolsControls } from "../src"
+import type { BridgeCommand } from "../src/BridgeProtocol"
+import * as Controls from "../src/Controls"
 
-const controls = (): DevtoolsControls => ({
-  invalidate: vi.fn(),
-  reload: vi.fn(),
-  travel: vi.fn(),
-  resume: vi.fn(),
-  recording: vi.fn(),
-  setChaosRule: vi.fn(),
-  togglePick: vi.fn(),
-  highlightAncestor: vi.fn(),
-  toggleXray: vi.fn(),
-  overrideScreenState: vi.fn(),
-  overrideRegionState: vi.fn(),
-})
+const controls = () => ({ ...Controls.inert, command: vi.fn(), highlightAncestor: vi.fn() })
+type Actions = ReturnType<typeof controls>
+
+/** The commands of one kind the panel sent. */
+const sent = (actions: Actions, tag: BridgeCommand["_tag"]) =>
+  actions.command.mock.calls.map(([command]) => command).filter((command) => command._tag === tag)
 
 const event = (seq: number): Journal.RouterEvent => ({
   _tag: "KeysExpired", seq, at: seq, cause: "explicit", keys: [`key-${seq}`],
@@ -50,7 +44,7 @@ const press = (target: EventTarget, key: string, modifiers: KeyboardEventInit = 
 const eventually = (check: () => void) => vi.waitFor(check, { interval: 10 })
 
 const withPanel = (
-  test: (panel: Panel.Panel, shadow: ShadowRoot, actions: DevtoolsControls) => Promise<void>,
+  test: (panel: Panel.Panel, shadow: ShadowRoot, actions: Actions) => Promise<void>,
   mode: "popout" | "docked" = "popout",
 ) => Effect.runPromise(Effect.scoped(Effect.gen(function*() {
   const actions = controls()
@@ -75,7 +69,7 @@ describe("DevTools panel interactions", () => {
       await eventually(() => expect(shadow.querySelector(".palette-item[data-highlighted]")?.textContent).toContain("Fast 3G"))
       press(field, "Enter")
       await eventually(() => expect(shadow.querySelector('[role="dialog"]')).toBeNull())
-      expect(actions.setChaosRule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ delayMillis: 150 }))
+      expect(sent(actions, "SetChaosRule")).toEqual([{ _tag: "SetChaosRule", rule: expect.objectContaining({ delayMillis: 150 }) }])
       expect(shadow.activeElement).toBe(button)
       press(button, "k", { ctrlKey: true })
       await eventually(() => expect(shadow.activeElement?.getAttribute("role")).toBe("combobox"))
@@ -102,15 +96,15 @@ describe("DevTools panel interactions", () => {
       press(content, "ArrowLeft", { isComposing: true })
       press(content, "ArrowLeft", { metaKey: true })
       press(content, "ArrowLeft")
-      await eventually(() => expect(actions.travel).toHaveBeenCalledWith(1))
-      expect(actions.travel).toHaveBeenCalledTimes(1)
-      expect(actions.resume).not.toHaveBeenCalled()
+      await eventually(() => expect(actions.command).toHaveBeenCalledWith({ _tag: "Travel", seq: 1 }))
+      expect(sent(actions, "Travel")).toHaveLength(1)
+      expect(sent(actions, "Resume")).toEqual([])
       expect(field.value).toBe("/editing")
     }))
 
   it("restores an editor that opened the dialog and handles Escape without resuming travel", () =>
     withPanel(async (panel, shadow, actions) => {
-      panel.setTravelling?.(4)
+      panel.setTravelling(4)
       const editor = shadow.querySelector<HTMLInputElement>(".url-bar input")!
       editor.focus()
       press(editor, "k", { metaKey: true })
@@ -125,15 +119,15 @@ describe("DevTools panel interactions", () => {
       expect(shadow.activeElement).toBe(search)
       press(search, "Escape")
       await eventually(() => expect(shadow.activeElement === editor).toBe(true))
-      expect(actions.resume).not.toHaveBeenCalled()
-      expect(actions.setChaosRule).not.toHaveBeenCalled()
+      expect(sent(actions, "Resume")).toEqual([])
+      expect(sent(actions, "SetChaosRule")).toEqual([])
     }))
 
   it("discards pending events on replay and leaves application shortcuts alone when closed", () =>
     withPanel(async (panel, shadow) => {
       panel.event(event(1))
       panel.event(event(2))
-      panel.replaceEvents?.([event(3)])
+      panel.replaceEvents([event(3)])
       panel.event(event(4))
       await eventually(() => expect(shadow.querySelector(".rec-pill")?.textContent).toContain("2"))
       shadow.querySelector<HTMLButtonElement>('[title="Close drawer"]')!.click()
@@ -165,7 +159,7 @@ describe("DevTools panel interactions", () => {
 
   it("retains the selected ancestor on refresh and follows the next explicit pick", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true })
+      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
       const page = pick("live")
       const info: ChannelProtocol.PickedElementInfo = {
         ...page,
@@ -200,7 +194,7 @@ describe("DevTools panel interactions", () => {
       const show = (handleId: string, preview: boolean) => eventually(() =>
         expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Show", handleId, preview }))
       const clear = () => eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "Clear" }))
-      panel.setPicked?.(info)
+      panel.setPicked(info)
       await show("counter", false)
       await eventually(() => expect(rows()).toHaveLength(3))
       rows()[1].dispatchEvent(new Event("pointermove"))
@@ -216,9 +210,9 @@ describe("DevTools panel interactions", () => {
       press(rows()[1], "Enter")
       await show("row", false)
       await eventually(() => expect(rows()[1].classList.contains("on")).toBe(true))
-      panel.setHighlightStatus?.("row", "below")
+      panel.setHighlightStatus("row", "below")
       await eventually(() => expect(shadow.querySelector(".anc-locate")?.textContent).toContain("below"))
-      panel.setHighlightStatus?.("counter", "visible")
+      panel.setHighlightStatus("counter", "visible")
       shadow.querySelector<HTMLButtonElement>(".anc-locate button")!.click()
       await eventually(() => expect(actions.highlightAncestor).toHaveBeenLastCalledWith({ _tag: "ScrollIntoView", handleId: "row" }))
       press(rows()[1], "Escape")
@@ -228,7 +222,7 @@ describe("DevTools panel interactions", () => {
       await show("row", false)
       rows()[0].click()
       await show("page", false)
-      panel.setPicked?.(null)
+      panel.setPicked(null)
       await clear()
     }, mode))
 
@@ -245,7 +239,7 @@ describe("DevTools panel interactions", () => {
         ancestor("Row", { kind: "key", value: "quito", local: true }),
         ancestor("Counter", { kind: "position", value: "2", local: true }),
       ]
-      const focus = (focusId: string) => panel.setPicked?.({ ...page, ancestors, focusId })
+      const focus = (focusId: string) => panel.setPicked({ ...page, ancestors, focusId })
       const body = () => shadow.querySelector(".insp-body")?.textContent
       focus("Counter")
       await eventually(() => expect(body()).toContain("Logical position 2"))
@@ -266,7 +260,7 @@ describe("DevTools panel interactions", () => {
 
   it("keeps screen and region segmented controls independent and prevents override echoes", () =>
     withPanel(async (panel, shadow, actions) => {
-      panel.setPicked?.(pick("live"))
+      panel.setPicked(pick("live"))
       await eventually(() => expect(shadow.querySelectorAll(".rs-seg")).toHaveLength(3))
       const selected = () => Array.from(shadow.querySelectorAll('.rs-seg [aria-checked="true"]'), (el) => el.textContent)
       expect(selected()).toEqual(["Live", "Live", "Error"])
@@ -275,12 +269,12 @@ describe("DevTools panel interactions", () => {
       first.focus()
       press(first, "ArrowRight")
       await eventually(() => expect(selected()).toEqual(["Live", "Loading", "Error"]))
-      expect(actions.overrideRegionState).toHaveBeenCalledExactlyOnceWith("notes", "loading")
-      expect(actions.overrideScreenState).not.toHaveBeenCalled()
-      expect(actions.travel).not.toHaveBeenCalled()
-      panel.setPicked?.(pick("error"))
+      expect(sent(actions, "OverrideRegionState")).toEqual([{ _tag: "OverrideRegionState", handleId: "notes", mode: "loading" }])
+      expect(sent(actions, "OverrideScreenState")).toEqual([])
+      expect(sent(actions, "Travel")).toEqual([])
+      panel.setPicked(pick("error"))
       await eventually(() => expect(selected()).toEqual(["Live", "Error", "Error"]))
-      expect(actions.overrideRegionState).toHaveBeenCalledTimes(1)
+      expect(sent(actions, "OverrideRegionState")).toHaveLength(1)
       expect(shadow.querySelectorAll(".detail-col .ui-scroll-root")).toHaveLength(1)
       shadow.querySelectorAll<HTMLButtonElement>(".insp-tab")[1].click()
       await eventually(() => expect(shadow.querySelector(".rs-seg")).toBeNull())
@@ -289,7 +283,7 @@ describe("DevTools panel interactions", () => {
 
   it("bounds replay and incoming batches, releases obsolete controls and avoids attributing unrelated DOM", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true })
+      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
       yield* store.ingestEvents([event(1), event(2)])
       yield* store.ingestEvents([event(3), event(4)])
       expect((yield* SubscriptionRef.get(store.rawEvents)).map((e) => e.seq)).toEqual([2, 3, 4])
@@ -311,17 +305,17 @@ it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s",
     const tool = (name: string) => shadow.querySelector<HTMLButtonElement>(`button.inspect-tool[aria-label="${name}"]`)!
     tool("X-Ray").click()
     await eventually(() => expect(tool("X-Ray").getAttribute("aria-pressed")).toBe("true"))
-    expect(actions.toggleXray).toHaveBeenLastCalledWith(true)
+    expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StartXray" })
     expect(tool("Pick").getAttribute("aria-pressed")).toBe("false")
     tool("Pick").click()
     await eventually(() => expect(tool("Pick").title).toBe("Cancel element picker"))
-    expect(actions.togglePick).toHaveBeenLastCalledWith(true)
+    expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StartPick" })
     expect(tool("Pick").getAttribute("aria-pressed")).toBe("true")
-    panel.setPicking?.(false)
+    panel.setPicking(false)
     await eventually(() => expect(tool("Pick").getAttribute("aria-pressed")).toBe("false"))
     expect(tool("X-Ray").getAttribute("aria-pressed")).toBe("true")
     tool("X-Ray").click()
-    await eventually(() => expect(actions.toggleXray).toHaveBeenLastCalledWith(false))
+    await eventually(() => expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StopXray" }))
   }, mode))
 
 it("follows the inspected tab when an app cancels picking, disconnects or uses the older protocol", () =>
@@ -333,16 +327,15 @@ it("follows the inspected tab when an app cancels picking, disconnects or uses t
     const active = { ...base, inspectionTools: { picking: true, xray: true } }
     const legacy = { ...base, tabId: "legacy", focused: false }
     const states = () => Array.from(shadow.querySelectorAll("button.inspect-tool"), button => button.getAttribute("aria-pressed"))
-    panel.setTabs?.([active, legacy], "first", true, 1)
+    panel.setTabs([active, legacy], "first", true, 1)
     await eventually(() => expect(states()).toEqual(["true", "true"]))
-    panel.setTabs?.([{ ...active, inspectionTools: { picking: false, xray: true } }, legacy], "first", true, 2)
+    panel.setTabs([{ ...active, inspectionTools: { picking: false, xray: true } }, legacy], "first", true, 2)
     await eventually(() => expect(states()).toEqual(["false", "true"]))
-    panel.setTabs?.([active, legacy], "legacy", true, 3)
+    panel.setTabs([active, legacy], "legacy", true, 3)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
-    panel.setTabs?.([active, legacy], "first", true, 4)
+    panel.setTabs([active, legacy], "first", true, 4)
     await eventually(() => expect(states()).toEqual(["true", "true"]))
-    panel.setTabs?.([], "first", false, 5)
+    panel.setTabs([], "first", false, 5)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
-    expect(actions.togglePick).not.toHaveBeenCalled()
-    expect(actions.toggleXray).not.toHaveBeenCalled()
+    expect(actions.command).not.toHaveBeenCalled()
   }))

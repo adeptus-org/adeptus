@@ -91,7 +91,7 @@ describe("DevTools browser adapters", () => {
     try {
       await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
         const inspection = yield* Inspect.scopedInspection
-        yield* Picker.start({ inspection, document, root, getSnapshot: () => snapshot, getEvents: () => events,
+        yield* Picker.start({ inspection, document, root, snapshot: Effect.sync(() => snapshot), events: Effect.sync(() => events),
           onPick: pick, onCancel: cancel })
         panel.click()
         expect(pick).not.toHaveBeenCalled()
@@ -122,7 +122,7 @@ describe("DevTools browser adapters", () => {
     const cancel = vi.fn()
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const inspection = yield* Inspect.scopedInspection
-      yield* Picker.start({ inspection, document, root: document.body, getSnapshot: () => snapshot, getEvents: () => events,
+      yield* Picker.start({ inspection, document, root: document.body, snapshot: Effect.sync(() => snapshot), events: Effect.sync(() => events),
         onPick: vi.fn(), onCancel: cancel })
       yield* XrayOverlay.start({ document, inspection })
       expect(document.body.style.cursor).toBe("crosshair")

@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { Inspector, Journal } from "@adeptus/core"
 import { BridgeCommand } from "./BridgeProtocol"
 import { InstanceSnapshot } from "./InstanceSnapshot"
+import { RedactionRule } from "./ReproPack"
 
 const { RegionOverrideMode, RouterInspectionSnapshot, StateDiffEntry } = Inspector
 const { RouterEvent } = Journal
@@ -23,6 +24,8 @@ export const TabSummary = Schema.Struct({
   lastSeen: Schema.Number,
   // Older peers only advertised presence. A tool can also close in the app.
   inspectionTools: Schema.optionalKey(Schema.Struct({ picking: Schema.Boolean, xray: Schema.Boolean })),
+  /** The app's own redaction patterns: a pop-out applies them to the packs it saves. */
+  redact: Schema.optionalKey(Schema.Array(RedactionRule)),
 })
 export type TabSummary = typeof TabSummary.Type
 

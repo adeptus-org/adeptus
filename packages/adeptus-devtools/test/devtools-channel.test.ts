@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId, RunId, type Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Channel from "../src/Channel"
+import * as Commands from "../src/Commands"
 
 type RouterEvent = Journal.RouterEvent
 type RouterHandle = Inspector.RouterHandle
@@ -47,7 +48,7 @@ describe("devtools BroadcastChannel protocol", () => {
       const tab = yield* Channel.attachAppTab(hub.peer(), {
         tabId: "editor", getSummary: () => Effect.succeed(makeTabSummary("editor", "/edit", true)),
         getEvents: () => Effect.succeed([raw]), getHandle: Option.none,
-        travel: constVoid, resume: constVoid, onClaimedChange: constVoid,
+        tools: Commands.noTools, onClaimedChange: constVoid,
       })
       const onHistory = vi.fn()
       const onEvent = vi.fn()
@@ -75,7 +76,7 @@ describe("devtools BroadcastChannel protocol", () => {
           inspect: Effect.sync(inspect), invalidate: () => Effect.void, reload: Effect.void,
           navigate: () => Effect.andThen(Deferred.succeed(navigating, undefined), Deferred.await(commit)),
         }),
-        travel: constVoid, resume: constVoid, onClaimedChange: constVoid,
+        tools: Commands.noTools, onClaimedChange: constVoid,
         highlightAncestor: request => highlight(tabId, request),
       })
       const popout = (popoutId: string) => Channel.attachPopout(hub.peer(), {
@@ -148,10 +149,13 @@ describe("devtools BroadcastChannel protocol", () => {
         getSummary: () => Effect.succeed(makeTabSummary("tab-a", "/projects/42", true)),
         getEvents: () => Effect.succeed(historyA),
         getHandle: () => Option.some(handleA),
-        travel: (seq) => { travelledSeq = seq },
-        resume: () => { travelledSeq = undefined },
-        startPick: () => { pickingStarted = true },
-        stopPick: () => { pickingStarted = false },
+        tools: {
+          ...Commands.noTools,
+          travel: (seq) => Effect.sync(() => { travelledSeq = seq }),
+          resume: Effect.sync(() => { travelledSeq = undefined }),
+          startPick: Effect.sync(() => { pickingStarted = true }),
+          stopPick: Effect.sync(() => { pickingStarted = false }),
+        },
         onClaimedChange: (claimed) => { tabAClaimed = claimed },
       }).pipe(Effect.provideService(Scope.Scope, tabAScope))
 
@@ -161,8 +165,7 @@ describe("devtools BroadcastChannel protocol", () => {
         getSummary: () => Effect.succeed(makeTabSummary("tab-b", "/search", false)),
         getEvents: () => Effect.succeed([]),
         getHandle: () => Option.some({ ...handleA, inspect: Effect.succeed(makeSnapshot("/search")) }),
-        travel: () => {},
-        resume: () => {},
+        tools: Commands.noTools,
         onClaimedChange: (claimed) => { tabBClaimed = claimed },
       })
 

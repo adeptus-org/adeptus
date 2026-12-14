@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { NavigationId, RouteId, type Inspector } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { Panel } from "../src"
+import * as Controls from "../src/Controls"
 
 const panelRoot = () => Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
 const click = (shadow: ShadowRoot, selector: string, text = "") =>
@@ -41,13 +42,13 @@ describe("devtools redesigned panel UI", () => {
 
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const panel = yield* Panel.mount(document, {
-        invalidate: () => {},
+        ...Controls.inert,
         simulateInvalidate: (key) => { simulated.push(key) },
-        reload: () => {},
-        travel: (seq) => { travelledTo = seq },
-        resume: () => { travelledTo = undefined },
-        recording: () => {},
-        setChaosRule: (rule) => { chaosRules.push(rule) },
+        command: (command) => {
+          if (command._tag === "Travel") travelledTo = command.seq
+          if (command._tag === "Resume") travelledTo = undefined
+          if (command._tag === "SetChaosRule") chaosRules.push(command.rule)
+        },
       }, { open: true, mode: "docked" })
 
       panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation: NavigationId.make(1), href: "/projects/42/edit", kind: "push", by: "initial", origin: "server" })
@@ -85,14 +86,10 @@ describe("devtools redesigned panel UI", () => {
   it("renders pop-out 3-column layout with tab picker, connection lost banner, and Agent rail tab", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const panel = yield* Panel.mount(document, {
-        invalidate: () => {},
-        reload: () => {},
-        travel: () => {},
-        resume: () => {},
-        recording: () => {},
+        ...Controls.inert,
       }, { open: true, mode: "popout" })
 
-      panel.setTabs?.(
+      panel.setTabs(
         [{ tabId: "t1", title: "Atlas", href: "/projects/42/edit", origin: "http://localhost:5174", focused: true, failures: 0, heldCount: 0, eventCount: 3, lastSeen: 1000 }],
         "t1",
         false,
@@ -106,5 +103,23 @@ describe("devtools redesigned panel UI", () => {
       yield* visible(shadow, "MCP endpoint")
       yield* visible(shadow, "/__adeptus/mcp")
     })))
+  })
+
+  it("reports what the open docked drawer covers of the window, and nothing once it closes", async () => {
+    const sheetTop = 300
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains("sheet")
+        ? new DOMRect(0, sheetTop, window.innerWidth, window.innerHeight - sheetTop)
+        : new DOMRect(0, 0, 0, 0)
+    })
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const panel = yield* Panel.mount(document, {
+        ...Controls.inert,
+      }, { open: true, mode: "docked" })
+      yield* Effect.promise(() => vi.waitFor(() => expect(panel.drawer.current()).toBe(window.innerHeight - sheetTop), { interval: 10 }))
+      click(panelRoot(), 'button[title="Close drawer"]')
+      yield* Effect.promise(() => vi.waitFor(() => expect(panel.drawer.current()).toBe(0), { interval: 10 }))
+    })))
+    vi.restoreAllMocks()
   })
 })

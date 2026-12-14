@@ -6,9 +6,11 @@ import type { Scope } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import { describe, mountDescription, uiIn } from "@adeptus/core/renderer/template"
+import type { DrawerInset } from "./Highlight"
 import { DevtoolsStore, makeStore } from "./Store"
 import type { DevtoolsControls, NetworkProfile } from "./Store"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
+import { fromRules, type Redaction } from "./ReproPack"
 import { devtoolsCss } from "./Styles"
 import { htmlElement } from "./ui/DomTargets"
 import { DevtoolsShell } from "./ui/Shell"
@@ -16,26 +18,28 @@ import { DevtoolsShell } from "./ui/Shell"
 type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]>
 
 export interface Panel {
-  readonly setRunStatus?: (message: string) => void
+  readonly setRunStatus: (message: string) => void
   readonly event: (event: Journal.RouterEvent) => void
   readonly changed: (elements: ReadonlyArray<Element>) => void
   readonly snapshot: (snapshot: Inspector.RouterInspectionSnapshot) => void
   readonly impacted: (keys: ReadonlyArray<string>) => void
-  readonly replaceEvents?: (events: ReadonlyArray<Journal.RouterEvent>) => void
-  readonly setClaimed?: (claimed: boolean) => void
-  readonly setInstances?: (snapshot: InstanceSnapshot | null) => void
-  readonly setTabs?: (
+  readonly replaceEvents: (events: ReadonlyArray<Journal.RouterEvent>) => void
+  readonly setClaimed: (claimed: boolean) => void
+  readonly setInstances: (snapshot: InstanceSnapshot | null) => void
+  readonly setTabs: (
     tabs: ReadonlyArray<ChannelProtocol.TabSummary>,
     selectedTabId: string | undefined,
     connected: boolean,
     lastSeen: number | undefined,
   ) => void
-  readonly refreshDiff?: () => void
-  readonly setInspectionTools?: (tools: InspectionTools) => void
-  readonly setPicking?: (picking: boolean) => void
-  readonly setPicked?: (info: ChannelProtocol.PickedElementInfo | null) => void
-  readonly setHighlightStatus?: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
-  readonly setTravelling?: (seq: number | undefined) => void
+  readonly refreshDiff: () => void
+  readonly setInspectionTools: (tools: InspectionTools) => void
+  readonly setPicking: (picking: boolean) => void
+  readonly setPicked: (info: ChannelProtocol.PickedElementInfo | null) => void
+  readonly setHighlightStatus: (handleId: string, status: ChannelProtocol.HighlightStatus) => void
+  readonly setTravelling: (seq: number | undefined) => void
+  /** What the docked drawer covers of the window, for overlays drawn on the page. */
+  readonly drawer: DrawerInset
 }
 
 export interface PanelOptions {
@@ -44,6 +48,9 @@ export interface PanelOptions {
   readonly mode?: "docked" | "popout" | undefined
   /** Only enable for a pop-out that owns the entire document and its styles. */
   readonly standalone?: boolean | undefined
+  /** Names of the app's own secrets, beside the built-in ones: a field or query
+   * parameter that matches one is withheld from a saved repro pack. */
+  readonly redact?: Redaction | undefined
 }
 
 const profileOf = (snapshot: Inspector.RouterInspectionSnapshot): NetworkProfile => {
@@ -84,6 +91,7 @@ export const mount = (
       initialOpen: options.open ?? false,
       size: options.size ?? 5_000,
       controls,
+      redaction: options.redact ?? [],
     })
 
     const syncTools = Effect.fnUntraced(function*({ picking, xray }: InspectionTools) {
@@ -250,11 +258,13 @@ export const mount = (
             Match.orElse(() => selected?.inspectionTools),
           )
           yield* Option.match(Option.fromUndefinedOr(tools), { onSome: syncTools, onNone: () => Effect.void })
+          // A pack saved here withholds what the selected app withholds.
+          if (selected !== undefined) yield* SubscriptionRef.set(store.redaction, fromRules(selected.redact ?? []))
           yield* SubscriptionRef.set(store.popoutTabs, { tabs, selectedTabId, connected, lastSeen })
           const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
           yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))
           Bool.match(changed && connected && store.mainTabs.instance.api.getValue() === "instances", {
-            onTrue: () => controls.requestInstances?.(),
+            onTrue: () => controls.requestInstances(),
             onFalse: constVoid,
           })
         })),
@@ -275,5 +285,9 @@ export const mount = (
         void run(store.setPicked(info))
       },
       setTravelling: (seq) => void run(SubscriptionRef.set(store.travelling, seq)),
+      drawer: {
+        current: () => SubscriptionRef.getUnsafe(store.drawerInset),
+        changes: SubscriptionRef.changes(store.drawerInset),
+      },
     }
   })
