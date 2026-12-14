@@ -67,6 +67,8 @@ export type ServerCheck<App, Q extends Queries, B extends Actions, Provided> =
 
 export interface ServerEntry {
   readonly apiPrefixes: ReadonlyArray<string>
+  /** The path patterns of the app pages: a host refuses to start if an endpoint prefix shadows one. */
+  readonly pages: ReadonlyArray<string>
   readonly render: (request: Request, template: string) => Promise<Response>
   readonly handleRequest: (request: Request, template?: () => Promise<string>) => Promise<Response> | undefined
   /** Releases the application's services once the host has drained its requests. */
@@ -74,6 +76,16 @@ export interface ServerEntry {
 }
 
 const defaults = Layer.merge(Session.anonymous, Templates.layer)
+
+interface Placed {
+  readonly role: "Page" | "Layout"
+  readonly path: string
+  readonly children: ReadonlyArray<Placed>
+}
+
+/** The path pattern of every page, those inside layouts included. */
+const pagesOf = (routes: ReadonlyArray<Placed>): ReadonlyArray<string> =>
+  routes.flatMap(route => route.role === "Layout" ? pagesOf(route.children) : [route.path])
 
 // The request's built-in services and the application's are already available to this layer.
 function services<R, A>(options: RequestServices<R, A> | undefined): RequestLayer<R, A>
@@ -127,6 +139,7 @@ export function createServerEntry<
   }
   return {
     apiPrefixes: [...queries.keys()],
+    pages: pagesOf(app.tree.mounted),
     render: (request, template) => runtime.runPromise(routes.document(request).pipe(
       Effect.provide(DocumentShell.layer(template)),
     )),

@@ -72,7 +72,7 @@ const entry = createServerEntry(app, {
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
 })
-export const { render, handleRequest, apiPrefixes, dispose } = entry
+export const { render, handleRequest, apiPrefixes, dispose, pages } = entry
 ${inferPaths ? `
 function paths(routes) {
   return routes.flatMap(route => {
@@ -83,8 +83,8 @@ function paths(routes) {
     return [route.path]
   })
 }
-const pages = pagePaths ?? paths(app.tree.mounted)
-export { pages as pagePaths }
+const listed = pagePaths ?? paths(app.tree.mounted)
+export { listed as pagePaths }
 ` : ""}
 `
 

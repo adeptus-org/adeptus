@@ -5,7 +5,7 @@ import { join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Option from "effect/Option"
 import * as Mime from "effect/http/Mime"
-import type { DispatchOptions, ServerEntry } from "../vite/Dispatch"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
 import { IfNoneMatch, listed } from "../server/HeaderLists"
 import { requestOf, send } from "../vite/Node"
 import { serveRequest } from "../vite/Production"
@@ -110,6 +110,7 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
   }
 
   try {
+    checkPages(entry, options)
     const [shell, asset] = await Promise.all([readFile(join(directory, "index.html"), "utf8"), clientAssets(directory)])
     const template = async () => shell
     const hostname = host.includes(":") ? "[" + host + "]" : host

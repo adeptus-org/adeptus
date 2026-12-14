@@ -58,7 +58,7 @@ const entry = createServerEntry(target, {
   ) : undefined,
   ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions,
 })
-export const { render, handleRequest, apiPrefixes } = entry
+export const { render, handleRequest, apiPrefixes, pages } = entry
 ${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
 export const dispose = () => entry.dispose().finally(release)` : "export const dispose = entry.dispose"}
 `

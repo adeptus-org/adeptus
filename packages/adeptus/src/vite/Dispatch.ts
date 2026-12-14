@@ -12,6 +12,8 @@ const Entry = Schema.Struct({
   handleRequest: Schema.optional(callable<(request: Request, template: () => Promise<string>) =>
     Response | undefined | Promise<Response | undefined>>()),
   dispose: Schema.optional(callable<() => void | Promise<void>>()),
+  /** The path patterns of the app's pages, to keep them out of the endpoint prefixes. */
+  pages: Schema.optional(Schema.Array(Schema.String)),
 })
 
 /** A server entry may export a disposer for its application-scoped services. */
@@ -24,6 +26,34 @@ export interface DispatchOptions {
 }
 
 const defaultPrefixes = ["/api", "/_data"]
+
+/** A page whose path an endpoint prefix owns: its documents would answer 404. */
+export class PageUnderEndpoint extends Schema.TaggedError<PageUnderEndpoint>()("PageUnderEndpoint", {
+  page: Schema.String,
+  prefix: Schema.String,
+}) {
+  override get message() {
+    return `The page ${this.page} is under the endpoint prefix ${this.prefix}, which never renders documents. ` +
+      `Move the page, or set apiPrefixes to the prefixes your endpoints use (["/api", "/_data"] by default).`
+  }
+}
+
+/** The literal part of a path pattern, before its first parameter or wildcard. */
+const literalOf = (pattern: string) => {
+  const segments = pattern.split("/")
+  const dynamic = segments.findIndex(segment => segment.startsWith(":") || segment.includes("*"))
+  return (dynamic === -1 ? segments : segments.slice(0, dynamic)).join("/") || "/"
+}
+
+/** Refuse, before serving, a page that an endpoint prefix would shadow. */
+export function checkPages(entry: Pick<ServerEntry, "apiPrefixes" | "pages">, options: DispatchOptions): void {
+  const prefixes = [...(options.apiPrefixes ?? defaultPrefixes), ...(entry.apiPrefixes ?? [])]
+  for (const page of entry.pages ?? []) {
+    const literal = literalOf(page)
+    const prefix = prefixes.find(prefix => matchesPrefix(literal, prefix))
+    if (prefix !== undefined) throw new PageUnderEndpoint({ page, prefix })
+  }
+}
 /** Vite's and the build's own files: never a page. */
 const buildFile = /^\/(?:@|src\/|assets\/|node_modules\/)/
 /** A last segment with an extension, as a file has: `/robots.txt`, or a page's `/docs/v1.2`. */
