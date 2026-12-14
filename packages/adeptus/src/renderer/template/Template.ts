@@ -8,7 +8,7 @@ import { isRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf } from "../../core/query/PublishedResource"
 import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ServerProps } from "../view/View"
-import type { ReadyProps, ViewTools } from "../../dom/DomView"
+import type { ReadyProps, ViewTools } from "../view/DomHost"
 import { RendererFamily, viewFamily } from "../view/View"
 export { ServiceNotProvided } from "../view/ViewServices"
 export type { Follows, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
@@ -20,8 +20,8 @@ import { InvalidTemplate } from "./errors"
 import { levelOf } from "./Component"
 export type { LocalState } from "./LocalState"
 import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
-import { inspectionIn } from "../../dom/Inspection"
-import { componentTemplateMeta, inspectedValue, templateTemplateMeta } from "./Inspect"
+import { inspecting } from "./MountInspection"
+import { inspectedValue } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
 export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, Component, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -178,7 +178,7 @@ export type TemplateUI = typeof draws & {
 
 /** What a template is drawn with in a level of those services: `ui` for a component
  * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`). */
-export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspectionIn(services) !== undefined } })
+export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspecting(services) } })
 
 /**
  * Declares a module-level element ref behavior: runs inside the element's own Effect
@@ -252,32 +252,28 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
   route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateRoot<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
-    const data = inspectionIn(props.services) ? inspectedValue(props.data) : undefined
+    const data = inspecting(props.services) ? inspectedValue(props.data) : undefined
 
     const buildRoot = (): TemplateRoot<unknown, unknown> => {
       const effectiveProps = data ? { ...props, data: data.current() } : props
       const { page, issued } = pageOf(route, effectiveProps)
       // The app may return a previously constructed tree. Each draw has its own resource bindings.
       const drawn = draw(page, uiIn(props.services))
-      const root = { ...drawn }
+      const root: TemplateRoot<unknown, unknown> = data === undefined ? { ...drawn } : { ...drawn, inspected: { ...drawn.inspected, template: {
+        routeId: props.routeId,
+        getData: data.current,
+        getOriginalData: data.original,
+        hasDataOverride: data.active,
+        setData: data.set,
+        resetData: data.reset,
+        getParams: () => props.params,
+        getSearch: () => props.search,
+        drawAgain: buildRoot,
+      } } }
       if (issued.length) pageResources.set(root, new Set(issued))
       // A page that is one component that follows refs: its root is still that component's.
       if (drawn._tag === "Element" && root._tag === "Element") {
         for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-        for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
-      }
-      if (data) {
-        templateTemplateMeta.set(root, {
-          routeId: props.routeId,
-          getData: data.current,
-          getOriginalData: data.original,
-          hasDataOverride: data.active,
-          setData: data.set,
-          resetData: data.reset,
-          getParams: () => props.params,
-          getSearch: () => props.search,
-          drawAgain: buildRoot,
-        })
       }
       return root
     }
@@ -305,7 +301,6 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
       const root = { ...drawn }
       if (drawn._tag === "Element" && root._tag === "Element") {
         for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-        for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
       }
       return root
     })

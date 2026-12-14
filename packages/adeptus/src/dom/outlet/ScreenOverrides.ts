@@ -1,12 +1,12 @@
 import { Boolean as Bool, Cause, Context, Match } from "effect"
 import { ScreenId } from "../../core/Ids"
 import { LoadDefect } from "../../core/errors"
-import { Inspection, type RegionOverrideMode } from "../Inspection"
+import { inspectionContext, type Inspection, type RegionOverrideMode } from "../Inspection"
 import { ScreenInspection } from "./ScreenInspection"
 import { trackOutletCause } from "./OutletCause"
 
 /** Installed by the inspector Layer. Every outlet owns its simulation. */
-export const context = (session: Inspection) => Context.make(Inspection, session).pipe(
+export const context = (session: Inspection) => inspectionContext(session).pipe(
   Context.add(ScreenInspection, {
     attach(root, current, preview) {
       let override: RegionOverrideMode = "live"

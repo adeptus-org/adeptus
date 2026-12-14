@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import type { ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
@@ -31,6 +31,17 @@ export class Navigator extends Context.Service<Navigator, NavigatorShape>()("ade
   static readonly none: Layer.Layer<Navigator> = Layer.succeed(Navigator, inertNavigator)
 }
 
+/**
+ * Where the app's navigation is: none under way (`Idle`), or one to `href` that is
+ * loading its data (`phase: "loading"`, the screen and the URL have not moved yet) or
+ * drawing its screen (`phase: "committing"`). What a page-wide progress bar shows.
+ */
+export const NavigationStatus = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  Schema.TaggedStruct("Pending", { href: Schema.String, phase: Schema.Literals(["loading", "committing"]) }),
+]).pipe(Schema.toTaggedUnion("_tag"))
+export type NavigationStatus = typeof NavigationStatus.Type
+
 export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
 
 /**
@@ -45,19 +56,33 @@ export interface RouterStatusShape {
   readonly link: (href: string, options?: LinkStateOptions) => SubscriptionRef.SubscriptionRef<LinkStatus>
   /** Reactive info of the currently displayed page (`href`, `routeId`, `params`). */
   readonly page: SubscriptionRef.SubscriptionRef<PageInfo>
+  /**
+   * The navigation under way, whatever started it (a link, a form, Back, the app):
+   * `Idle`, or `Pending` with its `href` and `phase`. A page-wide progress bar follows it:
+   *
+   * ```ts
+   * const Progress = Page.component({ uses: { status: RouterStatus }, follows: ({ status }) => ({ nav: status.navigation }) },
+   *   (_props: {}, _services, ui, { nav }) =>
+   *     ui.el("div", { role: "progressbar", hidden: nav._tag === "Idle", "data-phase": nav._tag === "Pending" ? nav.phase : "" }))
+   * ```
+   */
+  readonly navigation: SubscriptionRef.SubscriptionRef<NavigationStatus>
 }
 
 const idleAction: ActionStatus<never> = { _tag: "Idle" }
 const idleLink: LinkStatus = { _tag: "Idle" }
 const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
+export const idleNavigation: NavigationStatus = NavigationStatus.cases.Idle.make({})
 
 export const staticRouterStatus = (page: PageInfo = emptyPage): RouterStatusShape => {
   const linkRef = Effect.runSync(SubscriptionRef.make<LinkStatus>(idleLink))
   const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(page))
+  const navigationRef = Effect.runSync(SubscriptionRef.make<NavigationStatus>(idleNavigation))
   return {
     action: <A>() => Effect.runSync(SubscriptionRef.make<ActionStatus<A>>(idleAction)),
     link: () => linkRef,
     page: pageRef,
+    navigation: navigationRef,
   }
 }
 

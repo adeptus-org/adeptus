@@ -1,9 +1,9 @@
 import { Boolean as Bool, Effect, Option, Stream, SubscriptionRef } from "effect"
-import { heldAfter } from "../../core/effect/refs"
 import { aborted } from "../../core/effect/signals"
+import { followedAfter } from "../view/Followers"
 import { heldNow, resolveUses } from "../view/ViewServices"
 import type { Follows, HeldBy, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
-import { componentTemplateMeta, inspectedValue } from "./Inspect"
+import { inspectedValue } from "./Inspect"
 import { definitionOf, hostDefinition, nestedOwner } from "./Identity"
 import { localCells, type LocalState } from "./LocalState"
 import { componentRegions, liveNodes } from "./Nodes"
@@ -17,7 +17,7 @@ export const levelOf = Symbol("adeptus/template/level")
 /** A ref as an element follows it: told of each value after the one it was drawn
  * with, until the element is a component's no longer. */
 const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Following => (tools, changed, until) =>
-  tools.run(Effect.raceFirst(Stream.runForEach(heldAfter(ref, drawn), () => Effect.sync(changed)), aborted(until)))
+  tools.run(Effect.raceFirst(Stream.runForEach(followedAfter(tools.services, ref, drawn, until), () => Effect.sync(changed)), aborted(until)))
 
 type ComponentKey = { readonly key?: string | number }
 /** A draw cannot require a prop that the renderer consumes before the call. */
@@ -146,7 +146,23 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       } : tools
       const again = (): TemplateRoot<N, CN> => boundary ?? rooted()
       const bind = (drawn: TemplateElement<N, CN>, now: Now<F>): TemplateElement<N, CN> => {
-        const root = rootOf(drawn)
+        const root = value === undefined ? rootOf(drawn) : { ...rootOf(drawn), inspected: { ...drawn.inspected, component: {
+          name: spec.name ?? draw.name,
+          uses: Object.keys(spec.uses ?? {}),
+          getProps: value.current,
+          getOriginalProps: value.original,
+          hasPropOverride: value.active,
+          setProps: value.set,
+          resetProps: value.reset,
+          getFollows: () => heldNow(selected.refs),
+          setFollow: (name: string, next: unknown) => {
+            const { refs, names } = selected
+            const key = names.find(key => key === name)
+            const ref: unknown = key === undefined ? undefined : refs?.[key]
+            return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
+          },
+          drawAgain: again,
+        } } }
         // A transparent wrapper can draw a live child as its own root.
         const nested = liveNodes.get(drawn)
         if (reactive || nested) {
@@ -155,25 +171,6 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
           if (local) follows.push(local)
           if (nested) follows.push(...nested.follows)
           liveNodes.set(root, { follows, again })
-        }
-        if (value) {
-          componentTemplateMeta.set(root, {
-            name: spec.name ?? draw.name,
-            uses: Object.keys(spec.uses ?? {}),
-            getProps: value.current,
-            getOriginalProps: value.original,
-            hasPropOverride: value.active,
-            setProps: value.set,
-            resetProps: value.reset,
-            getFollows: () => heldNow(selected.refs),
-            setFollow: (name, next) => {
-              const { refs, names } = selected
-              const key = names.find(key => key === name)
-              const ref: unknown = key === undefined ? undefined : refs?.[key]
-              return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
-            },
-            drawAgain: again,
-          })
         }
         return root
       }

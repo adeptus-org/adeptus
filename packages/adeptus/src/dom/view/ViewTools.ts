@@ -1,9 +1,9 @@
 import * as ActionState from "../../core/router/actions/ActionState"
 import { Boolean as Bool, Cause, Context, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
-import { heldAfter } from "../../core/effect/refs"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
+import { followedAfter } from "../../renderer/view/Followers"
 import { RouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf, whenPlaced, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
@@ -60,7 +60,7 @@ export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
       const life = during(options?.until)
       life.while(() => listener(now))
       whileLasts(life, "A listener a view follows a service with died",
-        Stream.runForEach(heldAfter(ref, now), (value) => Effect.sync(() => listener(value))))
+        Stream.runForEach(followedAfter(router.services, ref, now, life.signal), (value) => Effect.sync(() => listener(value))))
     }
     return {
       [withLifetime]: (until) => tools(href, own, until),

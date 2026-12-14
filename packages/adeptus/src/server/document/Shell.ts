@@ -1,5 +1,5 @@
 import { Array as Arr, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
-import { applyHtmlAttributes, isSafeAttrName, renderHeadTags, renderTitle } from "../../screen/page/Head"
+import { applyHtmlAttributes, isSafeAttrName, jsonLdText, jsonLdType, renderHeadTags, renderTitle } from "../../screen/page/Head"
 import type { RenderId } from "../../renderer/Markers"
 import type { DocumentHead } from "../../screen/page/Head"
 import * as Scripts from "./DocumentScripts"
@@ -202,6 +202,13 @@ export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, n
       }
       for (const meta of head.meta ?? []) append("meta", meta)
       for (const link of head.links ?? []) append("link", link)
+      for (const data of head.jsonLd ?? []) {
+        const script = dom.document.createElement("script")
+        script.setAttribute("type", jsonLdType)
+        script.setAttribute("data-router-head", render ?? "")
+        script.textContent = jsonLdText(data)
+        target.append(script)
+      }
     }
   }
   const tail = tailOf(pending, false)

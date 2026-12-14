@@ -231,6 +231,13 @@ export const Link = Page.component({
 
 export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
   ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
+
+export const Progress = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ navigation: status.navigation }),
+}, (_, __, ui, { navigation }) =>
+  ui.el("div", { role: "progressbar", hidden: navigation._tag === "Idle",
+    "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined }))
 ```
 
 Render `Feedback(ui, {})` inside the form. When the page and its component refer to each other, annotate the page view so TypeScript can infer the action contract.

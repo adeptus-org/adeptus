@@ -1,18 +1,18 @@
-import { Array as Arr, Boolean as Bool, type Context, Effect, Fiber, Match, MutableRef, Option, Predicate, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Fiber, Match, MutableRef, Option, Predicate, Result } from "effect"
 import { aborted } from "../../core/effect/signals"
 import { constVoid } from "effect/Function"
-import type { ViewTools } from "../../dom/DomView"
+import type { ViewTools } from "../view/DomHost"
 import { whenPlaced, withLifetime } from "../view/View"
 import { voidTags } from "../Html"
 import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
 import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
-import { identityOf, inspectionIdentity, sameDefinition, type Position, type Prior } from "./Identity"
+import { identityOf, sameDefinition, type Position, type Prior } from "./Identity"
 import { liveElements } from "./LiveElements"
-import { inspectionIn } from "../../dom/Inspection"
-import { componentDescriptionMeta, regionDescriptionMeta, templateDescriptionMeta } from "./Inspect"
-import type { RegionOverrideMode } from "../../core/inspector/Inspector"
+import { staying } from "./Moves"
+import { Inspection, unobserved } from "./MountInspection"
+import type { MountObserver } from "./MountInspection"
 
 /**
  * Mounts a template's description over the DOM: the server's HTML for it, adopted as
@@ -72,7 +72,6 @@ export interface Mounted {
 
 /** A template's DOM: adopted from `existing`, or made, and kept up to date. */
 export function mountDescription(props: ViewTools & SlotOwner, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
-  const inspection = inspectionIn(props.services)
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
   const slot = props[childSlot]
@@ -87,7 +86,6 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** Regions the server still owns: their HTML may arrive before their data. */
   const pending = new Set<Element>()
   const knownChildren = new WeakMap<Element, ReadonlyArray<Node>>()
-  const regionOverrides = new Map<Element, RegionOverrideMode>()
 
   /** A handler as the DOM hears it: what it returns, if an Effect, is run for as long
    * as the view is on screen. The same listener for the same handler, so a handler
@@ -103,16 +101,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     })
 
   /** Draws a component again by itself: its own element, and what is under it. */
-  const drawAgain = (element: Element, live: Live) => {
-    inspection?.recordComponentRedraw(element)
-    const next = Result.getOrThrow(live.again(priorOf(element)))
-    // A component can also be the template's root. A local redraw replaces
-    // only the component description, preserving its enclosing template.
-    if (inspection && !templateDescriptionMeta.has(next)) {
-      const prior = Option.getOrUndefined(previousElement(element))
-      const template = prior && templateDescriptionMeta.get(prior)
-      if (template) templateDescriptionMeta.set(next, template)
-    }
+  const drawAgain = (element: Element, again: Live["again"]) => {
+    const next = Result.getOrThrow(again(priorOf(element)))
+    observer.redrawn(element, next)
     const updated = reconcile(Option.some(element), next)
     // Another element altogether (its tag changed): it takes the place of the one before.
     onlyIf(updated !== element, () => {
@@ -127,7 +118,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const live = liveElements<Element>({
     within: (outer, inner) => outer.contains(inner),
     follow: (component, changed, until) => { for (const follow of component.follows) follow(props, changed, until) },
-    draw: drawAgain,
+    draw: (element, component) => drawAgain(element, component.again),
     drawn: () => flush(),
     failed: (error) => props.run(Effect.logError("A component that follows refs could not be drawn again", error)),
   })
@@ -163,7 +154,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const active = bindings.get(element)
     if (active === undefined) return
     bindings.delete(element)
-    inspection?.recordRefChange()
+    observer.refChanged()
     active.abort()
   }
 
@@ -173,13 +164,12 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       for (const old of Option.toArray(previousElement(element))) {
         for (const [event, handler] of Object.entries(old.on)) {
           element.removeEventListener(event, listenerOf(handler))
-          inspection?.recordListenerChange()
+          observer.listenerChanged()
         }
       }
       releaseBinding(element)
       live.follow(element, Option.none())
-      regionOverrides.delete(element)
-      inspection?.unregisterElement(element)
+      observer.retired(element)
       localRoots.delete(element)
       previous.delete(element)
       knownChildren.delete(element)
@@ -226,7 +216,6 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** Brings `element` to `next`: its attributes, what the user typed, its children,
    * its ref and its listeners. */
   const patch = (element: Element, old: Option.Option<ElementDescription>, next: ElementDescription, state: Option.Option<string>, loading: boolean): Element => {
-    inspection?.recordPatch()
     onlyIf(Option.isSome(state) && !loading, () => {
       pending.delete(element)
       element.removeAttribute("data-router-render")
@@ -277,110 +266,14 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     for (const [name, handler] of Object.entries(oldOn)) {
       if (handler === next.on[name]) continue
       element.removeEventListener(name, listenerOf(handler))
-      inspection?.recordListenerChange()
+      observer.listenerChanged()
     }
     for (const [name, handler] of Object.entries(next.on)) {
       if (handler === Reflect.get(oldOn, name)) continue
       element.addEventListener(name, listenerOf(handler))
-      inspection?.recordListenerChange()
+      observer.listenerChanged()
     }
-    if (inspection) {
-      Option.match(Option.fromUndefinedOr(componentDescriptionMeta.get(next)), {
-        onNone: () => inspection.unregisterComponent(element),
-        onSome: (meta) => {
-          const current = () => Option.exists(previousElement(element),
-            (description) => componentDescriptionMeta.get(description)?.getProps === meta.getProps)
-          inspection.registerComponent(element, {
-            name: meta.name,
-            identity: inspectionIdentity(next),
-            uses: meta.uses,
-            getProps: meta.getProps,
-            getOriginalProps: meta.getOriginalProps,
-            hasPropOverride: meta.hasPropOverride,
-            setProps: meta.setProps,
-            resetProps: meta.resetProps,
-            getFollows: meta.getFollows,
-            setFollow: (name, value) => current() ? meta.setFollow(name, value) : Effect.void,
-            redraw: () => {
-              if (!current()) return
-              drawAgain(element, { follows: [], again: meta.again })
-              flush()
-            },
-          })
-        },
-      })
-      Option.match(Option.fromUndefinedOr(templateDescriptionMeta.get(next)), {
-        onNone: () => inspection.unregisterTemplate(element),
-        onSome: (meta) => {
-          inspection.registerTemplate(element, {
-            routeId: meta.routeId,
-            getData: meta.getData,
-            getOriginalData: meta.getOriginalData,
-            hasDataOverride: meta.hasDataOverride,
-            setData: meta.setData,
-            resetData: meta.resetData,
-            getParams: meta.getParams,
-            getSearch: meta.getSearch,
-            redraw: () => {
-              if (!Option.exists(previousElement(element), (description) => templateDescriptionMeta.get(description)?.getData === meta.getData)) return
-              drawAgain(element, { follows: [], again: meta.again })
-              flush()
-            },
-          })
-        },
-      })
-      Option.match(next.ref, {
-        onNone: () => inspection.unregisterRef(element),
-        onSome: (bound) => {
-          const isActive = (): boolean => bindings.has(element) && Option.isSome(inspection.getRefById(handle.id)) &&
-            Option.exists(previousElement(element), (description) => sameRef(next.ref, description.ref))
-          const handle = inspection.registerRef(element, {
-            capture: bound.capture,
-            isActive,
-            remount: () => {
-              if (!isActive()) return
-              bindRef(element, Option.none(), Option.some(bound))
-              flush()
-            },
-          })
-        },
-      })
-      Option.match(Option.fromUndefinedOr(regionDescriptionMeta.get(next)), {
-        onNone: () => {
-          inspection.unregisterRegion(element)
-          regionOverrides.delete(element)
-        },
-        onSome: (meta) => {
-          const applyMode = (mode: RegionOverrideMode) => {
-            if (!Option.exists(previousElement(element), (description) => regionDescriptionMeta.get(description) === meta)) return
-            Bool.match(mode === "live", {
-              onTrue: () => { regionOverrides.delete(element) },
-              onFalse: () => { regionOverrides.set(element, mode) },
-            })
-            Result.match(meta.renderMode(mode), {
-              onFailure: () => {},
-              onSuccess: ({ stateTag, children }) => {
-                element.setAttribute("data-router-state", stateTag)
-                element.setAttribute("data-state", stateTag.toLowerCase())
-                placeChildren(element, children)
-                flush()
-              },
-            })
-          }
-          inspection.registerRegion(element, {
-            regionId: meta.regionId,
-            name: meta.name,
-            getRealState: () => meta.realState,
-            getOverride: () => regionOverrides.get(element) ?? "live",
-            setOverride: applyMode,
-          })
-          const activeOverride = regionOverrides.get(element)
-          if (activeOverride !== undefined && activeOverride !== "live") {
-            applyMode(activeOverride)
-          }
-        },
-      })
-    }
+    observer.patched(element, next)
     return element
   }
 
@@ -393,7 +286,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
         bindings.set(element, lifetime)
         // Count binding changes in the synchronous draw, even if this ref
         // must wait for an older scope's asynchronous release before running.
-        inspection?.recordRefChange()
+        observer.refChanged()
         queued.push(() => onlyIf(!lifetime.signal.aborted, () => {
           const tools = Option.match(Option.fromNullishOr(props[withLifetime]), {
             onNone: () => props,
@@ -430,50 +323,94 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     })
 
   /** Puts the wanted children in place, reusing keyed ones wherever they are and the
-   * rest where they stand; what is left over goes. */
+   * rest where they stand; what is left over goes. Of those reused, the longest run
+   * already in order stays put and only the others move (`staying`). */
   function placeChildren(parent: Element, wanted: ReadonlyArray<Description>) {
     // If the server patched this region while the client was running, release the detached fallback.
     for (const node of (knownChildren.get(parent) ?? []).filter((one) => one.parentNode !== parent)) retire(node)
-    // The common case stays in order. Only index the remaining siblings after
-    // a mismatch. Multiple outlet marks still match in document order.
+    const was = Array.from(parent.childNodes)
+    const found = matchChildren(was, wanted)
+    const placed = wanted.map((child, i) => reconcile(Option.fromNullishOr(found[i]), child))
+    const kept = new Set<Node>(placed)
+    for (const removed of was.filter((node) => !kept.has(node))) {
+      retire(removed)
+      removed.remove()
+    }
+    arrange(parent, was, placed)
+    knownChildren.set(parent, Array.from(parent.childNodes))
+  }
+
+  /** The node each wanted child is brought to, if one is there: the one in its place
+   * while the keys agree (the common case, in order), then the one of its key wherever
+   * it is. Text, and server nodes before hydration, are taken where they stand. */
+  const matchChildren = (was: ReadonlyArray<ChildNode>, wanted: ReadonlyArray<Description>): ReadonlyArray<ChildNode | undefined> => {
     const position = (child: Description) =>
       child._tag === "Element" ? identityOf(child)?.position : undefined
     const keyOf = (node: ChildNode) => {
       const old = previous.get(node)
       return old ? Option.getOrUndefined(templateKey(old)) ?? position(old) : Option.getOrUndefined(domKey(node))
     }
-    let remaining: Map<Position | undefined, ChildNode[]> | undefined
-    const candidate = (at: ChildNode | null, child: Description): Option.Option<Node> => {
-      if (!at) return Option.none()
-      if (child._tag === "Text") return Option.liftPredicate(at, isText)
+    const used = new Set<ChildNode>()
+    /** The first node not taken yet, from the place reached in order. */
+    let next = 0
+    const here = (): ChildNode | undefined => {
+      while (next < was.length && used.has(was[next] as ChildNode)) next++
+      return was[next]
+    }
+    // Only index the remaining siblings after a mismatch. Multiple outlet marks
+    // still match in document order.
+    let remaining: Map<Position | undefined, Array<ChildNode>> | undefined
+    const take = (node: ChildNode | undefined, at: ChildNode | undefined): ChildNode | undefined => {
+      if (node === undefined) return undefined
+      used.add(node)
+      if (node === at) next++
+      return node
+    }
+    return wanted.map((child) => {
+      const at = here()
+      if (at === undefined) return undefined
+      if (child._tag === "Text") return take(isText(at) ? at : undefined, at)
       const explicit = Option.getOrUndefined(templateKey(child))
-      const wanted = explicit ?? position(child)
+      const key = explicit ?? position(child)
       // Before hydration, only explicit keys are present on the server DOM.
-      if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return Option.some(at)
-      if (!remaining && keyOf(at) === wanted) return Option.some(at)
-      remaining ??= Map.groupBy(siblingsFrom(at), keyOf)
-      return Option.fromNullishOr(remaining.get(wanted)?.shift())
+      if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return take(at, at)
+      if (!remaining && keyOf(at) === key) return take(at, at)
+      remaining ??= Map.groupBy(was.slice(next).filter((node) => !used.has(node)), keyOf)
+      const same = remaining.get(key)
+      while (same !== undefined && same.length > 0 && used.has(same[0] as ChildNode)) same.shift()
+      return take(same?.shift(), at)
+    })
+  }
+
+  /** Moves the placed children into their order, leaving the longest run of those that
+   * already stand in it where they are. New ones go in where they belong. A focused row
+   * stays connected (even in browsers without Element.moveBefore): the rest move around it. */
+  const arrange = (parent: Element, was: ReadonlyArray<ChildNode>, placed: ReadonlyArray<Node>) => {
+    const before = new Map<Node, number>(was.map((node, i) => [node, i]))
+    const places = placed.map((node) => before.get(node) ?? -1)
+    const focused = document.activeElement === null ? -1 : placed.findIndex((node, i) => places[i] !== -1 && node.contains(document.activeElement))
+    const stays = staying(places, focused)
+    let anchor: Node | null = null
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const node = placed[i] as Node
+      if (!stays.has(i)) parent.insertBefore(node, anchor)
+      anchor = node
     }
-    const cursor = MutableRef.make(Option.fromNullishOr(parent.firstChild))
-    for (const child of wanted) {
-      const at = Option.getOrNull(MutableRef.get(cursor))
-      const node = reconcile(candidate(at, child), child)
-      // Keep a focused row connected (even in browsers without Element.moveBefore):
-      // what stands before it moves after it instead.
-      onlyIf(node !== at, () => Bool.match(node.parentNode === parent && node.contains(document.activeElement), {
-        onTrue: () => { for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling) },
-        onFalse: () => void parent.insertBefore(node, at),
-      }))
-      MutableRef.set(cursor, Option.fromNullishOr(node.nextSibling))
-    }
-    for (const removed of siblingsFrom(Option.getOrNull(MutableRef.get(cursor)))) {
-      retire(removed)
-      removed.remove()
-    }
-    knownChildren.set(parent, Array.from(parent.childNodes))
   }
 
   const flush = () => { for (const ref of queued.splice(0)) ref() }
+  /** Who is told what this mount does: an inspector, when one is provided. */
+  const observer: MountObserver = Option.match(Option.fromUndefinedOr(Context.get(props.services, Inspection)), {
+    onNone: () => unobserved,
+    onSome: (inspector) => inspector.observe({
+      previous: previousElement,
+      bound: (element) => bindings.has(element),
+      drawAgain,
+      bindAgain: (element, ref) => bindRef(element, Option.none(), Option.some(ref)),
+      placeChildren,
+      flush,
+    }),
+  })
   const root = MutableRef.make<Node>(reconcile(existing, initial))
   const releasePending = () => {
     for (const element of pending) element.removeAttribute("data-router-render")
@@ -505,14 +442,6 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     },
   }
 }
-
-/** The nodes from `from` up to `to`, `to` left out: what moves after a focused row. */
-const siblingsBefore = (from: ChildNode | null, to: Node): ReadonlyArray<ChildNode> =>
-  Arr.takeWhile(siblingsFrom(from), (node) => node !== to)
-
-/** `from` and every sibling after it, read before any of them moves. */
-const siblingsFrom = (from: ChildNode | null): ReadonlyArray<ChildNode> =>
-  Arr.unfold(Option.fromNullishOr(from), (at) => Option.map(at, (node) => [node, Option.fromNullishOr(node.nextSibling)] as const))
 
 export const isDescription = (value: unknown): value is Description =>
   Predicate.isTagged(value, "Text") || Predicate.isTagged(value, "Element")

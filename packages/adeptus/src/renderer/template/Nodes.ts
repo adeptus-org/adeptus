@@ -9,6 +9,7 @@ import type { ResourceState } from "../../core/route/Route"
 import type { AnyElement, RefTarget, ElementEvents, ElementRef, Following } from "./Description"
 import type { ComponentRoot, Owner } from "./Identity"
 import type { InvalidTemplate } from "./errors"
+import type { InspectedNode } from "./Inspect"
 
 type State = ResourceState<unknown, unknown>
 
@@ -21,10 +22,10 @@ export type Attr = string | number | boolean
  * attributes. Typed by the element they are written on: its ref is handed that kind of
  * element, and each of its listeners that event's own. */
 export interface Attributes<E extends RefTarget = AnyElement, C = never> {
-  readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents | undefined
+  readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents<E> | undefined
   readonly key?: string | number
   readonly ref?: ElementRef<E, C>
-  readonly on?: ElementEvents
+  readonly on?: ElementEvents<E>
 }
 
 /**
@@ -55,6 +56,8 @@ export interface TemplateElement<out N = never, out C = never> extends Needing<N
   /** Of whatever element its tag makes: `el`/`svg` checked them against it. */
   readonly attrs: Attributes<never, unknown>
   readonly children: ReadonlyArray<TemplateNode<unknown, unknown>>
+  /** What an inspector reads of it: only while one inspects. */
+  readonly inspected?: InspectedNode | undefined
 }
 
 /** A resource's place: its state drawn now, and drawn again as it arrives. */
@@ -95,6 +98,8 @@ export interface Component<out N = never, out C = never> extends Needing<N, C> {
   readonly definition: object
   readonly key?: string | number
   readonly draw: (token: Owner) => TemplateElement<N, C>
+  /** What an inspector reads of it: only while one inspects. */
+  readonly inspected?: InspectedNode | undefined
 }
 
 export type TemplateRoot<N = never, C = never> = TemplateElement<N, C> | Component<N, C>

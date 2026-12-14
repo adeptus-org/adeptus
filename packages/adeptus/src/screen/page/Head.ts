@@ -1,13 +1,13 @@
 import { Array as Arr, Schema, type Context, SubscriptionRef } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
-import { escapeAttribute, escapeText } from "../../renderer/Html"
+import { escapeAttribute, escapeText, inScript } from "../../renderer/Html"
 import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/view/ViewServices"
 import { heldNow, resolveUses } from "../../renderer/view/ViewServices"
 import type { PageInfo, ReadyProps } from "../../renderer/view/View"
 
 /**
  * Declarative document metadata (`<title>`, `<html>` attributes, `<meta>` and `<link>`
- * tags) for a route's page. Composed from outermost layout to innermost page on both
+ * tags, JSON-LD structured data) for a route's page. Composed from outermost layout to innermost page on both
  * the server (SSR) and the browser (`Outlet`).
  */
 
@@ -19,12 +19,19 @@ export type HeadAttr = typeof HeadAttr.Type
 export const HeadTag = Schema.Record(Schema.String, Schema.String)
 export type HeadTag = typeof HeadTag.Type
 
+/** One JSON-LD object (`{ "@context": "https://schema.org", "@type": "Product", … }`),
+ * written in a `<script type="application/ld+json">`: data, never run. */
+export const JsonLd = Schema.Record(Schema.String, Schema.Unknown)
+export type JsonLd = typeof JsonLd.Type
+
 /** What a route's `head` contributes to the document. */
 export const DocumentHead = Schema.Struct({
   title: Schema.optional(Schema.String),
   htmlAttributes: Schema.optional(Schema.Record(Schema.String, HeadAttr)),
   meta: Schema.optional(Schema.Array(HeadTag)),
   links: Schema.optional(Schema.Array(HeadTag)),
+  /** Structured data for search engines: every layout's and the page's are kept. */
+  jsonLd: Schema.optional(Schema.Array(JsonLd)),
 })
 export type DocumentHead = typeof DocumentHead.Type
 
@@ -160,6 +167,7 @@ export const mergeHeads = (heads: ReadonlyArray<DocumentHead>): DocumentHead => 
   const htmlAttributes: Record<string, HeadAttr> = {}
   const metas: Array<HeadTag> = []
   const links: Array<HeadTag> = []
+  const jsonLd: Array<JsonLd> = []
 
   for (const one of heads) {
     if (one.title !== undefined) title = one.title
@@ -168,6 +176,7 @@ export const mergeHeads = (heads: ReadonlyArray<DocumentHead>): DocumentHead => 
     }
     if (one.meta !== undefined) metas.push(...one.meta)
     if (one.links !== undefined) links.push(...one.links)
+    if (one.jsonLd !== undefined) jsonLd.push(...one.jsonLd)
   }
 
   return {
@@ -175,6 +184,7 @@ export const mergeHeads = (heads: ReadonlyArray<DocumentHead>): DocumentHead => 
     ...(Object.keys(htmlAttributes).length > 0 ? { htmlAttributes } : {}),
     ...(metas.length > 0 ? { meta: dedupeTags(metas, metaKey) } : {}),
     ...(links.length > 0 ? { links: dedupeTags(links, linkKey) } : {}),
+    ...(jsonLd.length > 0 ? { jsonLd } : {}),
   }
 }
 
@@ -191,11 +201,20 @@ const renderTag = (tagName: "meta" | "link", attrs: HeadTag, render: string): st
   return `<${tagName}${written} data-router-head="${escapeAttribute(render)}">`
 }
 
-/** Renders `<meta>` and `<link>` elements (marked with `data-router-head`) as HTML. */
+/** The type a JSON-LD script is written with. */
+export const jsonLdType = "application/ld+json"
+
+/** A JSON-LD object as the text of its script: JSON that cannot close the element. */
+export const jsonLdText = (data: JsonLd): string => inScript(JSON.stringify(data))
+
+/** Renders `<meta>`, `<link>` and JSON-LD `<script>` elements (marked with `data-router-head`) as HTML. */
 export const renderHeadTags = (head: DocumentHead, render = ""): string => {
   const parts: Array<string> = []
   for (const meta of head.meta ?? []) parts.push(renderTag("meta", meta, render))
   for (const link of head.links ?? []) parts.push(renderTag("link", link, render))
+  for (const data of head.jsonLd ?? []) {
+    parts.push(`<script type="${jsonLdType}" data-router-head="${escapeAttribute(render)}">${jsonLdText(data)}</script>`)
+  }
   return parts.join("")
 }
 

@@ -19,7 +19,7 @@ export type { Definition, Options, PagesOf, Platform, PlatformOptions, RoutesOfA
 export type { NavigateError, StartOptions } from "./Start"
 export { Dom } from "../dom/Dom"
 export { described, dom } from "../renderer/view/ViewFunctions"
-export { Navigator, RouterStatus } from "../renderer/view/NavigationServices"
+export { NavigationStatus, Navigator, RouterStatus } from "../renderer/view/NavigationServices"
 export type { BuiltinViewServices, NavigatorShape, RouterStatusShape } from "../renderer/view/NavigationServices"
 export { PageInfo, SubmitStatus } from "../renderer/view/View"
 export type { DescribedView, DomView, Draw, FollowOptions, LinkStateOptions, View } from "../renderer/view/View"

@@ -1,5 +1,8 @@
 import { Boolean as Bool, Context, Effect, Match, Option, Predicate } from "effect"
 import type { RegionOverrideMode } from "../core/inspector/Inspector"
+import { Inspection as InspectionReference } from "../renderer/template/MountInspection"
+import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
+import { observeMount } from "./InspectMount"
 export type { RegionOverrideMode } from "../core/inspector/Inspector"
 
 /** Live handle bound to a mounted component DOM root. */
@@ -121,7 +124,7 @@ const handles = <Fields extends object, E extends Element = Element>(prefix: str
 
 /** Registrations and redraw counts belong to one inspector, even with nested
  * routers or the same route mounted in multiple roots. */
-export const makeInspection = () => {
+const makeTables = () => {
   const components = handles<Omit<ComponentHandle, "id" | "element">>("cmp")
   const templates = handles<Omit<TemplateHandle, "id" | "element">>("tpl")
   const refs = handles<Omit<RefHandle, "id" | "element">>("ref")
@@ -259,11 +262,21 @@ export const makeInspection = () => {
       Option.fromUndefinedOr(templates.mounted().find(t => t.routeId === id && (!root || root.contains(t.element)))),
   }
 }
+/** The tables of an inspection: what the devtools read and what a mount registers. */
+export type InspectionTables = ReturnType<typeof makeTables>
+
+/** An inspection session: its tables, and the observer of each template mount drawn
+ * with it (`observe`), which registers what the mount draws in them. */
+export const makeInspection = () => {
+  const tables = makeTables()
+  return { ...tables, observe: (hooks: MountHooks): MountObserver => observeMount(tables, hooks) }
+}
 export type Inspection = ReturnType<typeof makeInspection>
-export const Inspection = Context.Reference<Inspection | undefined>("adeptus/dom/Inspection", {
-  defaultValue: () => undefined,
-})
+/** Provided by the inspector Layer: the mounts drawn with it are observed by it. */
+export const Inspection: Context.Reference<MountInspector | undefined> = InspectionReference
 export const inspectionIn = (services: Context.Context<never>) => Context.get(services, Inspection)
+/** The services an inspection session is provided as. */
+export const inspectionContext = (session: Inspection) => Context.make(Inspection, session)
 export const scopedInspection = /* @__PURE__ */ Effect.acquireRelease(
   /* @__PURE__ */ Effect.sync(makeInspection),
   (session) => Effect.sync(session.dispose),
