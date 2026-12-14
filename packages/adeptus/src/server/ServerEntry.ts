@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, ManagedRuntime } from "effect"
 import type { Loads } from "../core/loads/Loads"
 import { InvalidDeclaration } from "../core/errors"
 import { bindQuery, type Bindable } from "../core/query/QueryEndpoint"
@@ -19,15 +19,24 @@ type Actions = ReadonlyArray<Binding<unknown>>
 type QueryNeeds<T> = T extends Bindable<infer _E, infer R> ? R : never
 type QueryError<T> = T extends Bindable<infer E, infer _R> ? E : never
 
-type RequestLayer<R> = (request: Request) => Layer.Layer<R, unknown, Built | Platform>
-type RequestServices<R> = [Exclude<R, Built | Platform>] extends [never]
-  ? { readonly requestLayer?: RequestLayer<never> }
-  : { readonly requestLayer: RequestLayer<Exclude<R, Built | Platform>> }
+/** Built for each request, over the request's own services and the application's. */
+type RequestLayer<R, A> = (request: Request) => Layer.Layer<R, unknown, Built | Platform | A>
+type RequestServices<R, A> = [Exclude<R, Built | Platform | A>] extends [never]
+  ? { readonly requestLayer?: RequestLayer<never, A> }
+  : { readonly requestLayer: RequestLayer<Exclude<R, Built | Platform | A>, A> }
+
+/** Built once, on the entry's first request, and released by its `dispose`. */
+interface AppServices<A> {
+  /** Services that live as long as the server: a database pool, an HTTP client, the
+   * app's Logger or Tracer. Every request, its `requestLayer` and the framework's own
+   * logs run with them. A Layer the `requestLayer` shares with it is not built again. */
+  readonly appLayer?: Layer.Layer<A, unknown, never>
+}
 
 type Needs<Routes, Reads, PR, QR, B extends Actions> = Reads | PR | ActionNeeds<Routes, B[number]> | QR
 
 type Options<Routes extends AnyRoute, QE, QR, B extends Actions> =
-  Omit<HandlerOptions<Routes, unknown, Loads>, "actions"> & {
+  Omit<HandlerOptions<Routes, unknown, Loads>, "actions" | "appMemoMap"> & {
     /** Explicitly expose these query contracts at their exact paths. */
     readonly queries?: ReadonlyArray<Bindable<QE, QR>>
     /** HTTP status for a declared query error. Defaults to 422. */
@@ -36,33 +45,45 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions> =
     readonly actions?: B
   }
 
-/** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions>. */
-export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly []> =
+/** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
+export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly [], A = never> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer Layouts, infer _Self>
-    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B>
-      & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>>
+    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B> & AppServices<A>
+      & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, A>
     : never
 
 export interface ServerEntry {
   readonly apiPrefixes: ReadonlyArray<string>
   readonly render: (request: Request, template: string) => Promise<Response>
   readonly handleRequest: (request: Request, template?: () => Promise<string>) => Promise<Response> | undefined
-  readonly dispose?: () => void | Promise<void>
+  /** Releases the application's services once the host has drained its requests. */
+  readonly dispose: () => Promise<void>
 }
 
 const defaults = Layer.merge(Session.anonymous, Templates.layer)
 
-// The request's built-in services are already available to this layer.
-function services<R>(options: RequestServices<R> | undefined): RequestLayer<R>
-function services(options?: RequestServices<never>) {
+// The request's built-in services and the application's are already available to this layer.
+function services<R, A>(options: RequestServices<R, A> | undefined): RequestLayer<R, A>
+function services(options?: { readonly requestLayer?: RequestLayer<never, unknown> }): RequestLayer<never, unknown> {
   return options?.requestLayer ?? (() => Layer.empty)
 }
 
-type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions> =
-  Options<Routes | AsLayout<Layouts>, QE, QR, B> & RequestServices<Needs<Routes, Reads, PR, QR, B>>
+// Without an `appLayer`, the application provides nothing of its own.
+function appServices<A>(options: AppServices<A> | undefined): Layer.Layer<A, unknown>
+function appServices(options?: AppServices<never>) {
+  return options?.appLayer ?? Layer.empty
+}
+
+type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A> =
+  Options<Routes | AsLayout<Layouts>, QE, QR, B> & AppServices<A> & RequestServices<Needs<Routes, Reads, PR, QR, B>, A>
 
 /** A Fetch-compatible entry for template pages. Query and form requests run
- * before the host reads the HTML shell, with their own request services. */
+ * before the host reads the HTML shell, with their own request services.
+ *
+ * Services have two lifetimes. `appLayer` is built once, on the first request, and
+ * released by `dispose`. `requestLayer` is built for each request over the request's
+ * store and history and the application's services, and released after its response
+ * body ends. */
 export function createServerEntry<
   Routes extends AnyRoute, Services, Reads extends Built | Platform, PR extends Built | Platform, Layouts extends AnyRoute, Self,
 >(
@@ -70,20 +91,21 @@ export function createServerEntry<
 ): ServerEntry
 export function createServerEntry<
   Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self,
-  const Q extends Queries = readonly [], const B extends Actions = readonly [],
+  const Q extends Queries = readonly [], const B extends Actions = readonly [], A = never,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B>, "queries"> & { readonly queries?: Q },
+  options: Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A>, "queries"> & { readonly queries?: Q },
 ): ServerEntry
 export function createServerEntry<
-  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, QE, QR, const B extends Actions,
+  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, QE, QR, const B extends Actions, A,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B>,
+  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A>,
 ): ServerEntry {
   type Required = Needs<Routes, Reads, PR, QR, B>
-  const requestLayer = services<Required>(options)
-  const routes = requestHandlers(app, { ...options, requestLayer })
+  const requestLayer = services<Required, A>(options)
+  const runtime = ManagedRuntime.make(Layer.merge(appServices<A>(options), defaults))
+  const routes = requestHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | Built>>()
   for (const endpoint of options?.queries ?? []) {
     const { path } = endpoint
@@ -92,15 +114,15 @@ export function createServerEntry<
   }
   return {
     apiPrefixes: [...queries.keys()],
-    render: (request, template) => Effect.runPromise(routes.document(request).pipe(
-      Effect.provide(defaults),
+    render: (request, template) => runtime.runPromise(routes.document(request).pipe(
       Effect.provide(DocumentShell.layer(template)),
     )),
     handleRequest(request) {
       const query = queries.get(new URL(request.url).pathname)
       const reply = query ? routes.direct(request, query(request)) : routes.action(request)
       if (reply === undefined) return undefined
-      return Effect.runPromise(reply.pipe(Effect.provide(defaults)))
+      return runtime.runPromise(reply)
     },
+    dispose: () => runtime.dispose(),
   }
 }

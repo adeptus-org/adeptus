@@ -44,6 +44,11 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * reads for the rest of it. One that fails to be built answers the request with a
    * 500; what else it needs, the handler needs. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
+  /** The MemoMap of the application's services (a `ManagedRuntime`'s `memoMap`). Each
+   * request builds its `requestLayer` in a child of it: a Layer the application already
+   * built is reused, not built again, and what the request builds is released with it.
+   * `createServerEntry` passes the one of its `appLayer`. */
+  readonly appMemoMap?: Layer.MemoMap
   /** Include server event timing, routes and outcomes in the devtools timeline.
    * Loader values, errors, stack traces and private keys stay out of the journal sent to the browser. */
   readonly includeJournal?: boolean

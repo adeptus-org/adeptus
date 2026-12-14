@@ -39,21 +39,23 @@ import { actions } from "./actions.server"
 ${configured ? `import * as server from "../app.server"
 import { Layer } from "effect"
 
-const defaults = { services: Layer.empty, options: {}, dispose: undefined }
-const { services, options, dispose } = { ...defaults, ...server }
+const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, dispose: (): void | Promise<void> => undefined }
+const { appLayer, services, options, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
-export { dispose }
 ` : ""}
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
 
-export const { render, handleRequest, apiPrefixes } = createServerEntry(app ?? main, {
+const entry = createServerEntry(app ?? main, {
   scriptNonce: import.meta.env.PROD,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
-  ${configured ? "...options, requestLayer, " : ""}queries, actions,
+  ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions,
 })
+export const { render, handleRequest, apiPrefixes } = entry
+${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
+export const dispose = () => entry.dispose().finally(release)` : "export const dispose = entry.dispose"}
 `
 }
 

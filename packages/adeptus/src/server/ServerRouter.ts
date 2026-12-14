@@ -5,7 +5,7 @@ import { none as CacheNone } from "../core/cache/Cache"
 import type { Cache } from "../core/cache/CachePort"
 import { directivesOf } from "../core/cache/Freshness"
 import { NoStoreSeen } from "../core/query/ReadPolicy"
-import { Loads } from "../core/loads/Loads"
+import { Loads, layer as LoadsLayer } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "../navigation/Memory"
 import type { Navigation } from "../core/Navigation"
@@ -126,6 +126,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
+  const appMemoMap = options.appMemoMap ?? Layer.makeMemoMapUnsafe()
   // Validate the tree once, before even a document-only request can run guards.
   const dispatch = dispatcher(app.tree, options.actions ?? [], { maxFormBytes: options.maxFormBytes ?? DEFAULT_MAX_FORM_BYTES })
   const run = Effect.fnUntraced(function*<R>(
@@ -143,11 +144,14 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
     const reusable = Effect.map(declared, headers =>
       !MutableRef.get(privateRead) && !directivesOf(headers.get("cache-control") ?? PRIVATE["cache-control"]).has("no-store"))
     const prepare = Effect.gen(function*() {
-      // A child MemoMap can reuse its parent's Store. Private layers need a new root.
-      const memo = yield* Layer.makeMemoMap
+      // A child of the application's MemoMap: a request reuses what the application
+      // built once, and what it builds itself is its own. Its cache and loads are
+      // never looked up in the parent, so no request can see another's store.
+      const requestCache = options.cache ?? CacheNone
+      const memo = Layer.forkMemoMapUnsafe(appMemoMap, { fresh: [requestCache, LoadsLayer] })
       // The request's cache: one that keeps nothing unless the handler says otherwise,
       // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
-      const cache = Store.ports(options.cache ?? CacheNone)
+      const cache = Store.ports(requestCache)
       const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
       // The request's own store and history, built first: what its `requestLayer` is
       // built over, and so released last, after the services it gave.
