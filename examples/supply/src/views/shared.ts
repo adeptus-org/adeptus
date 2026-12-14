@@ -1,5 +1,6 @@
-import { Effect, Option } from "effect"
-import { Page } from "@adeptus/core/web"
+import { Effect, Option, Schema } from "effect"
+import { Page, SubmitStatus } from "@adeptus/core/web"
+import { SupplyError } from "../api/client"
 import type { ViewTools } from "@adeptus/core/web"
 import type { Cart, Product } from "../domain/data"
 
@@ -57,7 +58,12 @@ export function mountMutation(form: HTMLElement, tools: ViewTools) {
       submitting = state._tag === "Pending" ? button : undefined
       for (const control of buttons)
         control.disabled = state._tag === "Pending" || control.dataset.unavailable === "true"
-      status.textContent = state._tag === "Failed" ? state.message : state._tag === "Pending" ? "Updating bag…" : ""
+      status.textContent = SubmitStatus.match(state, {
+        Idle: () => "", Pending: () => "Updating bag…", Succeeded: () => "",
+        Invalid: () => "Check the line.",
+        Refused: ({ error }) => Schema.is(SupplyError)(error) ? error.message : "The bag could not be updated.",
+        Failed: ({ message }) => message,
+      })
     })
   }
 }

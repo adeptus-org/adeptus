@@ -1,7 +1,7 @@
-import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
-import { serveRequest } from "../vite/Production"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
+import { serveRequest } from "../host/Production"
 
-export type { ServerEntry } from "../vite/Dispatch"
+export type { ServerEntry } from "../host/Dispatch"
 
 export interface WorkerEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> }

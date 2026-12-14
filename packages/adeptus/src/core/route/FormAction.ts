@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Predicate, Schema } from "effect"
+import { Context, Effect, Option, Predicate, Schema, SchemaTransformation } from "effect"
 import { constVoid } from "effect/Function"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
@@ -22,17 +22,27 @@ export const ReceiveRedirect = Context.Reference<(to: URL) => void>(
   "adeptus/ReceiveFormRedirect", { defaultValue: () => constVoid },
 )
 
-/** A transport or HTTP error, separate from the domain error declared by the form. */
+/** A transport or HTTP error, separate from the domain error declared by the form.
+ * `status` is 0 when no response came; `cause` says what went wrong underneath. */
 export class FormRequestError extends Schema.TaggedError<FormRequestError>()("FormRequestError", {
   status: Schema.Number,
   message: Schema.String,
+  cause: Schema.Defect(),
 }) {}
 
-const acceptLocation = (headers: Headers, from: URL, invalid: () => FormRequestError) =>
+/**
+ * The `fetch` a form posts with: the global one unless a Layer says otherwise (a
+ * test's, or one that adds a header for every submission). Read when the form is sent.
+ */
+export const FormFetch = Context.Reference<(input: URL, init: RequestInit) => Promise<Response>>(
+  "adeptus/FormAction/Fetch", { defaultValue: () => (input, init) => fetch(input, init) },
+)
+
+const acceptLocation = (headers: Headers, from: URL, invalid: (cause: unknown) => FormRequestError) =>
   Option.match(Option.fromNullOr(headers.get("location")), {
     onNone: () => Effect.void,
     onSome: href => Effect.gen(function*() {
-      const to = yield* Effect.fromOption(formDestination(href, from), invalid)
+      const to = yield* Effect.fromOption(formDestination(href, from), () => invalid("The redirect " + href + " leaves this origin."))
       const receive = yield* ReceiveRedirect
       receive(to)
     }),
@@ -74,12 +84,13 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
     [contractOf]: spec,
     run: Effect.fn("FormAction.submit")(function*({ url, intent, formData }) {
       const receive = yield* ReceiveTiming
+      const send = yield* FormFetch
       const packet = yield* Effect.tryPromise({
         try: async (signal) => {
           const body = new FormData()
           for (const [key, value] of formData) body.append(key, value)
           body.set("intent", intent)
-          const response = await fetch(url, {
+          const response = await send(url, {
             method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
             headers: { accept: actionMediaType, ...(receive ? { [header]: "1" } : {}) }, body, signal,
           })
@@ -94,16 +105,18 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
           // Keep the fetch signal alive through the body, including a slow response.
           return { response, text: await response.text() }
         },
-        catch: () => new FormRequestError({ status: 0, message: "Could not confirm the form submission." }),
+        catch: (cause) => new FormRequestError({ status: 0, message: "Could not confirm the form submission.", cause }),
       })
-      const invalid = () => new FormRequestError({ status: packet.response.status, message: "The server could not complete the form submission." })
-      if (packet.text === null) return yield* invalid()
+      const invalid = (cause: unknown) =>
+        new FormRequestError({ status: packet.response.status, message: "The server could not complete the form submission.", cause })
+      const { status } = packet.response
+      if (packet.text === null) return yield* invalid("The answer (HTTP " + status + ") was not " + actionMediaType + ".")
       const reply = yield* Schema.decodeUnknownEffect(replyBody)(packet.text).pipe(Effect.mapError(invalid))
       if (reply._tag === "Failure") {
         const error = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(spec.error))(reply.value).pipe(Effect.mapError(invalid))
         return yield* Effect.fail(error)
       }
-      if (!packet.response.ok) return yield* invalid()
+      if (!packet.response.ok) return yield* invalid("A success came with HTTP " + status + ".")
       const result = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(spec.success))(reply.value).pipe(Effect.mapError(invalid))
       yield* acceptLocation(packet.response.headers, url, invalid)
       return result
@@ -112,4 +125,26 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
   return Object.freeze(form)
 }
 
-export const FormAction = { define }
+/**
+ * Every value a form sent under one name, decoded with `item`: a list whether the name
+ * came once, more than once, or not at all (no checkbox checked is `[]`).
+ *
+ * ```ts
+ * input: Schema.Struct({ tags: FormAction.many(Schema.String), photos: FormAction.many(Schema.File) })
+ * ```
+ */
+export const many = <S extends Schema.Codec<unknown, string> | Schema.Codec<unknown, File>>(item: S) =>
+  Schema.Union([Schema.Array(item), item]).pipe(
+    Schema.decodeTo(Schema.Array(Schema.toType(item)), SchemaTransformation.transform({
+      decode: (sent): ReadonlyArray<S["Type"]> => listOf(sent),
+      encode: (list) => list,
+    })),
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  )
+
+/** One value or all of them, as a list. A value is text or a file, never itself a list,
+ * so an array is all of them: the casts only restore the element type the guard drops. */
+const listOf = <A>(sent: A | ReadonlyArray<A>): ReadonlyArray<A> =>
+  Schema.is(Schema.Array(Schema.Unknown))(sent) ? sent as ReadonlyArray<A> : [sent as A]
+
+export const FormAction = { define, many, Fetch: FormFetch }

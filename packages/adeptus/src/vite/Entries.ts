@@ -25,6 +25,18 @@ const { default: main, app = main, queries, client, pagePaths } = { ...source }
 if (!app?.tree) throw new Error("Export app or a default App.define(...) from src/app.ts")
 `
 
+/** What a reader is told when the browser cannot run a client-rendered app: what to do, not the error. */
+export const unsupportedBrowser =
+  "This page needs a newer browser. Update this one, or open the page in a current version of Chrome, Edge, Firefox or Safari (26.2 or later)."
+
+/** What the browser's console says in development of a page the server could not draw. */
+export const undrawnWarning =
+  "Adeptus: the server could not draw this page, so its HTML has an empty outlet until this script runs. " +
+  "The dev server's terminal says why (\"The view could not be drawn on the server\"): often an element a template refuses, such as <iframe>; use Page.ref for an embed."
+
+/** Where a development reload keeps the scroll position it found. */
+export const reloadScrollKey = "adeptus:reload-scroll"
+
 export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
@@ -43,12 +55,15 @@ const mounted = start(app, {
 })
 mounted.then(() => document.documentElement.setAttribute("data-app-ready", ""), () => undefined)
 mounted.catch(error => {
-  if (error instanceof NavigationUnsupported && ${hydrate}) return
+  const unsupported = error instanceof NavigationUnsupported
+  // ${hydrate ? "The server's page stays: its links and forms load whole documents." : "Nothing draws this app without the Navigation API: say so, in words a reader can act on."}
+  if (unsupported && ${hydrate}) return
   console.error("Adeptus could not mount the application", error)
   const view = document.querySelector("#view")
   if (view && !view.children.length) {
     view.setAttribute("role", "alert")
-    view.textContent = import.meta.env.DEV ? String(error) : "Unable to load this page."
+    view.textContent = unsupported ? ${JSON.stringify(unsupportedBrowser)}
+      : import.meta.env.DEV ? String(error) : "Unable to load this page."
   }
 })
 if (import.meta.hot) {
@@ -57,21 +72,43 @@ if (import.meta.hot) {
   mounted.then(app => DevDefects.forward(app, hot), () => undefined)
   const dispose = () => mounted.then(app => app.dispose(), () => undefined)
   import.meta.hot.dispose(dispose)
+  // A ready page the server could not draw (a template it refuses, a view that threw)
+  // is drawn here instead: in production that is a page with an empty outlet until the
+  // script runs. Say so in the console too, not only in the dev server's terminal.
+  const state = document.getElementById("router-state")?.textContent
+  if (state && /"screen":"Ready"/.test(state) && /"rendered":false/.test(state)) {
+    console.warn(${JSON.stringify(undrawnWarning)})
+  }
+  // Disposing the app empties #view, and the reload would then keep a page scrolled to
+  // its top: where the reader was goes through the reload in sessionStorage instead.
+  const scrolled = ${JSON.stringify(reloadScrollKey)}
+  const kept = (sessionStorage.getItem(scrolled) ?? "").split("\\n")
+  sessionStorage.removeItem(scrolled)
+  if (kept.length === 3 && kept[0] === location.href) {
+    const [x, y] = kept.slice(1).map(Number)
+    if (Number.isFinite(x) && Number.isFinite(y)) mounted.then(() => scrollTo(x, y), () => undefined)
+  }
   // Release the Navigation API listener before Vite calls location.reload().
   // Otherwise the app may satisfy the reload from its previous route cache.
   import.meta.hot.on("vite:beforeFullReload", ({ path }) => {
-    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) return dispose()
+    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) {
+      sessionStorage.setItem(scrolled, [location.href, scrollX, scrollY].join("\\n"))
+      return dispose()
+    }
   })
 }
 `
 
-export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean) => `
+export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean) => `
 ${application}
 import { createServerEntry } from "@adeptus/core/server"
+${staticSite ? 'import { addressRenderIds, RenderIds } from "@adeptus/core/server"\nimport { Layer } from "effect"' : ""}
 const entry = createServerEntry(app, {
   queries,
+  requireEveryForm: ${everyForm},
   scriptNonce: ${nonce},
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
+  ${staticSite ? "// Each page is built once: its ids come from its address, so a build is the same each time.\n  appLayer: Layer.succeed(RenderIds, addressRenderIds)," : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,

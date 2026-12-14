@@ -135,6 +135,8 @@ it("shares only the same page's key and keeps same-path apps distinct", async ()
   const second = ServerActions.service(page())
   expect(first.Key).toBe(ServerActions.service(editor).Key)
   expect(first.Key.key).not.toBe(second.Key.key)
+  // Named by its page, so a missing writer says whose it is.
+  expect(first.Key.key).toContain("adeptus/server/actions:" + String(editor.id) + "#")
   const entry = createServerEntry(app, {
     actions: first.bindings,
     requestLayer: () => Layer.merge(

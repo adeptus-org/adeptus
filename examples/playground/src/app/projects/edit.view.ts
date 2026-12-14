@@ -1,5 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { Page, SubmitStatus } from "@adeptus/core/web"
+import { ChangeRefused } from "./domain"
 import { projectEdit } from "./routes"
 
 const bindSave = Page.ref<HTMLElement>()((root, tools) =>
@@ -8,11 +9,13 @@ const bindSave = Page.ref<HTMLElement>()((root, tools) =>
     const note = root.querySelector<HTMLElement>(".action-status")!
     tools.submitState(save, state => {
       save.disabled = state._tag === "Pending"
-      note.toggleAttribute("data-error", state._tag === "Failed")
+      note.toggleAttribute("data-error", SubmitStatus.isAnyOf(["Invalid", "Refused", "Failed"])(state))
       note.textContent = SubmitStatus.match(state, {
         Idle: () => "",
         Pending: ({ input }) => `Saving “${input.title ?? ""}”… The heading already shows the new title.`,
         Succeeded: () => "",
+        Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
+        Refused: ({ error }) => Schema.is(ChangeRefused)(error) ? error.message : "The change was refused.",
         Failed: ({ message }) => message,
       })
     })

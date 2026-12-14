@@ -6,7 +6,7 @@ import { query } from "../query/RouteQuery"
 // A route, as the app declares it, mounts it in a tree and links to it. Each part is a
 // module of its own under `route/`; this one gathers what they make public.
 
-export { ActionFields, ActionStatus, FormFields, contractOf, formContractOf, formFields, prepareFormAction } from "./Actions"
+export { ActionFields, ActionStatus, FieldValue, FormFields, actionFields, contractOf, formContractOf, formFields, prepareFormAction } from "./Actions"
 export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, ActionResultOf, ActionSpec, Actions, ActionsOf, BuiltAction, FormContract, IntentOf } from "./Actions"
 export { CurrentTree, Redirect } from "./Redirect"
 export { openRequestBranch } from "./Branch"

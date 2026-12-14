@@ -5,6 +5,7 @@ import type { AnyRoute } from "../core/route/Route"
 import type { RouterState } from "../core/router/screen/State"
 import type { ConfigInput } from "../screen/PublicConfig"
 import type { Binding } from "./Actions"
+import type { TrailingSlash } from "./TrailingSlash"
 
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
@@ -39,6 +40,9 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * declared or streamed body over it is answered with 413 before it is parsed.
    * Raise it for forms that upload files. */
   readonly maxFormBytes?: number
+  /** Whether a document's address ends in a slash: `"never"` or `"always"` answer the
+   * other spelling with a 308 to this one; `"ignore"` (the default) serves both. */
+  readonly trailingSlash?: TrailingSlash
   /** Typed public configuration shipped inside the SSR payload (`PublicConfig.Service`),
    * either static or derived per `Request`. Decoded on the client with the same `Schema`. */
   readonly config?: ConfigInput | ((request: Request) => ConfigInput)

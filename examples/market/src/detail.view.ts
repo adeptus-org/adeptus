@@ -1,5 +1,5 @@
-import { Effect } from "effect"
-import { Page } from "@adeptus/core/web"
+import { Effect, Predicate } from "effect"
+import { Page, SubmitStatus } from "@adeptus/core/web"
 import type { Market, MarketStats, Trade } from "./market"
 import { MarketTrades } from "./data"
 import { catalog, detail, live } from "./routes"
@@ -15,9 +15,14 @@ const bindRefresh = Page.ref<HTMLFormElement>()((form, tools) =>
     const retry = form.querySelector<HTMLButtonElement>('[data-testid="retry-action"]')!
     tools.submitState(submit, (state) => {
       feedback.dataset.state = state._tag
-      feedback.textContent = state._tag === "Pending" ? "Refreshing…" : state._tag === "Failed" ? state.message : ""
-      retry.hidden = state._tag !== "Failed"
-      retry.onclick = state._tag === "Failed" ? state.retry : null
+      feedback.textContent = SubmitStatus.match(state, {
+        Idle: () => "", Pending: () => "Refreshing…", Succeeded: () => "",
+        Invalid: () => "The refresh was not valid.",
+        Refused: ({ error }) => Predicate.hasProperty(error, "message") ? String(error.message) : "The market could not be refreshed.",
+        Failed: ({ message }) => message,
+      })
+      retry.hidden = !SubmitStatus.isAnyOf(["Refused", "Failed"])(state)
+      retry.onclick = SubmitStatus.isAnyOf(["Refused", "Failed"])(state) ? state.retry : null
     })
   }))
 

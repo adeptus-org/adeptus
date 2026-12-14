@@ -4,14 +4,14 @@ import { createServer as createHttpServer } from "node:http"
 import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
-import { checkPages, dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { checkPages, dispatch, fileLike, respond, targetFor, type DispatchOptions } from "../host/Dispatch"
 import { eligible, localHost, observe } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
-import { requestOf, send } from "./Node"
+import { requestOf, send } from "../host/Node"
 import { applicationPlugins, type AdeptusOptions } from "./Application"
 
-export { dispatch, type DispatchOptions, type ServerEntry } from "./Dispatch"
-export { requestOf, send } from "./Node"
+export { dispatch, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
+export { requestOf, send } from "../host/Node"
 export type { AdeptusOptions }
 export type { ClientCheck } from "./ClientCheck"
 

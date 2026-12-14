@@ -188,6 +188,46 @@ it.each(["static", "spa"] as const)("skips actions for %s output", async output 
   expect(existsSync(index)).toBe(false)
 })
 
+it("gives the generated entry a nonce by the command, whatever the mode or NODE_ENV", async () => {
+  const { root, src } = fixture()
+  writeFileSync(join(src, "app.server.ts"), "export const services = {}")
+  const transformed = async (command: "build" | "serve", options: Parameters<typeof adeptus>[0] = {}) => {
+    const config = await resolveConfig({ root, configFile: false, mode: "development", plugins: [adeptus(options)] }, command)
+    const hook = config.plugins.find((plugin) => plugin.name === "adeptus")?.transform
+    const transform = typeof hook === "function" ? hook : hook?.handler
+    // Only the hook's environment is read: the rest of Rollup's context goes unused.
+    const context = { environment: { name: "ssr" } } as unknown as ThisParameterType<NonNullable<typeof transform>>
+    return transform?.call(context, readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"), root + "/src/.adeptus/entry.server.ts")
+  }
+  // A build run in development mode (NODE_ENV=development) still marks its scripts with a nonce.
+  expect(await transformed("build")).toContain("scriptNonce: true")
+  expect(await transformed("serve")).toContain("scriptNonce: false")
+  expect(await transformed("build", { scriptNonce: false })).toContain("scriptNonce: false")
+})
+
+it("refuses an unbound form in the entry of an app with no server modules too", async () => {
+  const { root, src } = fixture()
+  writeFileSync(join(src, "entry.client.ts"), "")
+  const host = join(root, "host.ts")
+  writeFileSync(host, `
+    export const createServerEntry = (_, options) => ({
+      render: () => new Response(""),
+      handleRequest: () => Response.json({ requireEveryForm: options.requireEveryForm }),
+    })
+  `)
+  const vite = await createServer({
+    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus()], resolve: { alias: { "@adeptus/core/server": host } },
+  })
+  try {
+    await vite.listen()
+    const answer = await fetch(vite.resolvedUrls!.local[0], { method: "POST" })
+    expect(await answer.json()).toEqual({ requireEveryForm: true })
+  } finally {
+    await vite.close()
+  }
+})
+
 it("updates a running Vite server as action modules are added, moved and deleted", async () => {
   const { root, src, entry } = fixture()
   writeFileSync(join(src, "entry.client.ts"), "")
