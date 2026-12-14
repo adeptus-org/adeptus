@@ -7,7 +7,7 @@ import {
   type ToastRegionOptions as ToastOptions,
 } from "@ui-sdk/core/toast"
 import { Cause, Effect, Exit } from "effect"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ToastHandle = PrimitiveHandle<typeof toastRegion>
 
@@ -15,7 +15,7 @@ const toastRegionParts = createParts(toastRegion, {
   region: "div",
   list: "div",
   root: "div",
-  title: "h3",
+  title: heading("h3"),
   description: "p",
   action: { tag: "button", defaultAttrs: { type: "button" } },
   close: { tag: "button", defaultAttrs: { type: "button" } },

@@ -238,14 +238,22 @@ export type SlotSpec =
     readonly tag: HtmlTag
     /** Drawn instead of `tag` while the primitive gives the part no `href`. */
     readonly unlinked?: HtmlTag
+    /** Other elements the part means the same as, which a call can choose with `as`. */
+    readonly as?: ReadonlyArray<HtmlTag>
     readonly optional?: boolean
     readonly defaultAttrs?: Record<string, Attr>
   }
+
+const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
+
+/** A heading part drawn at `tag` unless a call picks another level with `as`. */
+export const heading = <T extends (typeof headingLevels)[number]>(tag: T) => ({ tag, as: headingLevels })
 
 type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S
   : S extends { readonly tag: infer T extends HtmlTag; readonly unlinked: infer U extends HtmlTag } ? T | U
   : S extends { readonly tag: infer T extends HtmlTag } ? T
   : never
+type AlternateTagOf<S extends SlotSpec> = S extends { readonly as: ReadonlyArray<infer A extends HtmlTag> } ? A : never
 type IsOptionalSlot<S extends SlotSpec> = S extends { readonly optional: true } ? true : false
 
 type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
@@ -256,32 +264,48 @@ export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, 
   & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> }
   & ({} extends Props ? { readonly slotProps?: Props } : { readonly slotProps: Props })
 
-type PartArguments<T extends HtmlTag, Props, CN, C extends Children> = {} extends Props
-  ? [options?: PartCallOptions<T, Props, CN>, ...children: C]
-  : [options: PartCallOptions<T, Props, CN>, ...children: C]
+// A part with other elements of the same meaning lets the call pick one.
+type TagOption<T extends HtmlTag, Alternates extends HtmlTag> = [Alternates] extends [never] ? {}
+  : { readonly as?: T }
 
-export type RequiredPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+type PartArguments<T extends HtmlTag, Props, CN, C extends Children, Alternates extends HtmlTag> = {} extends Props
+  ? [options?: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
+  : [options: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
+
+export type RequiredPartFn<
+  P extends Primitive,
+  T extends HtmlTag,
+  S extends SlotName<P> = SlotName<P>,
+  Alternates extends HtmlTag = never,
+> = <
   CN = never,
   const C extends Children = Children,
+  As extends T | Alternates = T,
 >(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
-  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+  ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
-export type OptionalPartFn<P extends Primitive, T extends HtmlTag, S extends SlotName<P> = SlotName<P>> = <
+export type OptionalPartFn<
+  P extends Primitive,
+  T extends HtmlTag,
+  S extends SlotName<P> = SlotName<P>,
+  Alternates extends HtmlTag = never,
+> = <
   CN = never,
   const C extends Children = Children,
+  As extends T | Alternates = T,
 >(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
-  ...args: PartArguments<T, PropsOf<P, S>, CN, C>
+  ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
 export type PartsMap<P extends Primitive, S extends Readonly<Record<string, SlotSpec>>> = {
   readonly [K in keyof S & SlotName<P> as PascalCase<K>]: IsOptionalSlot<S[K]> extends true
-    ? OptionalPartFn<P, SlotTagOf<S[K]>, K>
-    : RequiredPartFn<P, SlotTagOf<S[K]>, K>
+    ? OptionalPartFn<P, SlotTagOf<S[K]>, K, AlternateTagOf<S[K]>>
+    : RequiredPartFn<P, SlotTagOf<S[K]>, K, AlternateTagOf<S[K]>>
 }
 
 const toPascal = (slot: string): string =>
@@ -305,7 +329,8 @@ export function createParts<
   const parts: Record<string, unknown> = {}
 
   for (const [slotName, spec] of Object.entries(slots)) {
-    const tag = typeof spec === "string" ? spec : spec.tag
+    const fixed = typeof spec === "string" ? spec : spec.tag
+    const alternates = typeof spec === "string" ? [] : spec.as ?? []
     const unlinked = typeof spec === "string" ? undefined : spec.unlinked
     const optional = typeof spec === "object" && spec.optional === true
     const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
@@ -313,9 +338,10 @@ export function createParts<
     const fn = (
       ui: Page.TemplateUI,
       handle: PrimitiveParts<Primitive>,
-      options?: PartCallOptions<HtmlTag, object, unknown>,
+      options?: PartCallOptions<HtmlTag, object, unknown> & { readonly as?: HtmlTag },
       ...children: ReadonlyArray<Child<unknown, unknown>>
     ) => {
+      const tag = alternates.find(alternate => alternate === options?.as) ?? fixed
       const attrs = defaultAttrs
         ? { ...defaultAttrs, ...options?.attrs }
         : options?.attrs

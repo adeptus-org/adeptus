@@ -65,3 +65,33 @@ describe("part tags", () => {
     expect(parts.filter(({ tag }) => tag !== "input" && tag !== "textarea")).toEqual([])
   })
 })
+
+describe("tag choices", () => {
+  it.each([
+    ["NavigationMenu", "Root", "nav"],
+    ["NavigationMenu", "List", "ul"],
+    ["NavigationMenu", "Item", "li"],
+    ["Dialog", "Title", "h2"],
+  ] as const)("draws %s.%s as <%s> by default", async (name, part, tag) => {
+    const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
+    expect(drawn?.tag).toBe(tag)
+  })
+
+  it("draws the element a call picks among those that mean the same", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const menu = yield* UI.NavigationMenu.make({ id: "nested-menu" })
+      const dialog = yield* UI.Dialog.make({ id: "heading-level" })
+      const nested = UI.NavigationMenu.Root(recorder, menu, { as: "div" }) as unknown as Drawn
+      const title = UI.Dialog.Title(recorder, dialog, { as: "h1", attrs: { class: "title" } }) as unknown as Drawn
+      expect([nested.tag, title.tag, title.attrs.class]).toEqual(["div", "h1", "title"])
+    }))))
+})
+
+// These calls are checked by tsc and never executed.
+export function tagContracts(ui: Page.TemplateUI, dialog: UI.DialogHandle, toggle: UI.SwitchHandle) {
+  UI.Dialog.Title(ui, dialog, { as: "h4" })
+  // @ts-expect-error A title is a heading.
+  UI.Dialog.Title(ui, dialog, { as: "div" })
+  // @ts-expect-error A switch is always a button.
+  UI.Switch.Root(ui, toggle, { as: "div" })
+}

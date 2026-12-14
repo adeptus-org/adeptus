@@ -1,11 +1,11 @@
 import { drawer, type DrawerOptions } from "@ui-sdk/core/drawer"
-import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import { createParts, heading, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DrawerHandle = PrimitiveHandle<typeof drawer>
 
 const drawerParts = createParts(drawer, {
   trigger: { tag: "button", defaultAttrs: { type: "button" } },
-  title: "h3",
+  title: heading("h3"),
   description: "p",
   close: { tag: "button", defaultAttrs: { type: "button" } },
   shortcut: "span",
