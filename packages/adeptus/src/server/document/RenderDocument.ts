@@ -55,6 +55,15 @@ import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
 
+/** The title of a screen that has no page of its own to say one: the heading its
+ * fallback view shows. A screen still loading says nothing yet. */
+const fallbackHead = (screen: ServerPayload["screen"]): Option.Option<DocumentHead> =>
+  Match.value(screen).pipe(
+    Match.when("NotFound", () => Option.some({ title: "Page not found" })),
+    Match.when((kind) => kind === "Failed" || kind === "Invalid", () => Option.some({ title: "This page could not be opened" })),
+    Match.orElse(() => Option.none<DocumentHead>()),
+  )
+
 /**
  * The page for a request, run in the request's scope, with its history and its store.
  * One decision a step, each ending the reply or handing on to the next: no route has
@@ -114,10 +123,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       screen: AppScreen,
       servicesOf: (part: { readonly params: object }) => Context.Context<never>,
     ): Effect.Effect<DocumentHead | undefined> => {
-      if (screen._tag !== "Ready") return Effect.succeed(undefined)
+      // A failed page has no head of its own: its layouts' heads, and the failure's title.
+      if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.succeed(undefined)
       const href = tools.url.pathname + tools.url.search
       const under = pageInfoOf({ routeId: screen.routeId, href, params: screen.params })
-      const parts = [...screen.layouts, screen]
+      const parts = screen._tag === "Ready" ? [...screen.layouts, screen] : screen.layouts
+      const fallback = Option.toArray(fallbackHead(screen._tag))
       return Effect.try(() => {
         const collected: Array<DocumentHead> = []
         for (const part of parts) {
@@ -133,6 +144,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             }, servicesOf(part)))
           }
         }
+        collected.push(...fallback)
         return collected.length > 0 ? mergeHeads(collected) : undefined
       }).pipe(
         Effect.catchCause(unlessInterrupted((cause) =>
@@ -148,6 +160,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         href: url.pathname + url.search, status, screen, routeId, rendered: false, render, identity, entries: [], pending: [],
         ...(config !== undefined ? { config } : {}),
       }
+      const head = Option.getOrUndefined(fallbackHead(screen))
       return Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.map(
@@ -156,9 +169,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               html: Option.getOrElse(Option.map(drawn, (one) => one.html), () => ""),
               payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
               tail: "None",
+              render, head,
             }, nonce), status, Option.none()),
           ),
-        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce), status, Option.none())),
+        Parsed: (parsed) => Effect.map(parsed.parse, (dom) => complete(Shell.writeParsed(dom, serializePayload(payload), false, nonce, head, render), status, Option.none())),
       })
     }
     // A query or an Effect loader with an explicit public contract.

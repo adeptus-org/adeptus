@@ -1,10 +1,12 @@
+import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 import type { Plugin } from "vite"
 import { directivesOf } from "../core/cache/Freshness"
 import { serverModule } from "./Dispatch"
+import { robotsOf, sitemapOf } from "./Sitemap"
 
 const pageState = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
   identity: Schema.String,
@@ -49,8 +51,20 @@ function documentFor(pathname: string, html: string, hydrate: boolean, missing: 
   return html.replace(match[0], "")
 }
 
+/** The sitemap of the pages written, and a robots.txt pointing to it unless the app
+ * ships its own in `public/`. A sitemap of its own there is a conflict: the build stops. */
+async function writeSitemap(directory: string, site: string, paths: ReadonlyArray<string>) {
+  if (existsSync(join(directory, "sitemap.xml"))) {
+    throw new Error("public/sitemap.xml conflicts with the sitemap option: remove one of them.")
+  }
+  await writeFile(join(directory, "sitemap.xml"), sitemapOf(site, paths), { flag: "wx" })
+  if (!existsSync(join(directory, "robots.txt"))) await writeFile(join(directory, "robots.txt"), robotsOf(site), { flag: "wx" })
+}
+
 /** Build public documents only after both environments have finished. */
-export async function prerender(directory: string, entryFile: string, paths: readonly string[] | undefined, hydrate: boolean) {
+export async function prerender(
+  directory: string, entryFile: string, paths: readonly string[] | undefined, hydrate: boolean, siteOrigin: Option.Option<string>,
+) {
   const source = await import(pathToFileURL(entryFile).href + "?build=" + crypto.randomUUID())
   const entry = serverModule(source)
   try {
@@ -81,6 +95,7 @@ export async function prerender(directory: string, entryFile: string, paths: rea
       await mkdir(dirname(destination), { recursive: true })
       await writeFile(destination, document, { flag: file === "index.html" ? "w" : "wx" })
     }
+    for (const site of Option.toArray(siteOrigin)) await writeSitemap(directory, site, listed)
   } finally {
     await entry.dispose?.()
   }

@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { normalizePath, type Plugin, type PluginOption } from "vite"
 import { marked } from "../server/document/Shell"
-import { Result } from "effect"
+import { Option, Result } from "effect"
 import type { DispatchOptions } from "./Dispatch"
 import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
@@ -12,6 +12,7 @@ import { listenForClientDefects } from "./ClientDefects"
 import { loadBridge } from "./DevtoolsBridge"
 import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
+import { siteOrigin, type SitemapOptions } from "./Sitemap"
 
 export interface AdeptusOptions extends DispatchOptions {
   /** Defaults to a server-rendered app. Static HTML has no client script unless hydrate is set. */
@@ -20,6 +21,9 @@ export interface AdeptusOptions extends DispatchOptions {
   readonly adapter?: "node" | "fetch" | "cloudflare"
   /** Public URLs for a static site. Defaults to pagePaths or all literal paths of the app. */
   readonly prerender?: readonly string[]
+  /** Write `sitemap.xml` of the prerendered pages and, unless `public/` has one, a
+   * `robots.txt` pointing to it. `origin` is the site's public origin. Static output only. */
+  readonly sitemap?: SitemapOptions
   readonly hydrate?: boolean
   /** Opt into action timings only on a private loopback dev server. */
   readonly devtools?: boolean | {
@@ -47,6 +51,8 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   const nonce = output === "server" && (options.scriptNonce ?? true)
   if (worker && output !== "server") throw new Error("The Cloudflare adapter requires server output. Publish static or SPA assets directly.")
   if (options.prerender && !staticSite) throw new Error("prerender requires output: 'static'")
+  if (options.sitemap && !staticSite) throw new Error("sitemap requires output: 'static'")
+  const site = Option.map(Option.fromUndefinedOr(options.sitemap), siteOrigin)
   if (!hydrate && !staticSite) throw new Error("hydrate: false requires output: 'static'")
   const clientDir = output === "server" ? "dist/client" : "dist"
   const serverDir = staticSite ? ".vp/adeptus-ssr" : "dist/server"
@@ -125,7 +131,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
             await builder.build(ssr)
             const serverRoot = resolve(root, ssr.config.build.outDir)
             if (staticSite) {
-              await prerender(resolve(root, client.config.build.outDir), resolve(serverRoot, "entry.server.js"), options.prerender, hydrate)
+              await prerender(resolve(root, client.config.build.outDir), resolve(serverRoot, "entry.server.js"), options.prerender, hydrate, site)
             } else if (options.adapter === "fetch") {
               const template = await readFile(resolve(root, client.config.build.outDir, "index.html"), "utf8")
               await writeFile(resolve(serverRoot, "fetch.mjs"), fetchMain(template, options.apiPrefixes))
