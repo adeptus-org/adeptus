@@ -521,7 +521,7 @@ When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, 
 
 With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fromHttpApi`) can supply `fetchStatus` on the producing loader or resource read. It records the status exposed by a single instrumented Fetch attempt, including an HTTP error before decoding. A cache hit, nested query, aborted request without a response or multiple attempts supply no status for the outer read. This observation leaves freshness, request headers and cancellation unchanged.
 
-`routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
+`routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. A page under one of these prefixes would never render, so every host refuses to serve such an app with `PageUnderEndpoint`. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
 
 ## Inspect a mounted router
 

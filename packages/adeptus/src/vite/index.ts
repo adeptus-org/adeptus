@@ -4,7 +4,7 @@ import { createServer as createHttpServer } from "node:http"
 import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
-import { dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { checkPages, dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
 import { eligible, localHost, observe } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
 import { requestOf, send } from "./Node"
@@ -39,6 +39,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = requestOf(incoming, outgoing, url)
         await host.use(async entry => {
+          checkPages(entry, options)
           if (request.signal.aborted) return
           await send(await dispatch(request, entry, () => template(url), options), outgoing, request.signal)
         })
@@ -130,6 +131,7 @@ const middleware = (
     if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
     if (target === "pass" && (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))) return next()
     await host.use(async entry => {
+      checkPages(entry, options)
       const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
       if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
       const request = requestOf(incoming, outgoing, url)
