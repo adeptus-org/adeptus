@@ -188,6 +188,29 @@ it.each(["static", "spa"] as const)("skips actions for %s output", async output 
   expect(existsSync(index)).toBe(false)
 })
 
+it("refuses an unbound form in the entry of an app with no server modules too", async () => {
+  const { root, src } = fixture()
+  writeFileSync(join(src, "entry.client.ts"), "")
+  const host = join(root, "host.ts")
+  writeFileSync(host, `
+    export const createServerEntry = (_, options) => ({
+      render: () => new Response(""),
+      handleRequest: () => Response.json({ requireEveryForm: options.requireEveryForm }),
+    })
+  `)
+  const vite = await createServer({
+    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus()], resolve: { alias: { "@adeptus/core/server": host } },
+  })
+  try {
+    await vite.listen()
+    const answer = await fetch(vite.resolvedUrls!.local[0], { method: "POST" })
+    expect(await answer.json()).toEqual({ requireEveryForm: true })
+  } finally {
+    await vite.close()
+  }
+})
+
 it("updates a running Vite server as action modules are added, moved and deleted", async () => {
   const { root, src, entry } = fixture()
   writeFileSync(join(src, "entry.client.ts"), "")
