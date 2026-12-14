@@ -88,3 +88,16 @@ for (const { file } of pending) {
   execFileSync("npm", ["publish", file, "--registry", registry, "--access", "public", "--ignore-scripts",
     ...(publish ? ["--provenance"] : ["--dry-run"])], { stdio: "inherit" })
 }
+
+// Prerelease placeholders left on npm should point users to a real release.
+// Deprecating needs a maintainer's npm login, so this only prints the command.
+for (const name of names) {
+  const response = await fetch(registry + "/" + name.replace("/", "%2f"), { signal: AbortSignal.timeout(20_000) })
+  if (response.status !== 200) continue
+  const { versions } = await response.json()
+  for (const [published, { deprecated }] of Object.entries(versions)) {
+    if (!published.startsWith("0.0.0-") || deprecated) continue
+    console.warn(`Placeholder ${name}@${published} is not deprecated. A maintainer should run:
+  npm deprecate ${name}@${published} "Placeholder release. Install the latest version."`)
+  }
+}
