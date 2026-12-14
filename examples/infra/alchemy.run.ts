@@ -44,7 +44,7 @@ export default Alchemy.Stack(
     const storefront = yield* Cloudflare.Website.Vite("Supply", {
       rootDir: "../supply",
       main: "cloud/storefront/worker.ts",
-      compatibility: { ...compatibility, flags: ["global_fetch_strictly_public"] },
+      compatibility: { ...compatibility, flags: ["global_fetch_strictly_public", "nodejs_compat"] },
       assets, memo,
       env: { API_ORIGIN: Output.map(api.url, url => {
         if (!url) throw new Error("Enable workers.dev for the Supply API")
