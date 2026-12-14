@@ -116,7 +116,7 @@ export const respondMcp = (sessions: BridgeSessions, request: unknown) => {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "adeptus-devtools", version: "0.1.2" },
+        serverInfo: { name: "adeptus-devtools", version: "0.1.3" },
       },
     })),
     Match.when("tools/list", () => ({ ...envelope, result: { tools } })),
