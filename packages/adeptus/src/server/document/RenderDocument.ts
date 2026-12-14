@@ -381,8 +381,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         const now = yield* Clock.currentTimeMillis
         const entries = payload.entries.map(entry => publicEntry(entryAt(entry, now), disclosed))
         const withJournal = serverEvents !== undefined && serverEvents.length > 0 ? { journal: serverEvents } : {}
+        // The status of the form the screen was drawn in answer to, for the client to go
+        // on showing once it hydrates. A screen that failed to load itself shows none.
+        const withAction = Option.match(Option.filter(rejected, () => screen._tag === "Ready"), {
+          onNone: () => ({}),
+          onSome: (posted) => ({ action: posted.shipped }),
+        })
         return serializeDocument({
-          ...payload, ...withJournal, entries, rendered,
+          ...payload, ...withJournal, ...withAction, entries, rendered,
           ...(Option.contains(reusable, true) && { sentAt: now }),
           ...(rendered && initialData.length > 0 && { initialData }),
         })

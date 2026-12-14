@@ -36,6 +36,7 @@ import * as Following from "./resources/Following"
 import * as KeysShown from "./resources/KeysShown"
 import * as ExpiredKeys from "./resources/ExpiredKeys"
 import * as Actions from "./actions/Actions"
+import * as Adopted from "./actions/Adopted"
 import * as Optimism from "./actions/Optimism"
 import * as PendingChanges from "./actions/PendingChanges"
 import * as Availability from "./reads/Availability"
@@ -225,6 +226,12 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), client => client.hydrate)
   for (const payload of Option.toArray(hydrate)) {
     yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
+    // A form the server did not save, told before the first screen is drawn: its page
+    // shows it from the start.
+    const told = Option.all({ chain: initial, shipped: Option.fromUndefinedOr(payload.action), running: actions })
+    for (const { chain, shipped } of Option.toArray(told)) {
+      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(pieces))
+    }
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
   yield* Sessions.make(timing, firstId).pipe(Effect.provide(pieces))

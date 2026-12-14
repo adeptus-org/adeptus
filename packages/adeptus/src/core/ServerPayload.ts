@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { DataKey, RouteId } from "./Ids"
+import { FieldIssue, FormFields } from "./route/Actions"
 import { OmissionReason, RouterEvent } from "./journal/Event"
 import { Lifetime } from "./store/Store"
 
@@ -64,6 +65,25 @@ export const InitialDatum = Schema.Union([
 export type InitialDatum = typeof InitialDatum.Type
 
 /**
+ * A native form the action did not save, as the page drawn in answer to it shows it:
+ * the route and intent it was posted to, what became of it, and of what was sent only
+ * the fields its binding lets be echoed (`fields`), never any other. The client takes
+ * it as that action's latest run, so its page goes on showing it once hydrated.
+ */
+export const ShippedAction = Schema.Struct({
+  routeId: RouteId,
+  intent: Schema.String,
+  input: FormFields,
+  outcome: Schema.Union([
+    /** The fields the input schema refused. */
+    Schema.TaggedStruct("Invalid", { issues: Schema.Array(FieldIssue) }),
+    /** The action's declared error, encoded with its contract's JSON codec. */
+    Schema.TaggedStruct("Refused", { error: Schema.Unknown }),
+  ]),
+})
+export type ShippedAction = typeof ShippedAction.Type
+
+/**
  * What a server's render hands the page it renders, in a `<script type="application/json">`:
  * the screen it drew, and the entries of the queries that screen reads (only those:
  * nothing else the server's store held). The client adopts them and draws the same
@@ -94,6 +114,8 @@ export const ServerPayload = Schema.Struct({
   /** Typed public configuration entries encoded on the server (`PublicConfig`) and
    * decoded on the client with the same `Schema`. */
   config: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  /** The native form this page was drawn in answer to, when the action did not save it. */
+  action: Schema.optionalKey(ShippedAction),
   /** Development-only server journal events carried into the client's devtools timeline. */
   journal: Schema.optionalKey(Schema.Array(RouterEvent)),
 })

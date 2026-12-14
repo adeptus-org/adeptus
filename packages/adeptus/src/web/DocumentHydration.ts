@@ -173,6 +173,7 @@ export const hydration = (document: Document, payload: Option.Option<DocumentPay
           hydrate: {
             identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late,
             ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
+            ...(shipped.action !== undefined && { action: shipped.action }),
           },
         }
       }),
