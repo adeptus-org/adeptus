@@ -51,8 +51,9 @@ const matches = (event: Journal.RouterEvent, { field, value }: Rule) =>
 export const accepts = (policy: Policy, event: Journal.RouterEvent) =>
   !policy.muted.some((rule) => matches(event, rule))
 
+/** The rows causally linked to `raw`: read only when there is one to link. */
 export const linked = (
-  entries: ReadonlyArray<TimelineEntry>,
+  entries: Iterable<TimelineEntry>,
   raw?: TimelineEntry["raw"],
 ): ReadonlySet<TimelineEntry["raw"]> =>
   Option.match(
@@ -63,7 +64,7 @@ export const linked = (
     },
   )
 
-export const visibleByPolicy = (policy: Policy, entries: ReadonlyArray<TimelineEntry>) => {
+export const visibleByPolicy = (policy: Policy, entries: Iterable<TimelineEntry>) => {
   const isolated = linked(entries, policy.chain)
   return ({ raw }: TimelineEntry) =>
     (policy.chain === undefined || isolated.has(raw)) &&

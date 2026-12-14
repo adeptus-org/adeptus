@@ -2,7 +2,8 @@ import { Array as Arr, Boolean as Bool, Option, Order } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import { formatMs, parseReadableKey } from "./TraceLabels"
 import * as Rows from "./Rows"
-import { renderStats, repeatedUpdates } from "./RenderStats"
+import { BoundedLog } from "./BoundedLog"
+import { renderStats, repeatedOf, unchangedUpdate } from "./RenderStats"
 
 export type FindingSeverity = "problem" | "suggestion"
 
@@ -21,6 +22,7 @@ export interface AdvisorFinding {
 type Events = ReadonlyArray<Journal.RouterEvent>
 type Load = typeof Journal.LoaderEnded.Type
 type Hydration = typeof Journal.HydrationDecided.Type
+type Update = typeof Journal.RenderPhaseRecorded.Type
 
 // Simulation belongs to the completed call. Changing the active rules must
 // never rewrite old measurements or hide slower calls without simulation.
@@ -36,12 +38,11 @@ const byElapsed = Order.combine(
   Order.mapInput(Order.Number, (load: MeasuredLoad) => load.event.millis),
 )
 
-const slowestLoad = (events: Events) => {
-  const candidates = events
-    .filter((event): event is Load => event._tag === "LoaderEnded" && event.outcome === "success" && event.millis >= 120)
-    .map(measuredLoad)
-  return Option.map(Option.liftPredicate(candidates, Arr.isArrayNonEmpty), Arr.max(byElapsed))
-}
+const slowLoad = (event: Journal.RouterEvent): event is Load =>
+  event._tag === "LoaderEnded" && event.outcome === "success" && event.millis >= 120
+
+const slowestLoad = (loads: ReadonlyArray<Load>) =>
+  Option.map(Option.liftPredicate(loads.map(measuredLoad), Arr.isArrayNonEmpty), Arr.max(byElapsed))
 
 const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFinding => {
   const name = parseReadableKey(event.key).name
@@ -77,7 +78,7 @@ const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFi
   }
 }
 
-const repeatedDrawFinding = (passes: ReturnType<typeof repeatedUpdates>[number]): AdvisorFinding => {
+const repeatedDrawFinding = (passes: ReturnType<typeof repeatedOf>[number]): AdvisorFinding => {
   const first = passes[0]
   const stats = renderStats(passes)
   const changes = (stats.listenerChanges ?? 0) + (stats.refChanges ?? 0)
@@ -96,9 +97,8 @@ const repeatedDrawFinding = (passes: ReturnType<typeof repeatedUpdates>[number])
   }
 }
 
-const rejectedHydration = (events: Events) =>
-  Arr.findFirst(events, (event): event is Hydration =>
-    event._tag === "HydrationDecided" && !event.adopted && event.reason !== "no-payload")
+const rejectedHydration = (event: Journal.RouterEvent): event is Hydration =>
+  event._tag === "HydrationDecided" && !event.adopted && event.reason !== "no-payload"
 
 const hydrationFinding = ({ reason, href }: Hydration): AdvisorFinding => ({
   id: `hydration-rejected:${reason}`,
@@ -110,8 +110,8 @@ const hydrationFinding = ({ reason, href }: Hydration): AdvisorFinding => ({
   targetTab: "routes",
 })
 
-const failedLoad = (events: Events) =>
-  Arr.findLast(events, (event): event is Load => event._tag === "LoaderEnded" && event.outcome === "failure")
+const failedLoad = (event: Journal.RouterEvent): event is Load =>
+  event._tag === "LoaderEnded" && event.outcome === "failure"
 
 const failureFinding = ({ route, seq, key, cause, origin }: Load): AdvisorFinding => {
   const first = cause?.[0]
@@ -147,14 +147,54 @@ const freshnessFinding = (snapshot: Inspector.RouterInspectionSnapshot | null) =
   }))
 }
 
+/**
+ * The events each check reads, of those a recording keeps: few of them, so a
+ * recording that changes batch by batch updates them at the cost of the batch.
+ */
+export interface Evidence {
+  readonly slowLoads: BoundedLog<Load>
+  readonly updates: BoundedLog<Update>
+  readonly rejected: BoundedLog<Hydration>
+  readonly failures: BoundedLog<Load>
+}
+
+export const noEvidence: Evidence = {
+  slowLoads: BoundedLog.empty(Infinity),
+  updates: BoundedLog.empty(Infinity),
+  rejected: BoundedLog.empty(Infinity),
+  failures: BoundedLog.empty(Infinity),
+}
+
+// The recording drops its oldest events first, so those of a check are the oldest it holds.
+const kept = <A extends Journal.RouterEvent>(
+  log: BoundedLog<A>,
+  check: (event: Journal.RouterEvent) => event is A,
+  appended: Events,
+  dropped: Events,
+) => log.drop(dropped.filter(check).length).append(appended.filter(check))
+
+/** The evidence after the recording appended `appended` and pushed out `dropped`. */
+export const gather = (evidence: Evidence, appended: Events, dropped: Events): Evidence => ({
+  slowLoads: kept(evidence.slowLoads, slowLoad, appended, dropped),
+  updates: kept(evidence.updates, unchangedUpdate, appended, dropped),
+  rejected: kept(evidence.rejected, rejectedHydration, appended, dropped),
+  failures: kept(evidence.failures, failedLoad, appended, dropped),
+})
+
 /** Each check contributes one finding at most, except draws grouped by navigation and screen. */
+export const findings = (
+  evidence: Evidence,
+  snapshot: Inspector.RouterInspectionSnapshot | null,
+): ReadonlyArray<AdvisorFinding> => [
+  ...Option.toArray(Option.map(slowestLoad(evidence.slowLoads.items), slowLoadFinding)),
+  ...repeatedOf(evidence.updates.items).map(repeatedDrawFinding),
+  ...Option.toArray(Option.map(Option.fromUndefinedOr(evidence.rejected.at(0)), hydrationFinding)),
+  ...Option.toArray(Option.map(Option.fromUndefinedOr(evidence.failures.at(-1)), failureFinding)),
+  ...Option.toArray(freshnessFinding(snapshot)),
+]
+
+/** The findings of a whole recording at once. */
 export const analyzeSession = (
   events: Events,
   snapshot: Inspector.RouterInspectionSnapshot | null,
-): ReadonlyArray<AdvisorFinding> => [
-  ...Option.toArray(Option.map(slowestLoad(events), slowLoadFinding)),
-  ...repeatedUpdates(events).map(repeatedDrawFinding),
-  ...Option.toArray(Option.map(rejectedHydration(events), hydrationFinding)),
-  ...Option.toArray(Option.map(failedLoad(events), failureFinding)),
-  ...Option.toArray(freshnessFinding(snapshot)),
-]
+): ReadonlyArray<AdvisorFinding> => findings(gather(noEvidence, events, []), snapshot)

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
 import type { Journal } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule } from "../RecordingPolicy"
@@ -106,10 +106,10 @@ export const eventActions = (
   store: DevtoolsStoreShape,
   timeline: TimelineShape,
   entry: TimelineEntry,
-  entries: ReadonlyArray<TimelineEntry>,
+  entries: Iterable<TimelineEntry>,
 ) => {
   const chain = linked(entries, entry.raw)
-  const connected = entries.filter((row) => chain.has(row.raw))
+  const connected = chain.size > 1 ? Arr.filter(entries, (row) => chain.has(row.raw)) : []
   const follow = (row: TimelineEntry) =>
     Bool.match(store.mode === "docked", {
       onTrue: () =>
