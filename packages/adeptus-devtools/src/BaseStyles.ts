@@ -548,6 +548,7 @@ pre.json-box {
 }
 
 .empty { padding: 24px 16px; color: var(--text-3); text-align: center; font-size: 12px; }
+.show-earlier { display: block; margin: 8px auto; }
 .flash { position: fixed; pointer-events: none; z-index: 2147483645; border: 2px solid var(--good); background: rgba(127,211,160,.12); border-radius: 4px; transition: opacity .6s ease-out; }
 
 /* Live Component / Ref / Region inspector inside X-Ray card & Right Pane (11-popout-element-xray.png) */

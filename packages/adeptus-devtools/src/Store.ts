@@ -9,6 +9,7 @@ import type { Inspector, Journal } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import * as Rows from "./Rows"
+import { timelineWindow } from "./TimelineModel"
 import {
   Accordion,
   Popover,
@@ -121,6 +122,8 @@ export interface DevtoolsStoreShape extends PrefsStore, PaletteStore {
   readonly searchQuery: SubscriptionRef.SubscriptionRef<string>
   readonly shownKinds: SubscriptionRef.SubscriptionRef<ReadonlySet<Rows.Kind>>
   readonly collapsedGroups: SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
+  /** How many of the latest operations the timeline draws. */
+  readonly timelineWindow: SubscriptionRef.SubscriptionRef<number>
   readonly popoutTabs: SubscriptionRef.SubscriptionRef<PopoutTabsState>
   readonly comparePair: SubscriptionRef.SubscriptionRef<readonly [string, string] | undefined>
   readonly advisorOpen: SubscriptionRef.SubscriptionRef<boolean>
@@ -232,6 +235,7 @@ export const makeStore = (options: {
     const searchQuery = yield* SubscriptionRef.make("")
     const shownKinds = yield* SubscriptionRef.make<ReadonlySet<Rows.Kind>>(new Set(Rows.Kind.literals))
     const collapsedGroups = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
+    const shownOperations = yield* SubscriptionRef.make(timelineWindow)
     const popoutTabs = yield* SubscriptionRef.make<PopoutTabsState>({
       tabs: [],
       selectedTabId: undefined,
@@ -505,6 +509,7 @@ export const makeStore = (options: {
       searchQuery,
       shownKinds,
       collapsedGroups,
+      timelineWindow: shownOperations,
       popoutTabs,
       comparePair,
       advisorOpen,

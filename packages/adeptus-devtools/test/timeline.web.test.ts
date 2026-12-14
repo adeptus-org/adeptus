@@ -360,3 +360,22 @@ it("shows a state diff that arrives after the event was selected", () =>
     panel.refreshDiff()
     yield* Effect.promise(() => vi.waitFor(() => expect(shadow.textContent).toContain("STATE AT #")))
   }))))
+
+it("draws only the latest operations of a long session until earlier ones are asked for", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const panel = yield* Panel.mount(document, Controls.inert, { open: true, mode: "popout" })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    for (let n = 1; n <= 60; n++) {
+      const navigation = NavigationId.make(n)
+      panel.event({ _tag: "NavigationStarted", seq: n * 2 - 1, at: n * 10, navigation, href: `/page/${n}`, kind: "push", by: "user" })
+      panel.event({ _tag: "NavigationEnded", seq: n * 2, at: n * 10 + 5, navigation, outcome: "committed", screen: "Ready" })
+    }
+    const groups = () => shadow.querySelectorAll(".nav-group")
+    yield* Effect.promise(() => vi.waitFor(() => expect(groups()).toHaveLength(50)))
+    expect(groups()[0]?.textContent).toContain("/page/11")
+    const earlier = shadow.querySelector<HTMLButtonElement>(".show-earlier")!
+    expect(earlier.textContent).toContain("Show 10 earlier operations")
+    earlier.click()
+    yield* Effect.promise(() => vi.waitFor(() => expect(groups()).toHaveLength(60)))
+    expect(shadow.querySelector(".show-earlier")).toBeNull()
+  }))))
