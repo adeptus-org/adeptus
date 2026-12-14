@@ -1,8 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { BrowserHost, Html } from "effect/ui/html"
 import { MarketDetails, MarketTrades } from "../src/data"
-import { detailView } from "../src/detail.view"
-import { detail } from "../src/routes"
+import { detail } from "../src/app"
 import { units, usd, utc } from "../src/ui"
 import { ResourceState } from "@adeptus/core"
 import { ViewRenderer } from "@adeptus/core/renderer"
@@ -54,8 +53,9 @@ const MarketPage = Html.component({
 type Detail = ReadyProps<typeof detail>
 const input = ({ data, resources }: Pick<Detail, "data" | "resources">): DetailProps => ({ data, trades: resources.trades })
 
-// The same application registers this exact view on both platforms. Only its browser renderer changes.
-const isDetail = <P extends ViewTools>(view: View<P>, _props: P): _props is P & Detail => Object.is(view, detailView)
+// The same application draws the detail page on both platforms. Only its browser renderer changes.
+const isDetail = <P extends ViewTools>(_view: View<P>, props: P): props is P & Detail =>
+  "routeId" in props && props.routeId === detail.id
 
 export const clientRenderer = (mounted: () => void, failed: (cause: unknown) => void) =>
   Layer.succeed(ViewRenderer, {

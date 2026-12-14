@@ -1,18 +1,10 @@
-import * as Cache from "@adeptus/core/cache"
+import { Query } from "@adeptus/core"
 import { NavigationUnsupported, start } from "@adeptus/core/web"
-import { marketClient } from "./data"
-import { app } from "./app"
+import { app, queries } from "./app"
 
-const mounted = start(app, {
-  root: "#view",
-  hydrate: true,
-  cache: Cache.memory,
-  provide: marketClient,
-  onScreen(view) {
-    const title = view.querySelector("h1")?.textContent
-    if (title) document.title = `${title} · Adeptus`
-  },
-})
+// The browser entry the plugin would generate, plus a note for browsers without the
+// Navigation API: the server-rendered pages and their forms keep working there.
+const mounted = start(app, { root: "#view", hydrate: true, provide: Query.client(queries) })
 mounted.then(() => {
   document.documentElement.dataset.appReady = ""
 }, async (error: unknown) => {
@@ -26,19 +18,12 @@ mounted.then(() => {
     const notice = document.createElement("p")
     notice.className = "compatibility-note"
     notice.setAttribute("role", "status")
-    if (view.querySelector('[data-testid="catalog"], [data-testid="detail"]')) {
-      notice.textContent = "You can browse market summaries on this server-rendered page. Live trades require a browser that supports the Navigation API."
-      view.prepend(notice)
-      // The server accepts GET document requests. Refresh stays usable without the router.
-      const form = view.querySelector<HTMLFormElement>("form.refresh")
-      if (form) {
-        form.method = "get"
-        form.querySelector('[name="intent"]')?.removeAttribute("name")
-      }
-      return
-    }
-    notice.textContent = error.message
-    view.replaceChildren(notice)
+    const served = view.querySelector('[data-testid="catalog"], [data-testid="detail"]')
+    notice.textContent = served
+      ? "You can browse market summaries on this server-rendered page. Live trades require a browser that supports the Navigation API."
+      : error.message
+    if (served) view.prepend(notice)
+    else view.replaceChildren(notice)
     return
   }
   view.setAttribute("role", "alert")

@@ -3,7 +3,7 @@ import { Query } from "@adeptus/core"
 import { failure, Market, MarketDetails, MarketError, MarketId, Trade } from "./market"
 
 export { Market, MarketDetails, MarketError, MarketId, MarketStats, Tick, Trade } from "./market"
-export { MarketFeed, runMarketFeed } from "./ticker"
+export { MarketFeed } from "./ticker"
 
 export class MarketList extends Query.Service<MarketList>()("public/MarketList", {
   success: Schema.Array(Market), error: MarketError,
