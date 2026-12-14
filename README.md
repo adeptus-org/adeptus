@@ -29,7 +29,7 @@ npm install
 npm run dev
 ```
 
-> Tested on Node.js 24+ with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+> Requires Node.js 22.18+, 24.11+ or 26 with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
 Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled—you still get **Notes for Calima** and a working **All trails** link.
 
@@ -96,7 +96,7 @@ Each package ships a guide matching the installed version in `node_modules/@adep
 | `adeptus-verify` | Testing navigation, or inspecting a running app through the DevTools MCP |
 | `adeptus-ui` | Composing `@adeptus/ui` controls |
 
-Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
+Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
 
 ## Packages
 
@@ -117,6 +117,10 @@ Run `npx skills sync -y` in your project to link the installed skills into `.age
 | [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. |
 | [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. |
 | [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. |
+
+## Status
+
+Adeptus is pre-1.0: minor releases can change public APIs, and patch releases only fix or add. The [changelog](CHANGELOG.md) lists every change and the full versioning policy.
 
 ## Contributing
 
