@@ -2,8 +2,11 @@ import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option } from "e
 import { BrowserNavigation, hasNativePrecommit, historyOf, NavigationUnsupported, NoCurrentEntry, windowHere } from "./BrowserMode"
 import type { CommitMode } from "./BrowserMode"
 import { makeClaims, quiet, wrapInfo } from "./Envelope"
+import { listeningIn } from "./Handlers"
 import { listen } from "./Listener"
-import { EntryId, Navigation, NavigationCancelled } from "../../core/Navigation"
+import { EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../../core/Navigation"
+import type { Blocker } from "../../core/Navigation"
+import * as Blockers from "../Blockers"
 
 /**
  * The history of the browser, its Navigation API, as the `Navigation` service. How a
@@ -26,6 +29,14 @@ const makeBrowser = Effect.fnUntraced(function*(preferred: CommitMode | undefine
       onFalse: () => "emulated",
     })
     const claims = makeClaims()
+    const blockers = yield* Blockers.make
+    /** While a blocker is held, the page asks the browser to confirm before it leaves the
+     * document (`beforeunload`): only then, as the listener keeps a page out of the
+     * back/forward cache in some browsers. */
+    const unloading = (blocker: Blocker) =>
+      listeningIn(window, "beforeunload", (event) => {
+        if (Blockers.refuses(blocker, NavigationAttempt.cases.Unload.make({}))) event.preventDefault()
+      })
 
     // updateCurrentEntry throws a DataCloneError for a value it cannot keep: an Option.
     const writeState = Option.liftThrowable((state: unknown) => navigation.updateCurrentEntry({ state }))
@@ -50,7 +61,7 @@ const makeBrowser = Effect.fnUntraced(function*(preferred: CommitMode | undefine
       // A value that cannot be cloned, or over the browser's limit, is not written: the
       // entry keeps what it had, and the screen is built again from the URL next time.
       setState: (state) => Option.isSome(writeState(state)),
-      listen: listen({ navigation, window, mode, claims }),
+      listen: listen({ navigation, window, mode, claims, blocks: blockers.blocks }),
       navigate: (url, { history = "auto", info, state, onAbort = () => undefined }) => {
         const envelope = wrapInfo(info)
         // A state of `undefined` is no state: the browser reads the option as absent.
@@ -71,6 +82,8 @@ const makeBrowser = Effect.fnUntraced(function*(preferred: CommitMode | undefine
       reload: (info) => {
         quiet(navigation.reload({ info: wrapInfo(info) }))
       },
+      block: (blocker) => blockers.register(blocker, unloading(blocker)),
+      blocks: blockers.blocks,
     })
     return Context.make(Navigation, backend).pipe(Context.add(BrowserNavigation, BrowserNavigation.of({ mode })))
   })

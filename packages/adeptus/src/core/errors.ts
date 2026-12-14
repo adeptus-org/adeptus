@@ -299,9 +299,13 @@ export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("View
  * another navigation replaced it, or the browser stopped it. */
 export class NavigationAborted extends Schema.TaggedError<NavigationAborted>()("NavigationAborted", {
   href: Schema.String,
+  /** `blocked`: a blocker (`router.block`) refused it before it started. */
+  reason: Schema.optionalKey(Schema.Literals(["blocked"])),
 }) {
   override get message() {
-    return `The navigation to ${this.href} was aborted before its screen was committed.`
+    return this.reason === "blocked"
+      ? `The navigation to ${this.href} was refused by a blocker before it started.`
+      : `The navigation to ${this.href} was aborted before its screen was committed.`
   }
 }
 

@@ -31,6 +31,42 @@ test("focus stays on the destination when the page replaces the loading view", a
   const active = await page.evaluate(() => [document.activeElement.tagName,document.activeElement.hasAttribute("data-router-focus")])
   assert.deepEqual(active,["H1",true])
 })
+// A pressed link to a project whose data is held until the test lets it go.
+async function heldProject(page) {
+  const A = "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d"
+  const gate = Promise.withResolvers()
+  await page.route("**/api" + A, async route => { await gate.promise; await route.continue().catch(() => {}) })
+  const asked = page.waitForRequest(request => new URL(request.url()).pathname === "/api" + A)
+  await page.evaluate(() => document.querySelector("[data-project=atlas] a").click())
+  await asked
+  const arrived = () => page.waitForFunction(A => location.pathname === A && document.querySelector(".detail-heading") !== null, A)
+  return { release: () => gate.resolve(), arrived }
+}
+test("a field the reader types in while a screen loads keeps the focus when it is shown", async t => {
+  const page = await atHome(t)
+  await page.evaluate(() => { const input=document.createElement("input");input.id="shell-input";document.body.append(input) })
+  const held = await heldProject(page)
+  t.after(held.release)
+  // WebKit's automation counts the cancelled first half of an emulated navigation as
+  // under way until the second commits: a locator would wait for it.
+  await page.evaluate(() => document.querySelector("#shell-input").focus())
+  await page.keyboard.type("abc")
+  held.release()
+  await held.arrived()
+  await page.keyboard.type("def")
+  const active = await page.evaluate(() => [document.activeElement.id,document.querySelector("#shell-input").value])
+  assert.deepEqual(active,["shell-input","abcdef"])
+})
+test("the focus moves to the new screen from the link that was pressed", async t => {
+  const page = await atHome(t)
+  await page.evaluate(() => document.querySelector("[data-project=atlas] a").focus())
+  const held = await heldProject(page)
+  t.after(held.release)
+  held.release()
+  await held.arrived()
+  const active = await page.evaluate(() => [document.activeElement.tagName,document.activeElement.hasAttribute("data-router-focus")])
+  assert.deepEqual(active,["H2",true])
+})
 for (const method of ["pushState","replaceState"]) {
   test("the URL and page stay in sync after history." + method, async t => {
     const page = await atHome(t)

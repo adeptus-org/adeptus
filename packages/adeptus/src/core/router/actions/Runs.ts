@@ -1,7 +1,9 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Order, Record as Rec } from "effect"
-import type { RunId } from "../../Ids"
+import { Array as Arr, Context, Effect, Layer, MutableRef, Option, Order, Record as Rec, Result } from "effect"
+import type { NavigationId, RunId } from "../../Ids"
 import type { ActionRunData, State } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
+import { Lifetimes } from "../session/Generations"
+import type { Generation } from "../session/Generations"
 
 // The runs of the actions sent from a screen, and which of them each intent and source shows.
 
@@ -16,8 +18,10 @@ export type Told = ReadonlyArray<ActionRunData>
 export const latestOf = (told: Told): Option.Option<ActionRunData> =>
   Option.map(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty), Arr.max(newest))
 
-/** The runs each intent on each page, and each source, may still tell, and what the
- * state shows of them. */
+/** What the buttons of the screen left said goes with it; what still runs stays: the
+ * runs a newly committed screen shows. */
+export const pendingRuns = (state: State): State["runs"] => state.runs.filter(isPending)
+
 /** The page's summary of an intent: its latest run that may be told, or none. None:
  * no change. */
 const intentPatch = (actions: State["actions"], actionKey: string, run: Option.Option<ActionRunData>): Option.Option<State["actions"]> =>
@@ -39,52 +43,95 @@ const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<Ac
         onNone: () => Option.some([...runs, run]),
         onSome: (before) =>
           Option.map(Option.liftPredicate(run, (run) => run !== before), (run) =>
-            runs.map((other) => Bool.match(other === before, { onTrue: () => run, onFalse: () => other }))),
+            runs.map((other) => (other === before ? run : other))),
       }),
   })
 }
+
+/**
+ * The runs each intent on each page (by its actionKey), and each source, may still
+ * tell, as one value: the latest one not interrupted is the one shown. An older one
+ * settling never speaks for a newer one still running; a newer one interrupted gives
+ * the word back to the one before it. A run that settles lets go of those before it,
+ * which nothing can bring back any more.
+ *
+ * It is of one session (`generation`): another session's runs are never told again.
+ * And its sources' runs are of the screen one navigation committed (`navigation`, as
+ * the state names it): a newer screen keeps only what still runs of them, as it shows.
+ */
+interface Ledger {
+  readonly generation: Generation
+  readonly navigation: NavigationId | undefined
+  readonly byIntent: ReadonlyMap<string, Told>
+  readonly bySource: ReadonlyMap<unknown, Told>
+}
+
+/** A group's runs after a change to them: a group left with none is let go. */
+const retold = <K>(groups: ReadonlyMap<K, Told>, group: K, change: (told: Told) => Told): readonly [ReadonlyMap<K, Told>, Told] => {
+  const told = change(groups.get(group) ?? [])
+  const next = new Map(groups)
+  if (Arr.isReadonlyArrayNonEmpty(told)) next.set(group, told)
+  else next.delete(group)
+  return [next, told]
+}
+
+/** The ledger as it holds for this state, of this session: a session after the one it
+ * was of starts empty, and a screen committed after the one its sources' runs were
+ * told on keeps only what still runs of them. */
+const ledgerFor = (ledger: Ledger, generation: Generation, state: State): Ledger => {
+  if (ledger.generation !== generation) return { generation, navigation: state.navigation, byIntent: new Map(), bySource: new Map() }
+  if (ledger.navigation === state.navigation) return ledger
+  const bySource = new Map<unknown, Told>()
+  for (const [source, told] of ledger.bySource) {
+    const running = told.filter(isPending)
+    if (Arr.isReadonlyArrayNonEmpty(running)) bySource.set(source, running)
+  }
+  return { ...ledger, navigation: state.navigation, bySource }
+}
+
+const told = (run: ActionRunData) => (others: Told): Told =>
+  [...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run]
+const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
 
 /** The runs each intent on each page, and each source, may still tell, and what the
  * state shows of them: the page's summary and the button's run change together, in
  * one publication. */
 export const make = Effect.fnUntraced(function*() {
-  const { now, publishWith } = yield* ScreenState
-
-  // The runs that may still be told, of each intent on each page (by its actionKey)
-  // and of each source: the latest one not interrupted is the one shown. An older
-  // one settling never speaks for a newer one still running; a newer one
-  // interrupted gives the word back to the one before it. A run that settles lets
-  // go of those before it, which nothing can bring back any more.
-  const byIntent = new Map<string, Told>()
-  const bySource = new Map<unknown, Told>()
-  /** A group's runs after a change to them, and the latest of them: a group left
-   * with none is let go. */
-  const retell = <K>(groups: Map<K, Told>, group: K, change: (told: Told) => Told): Option.Option<ActionRunData> => {
-    const told = change(groups.get(group) ?? [])
-    groups.delete(group)
-    for (const some of Option.toArray(Option.liftPredicate(told, Arr.isReadonlyArrayNonEmpty))) groups.set(group, some)
-    return latestOf(told)
-  }
-  const told = (run: ActionRunData) => (others: Told): Told =>
-    [...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run]
-  const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
+  const { now, publishWith, subscribeDrawer } = yield* ScreenState
+  const { generation } = yield* Lifetimes
+  // Changed only inside the state's own change, in the same synchronous step as the
+  // state it goes with, and brought up to each state as it is drawn: the one place it
+  // is kept.
+  const ledger = MutableRef.make<Ledger>({ generation: generation(), navigation: now().navigation, byIntent: new Map(), bySource: new Map() })
+  // A screen committed, or a session followed, lets go at once of what the sources of
+  // the one before said: nothing of theirs is held past their screen.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => subscribeDrawer((state) => {
+      MutableRef.set(ledger, ledgerFor(MutableRef.get(ledger), generation(), state))
+      return Result.succeed(undefined)
+    }, false)),
+    (stop) => Effect.sync(stop),
+  )
 
   /** Publishes a run's intent and source together while its generation is current. */
   const ofSession = (isCurrent: () => boolean) => {
     const show = (actionKey: string, source: Option.Option<unknown>, changeIntent: (others: Told) => Told, changeSource = changeIntent) =>
-      publishWith(({ actions, runs }) => {
-        // The generation, both indexes, and the state are checked and changed in
-        // the same synchronous step, even when this publication had to wait.
+      publishWith((state) => {
+        // The generation, the ledger, and the state are checked and changed in the
+        // same synchronous step, even when this publication had to wait.
         if (!isCurrent()) return Option.none()
-        const ofIntent = retell(byIntent, actionKey, changeIntent)
-        const ofSource = Option.map(source, (source) => ({ source, run: retell(bySource, source, changeSource) }))
-        const nextActions = intentPatch(actions, actionKey, ofIntent)
-        const nextRuns = Option.flatMap(ofSource, ({ source, run }) => sourcePatch(runs, source, run))
-        return Bool.match(Option.isNone(nextActions) && Option.isNone(nextRuns), {
-          onTrue: () => Option.none(),
-          onFalse: () =>
-            Option.some({ actions: Option.getOrElse(nextActions, () => actions), runs: Option.getOrElse(nextRuns, () => runs) }),
+        const before = ledgerFor(MutableRef.get(ledger), generation(), state)
+        const [byIntent, ofIntent] = retold(before.byIntent, actionKey, changeIntent)
+        const ofSource = Option.map(source, (source) => ({ source, retold: retold(before.bySource, source, changeSource) }))
+        MutableRef.set(ledger, {
+          ...before,
+          byIntent,
+          bySource: Option.match(ofSource, { onNone: () => before.bySource, onSome: ({ retold: [bySource] }) => bySource }),
         })
+        const nextActions = intentPatch(state.actions, actionKey, latestOf(ofIntent))
+        const nextRuns = Option.flatMap(ofSource, ({ source, retold: [, runs] }) => sourcePatch(state.runs, source, latestOf(runs)))
+        if (Option.isNone(nextActions) && Option.isNone(nextRuns)) return Option.none()
+        return Option.some({ actions: Option.getOrElse(nextActions, () => state.actions), runs: Option.getOrElse(nextRuns, () => state.runs) })
       }).pipe(Effect.withSpan("Router.showRun"))
 
     return {
@@ -97,19 +144,7 @@ export const make = Effect.fnUntraced(function*() {
     }
   }
 
-  /** What the buttons of the screen left said goes with it; what still runs stays. */
-  const keepPendingRuns = () => {
-    for (const source of Array.from(bySource.keys())) retell(bySource, source, (others) => others.filter(isPending))
-    return now().runs.filter(isPending)
-  }
-
-  /** Another session: no run of the one before is told again. */
-  const clear = () => {
-    byIntent.clear()
-    bySource.clear()
-  }
-
-  return { ofSession, keepPendingRuns, clear }
+  return { ofSession }
 })
 
 export type Runs = Effect.Success<ReturnType<typeof make>>

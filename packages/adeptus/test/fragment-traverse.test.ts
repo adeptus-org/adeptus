@@ -60,7 +60,7 @@ const browser = (at: string) => {
     updateCurrentEntry: () => undefined,
   }
   globals.HTMLElement = class {}
-  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] } }
+  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] }, addEventListener: () => undefined, removeEventListener: () => undefined }
   return { traverse, intercepted }
 }
 

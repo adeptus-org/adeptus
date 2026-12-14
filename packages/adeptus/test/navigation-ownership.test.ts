@@ -138,7 +138,7 @@ it("watches existing history entries immediately and removes their listeners whe
   const added = vi.spyOn(entry, "addEventListener")
   const removed = vi.spyOn(entry, "removeEventListener")
   const browser = Object.assign(new EventTarget(), { currentEntry: entry, entries: () => [entry] })
-  vi.stubGlobal("window", { navigation: browser })
+  vi.stubGlobal("window", { navigation: browser, addEventListener: () => undefined, removeEventListener: () => undefined })
   try {
     await Effect.runPromise(Effect.gen(function*() {
       const backend = yield* Navigation.Navigation

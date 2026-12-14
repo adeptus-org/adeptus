@@ -4,7 +4,8 @@
  * Built over `WebRouter.layer` and `WebRouter.platform`.
  */
 import * as ActionState from "../core/router/actions/ActionState"
-import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, MutableRef, Schema } from "effect"
+import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, MutableRef, Schema, Scope } from "effect"
+import type { Blocker } from "../core/Navigation"
 import type { Loads } from "../core/loads/Loads"
 import * as Session from "../core/Session"
 import { define } from "../dom/DefineApp"
@@ -70,6 +71,9 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
   readonly back: () => Promise<void>
   readonly forward: () => Promise<void>
   readonly reload: () => Promise<void>
+  /** Refuses the navigations `blocker` says to (`router.block`) until the function it
+   * gives back is called. */
+  readonly block: (blocker: Blocker) => () => void
   readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
   /** The latest action sent by an element (a button, or a form), now: typed by the
    * actions of the routes. */
@@ -139,6 +143,8 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
   const router = Context.get(context, app.router)
   // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
+  /** The blockers the app holds (`block`): let go of when it is disposed. */
+  const blocking = Scope.makeUnsafe()
   /** What a command rejects with: interrupted by the app's own closing, it says so. */
   const rejection = (cause: Cause.Cause<unknown>): unknown =>
     Bool.match(MutableRef.get(disposed) && Cause.hasInterruptsOnly(cause), {
@@ -160,13 +166,20 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
     back: () => command(router.back),
     forward: () => command(router.forward),
     reload: () => command(router.reload),
+    block: (blocker) => {
+      // Held in a scope of its own, closed by the function given back, or with the app.
+      if (MutableRef.get(disposed)) return () => undefined
+      const held = Scope.forkUnsafe(blocking)
+      Effect.runSync(Scope.provide(router.block(blocker), held))
+      return () => void Effect.runFork(Scope.close(held, Exit.void))
+    },
     subscribe: router.subscribe,
     actionState: (source) => ActionState.of(router.snapshot(), source),
     onAction: (source, listener) => ActionState.listen(router, source, listener),
     snapshot: router.snapshot,
     dispose: () => {
       MutableRef.set(disposed, true)
-      return runtime.dispose()
+      return Effect.runPromise(Scope.close(blocking, Exit.void)).then(() => runtime.dispose())
     },
   }
 }

@@ -63,6 +63,8 @@ export type {
 } from "./core/route/Route"
 export type { MountedRoute } from "./core/route/Mount"
 export { Router } from "./core/router/Router"
+export { NavigationAttempt } from "./core/Navigation"
+export type { Blocker } from "./core/Navigation"
 export * as ActionState from "./core/router/actions/ActionState"
 export {
   ActionRun,

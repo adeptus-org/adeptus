@@ -8,7 +8,7 @@ import { SessionIdentity } from "../Session"
 import type { DataKey } from "../Ids"
 import { appServices } from "../effect/services"
 import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
-import { changesFragment, Navigation } from "../Navigation"
+import { changesFragment, Navigation, NavigationAttempt } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
 import { dataKeyOfMatch } from "../cache/CacheKey"
@@ -73,7 +73,7 @@ export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
     Config.Startup.Client({ hydrate: Option.fromUndefinedOr(options.hydrate) })), ({ router }) => router)
 
 type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "subscribe" | "subscribeRenderer" | "link" | "servicesOf" | "services" | typeof dataKeyOfMatch>
+  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "block" | "subscribe" | "subscribeRenderer" | "link" | "servicesOf" | "services" | typeof dataKeyOfMatch>
   & Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the already authorized branch and its Layers. */
@@ -93,6 +93,7 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
   back: router.back,
   forward: router.forward,
   urlAt: router.urlAt,
+  block: router.block,
   subscribe: router.subscribe,
   subscribeRenderer: router.subscribeRenderer,
   link: router.link,
@@ -237,7 +238,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
   const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
     operations.awaitOperation(address(url), (token) => {
-      navigateBackend(url, history, { token, key: Option.getOrNull(key) })
+      navigateBackend(url, history, { token, key: Option.getOrNull(key), unblocked: true })
     }).pipe(
       // The publication carried by this attempt, even when another navigation has since drawn.
       Effect.mapError((failure) => failure instanceof NavigationAborted
@@ -265,18 +266,25 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     } = {}) {
       const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
       const href = address(url)
+      const from = backend.currentUrl()
+      const fragment = changesFragment(from, url)
+      const elsewhere = !claims(url)
+      // As the history would enter it: in place of the entry it is at, or after it.
+      const kind = history === "replace" || (history === "auto" && url.href === from.href) ? "replace" : "push"
       return yield* Matching.value({
         closed: scope.state._tag === "Closed",
-        fragment: changesFragment(backend.currentUrl(), url),
-        document: !claims(url),
+        fragment,
+        blocked: !fragment && backend.blocks(NavigationAttempt.cases.Navigate.make({ url, kind, document: elsewhere })),
+        document: elsewhere,
       }).pipe(
         Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Tree>>> =>
           Effect.fail(new NavigationAborted({ href }))),
         Matching.when({ fragment: true }, () => navigateFragment(url, history)),
+        Matching.when({ blocked: true }, () => Effect.fail(new NavigationAborted({ href, reason: "blocked" }))),
         // Not the router's: the browser loads it as a document.
         Matching.when({ document: true }, () =>
           Effect.sync((): DocumentLoad => {
-            backend.navigate(url.href, { history, info: {} })
+            backend.navigate(url.href, { history, info: { unblocked: true } })
             return { _tag: "DocumentLoad", href }
           })),
         Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
@@ -287,6 +295,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     forward: Effect.sync(() => backend.traverse(1)),
     urlAt: backend.urlAt,
     reload: Effect.sync(() => backend.reload({})),
+    block: backend.block,
     retryResource: resources.retryResource,
     [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
     servicesOf: (part) => Option.map(shownOwner(now().screen, part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),

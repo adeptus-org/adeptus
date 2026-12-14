@@ -15,7 +15,7 @@ Define each page once—its URL, typed data loader, and HTML view. On a direct v
 - **Typed end to end.** Route params, links (`page.href`), loaders, queries, and actions are type-checked from the same page definition.
 - **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
 - **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
-- **No heavy UI runtime required.** Ships a lightweight template renderer and optional headless controls (`@adeptus/ui`) without requiring React.
+- **No UI framework required.** Ships its own template renderer and optional headless controls (`@adeptus/ui`) instead of React. The browser runs Effect and the router: a starter app's client is about 150 KB of gzipped JavaScript.
 - **Built-in observability.** Trace requests, caching, and navigation transitions across server and browser with `@adeptus/devtools`.
 
 ## Quick start

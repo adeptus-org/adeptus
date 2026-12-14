@@ -2,7 +2,7 @@
 // is left: only the button's own run names it, and that goes with the screen.
 import { setFlagsFromString } from "node:v8"
 import { runInNewContext } from "node:vm"
-import { Effect, Layer } from "effect"
+import { Deferred, Effect, Fiber, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
@@ -38,5 +38,40 @@ describe("the source of a run that is done", () => {
         gc()
       }
       expect(sent.ref.deref()).toBeUndefined()
+    })).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless)))))
+})
+
+describe("a button's run before a screen was committed", () => {
+  it("never speaks again for it once the run after it is interrupted", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const gate = yield* Deferred.make<void>()
+      const counter = Route.define({
+        id: "counter",
+        load: () => Effect.succeed(0),
+        actions: ({ action }) => ({
+          save: action({ run: () => Effect.succeed("saved") }),
+          slow: action({ run: () => Effect.as(Deferred.await(gate), "slow") }),
+        }),
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: counter }, { path: "/other", route: other }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* router.firstScreen
+      const button = {}
+      const form = (intent: string) => {
+        const data = new FormData()
+        data.set("intent", intent)
+        return data
+      }
+      yield* router.submit("/", form("save"), button)
+      const running = yield* Effect.forkChild(router.submit("/", form("slow"), button))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().runs.map((run) => run.status)).toEqual(["pending"]))
+      // Another screen is committed: the button's done run goes with the screen before.
+      yield* router.navigate("/other")
+      expect(router.snapshot().runs.map((run) => run.intent)).toEqual(["slow"])
+      yield* Fiber.interrupt(running)
+      expect(router.snapshot().runs).toEqual([])
     })).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless)))))
 })

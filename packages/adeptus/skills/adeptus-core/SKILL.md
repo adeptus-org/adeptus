@@ -60,6 +60,7 @@ Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. R
 - The `view` draws loaded data. `Page.component({ state }, draw)` owns local state. `uses` and `follows` subscribe to services such as `RouterStatus`.
 - Allocate services that live with a page or layout in `provides`. A factory receives the decoded params.
 - Use `Page.ref` for browser objects that need an element and cleanup. Never read browser services in a loader.
+- Keep unsaved changes with the `block` of `Navigator` inside a `Page.ref` on the form: the blocker is held while the element exists, asked synchronously before each navigation (`Navigate` or `Unload`), and refuses the ones it returns true for. Fragments, actions, redirects and the navigation after a saved action are never asked.
 
 ## 5. Check
 

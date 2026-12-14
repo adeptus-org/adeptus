@@ -3,7 +3,8 @@
  * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
  * a `Router.Service` gives. `Router.make` builds one.
  */
-import type { Context, Effect, Fiber, Option, Result, Stream } from "effect"
+import type { Context, Effect, Fiber, Option, Result, Scope, Stream } from "effect"
+import type { Blocker } from "../Navigation"
 import type { StoreShape } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
@@ -70,6 +71,18 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
   readonly urlAt: (delta: number) => Option.Option<URL>
   /** Loads the screen again from the network. */
   readonly reload: Effect.Effect<void>
+  /**
+   * Refuses the navigations `blocker` says to for as long as the scope lasts: unsaved
+   * changes, say. It is asked synchronously, before anything of a navigation runs, with
+   * where it goes (`Navigate`), or with `Unload` when the browser leaves the page by
+   * itself (the tab closes, an address is typed), where only the browser's own prompt
+   * can ask the reader. A refused `navigate` fails with `NavigationAborted` whose
+   * `reason` is `"blocked"`; a refused link, form, Back or Forward leaves the URL
+   * and the screen where they are. Fragments of the page, actions, redirects and the
+   * navigation a saved action leads to are never asked. A Back the browser does not let
+   * the page cancel goes on.
+   */
+  readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
   readonly submit: (
     href: string,
     formData: FormData,
