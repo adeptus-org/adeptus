@@ -7,7 +7,7 @@ import { FormAction, Query, Route } from "../src"
 import { Navigation } from "../src/advanced"
 import * as Caches from "../src/cache"
 import { ServerRouter } from "../src/server"
-import { Navigator, Page, RouterStatus, WebRouter } from "../src/web"
+import { Form, Navigator, Page, RouterStatus, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { testCache } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -332,7 +332,7 @@ it("resets only the submitting form on success and preserves edits made in fligh
       ui.el("div", {}, ...["one", "two"].map(name =>
         ui.el("form", { id: name },
           ui.el("input", { name: "title", value: "initial" }),
-          ui.el("button", { ...page.intent("save"), ref: Page.resetOnSuccess() }, "Save"))))) } } },
+          ui.el("button", { ...page.intent("save"), ref: Form.resetOnSuccess() }, "Save"))))) } } },
   })
   const mounted = await Effect.runPromise(
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
