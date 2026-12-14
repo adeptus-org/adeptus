@@ -98,10 +98,11 @@ export const listen = (deps: {
       const url = new URL(event.destination.url)
       // The replay of a decision that was waiting: this event carries it on.
       const resumed = attempts.resumedBy(event.info)
-      const fragment = event.hashChange && event.navigationType !== "traverse" && event.destination.sameDocument
+      const fragment = event.hashChange && event.destination.sameDocument
       const interceptable = event.canIntercept && event.downloadRequest === null && !event.defaultPrevented
-      // A fragment of the same document is the browser's: what was waiting goes on.
-      if (interceptable && fragment) return attempts.resumeWaiting()
+      // A fragment of the same document is the browser's, its scroll too: the page stays.
+      // Pressed, what was waiting goes on; Back or Forward to it leaves it behind.
+      if (interceptable && fragment) return event.navigationType === "traverse" ? attempts.replaced() : attempts.resumeWaiting()
       // A form the router runs as an action: the URL and the history stay as they are.
       const acted = interceptable && event.formData !== null && event.cancelable && handler.claims(url) &&
         handler.acts?.(url, event.formData, sourceKey(event), event.sourceElement ?? null) === true
