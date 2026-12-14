@@ -126,7 +126,8 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
-    let server: ServerTiming | undefined
+    // What the server measured of this run, when it said: told with the run once it ends.
+    const server = MutableRef.make(Option.none<ServerTiming>())
     const destination = MutableRef.make(Option.none<URL>())
     type Update =
       | { readonly status: "pending" }
@@ -141,7 +142,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
       // go with its screen. Both change in one publication.
       return Effect.andThen(
         journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status,
-          ...(status === "pending" ? { fields } : {}), ...(server ? { server } : {}) }),
+          ...(status === "pending" ? { fields } : {}), ...Option.match(MutableRef.get(server), { onNone: () => ({}), onSome: (timing) => ({ server: timing }) }) }),
         tell(actionKey, source, run),
       )
     }
@@ -192,7 +193,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         const request = action[contractOf]
           ? Effect.provideService(prepared.run, ReceiveRedirect, to => MutableRef.set(destination, Option.some(to)))
           : prepared.run
-        const submit = timings ? Effect.provideService(request, ReceiveTiming, timing => { server = timing }) : request
+        const submit = timings ? Effect.provideService(request, ReceiveTiming, timing => MutableRef.set(server, Option.some(timing))) : request
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(Effect.exit(restore(Effect.scoped(
             Bool.match(chaos.enabled, {
