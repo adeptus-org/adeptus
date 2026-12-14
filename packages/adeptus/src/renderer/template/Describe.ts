@@ -21,16 +21,9 @@ import { definitionOf, identify, matchingParent, positionOf, resolveRoot, type P
 import type { Attributes, TemplateNode, TemplateRoot } from "./Nodes"
 import type { ComponentTemplateMeta, InspectedDescription, RegionDescriptionMeta, TemplateTemplateMeta } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
+import type { Kept } from "./Kept"
 
 type State = ResourceState<unknown, unknown>
-
-/** A region's last drawn branch: kept while its state is the same, so a sibling's
- * change does not draw it again. */
-interface CachedBranch {
-  readonly state: State
-  readonly children: ReadonlyArray<Description>
-}
-export type BranchCache = MutableHashMap.MutableHashMap<RegionId, CachedBranch>
 
 /** What a state shows: compared by identity, as the router keeps it. */
 const shownOf: (state: State) => unknown = Match.valueTags({
@@ -41,14 +34,15 @@ const shownOf: (state: State) => unknown = Match.valueTags({
 const sameState = (a: State, b: State): boolean => a === b || (a._tag === b._tag && shownOf(a) === shownOf(b))
 
 /** Where a description is written for: the render that adopts it, its scope within
- * that render (what its regions' ids begin with), and the branches it may keep. */
+ * that render (what its regions' ids begin with), and what its mount keeps of the
+ * drawing before (`Kept`). */
 export interface Writing {
   readonly inspecting?: boolean
   /** An HTML-only write never reconciles a prior mount. */
   readonly server?: boolean
   readonly render: Option.Option<RenderId>
   readonly prefix: string
-  readonly cache: Option.Option<BranchCache>
+  readonly cache: Option.Option<Kept>
   /** Regions already described by the enclosing page: preserved untouched when a
    * component that follows refs re-draws itself (`live.again()`). */
   readonly preservedRegions?: ReadonlyMap<Region<unknown, unknown>, RegionId> | undefined
@@ -161,12 +155,34 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
         return Result.succeed(joined(children))
       })
 
+  /** What under the element being described cannot be kept by its node alone: a
+   * region (its state is its own), or a component that draws itself again or holds
+   * local state. Counted as they are met. */
+  let unkept = 0
+
+  /** A keyed element is described once for as long as it is the very same node: what
+   * it describes to depends on nothing else, unless something under it cannot be kept. */
   const element = (
+    source: TemplateRoot<unknown, unknown>, within: Within, prior: Prior | undefined, slot: Position,
+  ): Result.Result<ElementDescription, InvalidTemplate> => {
+    const keeping = Option.filter(writing.cache, () => writing.inspecting !== true && source._tag === "Element" && source.attrs.key !== undefined)
+    if (Option.isNone(keeping) || source._tag !== "Element") return described(source, within, prior, slot)
+    const cache = keeping.value
+    const known = cache.described(source)
+    if (Option.isSome(known)) return Result.succeed(known.value)
+    const before = unkept
+    return Result.tap(described(source, within, prior, slot), (description) => {
+      if (unkept === before) cache.keepDescribed(source, description)
+    })
+  }
+
+  const described = (
     source: TemplateRoot<unknown, unknown>, within: Within, prior: Prior | undefined, slot: Position,
   ): Result.Result<ElementDescription, InvalidTemplate> => {
     const { node, definition, key, position, owner } = resolveRoot(source, slot, prior)
     const before = matchingParent(prior, node, position)
     const live = Option.fromNullishOr(liveNodes.get(node))
+    if (Option.isSome(live) || owner !== undefined) unkept++
     // What only an inspector reads: carried on, only while one is.
     const inspected = writing.inspecting === true ? inspectedOf(node.inspected?.component, source.inspected?.template, slot) : undefined
     // What a component that follows refs draws is the component's, wherever it is.
@@ -270,16 +286,14 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     const branch = (child: TemplateNode<unknown, unknown>) => visitAll([child], "region", before)
     regions.push({ name, id, html: (next) => Effect.flatMap(node.patch(next), (child) =>
       Effect.fromResult(Result.map(branch(child), (children) => children.map((desc) => htmlOf(desc)).join("")))) })
-    const kept = Option.filter(
-      Option.flatMap(writing.cache, (cache) => MutableHashMap.get(cache, id)),
-      (cached) => sameState(cached.state, state),
-    )
+    unkept++
+    const kept = Option.flatMap(writing.cache, (cache) => cache.branch(id, (cached) => sameState(cached, state)))
     const children = Option.match(kept, {
       // The very nodes it was drawn with: the element that holds them is told nothing
       // changed, so a component among them that has since drawn itself again stays as it is.
-      onSome: (cached) => Result.succeed(cached.children),
+      onSome: (cached) => Result.succeed(cached),
       onNone: () => Result.tap(branch(node.current()), (drawn) => {
-        for (const cache of Option.toArray(writing.cache)) MutableHashMap.set(cache, id, { state, children: drawn })
+        for (const cache of Option.toArray(writing.cache)) cache.keepBranch(id, { state, children: drawn })
       }),
     })
     return Result.flatMap(
@@ -339,11 +353,13 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     }
   }
 
-  const preservedRegion = (node: Region<unknown, unknown>, id: RegionId, slot: Position): Result.Result<ElementDescription, InvalidTemplate> =>
-    Result.map(
+  const preservedRegion = (node: Region<unknown, unknown>, id: RegionId, slot: Position): Result.Result<ElementDescription, InvalidTemplate> => {
+    unkept++
+    return Result.map(
       element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, "data-router-region": id }, children: [] }, "region", undefined, slot),
       (wrapper) => ({ ...wrapper, children: [], preserveChildren: true }),
     )
+  }
 
   const visit = (node: TemplateNode<unknown, unknown>, within: Within, parent: Prior | undefined, slot: Position): Result.Result<ReadonlyArray<Description>, InvalidTemplate> =>
     Match.valueTags(node, {
@@ -367,10 +383,8 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     })
 
   return Result.map(element(root, "page", previous, index), (node) => {
-    // A region no longer drawn takes its kept branch with it.
-    for (const cache of Option.toArray(writing.cache)) {
-      for (const id of Array.from(MutableHashMap.keys(cache)).filter((one) => !used.has(one))) MutableHashMap.remove(cache, id)
-    }
+    // A region, a component or an element no longer drawn takes what was kept of it along.
+    for (const cache of Option.toArray(writing.cache)) cache.settle(used)
     return { node, regions }
   })
 }

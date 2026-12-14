@@ -1,9 +1,10 @@
-import { Boolean as Bool, Effect, Option, Stream, SubscriptionRef } from "effect"
+import { Boolean as Bool, Context, Effect, Option, Stream, SubscriptionRef } from "effect"
 import { aborted } from "../../core/effect/signals"
 import { followedAfter } from "../view/Followers"
 import { heldNow, resolveUses } from "../view/ViewServices"
 import type { Follows, HeldBy, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
 import { inspectedValue } from "./Inspect"
+import { KeptDrawing } from "./Kept"
 import { definitionOf, hostDefinition, nestedOwner } from "./Identity"
 import { localCells, type LocalState } from "./LocalState"
 import { componentRegions, liveNodes } from "./Nodes"
@@ -72,6 +73,13 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  * `state` initializes private state per mount. The draw sees a snapshot at
  * `ui.state.value`. Return `ui.state.set(value)` or `ui.state.update(fn)` from an
  * event to change it. A key on the call replaces sibling position for identity.
+ *
+ * A keyed component without `state`, called again in the same mounted page with the
+ * very same props (each compared by identity) and following the same values, is not
+ * drawn again: its last root is kept, and with it its description and its elements.
+ * So a long list whose rows are keyed components given the row objects draws again only
+ * the rows given anew. The draw must read nothing but its props, services and followed
+ * values, as above.
  *
  * Its element stays while it is drawn again, as any element of a template described
  * again does: only what changed of it is written. It draws no resource's region
@@ -189,7 +197,19 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       }
       return rooted()
     }
-    if (plain(draw)) return render((props, inner, now) => draw(props, services, inner, now))
+    if (plain(draw)) {
+      const drawn = () => render((props, inner, now) => draw(props, services, inner, now))
+      // What it draws is a function of its props, its services and what it follows:
+      // a keyed one given the very same values draws the very same root, kept by its mount.
+      // Not while an inspector may replace its props.
+      const key = given.key
+      if (key === undefined || value !== undefined) return drawn()
+      return Option.match(Context.get(level, KeptDrawing), {
+        onNone: drawn,
+        // The refs themselves too: the root it drew follows those it was drawn with.
+        onSome: (drawing) => drawing.component(definition, key, [props, selected.refs, heldNow(selected.refs)], drawn),
+      })
+    }
     const get = Option.getOrThrow(cells)
     const boundary: Component<N, CN> = {
       _tag: "Component",
