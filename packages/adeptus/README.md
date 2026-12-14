@@ -119,16 +119,17 @@ Keep database connections, credentials and write implementations in `src/entry.s
 ```ts
 import { createServerEntry } from "@adeptus/core/server"
 import { app, queries } from "./app"
-import { actions, servicesFor } from "./services.server"
+import { actions, appServices, servicesFor } from "./services.server"
 
-export const { render, handleRequest, apiPrefixes } = createServerEntry(app, {
+export const { render, handleRequest, apiPrefixes, dispose } = createServerEntry(app, {
   queries, actions,
+  appLayer: appServices,
   requestLayer: request => servicesFor(request),
   scriptNonce: import.meta.env.PROD,
 })
 ```
 
-The entry handles documents, query endpoints and bound form actions. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
+The entry handles documents, query endpoints and bound form actions. `appLayer` is built once and released by `dispose`; the request layer is built for each request over it. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
 
 For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls its own scripts and styles. Include `<!--router-view-->` in `#view` and `<!--router-tail-->` after it. Point the module script at `/__adeptus/client.js` to keep the generated client.
 
@@ -254,7 +255,22 @@ For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "rep
 
 ### Supply services per request
 
-If a handler requires a service, export `services` from `src/app.server.ts`. It accepts an Effect Layer or a function from the current `Request` to a Layer. The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+Server services have two lifetimes. Export them from `src/app.server.ts`:
+
+- `appLayer` is built once, on the server's first request, and released when the server shuts down (the entry's `dispose`). Use it for a database pool, an HTTP client, configuration, or the app's `Logger` and `Tracer`, which the framework's own logs use too.
+- `services` is built for each request and released after its response body ends, including streamed entries. It accepts an Effect Layer or a function from the current `Request` to a Layer, and can use what `appLayer` provides. A Layer it shares with `appLayer` is not built again. Use it for the session, the caller's permissions or a client authorized for the current user.
+
+```ts
+// src/app.server.ts
+import { Layer } from "effect"
+import { Database } from "./database.server"
+import { Accounts } from "./accounts.server"
+
+export const appLayer = Database.layer
+export const services = (request: Request) => Accounts.forRequest(request)
+```
+
+The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here; `dispose` runs after the application's services are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
 
 For an interchangeable set of writers, replace the action module above with this version.
 
@@ -426,7 +442,7 @@ A layout shares its services across children. A page keeps its services while it
 
 The data cache has an independent lifetime. Include every input that changes a query result in its arguments. Recreating a Layer alone does not invalidate cached data.
 
-The server builds services per request. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
+The server builds route and `requestLayer` services per request, and `appLayer` services once. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 

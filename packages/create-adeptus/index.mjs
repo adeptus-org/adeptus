@@ -19,10 +19,10 @@ Choose a new or empty directory. Omit the template to choose interactively.
 Requires Node.js ${pkg.engines.node}. Run npm install and npm run dev in the new directory.`
 
 const nextSteps = {
-  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once for the server, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
   static: "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
-  cloudflare: "Edit `src/app.server.ts` for request services. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
+  cloudflare: "Edit `src/app.server.ts`: `appLayer` for services the Worker keeps, `services` for each request. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
 }
 
 function readme(name, template) {
@@ -149,7 +149,7 @@ function create({ folder, template, core }) {
     files["src/app.ts"] += "\nexport const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]\n"
   }
   if (template === "cloudflare") {
-    files["src/app.server.ts"] = 'import { Layer } from "effect"\n\nexport const services = Layer.empty\n'
+    files["src/app.server.ts"] = 'import { Layer } from "effect"\n\n// Built once for the server and released on shutdown: pools, clients, the app Logger.\nexport const appLayer = Layer.empty\n// Built for each request over appLayer: a session, a client for the current user.\nexport const services = Layer.empty\n'
     files["worker.ts"] = read("worker.ts.template")
     files["cloudflare.config.ts"] = read("cloudflare.config.ts").replace("adeptus-project", name)
     files["index.html"] = read("index.html")

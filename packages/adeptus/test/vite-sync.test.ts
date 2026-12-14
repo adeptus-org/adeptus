@@ -95,6 +95,14 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   syncActions(root)
   const valid = check()
   expect(valid.status, valid.stdout + valid.stderr).toBe(0)
+  // The same service, built once for the application instead of for each request.
+  writeFileSync(join(src, "app.server.ts"), `
+    import { Layer } from "effect"
+    import { Writer } from "./save.actions.server"
+    export const appLayer = Layer.succeed(Writer, true)
+  `)
+  const shared = check()
+  expect(shared.status, shared.stdout + shared.stderr).toBe(0)
 })
 
 it("uses optional request services and keeps a custom entry in control", () => {

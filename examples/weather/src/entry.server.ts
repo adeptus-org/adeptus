@@ -13,10 +13,11 @@ const status = ({ kind }: WeatherError) => Match.value(kind).pipe(
   Match.exhaustive,
 )
 
-export const { render, handleRequest, apiPrefixes } = createServerEntry(app, {
+export const { render, handleRequest, apiPrefixes, dispose } = createServerEntry(app, {
   queries,
   queryStatus: status,
-  requestLayer: () => weatherReads,
+  // Stateless reads over one HTTP client: built once for the server.
+  appLayer: weatherReads,
   cache: Cache.memory,
   scriptNonce: import.meta.env.PROD,
 })
