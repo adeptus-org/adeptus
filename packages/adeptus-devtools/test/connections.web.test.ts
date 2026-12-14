@@ -39,7 +39,7 @@ const withPanel = (mode: "docked" | "popout",
   const controls = { ...Controls.inert, command: vi.fn() }
   const panel = yield* Panel.mount(document, controls, { open: true, mode })
   const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-  panel.replaceEvents?.(orbit)
+  panel.replaceEvents(orbit)
   yield* Effect.promise(() => test(root, panel, controls))
 })))
 
@@ -128,7 +128,7 @@ describe("Connections panel", () => {
       })
       button(root, "Inspect preceding gap")!.click()
       await eventually(() => expect(gap(root)?.getAttribute("aria-pressed")).toBe("true"))
-      panel.replaceEvents?.(orbit.slice(-6))
+      panel.replaceEvents(orbit.slice(-6))
       await eventually(() => {
         expect(channels(root)).toHaveLength(2)
         expect(query(root).value).toBe("")

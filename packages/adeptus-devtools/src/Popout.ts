@@ -77,7 +77,7 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   controller = yield* Channel.attachPopout(port, {
     onTabsChanged: (tabs, selectedTabId, connected, lastSeen) => {
       Bool.match(!connected || selectedTabId !== selected, {
-        onTrue: () => panel.setPicked?.(null),
+        onTrue: () => panel.setPicked(null),
         onFalse: constVoid,
       })
       Bool.match(selectedTabId === selected, {
@@ -102,15 +102,15 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
     onSnapshot: feed.onSnapshot,
     onDiff: (fromSeq, toSeq, diffs) => {
       diffCache.set(`${fromSeq}:${toSeq}`, diffs)
-      panel.refreshDiff?.()
+      panel.refreshDiff()
     },
     onImpacted: (keys) => {
       panel.impacted(keys)
     },
-    onInstances: snapshot => panel.setInstances?.(snapshot),
-    onVisibility: (handleId, status) => panel.setHighlightStatus?.(handleId, status),
+    onInstances: snapshot => panel.setInstances(snapshot),
+    onVisibility: (handleId, status) => panel.setHighlightStatus(handleId, status),
     onPicked: (info) => {
-      panel.setPicked?.(info)
+      panel.setPicked(info)
     },
     onDockBack: () => {
       options.onClose?.()

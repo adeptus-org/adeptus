@@ -55,7 +55,7 @@ describe("@adeptus/devtools (@adeptus/ui powered)", () => {
       expect(shadow.textContent).toContain("Fit navigation")
 
       // Verify Element X-Ray right pane with ancestor tree + conditional Render State + hidden badge
-      panel.setPicked?.({
+      panel.setPicked({
         selector: "div.detail-hero",
         tagName: "div",
         routeId: "project.edit",
@@ -105,7 +105,7 @@ describe("@adeptus/devtools (@adeptus/ui powered)", () => {
       expect(shadow.querySelector("[role='switch']")).not.toBeNull()
 
       // Verify Effect Cause explorer renders typed Fail vs Die cleanly in Event pane
-      panel.setPicked?.(null)
+      panel.setPicked(null)
       panel.event({
         _tag: "LoaderEnded",
         seq: 3,
