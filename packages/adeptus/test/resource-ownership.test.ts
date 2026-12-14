@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter, Stream, Option } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter, Stream, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
@@ -382,8 +382,9 @@ it("a failing renderer cannot strand the resource it was just told is loading", 
     const unwatch = router.subscribeRenderer(({ screen }) => {
       if (!failed && screen._tag === "Ready" && screen.resources.label?._tag === "Loading") {
         failed = true
-        throw new Error("broken loading component")
+        return Result.fail(new Error("broken loading component"))
       }
+      return Result.succeed(undefined)
     })
     yield* router.store.set(Store.key("document", Schema.String), "changed")
     yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" &&

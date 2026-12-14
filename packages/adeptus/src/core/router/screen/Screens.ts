@@ -27,7 +27,8 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     onTrue: () => (next: State, previous: State) => freezeState(carryOperation(next), previous),
     onFalse: () => freezeState,
   })
-  const drawers = new Map<(state: State) => void, boolean>()
+  /** Each drawer says whether it drew: a renderer's failure is a value, never thrown. */
+  const drawers = new Map<(state: State) => Result.Result<void, unknown>, boolean>()
   const scope = yield* Scope.Scope
   /** Background work behind the screen on display: interrupted when another screen takes its place. */
   const screenFibers = yield* FiberSet.make<unknown, unknown>()
@@ -82,9 +83,9 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     const again = Option.exists(MutableRef.getAndSet(lastDrawn, Option.some(state)), (last) => last === state)
     // The drawers themselves, not a copy of them: one a drawing adds or removes is
     // heard in this very step.
-    const heard: Iterable<readonly [(state: State) => void, boolean]> = Bool.match(again, { onTrue: () => [], onFalse: () => drawers })
+    const heard: Iterable<readonly [(state: State) => Result.Result<void, unknown>, boolean]> = Bool.match(again, { onTrue: () => [], onFalse: () => drawers })
     const failures = Arr.fromIterable(Iterable.flatMap(heard, ([drawer, renders]) =>
-      Option.toArray(Option.map(Result.getFailure(Result.try(() => drawer(state))), (error) => ({ renders, error })))))
+      Option.toArray(Option.map(Result.getFailure(drawer(state)), (error) => ({ renders, error })))))
     return {
       render: Option.map(Arr.findFirst(failures, (failure) => failure.renders), (failure) => Cause.die(failure.error)),
       observers: failures.filter((failure) => !failure.renders).map((failure) => failure.error),

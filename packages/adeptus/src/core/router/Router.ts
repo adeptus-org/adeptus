@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Result, Scope, Stream, SubscriptionRef } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -242,8 +242,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
-  const subscribe = (renders: boolean) => (listener: (state: RouterState<Rt | AsLayout<Layouts>>) => void) => {
-    const draw = (state: State) => listener(typed(state))
+  const subscribe = (draw: (state: State) => Result.Result<void, unknown>, renders: boolean) => {
     drawers.set(draw, renders)
     return () => drawers.delete(draw)
   }
@@ -253,8 +252,9 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     state: Effect.map(SubscriptionRef.get(ref), typed),
     changes: Stream.map(SubscriptionRef.changes(ref), typed),
     snapshot: () => typed(now()),
-    subscribe: subscribe(false),
-    subscribeRenderer: subscribe(true),
+    // An observer is app code: what it throws is logged, and the commit goes on.
+    subscribe: (listener) => subscribe((state) => Result.try(() => listener(typed(state))), false),
+    subscribeRenderer: (render) => subscribe((state) => render(typed(state)), true),
     navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "auto", key }: {
       readonly key?: string
       readonly history?: Types.NavigateHistory
