@@ -16,7 +16,7 @@ import { colorOf, spanColorOf } from "./TraceColors"
 type Selection = {
   readonly store: DevtoolsStoreShape
   readonly timeline: TimelineShape
-  readonly entries: ReadonlyArray<TimelineEntry>
+  readonly entries: Iterable<TimelineEntry>
   readonly chain: ReadonlySet<TimelineEntry["raw"]>
   readonly selectedEntry: TimelineEntry | undefined
   readonly travelling: number | undefined

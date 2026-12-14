@@ -9,7 +9,9 @@ import { Page } from "@adeptus/core/web"
 import { ScrollArea, SegmentedControl, Tabs } from "@adeptus/ui"
 import { drives } from "../Controls"
 import { DevtoolsStore } from "../Store"
-import { buildGroups, navigationGroups } from "../TimelineGroups"
+import { navigationGroups } from "../TimelineGroups"
+import { TimelineIndex } from "../TimelineIndex"
+import { Overhead } from "../Overhead"
 import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape } from "../Store"
 import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
@@ -128,7 +130,7 @@ const renderEventDetailBody = (
   timeline: TimelineShape,
   entry: TimelineEntry,
   wide: boolean,
-  entries: ReadonlyArray<TimelineEntry>,
+  entries: Iterable<TimelineEntry>,
 ): TemplateElement<never, never> => {
   const base = Bool.match(wide, { onTrue: () => "sec", onFalse: () => "ev-detail" })
   const detail = Match.value(entry.raw).pipe(
@@ -632,18 +634,19 @@ const renderElementBody = (
 // Journal bursts update only the event label while the user edits an element.
 export const InspectedEvent = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
-    follows: ({ timeline }) => ({
-      selectedEntry: timeline.selectedEntry, entries: timeline.entries, navigationEntry: timeline.navigationEntry,
+    uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, overhead: Overhead },
+    follows: ({ timeline, index }) => ({
+      selectedEntry: timeline.selectedEntry, recording: index.state, navigationEntry: timeline.navigationEntry,
       diffRevision: timeline.diffRevision,
     }),
   },
-  ({ label }: { label?: boolean }, { store, timeline }, ui, { selectedEntry, entries: log, navigationEntry }) => {
-    const entries = log.items
+  ({ label }: { label?: boolean }, { store, timeline, overhead }, ui, { selectedEntry, recording, navigationEntry }) => {
+    overhead.redrawing()
+    const entries = recording.rows
     const target = Bool.match(store.mainTabs.instance.api.getValue() === "navigation", {
       onFalse: () => selectedEntry ?? entries.at(-1),
       onTrue: () => {
-        const { current } = navigationGroups(buildGroups(entries), navigationEntry)
+        const { current } = navigationGroups(recording.groups.all(), navigationEntry)
         return current?.group.items.find(e => e === selectedEntry) ?? current?.end ?? current?.start
       },
     })
@@ -768,5 +771,5 @@ export const inlineEventDetail = (
   store: DevtoolsStoreShape,
   timeline: TimelineShape,
   entry: TimelineEntry,
-  entries: ReadonlyArray<TimelineEntry>,
+  entries: Iterable<TimelineEntry>,
 ) => renderEventDetailBody(ui, store, timeline, entry, false, entries)

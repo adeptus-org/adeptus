@@ -13,6 +13,7 @@ import { Selection } from "./Selection"
 import { DevtoolsStore } from "./Store"
 import type { DevtoolsControls } from "./Store"
 import { Timeline } from "./Timeline"
+import { TimelineIndex } from "./TimelineIndex"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
 import { fromRules, type Redaction } from "./ReproPack"
 import { devtoolsCss } from "./Styles"
@@ -22,7 +23,7 @@ import { DevtoolsShell } from "./ui/Shell"
 type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]>
 
 /** Everything a mounted panel's views use. */
-export type PanelServices = DevtoolsStore | Timeline | Selection | Lab | Overhead
+export type PanelServices = DevtoolsStore | Timeline | TimelineIndex | Selection | Lab | Overhead
 
 export interface Panel {
   readonly setRunStatus: (message: string) => void
@@ -81,7 +82,7 @@ export const services = (options: {
   readonly controls: DevtoolsControls
   readonly redaction: Redaction
 }): Layer.Layer<PanelServices> =>
-  Layer.merge(Selection.layer, Overhead.layer).pipe(
+  Layer.mergeAll(Selection.layer, Overhead.layer, TimelineIndex.layer).pipe(
     Layer.provideMerge(Layer.merge(Timeline.layer({ size: options.size }), Lab.layer)),
     Layer.provideMerge(DevtoolsStore.layer(options)),
   )
