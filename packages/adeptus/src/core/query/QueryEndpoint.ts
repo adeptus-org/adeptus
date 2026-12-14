@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Effect, Layer, Match, Schema } from "effect"
+import { Boolean as Bool, Clock, Effect, Layer, Match, Predicate, Schema } from "effect"
 import * as FetchStatus from "../inspector/FetchStatus"
 import { InvalidDeclaration } from "../errors"
 import { holdsRedacted } from "../redacted"
@@ -36,6 +36,10 @@ export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
     const { name } = endpoint.query.definition
     if (names.has(name)) throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: name })
     names.add(name)
+    // Untyped callers (the generated browser entry) can pass a Query.define endpoint.
+    if (!Predicate.isFunction(endpoint[clientLayer])) {
+      throw new InvalidDeclaration({ api: "Query.endpoint", reason: "not-a-service", subject: name })
+    }
     return endpoint[clientLayer]()
   })
   return Layer.mergeAll(Layer.empty, ...layers)

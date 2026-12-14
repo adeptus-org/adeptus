@@ -31,7 +31,10 @@ it("dispatches the native action once after authorization and returns an editabl
   const rejected = await run(post("ab"))
   expect(rejected.status).toBe(422)
   const html = await rejected.text()
-  expect(html).toContain('name="title" value="ab" aria-invalid="true"')
+  expect(html).toContain('name="title" value="ab" aria-invalid="true" aria-describedby="field-0-issues"')
+  // The schema's own issue, by the field it is about, as an enhanced form's status says it.
+  expect(html).toMatch(/<span id="field-0-issues">[^<]*3[^<]*<\/span>/)
+  expect(html).toContain('name="viewport"')
   expect(html).not.toContain("not-public")
   expect((await run(post("Valid", "rename", { origin }))).status).toBe(403)
   expect((await run(post("Valid", "rename", { origin: "https://other.test", "x-user": "reader" }))).status).toBe(403)
@@ -41,6 +44,48 @@ it("dispatches the native action once after authorization and returns an editabl
   expect(saved.status).toBe(303)
   expect(saved.headers.get("location")).toBe("/books/42")
   expect(write.mock.calls).toEqual([[42, "Comets"]])
+})
+
+it("takes localhost, 127.0.0.1 and [::1] on the same port as one loopback origin", async () => {
+  const write = vi.fn((id: number, title: string) => Effect.succeed(id + "/" + title))
+  const run = (url: string, from: HeadersInit) => Effect.runPromise(dispatch(new Request(url + "/books/42", {
+    method: "POST", headers: { "x-user": "reader", ...from }, body: new URLSearchParams({ title: "Comets", intent: "rename" }),
+  })).pipe(Effect.provideService(Writer, write)))
+  expect((await run("http://127.0.0.1:3000", { origin: "http://localhost:3000" })).status).toBe(303)
+  expect((await run("http://localhost:3000", { origin: "http://[::1]:3000" })).status).toBe(303)
+  expect((await run("http://127.0.0.1:3000", { referer: "http://localhost:3000/books/42" })).status).toBe(303)
+  for (const origin of ["http://localhost:3001", "https://localhost:3000", "http://example.test:3000", "null"]) {
+    const refused = await run("http://127.0.0.1:3000", { origin })
+    expect(refused.status).toBe(403)
+    expect(await refused.text()).toContain("http://127.0.0.1:3000")
+  }
+  expect((await run("https://forms.test", { origin: "http://localhost" })).status).toBe(403)
+  expect(write).toHaveBeenCalledTimes(3)
+})
+
+it("refuses a form over its byte limit with 413 before parsing or running it", async () => {
+  const write = vi.fn((id: number, title: string) => Effect.succeed(id + "/" + title))
+  const limited = ServerActions.handler(tree, [binding], { maxFormBytes: 64 })
+  const run = (body: BodyInit, headers: HeadersInit = {}) => Effect.runPromise(limited(new Request(origin + "/books/42", {
+    method: "POST", headers: { origin, "x-user": "reader", "content-type": "application/x-www-form-urlencoded", ...headers }, body,
+  })).pipe(Effect.provideService(Writer, write)))
+  const large = new URLSearchParams({ title: "x".repeat(100), intent: "rename" }).toString()
+  expect((await run(large)).status).toBe(413)
+  // A body that says nothing of its length is counted as it streams.
+  const streamed = new ReadableStream<Uint8Array>({
+    pull: (controller) => controller.enqueue(new TextEncoder().encode("title=" + "y".repeat(32) + "&")),
+  })
+  // Node's Request requires duplex for a stream body.
+  const init: RequestInit & { readonly duplex: "half" } = {
+    method: "POST", headers: { origin, "x-user": "reader", "content-type": "application/x-www-form-urlencoded" }, body: streamed, duplex: "half",
+  }
+  const unbounded = await Effect.runPromise(limited(new Request(origin + "/books/42", init)).pipe(Effect.provideService(Writer, write)))
+  expect(unbounded.status).toBe(413)
+  expect((await run("title=Comets&intent=rename")).status).toBe(303)
+  expect((await run("%%%", { "content-type": "multipart/form-data" })).status).toBe(400)
+  expect(write).toHaveBeenCalledTimes(1)
+  // The default accepts an ordinary form.
+  expect((await Effect.runPromise(dispatch(post("Comets")).pipe(Effect.provideService(Writer, write)))).status).toBe(303)
 })
 
 it("uses the declared codecs for enhanced success and domain failure", async () => {

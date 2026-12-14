@@ -1,6 +1,6 @@
 import { Effect, MutableRef, Option } from "effect"
 import { constVoid } from "effect/Function"
-import type { FormFields } from "../core/route/Actions"
+import { issuesOf, type FieldIssue, type FormFields } from "../core/route/Actions"
 import { ref } from "../renderer/template/Template"
 import { SubmitStatus } from "../renderer/view/View"
 
@@ -42,3 +42,31 @@ export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((butto
       )
     })
   }))
+
+/** What a submission's status says of its fields: only a failure has issues. */
+type Shown =
+  | { readonly _tag: "Failed"; readonly issues: ReadonlyArray<FieldIssue> }
+  | { readonly _tag: "Idle" | "Pending" | "Succeeded" }
+
+/**
+ * One field of a form as the last submission left it: its issues, the attributes of
+ * its control (`aria-invalid`, and `aria-describedby` naming the element that says
+ * why), and that element's id. Spread `control` on the input, and draw the issues in
+ * an element with `messageId` only when `invalid`.
+ *
+ * ```ts
+ * const title = Form.field(action, { name: "title", id: "issue-title" })
+ * ui.el("input", { ...title.control })
+ * ```
+ */
+export const field = (status: Shown, control: { readonly name: string; readonly id: string }) => {
+  const issues = status._tag === "Failed" ? issuesOf(status.issues, control.name) : []
+  const messageId = control.id + "-issues"
+  const invalid = issues.length > 0
+  return {
+    invalid,
+    issues,
+    messageId,
+    control: invalid ? { ...control, "aria-invalid": "true" as const, "aria-describedby": messageId } : { ...control },
+  }
+}

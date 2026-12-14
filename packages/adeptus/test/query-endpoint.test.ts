@@ -31,6 +31,25 @@ const request = (id: string, init?: RequestInit) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe("query endpoints", () => {
+  it("names a Query.define endpoint given to the browser transport instead of failing to hydrate", () => {
+    const Plain = Query.define("transport/plain", { success: Schema.String, error: Schema.String, fetch: () => Effect.succeed("plain") })
+    const plain = Query.endpoint(Plain, { path: "/data/plain", onTransportError: () => "offline" })
+    // The generated browser entry is untyped JavaScript: it can pass any exported endpoint.
+    expect(() => Reflect.apply(Query.client, undefined, [[plain]])).toThrow(expect.objectContaining({ _tag: "InvalidDeclaration", reason: "not-a-service", subject: "transport/plain" }))
+  })
+
+  it("runs a route's authorize before the read and refuses with 403", async () => {
+    const fetched = vi.fn(() => Effect.succeed("secret"))
+    const routes = queryRoute(remote, {
+      authorize: (request) => request.headers.has("authorization") ? Effect.void : Effect.fail("anonymous"),
+    })
+    const app = HttpRouter.toWebHandler(routes.pipe(HttpRouter.provideRequest(Detail.toLayer(fetched))), { disableLogger: true })
+    onTestFinished(app.dispose)
+    expect((await app.handler(request("7"))).status).toBe(403)
+    expect(fetched).not.toHaveBeenCalled()
+    expect(await (await app.handler(request("7", { headers: { authorization: "Bearer x" } }))).json()).toBe("secret")
+  })
+
   it("reports only the producing loader's Fetch response, including an HTTP failure", async () => {
     const serve = serveDetail(Detail.toLayer(({ id }) => Match.value(id).pipe(
       Match.when(1, () => Effect.succeed("ok")), Match.orElse(() => Effect.fail("refused")),

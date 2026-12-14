@@ -7,7 +7,7 @@ import { Result } from "effect"
 import type { DispatchOptions } from "./Dispatch"
 import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
-import { localHost, privateBridge } from "./ActionTimings"
+import { bridgeRefused, localHost } from "./ActionTimings"
 import { listenForClientDefects } from "./ClientDefects"
 import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
@@ -25,6 +25,10 @@ export interface AdeptusOptions extends DispatchOptions {
     readonly actions?: boolean
     /** Server-only bearer token for headless sessions. Never use a VITE_ variable. */
     readonly headless?: { readonly token: string } | undefined
+    /** Serve the devtools bridge and MCP endpoint to other machines when Vite listens
+     * beyond loopback (`--host`). Anyone who reaches the dev server can then read and
+     * drive the app. Off by default: only loopback connections from this machine. */
+    readonly remoteBridge?: boolean
   }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
@@ -57,6 +61,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   }
   let development = false
   const actionTimings = typeof options.devtools === "object" && options.devtools?.actions === true
+  const remoteBridge = typeof options.devtools === "object" && options.devtools?.remoteBridge === true
   let unitTest = false
   const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
   const server: RouterPluginOptions = {
@@ -204,9 +209,10 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
         if (actionTimings && !localHost(vite.config.server.host)) {
           throw new Error("Action timings require a private loopback Vite server. Use localhost or disable devtools.actions.")
         }
-        if (actionTimings) vite.middlewares.use((req, res, next) => {
-          const path = URL.parse(req.url ?? "", "http://localhost")?.pathname
-          if (path && /^\/__adeptus\/(?:mcp|devtools)(?:\/|$)/.test(path) && !privateBridge(req)) {
+        // The bridge and the MCP endpoint read and drive the app: only this machine's
+        // browser and tools reach them, whatever host Vite listens on, unless opted in.
+        if (!remoteBridge) vite.middlewares.use((req, res, next) => {
+          if (bridgeRefused(req)) {
             res.writeHead(403, { "cache-control": "no-store" }).end()
             return
           }

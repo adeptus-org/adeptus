@@ -1,4 +1,4 @@
-import type { DispatchOptions, ServerEntry } from "../vite/Dispatch"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
 import { serveRequest } from "../vite/Production"
 
 export interface FetchOptions extends DispatchOptions {
@@ -11,6 +11,7 @@ export interface FetchOptions extends DispatchOptions {
 /** Expose the same document, query and form routes on a Web Fetch host.
  * The host owns the shared entry and may dispose it after requests drain. */
 export function createFetchHandler(entry: ServerEntry, options: FetchOptions) {
+  checkPages(entry, options)
   const { template, asset } = options
   const load = typeof template === "string" ? async () => template : template
   return async (request: Request): Promise<Response> => {

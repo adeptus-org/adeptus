@@ -25,7 +25,9 @@ function fixture() {
 it("emits sorted static imports without executing modules, catches stale files and cleans the last entry", () => {
   const { root, src, index, entry } = fixture()
   expect(syncActions(root)).toBe(false)
-  expect(existsSync(join(src, ".adeptus"))).toBe(false)
+  // Only the browser entry's type check: no server module is generated for this app.
+  expect(existsSync(join(src, ".adeptus/client.check.ts"))).toBe(true)
+  expect(existsSync(entry)).toBe(false)
   const group = join(src, "write.actions.server.ts")
   mkdirSync(join(src, "nested"))
   const child = join(src, "nested", "action.actions.server.ts")
@@ -86,7 +88,8 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   syncActions(root)
   const missing = check()
   expect(missing.status).not.toBe(0)
-  expect(missing.stdout).toMatch(/entry\.server\.ts.*requestLayer/s)
+  // The first error names the service, not the options' whole type.
+  expect(missing.stdout.split("\n")[0]).toMatch(/entry\.server\.ts.*These services have no Layer on the server.*Writer/)
   writeFileSync(join(src, "app.server.ts"), `
     import { Layer } from "effect"
     import { Writer } from "./save.actions.server"
@@ -95,6 +98,53 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   syncActions(root)
   const valid = check()
   expect(valid.status, valid.stdout + valid.stderr).toBe(0)
+  // The same service, built once for the application instead of for each request.
+  writeFileSync(join(src, "app.server.ts"), `
+    import { Layer } from "effect"
+    import { Writer } from "./save.actions.server"
+    export const appLayer = Layer.succeed(Writer, true)
+  `)
+  const shared = check()
+  expect(shared.status, shared.stdout + shared.stderr).toBe(0)
+})
+
+it("typechecks the browser entry: a server-only service in a loader and a Query.define endpoint fail tsc", () => {
+  const { root, src } = fixture()
+  const modules = fileURLToPath(new URL("../../../node_modules", import.meta.url))
+  symlinkSync(modules, join(root, "node_modules"), "junction")
+  writeFileSync(join(root, "tsconfig.json"), readFileSync(new URL("../../create-adeptus/templates/tsconfig.json", import.meta.url)))
+  const check = () => spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
+    cwd: root, encoding: "utf8",
+  })
+  const app = (client: string, queries: string) => `
+    import { Query, Route } from "@adeptus/core"
+    import { App, Page } from "@adeptus/core/web"
+    import { Context, Effect, Layer, Schema } from "effect"
+    export class Db extends Context.Service<Db, string>()("test/Db") {}
+    export class Title extends Query.Service<Title>()("test/Title", { success: Schema.String, error: Schema.String }) {}
+    const Plain = Query.define("test/Plain", { success: Schema.String, error: Schema.String, fetch: () => Effect.succeed("plain") })
+    export const home = Page.define({
+      path: "/", ssr: true, dataSchema: Schema.String, load: () => Effect.gen(function*() { return yield* Db }),
+      view: (page, ui) => ui.el("p", {}, page.data),
+    })
+    export const queries = [${queries}]
+    ${client}
+    export default App.define({ pages: [home] })
+  `
+  writeFileSync(join(src, "app.ts"), app("", "Query.endpoint(Title, { path: \"/_data/title\", onTransportError: () => \"offline\" })"))
+  syncActions(root)
+  const missing = check()
+  expect(missing.status).not.toBe(0)
+  expect(missing.stdout).toMatch(/client\.check\.ts.*The browser has no layer for these services/s)
+  writeFileSync(join(src, "app.ts"), app("export const client = { provide: Layer.succeed(Db, \"browser\") }",
+    "Query.endpoint(Title, { path: \"/_data/title\", onTransportError: () => \"offline\" })"))
+  const provided = check()
+  expect(provided.status, provided.stdout + provided.stderr).toBe(0)
+  writeFileSync(join(src, "app.ts"), app("export const client = { provide: Layer.succeed(Db, \"browser\") }",
+    "Query.endpoint(Plain, { path: \"/_data/plain\", onTransportError: () => \"offline\" })"))
+  const plain = check()
+  expect(plain.status).not.toBe(0)
+  expect(plain.stdout).toMatch(/client\.check\.ts.*Only Query\.Service endpoints/s)
 })
 
 it("uses optional request services and keeps a custom entry in control", () => {

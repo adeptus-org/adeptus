@@ -28,7 +28,7 @@ The `app` and `spa` templates install `@adeptus/devtools` and `@adeptus/ui` as d
 
 ## Add server actions
 
-In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. Export a Layer or a function returning a Layer as `services` in the generated `src/app.server.ts` to supply dependencies.
+In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. In `src/app.server.ts`, export `appLayer` for services built once for the server and released on shutdown (a database pool, an HTTP client), and `services`, a Layer or a function of the `Request` returning one, for services built for each request over them.
 
 Run `npm run typecheck` before deploying. It regenerates the server imports and checks the services required by your handlers. Keep `src/.adeptus/` out of version control. A custom `src/entry.server.ts` takes precedence and can import `{ actions }` from `"./.adeptus/actions.server"`.
 

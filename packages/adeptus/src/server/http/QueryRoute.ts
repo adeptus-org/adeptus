@@ -50,9 +50,26 @@ function queryResponse<Args, A, E, Acquire, Run>(
   })
 }
 
+/**
+ * Who may read an endpoint, decided before its arguments are decoded or its query
+ * runs. An endpoint has no route, so no route guard runs for it: this is its guard.
+ * A typed failure refuses the read with 403, as a guard's refusal does; a defect is
+ * a 500. It can use the request's services (`CurrentRequest`, a session).
+ */
+export type Authorize<R> = (request: Request) => Effect.Effect<void, unknown, R>
+
+const guarded = <A, E, R, AR>(
+  authorize: Authorize<AR> | undefined,
+  respond: (request: Request) => Effect.Effect<A, E, R>,
+  refused: () => A,
+) => (request: Request): Effect.Effect<A, E, R | AR> =>
+  authorize === undefined ? respond(request) : authorize(request).pipe(
+    Effect.matchEffect({ onFailure: () => Effect.succeed(refused()), onSuccess: () => respond(request) }),
+  )
+
 /** A server entry has already built the request's private store and scope. */
-export function queryHandler<Args, A, E, R>(query: Source<Args, A, E, R, R>, status?: (error: E) => number) {
-  const respond = queryResponse(query, status)
+export function queryHandler<Args, A, E, R, AR = never>(query: Source<Args, A, E, R, R>, status?: (error: E) => number, authorize?: Authorize<AR>) {
+  const respond = guarded(authorize, queryResponse(query, status), () => problem(403, "Access denied"))
   return (request: Request) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return Effect.succeed(HttpServerResponse.toWeb(methodNotAllowed()))
@@ -66,11 +83,15 @@ export function queryHandler<Args, A, E, R>(query: Source<Args, A, E, R, R>, sta
 
 /** Register a read with Effect's HttpRouter. The route requires its query
  * services in the request context. Each invocation runs with a private Store. */
-export function queryRoute<Args, A, E, Acquire, Run>(
+export function queryRoute<Args, A, E, Acquire, Run, AR = never>(
   endpoint: Endpoint<Args, A, E, Acquire, Run>,
-  options: { readonly status?: (error: NoInfer<E>) => number } = {},
-): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run>> {
-  const respond = queryResponse(endpoint.query, options.status)
+  options: {
+    readonly status?: (error: NoInfer<E>) => number
+    /** Refuse the read with 403 before it runs. See `Authorize`. */
+    readonly authorize?: Authorize<AR>
+  } = {},
+): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run | AR>> {
+  const respond = guarded(options.authorize, queryResponse(endpoint.query, options.status), () => problem(403, "Access denied"))
   const handle = Effect.fnUntraced(function*(incoming: HttpServerRequest.HttpServerRequest) {
     const request = yield* HttpServerRequest.toWeb(incoming)
     yield* Effect.when(clientAbort, Effect.succeed(request.signal.aborted))

@@ -9,6 +9,9 @@ type Chunk = (now: number) => string
 
 export const DEFAULT_STREAM_TIMEOUT: Duration.Input = "60 seconds"
 
+/** How long a document waits for its first screen before it answers 504. */
+export const DEFAULT_FIRST_SCREEN_TIMEOUT: Duration.Input = "30 seconds"
+
 /** Why a document may be kept by nobody, whatever the app's headers say: a read it was
  * drawn with said `no-store`, or entries follow it whose responses nobody knows yet. */
 export interface Personal {

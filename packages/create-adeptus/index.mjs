@@ -29,10 +29,10 @@ Requires Node.js ${engines.node} (${engines.cloudflare} for cloudflare).
 Then run cd <folder>, npm install and npm run dev.`
 
 const nextSteps = {
-  app: "Run `npm start` after building to serve the app on Node.js. Add server services to `services` in `src/app.server.ts` and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once for the server, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
   static: "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
-  cloudflare: "Add request services to `services` in `src/app.server.ts`. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
+  cloudflare: "Edit `src/app.server.ts`: `appLayer` for services the Worker keeps, `services` for each request. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
 }
 
 // Templates whose dev server runs on Node.js get the DevTools panel and its MCP
@@ -84,7 +84,7 @@ function agentGuide(template) {
     "- `src/style.css`: global styles, included automatically.",
     "- `src/app.test.ts`: a navigation test with `layerMemory`. Add tests next to it.",
     ...serverCode(template) ? [
-      "- `src/app.server.ts`: server-only `services`, a Layer or a function from `Request` to a Layer.",
+      "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
       "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
     ] : [],
     ...template === "static" ? ["- `pagePaths` in `src/app.ts`: every URL written at build time."] : [],

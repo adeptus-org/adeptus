@@ -76,7 +76,7 @@ const entry = createServerEntry(app, {
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
 })
-export const { render, handleRequest, apiPrefixes, dispose } = entry
+export const { render, handleRequest, apiPrefixes, dispose, pages } = entry
 ${inferPaths ? `
 function paths(routes) {
   return routes.flatMap(route => {
@@ -87,8 +87,8 @@ function paths(routes) {
     return [route.path]
   })
 }
-const pages = pagePaths ?? paths(app.tree.mounted)
-export { pages as pagePaths }
+const listed = pagePaths ?? paths(app.tree.mounted)
+export { listed as pagePaths }
 ` : ""}
 `
 
@@ -127,7 +127,7 @@ const server = await serve(entry, {
   clientDir: new URL("../client/", import.meta.url),
   apiPrefixes: ${JSON.stringify(apiPrefixes)},
 })
-console.log("Adeptus listening on port " + server.port)
+console.log("Adeptus listening on port " + server.port + ": " + server.url)
 const close = () => server.close().catch(error => {
   console.error(error)
   process.exitCode = 1

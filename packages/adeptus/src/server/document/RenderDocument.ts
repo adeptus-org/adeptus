@@ -42,7 +42,7 @@ import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentRes
 import type { Pending } from "./LateRead"
 import { lateChunks } from "./LateChunk"
 import type { Reply } from "./DocumentResponse"
-import { branchEntry, onceAnswers, RenderIds, secret, serializeDocument, serializePayload, sharedReads, shipped, tellRedacted } from "./RenderPayload"
+import { branchEntry, onceAnswers, RenderIds, secret, serializeDocument, serializePayload, sharedReads, shippedWithScreen, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
 import { entryAt } from "./PayloadTiming"
 import { disclosedKeys, publicEntry } from "./PayloadDependencies"
@@ -292,7 +292,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         const fresh = Arr.getSomes(yield* Effect.forEach(news, (one) => Effect.map(answered(one.key), Option.map((answer) => ({ ...one, answer })))))
         const freshKeys = new Set(fresh.map(({ key }) => key))
         const late = news.filter(({ key }) => !freshKeys.has(key))
-        const entries = Arr.getSomes(yield* Effect.forEach(fresh, ({ key, query, answer }) => shipped(key, query, answer)))
+        const entries = yield* Effect.forEach(fresh, ({ key, query, answer }) => shippedWithScreen(key, query, answer))
         // Use the same eligible snapshot for the initial HTML and payload. An early
         // read can finish between firstScreen and serialization, or fail its codec.
         const included = new Map([...ofBranch, ...entries].map(({ entry, data }) => [entry.key, data]))

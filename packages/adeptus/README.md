@@ -42,12 +42,12 @@ import { adeptus } from "@adeptus/core/vite"
 export default defineConfig({ plugins: [adeptus()] })
 ```
 
-The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. Serve assets from the client directory only. Keep the unrendered `index.html` private.
+The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default and prints the URL it answers for. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. On `SIGTERM` it stops accepting connections, waits up to `shutdownTimeout` (10 seconds) for open responses, then cuts them and releases the app's services. A document whose first screen is not ready within `firstScreenTimeout` (30 seconds) answers 504. Form actions accept submissions only from that origin and answer others with 403. Without `ORIGIN`, a loopback listener treats `localhost`, `127.0.0.1` and `[::1]` on its port as the same origin. It serves `dist/client/assets/` with `cache-control: public, max-age=31536000, immutable`, other public files with `no-cache` and an `ETag` answered with 304, and leaves compression to a proxy or CDN in front of it. Serve assets from the client directory only. Keep the unrendered `index.html` private.
 
 - For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build.
 - For a browser-only app, use `adeptus({ output: "spa" })`.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
-- For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development.
+- For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`. `devtools: { remoteBridge: true }` opens them to anyone who reaches the dev server.
 
 ### Share a layout
 
@@ -119,16 +119,17 @@ Keep database connections, credentials and write implementations in `src/entry.s
 ```ts
 import { createServerEntry } from "@adeptus/core/server"
 import { app, queries } from "./app"
-import { actions, servicesFor } from "./services.server"
+import { actions, appServices, servicesFor } from "./services.server"
 
-export const { render, handleRequest, apiPrefixes } = createServerEntry(app, {
+export const { render, handleRequest, apiPrefixes, dispose } = createServerEntry(app, {
   queries, actions,
+  appLayer: appServices,
   requestLayer: request => servicesFor(request),
   scriptNonce: import.meta.env.PROD,
 })
 ```
 
-The entry handles documents, query endpoints and bound form actions. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
+The entry handles documents, query endpoints and bound form actions. `appLayer` is built once and released by `dispose`; the request layer is built for each request over it. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
 
 For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls its own scripts and styles. Include `<!--router-view-->` in `#view` and `<!--router-tail-->` after it. Point the module script at `/__adeptus/client.js` to keep the generated client.
 
@@ -172,7 +173,9 @@ export default ServerActions.forPage(editor, {
 })
 ```
 
-With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them.
+With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Only the default export of each module is read: a named export is not a binding. The generated server entry refuses to start, with `InvalidDeclaration` naming the page and intent, when a form declared in a page's `actions` object has no binding. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them. Sync also writes `src/.adeptus/client.check.ts`: `tsc` then reports a service a route or page reads in the browser that neither `client.provide` nor the endpoints in `queries` supply, and an exported endpoint of a `Query.define`, which the browser cannot read.
+
+A submission larger than 1 MiB is answered with 413 before it is parsed, whether its `Content-Length` says so or its body grows past the limit. Export `options = { maxFormBytes }` from `src/app.server.ts`, or pass it to `createServerEntry`, to raise the limit for forms that upload files.
 
 ### Redirect after saving
 
@@ -186,7 +189,7 @@ export default ServerActions.forPage(newIssue, {
 })
 ```
 
-For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
+For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A fixed path is checked when it is bound and a cross-origin one throws `InvalidDeclaration`. A function's destination is known only after the write: if it leaves the origin, the server logs a warning and answers as if there were no redirect. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
 
 Use `{ add: { nativeRedirect: "/cart" } }` when JavaScript opens a cart drawer in place and a native POST should open the cart page. `nativeRedirect` accepts the same values as `redirect` and overrides it only for native forms.
 
@@ -204,7 +207,7 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
-Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean.
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A `Failed` status carries `message`, `issues` (each field the input schema refused, by path) and `refusal` (the action's declared error, if it refused). `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the 422 page shows the same issues next to each field listed in `fields`.
 
 ```ts
 import { Match } from "effect"
@@ -259,7 +262,22 @@ For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "rep
 
 ### Supply services per request
 
-If a handler requires a service, export `services` from `src/app.server.ts`. It accepts an Effect Layer or a function from the current `Request` to a Layer. The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+Server services have two lifetimes. Export them from `src/app.server.ts`:
+
+- `appLayer` is built once, on the server's first request, and released when the server shuts down (the entry's `dispose`). Use it for a database pool, an HTTP client, configuration, or the app's `Logger` and `Tracer`, which the framework's own logs use too.
+- `services` is built for each request and released after its response body ends, including streamed entries. It accepts an Effect Layer or a function from the current `Request` to a Layer, and can use what `appLayer` provides. A Layer it shares with `appLayer` is not built again. Use it for the session, the caller's permissions or a client authorized for the current user.
+
+```ts
+// src/app.server.ts
+import { Layer } from "effect"
+import { Database } from "./database.server"
+import { Accounts } from "./accounts.server"
+
+export const appLayer = Database.layer
+export const services = (request: Request) => Accounts.forRequest(request)
+```
+
+The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here; `dispose` runs after the application's services are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
 
 For an interchangeable set of writers, replace the action module above with this version.
 
@@ -283,6 +301,42 @@ export const services = (request: Request) =>
     rename: ({ input }) => saveName(request, input.name),
   })
 ```
+
+### Sign in with a session cookie
+
+`signedCookieSession` keeps the caller's identity in an HMAC-signed `HttpOnly`, `SameSite=Lax` cookie with a signed expiry. Build it for each request. It provides `SessionIdentity`, which the router ships with each render, and `SignedSession`, whose `signIn` and `signOut` set or expire the cookie on the action's response.
+
+```ts
+// src/app.server.ts
+import { Config, Effect, Layer } from "effect"
+import { signedCookieSession } from "@adeptus/core/server"
+
+export const services = Layer.unwrap(Effect.gen(function*() {
+  const secret = yield* Config.redacted("SESSION_SECRET") // at least 32 characters
+  return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
+}))
+```
+
+```ts
+// src/login.actions.server.ts
+import { Effect } from "effect"
+import { ServerActions, SignedSession } from "@adeptus/core/server"
+import { login } from "./app"
+import { checkPassword } from "./accounts.server"
+
+export default ServerActions.forPage(login, {
+  signIn: ({ input }) => Effect.gen(function*() {
+    const user = yield* checkPassword(input.email, input.password)
+    yield* Effect.orDie((yield* SignedSession).signIn(user.id))
+    return true
+  }),
+  signOut: () => Effect.as(Effect.orDie(Effect.flatMap(SignedSession, session => session.signOut)), true),
+}, { signIn: { redirect: "/" }, signOut: { redirect: "/login" } })
+```
+
+Guard private routes with `SignedSession`'s `identity`: a guard runs before a route's services and loaders, for documents and form actions alike. Query endpoints have no route, so authorize them as described in [Use Effect HTTP](#use-effect-http). Every form action keeps its same-origin check (`Origin`, `Sec-Fetch-Site` or `Referer`) whatever the session does.
+
+For other cookies and headers, use `ResponseHeaders` from an action, a guard, a query endpoint or the request's Layer: `append(name, value)`, `setCookie(name, value, options)` and `expireCookie(name)`. They go out with the action's 303, JSON or 422 reply, and with a document once its first screen is drawn. A document that sets a cookie is sent `private, no-store`. Adeptus writes `content-type`, `cache-control`, `location` and `set-cookie` itself: `append` refuses them with `ReservedHeader`.
 
 If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself.
 
@@ -433,7 +487,7 @@ A layout shares its services across children. A page keeps its services while it
 
 The data cache has an independent lifetime. Include every input that changes a query result in its arguments. Recreating a Layer alone does not invalidate cached data.
 
-The server builds services per request. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
+The server builds route and `requestLayer` services per request, and `appLayer` services once. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
@@ -470,11 +524,13 @@ export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandle
 
 Export these beside `render` in the server entry. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
+A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
+
 When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
 
 With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fromHttpApi`) can supply `fetchStatus` on the producing loader or resource read. It records the status exposed by a single instrumented Fetch attempt, including an HTTP error before decoding. A cache hit, nested query, aborted request without a response or multiple attempts supply no status for the outer read. This observation leaves freshness, request headers and cancellation unchanged.
 
-`routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
+`routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. A page under one of these prefixes would never render, so every host refuses to serve such an app with `PageUnderEndpoint`. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
 
 ## Inspect a mounted router
 

@@ -42,14 +42,27 @@ export const formContractOf = (spec: {
     ? contract : undefined
 }
 
-/** Only a successful submission carries the action's decoded result. */
+/** One field the form's input schema refused: its path (the field's name first) and why. */
+export const FieldIssue = Schema.Struct({
+  path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
+  message: Schema.String,
+})
+export type FieldIssue = typeof FieldIssue.Type
+
+/** Only a successful submission carries the action's decoded result. A failure says
+ * why in `message`; when the fields did not decode, `issues` lists each refused field,
+ * and when the action refused with its declared error, `refusal` holds that error. */
 export const ActionStatus = <S extends Schema.Top>(result: S) =>
   Schema.TaggedUnion({
     Idle: {},
     Pending: { input: FormFields },
     Succeeded: { input: FormFields, result },
-    Failed: { message: Schema.String },
+    Failed: { message: Schema.String, issues: Schema.Array(FieldIssue), refusal: Schema.Option(Schema.Unknown) },
   })
+
+/** The issues of one field of a failed submission: the field `name`, or its nested paths. */
+export const issuesOf = (issues: ReadonlyArray<FieldIssue>, name: string): ReadonlyArray<FieldIssue> =>
+  issues.filter((issue) => issue.path[0] === name)
 export type ActionStatus<A> = ReturnType<typeof ActionStatus<Schema.Schema<A>>>["Type"]
 
 /**
