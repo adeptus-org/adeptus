@@ -1,7 +1,7 @@
 import { MutableRef, Option } from "effect"
 import type { Effect, Result } from "effect"
 import type { Prior } from "./Identity"
-import type { TemplateElement, TemplateRoot } from "./Nodes"
+import type { TemplateRoot } from "./Nodes"
 import type { Description, ElementDescription } from "./Description"
 import type { InvalidTemplate } from "./errors"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
@@ -71,12 +71,19 @@ export interface TemplateDescriptionMeta {
   readonly again: (prior?: Prior) => Result.Result<ElementDescription, InvalidTemplate>
 }
 
-// WeakMaps linking template nodes -> descriptions -> mounted DOM elements
-export const componentTemplateMeta = new WeakMap<TemplateElement<unknown, unknown>, ComponentTemplateMeta>()
-export const componentDescriptionMeta = new WeakMap<ElementDescription, ComponentDescriptionMeta>()
-export const templateTemplateMeta = new WeakMap<TemplateRoot<unknown, unknown>, TemplateTemplateMeta>()
-export const templateDescriptionMeta = new WeakMap<ElementDescription, TemplateDescriptionMeta>()
-export const regionDescriptionMeta = new WeakMap<ElementDescription, RegionDescriptionMeta>()
+/** What an inspector reads of a template's node, carried on the node itself while one
+ * inspects: the component it is the root of, the page template it is the root of. */
+export interface InspectedNode {
+  readonly component?: ComponentTemplateMeta | undefined
+  readonly template?: TemplateTemplateMeta | undefined
+}
+
+/** What an inspector reads of a description, carried on the description itself. */
+export interface InspectedDescription {
+  readonly component?: ComponentDescriptionMeta | undefined
+  readonly template?: TemplateDescriptionMeta | undefined
+  readonly region?: RegionDescriptionMeta | undefined
+}
 
 /** DevTools may temporarily override props and page data. These values have
  * no shared runtime schema. Keep the untyped edit at this inspection boundary,

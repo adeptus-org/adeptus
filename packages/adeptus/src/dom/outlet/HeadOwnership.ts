@@ -1,5 +1,5 @@
 import type { DocumentHead, HeadTag } from "../../screen/page/Head"
-import { isSafeAttrName } from "../../screen/page/Head"
+import { isSafeAttrName, jsonLdText, jsonLdType } from "../../screen/page/Head"
 
 /** The document has only one title and one set of html attributes. For each of
  * these, the latest mounted outlet that contributes a value wins. Updating a
@@ -51,7 +51,7 @@ export const ownDocumentHead = (document: Document, render?: string) => {
   const owner = Symbol()
   group.owners.set(owner, {})
   const tags = render !== undefined
-    ? Array.from(document.head.querySelectorAll("meta[data-router-head],link[data-router-head]"))
+    ? Array.from(document.head.querySelectorAll("meta[data-router-head],link[data-router-head],script[data-router-head]"))
       .filter((tag) => !group.claimed.has(tag) && tag.getAttribute("data-router-head") === render)
     : []
   for (const tag of tags) group.claimed.add(tag)
@@ -62,7 +62,7 @@ export const ownDocumentHead = (document: Document, render?: string) => {
     group.reconcile()
 
     let index = 0
-    const tag = (name: "meta" | "link", attrs: HeadTag) => {
+    const tag = (name: "meta" | "link" | "script", attrs: HeadTag, text?: string) => {
       let node = tags[index]
       if (node?.localName !== name) {
         const created = document.createElement(name)
@@ -81,10 +81,12 @@ export const ownDocumentHead = (document: Document, render?: string) => {
       for (const [key, value] of wanted) {
         if (node.getAttribute(key) !== value) node.setAttribute(key, value)
       }
+      if (text !== undefined && node.textContent !== text) node.textContent = text
       index++
     }
     for (const meta of head.meta ?? []) tag("meta", meta)
     for (const link of head.links ?? []) tag("link", link)
+    for (const data of head.jsonLd ?? []) tag("script", { type: jsonLdType }, jsonLdText(data))
     for (const extra of tags.splice(index)) extra.remove()
   }
 

@@ -16,7 +16,7 @@ import { activation, drawn, handoff, type PrimitiveParts, runs } from "./handle"
 export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
-type ElementEvents = NonNullable<Attributes["on"]>
+type ElementEvents<E extends HTMLElement = HTMLElement> = NonNullable<Attributes<E>["on"]>
 
 /** Module-level `Page.ref` binding a primitive `Part` to its mounted DOM element. */
 type Activation = PrimitiveParts<Primitive>[typeof activation]
@@ -94,10 +94,10 @@ const combineClass = (coreClass: string | undefined, userClass: unknown): string
   return `${coreClass} ${user}`
 }
 
-const mergeHandlers = (
+const mergeHandlers = <E extends HTMLElement>(
   part: Part,
-  userOn: ElementEvents | undefined,
-): ElementEvents => {
+  userOn: ElementEvents<E> | undefined,
+): ElementEvents<E> => {
   const core = partHandlers(part)
   const merged: Record<string, (event: Event) => void | Effect.Effect<unknown>> = {}
   if (userOn) {

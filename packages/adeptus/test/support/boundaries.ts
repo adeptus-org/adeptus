@@ -47,6 +47,21 @@ const target = (file: string, specifier: string) => {
 export const localImportsOf = (file: string): ReadonlyArray<string> =>
   importsOf(file).filter(({ from }) => from.startsWith(".")).map(({ from }) => target(file, from))
 
+/** The modules a module depends on inside the package: what it imports, and what it
+ * exports again from another module (`export … from`), types included. */
+export const localDependenciesOf = (file: string): ReadonlyArray<string> => {
+  const found: Array<string> = []
+  const from = (source: { readonly value: string } | null) => {
+    if (source !== null && source.value.startsWith(".")) found.push(target(file, source.value))
+  }
+  new Visitor({
+    ImportDeclaration: (node) => from(node.source),
+    ExportAllDeclaration: (node) => from(node.source),
+    ExportNamedDeclaration: (node) => from(node.source),
+  }).visit(parseSync(file, readFileSync(file, "utf8")).program)
+  return found
+}
+
 /** Every name a module's code says: its identifiers, not its comments or its strings,
  * nor the keys of what it reads or writes (`{ document: true }`, `window.localStorage`). */
 export const namesIn = (file: string): ReadonlySet<string> => {

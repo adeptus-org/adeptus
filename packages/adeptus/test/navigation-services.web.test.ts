@@ -154,6 +154,61 @@ it("RouterStatus.page and RouterStatus.link update components reactively", async
   }
 })
 
+it("RouterStatus.navigation shows a page-wide progress for any navigation under way", async () => {
+  const root = document.createElement("div")
+  document.body.replaceChildren(root)
+
+  const gate = Effect.runSync(Deferred.make<string>())
+  const slowQ = Query.define("test/nav-services/slow-progress", {
+    success: Schema.String,
+    fetch: () => Deferred.await(gate),
+  })
+  const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
+  const slow = Route.define({ id: "slow", commit: "when-ready", query: () => Route.query(slowQ, {}) })
+
+  const seen: Array<string> = []
+  const Progress = Page.component(
+    { uses: { status: RouterStatus }, follows: ({ status }) => ({ nav: status.navigation }) },
+    (_props: {}, _services, { el }, { nav }) => {
+      seen.push(nav._tag === "Pending" ? `${nav.href}:${nav.phase}` : "Idle")
+      return el("div", { role: "progressbar", hidden: nav._tag === "Idle", "data-href": nav._tag === "Pending" ? nav.href : "" })
+    },
+  )
+
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", layout, index: home, children: [{ path: "slow", route: slow }] }]),
+    pages: {
+      layout: { views: { ready: Page.template(layout, (_p, ui) => ui.el("div", {}, Progress(ui, {}), ui.el("main", { "data-router-outlet": "" }))) } },
+      home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
+      slow: { views: { ready: Page.template(slow, (p, { el }) => el("p", {}, p.data)) } },
+    },
+  })
+
+  const mounted = await Effect.runPromise(
+    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+  )
+  try {
+    const router = Context.get(mounted.context, app.router)
+    await Effect.runPromise(router.firstScreen)
+    const bar = () => root.querySelector<HTMLElement>("[role=progressbar]")
+    // The first screen is drawn while it commits; settled, nothing is under way.
+    await expect.poll(() => bar()?.hidden).toBe(true)
+
+    const navFiber = Effect.runFork(router.navigate("/slow"))
+    await expect.poll(() => bar()?.hidden).toBe(false)
+    expect(bar()?.dataset.href).toBe("/slow")
+
+    await Effect.runPromise(Deferred.succeed(gate, "Loaded"))
+    await Effect.runPromise(Fiber.join(navFiber))
+    await expect.poll(() => bar()?.hidden).toBe(true)
+    expect(seen).toContain("/slow:loading")
+    expect(seen.at(-1)).toBe("Idle")
+  } finally {
+    await Effect.runPromise(mounted.close)
+  }
+})
+
 it("RouterStatus.action tracks form submission Pending and Succeeded declaratively", async () => {
   const root = document.createElement("div")
   document.body.replaceChildren(root)

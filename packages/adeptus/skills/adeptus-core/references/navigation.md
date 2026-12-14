@@ -55,7 +55,7 @@ export const app = App.define({ pages: [trail, report] })
 
 ## Follow a navigation in a component
 
-`RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`) and `status.page`.
+`RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`), `status.page`, and `status.navigation` (`Idle`, or `Pending` with `href` and `phase`) for a page-wide progress bar.
 
 ```ts
 import { Page, RouterStatus } from "@adeptus/core/web"

@@ -107,7 +107,7 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
-`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, and `status.page` is the current page.
+`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar.
 
 ## Check what stays visible with Vitest
 
