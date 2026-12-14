@@ -29,17 +29,19 @@ const handlers = {
   "no cache": served(ServerRouter.handler(app, { cache: Store.none }), shell),
 }
 
-it.each(Object.entries(handlers))("logs the schema's issue when a value cannot be shipped, with %s", async (_, handle) => {
+it.each(Object.entries(handlers))("answers 500 and logs the schema's issue when a value cannot be shipped, with %s", async (_, handle) => {
   const errors: Array<string> = []
-  await Effect.runPromise(Effect.gen(function*() {
+  const status = await Effect.runPromise(Effect.gen(function*() {
     const response = yield* handle(new Request("https://app.test/price")).pipe(Effect.orDie)
     yield* Effect.promise(() => response.text())
+    return response.status
   }).pipe(
     Effect.provide(Layer.merge(layerMemory, headless)),
     Effect.provide(Logger.layer([Logger.make(({ message, logLevel, cause }) => {
       if (logLevel === "Error") errors.push(`${String(message)}\n${Cause.pretty(cause)}`)
     })])),
   ))
+  expect(status).toBe(500)
   const logged = errors.join("\n")
   expect(logged).toMatch(/does not match its (success )?schema/)
   expect(logged).toContain("amount")
