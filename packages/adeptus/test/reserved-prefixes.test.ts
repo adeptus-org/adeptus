@@ -2,7 +2,7 @@
 import { expect, it } from "vitest"
 import { createFetchHandler, createServerEntry } from "../src/server"
 import { App, Page } from "../src/web"
-import { checkPages } from "../src/vite/Dispatch"
+import { checkPages } from "../src/host/Dispatch"
 
 const home = Page.define({ path: "/", view: (_, ui) => ui.el("p", {}) })
 const keys = Page.define({ path: "/api/keys", view: (_, ui) => ui.el("p", {}) })
