@@ -61,7 +61,7 @@ export const project = Route.define({
 
 /** Native and enhanced submissions share the same contract. */
 export const renameForm = FormAction.define({
-  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty()) }),
   success: Project,
   error: ChangeRefused,
 })
