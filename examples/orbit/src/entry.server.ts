@@ -25,7 +25,7 @@ const routes = Layer.mergeAll(
   Layer.merge(traces.route),
 )
 
-export const { handleRequest, dispose } = mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true }))
+export const { handleRequest, dispose, apiPrefixes } = mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true }))
 
 export function render(request: Request, template: string) {
   return Effect.runPromise(
