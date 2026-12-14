@@ -12,8 +12,9 @@ export const make = Effect.sync(() => {
   const screens = MutableRef.make(0)
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
-  const loading = (url: URL, found: Found): LoadingData =>
-    ({ _tag: "Loading", screenId: nextScreen(), href: address(url), routeId: found.route.id, params: found.params, search: found.search })
+  /** `layouts`: those of the screen before that it keeps (see `LoadingScreen`). */
+  const loading = (url: URL, found: Found, layouts: ReadonlyArray<LayoutScreen>): LoadingData =>
+    ({ _tag: "Loading", screenId: nextScreen(), href: address(url), routeId: found.route.id, params: found.params, search: found.search, layouts })
   const notFound = (url: URL): ScreenData => {
     const href = address(url)
     return { _tag: "NotFound", screenId: nextScreen(), href, routeId: null, error: new RouteNotFound({ href }) }

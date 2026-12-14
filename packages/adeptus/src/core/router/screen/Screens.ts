@@ -51,7 +51,7 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     screen: Option.match(Option.map(prepared, chain => chain.page), {
       onNone: () => notFound(initialUrl),
       onSome: (found) => Matching.valueTags(found, {
-        Decoded: (found): ScreenData => loading(initialUrl, found),
+        Decoded: (found): ScreenData => loading(initialUrl, found, []),
         Invalid: (found) => invalid(initialUrl, found),
       }),
     }),

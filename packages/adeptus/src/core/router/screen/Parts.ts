@@ -18,8 +18,9 @@ export const sameLayouts = Arr.makeEquivalence(sameLayout)
 /** The page of a screen that has its data. */
 export const pageOf = (screen: ScreenData): Option.Option<ReadyData> => Option.liftPredicate(screen, Screen.guards.Ready)
 
-/** The screens that have layouts: those whose layouts loaded (see `layoutsOf`). */
-export const hasLayouts = Screen.isAnyOf(["Ready", "Failed"])
+/** The screens that have layouts: those whose layouts loaded, and a loading one with
+ * those it kept (see `layoutsOf`). */
+export const hasLayouts = Screen.isAnyOf(["Ready", "Failed", "Loading"])
 
 export const isScreen = (screenId: ScreenId) => (screen: ScreenData) => screen.screenId === screenId
 
