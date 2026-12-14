@@ -31,7 +31,7 @@ export const make = Effect.fnUntraced(function*() {
       // SSR returns Location. A second navigation would run a different branch
       // with the first request's services and transport permissions.
       const server = first && Option.isSome(render)
-      if (first) MutableRef.set(firstRedirect, Option.some(server ? to.href : address(to)))
+      if (first) yield* Effect.sync(() => MutableRef.set(firstRedirect, Option.some(server ? to.href : address(to))))
       // The navigation that asked is told once, when the redirect's is drawn.
       yield* redirect(request.info, address(to), redirects)
       // A link (the URL has not moved) goes on to the target, leaving no entry of the

@@ -6,7 +6,22 @@ import type { Decision } from "../../Navigation"
 // decision until they are drawn, abandoned or given up. The router's own count; the
 // first screen does not.
 
-export const make = () => {
+/** The navigations under way, as the router numbers and counts them. Read and changed
+ * from the history's callbacks too, so each operation is synchronous. */
+export interface Underway {
+  /** Numbers a navigation as it starts: the later the greater. */
+  readonly nextNavigation: () => NavigationId
+  /** Whether no navigation started after this one. */
+  readonly isNewest: (id: NavigationId) => boolean
+  /** The number of the newest navigation. */
+  readonly latest: () => number
+  /** Whether nothing is being decided or drawn. */
+  readonly idle: () => boolean
+  /** A decision, counted as under way until what it decided is drawn or abandoned. */
+  readonly counted: (decision: Effect.Effect<Decision>) => Effect.Effect<Decision>
+}
+
+export const make = (): Underway => {
   // One that started earlier than the last to take the screen never takes it after:
   // a slow first load among them.
   const started = MutableRef.make(0)
@@ -15,15 +30,16 @@ export const make = () => {
   /** Whether no navigation started after this one. */
   const isNewest = (id: NavigationId): boolean => id === MutableRef.get(started)
 
-  const undrawn = new Set<object>()
+  // How many are under way: each counted once, however often its end is told.
+  const undrawn = MutableRef.make(0)
   /** Whether nothing is being decided or drawn. */
-  const idle = (): boolean => undrawn.size === 0
+  const idle = (): boolean => MutableRef.get(undrawn) === 0
   /** Counts a navigation under way until `done` is run: once, however often it is. */
   const underWay = (): Effect.Effect<void> => {
-    const one = {}
-    undrawn.add(one)
+    MutableRef.increment(undrawn)
+    const done = MutableRef.make(false)
     return Effect.sync(() => {
-      undrawn.delete(one)
+      if (!MutableRef.getAndSet(done, true)) MutableRef.decrement(undrawn)
     })
   }
   /** A decision, counted as under way until what it decided is drawn or abandoned. */
@@ -46,8 +62,6 @@ export const make = () => {
 
   return { nextNavigation, isNewest, latest: () => MutableRef.get(started), idle, counted }
 }
-
-export type Underway = ReturnType<typeof make>
 
 /** The navigations under way: how they are numbered, and whether any is still deciding. */
 export class NavigationsUnderway extends Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
