@@ -1,5 +1,9 @@
 name: Publish to npm
 on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v-oidc-check-*'
   workflow_dispatch:
 
 permissions:
@@ -10,8 +14,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A diagnostic tag only tests authentication. It cannot reach the publish job.
+  check-oidc:
+    if: github.repository == 'adeptus-org/adeptus' && startsWith(github.ref, 'refs/tags/v-oidc-check-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify npm OIDC for every package without publishing
+        shell: bash
+        run: |
+          cd "$(mktemp -d)"
+          for name in @adeptus/core @adeptus/ui @adeptus/devtools create-adeptus; do
+            printf '{"name":"%s","version":"0.0.0-oidc.%s"}\n' "$name" "$GITHUB_RUN_ID" > package.json
+            # npm can exit zero on a dry run without credentials. Require a successful exchange.
+            if ! output=$(npm publish --dry-run --ignore-scripts --tag oidc-check --access public --registry=https://registry.npmjs.org --loglevel=verbose 2>&1) ||
+               ! grep -q 'oidc Successfully retrieved and set token' <<< "$output"; then
+              echo "::error::npm OIDC exchange failed for $name"
+              exit 1
+            fi
+            echo "npm OIDC verified for $name"
+          done
+
   verify:
-    if: github.repository == 'adeptus-org/adeptus' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'adeptus-org/adeptus' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/v-oidc-check-')
     uses: ./.github/workflows/check.yml
 
   publish:
