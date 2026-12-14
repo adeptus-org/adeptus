@@ -10,6 +10,7 @@ import { transitions } from "./transitions"
 import { interfaces } from "./interfaces"
 import { production } from "./production"
 import { examples } from "./examples"
+import { agents, auth, comparison, deployTargets, extending, performance, security, troubleshooting, versioning, vitePlugin } from "./guides"
 import type { Article } from "./article-model"
 
 export type { Article } from "./article-model"
@@ -21,10 +22,17 @@ const chapters: ReadonlyArray<Article> = [
   ...architecture,
   lifecycle,
   services,
+  extending,
   ...routing,
   transitions,
   ...interfaces,
   ...production,
+  auth,
+  security,
+  deployTargets,
+  agents,
+  performance,
+  troubleshooting,
   examples,
   {
     slug: "api-reference",
@@ -77,7 +85,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
             ["`Page.ref` / `Page.elementResource`", "Attach Effect-scoped DOM behaviors and imperative third-party widget lifecycles in the browser."],
             ["`Page.screen` / `Page.lazy` / `Page.head`", "Fallback screens, code-split view modules, and composable document `<head>` metadata."],
             ["`Motion`", "View Transition presets (`fadeIn`, `fadeOut`, `slideIn`, `slideOut`, `named`) with automatic outlet scoping."],
-            ["`Navigator` / `RouterStatus`", "Built-in view services for programmatic navigation, pending links, and per-button `SubmitStatus`."],
+            ["`Navigator` / `RouterStatus`", "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page` and `status.action(page, intent)`."],
             ["`start` / `WebRouter.layer`", "Mount the app into a root element with Promises (`start`) or compose it into an Effect app (`WebRouter.layer`)."],
           ],
         },
@@ -164,6 +172,9 @@ import { devtoolsBridge } from "@adeptus/devtools/vite"`,
       },
     ],
   },
+  vitePlugin,
+  comparison,
+  versioning,
 ]
 
 // The menu, search, and previous/next links share a single reading order.
