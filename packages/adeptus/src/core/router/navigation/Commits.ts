@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, FiberSet, Layer, Option, Ref, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -33,7 +33,7 @@ export const terminal = (reason: Extract<ScreenReason, "not-found" | "invalid" |
   Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publishScreen, publishWith, shown, screenFibers } = yield* ScreenState
+  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
@@ -104,7 +104,7 @@ export const make = Effect.fnUntraced(function*() {
     const broken = (cause: Cause.Cause<never>) =>
       Effect.gen(function*() {
         yield* releasing(id).pipe(Effect.ignoreCause)
-        const mine = (yield* Ref.get(shown)) === id
+        const mine = (yield* lastShown) === id
         yield* Effect.forEach(Option.toArray(Option.filter(page, () => mine)), (at) =>
           Effect.andThen(
             publishScreen(id, "failed", () => Option.some({
@@ -120,10 +120,10 @@ export const make = Effect.fnUntraced(function*() {
     return (prepare: Effect.Effect<Publication>): Commit => ({
       _tag: "Commit",
       render: Effect.gen(function*() {
-        const newer = yield* Ref.modify(shown, (last) => [id < last, Math.max(last, id)] as const)
+        const newer = yield* claimScreen(id)
         return yield* Bool.match(newer, {
           onTrue: () => superseded,
-          onFalse: () => Effect.andThen(FiberSet.clear(screenFibers), Effect.flatMap(prepare, drawing)),
+          onFalse: () => Effect.andThen(endScreenWork, Effect.flatMap(prepare, drawing)),
         })
       }).pipe(Effect.onError((cause) =>
         Bool.match(Cause.hasInterruptsOnly(cause), {

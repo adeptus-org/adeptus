@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, MutableRef, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Predicate } from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
@@ -42,7 +42,7 @@ export const make = Effect.fnUntraced(function*() {
   // that wrote it, whatever fiber asks.
   const clock = yield* Clock.Clock
   /** Whether an entry's part of the router's was written for the session there is now. */
-  const mine = (own: OwnState) => (own.identity ?? "") === MutableRef.get(identity)
+  const mine = (own: OwnState) => (own.identity ?? "") === identity()
 
   /** Merges into the router's part of the current entry's state, if that entry
    * is still the one at `href`. */
@@ -59,7 +59,7 @@ export const make = Effect.fnUntraced(function*() {
       for (const written of Option.toArray(next)) {
         // One the entry cannot keep (its limit, a value it cannot clone) takes the
         // router's part away instead: an older copy is never drawn in its place.
-        const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: MutableRef.get(identity) } })
+        const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: identity() } })
         if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
       }
     })
@@ -84,10 +84,10 @@ export const make = Effect.fnUntraced(function*() {
     const place = `${href}\u0000${slot}`
     const ask = {}
     const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
-    const session = MutableRef.get(identity)
+    const session = identity()
     const entryId = backend.currentEntryId()
     const unmoved = () =>
-      here() && MutableRef.get(identity) === session && backend.currentEntryId() === entryId && latest.get(place) === ask
+      here() && identity() === session && backend.currentEntryId() === entryId && latest.get(place) === ask
     yield* Effect.acquireUseRelease(
       Effect.sync(() => latest.set(place, ask)),
       () => Effect.gen(function*() {

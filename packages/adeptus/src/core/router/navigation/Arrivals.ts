@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { DataKey, NavigationId, ScreenId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -77,7 +77,7 @@ export const sharedLayouts = (screen: ScreenData, to: Pick<Destination, "layouts
 
 export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
-  const { now, publish, publishScreen, publishFailure, screenFibers, shown } = yield* ScreenState
+  const { now, publish, publishScreen, publishFailure, behindScreen, lastShown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
@@ -208,7 +208,7 @@ export const make = Effect.fnUntraced(function*() {
       return to.commit(Effect.sync(() => {
         const screen = loading(url, found, sharedLayouts(now().screen, to))
         const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
-        return { patch: { screen }, reason: "loading", after: FiberSet.run(screenFibers, Effect.scoped(work)) }
+        return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
       }))
     })
 
@@ -239,7 +239,7 @@ export const make = Effect.fnUntraced(function*() {
         // A newer navigation supersedes the one under way, and whatever failed before.
         origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
       }),
-      Effect.flatMap(Ref.get(shown), (last) =>
+      Effect.flatMap(lastShown, (last) =>
         Ref.modify(marked, (newest) =>
           Bool.match(Math.max(last, newest) <= id, {
             onTrue: () => [true, id] as const,

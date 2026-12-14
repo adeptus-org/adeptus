@@ -1,4 +1,4 @@
-import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
+import { Context, Effect, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import { DataKey, ScreenId } from "../../Ids"
@@ -23,7 +23,7 @@ import { KeysShown } from "./KeysShown"
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
 export const make = Effect.fnUntraced(function*() {
-  const { now, modify, screenFibers } = yield* ScreenState
+  const { now, modify, behindScreen } = yield* ScreenState
   const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
   const { visibleKey } = yield* KeysShown
@@ -90,7 +90,7 @@ export const make = Effect.fnUntraced(function*() {
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
-  const followChange = (key: DataKey) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
+  const followChange = (key: DataKey) => behindScreen(onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
   const catchUp = (screen: ScreenData, afterAction = false) => {

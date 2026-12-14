@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, FiberSet, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberSet, Stream, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
 import type { Chain } from "../../route/Route"
 import type { NavigationId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
@@ -15,9 +15,50 @@ export type Changed<A> = readonly [said: A, patch: Option.Option<Partial<State>>
 
 export type ScreenPatch = Partial<State> & Pick<State, "screen">
 
+/** Draws a state as it is published, in the same synchronous step, and says whether it
+ * drew: a renderer's failure is a value, never thrown. */
+export type Drawer = (state: State) => Result.Result<void, unknown>
+
+/** The router's state, as the pieces of its engine read and change it: one value, kept
+ * in one place, and changed only through these operations. */
+export interface Screens {
+  /** The state as it is now, read synchronously. */
+  readonly now: () => State
+  /** The state as it is now. */
+  readonly state: Effect.Effect<State>
+  /** Each state as it is published. */
+  readonly changes: Stream.Stream<State>
+  /** Calls `draw` with each state as it is published, in the same step, until the
+   * returned function is called. `renders`: the app's renderer, whose failure fails
+   * the change; an observer's is only logged. */
+  readonly subscribeDrawer: (draw: Drawer, renders: boolean) => () => void
+  /** Runs the effect for the screen on display, until that screen's id ends (`router.forScreen`). */
+  readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
+  /** Runs background work behind the screen on display: interrupted when another
+   * screen takes its place. */
+  readonly behindScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
+  /** Interrupts the background work behind the screen on display. */
+  readonly endScreenWork: Effect.Effect<void>
+  /** The navigation that took the screen last. */
+  readonly lastShown: Effect.Effect<number>
+  /** Lets this navigation take the screen, unless a newer one took it already: says
+   * whether one did. */
+  readonly claimScreen: (navigation: NavigationId) => Effect.Effect<boolean>
+  /** Changes the state in one step, the change worked out from the state it changes,
+   * and runs `afterDraw` with what the change says once it is drawn. */
+  readonly modify: <A>(change: (state: State) => Changed<A>, afterDraw: (result: A) => Effect.Effect<void>) => Effect.Effect<A>
+  /** Publishes the patch a change works out from the state it changes, if any. */
+  readonly publishWith: (change: (state: State) => Option.Option<Partial<State>>) => Effect.Effect<void>
+  /** Publishes a navigation's screen, only while that navigation is the one that took
+   * the screen last. */
+  readonly publishScreen: (navigation: NavigationId, reason: ScreenReason, change: (state: State) => Option.Option<ScreenPatch>) => Effect.Effect<void>
+  readonly publish: (patch: Partial<State>) => Effect.Effect<void>
+  /** Publishes a navigation's failure at its origin, and gives the exact state it published. */
+  readonly publishFailure: (patch: Partial<State> & Pick<FailedNavigationState, "linkFailure">) => Effect.Effect<FailedNavigationState>
+}
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
-export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>) {
+export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>): Effect.fn.Return<Screens, never, Scope.Scope | ScreenNames> {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
   // fiber, cannot do.
@@ -27,8 +68,8 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     onTrue: () => (next: State, previous: State) => freezeState(carryOperation(next), previous),
     onFalse: () => freezeState,
   })
-  /** Each drawer says whether it drew: a renderer's failure is a value, never thrown. */
-  const drawers = new Map<(state: State) => Result.Result<void, unknown>, boolean>()
+  /** Each drawer, and whether it is the app's renderer. */
+  const drawers = new Map<Drawer, boolean>()
   const scope = yield* Scope.Scope
   /** Background work behind the screen on display: interrupted when another screen takes its place. */
   const screenFibers = yield* FiberSet.make<unknown, unknown>()
@@ -83,7 +124,7 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     const again = Option.exists(MutableRef.getAndSet(lastDrawn, Option.some(state)), (last) => last === state)
     // The drawers themselves, not a copy of them: one a drawing adds or removes is
     // heard in this very step.
-    const heard: Iterable<readonly [(state: State) => Result.Result<void, unknown>, boolean]> = Bool.match(again, { onTrue: () => [], onFalse: () => drawers })
+    const heard: Iterable<readonly [Drawer, boolean]> = Bool.match(again, { onTrue: () => [], onFalse: () => drawers })
     const failures = Arr.fromIterable(Iterable.flatMap(heard, ([drawer, renders]) =>
       Option.toArray(Option.map(Result.getFailure(drawer(state)), (error) => ({ renders, error })))))
     return {
@@ -161,10 +202,28 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
     }))
   }
   const publish = (patch: Partial<State>) => publishWith(() => Option.some(patch))
-  return { drawers, forScreen, screenFibers, shown, ref, now, modify, publishWith, publishScreen, publish, publishFailure }
+  return {
+    now,
+    state: SubscriptionRef.get(ref),
+    changes: SubscriptionRef.changes(ref),
+    subscribeDrawer: (draw, renders) => {
+      drawers.set(draw, renders)
+      return () => {
+        drawers.delete(draw)
+      }
+    },
+    forScreen,
+    behindScreen: (effect) => FiberSet.run(screenFibers, effect),
+    endScreenWork: FiberSet.clear(screenFibers),
+    lastShown: Ref.get(shown),
+    claimScreen: (navigation) => Ref.modify(shown, (last) => [navigation < last, Math.max(last, navigation)] as const),
+    modify,
+    publishWith,
+    publishScreen,
+    publish,
+    publishFailure,
+  }
 })
-
-export type Screens = Effect.Success<ReturnType<typeof make>>
 
 /** The router's state, as the pieces of its engine read and change it. One per router:
  * `Router.make` builds it, nothing outside the package provides it. */

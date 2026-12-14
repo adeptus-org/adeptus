@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, Option, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
 import type { BranchMatch, BranchOutcome, Stopped } from "../../route/Branch"
@@ -24,7 +24,7 @@ export const make = Effect.fnUntraced(function*<Services>(
   const { acquire, borrow, retain } = yield* Providers
   const { server } = yield* EngineConfig
   const initialLevels = Option.map(server, render => render.given)
-  const { now, shown } = yield* ScreenState
+  const { now, lastShown } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
   const recording = yield* BranchRecording.make
@@ -157,10 +157,10 @@ export const make = Effect.fnUntraced(function*<Services>(
           return Option.some(next)
         }),
     })
-    const mine = generation() === owner && id === (yield* Ref.get(shown))
+    const mine = generation() === owner && id === (yield* lastShown)
     yield* Bool.match(mine, {
       onFalse: () => closing(next, Exit.interrupt()),
-      onTrue: () => closing(MutableRef.getAndSet(owner.display, next), Exit.void),
+      onTrue: () => Effect.flatMap(Ref.getAndSet(owner.display, next), (previous) => closing(previous, Exit.void)),
     })
   }))
 
