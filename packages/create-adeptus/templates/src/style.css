@@ -34,3 +34,23 @@ a {
 a:hover {
   color: #8e4424;
 }
+
+/* The router focuses the new page's heading after a navigation. */
+[data-router-focus]:focus {
+  outline: none;
+}
+
+[data-router-focus]:focus-visible {
+  outline: 2px solid #14634a;
+  outline-offset: 0.2em;
+}
+
+/* The link that started a navigation, while the next page loads. */
+a[data-navigation="pending"] {
+  color: #52606d;
+  cursor: progress;
+}
+
+a[data-navigation="failed"] {
+  color: #8e4424;
+}

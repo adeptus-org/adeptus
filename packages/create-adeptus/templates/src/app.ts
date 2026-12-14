@@ -3,6 +3,10 @@ import { App, Page } from "@adeptus/core/web"
 
 const trails = ["Calima", "Dapa", "Pance", "Farallones"]
 
+// After a navigation the router focuses the element marked data-router-focus, so
+// keyboard and screen reader users land on the new page instead of the body.
+const focusHere = { tabindex: "-1", "data-router-focus": "" }
+
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
@@ -11,7 +15,7 @@ const trail = Page.define({
   dataSchema: Schema.String,
   head: page => ({ title: page.data }),
   view: (page, { el }) =>
-    el("article", {}, el("h1", {}, page.data), el("a", { href: "/" }, "All trails")),
+    el("article", {}, el("h1", focusHere, page.data), el("a", { href: "/" }, "All trails")),
 })
 
 const home = Page.define({
@@ -19,7 +23,7 @@ const home = Page.define({
   head: () => ({ title: "Trail notes" }),
   view: (page, { el }) =>
     el("section", {},
-      el("h1", {}, "Trail notes"),
+      el("h1", focusHere, "Trail notes"),
       el("ul", {}, ...trails.map(name =>
         el("li", {}, el("a", { href: page.href(trail, { name }) }, name)),
       )),
