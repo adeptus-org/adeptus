@@ -207,6 +207,8 @@ With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build t
 
 In the browser a form posts with the global `fetch`. Provide `FormAction.Fetch` in `client.provide` (`Layer.succeed(FormAction.Fetch, myFetch)`) to send it through another one, a test's or one that adds a header. A request that does not come back fails with `FormRequestError`, whose `cause` holds what went wrong underneath; the action's status shows it as `Failed`.
 
+An input schema decodes every field the form sends: a name sent once holds its value, text or a `File`; a name sent more than once (checkboxes, a multiple select, `<input type="file" multiple>`) holds all its values. `FormAction.many(Schema.String)` decodes either as a list, `[]` when none was sent; `FormAction.many(Schema.File)` does the same for files, and `Schema.File` takes one. A form with a file input needs `enctype="multipart/form-data"` to send it without JavaScript, and `maxFormBytes` bounds what the server reads. The status's `input` keeps only the text fields.
+
 A submission larger than 1 MiB is answered with 413 before it is parsed, whether its `Content-Length` says so or its body grows past the limit. Export `options = { maxFormBytes }` from `src/app.server.ts`, or pass it to `createServerEntry`, to raise the limit for forms that upload files.
 
 ### Redirect after saving
