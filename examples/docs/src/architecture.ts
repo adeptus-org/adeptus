@@ -146,7 +146,7 @@ test("navigates and interrupts cleanly in memory", async () => {
 })`,
         callout: {
           kind: "tip",
-          body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds—with zero flaky timers.",
+          body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds—with zero flaky timers.\n\nAn app made with `App.define` works the same way: `yield* app.router` gives the router, and `app.router.layer` is the Layer to provide in place of `Projects.layer`.",
         },
       },
       {

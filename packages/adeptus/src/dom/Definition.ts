@@ -76,8 +76,11 @@ type ClientScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : ClientNeedsO
  */
 export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute, Self = unknown> {
   readonly _tag: "WebRouterDefinition"
-  /** Its router: what the client's Layer builds, and whoever needs it asks for. */
+  /** Its router: what the client's Layer builds, and whoever needs it asks for
+   * (`yield* app.router`). Its `layer` is the router on its own, without pages or a
+   * DOM: what a test of navigation provides, over `layerMemory`. */
   readonly router: Context.Service<Self, RouterOf<Routes, Services, Reads, Layouts>>
+    & Pick<ServiceClass<Self, string, Routes, Services, Reads, Layouts>, "layer">
   /** Its routes, each at its path: what the router matches and links with. */
   readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */

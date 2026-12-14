@@ -4,8 +4,19 @@ import type { ExpiryBatch } from "../../core/cache/CacheContract"
 import type { LoadSession } from "../../core/loads/Loads"
 
 // What one session's cache is given by the store that opens it: the clock it is timed
-// by, who still shows a key, who is told of a change and of an expiry, and the loads
-// in flight. Values, not pieces: the pieces read them from here.
+// by, who still shows a key, who is told of a change and of an expiry, the loads
+// in flight, and how long it keeps what nothing uses. Values, not pieces: the pieces
+// read them from here.
+
+/** How long a cache keeps an entry nothing uses, and what it lets go of then. */
+export interface Retention {
+  /** How long an entry nothing reads, loads, shows or was built from stays. */
+  readonly idleMillis: number
+  /** Whether a forgotten entry's value and version leave the storage too: for a
+   * storage that is only memory, which nothing outlives. A storage of the platform
+   * keeps them, for the next document. */
+  readonly forgetsStored: boolean
+}
 
 export class SessionInputs extends Context.Service<SessionInputs, {
   readonly clock: Clock.Clock
@@ -15,4 +26,5 @@ export class SessionInputs extends Context.Service<SessionInputs, {
   readonly batches: PubSub.PubSub<ExpiryBatch>
   /** The loads in flight of this session: what keeps an entry from being collected. */
   readonly loads: () => Pick<LoadSession, "loading" | "size">
+  readonly retention: Retention
 }>()("adeptus/cache/SessionInputs") {}

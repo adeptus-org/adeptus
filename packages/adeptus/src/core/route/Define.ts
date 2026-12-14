@@ -4,6 +4,7 @@ import type { RouteId } from "../Ids"
 import type { LoadFailed } from "../errors"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
+import { withGroups } from "../query/Tag"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
@@ -49,6 +50,21 @@ const emptyLoad = () => routeQuery(EmptyRouteData, {})
  * })
  * ```
  */
+// A route with no data first: a mistake in a route that loads is then told by the
+// overload of loads, the last one, which names what is wrong with its source.
+export function define<
+  const Id extends RouteId | undefined = undefined,
+  Data extends null = null,
+  const S extends ParamsSchema | undefined = undefined,
+  const SS extends SearchSchema | undefined = undefined,
+  Res extends Resources = {},
+  Acts extends Actions = {},
+  GE = never,
+  GR = never,
+  P extends Layer.Any = never,
+>(
+  spec: NoLoad<RouteOptions<Id, S, SS, Data, never, never, Res, Acts, GE, GR, P, undefined>>,
+): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, GE, GR, P>
 export function define<
   Data,
   const Id extends RouteId | undefined = undefined,
@@ -65,19 +81,6 @@ export function define<
 >(
   spec: RouteOptions<Id, S, SS, Data, E, R, Res, Acts, GE, GR, P, Kind>,
 ): DefinedRoute<S, Id, Data, E, R, Res, Acts, SS, GE, GR, P, Kind extends true | "RouteQuery" ? true : false>
-export function define<
-  const Id extends RouteId | undefined = undefined,
-  Data extends null = null,
-  const S extends ParamsSchema | undefined = undefined,
-  const SS extends SearchSchema | undefined = undefined,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  GE = never,
-  GR = never,
-  P extends Layer.Any = never,
->(
-  spec: NoLoad<RouteOptions<Id, S, SS, Data, never, never, Res, Acts, GE, GR, P, undefined>>,
-): DefinedRoute<S, Id, Data, never, never, Res, Acts, SS, GE, GR, P>
 export function define(options: ErasedSpec): unknown {
   return descriptor(options)
 }
@@ -93,7 +96,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       Matching.when(Predicate.isFunction, (factory) => factory),
       Matching.orElse((layer) => () => layer),
     ))
-  const tags = spec.tags ?? (() => [])
+  const tags = withGroups(spec.tags ?? (() => []))
   const resources = spec.resources ?? (() => ({}))
   const actionsOf = Object.freeze({ ...(spec.actions ?? (() => ({})))({ action: buildAction }) })
   const placementOf = Matching.value(spec.onLoadError ?? "origin").pipe(

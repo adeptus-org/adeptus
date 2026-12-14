@@ -1,14 +1,14 @@
 import { Schema } from "effect"
 import type { AnyRoute, IdOf, ErrorOf } from "../../core/route/Route"
 import { DocumentHead, head, HeadAttr, HeadTag } from "./Head"
-import type { HeadPage, HeadSpec } from "./Head"
+import type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput } from "./Head"
 import { MotionInput } from "./Motion"
 import { lazy as lazyView } from "../view/View"
 import type { Draw, ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "../../renderer/view/View"
 import type { Lazy as LazyOf, RouteView, ViewInput } from "../view/View"
 
 export { DocumentHead, head, HeadAttr, HeadTag }
-export type { HeadPage, HeadSpec }
+export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput }
 
 /**
  * A page: how one route is drawn on the web, by its state, and how its screen comes
