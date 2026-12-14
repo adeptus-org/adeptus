@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, HashMap, HashSet, Layer, Option, Ref, Schema, Scope } from "effect"
+import { identity } from "effect/Function"
 import { directivesOf, Seconds } from "../../core/cache/Freshness"
 
 /** What a shared cache reads of a document's `Cache-Control`: whether anyone may keep
@@ -66,15 +67,17 @@ export interface KeptDocumentsShape {
   readonly revalidate: (paths: ReadonlyArray<string>) => Effect.Effect<void>
 }
 
-/** The documents a server keeps between requests, as a shared cache would: only those
- * whose headers say anyone may keep them. */
-export class KeptDocuments extends Context.Service<KeptDocuments, KeptDocumentsShape>()("adeptus/server/KeptDocuments") {}
-
 /** Keeps nothing: every document is drawn for its request. */
-export const none = Layer.succeed(KeptDocuments, KeptDocuments.of({
+const keepsNothing: KeptDocumentsShape = {
   serve: (request, draw) => draw(request),
   revalidate: () => Effect.void,
-}))
+}
+
+/** The documents a server keeps between requests, as a shared cache would: only those
+ * whose headers say anyone may keep them. None unless a server is given `memory`. */
+export const KeptDocuments = Context.Reference<KeptDocumentsShape>("adeptus/server/KeptDocuments", {
+  defaultValue: () => keepsNothing,
+})
 
 export interface MemoryOptions {
   /** How many documents are kept at most: past it, the one kept longest is forgotten. */
@@ -126,7 +129,7 @@ export const memory = (options: MemoryOptions) => Layer.effect(KeptDocuments, Ef
     )
   })
 
-  return KeptDocuments.of({
+  return identity<KeptDocumentsShape>({
     serve: <E, R>(request: Request, draw: Draw<E, R>) => Effect.gen(function*() {
       if (request.method !== "GET" && request.method !== "HEAD") return yield* draw(request)
       const url = new URL(request.url)

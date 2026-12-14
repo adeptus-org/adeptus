@@ -603,6 +603,23 @@ export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRoute
 
 Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
+To serve the whole app from your own Effect HTTP server, with its middleware, take its documents, forms and query endpoints as routes: `ServerRouter.routes(app, { queries, actions, requestLayer })` registers each query at its path and every other address as the app's (a document for GET and HEAD, a form otherwise); routes of your own take the addresses they name. Each request needs a `DocumentShell`, a session and the view renderer, besides what the app reads:
+
+```ts
+import { Layer } from "effect"
+import { HttpRouter } from "effect/http"
+import { Session } from "@adeptus/core"
+import { layer as templates } from "@adeptus/core/renderer/template"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
+
+const site = ServerRouter.routes(app, { queries, actions, requestLayer: () => Layer.empty }).pipe(
+  HttpRouter.provideRequest(Layer.mergeAll(DocumentShell.layer(html), Session.anonymous, templates, reads)),
+)
+export const { handler, dispose } = HttpRouter.toWebHandler(Layer.mergeAll(site, api, HttpRouter.cors()))
+```
+
+`createServerEntry` dispatches to the same handlers without a router, as the plugin's hosts have already told documents from endpoints.
+
 A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
 
 When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
