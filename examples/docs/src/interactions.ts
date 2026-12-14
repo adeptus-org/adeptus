@@ -2,7 +2,8 @@ import { Effect } from "effect"
 import { markdown } from "./markdown"
 import { tree } from "./trail"
 import { articles } from "./articles"
-import { articleHref } from "./paths"
+import { apiHref, apiIndex, articleHref } from "./paths"
+import { moduleTitle } from "./api-model"
 
 const pages = [
   { title: "Overview", href: "/", context: "Getting started", text: "Introduction to Adeptus", sections: [] },
@@ -12,6 +13,14 @@ const pages = [
     context: article.group,
     text: article.summary,
     sections: article.sections,
+  })),
+  // The API reference's modules by name; their symbols load with each page.
+  ...Effect.runSync(Effect.orElseSucceed(apiIndex, () => [])).map((module) => ({
+    title: moduleTitle(module),
+    href: apiHref(module.pkg, module.module),
+    context: "API reference",
+    text: module.summary,
+    sections: [],
   })),
 ]
 

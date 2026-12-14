@@ -7,7 +7,15 @@ import { preview } from "vite-plus"
 
 const root = fileURLToPath(new URL("../../examples/docs/", import.meta.url))
 const entries = await readdir(root + "dist/docs", { withFileTypes: true })
-const routes = ["/", "/docs", ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name)]
+const api = (await readdir(root + "dist/api", { recursive: true, withFileTypes: true }))
+  .filter((entry) => entry.isFile() && entry.name === "index.html")
+  .map((entry) => "/api" + entry.parentPath.slice((root + "dist/api").length).replaceAll("\\", "/"))
+const routes = [
+  "/",
+  "/docs",
+  ...entries.filter((entry) => entry.isDirectory()).map(({ name }) => "/docs/" + name),
+  ...api.map((path) => path.replace(/\/$/, "") || "/api"),
+]
 const missing = "/docs/no-such-guide"
 
 async function readDocuments(browser, baseURL, javaScriptEnabled) {

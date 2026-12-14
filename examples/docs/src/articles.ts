@@ -36,9 +36,9 @@ const chapters: ReadonlyArray<Article> = [
   examples,
   {
     slug: "api-reference",
-    title: "API reference",
+    title: "Where imports live",
     summary:
-      "A quick map of where every import lives across `@adeptus/core`, `@adeptus/ui`, and `@adeptus/devtools`.",
+      "A map of where every import lives across `@adeptus/core`, `@adeptus/ui`, and `@adeptus/devtools`. The generated [API reference](/api) lists every export of each entry point with its declaration.",
     group: "Reference",
     sections: [
       {

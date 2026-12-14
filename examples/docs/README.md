@@ -33,6 +33,17 @@ The [Alchemy stack](../infra/README.md) publishes the built directory as a stati
 
 ## Edit the guides
 
-The [article index](src/articles.ts) assembles the [introduction](src/welcome.ts), [quick start and concepts](src/introduction.ts), [directory structure](src/structure.ts), [request lifecycle](src/lifecycle.ts), [services and layers](src/services.ts), [routing](src/routing.ts), [UI and DevTools](src/interfaces.ts), [production](src/production.ts), [examples](src/examples.ts) and the API reference. Quick start reads the actual starter files using Vite’s raw imports. Each article has a slug, title, summary, navigation group and sections. Set `subsection: true` to nest a heading under the previous section in the article and its table of contents. Keep section IDs stable because readers can link directly to them. The sidebar, on-page contents, search results, adjacent-page links and build path list read from this collection.
+The [article index](src/articles.ts) assembles the [introduction](src/welcome.ts), [quick start and concepts](src/introduction.ts), [directory structure](src/structure.ts), [request lifecycle](src/lifecycle.ts), [services and layers](src/services.ts), [routing](src/routing.ts), [UI and DevTools](src/interfaces.ts), [production](src/production.ts), [examples](src/examples.ts), the [cross-cutting guides](src/guides.ts) and the map of imports. Quick start reads the actual starter files using Vite’s raw imports. Each article has a slug, title, summary, navigation group and sections. Set `subsection: true` to nest a heading under the previous section in the article and its table of contents. Keep section IDs stable because readers can link directly to them. The sidebar, on-page contents, search results, adjacent-page links and build path list read from this collection.
 
 The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The [web app](src/app.ts) connects those routes to [page templates](src/view.ts). The [server entry](src/entry.server.ts) renders the same app that the [browser entry](src/entry.client.ts) hydrates.
+
+## The API reference
+
+[scripts/api-docs.mjs](../../scripts/api-docs.mjs) reads the type declarations of every entry point in the `exports` of `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools` with the TypeScript 7 compiler API and writes one JSON file per module, plus the journal event catalogue, to `src/generated/api/` (ignored by Git). `npm run dev:docs` and `npm run build:docs` run it after the framework is built. The site renders them at `/api` and `/api/<package>/<module>`, each module loaded in a chunk of its own, and `prerender.mjs` writes a Markdown copy next to each page.
+
+`npm run check:api` fails when a public export lacks a summary, `@since` or `@category` and is not in [the baseline](../../scripts/api-docs-baseline.json). The baseline records the gaps that existed when the check was added and may only shrink: after documenting exports, run `node scripts/api-docs.mjs --write-baseline` and commit the smaller file.
+
+## Absolute URLs for agents
+
+`prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://docs.example.com npm run build:docs`); without it the URLs point at the local preview.
+
