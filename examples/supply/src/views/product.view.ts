@@ -4,8 +4,8 @@ import type { ViewTools } from "@adeptus/core/web"
 import { CloseProductLink } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"
-import type { Product } from "../domain/data"
-import { product, productScene, shell } from "../routes"
+import { shop } from "../app"
+import type { Catalog, Product } from "../domain/data"
 import { BagDrawer } from "../services"
 import { productBackdrop } from "./catalog-backdrop"
 import { fold, formatPrice, formatTitle, mutationFields, type El, type UI } from "./shared"
@@ -37,9 +37,16 @@ const buyingRef = Page.ref<HTMLFormElement>()(
   }),
 )
 
-const AddToBagControls = Page.component(
-  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action(shell, "add") }) },
-  (props: { readonly available: boolean; readonly amount: string }, _services, { el }, { add }) =>
+interface AddToBagProps {
+  readonly available: boolean
+  readonly amount: string
+}
+
+// Declared rather than inferred: it follows the shop's action, and the shop's pages
+// include the product sheet that draws it.
+const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<RouterStatus> = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action(shop.layout, "add") }) },
+  (props: AddToBagProps, _services, { el }, { add }) =>
     el(
       "div",
       { class: "sy-buy-controls" },
@@ -118,22 +125,19 @@ function giftFields(el: El) {
   )
 }
 
-export const productScenePage = Page.template(productScene, (page, ui) => {
+/** The scene behind every product sheet. `slug` is the product drawn under it, by the product page's own params. */
+export function productSceneView(catalog: Catalog, slug: string | undefined, ui: UI) {
   const { el } = ui
-  // The product drawn under the scene, by its own route's params.
-  const slug = Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), (params) => params.slug))
   return el(
     "section",
     { class: "sy-product-scene" },
-    productBackdrop(page.data, ui, slug),
+    productBackdrop(catalog, ui, slug),
     CloseProductLink(ui, { class: "sy-product-dismiss", tabindex: -1, "aria-hidden": "true" }),
     // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
     el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
-    productCarousel(page.data, slug, ui),
+    productCarousel(catalog, slug, ui),
   )
-})
-
-export const productPage = Page.template(product, (page, ui) => productView(page.data, page.url, ui))
+}
 
 export function productView(product: Product, url: URL, ui: UI) {
   const { el } = ui

@@ -1,6 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Stream, SubscriptionRef } from "effect"
 import { Page } from "@adeptus/core/web"
-import { shell } from "../routes"
+import type { Cart } from "../domain/data"
 import { Theme } from "../services"
 import { BagDialog, BagToggle } from "./bag-drawer"
 
@@ -27,7 +27,23 @@ const shopMenuRef = Page.ref<HTMLDetailsElement>()((menu, tools, signal) =>
   }),
 )
 
-/** The header's theme button. Follows the level's theme; `shop`'s `Page.head` keeps `<html data-theme>` in sync. */
+/** The document element is outside the app's root: it follows the level's theme from here,
+ * for as long as the shop is mounted. Before that, `index.html` applies the kept theme. */
+const documentThemeRef = Page.ref<HTMLElement>()((node) =>
+  Effect.gen(function* () {
+    const theme = yield* Theme
+    yield* SubscriptionRef.changes(theme.mode).pipe(
+      Stream.runForEach((mode) =>
+        Effect.sync(() => {
+          node.ownerDocument.documentElement.dataset.theme = mode
+        }),
+      ),
+      Effect.forkScoped,
+    )
+  }),
+)
+
+/** The header's theme button. Follows the level's theme. */
 export const ThemeButton = Page.component(
   { uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
   (_props: {}, { theme }, { el }, { mode }) =>
@@ -45,11 +61,11 @@ export const ThemeButton = Page.component(
 )
 
 /** The root shop layout shell: header, navigation, bag drawer, and main page outlet. */
-export const shellView = Page.template(shell, (page, ui) => {
+export const shellView = (page: { readonly data: Cart }, ui: Page.TemplateUI) => {
   const { el } = ui
   return el(
     "div",
-    { class: "shop-shell" },
+    { class: "shop-shell", ref: documentThemeRef() },
     el(
       "header",
       { class: "sy-header" },
@@ -89,13 +105,4 @@ export const shellView = Page.template(shell, (page, ui) => {
     BagDialog(ui, { cart: page.data }),
     el("main", { id: "store-page", "data-router-outlet": "" }),
   )
-})
-
-export const shellHead = Page.head(
-  shell,
-  { uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
-  (_page, _services, { mode }) => ({
-    title: "Switchyard Supply",
-    htmlAttributes: { "data-theme": mode },
-  }),
-)
+}

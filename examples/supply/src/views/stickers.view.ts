@@ -2,7 +2,6 @@ import { Effect } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
 import { productTile } from "../components/product-tile"
 import type { Catalog, ProductSummary } from "../domain/data"
-import { stickers } from "../routes"
 import { CatalogLayout } from "../services"
 import { catalogView } from "./catalog.view"
 
@@ -72,7 +71,8 @@ const StickerFloor = Page.component(
     stickerView(props.data, props.url, ui, layout),
 )
 
-export const stickerPage = Page.template(stickers, (page, ui) => StickerFloor(ui, { data: page.data, url: page.url }))
+export const stickerPage = (page: { readonly data: Catalog; readonly url: URL }, ui: Page.TemplateUI) =>
+  StickerFloor(ui, { data: page.data, url: page.url })
 
 export function stickerView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui

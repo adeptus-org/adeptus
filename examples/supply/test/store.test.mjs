@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { chromium, webkit } from "playwright"
 import { PAYLOAD_ID } from "@adeptus/core/server"
-import { startSupply } from "../server.mjs"
+import { startSupply } from "./support/server.mjs"
 
 let shop, browser
 before(async () => {
-  shop = await startSupply({ port: 0, production: process.env.SUPPLY_PRODUCTION === "1" })
+  shop = await startSupply({ production: process.env.SUPPLY_PRODUCTION === "1" })
   browser = await (process.env.ENGINE === "webkit" ? webkit : chromium).launch()
 })
 after(async () => {

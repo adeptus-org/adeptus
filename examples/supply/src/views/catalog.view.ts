@@ -5,7 +5,6 @@ import { catalogFilters, ModeButtons, PRICE_MIN } from "../components/catalog-fi
 import { productTile } from "../components/product-tile"
 import type { Catalog } from "../domain/data"
 import { filterCatalog } from "../domain/filter"
-import type { category, collection, home } from "../routes"
 import { CatalogLayout } from "../services"
 import type { CatalogMode as Mode } from "../services"
 import { FloorMemory } from "../services/floor-memory"
@@ -46,18 +45,16 @@ function priced(data: Catalog, url: URL, ui: Page.TemplateUI) {
   return CatalogFloor(ui, { data: price.size ? filterCatalog(data, price) : data, url })
 }
 
-export const catalogPage = <R extends typeof home | typeof collection | typeof category>(route: R) =>
-  Page.template(route, (page, ui) => priced(page.data, page.url, ui))
+export const catalogPage = (page: { readonly data: Catalog; readonly url: URL }, ui: Page.TemplateUI) =>
+  priced(page.data, page.url, ui)
 
-export const catalogHead = <R extends typeof collection | typeof category>(
-  route: R,
-  kind: "collections" | "categories",
-) =>
-  Page.head(route, (page) => {
-    const slug = (page.params as { readonly slug: string }).slug
-    const facet = page.data[kind].find((f) => f.slug === slug)
+/** The title of a collection or a category, by the facet its slug names. */
+export const catalogHead =
+  (kind: "collections" | "categories") =>
+  (page: { readonly data: Catalog; readonly params: { readonly slug: string } }) => {
+    const facet = page.data[kind].find((f) => f.slug === page.params.slug)
     return { title: pageTitle(facet?.name ?? (kind === "collections" ? "Collection not found" : "Category not found")) }
-  })
+  }
 
 export function catalogView(data: Catalog, url: URL, ui: Page.TemplateUI, layout: Layout) {
   const { el } = ui

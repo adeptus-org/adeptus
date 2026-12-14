@@ -1,6 +1,19 @@
 # Switchyard Supply
 
-Switchyard is a storefront built with Adeptus. Its catalog includes 14 fictional products and 23 local WebP images. The server and browser use the same WebRouter definition with typed routes, queries and page templates.
+Switchyard is a storefront built with Adeptus. Its catalog includes 14 fictional products and 23 local WebP images. Each page is a `Page.define` in [`src/app.ts`](src/app.ts), grouped under the shop's `App.layout`: its URL, its query, its view, and the cart forms every page can submit. The server and the browser run the same definition.
+
+## How it is put together
+
+| File | What it holds |
+| --- | --- |
+| [`src/app.ts`](src/app.ts) | The pages, the shop and product layouts, and the cart forms declared once on the shop. |
+| [`src/actions/cart.actions.server.ts`](src/actions/cart.actions.server.ts) | The cart writes, bound with `ServerActions.bind`. A native POST opens the cart page. |
+| [`src/app.server.ts`](src/app.server.ts) | What each request reads with: the shopper's session, the inventory `Transport` and the public config. |
+| [`src/server/storefront.ts`](src/server/storefront.ts) | The server entry: `createServerEntry` once per host, plus the inventory under `/api` and the product images under `/art`. |
+| [`src/entry.server.ts`](src/entry.server.ts) | That entry on Node, for `vp dev` and `node dist/server/start.mjs`. |
+| [`cloud/storefront/worker.ts`](cloud/storefront/worker.ts) | The same entry on Cloudflare Workers, through `createWorker`. |
+
+The app keeps its own `src/entry.server.ts` because two of its paths are neither pages, queries nor forms: the inventory API, local or proxied, and the image network lab. The entry also resolves the shopper's bag cookie before any read, so the document, its parallel reads and its public config agree on one session.
 
 ## Run locally
 
@@ -10,20 +23,20 @@ Install the workspace dependencies from the repository root with `npm ci`. In th
 npm run dev
 ```
 
-Open [127.0.0.1:5183](http://127.0.0.1:5183). The local API runs in the same process and keeps carts in memory. Use `PORT` to select another port. Set `SUPPLY_API_ORIGIN` to your deployed API URL to use a remote API, or set `SUPPLY_LOCAL_API=1` to force the local one.
+Open [127.0.0.1:5183](http://127.0.0.1:5183). The local API runs in the same process and keeps carts in memory. Pass `-- --port 5184` to select another port. Set `SUPPLY_API_ORIGIN` to your deployed API URL to use a remote API, or set `SUPPLY_LOCAL_API=1` to force the local one.
 
-For a production build, run the following commands.
+For a production build, run the following commands. The Node server listens on `127.0.0.1:3000`. Set `HOST` and `PORT` to change that, and the public `ORIGIN` behind a proxy.
 
 ```sh
 npm run build
-npm run start
+npm start
 ```
 
 ## Deploy to Cloudflare
 
 The storefront Worker renders a product page by querying the API Worker over HTTPS. The initial document contains the product details. Hydration preserves the product DOM and reuses the server response. Subsequent product selections request details directly from the API. The catalog contains summaries, while each detail includes variant prices, images and inventory.
 
-The storefront uses a first-party cart cookie. Browser writes pass through the storefront Worker to the API. A Durable Object backed by SQLite serializes updates and stores each cart. Checkout, gift card delivery and newsletter signup are simulated.
+The storefront uses a first-party cart cookie. Browser writes pass through the storefront Worker to the API. A Durable Object backed by SQLite serializes updates and stores each cart. Checkout, gift card delivery and newsletter signup are simulated. The storefront Worker needs the `nodejs_compat` compatibility flag, because it derives each shopper's public cache identity with `node:crypto`.
 
 The [Alchemy stack](../infra/README.md) provisions both Workers, binds the cart namespace and passes the API URL to the storefront.
 

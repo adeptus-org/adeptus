@@ -37,7 +37,10 @@ before(async () => {
 after(async () => {
   await vite?.close()
 })
-const request = (path, options) => worker.fetch(new Request(store + path, options), { API_ORIGIN: api, ASSETS: assets })
+// The platform keeps a request's services alive until its body is sent.
+const context = { waitUntil: (promise) => promise.catch(() => undefined) }
+const request = (path, options) =>
+  worker.fetch(new Request(store + path, options), { API_ORIGIN: api, ASSETS: assets }, context)
 
 function inventory(t) {
   const serve = createSupplyBackend({ defaultProfile: "real" })
@@ -161,12 +164,21 @@ test("network controls preserve multiple cookies and native cart submissions upd
   assert.equal((await check.json()).quantity, 1)
 })
 
-test("only the renderer sees the HTML template and the image network lab also applies to HEAD", async () => {
-  paths.length = 0
-  for (const path of ["/index.html", "/supply/index.html", "/supply/", "/art/missing.png", "/assets/missing.js"]) {
-    assert.equal((await request(path)).status, 404)
+test("only the renderer sees the HTML template and the image network lab also applies to HEAD", async (t) => {
+  inventory(t)
+  // The shell's own address sends the browser to the store, never the unrendered template.
+  const shell = await request("/index.html")
+  assert.equal(shell.status, 308)
+  assert.equal(new URL(shell.headers.get("location")).pathname, "/")
+  for (const path of ["/supply/index.html", "/supply/", "/art/missing.png", "/assets/missing.js"]) {
+    const response = await request(path)
+    assert.equal(response.status, 404, path)
+    assert.doesNotMatch(await response.text(), /<!--router-(?:view|tail)-->/, path)
   }
-  assert.deepEqual(paths, ["/assets/missing.js"])
+  // The lab answers product images itself: a name it does not serve reaches no file.
+  paths.length = 0
+  assert.equal((await request("/art/missing.png")).status, 404)
+  assert.deepEqual(paths, [])
   const offline = await request("/art/relay-radio.webp", {
     method: "HEAD",
     headers: { cookie: "sy_images=1; sy_network=offline" },
