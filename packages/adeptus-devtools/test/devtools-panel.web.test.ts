@@ -107,4 +107,22 @@ describe("devtools redesigned panel UI", () => {
       yield* visible(shadow, "/__adeptus/mcp")
     })))
   })
+
+  it("reports what the open docked drawer covers of the window, and nothing once it closes", async () => {
+    const sheetTop = 300
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains("sheet")
+        ? new DOMRect(0, sheetTop, window.innerWidth, window.innerHeight - sheetTop)
+        : new DOMRect(0, 0, 0, 0)
+    })
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const panel = yield* Panel.mount(document, {
+        invalidate: () => {}, reload: () => {}, travel: () => {}, resume: () => {},
+      }, { open: true, mode: "docked" })
+      yield* Effect.promise(() => vi.waitFor(() => expect(panel.drawer.current()).toBe(window.innerHeight - sheetTop), { interval: 10 }))
+      click(panelRoot(), 'button[title="Close drawer"]')
+      yield* Effect.promise(() => vi.waitFor(() => expect(panel.drawer.current()).toBe(0), { interval: 10 }))
+    })))
+    vi.restoreAllMocks()
+  })
 })

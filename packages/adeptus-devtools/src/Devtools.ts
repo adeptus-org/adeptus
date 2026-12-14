@@ -111,12 +111,6 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     let lastPickedInfo: ChannelProtocol.PickedElementInfo | null = null
     let claimed = false
     let highlightedId: string | undefined
-    const highlight = yield* Highlight.make(document, (handleId, status) => {
-      Bool.match(claimed, {
-        onTrue: () => void run(appTab?.sendVisibility(handleId, status) ?? Effect.void),
-        onFalse: () => panel.setHighlightStatus?.(handleId, status),
-      })
-    })
     // An ancestor preview never replaces the picked element, which is still
     // needed to refresh the entire chain after editing props or subscriptions.
     const clearHighlight = () => {
@@ -379,6 +373,13 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       resetTemplateData,
       overrideScreenState,
     }, options)
+    // The overlay on the page keeps clear of the drawer the panel reports.
+    const highlight = yield* Highlight.make(document, (handleId, status) => {
+      Bool.match(claimed, {
+        onTrue: () => void run(appTab?.sendVisibility(handleId, status) ?? Effect.void),
+        onFalse: () => panel.setHighlightStatus?.(handleId, status),
+      })
+    }, panel.drawer)
 
     for (const channelName of Option.toArray(channel)) {
       const portOpt = yield* Channel.openBroadcast(channelName, view ?? undefined)
