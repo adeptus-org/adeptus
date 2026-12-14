@@ -1,5 +1,5 @@
 import { Effect, Match, Option } from "effect"
-import { Page, RouterStatus } from "@adeptus/core/web"
+import { Form, Page, RouterStatus } from "@adeptus/core/web"
 import type { ViewTools } from "@adeptus/core/web"
 import { CloseProductLink } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
@@ -46,10 +46,14 @@ interface AddToBagProps {
 // include the product sheet that draws it.
 const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<RouterStatus> = Page.component(
   { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action(shop.layout, "add") }) },
-  (props: AddToBagProps, _services, { el }, { add }) =>
-    el(
+  (props: AddToBagProps, _services, { el }, { add }) => {
+    // The quantity a refused submission sent marks itself invalid and points to why,
+    // also on the page the server draws again for a form sent without JavaScript.
+    const quantity = Form.field(add, { name: "quantity", id: "buy-quantity" })
+    return el(
       "div",
       { class: "sy-buy-controls" },
+      el("input", { ...quantity.control, type: "hidden", value: 1 }),
       el(
         "button",
         {
@@ -72,7 +76,10 @@ const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<R
           Failed: ({ message }) => message,
         }),
       ),
-    ),
+      el("span", { id: quantity.messageId, class: "sy-field-issue", hidden: !quantity.invalid },
+        quantity.issues.map((issue) => issue.message).join(" ")),
+    )
+  },
 )
 
 function giftFields(el: El) {
@@ -216,7 +223,6 @@ export function productView(product: Product, url: URL, ui: UI) {
           { method: "post", class: "sy-buy", ref: buyingRef() },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
           ui.when(gift, () => giftFields(el)),
-          el("input", { type: "hidden", name: "quantity", value: 1 }),
           AddToBagControls(ui, { available: Boolean(available), amount }),
         ),
         fold(el, "Object details", el("ul", {}, ...product.details.map((line) => el("li", {}, line)))),
