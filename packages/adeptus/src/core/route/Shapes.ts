@@ -2,7 +2,7 @@ import type { Effect, Layer, Option, Result, Scope } from "effect"
 import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
-import type { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, QueryKeyDefect } from "../errors"
+import type { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadFailed, QueryKeyDefect } from "../errors"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
 import type { ResourceState } from "../ResourceState"
@@ -52,7 +52,7 @@ export interface MountedRoute {
   /** Whether its data and resources are kept in the history entry (`persist: true`). */
   readonly persists: boolean
   readonly placementOf: (error: unknown) => ErrorPlacement
-  readonly errorStatus?: (error: unknown) => number | undefined
+  readonly statusOf: (failure: LoadFailed) => Option.Option<number>
   readonly keyOf: (params: Values, url: URL, search: Values) => DataKey
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: ActionsFor<Values, unknown, Values>

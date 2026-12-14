@@ -8,6 +8,7 @@ import { intentOf } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
+import { errorStatus } from "./http/ErrorStatus"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
@@ -163,7 +164,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       // The action's own error, as the response a refused submission gets.
       const refusal = (error: E["Type"]): Effect.Effect<Response> => {
         const status = options.errorStatus?.(error) ?? 422
-        return Match.value({ valid: Number.isInteger(status) && status >= 400 && status <= 599, enhanced, unprocessable: status === 422 }).pipe(
+        return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced, unprocessable: status === 422 }).pipe(
           Match.when({ valid: false }, () => Effect.succeed(problem("Invalid action error status", 500))),
           Match.when({ enhanced: false, unprocessable: true }, () => Effect.succeed(invalid(request, intent, values, fields, []))),
           Match.when({ enhanced: false }, () => Effect.succeed(problem("Form submission refused", status))),

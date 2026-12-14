@@ -7,20 +7,20 @@ import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
 import * as Renderer from "../../core/Renderer"
-import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
+import type { ServerPayload } from "../../core/ServerPayload"
 import * as Journal from "../../core/journal/Journal"
 import { SessionIdentity } from "../../core/Session"
 import * as Store from "../../core/store/Store"
 import type { Cache } from "../../core/cache/CachePort"
 import type { Loads } from "../../core/loads/Loads"
-import { LoadDefect, RouteNotFound } from "../../core/errors"
+import { RouteNotFound } from "../../core/errors"
 import type { InvalidRoutes, LoadError } from "../../core/errors"
 import { contractAt } from "../../core/router/reads/Queries"
 import { dataKeyOfMatch } from "../../core/cache/CacheKey"
 import { dataKeyOf } from "../../core/router/reads/Addresses"
 import { resourceAnswer } from "../../core/router/screen/Failures"
 import { Screen } from "../../core/router/screen/State"
-import type { FailedScreen, ReadyScreen } from "../../core/router/screen/State"
+import type { ReadyScreen } from "../../core/router/screen/State"
 import { appServices } from "../../core/effect/services"
 import type { Navigation } from "../../core/Navigation"
 import { withDefaults } from "../../dom/FallbackRenderer"
@@ -42,7 +42,7 @@ import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentRes
 import type { Pending } from "./LateRead"
 import { lateChunks } from "./LateChunk"
 import type { Reply } from "./DocumentResponse"
-import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializeDocument, serializePayload, sharedReads, shipped, SPENT, tellRedacted } from "./RenderPayload"
+import { branchEntry, onceAnswers, RenderIds, secret, serializeDocument, serializePayload, sharedReads, shipped, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
 import { entryAt } from "./PayloadTiming"
 import { disclosedKeys, publicEntry } from "./PayloadDependencies"
@@ -52,7 +52,7 @@ import { accessDenied, unlessInterrupted } from "../Request"
 import type { HandlerOptions } from "../HandlerOptions"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
-import { Beyond, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
+import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -253,22 +253,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       if (location !== null) return done(new Response(null, { status: 302, headers: { location } }))
       const state = router.snapshot()
       const screen = state.screen
-      const defect = Option.flatMap(Option.liftPredicate(screen, Screen.isAnyOf(["Failed"])), (failed) =>
-        Option.liftPredicate(failed.error, (error): error is LoadDefect => error._tag === "LoadDefect"))
-      yield* Effect.forEach(Option.toArray(defect), (error) =>
-        Effect.logError("The server could not load route " + screen.routeId, error.cause))
+      const failed = failureAt(screen, branch)
       // The state the router keeps, read typed by the routes it was built with.
-      const status = Option.getOrElse(
-        Option.flatMap(Option.fromNullishOr(options.status), (said) => said(state)),
-        () => {
-          if (screen._tag !== "Failed" || screen.error._tag !== "LoadFailed") return statusOf[screen._tag]
-          const { routeId, error } = screen.error
-          const route = branch.find(level => level.at.route.id === routeId)?.at.route
-          const status = route?.errorStatus?.(error)
-          return status !== undefined && Number.isInteger(status) && status >= 400 && status <= 599
-            ? status : statusOf.Failed
-        },
-      )
+      const status = statusOf(screen._tag, failed, options.status?.(state) ?? Option.none())
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec
       // and with the time it may still be used: nothing else the store holds goes out.
@@ -278,24 +265,6 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Arr.dedupeWith(branch.map((level) => ({ key: keyAt(level), query: level.query })), sameKey),
         branchEntry(shared),
       ))
-
-      // A first screen whose load failed: the failure of the level that failed goes with it, so
-      // the client draws the same error view without asking again. An error its query
-      // declares, encoded with that query's `error`; a defect, as a bare marker.
-      const failure = (failed: typeof FailedScreen.Type): Effect.Effect<Option.Option<ShippedEntry>> =>
-        Option.match(Arr.findFirst(branch, ({ at }) => at.route.id === failed.routeId), {
-          onNone: () => Effect.succeedNone,
-          onSome: (level) => Effect.map(
-            Match.value(failed.error).pipe(
-              Match.tag("LoadFailed", ({ error }) => failureOf(level.query, error)),
-              Match.tag("LoadDefect", () => Effect.succeedSome<ShippedEntry["result"]>({ _tag: "Defect" })),
-              // Views the server could not have: nothing of the data failed, so nothing goes.
-              Match.tag("ViewUnavailable", () => Effect.succeedNone),
-              Match.exhaustive,
-            ),
-            Option.map((result) => entryOf(keyAt(level), level.query, SPENT, result, [])),
-          ),
-        })
 
       // A Ready screen's resources that are queries: shipped now if the store holds them
       // fresh, or loaded here and sent later. Browser-only queries have no reservation.
@@ -348,7 +317,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
 
       const beyond = yield* Screen.match({
         Ready: resources,
-        Failed: (failed) => Effect.map(failure(failed), (entry) => Beyond.Failed({ entry })),
+        Failed: () => failedScreen(failed, keyAt),
         Loading: () => nothingMore,
         Invalid: () => nothingMore,
         NotFound: () => nothingMore,
