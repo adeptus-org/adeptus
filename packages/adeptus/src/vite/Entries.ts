@@ -25,6 +25,10 @@ const { default: main, app = main, queries, client, pagePaths } = { ...source }
 if (!app?.tree) throw new Error("Export app or a default App.define(...) from src/app.ts")
 `
 
+/** What a reader is told when the browser cannot run a client-rendered app: what to do, not the error. */
+export const unsupportedBrowser =
+  "This page needs a newer browser. Update this one, or open the page in a current version of Chrome, Edge, Firefox or Safari (26.2 or later)."
+
 export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
@@ -43,12 +47,15 @@ const mounted = start(app, {
 })
 mounted.then(() => document.documentElement.setAttribute("data-app-ready", ""), () => undefined)
 mounted.catch(error => {
-  if (error instanceof NavigationUnsupported && ${hydrate}) return
+  const unsupported = error instanceof NavigationUnsupported
+  // ${hydrate ? "The server's page stays: its links and forms load whole documents." : "Nothing draws this app without the Navigation API: say so, in words a reader can act on."}
+  if (unsupported && ${hydrate}) return
   console.error("Adeptus could not mount the application", error)
   const view = document.querySelector("#view")
   if (view && !view.children.length) {
     view.setAttribute("role", "alert")
-    view.textContent = import.meta.env.DEV ? String(error) : "Unable to load this page."
+    view.textContent = unsupported ? ${JSON.stringify(unsupportedBrowser)}
+      : import.meta.env.DEV ? String(error) : "Unable to load this page."
   }
 })
 if (import.meta.hot) {
