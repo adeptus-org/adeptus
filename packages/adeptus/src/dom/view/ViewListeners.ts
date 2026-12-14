@@ -3,11 +3,12 @@ import type { AnyRoute } from "../../core/route/Route"
 import type { RouterState } from "../../core/router/screen/State"
 import type { PageInfo } from "../../renderer/view/View"
 import type { Content } from "../outlet/OutletPlan"
+import type { CacheKey } from "../../core/store/Store"
 
 // What a drawn view listens to, and for how long.
 
 /** A view's content as it changes in place, with the screen's address by then. */
-type Update = (next: Content & { readonly url: URL }) => void
+type Update = (next: Content & { readonly url: URL; readonly dataKey: CacheKey<unknown> }) => void
 type PageListener = (page: PageInfo) => void
 
 /** Something of the router's state a view follows (a link, an action, what an element

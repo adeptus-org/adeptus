@@ -19,6 +19,12 @@ export interface ResourceRead extends KeyRead {
 
 /** How each resource of a route is read: the key its query's arguments name, and its
  * query's timing, schema and fetcher. */
+export interface ResourceReads {
+  readonly resourceRead: (found: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
+  /** The same, its key added to `keys` (retained) before it is claimed. */
+  readonly retainedRead: (found: Found, url: URL, name: string, resource: Resource, keys: Set<string>) => Effect.Effect<ResourceRead>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const prepare = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained: Option.Option<Set<string>>) {
@@ -53,15 +59,11 @@ export const make = Effect.fnUntraced(function*() {
     }
     return read
   })
-  return {
-    resourceRead: (found: Found, url: URL, name: string, resource: Resource) =>
-      prepare(found, url, name, resource, Option.none()),
-    retainedRead: (found: Found, url: URL, name: string, resource: Resource, keys: Set<string>) =>
-      prepare(found, url, name, resource, Option.some(keys)),
-  }
+  return ResourceReading.of({
+    resourceRead: (found, url, name, resource) => prepare(found, url, name, resource, Option.none()),
+    retainedRead: (found, url, name, resource, keys) => prepare(found, url, name, resource, Option.some(keys)),
+  })
 })
-
-export type ResourceReads = Effect.Success<ReturnType<typeof make>>
 
 /** How a resource of a mounted match is read. */
 export class ResourceReading extends Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}

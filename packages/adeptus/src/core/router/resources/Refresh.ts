@@ -4,6 +4,7 @@ import { Navigation } from "../../Navigation"
 import { keepShown, reportBackground } from "../Background"
 import * as RefreshReads from "./RefreshReads"
 import { pageOf } from "../screen/Parts"
+import { matchOf } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -11,6 +12,8 @@ import { Owners } from "../session/Owners"
 import { KeyReads } from "../reads/Loads"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { ScreenResources } from "./Resources"
+import { ResourceRevalidation } from "./ResourceRevalidation"
+import { RefreshesUnderway } from "./Refreshes"
 import { PendingChanges } from "../actions/PendingChanges"
 
 /** A save without named invalidations reloads the whole screen, except for the
@@ -22,12 +25,20 @@ type Refresh = Data.TaggedEnum<{
 export const Refresh = Data.taggedEnum<Refresh>()
 
 /** What is on screen, loaded again behind what it shows. */
+export interface Refreshes {
+  /** Loads again what the request names, in a fiber of its own that nobody waits
+   * for: its failure is logged. */
+  readonly refreshBehind: (request: Refresh) => Effect.Effect<void>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
   const { read } = yield* KeyReads
   const { persistData } = yield* EntryHistory
-  const { reserveRead, refreshResources, duringRefresh } = yield* ScreenResources
+  const { refreshResources } = yield* ScreenResources
+  const { reserveRead } = yield* ResourceRevalidation
+  const { during } = yield* RefreshesUnderway
   const { arrived } = yield* PendingChanges
   const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
@@ -46,7 +57,7 @@ export const make = Effect.fnUntraced(function*() {
       key: part.key, found,
       page: Option.map(Option.liftPredicate(part, level => "screenId" in level), level => level.screenId),
     }))), target => target.key)
-    yield* duringRefresh(new Set(included.map((part) => part.params)), once, forced, includes)
+    yield* during({ parts: new Set(included.map(matchOf)), read: once, force: forced }, includes)
     yield* Effect.forEach(
       Object.values(byKey),
       targets => {
@@ -72,10 +83,10 @@ export const make = Effect.fnUntraced(function*() {
     Effect.scoped,
     Effect.catchCause(reportBackground("The screen could not be loaded again")),
   )
-  return { refreshBehind }
+  return Refreshing.of({ refreshBehind })
 })
 
 /** Loading again what is on screen, behind it: after a change, a save or a session. */
-export class Refreshing extends Context.Service<Refreshing, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/Refreshing") {}
+export class Refreshing extends Context.Service<Refreshing, Refreshes>()("adeptus/router/Refreshing") {}
 
 export const layer = Layer.effect(Refreshing, make())

@@ -34,6 +34,8 @@ type ReadyData = typeof ReadyScreen.Type
 
 /** What a view on screen shows of its route, and is told of when it changes. */
 export const Content = Schema.Struct({
+  /** The store key of its data: another when its query reads another. */
+  key: ReadyScreen.fields.key,
   data: ReadyScreen.fields.data,
   /** A page's or a layout's, each with its own states: compared, never read. */
   resources: Schema.Unknown,
@@ -41,13 +43,13 @@ export const Content = Schema.Struct({
 })
 export type Content = typeof Content.Type
 
-export const contentOf = (from: Content): Content => ({ data: from.data, resources: from.resources, search: from.search })
+export const contentOf = (from: Content): Content => ({ key: from.key, data: from.data, resources: from.resources, search: from.search })
 
-/** Whether a view is to be told: its data, a resource or its query is another value.
+/** Whether a view is to be told: its data, its key, a resource or its query is another value.
  * The one rule for a page and for a layout. A change of something else in the router's
  * state (a link that loads, an action that runs) is none of a view's content. */
 export const changed = (shown: Content, next: Content): boolean =>
-  shown.data !== next.data || !sameEntries(shown.resources, next.resources) || !sameEntries(shown.search, next.search)
+  shown.key !== next.key || shown.data !== next.data || !sameEntries(shown.resources, next.resources) || !sameEntries(shown.search, next.search)
 
 /** Whether two records hold the same values under the same names. Each read of a level
  * makes its query and its resources' record anew: a layout that stays over another

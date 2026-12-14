@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Result, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, Option, Result, Scope, Stream } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -27,6 +27,10 @@ import * as ResourceReads from "./resources/ResourceReads"
 import * as EntryRetention from "./history/EntryRetention"
 import * as Resources from "./resources/Resources"
 import * as Refresh from "./resources/Refresh"
+import * as Refreshes from "./resources/Refreshes"
+import * as ResourceRevalidation from "./resources/ResourceRevalidation"
+import * as ResourceSources from "./resources/ResourceSources"
+import * as ResourceStart from "./resources/ResourceStart"
 import * as Runs from "./actions/Runs"
 import * as Following from "./resources/Following"
 import * as KeysShown from "./resources/KeysShown"
@@ -149,7 +153,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     Layer.provideMerge(Providers.layer),
   ))
   const { identity } = Context.get(engine, Generations.Lifetimes)
-  yield* Effect.when(store.rotate(MutableRef.get(identity)), Effect.succeed(MutableRef.get(identity) !== ""))
+  yield* Effect.when(store.rotate(identity()), Effect.succeed(identity() !== ""))
   // The app provides the services left unsatisfied by the tree's Layers.
   // Without this fiber's Scope and span: a load, a guard or an action runs with its own.
   // Its tree too: what a guard's redirect to a route finds its address in.
@@ -163,13 +167,16 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     Layer.provideMerge(Following.layer),
     Layer.provideMerge(KeysShown.layer),
     Layer.provideMerge(Refresh.layer),
+    Layer.provideMerge(ResourceRevalidation.layer),
     Layer.provideMerge(Resources.layer),
+    Layer.provideMerge(Layer.mergeAll(ResourceStart.layer, Refreshes.layer)),
+    Layer.provideMerge(ResourceSources.layer),
     Layer.provideMerge(Loads.layer),
     Layer.provideMerge(Branches.layer(branches)),
     Layer.provideMerge(Layer.succeedContext(engine)),
   ))
   const screens = Context.get(pieces, Screens.ScreenState)
-  const { drawers, ref, now } = screens
+  const { subscribeDrawer, now } = screens
   const operations = Context.get(pieces, Operations.NavigationOperations)
   const { fork } = operations
   const { liveOwner, shownOwner } = Context.get(pieces, Owners.Owners)
@@ -242,15 +249,12 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
-  const subscribe = (draw: (state: State) => Result.Result<void, unknown>, renders: boolean) => {
-    drawers.set(draw, renders)
-    return () => drawers.delete(draw)
-  }
+  const subscribe = subscribeDrawer
   const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>({
     tree,
     // The state, read typed by the routes (see `typed`).
-    state: Effect.map(SubscriptionRef.get(ref), typed),
-    changes: Stream.map(SubscriptionRef.changes(ref), typed),
+    state: Effect.map(screens.state, typed),
+    changes: Stream.map(screens.changes, typed),
     snapshot: () => typed(now()),
     // An observer is app code: what it throws is logged, and the commit goes on.
     subscribe: (listener) => subscribe((state) => Result.try(() => listener(typed(state))), false),
@@ -302,7 +306,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     }),
     store,
     firstScreen: Deferred.await(firstDrawn),
-    redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
+    redirected: () => Option.getOrNull(firstRedirect()),
     forScreen: screens.forScreen,
     stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
   }, links.startup)

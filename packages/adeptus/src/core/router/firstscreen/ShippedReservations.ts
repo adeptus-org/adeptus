@@ -8,13 +8,38 @@ import * as Late from "./LateReservation"
 
 export type { Take } from "./LateReservation"
 
+/** The entries a render is still sending, each reserved for whoever reads its key
+ * until it comes, ends or is given up. */
+export interface Reservations {
+  /** Reserves a key the render is still loading, for as long as `mine` holds. */
+  readonly reserve: (key: DataKey, query: string, mine: Effect.Effect<boolean>) => Effect.Effect<void>
+  /** An entry the render sent late, handed to its reservation. */
+  readonly arrive: (key: DataKey, received: Received) => Effect.Effect<void>
+  readonly hasReservations: () => boolean
+  /** Gives up the reservations nobody read. */
+  readonly releaseUnused: Effect.Effect<void>
+  readonly isReserved: (key: DataKey, query: string) => boolean
+  /** Whether a pending private answer hides this value, which it may revoke. */
+  readonly blocksPrevious: (key: DataKey, asked: AnyRouteQuery, raw: unknown) => boolean
+  /** A newer read of the key takes the reservation's place. */
+  readonly supersede: (key: DataKey, asked: AnyRouteQuery) => Effect.Effect<void>
+  /** The render's stream ended: every key still waiting is woken. */
+  readonly releaseReserved: Effect.Effect<void>
+  /** Keys made old: the reservations of those it held, given up; says which. */
+  readonly releaseExpired: (keys: ReadonlyArray<string>) => Effect.Effect<Array<DataKey>>
+  /** The session changed: every reservation is cancelled. */
+  readonly endReservations: Effect.Effect<void>
+  /** What a reader of a reserved key is answered with, once it comes. */
+  readonly bindShipped: (key: DataKey, asked: AnyRouteQuery, routeId: RouteId, bound: () => boolean) => Effect.Effect<Arrival>
+}
+
 /** Index only pending keys. Reader effects capture their reservation before
  * the screen starts any jobs. A later navigation cannot look up a spent answer. */
 export const make = (
   store: Pick<StoreShape, "version" | "expire" | "snapshot">,
   take: Late.Take,
   onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void>,
-) => {
+): Reservations => {
   const reserved = new Map<DataKey, Late.Reservation>()
   const reserve = Effect.fnUntraced(function*(key: DataKey, query: string, mine: Effect.Effect<boolean>) {
     const current = (): boolean => reserved.get(key) === reservation

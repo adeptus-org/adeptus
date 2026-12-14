@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, FiberSet, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
 import type { DataKey, NavigationId, ScreenId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -8,6 +8,7 @@ import { redirectIn } from "../screen/Failures"
 import { redirectedAnew } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
 import { pageIdentity } from "../screen/Identity"
+import { sameMatch } from "../screen/Matches"
 import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import { Revalidation, type BranchAnswer } from "../reads/Shapes"
@@ -25,6 +26,7 @@ import { ScreenState } from "../screen/Screens"
 import { ScreenDrawing } from "../screen/Drawing"
 import { NavigationOperations } from "./Operations"
 import { ScreenResources } from "../resources/Resources"
+import { ResourceRevalidation } from "../resources/ResourceRevalidation"
 import { LevelAvailability } from "../reads/Availability"
 import { ScreenNames } from "../screen/ScreenNames"
 
@@ -75,13 +77,23 @@ export const sharedLayouts = (screen: ScreenData, to: Pick<Destination, "layouts
       params: layout.params,
     })).map(([shown]) => shown)
 
+/** How a destination arrives: drawn at once, or once its reads are in. */
+export interface Arrivals {
+  /** An immediate commit moves the URL now and loads in place. */
+  readonly immediate: (to: Destination, load: Load) => Effect.Effect<Decision>
+  /** A navigation that waits for its data before it moves the URL (a deferred
+   * commit), or that already moved it and waits to draw (Back, a reload). */
+  readonly waited: (to: Destination, load: Load, force: boolean, restored: Option.Option<Restored>) => Effect.Effect<Decision>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
-  const { now, publish, publishScreen, publishFailure, screenFibers, shown } = yield* ScreenState
+  const { now, publish, publishScreen, publishFailure, behindScreen, lastShown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
-  const { readyScreen, revalidate } = yield* ScreenResources
+  const { readyScreen } = yield* ScreenResources
+  const { revalidate } = yield* ResourceRevalidation
   const { fromRender } = yield* LevelAvailability
   const timing = yield* RouterTiming.make
   const scope = yield* Scope.Scope
@@ -119,7 +131,7 @@ export const make = Effect.fnUntraced(function*() {
    * ancestors, which may have received their own answers while it was pending. */
   const recheck = (to: Destination, chain: ChainLoaded, at: Found, key: DataKey, page: Option.Option<ScreenId>, source: Source) => {
     const ancestors = (screen: ScreenData) => Option.map(partAt(screen, at, page), () =>
-      Arr.takeWhile(layoutsOf(screen), (layout) => layout.params !== at.params))
+      Arr.takeWhile(layoutsOf(screen), (layout) => !sameMatch(layout, at)))
     const policy = Bool.match(source === "placeholder", {
       onFalse: () => Revalidation.Refresh(),
       onTrue: () => Revalidation.Confirm({
@@ -208,7 +220,7 @@ export const make = Effect.fnUntraced(function*() {
       return to.commit(Effect.sync(() => {
         const screen = loading(url, found, sharedLayouts(now().screen, to))
         const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
-        return { patch: { screen }, reason: "loading", after: FiberSet.run(screenFibers, Effect.scoped(work)) }
+        return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
       }))
     })
 
@@ -239,7 +251,7 @@ export const make = Effect.fnUntraced(function*() {
         // A newer navigation supersedes the one under way, and whatever failed before.
         origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
       }),
-      Effect.flatMap(Ref.get(shown), (last) =>
+      Effect.flatMap(lastShown, (last) =>
         Ref.modify(marked, (newest) =>
           Bool.match(Math.max(last, newest) <= id, {
             onTrue: () => [true, id] as const,
@@ -334,10 +346,8 @@ export const make = Effect.fnUntraced(function*() {
       }
     })
 
-  return { immediate, waited }
+  return ScreenArrivals.of({ immediate, waited })
 })
-
-export type Arrivals = Effect.Success<ReturnType<typeof make>>
 
 /** How a destination arrives: drawn at once, or once its reads are in. */
 export class ScreenArrivals extends Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}

@@ -42,6 +42,29 @@ export const rendering = (decided: Decision): Effect.Effect<void> =>
   Matching.valueTags(decided, { Commit: (commit) => Effect.asVoid(commit.render), Cancel: () => Effect.void, Redirect: (redirect) => redirect.again })
 
 /** Decides each navigation the history hands over, and draws the screen it commits. */
+/** The one authority over navigations, as the router and its sessions use it. */
+export interface Navigations {
+  /** Numbers a navigation as it starts: the later the greater. */
+  readonly nextNavigation: () => NavigationId
+  /** The number of the newest navigation. */
+  readonly latest: () => number
+  /** A POST replaces its entry: the screen it leads to, waited for when it is the router's. */
+  readonly afterAction: (to: URL) => Effect.Effect<void>
+  /** What the router decides for itself, with nobody's press behind it: the screen of
+   * the address the URL bar has. */
+  readonly ownRequest: (kind: NavigationRequest["kind"]) => NavigationRequest
+  /** Decides a navigation the history holds. */
+  readonly decide: (request: NavigationRequest) => Effect.Effect<Decision>
+  /** Decides a navigation already numbered, from the chain its address resolves to. */
+  readonly decideAs: (request: NavigationRequest, id: NavigationId, by: NavigationBy, resolve: Effect.Effect<Option.Option<Chain>>) => Effect.Effect<Decision>
+  /** Decides the address on display again, as a reload would, and draws it, in `owner`. */
+  readonly redecide: (owner: Scope.Scope) => Effect.Effect<void>
+  /** Where a guard or loader led the document's first screen instead, if one did. */
+  readonly firstRedirect: () => Option.Option<string>
+  readonly navigateBackend: HistoryMoves["Service"]["navigateBackend"]
+  readonly navigateFragment: HistoryMoves["Service"]["navigateFragment"]
+}
+
 export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
@@ -215,10 +238,11 @@ export const make = Effect.fnUntraced(function*() {
     ? Effect.ignore(awaitOperation(address(to), token => moves.navigateBackend(to, "replace", { token, afterAction: true })))
     : Effect.sync(() => { moves.navigateBackend(to, "replace", {}) })
 
-  return { nextNavigation, latest: underway.latest, afterAction, ownRequest, decide, decideAs, redecide, firstRedirect, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
+  return RouterNavigations.of({
+    nextNavigation, latest: underway.latest, afterAction, ownRequest, decide, decideAs, redecide, firstRedirect,
+    navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment,
+  })
 })
-
-export type Navigations = Effect.Success<ReturnType<typeof make>>
 
 /** The one authority over navigations, as the router and its sessions use it. */
 export class RouterNavigations extends Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}

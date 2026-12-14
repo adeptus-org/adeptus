@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Equal, Exit, Layer, MutableRef, Option, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
 import type { BranchMatch, BranchOutcome, Stopped } from "../../route/Branch"
@@ -10,9 +10,30 @@ import { Owners } from "./Owners"
 import { ScreenState } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import { pageOf } from "../screen/Parts"
+import { sameAddress } from "../screen/Matches"
 import type { MountedProvider } from "../../route/BranchSpec"
 import type { Found } from "../screen/State"
 import { ProviderKey, Providers, type Lease } from "./Providers"
+
+/** Where a level's services live, as the navigations, the loads and the actions use them. */
+export interface Branches<Services> {
+  /** Whether the level passed its guard and has its services. */
+  readonly isOpen: (at: BranchMatch) => boolean
+  /** The services a level's load, view or action runs with: its own and its parents'. */
+  readonly servicesFor: (at: Found) => Context.Context<Services>
+  /** A shared load, with its own abort signal and scope, borrowing its branch. */
+  readonly runLoad: (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) => Effect.Effect<unknown, unknown>
+  /** The leases a level holds, outermost first. */
+  readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+  /** Holds the very instances leased while the scope lasts. */
+  readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
+  /** Guards and provides a navigation's branch, outermost first. */
+  readonly openBranch: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) => Effect.Effect<BranchOutcome<Services>>
+  /** Guards and provides an action's branch, borrowing the displayed levels it shares. */
+  readonly openAction: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope) => Effect.Effect<BranchOutcome<Services>>
+  /** Holds the drawn navigation's levels in place of the display before. */
+  readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
+}
 
 /** Where a level's services live: one scope per level, under its parents',
  * held by every attempt, display, action and load that uses it. */
@@ -24,7 +45,7 @@ export const make = Effect.fnUntraced(function*<Services>(
   const { acquire, borrow, retain } = yield* Providers
   const { server } = yield* EngineConfig
   const initialLevels = Option.map(server, render => render.given)
-  const { now, shown } = yield* ScreenState
+  const { now, lastShown } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
   const recording = yield* BranchRecording.make
@@ -48,7 +69,9 @@ export const make = Effect.fnUntraced(function*<Services>(
     const screen = now().screen
     const parts = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     return Arr.findFirst(parts, part => liveOwner(part).pipe(
-      Option.filter(owner => owner.found.route === at.route && Equal.equals(part.params, at.params)),
+      // An action matches its address anew: the level displayed for the same address
+      // is its own, whichever visit mounted it.
+      Option.filter(owner => owner.found.route === at.route && sameAddress(part, at)),
       Option.flatMap(owner => Option.fromUndefinedOr(levels.get(owner.found))),
       Option.filter(({ leases }) =>
         leases.length === parents.length + 1 && parents.every((parent, index) => parent === leases[index])),
@@ -157,17 +180,16 @@ export const make = Effect.fnUntraced(function*<Services>(
           return Option.some(next)
         }),
     })
-    const mine = generation() === owner && id === (yield* Ref.get(shown))
+    const mine = generation() === owner && id === (yield* lastShown)
     yield* Bool.match(mine, {
       onFalse: () => closing(next, Exit.interrupt()),
-      onTrue: () => closing(MutableRef.getAndSet(owner.display, next), Exit.void),
+      onTrue: () => Effect.flatMap(Ref.getAndSet(owner.display, next), (previous) => closing(previous, Exit.void)),
     })
   }))
 
-  return { isOpen, servicesFor, runLoad, branchesOf, borrow, openBranch, openAction, mountBranches }
+  const branches: Branches<Services> = { isOpen, servicesFor, runLoad, branchesOf, borrow, openBranch, openAction, mountBranches }
+  return branches
 })
-
-export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
 
 /** Branch access as the navigations see it, apart from the app's services: whether
  * it opens, where it leads instead or why it is refused, and the levels it mounts. Each

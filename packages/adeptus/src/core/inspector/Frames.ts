@@ -9,7 +9,7 @@ const capacity = 500
 /** One scoped observer per inspected router. Keep only published states, paired
  * with the last journal event written when each state reached the screen. */
 export const record = Effect.gen(function*() {
-  const { now, drawers } = yield* ScreenState
+  const { now, subscribeDrawer } = yield* ScreenState
   const writer = yield* JournalWriter
   const frames: Array<{ readonly seq: number; readonly state: State }> = []
   const keep = (state: State): Result.Result<void> => {
@@ -20,10 +20,10 @@ export const record = Effect.gen(function*() {
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       keep(now())
-      drawers.set(keep, false)
+      return subscribeDrawer(keep, false)
     }),
-    () => Effect.sync(() => {
-      drawers.delete(keep)
+    (unsubscribe) => Effect.sync(() => {
+      unsubscribe()
       frames.length = 0
     }),
   )

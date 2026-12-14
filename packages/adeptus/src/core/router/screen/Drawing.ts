@@ -13,6 +13,17 @@ import { ScreenState } from "./Screens"
 // What the renderer is asked: the views a screen needs, got ready before it is
 // committed, and the screen itself, published as the renderer shows it.
 
+/** What the renderer is asked, and the screen it draws. */
+export interface Drawing {
+  /** Gets ready what the renderer needs to draw a screen, before it is committed. */
+  readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
+  /** Hands the next screen to the renderer, which publishes it as it shows it, only
+   * while `owns` holds: says whether it was published. */
+  readonly show: (cause: ShowCause, id: NavigationId, reason: ScreenReason, makePatch: () => ScreenPatch, owns: () => boolean) => Effect.Effect<boolean>
+  /** Shows a navigation's screen, which has no precondition of its own. */
+  readonly draw: (makePatch: () => ScreenPatch, request: NavigationRequest, id: NavigationId, reason: ScreenReason) => Effect.Effect<boolean>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { now, publishScreen } = yield* ScreenState
   const renderer = yield* Renderer
@@ -46,6 +57,8 @@ export const make = Effect.fnUntraced(function*() {
     owns: () => boolean,
   ) {
     const to = makePatch().screen
+    // Set inside the state change the renderer publishes, which runs synchronously:
+    // a cell, read once the renderer is done.
     const published = MutableRef.make(false)
     yield* renderer.show(
       { cause, from: now().screen, to },
@@ -69,10 +82,8 @@ export const make = Effect.fnUntraced(function*() {
     return yield* show(cause, id, reason, makePatch, constTrue)
   })
 
-  return { prepare, show, draw }
+  return ScreenDrawing.of({ prepare, show, draw })
 })
-
-export type Drawing = Effect.Success<ReturnType<typeof make>>
 
 /** What the renderer is asked, and the screen it draws. */
 export class ScreenDrawing extends Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
