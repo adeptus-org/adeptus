@@ -4,7 +4,7 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
-Install `@adeptus/devtools@0.1.2` and `@adeptus/ui@0.1.2` alongside `@adeptus/core@0.1.2` and `effect@4.2.0`. With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
+Install `@adeptus/devtools@0.1.3` and `@adeptus/ui@0.1.3` alongside `@adeptus/core@0.1.3` and `effect@4.2.0`. With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
 
 Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
 

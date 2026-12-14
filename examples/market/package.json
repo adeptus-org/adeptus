@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/market",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.2"
+    "@adeptus/core": "0.1.3"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",
