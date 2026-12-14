@@ -81,3 +81,32 @@ it("answers with the form page when there is no shell to draw the page in", asyn
   const refused = await entry.handleRequest(post("Atlas"))
   expect(await refused!.text()).toContain("Atlas is taken")
 })
+
+// A component that follows the form by its contract (`status.form`) sees the same status
+// on the page drawn again, without naming the page that declares the form.
+const ByContract = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ action: status.form(rename) }),
+}, (_props: {}, _services, ui, { action }) => {
+  const title = Form.field(action, { name: "title", id: "title" })
+  return ui.el("div", {},
+    ui.el("input", title.control),
+    ui.el("p", { role: "alert" }, action._tag === "Refused" ? action.error.message : ""))
+})
+const shelf = Page.define({
+  path: "/books",
+  actions: { rename },
+  view: (page, ui) => ui.el("form", { method: "post" }, ByContract(ui, {}), ui.el("button", page.intent("rename"), "Save")),
+})
+const byContract = createServerEntry(App.define({ pages: [shelf] }), {
+  actions: [ServerActions.bind(shelf, "rename", ({ input }) =>
+    input.title === "Atlas" ? Effect.fail(new Taken({ title: input.title })) : Effect.succeed(input.title))],
+})
+
+it("gives a component that follows the form by its contract the refused status", async () => {
+  const invalid = await byContract.handleRequest(post("ab"), shell)
+  expect(invalid?.status).toBe(422)
+  expect(await invalid!.text()).toMatch(/<input[^>]*aria-invalid="true"/)
+  const refused = await byContract.handleRequest(post("Atlas"), shell)
+  expect(await refused!.text()).toContain('<p role="alert">Atlas is taken</p>')
+})

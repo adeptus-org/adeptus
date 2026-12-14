@@ -247,7 +247,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       // A native form the action did not save: the page it came from, drawn again with
       // what became of it, or the form page.
       const rejected = (status: ActionStatus<unknown, unknown>, said: Said, code: number) => Answer.Rejected({
-        submitted: { route, intent, status },
+        submitted: { route, intent, contract: definition[contractOf], status },
         status: code,
         fallback: formPage(at.request, intent, values, fields, said, code),
       })
