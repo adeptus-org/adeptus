@@ -26,6 +26,7 @@ import { ScreenState } from "../screen/Screens"
 import { ScreenDrawing } from "../screen/Drawing"
 import { NavigationOperations } from "./Operations"
 import { ScreenResources } from "../resources/Resources"
+import { ResourceRevalidation } from "../resources/ResourceRevalidation"
 import { LevelAvailability } from "../reads/Availability"
 import { ScreenNames } from "../screen/ScreenNames"
 
@@ -91,7 +92,8 @@ export const make = Effect.fnUntraced(function*() {
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
-  const { readyScreen, revalidate } = yield* ScreenResources
+  const { readyScreen } = yield* ScreenResources
+  const { revalidate } = yield* ResourceRevalidation
   const { fromRender } = yield* LevelAvailability
   const timing = yield* RouterTiming.make
   const scope = yield* Scope.Scope

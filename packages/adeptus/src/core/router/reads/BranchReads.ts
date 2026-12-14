@@ -14,7 +14,9 @@ import { asLoadError } from "../screen/Failures"
 import { contractAt, queryAt } from "./Queries"
 import type { BranchAnswer, LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
-import type { Started } from "../resources/Resources"
+import type { Started } from "../resources/ResourceStart"
+import { ResourceStart } from "../resources/ResourceStart"
+import { PendingChanges } from "../actions/PendingChanges"
 import type { Restored } from "../history/EntryRetention"
 import type { Found, LayoutScreen, LoadErrorData, Source } from "../screen/State"
 
@@ -80,7 +82,9 @@ export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const { behindScreen } = yield* ScreenState
   const { read } = yield* KeyReads
-  const { startResources, bindResources, shownOver } = yield* ScreenResources
+  const { bindResources } = yield* ScreenResources
+  const { startResources } = yield* ResourceStart
+  const { shownOver } = yield* PendingChanges
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
   const beginRefresh = (yield* RefreshReads.make)([])
@@ -143,7 +147,7 @@ export const make = Effect.fnUntraced(function*() {
                       onSome: Effect.succeed,
                       onNone: () => {
                         const job = read(at, url, formData, force)
-                        return early.afterAction ? early.afterAction.read(key, job) : job
+                        return Option.match(early.afterAction, { onNone: () => job, onSome: (shared) => shared.read(key, job) })
                       },
                     }),
                 }),
@@ -195,7 +199,10 @@ export const make = Effect.fnUntraced(function*() {
     const early: Started = {
       prepared: new Map(),
       // A redirected form cannot join reads that began before the mutation.
-      afterAction: branch.afterAction ? yield* beginRefresh : undefined,
+      afterAction: yield* Bool.match(branch.afterAction, {
+        onTrue: () => Effect.asSome(beginRefresh),
+        onFalse: () => Effect.succeedNone,
+      }),
       initialReads: yield* Bool.match(first && hasReservations(), {
         onTrue: () => Effect.asSome(beginRefresh),
         onFalse: () => Effect.succeedNone,

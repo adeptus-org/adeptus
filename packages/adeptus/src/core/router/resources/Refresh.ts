@@ -12,6 +12,8 @@ import { Owners } from "../session/Owners"
 import { KeyReads } from "../reads/Loads"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { ScreenResources } from "./Resources"
+import { ResourceRevalidation } from "./ResourceRevalidation"
+import { RefreshesUnderway } from "./Refreshes"
 import { PendingChanges } from "../actions/PendingChanges"
 
 /** A save without named invalidations reloads the whole screen, except for the
@@ -34,7 +36,9 @@ export const make = Effect.fnUntraced(function*() {
   const { liveOwner } = yield* Owners
   const { read } = yield* KeyReads
   const { persistData } = yield* EntryHistory
-  const { reserveRead, refreshResources, duringRefresh } = yield* ScreenResources
+  const { refreshResources } = yield* ScreenResources
+  const { reserveRead } = yield* ResourceRevalidation
+  const { during } = yield* RefreshesUnderway
   const { arrived } = yield* PendingChanges
   const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
@@ -53,7 +57,7 @@ export const make = Effect.fnUntraced(function*() {
       key: part.key, found,
       page: Option.map(Option.liftPredicate(part, level => "screenId" in level), level => level.screenId),
     }))), target => target.key)
-    yield* duringRefresh(new Set(included.map(matchOf)), once, forced, includes)
+    yield* during({ parts: new Set(included.map(matchOf)), read: once, force: forced }, includes)
     yield* Effect.forEach(
       Object.values(byKey),
       targets => {
