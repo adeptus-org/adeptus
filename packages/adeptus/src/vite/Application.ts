@@ -9,6 +9,7 @@ import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
 import { bridgeRefused, localHost } from "./ActionTimings"
 import { listenForClientDefects } from "./ClientDefects"
+import { loadBridge } from "./DevtoolsBridge"
 import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
 
@@ -221,7 +222,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
           }
           next()
         })
-        const bridge = await vite.ssrLoadModule("@adeptus/devtools/vite")
+        const bridge = await loadBridge()
         bridge.attachDevtoolsBridge(vite, typeof options.devtools === "object" ? { headless: options.devtools.headless } : {})
       }
       if (generatedHtml && (spa || options.spaDev || worker)) {
