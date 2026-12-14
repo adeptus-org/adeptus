@@ -24,6 +24,7 @@ import type { HandlerOptions } from "./HandlerOptions"
 import { Answer, dispatcher, type ActionNeeds, type Binding } from "./Actions"
 import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
+import { canonicalOf, movedTo } from "./TrailingSlash"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
@@ -300,8 +301,12 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         })),
       }))).pipe(served("action", request))
     },
-    document: (request: Request) => run(request, true, (scope, reusable, nonce) =>
-      respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())).pipe(served("document", request)),
+    document: (request: Request) => Option.match(canonicalOf(options.trailingSlash ?? "ignore", new URL(request.url)), {
+      // An address the trailing-slash policy moves is answered before anything runs.
+      onSome: (to) => Effect.succeed(movedTo(to)),
+      onNone: () => run(request, true, (scope, reusable, nonce) =>
+        respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())).pipe(served("document", request)),
+    }),
   }
 }
 
