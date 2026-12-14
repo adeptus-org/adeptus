@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
-import { Journal, Query, Replay, Route, Router } from "../src"
+import { Journal, Query, Replay, Route, Router, RunId } from "../src"
 import { Navigation } from "../src/advanced"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
@@ -63,6 +63,35 @@ const shown = (router: RouterService<R>) => {
 }
 
 describe("a recorded session, played again", () => {
+  const pending = {
+    _tag: "ActionRun", seq: 1, at: 0, run: RunId.make(1), route: "counter", href: "/counter",
+    intent: "bump", status: "pending",
+  } as const
+
+  it("skips a redacted submit and asks for test inputs before the generated test can run", async () => {
+    const codec = Schema.toCodecJson(Replay.Recording)
+    const recording = Schema.decodeUnknownSync(codec)({ start: "/", events: [{ ...pending, fieldsRedacted: true }] })
+    expect(Replay.inputsOf(recording)).toEqual([])
+    const submitted: Array<string> = []
+    await Effect.runPromise(Effect.scoped(Replay.drive(recording, {
+      navigate: () => Effect.void,
+      traverse: () => Effect.void,
+      submit: (_, intent) => Effect.sync(() => submitted.push(intent)),
+    }, 0)))
+    expect(submitted).toEqual([])
+    const test = Replay.toVitest(recording)
+    expect(test).toContain('"fieldsRedacted": true')
+    expect(test).toContain("DevTools removed form inputs")
+    expect(test.indexOf("DevTools removed form inputs")).toBeLessThan(test.indexOf("Replay.drive(recording"))
+  })
+
+  it("still submits legacy empty forms and supplied test fields when there is no redaction marker", () => {
+    const submit = { _tag: "Submit", at: 0, href: "/counter", intent: "bump" }
+    expect(Replay.inputsOf({ start: "/", events: [pending] })).toEqual([{ ...submit, fields: {} }])
+    const fields = { by: "5" }
+    expect(Replay.inputsOf({ start: "/", events: [{ ...pending, fields }] })).toEqual([{ ...submit, fields }])
+  })
+
   it("does the same, answered as it was", async () => {
     // The session as the reader lived it.
     const journal = Effect.runSync(Journal.make())

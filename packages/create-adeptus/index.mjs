@@ -9,10 +9,7 @@ import pkg from "./package.json" with { type: "json" }
 const usage = "npm create adeptus@latest <folder> -- --template app|static|spa|cloudflare [--core <version-or-tarball>]"
 const plugins = {
   app: "adeptus()",
-  static: `adeptus({
-      output: "static",
-      prerender: ["/", "/trails/Calima", "/trails/Dapa", "/trails/Pance", "/trails/Farallones"],
-    })`,
+  static: 'adeptus({ output: "static" })',
   spa: 'adeptus({ output: "spa" })',
   cloudflare: 'adeptus({ adapter: "cloudflare" }), cloudflare()',
 }
@@ -63,6 +60,7 @@ export default defineConfig({
 
 function manifest(name, template, core) {
   const scripts = { dev: "vp dev", build: "vp build", preview: "vp preview", typecheck: "tsc --noEmit" }
+  if (template === "app" || template === "cloudflare") scripts.typecheck = "adeptus sync && tsc --noEmit"
   const devDependencies = {
     "@types/node": "^24.12.0",
     typescript: "7.0.2",
@@ -99,10 +97,14 @@ function create({ folder, template, core }) {
     "tsconfig.json": read("tsconfig.json"),
     "src/app.ts": read("src/app.ts"),
     "src/style.css": read("src/style.css"),
-    ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\n.env*\n",
+    ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
+  }
+  if (template === "static") {
+    files["src/app.ts"] += "\nexport const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]\n"
   }
   if (template === "cloudflare") {
-    files["worker.ts"] = read("worker.ts")
+    files["src/app.server.ts"] = 'import { Layer } from "effect"\n\nexport const services = Layer.empty\n'
+    files["worker.ts"] = read("worker.ts.template")
     files["cloudflare.config.ts"] = read("cloudflare.config.ts").replace("adeptus-project", name)
     files["index.html"] = read("index.html")
   }

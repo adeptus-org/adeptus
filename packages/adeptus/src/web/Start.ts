@@ -8,6 +8,7 @@ import { Boolean as Bool, Cause, Context, Effect, Exit, Layer, ManagedRuntime, M
 import type { Loads } from "../core/loads/Loads"
 import * as Session from "../core/Session"
 import { define } from "../dom/DefineApp"
+import { layout } from "../dom/DefinePage"
 import { SessionIdentity } from "../core/Session"
 import type { Router as RouterService } from "../core/router/Router"
 import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/screen/State"
@@ -46,8 +47,8 @@ export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | OriginError<ErrorOf<Rt>>
 
-/** Declare a flat set of pages for the web router and server renderer. */
-export const App = { define }
+/** Declare pages and shared layouts for the web router and server renderer. */
+export const App = { define, layout }
 
 /** The router of `start`, with Promises. */
 export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {

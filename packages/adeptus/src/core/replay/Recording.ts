@@ -21,6 +21,8 @@ export type Input =
   | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
   | { readonly _tag: "Submit"; readonly at: number; readonly href: string; readonly intent: string; readonly fields: Readonly<Record<string, string>> }
 
+/** Skip submissions whose inputs DevTools removed. Older recordings may omit
+ * fields for an empty form without marking it redacted. */
 export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
   Arr.flatMap(recording.events, (event): ReadonlyArray<Input> =>
     Match.value(event).pipe(
@@ -30,7 +32,7 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
           Match.when("reload", (): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history: "replace" }]),
           Match.orElse((history): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history }]),
         )),
-      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> => [{
+      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> => run.fieldsRedacted ? [] : [{
         _tag: "Submit", at: run.at, href: run.href, intent: run.intent, fields: run.fields ?? {},
       }]),
       Match.orElse((): ReadonlyArray<Input> => []),

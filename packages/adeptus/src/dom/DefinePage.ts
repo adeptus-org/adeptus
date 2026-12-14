@@ -1,7 +1,9 @@
-import { Schema, type Layer } from "effect"
-import type { Actions, AnyRoute, DefinedRoute, ParamsSchema, Resources } from "../core/route/Route"
+import { Predicate, Schema, type Layer } from "effect"
+import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Resources } from "../core/route/Route"
 import { descriptor, type NoLoad } from "../core/route/Define"
-import type { Declared, RouteOptions, SourceKind } from "../core/route/Spec"
+import type { Decoded } from "../core/route/Schemas"
+import type { Declared, ErasedSpec, RouteOptions, SourceKind } from "../core/route/Spec"
+import { pageForms, type ClientActions, type Definitions, type WithForms } from "../core/route/FormAction"
 import type { ParamsAt } from "../core/route/TreeTypes"
 import { template } from "../renderer/template/Template"
 import type { TemplatePage, TemplateRoot, TemplateUI, TemplateView } from "../renderer/template/Template"
@@ -11,7 +13,12 @@ import { head, type DocumentHead, type HeadPage, type HeadSpec, type Transitions
 type ParamFields = ParamsSchema["fields"]
 type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
 type FieldsOf<F> = F extends Schema.Struct.Fields ? Schema.Struct<F> : undefined
-type WithoutAddress<T> = T extends unknown ? Omit<T, "id" | "params" | "search"> : never
+type WithoutAddress<T extends { readonly actions?: unknown }, F extends Definitions> = T extends unknown
+  ? Omit<T, "id" | "params" | "search" | "actions"> & {
+    /** Declare shared FormAction contracts by intent, or build custom client actions. */
+    readonly actions?: T["actions"] | (Readonly<F> & Definitions)
+  } & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
+  : never
 
 type PageOptions<Path extends string, Params, Search, R extends AnyRoute, Needs, ClientNeeds> = {
   readonly path: Path
@@ -33,63 +40,115 @@ export interface DeclaredPage<Needs = unknown, ClientNeeds = unknown> extends An
   }
 }
 
-/** One page and its address. Use the page itself in links, actions and `App.define`. */
-export function define<
-  const Path extends `/${string}`,
-  Data,
-  const Params extends ParamFields | undefined = undefined,
-  const Search extends SearchFields | undefined = undefined,
-  E = never,
-  R = never,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  GE = never,
-  GR = never,
-  P extends Layer.Any = never,
-  Kind extends SourceKind = undefined,
-  Needs = never,
-  ClientNeeds = never,
->(
-  options: WithoutAddress<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, Data, E, R, Res, Acts, GE, GR, P, Kind>>
-    & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Path, Data, E, R, Res, Acts, FieldsOf<Search>, GE, GR, P>, Needs, ClientNeeds>,
-): DefinedRoute<FieldsOf<Params>, Path, Data, E, R, Res, Acts, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds>
-export function define<
-  const Path extends `/${string}`,
-  const Params extends ParamFields | undefined = undefined,
-  const Search extends SearchFields | undefined = undefined,
-  Res extends Resources = {},
-  Acts extends Actions = {},
-  GE = never,
-  GR = never,
-  P extends Layer.Any = never,
-  Needs = never,
-  ClientNeeds = never,
->(
-  options: WithoutAddress<NoLoad<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, null, never, never, Res, Acts, GE, GR, P, undefined>>>
-    & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Path, null, never, never, Res, Acts, FieldsOf<Search>, GE, GR, P>, Needs, ClientNeeds>,
-): DefinedRoute<FieldsOf<Params>, Path, null, never, never, Res, Acts, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds>
-export function define(options: {
-  readonly path: string
-  readonly params?: ParamFields
-  readonly search?: SearchFields
-  readonly view: (page: never, ui: TemplateUI) => TemplateRoot<unknown, unknown>
-  readonly head?: (page: never) => DocumentHead
-  readonly transitions?: Transitions
-}): unknown {
-  // Each callback is installed exclusively on the descriptor whose types it declared.
-  const { path, params, search, view, head: metadata, transitions, ...optionsOfRoute } =
-    options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown>
-  const declaration = {
-    ...optionsOfRoute,
-    id: path,
-    params: params && Schema.Struct(params),
-    search: search && Schema.Struct(search),
-    [pageSpec]: () => ({
-      views: { ready: template(route, view) },
-      head: metadata && head(route, metadata),
-      transitions,
-    }),
-  }
-  const route = descriptor(declaration)
-  return route
+/** The layout and its index may share an address. Each gets its own descriptor and view. */
+export interface Layout<Path extends string = string, L extends DeclaredPage = DeclaredPage, Children extends PageList = PageList> {
+  readonly path: Path
+  readonly layout: L
+  readonly pages: Children
 }
+export type Branch = DeclaredPage | Layout
+export type PageList = readonly [Branch, ...Array<Branch>]
+type Address<B> = B extends Layout ? B["path"] : B extends DeclaredPage ? B["id"] : never
+type Under<Path extends string, B> = Path extends "/" ? unknown
+  : `${Path}/` extends Address<B> ? { readonly "use the exact layout path for its index": Path }
+  : [Address<B>] extends [Path | `${Path}/${string}`] ? unknown
+  : { readonly "page outside layout": Exclude<Address<B>, Path | `${Path}/${string}`> }
+type ChildParams<B> = ParamsOf<B extends Layout ? B["layout"] : B>
+type SharedParams<Params extends ParamFields | undefined, B> = [ChildParams<B>] extends [Decoded<FieldsOf<Params>>] ? unknown
+  : { readonly "children must reuse layout params": Params }
+type ChildrenOf<Group extends boolean, Path extends string, Params extends ParamFields | undefined, Children extends PageList> = Group extends true
+  ? { readonly pages: Children } & Under<NoInfer<Path>, Children[number]> & SharedParams<NoInfer<Params>, Children[number]>
+  : { readonly pages?: never }
+type Id<Group extends boolean, Path extends string> = Group extends true ? `layout:${Path}` : Path
+type Entry<Group extends boolean, Path extends string, Children extends PageList, R extends DeclaredPage> =
+  Group extends true ? Layout<Path, R, Children> : R
+
+/** Page.define and App.layout share route, template and service inference. */
+export interface Declare<Group extends boolean> {
+  <
+    const Path extends `/${string}`,
+    Data,
+    const Params extends ParamFields | undefined = undefined,
+    const Search extends SearchFields | undefined = undefined,
+    E = never,
+    R = never,
+    Res extends Resources = {},
+    Acts extends Actions = {},
+    GE = never,
+    GR = never,
+    P extends Layer.Any = never,
+    Kind extends SourceKind = undefined,
+    Needs = never,
+    ClientNeeds = never,
+    const Children extends PageList = PageList,
+    const F extends Definitions = {},
+  >(
+    options: WithoutAddress<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, Data, E, R, Res, Acts, GE, GR, P, Kind>, F>
+      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & ChildrenOf<Group, Path, Params, Children>,
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds> & WithForms<F>>
+  <
+    const Path extends `/${string}`,
+    const Params extends ParamFields | undefined = undefined,
+    const Search extends SearchFields | undefined = undefined,
+    Res extends Resources = {},
+    Acts extends Actions = {},
+    GE = never,
+    GR = never,
+    P extends Layer.Any = never,
+    Needs = never,
+    ClientNeeds = never,
+    const Children extends PageList = PageList,
+    const F extends Definitions = {},
+  >(
+    options: WithoutAddress<NoLoad<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, null, never, never, Res, Acts, GE, GR, P, undefined>>, F>
+      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & ChildrenOf<Group, Path, Params, Children>,
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds> & WithForms<F>>
+}
+
+function pageActions(actions: ErasedSpec["actions"] | Definitions) {
+  if (!actions || Predicate.isFunction(actions)) return { actions, [pageForms]: {} }
+  const forms = Object.freeze({ ...actions })
+  const build: ErasedSpec["actions"] = ({ action }) =>
+    Object.fromEntries(Object.entries(forms).map(([name, form]) => [name, action(form)]))
+  return { actions: build, [pageForms]: forms }
+}
+
+function declare<Group extends boolean>(group: Group): Declare<Group>
+function declare(group: boolean): unknown {
+  return (options: {
+    readonly path: string
+    readonly pages?: PageList
+    readonly actions?: ErasedSpec["actions"] | Definitions
+    readonly params?: ParamFields
+    readonly search?: SearchFields
+    readonly view: (page: never, ui: TemplateUI) => TemplateRoot<unknown, unknown>
+    readonly head?: (page: never) => DocumentHead
+    readonly transitions?: Transitions
+  }) => {
+    // Each callback is installed exclusively on the descriptor whose types it declared.
+    const { path, params, search, view, head: metadata, transitions, pages, ...optionsOfRoute } =
+      options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown> & { readonly pages?: PageList }
+    const declaration = {
+      ...optionsOfRoute,
+      ...pageActions(options.actions),
+      id: group ? "layout:" + path : path,
+      params: params && Schema.Struct(params),
+      search: search && Schema.Struct(search),
+      [pageSpec]: () => ({
+        views: { ready: template(route, view) },
+        head: metadata && head(route, metadata),
+        transitions,
+      }),
+    }
+    const route = descriptor(declaration)
+    return group ? { path, layout: route, pages } : route
+  }
+}
+
+/** One page and its address. Use the page itself in links, actions and `App.define`. */
+export const define = declare(false)
+
+/** Child paths are absolute. A page at the layout's own path is its index. */
+export const layout = declare(true)

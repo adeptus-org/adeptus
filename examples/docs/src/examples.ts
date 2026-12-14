@@ -10,7 +10,7 @@ export const examples: Article = {
     {
       id: "standalone",
       title: "Start without a checkout",
-      body: "You don't need to clone the monorepo to try Adeptus. [Download Trail notes](/downloads/trail-notes-0.1.0.tgz) and follow the [Quick start](/docs/quick-start). Keep a clean copy for each walkthrough: the [project editor](/docs/routes) adds nested layouts and forms, the [voting board](/docs/components) shows keyed component state, and the [trail report](/docs/server-rendering) streams a secondary query after the first paint.",
+      body: "You don't need to clone the monorepo to try Adeptus. [Download Trail notes](/downloads/trail-notes-0.1.1.tgz) and follow the [Quick start](/docs/quick-start). Keep a clean copy for each walkthrough: the [project editor](/docs/routes) adds nested layouts and forms, the [voting board](/docs/components) shows keyed component state, and the [trail report](/docs/server-rendering) streams a secondary query after the first paint.",
     },
     {
       id: "workspace",

@@ -16,6 +16,7 @@ import { respond } from "./document/RenderDocument"
 import { RenderIds } from "./document/RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
+import { observer, stage } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
@@ -153,7 +154,8 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       const store = Context.get(local, Loads)
       lifecycle.setEndLoads(store.interruptLoads)
       const reply = respondTo(routerScope, reusable, nonce)
-      const services = yield* Layer.buildWithMemoMap(options.requestLayer(request), memo, scope).pipe(
+      const services = yield* stage(request, "services", Effect.suspend(() =>
+        Layer.buildWithMemoMap(options.requestLayer(request), memo, scope))).pipe(
         Effect.provide(local),
         // Released after the branch Layers, and after the loads their finalizers
         // started and did not wait for: those use these services too.
@@ -180,7 +182,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         Effect.exit(Fiber.interrupt(preparation)),
         Effect.exit(drain),
       ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
-      if (reply._tag === "Direct") return yield* Effect.as(close(Exit.void), reply.response)
+      if (reply._tag === "Direct") return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)
       const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
         said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
@@ -217,7 +219,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         })),
         Match.exhaustive,
       )
-    })).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
+    })).pipe(Effect.onError((cause) => stage(request, "release", close(Exit.failCause(cause)))))
   }, Effect.catchCause(unlessInterrupted((cause) =>
     Effect.as(
       Effect.logError("The server could not render the page.", cause),
@@ -230,6 +232,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
     direct,
     action: (request: Request) => {
       if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
+      observer(request)?.activate()
       return direct(request, dispatch(request))
     },
     document: (request: Request) => run(request, true, (scope, reusable, nonce) =>

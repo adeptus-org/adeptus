@@ -14,29 +14,33 @@ export const queries = [Query.endpoint(MyNotes, { path: "/reads/notes", onTransp
 const title = Schema.Trimmed.check(Schema.isNonEmpty())
 const id = Schema.NumberFromString.check(Schema.isInt())
 const result = { success: Schema.Boolean, error: Schema.String }
-export const create = FormAction.define({ ...result, input: Schema.Struct({ title }) })
-export const edit = FormAction.define({ ...result, input: Schema.Struct({ id, title }) })
-export const remove = FormAction.define({ ...result, input: Schema.Struct({ id }) })
 
 export const notes = Page.define({
   path: "/account/notes",
   query: () => Route.query(MyNotes, {}),
-  actions: ({ action }) => ({
-    create: action(create),
-    edit: action(edit),
-    remove: action(remove),
-  }),
+  actions: {
+    create: FormAction.define({ ...result, input: Schema.Struct({ title }) }),
+    edit: FormAction.define({ ...result, input: Schema.Struct({ id, title }) }),
+    remove: FormAction.define({ ...result, input: Schema.Struct({ id }) }),
+  },
   view: (page, { el }) => el("section", {},
     el("h1", {}, "Notes"),
     el("form", { method: "post" },
       el("input", { name: "title", "aria-label": "New title" }),
-      el("button", { name: "intent", value: "create" }, "Create")),
+      el("button", page.intent("create"), "Create")),
     ...page.data.map(note => el("form", { method: "post" },
       el("h2", {}, note.title),
       el("input", { type: "hidden", name: "id", value: String(note.id) }),
       el("input", { name: "title", value: note.title, "aria-label": "Title" }),
-      el("button", { name: "intent", value: "edit" }, "Edit"),
-      el("button", { name: "intent", value: "remove" }, "Delete")))),
+      el("button", page.intent("edit"), "Edit"),
+      el("button", page.intent("remove"), "Delete")))),
 })
 
-export const app = App.define({ pages: [notes] })
+const account = App.layout({
+  path: "/account",
+  pages: [notes],
+  view: (_, { el, outlet }) =>
+    el("section", {}, el("header", {}, "My account"), outlet()),
+})
+
+export const app = App.define({ pages: [account] })

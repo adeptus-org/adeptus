@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
 import { dispatch, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { eligible, localHost, observe } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
 import { requestOf, send } from "./Node"
 import { applicationPlugins, type AdeptusOptions } from "./Application"
@@ -84,6 +85,8 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
 }
 
 export interface RouterPluginOptions extends DispatchOptions {
+  /** Request timings only on Vite's local development server. */
+  readonly actionTimings?: boolean
   /** Module path to the SSR server entry in development (default: `"/src/entry.server.ts"`). */
   readonly serverEntry?: string
   /** Relative path to the built SSR entry in `vite preview` (default: `"dist/server/entry.server.js"`). */
@@ -102,9 +105,11 @@ const middleware = (
   options: RouterPluginOptions,
   host: ReturnType<typeof entryHost>,
   template: (url: URL) => Promise<string>,
+  actionTimings = false,
 ): Connect.NextHandleFunction => async (incoming, outgoing, next) => {
   try {
-    const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? "localhost"}`)
+    const protocol = "encrypted" in incoming.socket && incoming.socket.encrypted ? "https" : "http"
+    const url = new URL(incoming.url ?? "/", `${protocol}://${incoming.headers.host ?? "localhost"}`)
     const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
     if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
     if (target === "pass" && (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))) return next()
@@ -113,7 +118,12 @@ const middleware = (
       if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
       const request = requestOf(incoming, outgoing, url)
       if (request.signal.aborted) return
-      const response = await respond(request, entry, () => template(url), resolved)
+      const finish = actionTimings && eligible(request, incoming) ? observe(request) : undefined
+      const response = await respond(request, entry, () => template(url), resolved).catch(error => {
+        finish?.()
+        throw error
+      })
+      finish?.(response)
       await send(response, outgoing, request.signal)
     })
   } catch (error) {
@@ -133,8 +143,9 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
       const path = resolve(server.config.root, options.template ?? "index.html")
       const load = options.loadTemplate ?? (() => readFile(path, "utf8"))
       dev = entryHost(() => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"), error => server.config.logger.error(String(error)))
+      const timings = options.actionTimings === true && localHost(server.config.server.host)
       server.middlewares.use(middleware(options, dev, async url =>
-        server.transformIndexHtml(url.pathname + url.search, await load())))
+        server.transformIndexHtml(url.pathname + url.search, await load()), timings))
     },
     closeServer: () => dev?.close(),
     configurePreviewServer(server) {

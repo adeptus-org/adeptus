@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/docs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,10 +12,10 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.0",
+    "@adeptus/core": "0.1.1",
     "@fontsource-variable/inter": "^5.2.0",
-    "@adeptus/ui": "0.1.0",
-    "@adeptus/devtools": "0.1.0"
+    "@adeptus/ui": "0.1.1",
+    "@adeptus/devtools": "0.1.1"
   },
   "devDependencies": {
     "@types/node": "^24.12.0",

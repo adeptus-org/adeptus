@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-For an existing Vite 8 project, run `npm install @adeptus/core@0.1.0 effect@4.2.0` and follow the steps below. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
+For an existing Vite 8 project, run `npm install @adeptus/core@0.1.1 effect@4.2.0` and follow the steps below. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
 
 ## One Vite plugin
 
@@ -44,14 +44,45 @@ export default defineConfig({ plugins: [adeptus()] })
 
 The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. Serve assets from the client directory only. Keep the unrendered `index.html` private.
 
-- For a public site, use `adeptus({ output: "static" })`. It renders literal page paths and `404.html` at build time. List all URLs including `/` in `prerender` for dynamic routes. Set `hydrate: true` if the static pages need browser navigation or interaction. Custom server entries must also declare their pages public with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build.
+- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build.
 - For a browser-only app, use `adeptus({ output: "spa" })`.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
 - For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development.
 
+### Share a layout
+
+Group pages under a common path. Each page keeps its full URL. In the [Trail notes starter](https://github.com/adeptus-org/adeptus/tree/main/packages/create-adeptus/templates/src), replace the final `App.define` with the following code.
+
+```ts
+const shell = App.layout({
+  path: "/",
+  pages: [home, trail],
+  view: (_, { el, outlet }) =>
+    el("section", {}, el("header", {}, "Trail guide"), outlet()),
+})
+
+export const app = App.define({ pages: [shell] })
+```
+
+The page at the layout's own path is its index. The header stays mounted while the outlet switches between child pages. A layout can contain other layouts. Existing links such as `app.href(trail, { name: "Calima" })` still target the page directly.
+
+For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
+
+### Generate a static site from data
+
+In the static starter, adding a name to `trails` adds both the link and the document. To migrate an existing project, remove the fixed `prerender` list in `vite.config.ts` and export the paths after defining `app` in `src/app.ts`.
+
+```ts
+export const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]
+```
+
+An explicit `prerender` list still takes precedence when you want to control which URLs get published.
+
 ### Add server services when a page needs them
 
-Export an array named `queries` of explicit `Query.endpoint` declarations from `src/app.ts`. The browser entry derives its transport with `Query.client(queries)`. An optional `client` export supplies extra options for `start`. Keep database connections, credentials and write implementations in `src/entry.server.ts` or modules ending in `.server.ts`.
+Export an array named `queries` of explicit `Query.endpoint` declarations from `src/app.ts`. The generated browser entry provides those queries automatically. To add application services, export `const client = { provide: myLayer }`. The layer can use the generated query services during setup. Its own bindings take precedence for the services it implements. All other endpoints remain available after hydration and form submissions.
+
+Keep database connections, credentials and write implementations in `src/entry.server.ts` or modules ending in `.server.ts`.
 
 ```ts
 import { createServerEntry } from "@adeptus/core/server"
@@ -68,6 +99,79 @@ export const { render, handleRequest, apiPrefixes } = createServerEntry(app, {
 The entry handles documents, query endpoints and bound form actions. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
 
 For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls its own scripts and styles. Include `<!--router-view-->` in `#view` and `<!--router-tail-->` after it. Point the module script at `/__adeptus/client.js` to keep the generated client.
+
+### Connect a form to a server action
+
+Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists.
+
+```ts
+import { Schema } from "effect"
+import { FormAction } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const editor = Page.define({
+  path: "/profile",
+  actions: {
+    rename: FormAction.define({
+      input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      success: Schema.Boolean,
+      error: Schema.String,
+    }),
+  },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("input", { name: "name", "aria-label": "Display name" }),
+      el("button", page.intent("rename"), "Save"),
+    ),
+})
+
+export const app = App.define({ pages: [editor] })
+```
+
+Create `src/profile.actions.server.ts`. The default export handles every intent on this page. TypeScript infers the input, result and errors from the contracts. Here `saveName` authenticates the request, checks ownership and returns an `Effect<boolean, string>`.
+
+```ts
+import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+import { saveName } from "./profile.server"
+
+export default ServerActions.forPage(editor, {
+  rename: ({ request, input }) => saveName(request, input.name),
+})
+```
+
+With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them.
+
+### Supply services per request
+
+If a handler requires a service, export `services` from `src/app.server.ts`. It accepts an Effect Layer or a function from the current `Request` to a Layer. The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+
+For an interchangeable set of writers, replace the action module above with this version.
+
+```ts
+// src/profile.actions.server.ts
+import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+
+export const profile = ServerActions.service(editor)
+export default profile.bindings
+```
+
+```ts
+// src/app.server.ts
+import { Layer } from "effect"
+import { profile } from "./profile.actions.server"
+import { saveName } from "./profile.server"
+
+export const services = (request: Request) =>
+  Layer.succeed(profile.Key, {
+    rename: ({ input }) => saveName(request, input.name),
+  })
+```
+
+If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself.
+
+For optimistic updates or a custom client handler, keep the callback form of `actions` and pass the shared form contract explicitly to `ServerActions.bind`.
 
 ## Define a route and its page separately
 
@@ -234,7 +338,9 @@ With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fr
 
 Install `@adeptus/devtools` and its peer `@adeptus/ui` for the browser panel. Import `Devtools` from `@adeptus/devtools`. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `@adeptus/devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
 
-Add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
+With the generated client, `adeptus({ devtools: { actions: true } })` enables local server timings. Select a **Server** action in **Timeline** and use **Isolate chain** to follow its refresh. `ServerActions.measure("database", effect)` adds a nested timer inside a handler. Timings contain only fixed phase names and numbers. Keep Vite on a trusted loopback address and use test data. Other DevTools features can expose application state. See [DevTools](../adeptus-devtools/README.md#follow-a-form-submission) for transport limits and replay.
+
+For a custom integration, add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
 
 In a browser with WebMCP support, enable `Devtools.layer({ webMcp: true })` to offer `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` directly in that document. These read-only tools query the retained journal on demand. They hide URLs, replace cache keys with session-local aliases and omit event payloads and error details. Route and query names remain visible. Closing the layer removes the tools. Registration is off by default.
 

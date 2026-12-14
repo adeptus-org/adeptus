@@ -19,6 +19,7 @@ export default defineConfig({
       node: "src/node/index.ts",
       worker: "src/worker/index.ts",
       vite: "src/vite/index.ts",
+      adeptus: "src/vite/Cli.ts",
     },
     deps: { neverBundle: true },
     dts: true,

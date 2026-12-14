@@ -7,7 +7,9 @@ import { Result } from "effect"
 import type { DispatchOptions } from "./Dispatch"
 import type { RouterPluginOptions } from "./index"
 import { clientModule, clientPath, fetchMain, nodeMain, serverModule, serverPath, shell, staticLocation } from "./Entries"
+import { localHost, privateBridge } from "./ActionTimings"
 import { prerender, staticPreview } from "./Prerender"
+import { generatedEntry, syncActions } from "./Sync"
 
 export interface AdeptusOptions extends DispatchOptions {
   /** Defaults to a server-rendered app. Static HTML has no client script unless hydrate is set. */
@@ -17,7 +19,8 @@ export interface AdeptusOptions extends DispatchOptions {
   /** Public URLs for a static site. Defaults to pagePaths or all literal paths of the app. */
   readonly prerender?: readonly string[]
   readonly hydrate?: boolean
-  readonly devtools?: boolean
+  /** Opt into action timings only on a private loopback dev server. */
+  readonly devtools?: boolean | { readonly actions?: boolean }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
   /** Use the application's own HTTP host, keeping the two Vite build environments. */
@@ -41,13 +44,24 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   let root: string
   let generatedHtml: string | undefined
   let serverEntry = serverPath
+  let syncError: Error | undefined
+  function selectEntry(sync: boolean) {
+    const generated = sync && output === "server" && syncActions(root)
+    serverEntry = existsSync(root + "/src/entry.server.ts") ? "/src/entry.server.ts" : generated ? generatedEntry : serverPath
+    syncError = undefined
+  }
   let development = false
+  const actionTimings = typeof options.devtools === "object" && options.devtools?.actions === true
   let unitTest = false
   const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
   const server: RouterPluginOptions = {
+    actionTimings,
     apiPrefixes: options.apiPrefixes,
     loadTemplate,
-    get serverEntry() { return serverEntry },
+    get serverEntry() {
+      if (syncError) throw syncError
+      return serverEntry
+    },
     get ssr() { return !(options.spaDev && development) },
     previewTemplate: clientDir + "/index.html",
     previewServerEntry: serverDir + "/entry.server.js",
@@ -59,9 +73,8 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       root = normalizePath(resolve(config.root ?? "."))
       index = root + "/index.html"
       const client = existsSync(root + "/src/entry.client.ts") ? "/src/entry.client.ts" : clientPath
-      const customServer = existsSync(root + "/src/entry.server.ts")
-      serverEntry = customServer ? "/src/entry.server.ts" : serverPath
       development = env.command === "serve" && !env.isPreview
+      selectEntry(!env.isPreview)
       // Vitest's simulated DOM suite can share fixtures with the server.
       // Production builds always enforce the browser boundary.
       unitTest = development && env.mode === "test" && !!process.env.VITEST
@@ -126,10 +139,13 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
     },
     load(id) {
       if (id === index) return generatedHtml
-      if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools)
+      if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools, actionTimings && !worker && !spa && !staticSite && !options.customHost)
       if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender)
     },
     transform(source, id) {
+      if (!nonce && id === root + generatedEntry && this.environment.name !== "client") {
+        return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: false")
+      }
       if (this.environment.name !== "client" || unitTest) return
       const path = id.split("?")[0]
       if (/(?:\.server\.[cm]?[jt]sx?$|\/src\/server\/)/.test(path) ||
@@ -154,7 +170,42 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       },
     },
     async configureServer(vite) {
+      if (output === "server") {
+        // Vite already invalidates edits to existing imports. Update the index
+        // when the set of modules changes, including the first and last group.
+        const refresh = (file: string) => {
+          const path = normalizePath(file)
+          if (!path.startsWith(root + "/src/")) return
+          if (!(path.endsWith(".actions.server.ts") || path === root + "/src/app.server.ts" || path === root + "/src/entry.server.ts")) return
+          try {
+            selectEntry(true)
+            for (const environment of Object.values(vite.environments)) {
+              if (environment.name === "client") continue
+              const graph = environment.moduleGraph
+              for (const id of [generatedEntry, "/src/.adeptus/actions.server.ts"]) {
+                const node = graph.getModuleById(root + id)
+                if (node) graph.invalidateModule(node)
+              }
+            }
+          } catch (error) {
+            syncError = error instanceof Error ? error : new Error(String(error))
+            vite.config.logger.error(syncError.message)
+          }
+        }
+        vite.watcher.on("add", refresh).on("unlink", refresh)
+      }
       if (options.devtools) {
+        if (actionTimings && !localHost(vite.config.server.host)) {
+          throw new Error("Action timings require a private loopback Vite server. Use localhost or disable devtools.actions.")
+        }
+        if (actionTimings) vite.middlewares.use((req, res, next) => {
+          const path = URL.parse(req.url ?? "", "http://localhost")?.pathname
+          if (path && /^\/__adeptus\/(?:mcp|devtools)(?:\/|$)/.test(path) && !privateBridge(req)) {
+            res.writeHead(403, { "cache-control": "no-store" }).end()
+            return
+          }
+          next()
+        })
         const bridge = await vite.ssrLoadModule("@adeptus/devtools/vite")
         bridge.attachDevtoolsBridge(vite)
       }

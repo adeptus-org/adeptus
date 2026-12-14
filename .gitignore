@@ -16,6 +16,7 @@ test-results/
 .vite/
 .vite-temp/
 .vp/
+**/src/.adeptus/
 /*.tgz
 /packages/adeptus/mutants.out/
 /packages/adeptus/mutants.out-rest/

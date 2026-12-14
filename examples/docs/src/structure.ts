@@ -17,7 +17,7 @@ export const structure: Article = {
 ├── package.json
 ├── tsconfig.json
 ├── README.md
-├── adeptus-core-0.1.0.tgz
+├── adeptus-core-0.1.1.tgz
 └── src/
     └── app.ts`,
     },
@@ -34,14 +34,34 @@ export const structure: Article = {
       body: "In `src/app.ts`, `Page.define` gives `trail` its URL pattern, parameter schema, loader, title, and view. `App.define` registers it alongside `home`.\n\nChange `/trails/:name` to `/walks/:name` in the `trail` definition. Open the home page and click Calima. The link automatically points to `/walks/Calima` because `page.href` builds the URL from the page and its parameters.",
     },
     {
+      id: "share-a-layout",
+      title: "Share a layout",
+      body: "In Trail notes, replace the final `App.define` call to show a header on every page. The layout keeps its own view while `outlet()` displays the active child. Child pages keep their full paths, so links to them stay the same. The page with the layout’s own path becomes its index. You can also put one layout inside another.",
+      file: "src/app.ts",
+      code: `const guide = App.layout({
+  path: "/",
+  pages: [home, trail],
+  view: (_, { el, outlet }) =>
+    el("section", {}, el("header", {}, "Trail guide"), outlet()),
+})
+
+export const app = App.define({ pages: [guide] })`,
+    },
+    {
+      id: "layout-links",
+      subsection: true,
+      title: "Link to a nested page",
+      body: "For a path like `/teams/:team`, use the same parameter schema in the layout and each child. For a query field required by a layout, use `app.href` to check the entire address. Within a view, `page.href` knows the fields on the target page. Share a single `const search = { lang: Schema.String }` between the layout and its pages to pass the current language with `page.href(home, { search: page.search })`.",
+    },
+    {
       id: "split-a-feature",
       title: "Split a feature into modules",
-      body: "Move a page into its own module when it gets long. Export the page, import it in `src/app.ts`, and keep it in the same `App.define` list.\n\nFor nested layouts the [project editor walkthrough](/docs/routes#nest-pages) uses the underlying `Route.tree` and `WebRouter.define` APIs. The schema and loader live in `src/project.ts`, path mapping lives in `src/routes.ts`, and shared navigation lives in `src/layout.ts`. The views in `src/views.ts` are [registered by route ID](/docs/navigation#connect-the-pages).",
+      body: "Move a page into its own module when it gets long. Export the page, import it in `src/app.ts`, and keep it in the same `App.define` list.\n\nFor separate route and view modules, the [project editor walkthrough](/docs/routes#nest-pages) uses the underlying `Route.tree` and `WebRouter.define` APIs. The schema and loader live in `src/project.ts`, path mapping lives in `src/routes.ts`, and shared navigation lives in `src/layout.ts`. The views in `src/views.ts` are [registered by route ID](/docs/navigation#connect-the-pages).",
     },
     {
       id: "server-entry",
       title: "The server entry",
-      body: "The default server entry renders `src/app.ts` for each request. To supply a session or server services, add [a custom server entry](/docs/server-rendering#handle-a-request) in `src/entry.server.ts` and restart Vite.\n\nKeep database clients and secrets in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` holds the shared query contract while the server supplies the real implementation and the browser talks to it over an endpoint.",
+      body: "The default server entry renders `src/app.ts` for each request. Export `queries` from that module to connect the browser to the corresponding endpoints. You can add browser services with `export const client = { provide: myLayer }`. The generated client makes the query services available to your layer and keeps the other queries connected if you override one. For a session or other dependencies, export `services` from `src/app.server.ts` as a Layer or a function from `Request` to a Layer. Add [form handlers](/docs/actions#action-writers) in `src/**/*.actions.server.ts`. A [custom server entry](/docs/server-rendering#handle-a-request) in `src/entry.server.ts` takes precedence.\n\nKeep database clients and secrets in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` holds the shared query contract while the server supplies the real implementation and the browser talks to it over an endpoint.",
     },
     {
       id: "tests-and-builds",

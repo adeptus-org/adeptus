@@ -4,6 +4,28 @@ export const timelineStyles = `
   padding: 10px var(--gutter); font: 11px/1.4 var(--mono); color: var(--text-2); border-bottom: 1px solid var(--line);
 }
 .measurement-scope { font: 12px/1.5 var(--sans); color: var(--text-2); margin: 6px 0 9px; }
+.server-phases {
+  container: server-timing / inline-size;
+  margin: 14px 0; padding: 12px 0; border-block: 1px solid var(--line); min-width: 0;
+}
+.server-heading {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  color: var(--k-action); font: 13px/1.4 var(--sans);
+}
+.server-phase {
+  display: grid; grid-template-columns: minmax(0, 33%) minmax(0, 1fr) 9ch;
+  gap: 10px; padding-block: 4px; align-items: center; font: 12px/1.35 var(--mono);
+}
+.server-name { color: var(--text); font-family: var(--sans); overflow-wrap: anywhere; }
+.server-time { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.server-track { position: relative; height: 6px; background: var(--raised); border-radius: 2px; overflow: hidden; }
+.server-mark { position: absolute; inset-block: 0; border-radius: 2px; background: var(--k-action); }
+.server-phase:is([data-phase=database],[data-phase=external],[data-phase=service]) .server-mark { background: var(--k-cache); }
+.server-phase:is([data-phase=guard],[data-phase=validation]) .server-mark { background: var(--k-guard); }
+@container server-timing (max-width: 285px) {
+  .server-phase { grid-template-columns: minmax(0, 1fr) 9ch; gap: 5px; }
+  .server-track { grid-column: 1 / -1; grid-row: 2; }
+}
 .milestone.start, .milestone-line.start { color: var(--k-nav); }
 .milestone.commit, .milestone-line.commit { color: var(--good); }
 .milestone.hydration, .milestone-line.hydration { color: var(--k-decode); }

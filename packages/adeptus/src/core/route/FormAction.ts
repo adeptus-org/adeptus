@@ -1,8 +1,9 @@
 import { Effect, Schema } from "effect"
 import { InvalidDeclaration } from "../errors"
+import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
 import { holdsRedacted } from "../redacted"
 import { contractOf } from "./Route"
-import type { ActionFields, FormContract } from "./Route"
+import type { ActionFields, BuiltAction, FormContract } from "./Route"
 
 export const actionMediaType = "application/vnd.adeptus.action+json"
 
@@ -22,6 +23,16 @@ export interface Definition<I extends Schema.Codec<unknown, ActionFields>, A ext
     Effect.Effect<A["Type"], E["Type"] | FormRequestError>
 }
 
+/** The page keeps the same form definitions for its browser actions and server bindings. */
+export type Definitions = Readonly<Record<string, Definition<Schema.Codec<unknown, ActionFields>, Codec, Codec>>>
+export const pageForms = Symbol("adeptus/PageForms")
+export interface WithForms<F extends Definitions> {
+  readonly [pageForms]: F
+}
+export type ClientActions<F extends Definitions> = {
+  readonly [K in keyof F]: BuiltAction<unknown, unknown, unknown, F[K]["success"]["Type"], F[K]["error"]["Type"] | FormRequestError, never>
+}
+
 const replyBody = Schema.fromJsonString(Schema.Union([
   Schema.TaggedStruct("Success", { value: Schema.Unknown }),
   Schema.TaggedStruct("Failure", { value: Schema.Unknown }),
@@ -32,11 +43,12 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
   options: { readonly input: I; readonly success: A; readonly error: E },
 ): Definition<I, A, E> => {
   const spec = Object.freeze({ input: options.input, success: options.success, error: options.error })
-  if (holdsRedacted(spec.success) || holdsRedacted(spec.error)) throw new InvalidDeclaration({ api: "FormAction.define", reason: "redacted-schema", subject: "su success o su error" })
+  if (holdsRedacted(spec.success) || holdsRedacted(spec.error)) throw new InvalidDeclaration({ api: "FormAction.define", reason: "redacted-schema", subject: "the success or error codec" })
   const form: Definition<I, A, E> = {
     ...spec,
     [contractOf]: spec,
     run: Effect.fn("FormAction.submit")(function*({ url, intent, formData }) {
+      const receive = yield* ReceiveTiming
       const packet = yield* Effect.tryPromise({
         try: async (signal) => {
           const body = new FormData()
@@ -44,8 +56,12 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
           body.set("intent", intent)
           const response = await fetch(url, {
             method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
-            headers: { accept: actionMediaType }, body, signal,
+            headers: { accept: actionMediaType, ...(receive ? { [header]: "1" } : {}) }, body, signal,
           })
+          if (receive) {
+            const timing = timingFrom(response.headers.get(header))
+            if (timing) receive(timing)
+          }
           if (response.headers.get("content-type")?.split(";")[0] !== actionMediaType) {
             await response.body?.cancel()
             return { response, text: null }

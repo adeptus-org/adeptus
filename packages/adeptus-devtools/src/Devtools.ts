@@ -14,6 +14,7 @@ import * as WebMcp from "./WebMcp"
 import * as XrayOverlay from "./XrayOverlay"
 import { captureInstances, instanceElement } from "./CaptureInstances"
 import * as Panel from "./Panel"
+import { withoutActionFields } from "./Metadata"
 import { openPopoutWindow } from "./Popout"
 
 export interface DevtoolsOptions extends Panel.PanelOptions {
@@ -22,6 +23,8 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly bridge?: Bridge.ViteHotLike | undefined
   /** Expose read-only, redacted trace queries to browser agents for this layer's lifetime. */
   readonly webMcp?: boolean | undefined
+  /** Request reduced timing data only for enhanced forms on the local Vite server. */
+  readonly actionTimings?: boolean
   readonly channel?: string | false | undefined
 }
 
@@ -485,7 +488,10 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
 
     const root = Option.flatMap(Option.fromUndefinedOr(options.root), (selector) => Option.fromNullOr(document.querySelector(selector)))
     yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))
-    const journal = Journal.fanout(kept, ...Option.toArray(Option.fromUndefinedOr(options.also)))
+    // Sanitize before retention, live delivery, MCP and pop-out history.
+    const sinks = Journal.fanout({ enabled: true, record: event => kept.record(withoutActionFields(event)) },
+      ...Option.toArray(Option.fromUndefinedOr(options.also)))
+    const journal: Journal.RouterJournal = { enabled: sinks.enabled, record: sinks.record, actionTimings: options.actionTimings === true }
     const inspector: Inspector.RouterInspector = {
       enabled: true,
       measurements: Inspector.measurements,

@@ -15,10 +15,10 @@ export const introduction: ReadonlyArray<Article> = [
       {
         id: "set-up",
         title: "Install the starter",
-        body: "Use Node.js 24.22.0 and npm. [Download the starter](/downloads/trail-notes-0.1.0.tgz), open a terminal in your downloads folder, and unpack it. The archive includes `@adeptus/core` and the app’s Vite configuration. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
+        body: "Use Node.js 24.22.0 and npm. [Download the starter](/downloads/trail-notes-0.1.1.tgz), open a terminal in your downloads folder, and unpack it. The archive includes `@adeptus/core` and the app’s Vite configuration. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
         file: "Terminal",
         code: `mkdir trail-notes
-tar -xzf trail-notes-0.1.0.tgz -C trail-notes --strip-components=1
+tar -xzf trail-notes-0.1.1.tgz -C trail-notes --strip-components=1
 cd trail-notes
 npm install
 npm run dev`,
@@ -67,9 +67,9 @@ npm start`,
       {
         id: "install-existing",
         title: "Manual installation",
-        body: "[Download the core package](/downloads/adeptus-core-0.1.0.tgz) and place it next to `package.json`. Install it alongside Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). Keep the archive available to CI while your manifest points to the local file.",
+        body: "[Download the core package](/downloads/adeptus-core-0.1.1.tgz) and place it next to `package.json`. Install it alongside Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). Keep the archive available to CI while your manifest points to the local file.",
         file: "Terminal",
-        code: `npm install ./adeptus-core-0.1.0.tgz effect@4.2.0`,
+        code: `npm install ./adeptus-core-0.1.1.tgz effect@4.2.0`,
       },
       {
         id: "dependencies",

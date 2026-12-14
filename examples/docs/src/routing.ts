@@ -454,6 +454,56 @@ export const renameForm = FormAction.define({
 })`,
       },
       {
+        id: "page-form",
+        title: "Add a server form to a page",
+        body: "With `Page.define`, put the contract in `actions`. Use `page.intent` for the submit button. The name is checked against that page’s actions. Export the page and include it in your app. The server uses the same contract to check input, success and error types.",
+        file: "src/app.ts",
+        code: `import { Page } from "@adeptus/core/web"
+import { renameForm } from "./rename"
+
+export const editor = Page.define({
+  path: "/edit",
+  actions: { rename: renameForm },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("input", { name: "title", "aria-label": "Project title" }),
+      el("button", page.intent("rename"), "Save title"),
+    ),
+})`,
+      },
+      {
+        id: "action-writers",
+        subsection: true,
+        title: "Implement the write on the server",
+        body: "In an app using `adeptus()`, default-export a group from any `src/**/*.actions.server.ts` file. The keys must match the page’s form contracts. Here `write` authenticates the request, checks permission to change the project and returns an Effect with a `Project` or a `Refused` error. Keep database access in a separate server module.\n\nVite discovers the group automatically. The app and Cloudflare starters run `adeptus sync` before TypeScript when you run `npm run typecheck`. For an existing project, include `src/.adeptus/*.ts` in your TypeScript config and run sync before type checking. Ignore the generated directory in Git.",
+        file: "src/editor.actions.server.ts",
+        code: `import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+import { write } from "./projects.server"
+
+export default ServerActions.forPage(editor, {
+  rename: ({ request, input }) => write(request, input.title),
+})`,
+      },
+      {
+        id: "action-services",
+        subsection: true,
+        title: "Provide request services",
+        body: "If `write` requires an Effect service, export a Layer or a function that builds one for each request as `services`. Here `projectsFor` creates an authorized client for the current request. For interchangeable groups of writers, you can instead declare `const writers = ServerActions.service(editor)`, default-export `writers.bindings` from the action module and provide a handler object with `Layer.succeed(writers.Key, { rename })`.\n\nA custom `src/entry.server.ts` takes precedence. To reuse discovered groups there, import `{ actions }` from `./.adeptus/actions.server` and pass it to `createServerEntry`.",
+        file: "src/app.server.ts",
+        code: `import { Layer } from "effect"
+import { Projects, projectsFor } from "./projects.server"
+
+export const services = (request: Request) =>
+  Layer.succeed(Projects, projectsFor(request))`,
+      },
+      {
+        id: "action-timing",
+        subsection: true,
+        title: "Follow one submission",
+        body: "With `@adeptus/devtools` and `@adeptus/ui` installed, set `adeptus({ devtools: { actions: true } })` in Vite and restart the local dev server. Submit the form with JavaScript enabled. In Timeline, select the action marked Server and choose Isolate chain to follow the write through the refresh and DOM update. Inside a handler, wrap a database effect in `ServerActions.measure(\"database\", effect)` to see its duration.\n\nOnly enhanced forms on the private loopback dev server receive phase names and timings. Production, preview and Workers omit them. Keep DevTools on a trusted machine with test data. Other inspector views can show application state.",
+      },
+      {
         id: "attach-an-action",
         subsection: true,
         title: "Update the editor route",

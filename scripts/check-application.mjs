@@ -4,12 +4,13 @@ import { execFileSync, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { existsSync } from "node:fs"
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { chromium } from "playwright"
-import { releaseArchives } from "./pack-release.mjs"
+import { chromium, webkit } from "playwright"
+import { packRelease, releaseArchives } from "./pack-release.mjs"
+import { checkTimings, checkProduction } from "./review/action-timings.mjs"
 
 const project = await mkdtemp(join(tmpdir(), "adeptus-app-"))
 const framework = new URL("../packages/adeptus/", import.meta.url)
@@ -19,24 +20,34 @@ async function build() {
   const { devDependencies } = JSON.parse(await readFile(new URL("package.json", framework), "utf8"))
   const { effect, typescript, vite } = devDependencies
   const directory = process.env.ADEPTUS_RELEASE_DIR
-  const tarball = "core.tgz"
-  if (directory) {
-    await cp(releaseArchives(directory)["@adeptus/core"], join(project, tarball))
-  } else {
-    const file = execFileSync("npm", ["pack", "--ignore-scripts", "--silent", "--pack-destination", project], {
-      cwd: framework, encoding: "utf8",
-    }).trim()
-    await cp(join(project, file), join(project, tarball))
+  const archives = directory ? releaseArchives(directory) : packRelease(project)
+  for (const name of ["core", "ui", "devtools"]) {
+    await cp(archives["@adeptus/" + name], join(project, name + ".tgz"))
   }
   await cp(new URL("application-pilot/", import.meta.url), project, { recursive: true })
+  // The generated browser entry must give custom services access to the
+  // transport and keep that transport available after the first form POST.
+  await rename(join(project, "src/app.ts"), join(project, "src/notes.ts"))
+  await writeFile(join(project, "src/app.ts"), `
+    import { Effect, Layer } from "effect"
+    import { client as base, MyNotes } from "./notes"
+    export * from "./notes"
+    export const client = {
+      ...base,
+      provide: Layer.effectDiscard(Effect.map(MyNotes.fetcher, () => {
+        document.documentElement.setAttribute("data-client-layer", "ready")
+      })),
+    }
+  `)
   await writeFile(join(project, "package.json"), JSON.stringify({
     name: "notes-consumer", type: "module", private: true,
-    scripts: { typecheck: "tsc --noEmit", build: "vp build" },
-    dependencies: { "@adeptus/core": "file:./" + tarball, effect },
-    devDependencies: { typescript, vite, "vite-plus": devDependencies["vite-plus"], "@types/node": devDependencies["@types/node"] },
+    scripts: { typecheck: "adeptus sync && tsc --noEmit", build: "vp build" },
+    dependencies: { "@adeptus/core": "file:./core.tgz", effect },
+    devDependencies: { "@adeptus/ui": "file:./ui.tgz", "@adeptus/devtools": "file:./devtools.tgz", typescript, vite, "vite-plus": devDependencies["vite-plus"], "@types/node": devDependencies["@types/node"] },
   }))
   const npm = (...args) => execFileSync("npm", args, { cwd: project, stdio: "inherit" })
   npm("install", "--prefer-offline", "--no-fund", "--no-audit")
+  await checkTimings(project, sessions)
   npm("run", "typecheck")
   npm("run", "build")
   // Vite is an optional peer of the framework.
@@ -98,13 +109,18 @@ async function exercise(browser, origin, javaScriptEnabled) {
         click(label),
       ])
       assert.equal(posted.status(), status)
+      assert.equal(await posted.headerValue("x-adeptus-action-timing"), null)
+      assert.equal(await posted.request().headerValue("x-adeptus-action-timing"), null)
     }
     const first = await page.goto(path)
     assert.equal(first.status(), 200)
     const html = await first.text()
+    assert.match(html, /<header>My account<\/header>/)
     assert.match(html, /<h1>Notes<\/h1>/)
     assert.ok(!html.includes(sessions.SESSION_A))
     await ready()
+    assert.equal(await page.locator("[data-adeptus-devtools]").count(), 0)
+    if (javaScriptEnabled) assert.equal(await page.locator("html").getAttribute("data-client-layer"), "ready")
     assert.equal(reads, 0, "Hydration must reuse the server's query result")
     await page.getByLabel("New title").fill("   ")
     if (javaScriptEnabled) {
@@ -154,18 +170,21 @@ async function exercise(browser, origin, javaScriptEnabled) {
 
 try {
   await build()
-  const browser = await chromium.launch()
-  try {
-    await serve(async origin => {
-      const guest = await fetch(origin + "/reads/notes?args=%7B%7D")
-      assert.equal(guest.status, 401)
-      await guest.body?.cancel()
-      await exercise(browser, origin, true)
-      await exercise(browser, origin, false)
-    })
-    console.log("Packaged SSR app passed CRUD, validation and session isolation with and without JavaScript.")
-  } finally {
-    await browser.close()
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch()
+    try {
+      await serve(async origin => {
+        await checkProduction(origin)
+        const guest = await fetch(origin + "/reads/notes?args=%7B%7D")
+        assert.equal(guest.status, 401)
+        await guest.body?.cancel()
+        await exercise(browser, origin, true)
+        await exercise(browser, origin, false)
+      })
+      console.log(engine.name(), "passed SSR, layouts, CRUD and session isolation with and without JavaScript.")
+    } finally {
+      await browser.close()
+    }
   }
 } finally {
   await rm(project, { recursive: true, force: true })

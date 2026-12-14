@@ -25,17 +25,20 @@ const { default: main, app = main, queries, client, pagePaths } = { ...source }
 if (!app?.tree) throw new Error("Export app or a default App.define(...) from src/app.ts")
 `
 
-export const clientModule = (hydrate: boolean, tools: boolean) => `
+export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
 import { Query } from "@adeptus/core"
+import { Layer } from "effect"
 ${tools ? 'import { Devtools } from "@adeptus/devtools"' : ""}
+const { provide, ...options } = client ?? {}
+const transport = queries?.length ? Query.client(queries) : undefined
 const mounted = start(app, {
   root: "#view",
   hydrate: ${hydrate},
-  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot}),' : ""}
-  provide: queries?.length ? Query.client(queries) : undefined,
-  ...client,
+  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot, actionTimings: ' + actionTimings + '}),' : ""}
+  ...options,
+  provide: provide && transport ? Layer.provideMerge(provide, transport) : provide ?? transport,
 })
 mounted.then(() => document.documentElement.setAttribute("data-app-ready", ""), () => undefined)
 mounted.catch(error => {

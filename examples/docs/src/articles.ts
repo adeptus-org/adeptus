@@ -36,10 +36,10 @@ const chapters: ReadonlyArray<Article> = [
       {
         id: "install-the-package",
         title: "Install the packages",
-        body: "[Core](/downloads/adeptus-core-0.1.0.tgz) requires Effect 4.2.0 (or a compatible 4.x release). Download the archive into your project and run the first command. If you also want headless controls or the live inspector, add [UI](/downloads/adeptus-ui-0.1.0.tgz) and [DevTools](/downloads/adeptus-devtools-0.1.0.tgz) with the second command. The optional Vite adapters require Vite 8.",
+        body: "[Core](/downloads/adeptus-core-0.1.1.tgz) requires Effect 4.2.0 (or a compatible 4.x release). Download the archive into your project and run the first command. If you also want headless controls or the live inspector, add [UI](/downloads/adeptus-ui-0.1.1.tgz) and [DevTools](/downloads/adeptus-devtools-0.1.1.tgz) with the second command. The optional Vite adapters require Vite 8.",
         file: "Terminal",
-        code: `npm install effect@4.2.0 ./adeptus-core-0.1.0.tgz
-npm install -D ./adeptus-ui-0.1.0.tgz ./adeptus-devtools-0.1.0.tgz`,
+        code: `npm install effect@4.2.0 ./adeptus-core-0.1.1.tgz
+npm install -D ./adeptus-ui-0.1.1.tgz ./adeptus-devtools-0.1.1.tgz`,
       },
       {
         id: "core",
@@ -69,6 +69,8 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
           headers: ["Export", "What it does"],
           rows: [
             ["`Page.define` / `App.define`", "Declare a page with its path, data, metadata, and view, then group pages into an app."],
+            ["`App.layout` / `ui.outlet()`", "Share a view across child pages and choose where to draw the active child."],
+            ["`page.intent`", "Build a submit button's attributes from an action name declared on this page."],
             ["`WebRouter.define`", "Connect a router service to one page entry per route ID plus app-wide fallback screens."],
             ["`Page.template`", "Render a route's ready view with typed `page.data`, `page.params`, `page.search`, and `page.resources`."],
             ["`Page.component`", "Define a component with local `state`, service `uses`, and reactive `follows`."],
@@ -113,7 +115,7 @@ import { Session } from "@adeptus/core"`,
           rows: [
             ["`ServerRouter.handler`", "Turn a `WebRouter` app into an Effect that handles a Web `Request` and streams HTML."],
             ["`DocumentShell.layer`", "Validate and provide an HTML shell with `<!--router-view-->` and `<!--router-tail-->`."],
-            ["`ServerActions.bind`", "Pair a shared `FormAction` contract with a route, intent name, and server writer."],
+            ["`ServerActions.bind`", "Connect a page's named form to a typed server writer. Pass the contract explicitly for custom client actions."],
             ["`ServerActions.handler`", "Dispatch incoming `POST` form requests to your bound server writers."],
             ["`queryRoute`", "Expose a `Query.endpoint` on Effect's `HttpRouter` for browser navigations."],
             ["`mount`", "Export `handleRequest` and `dispose` beside your server `render` function."],

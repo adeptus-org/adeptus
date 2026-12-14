@@ -16,6 +16,8 @@ import type { Settle } from "./Optimism"
 import { OptimisticChanges } from "./Optimism"
 import { ActionRuns } from "./Runs"
 import { JournalWriter } from "../../journal/Writer"
+import { RouterJournal } from "../../journal/Journal"
+import { ReceiveTiming, type ServerTiming } from "../../journal/ActionTiming"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
 import { Refresh, Refreshing } from "../resources/Refresh"
@@ -55,6 +57,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
   const journal = yield* JournalWriter
+  const timings = (yield* RouterJournal).actionTimings === true
   const chaos = yield* RouterChaos
   const refreshing = yield* Refreshing
   const { visibleKeys } = yield* KeysShown
@@ -123,12 +126,14 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
+    let server: ServerTiming | undefined
     const say = (status: ActionRunData["status"], error: Option.Option<ActionError<E>>) => {
       const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
       return Effect.andThen(
-        journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status, ...(status === "pending" ? { fields } : {}) }),
+        journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status,
+          ...(status === "pending" ? { fields } : {}), ...(server ? { server } : {}) }),
         tell(actionKey, source, run),
       )
     }
@@ -182,11 +187,12 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         // In a scope of its own: what the action acquires is released when it ends.
         // Interrupted while it runs, it is forgotten; once it has ended, what it ended
         // as is told whole.
+        const submit = timings ? Effect.provideService(prepared.run, ReceiveTiming, timing => { server = timing }) : prepared.run
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(Effect.exit(restore(Effect.scoped(
             Bool.match(chaos.enabled, {
-              onFalse: () => prepared.run,
-              onTrue: () => chaos.intercept("action", at.route.id, intent)(prepared.run),
+              onFalse: () => submit,
+              onTrue: () => chaos.intercept("action", at.route.id, intent)(submit),
             }).pipe(Effect.provide(context)),
           ))), (exit) => Exit.match(exit, {
           onFailure: (cause) =>

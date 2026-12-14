@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,6 +25,7 @@
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "type": "module",
   "sideEffects": false,
+  "bin": { "adeptus": "dist/adeptus.js" },
   "files": [
     "AGENTS.md",
     "dist"
