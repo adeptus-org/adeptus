@@ -274,4 +274,19 @@ describe("query endpoints", () => {
     }) {}
     expect(() => Query.endpoint(Token, { path: "/data/token", onTransportError: () => "failed" })).toThrow("Redacted")
   })
+
+  it("a query that declares Query.TransportError is an endpoint with only its path", async () => {
+    class Title extends Query.Service<Title>()("transport/title", {
+      success: Schema.String, error: Query.TransportError,
+    }) {}
+    const titled = Query.endpoint(Title, { path: "/data/title" })
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))))
+    const error = await Effect.runPromise(Effect.flip(titled.fetch({}, { signal: new AbortController().signal, cache: "default", respond: () => undefined })))
+    expect(error).toBeInstanceOf(Query.TransportError)
+    expect(error).toMatchObject({ _tag: "QueryTransportError", path: "/data/title" })
+    expectTypeOf(error).toEqualTypeOf<Query.TransportError>()
+    class Plain extends Query.Service<Plain>()("transport/plain", { success: Schema.String }) {}
+    // @ts-expect-error a query whose error cannot hold a transport failure says how one becomes its error
+    void Query.endpoint(Plain, { path: "/data/plain" })
+  })
 })

@@ -1,6 +1,7 @@
 import { Boolean as Bool, Context, Deferred, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
+import type { LentLoad } from "../cache/CacheContract"
 import * as Producers from "./Producers"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
@@ -11,8 +12,8 @@ export interface Starting {
   /** Its failure is typed by this reader's schema: a reader with another owner does
    * not take it as its own (`IncompatibleLoadFailure`). */
   readonly failureOwner: Option.Option<object>
-  /** Told of the fiber the load runs in as it starts, before anything else can happen. */
-  readonly onLoad: Option.Option<(fiber: Fiber.Fiber<unknown, unknown>) => void>
+  /** Told of the load as it starts, before anything else can happen. */
+  readonly onLoad: Option.Option<(load: LentLoad) => void>
 }
 
 /** A refresh can only share work that began after the change it is refreshing. */
@@ -65,7 +66,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
       // waiting forever for a gate its caller will never open.
       yield* Option.match(starting.onLoad, {
         onNone: () => Effect.void,
-        onSome: (register) => Effect.sync(() => register(fiber)).pipe(Effect.onError(() => Fiber.interrupt(fiber))),
+        onSome: (register) => Effect.sync(() => register(producer)).pipe(Effect.onError(() => Fiber.interrupt(fiber))),
       })
       // A cleanup can start its own load. Let it enter with the borrowed
       // services still alive, then interrupt it so the cleanup can finish.

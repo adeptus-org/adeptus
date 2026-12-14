@@ -4,6 +4,7 @@ import { cacheFailureOwner, InvalidCacheWrite } from "../cache/CacheKey"
 import { Lookup } from "../cache/Cache"
 import type { CacheSession, Landed, VersionedRead } from "../cache/Cache"
 import { BeforeRefresh, type LoadSession } from "../loads/Loads"
+import { LoadAbandoned } from "../loads/Producers"
 import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
@@ -68,7 +69,13 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
           onLoad: Option.fromUndefinedOr(options.onLoad),
         }),
       })
-      const result = yield* producer.await(failureOwner)
+      const awaited = yield* producer.await(failureOwner).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf((error) => error instanceof LoadAbandoned, () => Effect.succeedNone),
+      )
+      // The load it joined ended with the read that started it: read the key again.
+      if (Option.isNone(awaited)) return yield* go(name, options)
+      const result = awaited.value
       // The load is shared: its answer may be of another read's type.
       const misfit = yield* Option.match(Option.fromNullishOr(options.schema), {
         onNone: () => Effect.succeedNone,

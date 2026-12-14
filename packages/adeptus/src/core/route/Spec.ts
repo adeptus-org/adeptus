@@ -80,8 +80,13 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
   readonly query?: never
   readonly load: (context: LoadContext<Params, Search>) => Effect.Effect<Data, E, R>
   /** Override the derived identity only when several addresses share the
-   * same data. A page defaults to its id, pathname and search. A layout uses
-   * its id and matched path prefix. Each resource uses its own query key. */
+   * same data. A page defaults to its id, pathname and the search fields it and
+   * its layouts declare, in order of name (a route that declares none: the whole
+   * search). A layout uses its id and matched path prefix. Each resource uses its
+   * own query key. A load that reads undeclared search from `url` names its own key.
+   * Keys share one space with query keys (`query:…`) and tags (`tag:…`): an own key
+   * starts with neither. A `#` separates a key's levels: what makes `a` old makes
+   * `a#b` old too. */
   readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** Typed tags this data answers to, besides its key, for an action's `invalidates`
    * (e.g. `Query.tag("projects")`). */
@@ -95,17 +100,17 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
   readonly freshness?: FreshnessMode
 }
 
-type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind extends SourceKind> =
+export type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind extends SourceKind> =
   | EffectSource<Params, Search, Data, E, R> & {
     /** A shared memory contract. By itself this never makes data public. */
-    readonly dataSchema?: Schema.Codec<NoInfer<Data>, unknown>
+    readonly dataSchema?: Schema.Codec<Data, unknown>
     readonly errorSchema?: never
     readonly ssr?: false
   }
   | EffectSource<Params, Search, Data, E, R> & {
     /** Opt into server rendering and hydration. Every field encoded by dataSchema is public. */
     readonly ssr: true
-    readonly dataSchema: Schema.Codec<NoInfer<Data>, unknown>
+    readonly dataSchema: Schema.Codec<Data, unknown>
     /** Only declared failures travel with the HTML. Redirects use HTTP Location. */
     readonly errorSchema?: Schema.Codec<E, unknown>
   }
@@ -131,6 +136,31 @@ export type Declared<Fields> = {
   readonly [K in keyof Fields as [Fields[K]] extends [undefined] ? never : undefined extends Fields[K] ? never : K]: NonNullable<unknown>
 }
 
+/** What a route says beyond its data and its address: shared by `Route.define` and
+ * `Page.define`, which names the address itself. A plain object type, so that what
+ * a context-sensitive callback (`load`, `query`) infers reaches the ones after it
+ * (`actions`, `resources`) while the declaration is still being checked. */
+export type LevelOptions<Params extends Values, Search extends Values, Data, E, Res extends Resources, GE, GR, P extends Layer.Any, Kind extends SourceKind> = {
+  readonly ssr?: Kind
+  /** Authorize, refuse or redirect before acquiring this level's services.
+   * The guard can read application services and those from parent layouts. */
+  readonly guard?: Guard<Params, Search, GE, GR>
+  /** Compose services with Layer.mergeAll or Layer.provideMerge. A factory
+   * receives this level's decoded params, including its ancestors'. */
+  readonly provides?: P | LayerFactory<Params, P>
+  readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
+  readonly persist?: Persist
+  /** Defaults to `when-ready`. */
+  readonly commit?: CommitWhen
+  /** Only a `when-ready` navigation whose URL has not moved can show the error
+   * at its origin; every other one shows it at the destination. Defaults to `origin`. */
+  readonly onLoadError?: ErrorPlacement | ((error: RouteError<E, GE, P>) => ErrorPlacement)
+}
+
+/** What changes this route's page can send, by name. */
+export type ActionsOption<Params extends Values, Search extends Values, Data, Acts extends Actions> =
+  (builder: ActionBuilder<Params, Data, Search>) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
+
 export type RouteOptions<
   Id extends RouteId | undefined,
   S extends ParamsSchema | undefined,
@@ -148,29 +178,16 @@ export type RouteOptions<
   Search extends Values = DecodedSearch<SS>,
 > = DataSource<Params, Search, Data, E, R, Kind>
   & Declared<{ id: Id; params: S; search: SS; provides: P }>
+  & LevelOptions<Params, Search, Data, E, Res, GE, GR, P, Kind>
   & {
-    readonly ssr?: Kind
     /** Override the tree's path-based identity with a stable application name. */
     readonly id?: Id
     /** Names the path's params, including those of ancestor layouts. */
     readonly params?: S
     /** Only fields declared here appear in decoded search. */
     readonly search?: SS
-    /** Authorize, refuse or redirect before acquiring this level's services.
-     * The guard can read application services and those from parent layouts. */
-    readonly guard?: Guard<Params, Search, GE, GR>
-    /** Compose services with Layer.mergeAll or Layer.provideMerge. A factory
-     * receives this level's decoded params, including its ancestors'. */
-    readonly provides?: P | LayerFactory<Params, P>
     /** What changes this route's page can send, by name. */
-    readonly actions?: (builder: ActionBuilder<Params, Data, Search>) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
-    readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
-    readonly persist?: Persist
-    /** Defaults to `when-ready`. */
-    readonly commit?: CommitWhen
-    /** Only a `when-ready` navigation whose URL has not moved can show the error
-     * at its origin; every other one shows it at the destination. Defaults to `origin`. */
-    readonly onLoadError?: ErrorPlacement | ((error: RouteError<E, GE, P>) => ErrorPlacement)
+    readonly actions?: ActionsOption<Params, Search, Data, Acts>
     /** SSR status for a declared load failure at this level. Return undefined
      * for the default. The server's status option has precedence. */
     readonly errorStatus?: (error: NoInfer<RouteError<E, GE, P>>) => number | undefined

@@ -203,3 +203,13 @@ it("never uses placeholder during SSR: always awaits the authoritative fetch", a
   expect(missRes.status).toBe(404)
   expect(placeholderCalled).toBe(false)
 })
+
+it("a Query.Service takes a placeholder as Query.define does", () => {
+  const all = Query.define("test/placeholder/service-all", { success: Catalog, fetch: () => Effect.succeed([]) })
+  class ByCollection extends Query.Service<ByCollection>()("test/placeholder/service", {
+    args: { slug: Schema.String },
+    success: Catalog,
+    placeholder: ({ args, peek }) => Option.map(peek(all, {}), (items) => items.filter((item) => item.collection === args.slug)),
+  }) {}
+  expect(ByCollection.definition.placeholder).toBeTypeOf("function")
+})

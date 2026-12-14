@@ -45,10 +45,28 @@ export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
   return Layer.mergeAll(Layer.empty, ...layers)
 }
 
+/** The endpoint could not be reached, or what it answered could not be read: what an
+ * endpoint fails with when it names no `onTransportError`. A query whose `error`
+ * includes it (`error: Schema.Union([NotFound, Query.TransportError])`, or `error:
+ * Query.TransportError` alone) can be an endpoint with only its `path`. */
+export class TransportError extends Schema.TaggedError<TransportError>()("QueryTransportError", {
+  path: Schema.String,
+  message: Schema.String,
+}) {}
+
 interface Options<E> {
   readonly path: `/${string}`
   readonly onTransportError: (cause: unknown) => NoInfer<E>
 }
+
+/** Only the path: for a query whose error includes `TransportError`. */
+interface PathOnly {
+  readonly path: `/${string}`
+}
+
+/** What an endpoint of a query with this error takes: a query that declares
+ * `TransportError` may leave out how a transport failure becomes its error. */
+type OptionsFor<E> = [TransportError] extends [E] ? PathOnly | Options<E> : Options<E>
 
 type ToLayer<Args, A, E, Acquire> = (fetch: Fetcher<Args, A, E>) => Layer.Layer<Acquire>
 
@@ -57,17 +75,21 @@ type ToLayer<Args, A, E, Acquire> = (fetch: Fetcher<Args, A, E>) => Layer.Layer<
  * The endpoint path is an absolute path on the app's own origin. */
 export function endpoint<Args, A, E, Acquire, Run>(
   query: Source<Args, A, E, Acquire, Run> & { readonly toLayer: ToLayer<Args, A, E, Acquire> },
-  options: Options<E>,
+  options: OptionsFor<E>,
 ): Endpoint<Args, A, E, Acquire, Run> & Bindable<E, Acquire | Run> & ClientEndpoint<Acquire>
 export function endpoint<Args, A, E, Acquire, Run>(
   query: Source<Args, A, E, Acquire, Run>,
-  options: Options<E>,
+  options: OptionsFor<E>,
 ): Endpoint<Args, A, E, Acquire, Run> & Bindable<E, Acquire | Run>
+// The overloads take a path alone only for a query whose error includes TransportError.
 export function endpoint<Args, A, E, Acquire, Run>(
-  query: Source<Args, A, E, Acquire, Run> & { readonly toLayer?: ToLayer<Args, A, E, Acquire> },
-  options: Options<E>,
+  query: Source<Args, A, E | TransportError, Acquire, Run> & { readonly toLayer?: ToLayer<Args, A, E | TransportError, Acquire> },
+  options: Options<E> | PathOnly,
 ) {
-  const { path, onTransportError } = options
+  const { path } = options
+  const onTransportError = (cause: unknown): E | TransportError => "onTransportError" in options
+    ? options.onTransportError(cause)
+    : new TransportError({ path, message: `The query endpoint ${path} could not be read: ${String(cause)}` })
   // Query arguments travel in the search string. Never register a dynamic
   // pattern or a wildcard with the HTTP router for one of these static paths.
   const url = URL.parse(path, "https://app.invalid")
@@ -83,7 +105,7 @@ export function endpoint<Args, A, E, Acquire, Run>(
   const argsJson = Schema.fromJsonString(Schema.toCodecJson(query.args))
   const successJson = Schema.fromJsonString(Schema.toCodecJson(query.success))
   const errorJson = Schema.fromJsonString(Schema.toCodecJson(query.error))
-  const fetcher: Fetcher<Args, A, E> = Effect.fnUntraced(function*(args, ctx) {
+  const fetcher: Fetcher<Args, A, E | TransportError> = Effect.fnUntraced(function*(args, ctx) {
     const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
     const url = path + "?" + new URLSearchParams({ args: encoded })
     const send = FetchStatus.observe(yield* Effect.context<never>(), fetch)
@@ -107,7 +129,7 @@ export function endpoint<Args, A, E, Acquire, Run>(
     })
   })
   const toLayer = query.toLayer
-  const binding = { path, query, [bindQuery]: bind => bind(query) } satisfies Bindable<E, Acquire | Run>
+  const binding = { path, query, [bindQuery]: bind => bind(query) } satisfies Bindable<E | TransportError, Acquire | Run>
   return {
     ...binding, fetch: fetcher,
     ...(toLayer && { [clientLayer]: () => toLayer(fetcher) }),

@@ -82,6 +82,53 @@ it("two concurrent shared holders upgrading to exclusive do not deadlock", () =>
   expect(yield* lock.exclusive(Effect.succeed("free"))).toBe("free")
 })))
 
+it("whatever the interleaving, nothing runs beside a holder alone, and every holder gets in", () => run(Effect.gen(function*() {
+  // Many seeds of one small generator: each picks, for each of a dozen fibers, what it
+  // asks (a commit, an expiry, a commit that then holds it alone, nested asks), when
+  // it starts and how long it holds; some are interrupted halfway.
+  for (let seed = 1; seed <= 60; seed++) {
+    let state = seed
+    const next = (n: number) => {
+      state = (state * 1103515245 + 12345) % 2147483648
+      return state % n
+    }
+    const lock = yield* CommitLock.make
+    const inside = { shared: 0, exclusive: 0 }
+    const broken: Array<string> = []
+    const done = MutableRef.make(0)
+    const enter = (kind: "shared" | "exclusive") => Effect.sync(() => {
+      if (kind === "exclusive" && (inside.exclusive > 0 || inside.shared > 0)) broken.push(`seed ${seed}: alone beside others`)
+      if (kind === "shared" && inside.exclusive > 0) broken.push(`seed ${seed}: shared beside one alone`)
+      inside[kind]++
+    })
+    const leave = (kind: "shared" | "exclusive") => Effect.sync(() => { inside[kind]-- })
+    const hold = (kind: "shared" | "exclusive", millis: number) =>
+      Effect.acquireUseRelease(enter(kind), () => Effect.sleep(`${millis} millis`), () => leave(kind))
+    const plans = [
+      () => lock.shared(hold("shared", 1 + next(3))),
+      () => lock.exclusive(hold("exclusive", 1 + next(2))),
+      // A commit that checks what it was built from: it gives its share up while alone.
+      () => lock.shared(Effect.andThen(hold("shared", 1), lock.exclusive(hold("exclusive", 1)))),
+      () => lock.exclusive(lock.shared(hold("exclusive", 1))),
+      () => lock.shared(Effect.andThen(lock.shared(hold("shared", 1)), Effect.forkChild(lock.shared(Effect.void)).pipe(Effect.flatMap(Fiber.join)))),
+    ]
+    const fibers = yield* Effect.forEach(Array.from({ length: 12 }, () => next(plans.length)), (pick) =>
+      Effect.forkChild(Effect.delay(Effect.andThen(plans[pick]!(), Effect.sync(() => MutableRef.increment(done))), `${next(4)} millis`)))
+    const interrupted = fibers.filter(() => next(5) === 0)
+    yield* TestClock.adjust("2 millis")
+    // Not waited for here: one that gave its share up takes it back as it ends, which may wait for the clock.
+    yield* Effect.forEach(interrupted, (fiber) => Effect.forkChild(Fiber.interrupt(fiber)))
+    // A tick at a time: a holder that got in late starts its own sleep then.
+    for (let tick = 0; tick < 200; tick++) yield* TestClock.adjust("1 millis")
+    yield* Effect.forEach(fibers, Fiber.await)
+    expect(broken).toEqual([])
+    expect(MutableRef.get(done) + interrupted.length).toBeGreaterThanOrEqual(fibers.length)
+    expect(inside).toEqual({ shared: 0, exclusive: 0 })
+    // Nothing was left taken: alone, at once.
+    expect(yield* lock.exclusive(Effect.succeed("free"))).toBe("free")
+  }
+})))
+
 it("an interrupted shared-to-exclusive upgrade does not corrupt permits", () => run(Effect.gen(function*() {
   const lock = yield* CommitLock.make
   const blockerHeld = yield* Deferred.make<void>()

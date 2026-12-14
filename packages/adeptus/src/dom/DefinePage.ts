@@ -1,25 +1,42 @@
 import { Predicate, Schema, type Layer } from "effect"
 import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Resources } from "../core/route/Route"
-import { descriptor, type NoLoad } from "../core/route/Define"
+import { descriptor } from "../core/route/Define"
 import type { RouteError } from "../core/route/BranchSpec"
-import type { Decoded } from "../core/route/Schemas"
-import type { Declared, ErasedSpec, RouteOptions, SourceKind } from "../core/route/Spec"
+import type { Decoded, DecodedSearch } from "../core/route/Schemas"
+import type { ActionsOption, DataSource, Declared, ErasedSpec, LevelOptions, SourceKind } from "../core/route/Spec"
 import { pageForms, type ClientActions, type Definitions, type WithForms } from "../core/route/FormAction"
 import type { ParamsAt } from "../core/route/TreeTypes"
 import { screen, template } from "../renderer/template/Template"
 import type { ClientNeedsOf, NeedsOf, TemplatePage, TemplateRoot, TemplateScreen, TemplateUI, TemplateView } from "../renderer/template/Template"
 import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomView"
-import { head, type DocumentHead, type HeadPage, type HeadSpec, type Transitions } from "../screen/page/Page"
+import { head, lazy, type DocumentHeadInput, type HeadPage, type HeadSpec, type Lazy, type Transitions } from "../screen/page/Page"
 
 type ParamFields = ParamsSchema["fields"]
 type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
 type FieldsOf<F> = F extends Schema.Struct.Fields ? Schema.Struct<F> : undefined
-type WithoutAddress<T extends { readonly actions?: unknown }, F extends Definitions> = T extends unknown
-  ? Omit<T, "id" | "params" | "search" | "actions" | "errorStatus"> & {
-    /** Declare shared FormAction contracts by intent, or build custom client actions. */
-    readonly actions?: T["actions"] | (Readonly<F> & Definitions)
-  } & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
-  : never
+type ParamsIn<Params extends ParamFields | undefined> = Decoded<FieldsOf<Params>>
+type SearchIn<Search extends SearchFields | undefined> = DecodedSearch<FieldsOf<Search>>
+/** A page's own `actions`: shared FormAction contracts by intent, or the builder of
+ * custom client actions. Declared contracts make the record form required. */
+type PageActions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Data, Acts extends Actions, F extends Definitions> = {
+  /** Declare shared FormAction contracts by intent, or build custom client actions. */
+  readonly actions?: ActionsOption<ParamsIn<Params>, SearchIn<Search>, Data, Acts> | (Readonly<F> & Definitions)
+} & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
+/** What a page with data says besides its address: the route's options without
+ * `id`, `params` and `search`, which the page's path and fields give. Built from the
+ * route's plain parts, never by omitting keys of its options: a mapped or conditional
+ * type there would keep `load`'s inferred data from reaching `actions`. */
+type PageRouteOptions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Data, E, R, Res extends Resources, Acts extends Actions, GE, GR, P extends Layer.Any, Kind extends SourceKind, F extends Definitions> =
+  & DataSource<ParamsIn<Params>, SearchIn<Search>, Data, E, R, Kind>
+  & Declared<{ provides: P }>
+  & LevelOptions<ParamsIn<Params>, SearchIn<Search>, Data, E, Res, GE, GR, P, Kind>
+  & PageActions<Params, Search, Data, Acts, F>
+/** A page without data: no load, no query, nothing that describes either. */
+type PageNoLoadOptions<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Res extends Resources, Acts extends Actions, GE, GR, P extends Layer.Any, F extends Definitions> =
+  & { readonly load?: never; readonly query?: never }
+  & Declared<{ provides: P }>
+  & Omit<LevelOptions<ParamsIn<Params>, SearchIn<Search>, null, never, Res, GE, GR, P, undefined>, "ssr">
+  & PageActions<Params, Search, null, Acts, F>
 
 type ScreenRoot = TemplateRoot<unknown, unknown>
 type Screen<P extends ViewTools, Root extends ScreenRoot> = (props: TemplateScreen<P>, ui: TemplateUI) => Root
@@ -31,7 +48,7 @@ type PageScreens<
   Params extends ParamFields | undefined, Search extends SearchFields | undefined,
   Data, E, Loading extends ScreenRoot, Failure extends ScreenRoot,
 > = {
-  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHead
+  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHeadInput
   /** HTTP 4xx or 5xx status for declared loader errors during server rendering. */
   readonly errorStatus?: (error: NoInfer<E>) => number | undefined
   /** Override the app's loading and error screens for this route. These screens use app services. */
@@ -40,11 +57,22 @@ type PageScreens<
     readonly error?: Screen<ErrorViewProps<NoInfer<E>>, Failure>
   }
 }
+/** How a page is drawn once its data is here. */
+export type PageDraw<R extends AnyRoute, Needs = never, ClientNeeds = never> =
+  (page: TemplatePage<R>, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
+/** A view in a module of its own, loaded beside the page's data. Its module cannot
+ * name the page's type, which refers back to it: it types the page by what it reads
+ * of it (`(page: { readonly data: Note }, ui: Page.TemplateUI) => …`). Nor is the
+ * page's data inferred from it: the page's `load` or `query` says what it is. */
+export type LazyDraw<Needs = never, ClientNeeds = never> = (page: never, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
 type PageOptions<Path extends string, Params, Search, R extends AnyRoute, Needs, ClientNeeds> = {
   readonly path: Path
   readonly params?: Params
   readonly search?: Search
-  readonly view: (page: TemplatePage<R>, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
+  /** Draws the page once its data is here: written in place, or in a module of its
+   * own that loads beside the data (`Page.lazy(() => import("./note.view").then((m) => m.noteView))`),
+   * which keeps it out of the app's first chunk. */
+  readonly view: PageDraw<R, Needs, ClientNeeds> | Lazy<LazyDraw<Needs, ClientNeeds>>
   readonly transitions?: Transitions
 } & Declared<{ params: Params; search: Search }> & ParamsAt<Path, R>
 
@@ -54,7 +82,7 @@ export interface DeclaredPage<Needs = unknown, ClientNeeds = unknown, Screens ex
   readonly id: string
   readonly [pageSpec]: () => {
     readonly views: {
-      readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds>
+      readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds> | Lazy<TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds>>
       readonly loading?: TemplateView<FrameProps<AnyRoute>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
       readonly error?: TemplateView<ErrorViewProps<unknown>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
     }
@@ -88,6 +116,29 @@ type Entry<Group extends boolean, Path extends string, Children extends PageList
 
 /** Page.define and App.layout share route, template and service inference. */
 export interface Declare<Group extends boolean> {
+  // A page with no data first: a mistake in a page that loads is then told by the
+  // overload of loads, the last one, which names what is wrong with its source.
+  <
+    const Path extends `/${string}`,
+    const Params extends ParamFields | undefined = undefined,
+    const Search extends SearchFields | undefined = undefined,
+    Res extends Resources = {},
+    Acts extends Actions = {},
+    GE = never,
+    GR = never,
+    P extends Layer.Any = never,
+    Needs = never,
+    ClientNeeds = never,
+    const Children extends PageList = PageList,
+    const F extends Definitions = {},
+    Loading extends ScreenRoot = never,
+    Failure extends ScreenRoot = never,
+  >(
+    options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F>
+      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
+      & ChildrenOf<Group, Path, Params, Children>,
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
   <
     const Path extends `/${string}`,
     Data,
@@ -108,32 +159,11 @@ export interface Declare<Group extends boolean> {
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
   >(
-    options: WithoutAddress<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, Data, E, R, Res, Acts, GE, GR, P, Kind>, F>
+    options: PageRouteOptions<Params, Search, Data, E, R, Res, Acts, GE, GR, P, Kind, F>
       & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
       & PageScreens<Params, Search, Data, RouteError<E, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
   ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
-  <
-    const Path extends `/${string}`,
-    const Params extends ParamFields | undefined = undefined,
-    const Search extends SearchFields | undefined = undefined,
-    Res extends Resources = {},
-    Acts extends Actions = {},
-    GE = never,
-    GR = never,
-    P extends Layer.Any = never,
-    Needs = never,
-    ClientNeeds = never,
-    const Children extends PageList = PageList,
-    const F extends Definitions = {},
-    Loading extends ScreenRoot = never,
-    Failure extends ScreenRoot = never,
-  >(
-    options: WithoutAddress<NoLoad<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, null, never, never, Res, Acts, GE, GR, P, undefined>>, F>
-      & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
-      & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
-      & ChildrenOf<Group, Path, Params, Children>,
-  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
 }
 
 function pageActions(actions: ErasedSpec["actions"] | Definitions) {
@@ -152,8 +182,8 @@ function declare(group: boolean): unknown {
     readonly actions?: ErasedSpec["actions"] | Definitions
     readonly params?: ParamFields
     readonly search?: SearchFields
-    readonly view: (page: never, ui: TemplateUI) => TemplateRoot<unknown, unknown>
-    readonly head?: (page: never) => DocumentHead
+    readonly view: PageDraw<AnyRoute, unknown, unknown> | Lazy<LazyDraw<unknown, unknown>>
+    readonly head?: (page: never) => DocumentHeadInput
     readonly transitions?: Transitions
   }) => {
     // Each callback is installed exclusively on the descriptor whose types it declared.
@@ -168,7 +198,10 @@ function declare(group: boolean): unknown {
       search: search && Schema.Struct(search),
       [pageSpec]: () => ({
         views: {
-          ready: template(route, view),
+          ready: Predicate.isFunction(view)
+            ? template(route, view)
+            // What it reads of the page is what its module said: unchecked against the page.
+            : lazy(() => view.load().then((draw) => template(route, draw as PageDraw<AnyRoute, unknown, unknown>))),
           loading: screens?.loading && screen<FrameProps<AnyRoute>>()(screens.loading),
           error: screens?.error && screen<ErrorViewProps<unknown>>()(screens.error),
         },

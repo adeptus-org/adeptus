@@ -3,6 +3,7 @@ import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
 import { CountedVersion, VersionToken } from "../core/cache/CacheContract"
 import type { Codec } from "../core/cache/CacheContract"
+import { levelsOf } from "../core/query/Tag"
 
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
@@ -35,13 +36,9 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
 /** A time as the storage keeps it: for ever is the greatest number JSON has. */
 const finite = (n: number) => Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => Number.MAX_SAFE_INTEGER })
 
-/** A key, its tags, and each prefix of the key up to a `#`: every name whose expiry
- * makes the key old. */
-export const expiryNames = (name: string, tags: Iterable<string>) => {
-  const parts = name.split("#")
-  const prefixes = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("#"))
-  return new Set([name, ...tags, ...prefixes])
-}
+/** A key, each prefix of it up to a `#`, and its tags (their groups included where
+ * they were declared): every name whose expiry makes the key old. */
+export const expiryNames = (name: string, tags: Iterable<string>) => new Set([...levelsOf(name), ...tags])
 
 /** The storage, revisions and expiry epochs of one Store session. */
 export const open = Effect.fnUntraced(function*(
@@ -131,13 +128,24 @@ export const open = Effect.fnUntraced(function*(
   const unstore = (name: string) =>
     store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
+  /** Lets go of all a key keeps in the storage: its value and its version. For a
+   * storage that is only memory, once memory forgets the key. */
+  const forget = (name: string) =>
+    Effect.andThen(
+      unstore(name),
+      versions.remove(name).pipe(
+        Effect.tap(() => Effect.sync(() => { unwritten.delete(name) })),
+        unkept("A key's version could not be removed from the storage"),
+      ),
+    )
+
   const nextEpoch = (name: string) => Effect.map(epoch(name), nextToken)
   const setEpoch = (name: string, revision: string) =>
     expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage"))
   const save = (name: string, value: Timed) => store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
     ...value, freshUntil: finite(value.freshUntil), usableUntil: finite(value.usableUntil),
   })).pipe(unkept("A key's value could not be written to the storage"))
-  return { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, storedReadsCurrent, fromStore, unstore, nextEpoch, setEpoch, save }
+  return { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, storedReadsCurrent, fromStore, unstore, forget, nextEpoch, setEpoch, save }
 })
 
 export type Storage = Effect.Success<ReturnType<typeof open>>

@@ -108,6 +108,15 @@ export type ReadTiming = typeof ReadTiming.Type
 /** A shared load failed and the reader has no schema proving that failure is its own. */
 export class IncompatibleLoadFailure extends Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
 
+/** A load a read started with its own services, as the read sees it. */
+export interface LentLoad {
+  readonly fiber: Fiber.Fiber<unknown, unknown>
+  /** Ends the load if no reader waits for it now, and takes it from its key in the
+   * same step, so the next read of the key starts a load of its own. A load another
+   * reader waits for goes on. */
+  readonly abandon: Effect.Effect<void>
+}
+
 /** A read: its timing, and what it runs (the load, and what is asked of it once it
  * ends), which are Effects and functions, not data. */
 export interface ReadOptions extends ReadTiming {
@@ -115,10 +124,10 @@ export interface ReadOptions extends ReadTiming {
   /** Plain route loaders have no error schema. Their own failure has their route's type. */
   readonly [cacheFailureOwner]?: object | undefined
   readonly load: Effect.Effect<unknown, unknown>
-  /** Told of the fiber this read's `load` runs in, as the read starts it, before
+  /** Told of the load this read's `load` runs in, as the read starts it, before
    * anything else can happen: not when the read joins a load another started. What a
-   * read that lends that load its services (a query's `define`) waits for. */
-  readonly onLoad?: ((fiber: Fiber.Fiber<unknown, unknown>) => void) | undefined
+   * read that lends that load its services (a query's `define`) ends or waits for. */
+  readonly onLoad?: ((load: LentLoad) => void) | undefined
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
   /** Asked once a load ends: what the response said of its timing. */

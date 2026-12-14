@@ -1,13 +1,22 @@
-import { Context, Deferred, Effect, Match, MutableRef } from "effect"
+import { Context, Effect, Match, Ref, Semaphore } from "effect"
 
 /**
  * The commit phase of a cache: commits of different keys share it, an expiry (or a
- * commit that checks what it was built from) holds it alone. One waiting to hold it
- * alone goes before every commit that asks after it, so a stream of commits never
- * keeps an expiry out. Held again by the fiber that holds it (or one it started
- * meanwhile), it is not asked again; a shared holder that upgrades to exclusive
- * releases its shared hold first so concurrent upgrades never deadlock. Interrupted
- * while waiting or holding, it gives back what it took.
+ * commit that checks what it was built from) holds it alone.
+ *
+ * - One waiting to hold it alone goes before every commit that asks after it, so a
+ *   stream of commits never keeps an expiry out.
+ * - Held again by the fiber that holds it (or one it started meanwhile), it is not
+ *   asked again.
+ * - A shared holder that asks to hold it alone gives its share back first, so two
+ *   holders that do so at once never wait for each other, and takes it again once it
+ *   is done alone (or is interrupted while it waits). Another holder may hold the
+ *   phase alone in between: what the first read before asking is not known to be
+ *   current.
+ * - Interrupted while waiting or holding, it gives back what it took.
+ *
+ * Two semaphores: the phase, whose permits commits share and an expiry takes all of,
+ * and a turnstile every commit passes and an expiry holds while it waits and runs.
  */
 export interface CommitLock {
   /** Runs `self` beside other commits, after any expiry waiting before it. */
@@ -16,132 +25,60 @@ export interface CommitLock {
   readonly exclusive: <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
+/** What a fiber holds of one lock. A share given back to hold it alone is marked so,
+ * not to be given back twice. */
 type Held =
-  | { readonly _tag: "None" }
-  | { readonly _tag: "Shared"; readonly released: MutableRef.MutableRef<boolean> }
+  | { readonly _tag: "Shared"; readonly givenUp: Ref.Ref<boolean> }
   | { readonly _tag: "Exclusive" }
 
-interface Waiter {
-  readonly kind: "shared" | "exclusive"
-  readonly deferred: Deferred.Deferred<void>
-  granted: boolean
-}
+/** More commits than can ever run at once: an expiry takes them all. */
+const PHASE = 2 ** 30
 
-const NONE: Held = { _tag: "None" }
-const EXCLUSIVE: Held = { _tag: "Exclusive" }
-const instances = MutableRef.make(0)
+/** What the running fiber holds of each lock, and the fibers it starts inside one. */
+const Holding = Context.Reference<ReadonlyMap<object, Held>>("adeptus/cache/CommitLock/Holding", {
+  defaultValue: () => new Map(),
+})
 
-export const make: Effect.Effect<CommitLock> = Effect.sync(() => {
-  let readers = 0
-  let writer = false
-  const queue: Array<Waiter> = []
+export const make: Effect.Effect<CommitLock> = Effect.gen(function*() {
+  const phase = yield* Semaphore.make(PHASE)
+  const turnstile = yield* Semaphore.make(1)
+  // This lock, among those a fiber holds.
+  const identity = {}
+  const holding = (held: Held) => <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    Effect.updateService(self, Holding, (all) => new Map(all).set(identity, held))
 
-  const wakeNext = () => {
-    while (queue.length > 0) {
-      const head = queue[0]!
-      if (head.kind === "exclusive") {
-        if (readers === 0 && !writer) {
-          queue.shift()
-          writer = true
-          head.granted = true
-          Deferred.doneUnsafe(head.deferred, Effect.void)
-        }
-        break
-      }
-      if (writer) break
-      queue.shift()
-      readers++
-      head.granted = true
-      Deferred.doneUnsafe(head.deferred, Effect.void)
-    }
-  }
+  // Each wait goes through `withPermits`, which takes and gives back in one step:
+  // interrupted as it takes, nothing is left taken.
+  const runShared = <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    Effect.gen(function*() {
+      // Behind any expiry that came first, which holds the turnstile.
+      yield* turnstile.withPermits(1)(Effect.void)
+      const givenUp = yield* Ref.make(false)
+      return yield* phase.withPermits(1)(holding({ _tag: "Shared", givenUp })(self))
+    })
 
-  const releaseShared = () => {
-    readers--
-    if (readers === 0) wakeNext()
-  }
-
-  const releaseExclusive = (downgradeToShared: boolean) => {
-    writer = false
-    if (downgradeToShared) readers++
-    wakeNext()
-  }
-
-  const waitFor = (kind: "shared" | "exclusive", restore: <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => {
-    const waiter: Waiter = { kind, deferred: Deferred.makeUnsafe<void>(), granted: false }
-    queue.push(waiter)
-    return Effect.onInterrupt(restore(Deferred.await(waiter.deferred)), () =>
-      Effect.sync(() => {
-        if (waiter.granted) {
-          if (kind === "exclusive") releaseExclusive(false)
-          else releaseShared()
-        } else {
-          const idx = queue.indexOf(waiter)
-          if (idx !== -1) queue.splice(idx, 1)
-          wakeNext()
-        }
-      }))
-  }
-
-  // What the running fiber holds of this lock, and the fibers it starts inside it.
-  const Holding = Context.Reference<Held>(`adeptus/cache/CommitLock/${MutableRef.incrementAndGet(instances)}`, {
-    defaultValue: () => NONE,
-  })
-  const holding = (held: Held) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.provideService(self, Holding, held)
-
-  const runShared = <A, E, R>(self: Effect.Effect<A, E, R>) => {
-    const released = MutableRef.make(false)
-    return Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function*() {
-        if (!writer && queue.length === 0) {
-          readers++
-        } else {
-          yield* waitFor("shared", restore)
-        }
-        return yield* Effect.ensuring(
-          restore(holding({ _tag: "Shared", released })(self)),
-          Effect.sync(() => {
-            if (!MutableRef.get(released)) releaseShared()
-          }),
-        )
-      })
-    )
-  }
-
-  const runExclusive = <A, E, R>(self: Effect.Effect<A, E, R>, shared?: MutableRef.MutableRef<boolean>) =>
+  const runExclusive = <A, E, R>(self: Effect.Effect<A, E, R>, share: Ref.Ref<boolean> | null) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function*() {
-        const gaveUp = shared !== undefined && !MutableRef.getAndSet(shared, true)
-        if (gaveUp) releaseShared()
-        if (!writer && readers === 0 && queue.length === 0) {
-          writer = true
-        } else {
-          yield* waitFor("exclusive", restore)
-        }
-        return yield* Effect.ensuring(
-          restore(holding(EXCLUSIVE)(self)),
-          Effect.sync(() => {
-            if (gaveUp) MutableRef.set(shared, false)
-            releaseExclusive(gaveUp)
-          }),
-        )
+        const gaveUp = share !== null && !(yield* Ref.getAndSet(share, true))
+        if (gaveUp) yield* phase.release(1)
+        const alone = restore(turnstile.withPermits(1)(phase.withPermits(PHASE)(holding({ _tag: "Exclusive" })(self))))
+        if (!gaveUp || share === null) return yield* alone
+        // Its share comes back once it is done alone, or gave up waiting: the shared
+        // hold gives it back when it ends.
+        return yield* alone.pipe(Effect.ensuring(Effect.andThen(phase.take(1), Ref.set(share, false))))
       })
     )
 
+  const heldNow = Effect.map(Holding, (all) => all.get(identity))
   return {
     shared: (self) =>
-      Effect.flatMap(Holding, (held) =>
-        Match.value(held).pipe(
-          Match.tag("None", () => runShared(self)),
-          Match.orElse(() => self),
-        )),
+      Effect.flatMap(heldNow, (held) => held === undefined ? runShared(self) : self),
     exclusive: (self) =>
-      Effect.flatMap(Holding, (held) =>
-        Match.value(held).pipe(
-          Match.tag("Exclusive", () => self),
-          Match.tag("Shared", ({ released }) => runExclusive(self, released)),
-          Match.tag("None", () => runExclusive(self)),
-          Match.exhaustive,
-        )),
+      Effect.flatMap(heldNow, (held) =>
+        held === undefined ? runExclusive(self, null) : Match.valueTags(held, {
+          Exclusive: () => self,
+          Shared: ({ givenUp }) => runExclusive(self, givenUp),
+        })),
   }
 })
