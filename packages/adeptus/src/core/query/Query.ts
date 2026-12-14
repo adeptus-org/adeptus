@@ -170,8 +170,11 @@ export const define = <
  * `ETag`, `no-store`), and when it says nothing, not at all: each read asks the
  * fetcher, and the browser's HTTP cache answers by its own rules. A `staleTime` is
  * for a source that is not HTTP (IndexedDB, a computation); with `freshness: "http"`
- * too, it applies only when the response says nothing. `tags` names what else an
- * entry answers to, for an action's `invalidates`.
+ * too, it applies only when the response says nothing. This differs from a route's
+ * own `load`, fresh for 30 seconds unless it says otherwise: a query's source is
+ * usually HTTP, which says how long its answer lasts. `tags` names what else an entry
+ * answers to, for an action's `invalidates`; `placeholder`, what to draw from other
+ * entries while it loads, as `define` takes it.
  */
 export const Service = <Self>() =>
 <
@@ -181,18 +184,7 @@ export const Service = <Self>() =>
   Error extends NoServices = typeof Schema.Never,
 >(
   name: Name,
-  options: {
-    readonly args?: Args
-    readonly success: Success
-    readonly error?: Error
-    readonly staleTime?: Duration.Input
-    readonly freshness?: FreshnessMode
-    /** What a read does with an entry that is stale but may still be drawn: `draw`
-     * it (the default) and load it again behind it, or `wait` for that load first
-     * (a price, a permission: data that must not be seen old). */
-    readonly whenStale?: "draw" | "wait"
-    readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<QueryTag>
-  },
+  options: Options<Args, Success, Error>,
 ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
   const definition = definitionOf(name, options)
   type ArgsType = ArgsSchema<Args>["Type"]
