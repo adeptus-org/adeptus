@@ -206,19 +206,34 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
     }))
 }
 
+const loopbackNames = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+/** The same listener, by name: on a loopback address, `localhost`, `127.0.0.1` and
+ * `[::1]` with the same scheme and port all reach this server. Anywhere else the
+ * origin must be exact. */
+const sameListener = (from: URL, to: URL) =>
+  from.origin === to.origin || (loopbackNames.has(from.hostname) && loopbackNames.has(to.hostname) &&
+    from.protocol === to.protocol && from.port === to.port)
+
+const originOf = (value: string) => Option.fromNullOr(URL.parse(value))
+
 /** Native forms carry Origin. A same-origin Fetch Metadata header or Referer also works for hosts that omit it. */
 function sameOrigin(request: Request) {
   const url = new URL(request.url)
   const origin = Option.fromNullOr(request.headers.get("origin"))
   const site = request.headers.get("sec-fetch-site")
-  const referer = Option.filter(Option.fromNullOr(request.headers.get("referer")), value => URL.canParse(value))
+  const referer = Option.flatMap(Option.fromNullOr(request.headers.get("referer")), originOf)
   return Match.value({ site, origin }).pipe(
     Match.when({ site: "cross-site" }, () => false),
-    Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.contains(origin, url.origin)),
+    Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.exists(Option.flatMap(origin, originOf), (from) => sameListener(from, url))),
     Match.when({ site: "same-origin" }, () => true),
-    Match.orElse(() => Option.exists(referer, (from) => new URL(from).origin === url.origin)),
+    Match.orElse(() => Option.exists(referer, (from) => sameListener(from, url))),
   )
 }
+
+/** Refused with what an operator needs: the origin this server expected. */
+const crossOrigin = (request: Request) =>
+  problem(`Cross-origin submission refused. This server expects forms from ${new URL(request.url).origin}; set ORIGIN to the app's public origin when it runs behind a proxy.`, 403)
 
 /** The caller owns the store and scope. Registration checks the exact descriptor
  * before its branch Layers can supply the services counted by ActionNeeds. */
@@ -240,7 +255,7 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
   }
   const dispatch = Effect.fn("ServerActions.dispatch")(function*(request: Request) {
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
-    if (!sameOrigin(request)) return problem("Cross-origin submission refused", 403)
+    if (!sameOrigin(request)) return crossOrigin(request)
     const url = new URL(request.url)
     const chain = yield* stage(request, "match", addressChain(rootsOf(tree), url))
     if (Option.isNone(chain)) return problem("Unknown route", 404)
