@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { IncomingMessage, ServerResponse } from "node:http"
-import { Socket } from "node:net"
 import { Effect, Logger, Match, Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId } from "@adeptus/core"
@@ -8,8 +6,8 @@ import { Dom } from "@adeptus/core/web"
 import { Devtools } from "../src"
 import * as Bridge from "../src/Bridge"
 import * as Commands from "../src/Commands"
-import { BRIDGE_EVENTS } from "../src/BridgeProtocol"
-import { serveTab } from "../src/vite/BridgeHttp"
+import { BRIDGE_EVENTS, BRIDGE_PATHS } from "../src/BridgeProtocol"
+import { bridgeHandler, maxBody } from "../src/vite/BridgeHttp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
 import { connect } from "./support/mcp"
 
@@ -72,12 +70,18 @@ describe("Vite bridge sessions", () => {
       intent: "save", status: "pending", fields: { password: "secret" },
     })
     expect(store.getRecording().events[0]).toMatchObject({ status: "pending", fieldsRedacted: true })
-    const request = new IncomingMessage(new Socket())
-    const response = new ServerResponse(request)
-    const end = vi.spyOn(response, "end")
-    await serveTab(request, response, "GET /test", new URLSearchParams(), { tabId: "editor", store, dispatch: () => false, ask: () => false })
-    expect(response.getHeader("cache-control")).toBe("no-store")
-    const code = String(end.mock.calls[0]?.[0])
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("editor", "/edit")
+    app.hot.send(BRIDGE_EVENTS.event, {
+      tabId: "editor",
+      payload: { _tag: "ActionRun", seq: 1, at: 0, run: 1, href: "/edit", route: "edit", intent: "save", status: "pending", fields: { password: "secret" } },
+    })
+    const { handler, dispose } = bridgeHandler({ sessions, runs: Option.none(), popoutPage: Effect.succeed })
+    const response = await handler(new Request(`http://localhost${BRIDGE_PATHS.devtools}/test?tabId=editor`))
+    await dispose()
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    const code = await response.text()
     expect(code).toContain('"fieldsRedacted": true')
     expect(code).toContain("DevTools removed form inputs")
     expect(code).not.toMatch(/password|secret/)
@@ -370,5 +374,30 @@ describe("Vite bridge sessions", () => {
         warnings.push(...(Array.isArray(message) ? message : [message]).map(String))
       })])),
     )))
+  })
+
+  it("answers the bridge endpoints from one router, reading at most 1 MiB of a body", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("editor", "/edit")
+    const { handler, dispose } = bridgeHandler({ sessions, runs: Option.none(), popoutPage: (url) => Effect.succeed(`<p>${url}</p>`) })
+    const at = (path: string, init?: RequestInit) => handler(new Request(`http://localhost${BRIDGE_PATHS.devtools}${path}`, init))
+    const post = (body: string) => at("/command", { method: "POST", body, headers: { "content-type": "application/json" } })
+    expect(await (await at("/tabs")).json()).toEqual({ tabs: sessions.listTabs() })
+    expect((await at("/journal?limit=0")).status).toBe(400)
+    expect((await at("/journal?cursor=1&since=2")).status).toBe(400)
+    expect(await (await at("/journal?cursor=0&limit=5")).json()).toMatchObject({ tabId: "editor", cursor: 0, events: [] })
+    const sent = await post(JSON.stringify({ _tag: "Navigate", href: "/next" }))
+    expect(sent.status).toBe(202)
+    expect(app.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, { tabId: "editor", payload: { _tag: "Navigate", href: "/next" } })
+    expect(await (await post(JSON.stringify({ _tag: "Navigate", href: "https://elsewhere.test/" }))).json())
+      .toEqual({ error: "Invalid BridgeCommand payload" })
+    const large = await post(JSON.stringify({ _tag: "Invalidate", keys: ["x".repeat(maxBody)] }))
+    expect(large.status).toBe(400)
+    expect(await large.json()).toEqual({ error: "Expected a JSON body of at most 1 MiB" })
+    expect((await at("/runs")).status).toBe(404)
+    expect(await (await at("/popout")).text()).toContain("/popout")
+    expect(await (await at("/nowhere")).json()).toMatchObject({ error: expect.stringContaining("Unknown devtools bridge endpoint") })
+    await dispose()
   })
 })
