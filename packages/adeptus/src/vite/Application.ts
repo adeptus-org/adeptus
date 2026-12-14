@@ -14,17 +14,54 @@ import { prerender, staticPreview } from "./Prerender"
 import { generatedEntry, syncActions } from "./Sync"
 import { siteOrigin, type SitemapOptions } from "./Sitemap"
 
-export interface AdeptusOptions extends DispatchOptions {
-  /** Defaults to a server-rendered app. Static HTML has no client script unless hydrate is set. */
-  readonly output?: "server" | "static" | "spa"
+/**
+ * The plugin's options, by `output`: each output takes only the options it uses, so a
+ * combination the plugin cannot build (a static site on the Cloudflare adapter, a
+ * prerender list for a server) does not type-check.
+ */
+export type AdeptusOptions = ServerOutput | StaticOutput | SpaOutput
+
+/** A server-rendered app: the default. */
+export interface ServerOutput extends CommonOptions {
+  readonly output?: "server"
   /** The Cloudflare or Alchemy plugin builds and serves its own Worker environment. */
   readonly adapter?: "node" | "fetch" | "cloudflare"
+  /** The browser adopts the server's HTML: always, for a server. */
+  readonly hydrate?: true
+  /** Use the application's own HTTP host, keeping the two Vite build environments. */
+  readonly customHost?: boolean
+  /** A fresh nonce for each document's scripts (on by default). */
+  readonly scriptNonce?: boolean
+  readonly prerender?: never
+  readonly sitemap?: never
+}
+
+/** Pages written at build time. Static HTML has no client script unless `hydrate` is set. */
+export interface StaticOutput extends CommonOptions {
+  readonly output: "static"
   /** Public URLs for a static site. Defaults to pagePaths or all literal paths of the app. */
   readonly prerender?: readonly string[]
   /** Write `sitemap.xml` of the prerendered pages and, unless `public/` has one, a
-   * `robots.txt` pointing to it. `origin` is the site's public origin. Static output only. */
+   * `robots.txt` pointing to it. `origin` is the site's public origin. */
   readonly sitemap?: SitemapOptions
   readonly hydrate?: boolean
+  readonly adapter?: never
+  readonly customHost?: never
+  readonly scriptNonce?: never
+}
+
+/** A browser-only app: the browser draws every page. */
+export interface SpaOutput extends CommonOptions {
+  readonly output: "spa"
+  readonly hydrate?: true
+  readonly adapter?: never
+  readonly customHost?: never
+  readonly scriptNonce?: never
+  readonly prerender?: never
+  readonly sitemap?: never
+}
+
+interface CommonOptions extends DispatchOptions {
   /** Opt into action timings only on a private loopback dev server. */
   readonly devtools?: boolean | {
     readonly actions?: boolean
@@ -37,9 +74,6 @@ export interface AdeptusOptions extends DispatchOptions {
   }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
-  /** Use the application's own HTTP host, keeping the two Vite build environments. */
-  readonly customHost?: boolean
-  readonly scriptNonce?: boolean
 }
 
 export function applicationPlugins(options: AdeptusOptions, routerPlugin: (options: RouterPluginOptions) => Plugin[]): PluginOption[] {
