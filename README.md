@@ -109,14 +109,17 @@ Projects created with `create-adeptus` include an `AGENTS.md` that points to the
 
 ## Examples
 
-| Example | What it demonstrates |
-| --- | --- |
-| [Playground](examples/playground) | Edit a project and preserve draft state while navigating between pages. |
-| [Market](examples/market) | Stream live trades into a page after the initial HTML arrives. |
-| [Supply](examples/supply) | End-to-end storefront request from the browser to a Cloudflare API. |
-| [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. |
-| [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. |
-| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. |
+| Example | What it demonstrates | Declared with |
+| --- | --- | --- |
+| [Tasks](examples/tasks) | Sign-in with a signed session cookie, create, edit and delete forms that name each refused field, optimistic changes, and a single-page build. | `Page.define` |
+| [Market](examples/market) | Stream live trades into a page after the initial HTML arrives, and refresh a quote with or without JavaScript. | `Page.define` |
+| [Supply](examples/supply) | End-to-end storefront request from the browser to a Cloudflare API. | `Page.define` |
+| [Playground](examples/playground) | Edit a project and preserve draft state while navigating between pages. | `Route.define` and `WebRouter.define` |
+| [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. | `Route.define` and `WebRouter.define` |
+| [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. | `Route.define` and `WebRouter.define` |
+| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. | `Route.define` and `WebRouter.define` |
+
+Start with the `Page.define` examples. The others declare their routes apart from their views, the lower-level style described in [Define a route and its page separately](packages/adeptus/README.md#define-a-route-and-its-page-separately). Each example's README explains how to run it locally. [examples/infra](examples/infra) deploys Market, Supply, Playground and the documentation site to Cloudflare.
 
 ## Status
 
