@@ -3,7 +3,8 @@ import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
 import type { TraceSpan } from "../Trace"
 import { streamDetails } from "../TraceDetails"
 import { measurementScope } from "../Measurements"
-import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import type { DevtoolsStoreShape } from "../Store"
+import type { TimelineEntry, TimelineShape } from "../Timeline"
 import { spanPosition, timeLabel, type timelineTiming, type RulerTick } from "../TimelineTiming"
 import type { TraceBranch, TraceRow } from "../TraceBranches"
 import { inlineEventDetail } from "./ElementInspector"
@@ -14,6 +15,7 @@ import { colorOf, spanColorOf } from "./TraceColors"
 
 type Selection = {
   readonly store: DevtoolsStoreShape
+  readonly timeline: TimelineShape
   readonly entries: ReadonlyArray<TimelineEntry>
   readonly chain: ReadonlySet<TimelineEntry["raw"]>
   readonly selectedEntry: TimelineEntry | undefined
@@ -76,7 +78,7 @@ const leaf = (ui: TemplateUI, state: TreeState, { span, entry }: TraceRow, neste
         style: `--row-color:${color}`,
         "data-tone": span.tone,
         "aria-pressed": String(entry.raw === state.selectedEntry?.raw),
-        on: { click: () => selectTimelineEntry(state.store, entry) },
+        on: { click: () => selectTimelineEntry(state.store, state.timeline, entry) },
       },
       ui.el(
         "span",
@@ -94,7 +96,7 @@ const leaf = (ui: TemplateUI, state: TreeState, { span, entry }: TraceRow, neste
       timelineTrack(ui, span, state.scale, state.ticks, state.points, color),
     ),
     ui.when(state.store.mode === "docked" && entry.raw === state.selectedEntry?.raw, () =>
-      inlineEventDetail(ui, state.store, entry, state.entries),
+      inlineEventDetail(ui, state.store, state.timeline, entry, state.entries),
     ),
   )
 }
@@ -174,7 +176,7 @@ export const eventRow = (ui: TemplateUI, state: Selection, entry: TimelineEntry)
         class: rowClass("ev-row", entry, state),
         title: [entry.row.title, entry.row.badge, entry.row.detail].filter(Boolean).join(" · "),
         "aria-pressed": String(entry.raw === state.selectedEntry?.raw),
-        on: { click: () => selectTimelineEntry(state.store, entry) },
+        on: { click: () => selectTimelineEntry(state.store, state.timeline, entry) },
       },
       ui.el("span", { class: "ev-seq" }, entry.seq),
       ui.el(
@@ -193,6 +195,6 @@ export const eventRow = (ui: TemplateUI, state: Selection, entry: TimelineEntry)
       ),
     ),
     ui.when(state.store.mode === "docked" && entry.raw === state.selectedEntry?.raw, () =>
-      inlineEventDetail(ui, state.store, entry, state.entries),
+      inlineEventDetail(ui, state.store, state.timeline, entry, state.entries),
     ),
   )

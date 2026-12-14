@@ -1,7 +1,7 @@
 import { Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import type * as Rows from "./Rows"
-import type { TimelineEntry } from "./Store"
+import type { TimelineEntry } from "./Timeline"
 import { matchesEntry } from "./Measurements"
 import { connectionKey } from "./Connections"
 import { transportName } from "./TraceDetails"

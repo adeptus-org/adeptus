@@ -2,6 +2,7 @@ import { Boolean as Bool, Effect, SubscriptionRef } from "effect"
 import type { Child, TemplateUI } from "@adeptus/core/renderer/template"
 import { Toolbar } from "@adeptus/ui"
 import { drives } from "../Controls"
+import type { SelectionShape } from "../Selection"
 import type { DevtoolsStoreShape } from "../Store"
 import { svgIcon } from "./Icons"
 
@@ -10,6 +11,7 @@ import { svgIcon } from "./Icons"
 export const inspectionTools = (
   ui: TemplateUI,
   store: DevtoolsStoreShape,
+  selection: SelectionShape,
   picking: boolean,
   xrayActive: boolean,
 ): Child => {
@@ -20,7 +22,7 @@ export const inspectionTools = (
       label: "Pick",
       icon: "scan",
       active: picking,
-      state: store.picking,
+      state: selection.picking,
       start: { _tag: "StartPick" },
       stop: { _tag: "StopPick" },
       title: Bool.match(rail, { onTrue: () => "Pick element in app tab", onFalse: () => "Pick element on page" }),
@@ -31,7 +33,7 @@ export const inspectionTools = (
       label: "X-Ray",
       icon: "layers",
       active: xrayActive,
-      state: store.xrayActive,
+      state: selection.xrayActive,
       start: { _tag: "StartXray" },
       stop: { _tag: "StopXray" },
       title: "Show In-App X-Ray & Redraw Heatmap",

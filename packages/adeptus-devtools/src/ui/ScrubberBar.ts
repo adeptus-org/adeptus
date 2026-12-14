@@ -3,7 +3,8 @@ import { Page } from "@adeptus/core/web"
 import { Slider, Toolbar } from "@adeptus/ui"
 import { initialConnections } from "../ConnectionSelection"
 import { DevtoolsStore } from "../Store"
-import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import type { DevtoolsStoreShape } from "../Store"
+import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
 import { buildGroups } from "../TimelineGroups"
 import { htmlElement } from "./DomTargets"
 import { svgIcon } from "./Icons"
@@ -37,6 +38,7 @@ const controls: ReadonlyArray<{ id: string; title: string; icon: IconName; delta
 const toolbar = (
   ui: Page.TemplateUI,
   store: DevtoolsStoreShape,
+  timeline: TimelineShape,
   label: string,
   travelling: number | undefined,
   pinned: boolean,
@@ -52,23 +54,23 @@ const toolbar = (
   })
   return Toolbar.Root(
     ui,
-    store.scrubToolbar,
+    timeline.scrubToolbar,
     { attrs: { class: "scrub-top", "aria-label": "Time-travel controls" } },
     ...controls.map(({ id, title, icon, delta }) =>
-      Toolbar.Button(ui, store.scrubToolbar, {
+      Toolbar.Button(ui, timeline.scrubToolbar, {
         slotProps: { id },
-        attrs: { class: "icon-btn", title, on: { click: () => store.stepTravel(delta) } },
+        attrs: { class: "icon-btn", title, on: { click: () => timeline.stepTravel(delta) } },
       }, svgIcon(ui, icon, 13))),
     ui.el("span", { class: "scrub-info" }, label),
     ui.el("span", { class: "scrub-hints" }, hints),
     Toolbar.Button(
       ui,
-      store.scrubToolbar,
+      timeline.scrubToolbar,
       {
         slotProps: { id: "live" },
         attrs: { class: live.class, on: { click: () => Bool.match(pinned, {
           onTrue: () => SubscriptionRef.set(store.connections, initialConnections),
-          onFalse: () => store.travelTo(undefined),
+          onFalse: () => timeline.travelTo(undefined),
         }) } },
       },
       ui.el("span", { class: "dot", "aria-hidden": "true" }),
@@ -83,7 +85,7 @@ const barHeight = Match.type<TimelineEntry>().pipe(
   Match.orElse(() => 7),
 )
 
-const miniBar = (ui: Page.TemplateUI, store: DevtoolsStoreShape, entry: TimelineEntry, travelling: number | undefined) => {
+const miniBar = (ui: Page.TemplateUI, timeline: TimelineShape, entry: TimelineEntry, travelling: number | undefined) => {
   const seq = Option.fromUndefinedOr(entry.journalSeq)
   return ui.el("span", {
     class: ["mini-bar", travelling !== undefined && entry.journalSeq === travelling && "here"].filter(Boolean).join(" "),
@@ -95,7 +97,7 @@ const miniBar = (ui: Page.TemplateUI, store: DevtoolsStoreShape, entry: Timeline
     on: {
       click: (ev) => {
         ev.stopPropagation()
-        return Option.match(seq, { onSome: store.travelTo, onNone: () => Effect.void })
+        return Option.match(seq, { onSome: timeline.travelTo, onNone: () => Effect.void })
       },
     },
   })
@@ -103,7 +105,7 @@ const miniBar = (ui: Page.TemplateUI, store: DevtoolsStoreShape, entry: Timeline
 
 const miniNav = (
   ui: Page.TemplateUI,
-  store: DevtoolsStoreShape,
+  timeline: TimelineShape,
   group: Group,
   latest: boolean,
   travelling: number | undefined,
@@ -119,12 +121,12 @@ const miniNav = (
   const classes = ["mini-nav", group.outcome === "bad" && "failed", active && "active", isA && "cmp-a", isB && "cmp-b"]
   const toggleCompare = (ev: Event) => {
     ev.preventDefault()
-    return store.toggleCompareGroup(group.id)
+    return timeline.toggleCompareGroup(group.id)
   }
   const travel = () => Option.match(Arr.last(steps), {
     onSome: ({ journalSeq }) => Bool.match(latest && travelling !== undefined, {
-      onTrue: () => store.travelTo(undefined),
-      onFalse: () => store.travelTo(journalSeq),
+      onTrue: () => timeline.travelTo(undefined),
+      onFalse: () => timeline.travelTo(journalSeq),
     }),
     onNone: () => Effect.void,
   })
@@ -157,7 +159,7 @@ const miniNav = (
     ui.el(
       "span",
       { class: "mini-bars" },
-      ...group.items.slice(0, 28).map((entry) => miniBar(ui, store, entry, travelling)),
+      ...group.items.slice(0, 28).map((entry) => miniBar(ui, timeline, entry, travelling)),
     ),
   )
 }
@@ -176,7 +178,7 @@ const startScrubbing = (event: PointerEvent) => {
 
 const stepStrip = (
   ui: Page.TemplateUI,
-  store: DevtoolsStoreShape,
+  timeline: TimelineShape,
   steps: ReadonlyArray<Step>,
   travelling: number | undefined,
 ) =>
@@ -184,18 +186,18 @@ const stepStrip = (
     ui.when(steps.length > 1, () =>
       Slider.Root(
         ui,
-        store.scrubSlider,
+        timeline.scrubSlider,
         { attrs: { class: "ui-scrub-slider", on: { pointerdown: startScrubbing } } },
         Slider.Control(
           ui,
-          store.scrubSlider,
+          timeline.scrubSlider,
           { attrs: { class: "ui-scrub-control" } },
           Slider.Track(
             ui,
-            store.scrubSlider,
+            timeline.scrubSlider,
             { attrs: { class: "ui-scrub-track" } },
-            Slider.Indicator(ui, store.scrubSlider, { attrs: { class: "ui-scrub-ind" } }),
-            Slider.Thumb(ui, store.scrubSlider, { ariaLabel: "Time-travel step", attrs: { class: "ui-scrub-thumb" } }),
+            Slider.Indicator(ui, timeline.scrubSlider, { attrs: { class: "ui-scrub-ind" } }),
+            Slider.Thumb(ui, timeline.scrubSlider, { ariaLabel: "Time-travel step", attrs: { class: "ui-scrub-thumb" } }),
           ),
         ),
       )),
@@ -207,23 +209,23 @@ const stepStrip = (
         type: "button",
         title: `#${entry.journalSeq} ${entry.row.title}`,
         style: `background:${colorOf(entry.row.kind)};border:0;padding:0;cursor:pointer`,
-        on: { click: () => store.travelTo(entry.journalSeq) },
+        on: { click: () => timeline.travelTo(entry.journalSeq) },
       })),
     ),
   )
 
 export const ScrubberBar = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      entries: store.entries,
-      travelling: store.travelling,
-      comparePair: store.comparePair,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
+      entries: timeline.entries,
+      travelling: timeline.travelling,
+      comparePair: timeline.comparePair,
       tab: store.mainTabs.tick,
       connections: store.connections,
     }),
   },
-  (_props: {}, { store }, ui, { entries, travelling, comparePair, connections }) => {
+  (_props: {}, { store, timeline }, ui, { entries, travelling, comparePair, connections }) => {
     const inConnections = store.mainTabs.instance.api.getValue() === "connections"
     const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(connections.commit), () => inConnections))
     const position = commit?.journalSeq ?? travelling
@@ -235,17 +237,17 @@ export const ScrubberBar = Page.component(
     return ui.el(
       "footer",
       { class: Bool.match(popout, { onTrue: () => "scrubber popout-footer", onFalse: () => "scrubber" }) },
-      toolbar(ui, store, label, travelling, commit !== undefined),
+      toolbar(ui, store, timeline, label, travelling, commit !== undefined),
       Bool.match(popout && entries.length > 0, {
         onTrue: () => {
           const groups = buildGroups(entries).filter((group) => !group.independent).slice(-12)
           return ui.el(
             "div",
             { class: "nav-minimap", role: "group", "aria-label": "Navigation minimap" },
-            ...groups.map((group, index) => miniNav(ui, store, group, index === groups.length - 1, position, comparePair)),
+            ...groups.map((group, index) => miniNav(ui, timeline, group, index === groups.length - 1, position, comparePair)),
           )
         },
-        onFalse: () => stepStrip(ui, store, steps, position),
+        onFalse: () => stepStrip(ui, timeline, steps, position),
       }),
     )
   },

@@ -8,8 +8,9 @@ import { Page } from "@adeptus/core/web"
 import { Accordion, Tree } from "@adeptus/ui"
 import { buildReproPack, decodeReproPack } from "../ReproPack"
 import { drives } from "../Controls"
+import { Lab, type NetworkProfile } from "../Lab"
 import { DevtoolsStore } from "../Store"
-import type { NetworkProfile } from "../Store"
+import { Timeline } from "../Timeline"
 import { percentage } from "../TimelineTiming"
 import { htmlElement } from "./DomTargets"
 import { svgIcon } from "./Icons"
@@ -179,13 +180,13 @@ const profiles: ReadonlyArray<{
 /** Lab tab: Network profiles (Slow 3G 1-click), Chaos rules, held requests, and optimistic overlays. */
 export const LabTab = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
+    uses: { store: DevtoolsStore, lab: Lab },
+    follows: ({ store, lab }) => ({
       snapshot: store.snapshot,
-      networkProfile: store.networkProfile,
+      networkProfile: lab.networkProfile,
     }),
   },
-  (_props: {}, { store }, ui, { snapshot, networkProfile }) => {
+  (_props: {}, { store, lab }, ui, { snapshot, networkProfile }) => {
     const rules = snapshot?.rules ?? []
     const held = snapshot?.held ?? []
     const optimistic = snapshot?.optimistic ?? []
@@ -206,7 +207,7 @@ export const LabTab = Page.component(
               class: "btn-warn",
               type: "button",
               style: "margin-left:auto",
-              on: { click: () => store.setNetworkProfile("off") },
+              on: { click: () => lab.setNetworkProfile("off") },
             },
             "Turn off",
           ),
@@ -229,7 +230,7 @@ export const LabTab = Page.component(
               {
                 class: Bool.match(networkProfile === p.id, { onTrue: () => "net-opt active", onFalse: () => "net-opt" }),
                 type: "button",
-                on: { click: () => store.setNetworkProfile(p.id) },
+                on: { click: () => lab.setNetworkProfile(p.id) },
               },
               ui.el("span", { class: "net-opt-name" }, p.name),
               ui.el("span", { class: "net-opt-sub" }, p.sub),
@@ -365,12 +366,12 @@ const observedRoute = (snapshot: Inspector.RouterInspectionSnapshot, elapsed: nu
 /** Routes tab: mounted route tree, active levels, and SSR hydration status. */
 export const RoutesTab = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
       snapshot: store.snapshot,
       snapshotAt: store.snapshotAt,
       now: store.now,
-      rawEvents: store.rawEvents,
+      rawEvents: timeline.rawEvents,
       previewRouteId: store.previewRouteId,
     }),
   },
@@ -538,14 +539,14 @@ export const RoutesTab = Page.component(
 /** Agent tab: MCP server status/config (Screen 21), Repro Pack export & drop-to-replay (Screen 20), and Vite bridge curls. */
 export const AgentTab = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      rawEvents: store.rawEvents,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
+      rawEvents: timeline.rawEvents,
       snapshot: store.snapshot,
-      replayInfo: store.replayInfo,
+      replayInfo: timeline.replayInfo,
     }),
   },
-  (_props: {}, { store }, ui, { rawEvents, snapshot, replayInfo }) => {
+  (_props: {}, { store, timeline }, ui, { rawEvents, snapshot, replayInfo }) => {
     const origin = globalThis.location?.origin ?? "http://localhost:5174"
     const base = `${origin}${BRIDGE_PATHS.devtools}`
     const mcpUrl = `${origin}${BRIDGE_PATHS.mcp}`
@@ -556,8 +557,8 @@ export const AgentTab = Page.component(
         onFailure: () => Effect.logWarning("Invalid repro pack. The current recording was kept."),
         onSuccess: (pack) =>
           Effect.andThen(
-            store.replaceEvents(pack.events),
-            SubscriptionRef.set(store.replayInfo, {
+            timeline.replaceEvents(pack.events),
+            SubscriptionRef.set(timeline.replayInfo, {
               filename,
               createdAt: pack.createdAt,
               count: pack.events.length,
@@ -615,7 +616,7 @@ export const AgentTab = Page.component(
               class: "btn-ghost",
               type: "button",
               style: "margin-left:auto",
-              on: { click: () => SubscriptionRef.set(store.replayInfo, undefined) },
+              on: { click: () => SubscriptionRef.set(timeline.replayInfo, undefined) },
             },
             "Exit",
           ),

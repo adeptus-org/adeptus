@@ -3,7 +3,7 @@ import type { TemplateUI } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { Tree } from "@adeptus/ui"
 import type { PickedAncestor, PickedComponentInfo } from "../ChannelProtocol"
-import { DevtoolsStore } from "../Store"
+import { Selection } from "../Selection"
 import { htmlElement } from "./DomTargets"
 import { svgIcon } from "./Icons"
 
@@ -63,18 +63,18 @@ type TreeProps = {
 /** Preview is temporary. Only a selection changes the component details below this tree. */
 export const AncestorTree = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      tree: store.ancestorTree.tick,
-      enabled: store.highlightEnabled,
-      previewId: store.previewAncestorId,
-      status: store.highlightStatus,
+    uses: { selection: Selection },
+    follows: ({ selection }) => ({
+      tree: selection.ancestorTree.tick,
+      enabled: selection.highlightEnabled,
+      previewId: selection.previewAncestorId,
+      status: selection.highlightStatus,
     }),
   },
-  ({ ancestors, selected }: TreeProps, { store }, ui, { enabled, previewId, status }) => {
-    const tree = store.ancestorTree
+  ({ ancestors, selected }: TreeProps, { selection }, ui, { enabled, previewId, status }) => {
+    const tree = selection.ancestorTree
     const previewing = enabled && previewId !== null && previewId !== selected.id
-    const clearPreview = () => store.previewAncestor(null)
+    const clearPreview = () => selection.previewAncestor(null)
     const shortcut = (label: string, ...keys: string[]) =>
       ui.el("span", {}, ...keys.map(key => ui.el("kbd", {}, key)), label)
 
@@ -83,7 +83,7 @@ export const AncestorTree = Page.component(
         ui.el("span", { class: "xray-sec-title" }, "Ancestors"),
         ui.el("button", {
           class: "anc-toggle", type: "button", role: "switch", "aria-checked": String(enabled),
-          on: { click: () => store.setHighlightEnabled(!enabled) },
+          on: { click: () => selection.setHighlightEnabled(!enabled) },
         }, "Highlight in app", ui.el("span", { class: "ui-switch", "aria-hidden": "true" },
           ui.el("span", { "data-slot": "thumb" }))),
       ),
@@ -102,7 +102,7 @@ export const AncestorTree = Page.component(
         const identity = component?.identity
         const key = Option.map(Option.filter(Option.fromUndefinedOr(identity), i => i.kind === "key"),
           i => JSON.stringify(i.value))
-        const previewRow = () => store.previewAncestor(id)
+        const previewRow = () => selection.previewAncestor(id)
         const description = [
           kind, hint, ...Option.toArray(Option.map(key, k => `Key ${k}`)), identity?.local && "Local state",
         ].filter(Boolean).join(" · ")
@@ -150,7 +150,7 @@ export const AncestorTree = Page.component(
               }))),
             ui.el("strong", {}, selected.label), ` ${locationMessage[location]}`),
           ui.when(location !== "unavailable", () =>
-            ui.el("button", { type: "button", on: { click: () => store.scrollToAncestor } },
+            ui.el("button", { type: "button", on: { click: () => selection.scrollToAncestor } },
               svgIcon(ui, "target", 13), "Scroll into view")),
         )),
     )

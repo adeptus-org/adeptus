@@ -1,6 +1,6 @@
 import { Array as Arr, HashMap, Option } from "effect"
 import { identity } from "effect/Function"
-import type { TimelineEntry } from "../Store"
+import type { TimelineEntry } from "../Timeline"
 
 /** Labels are local to the displayed chain. Full opaque IDs remain available
  * for tooltips and searching, including parents outside the recording. */
