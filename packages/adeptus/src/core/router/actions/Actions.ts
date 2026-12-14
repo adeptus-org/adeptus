@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
-import { changesFragment, Navigation } from "../../Navigation"
-import { fromPorts } from "../../store/Store"
+import { Navigation } from "../../Navigation"
+import * as AfterSave from "./AfterSave"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
 import { RunId } from "../../Ids"
 import { contractOf, formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
@@ -21,12 +21,11 @@ import { RouterJournal } from "../../journal/Journal"
 import { ReceiveTiming, type ServerTiming } from "../../journal/ActionTiming"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
-import { Refresh, Refreshing } from "../resources/Refresh"
-import { KeysShown } from "../resources/KeysShown"
-import { ShippedAnswers } from "../firstscreen/Shipped"
+import type { Refreshing } from "../resources/Refresh"
+import type { KeysShown } from "../resources/KeysShown"
+import type { ShippedAnswers } from "../firstscreen/Shipped"
 import { RouterNavigations } from "../navigation/Navigations"
 import { ScreenState } from "../screen/Screens"
-import { reportBackground } from "../Background"
 import type { ActionRunData, Found } from "../screen/State"
 import type { Cache } from "../../cache/CachePort"
 import { invalidatedName } from "../../query/RouteQuery"
@@ -57,7 +56,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const backend = yield* Navigation
   const navigations = yield* RouterNavigations
   const { now } = yield* ScreenState
-  const store = yield* fromPorts
+  const afterSave = yield* AfterSave.make()
   const scope = yield* Scope.Scope
   const { generation } = yield* Lifetimes
   const runs = yield* ActionRuns
@@ -65,14 +64,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
   const journal = yield* JournalWriter
   const timings = (yield* RouterJournal).actionTimings === true
   const chaos = yield* RouterChaos
-  const refreshing = yield* Refreshing
-  const { visibleKeys } = yield* KeysShown
-  const shipped = yield* ShippedAnswers
   const { openAction } = deps
-  /** After a save: what a server's render was still sending of the keys it made old is
-   * older, and the screen loads again behind what it shows. */
-  const refreshBehind = (expired: ReadonlySet<string>) => Effect.suspend(() =>
-    Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind(Refresh.AllExcept({ except: expired }))))
   const routes = rootsOf(deps.tree)
   const mutations = yield* Ref.make(0)
   const actionFibers = yield* FiberSet.make<unknown, unknown>()
@@ -135,12 +127,15 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
     let server: ServerTiming | undefined
-    let destination: URL | undefined
-    let savedResult: unknown
-    const say = (status: ActionRunData["status"], error: Option.Option<ActionError<E>>) => {
+    const destination = MutableRef.make(Option.none<URL>())
+    type Update =
+      | { readonly status: "pending" }
+      | { readonly status: "error"; readonly error: ActionError<E> }
+      | { readonly status: "done"; readonly result: A }
+    const say = (update: Update) => {
+      const { status } = update
       const run: ActionRunData = {
-        id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error),
-        ...(status === "done" ? { result: savedResult } : {}),
+        id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, input: fields, error: null, ...update,
       }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
@@ -150,31 +145,25 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         tell(actionKey, source, run),
       )
     }
-    const fail = (error: ActionError<E>) => Effect.andThen(say("error", Option.some(error)), Effect.fail(error))
+    const fail = (error: ActionError<E>) => Effect.andThen(say({ status: "error", error }), Effect.fail(error))
     const key = dataKeyOf(at, url)
     // The optimistic change this run shows on screen, if it shows one: what a failure
     // or an interruption takes back, and a success keeps. Settling a change never
     // shown, or settled already, does nothing.
     const settleChange = (how: Settle) => optimism.settle(id, key, how)
 
-    // Whether `action.run` saved: from then on the run is done, whatever its upkeep
-    // (its change kept, what it made old) or the drawing of it does. A failure there
-    // is the renderer's or the app's, told as it is, never a failure to save: a retry
-    // offered for it would make the change again.
-    const confirmed = MutableRef.make(false)
-    const toldDone = MutableRef.make(false)
-    const done = Effect.suspend(() =>
-      Bool.match(MutableRef.getAndSet(toldDone, true), { onTrue: () => Effect.void, onFalse: () => say("done", Option.none()) })
-    )
+    // Remember the single publication of a successful save. Cleanup and defect
+    // handling can finish it even if revalidation or drawing fails.
+    const confirmed = MutableRef.make(Option.none<Effect.Effect<void>>())
     // An interrupted action is no failure of the app's: this run's change is taken
     // back, and it is no longer pending, as if it had never been sent. It covers the
     // whole life of the run from its pending on, its input's decoding included.
     // Interrupted once saved (as its upkeep ends), it is still done: a saved change is
     // never taken back from what the page shows.
     const forget = Effect.suspend(() =>
-      Bool.match(MutableRef.get(confirmed), {
-        onTrue: () => done,
-        onFalse: () =>
+      Option.match(MutableRef.get(confirmed), {
+        onSome: done => done,
+        onNone: () =>
           Effect.when(
             Effect.andThen(
               Effect.andThen(settleChange("takeBack"), journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" })),
@@ -201,7 +190,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         // Interrupted while it runs, it is forgotten; once it has ended, what it ended
         // as is told whole.
         const request = action[contractOf]
-          ? Effect.provideService(prepared.run, ReceiveRedirect, to => { destination = to })
+          ? Effect.provideService(prepared.run, ReceiveRedirect, to => MutableRef.set(destination, Option.some(to)))
           : prepared.run
         const submit = timings ? Effect.provideService(request, ReceiveTiming, timing => { server = timing }) : request
         return yield* Effect.uninterruptibleMask((restore) =>
@@ -233,8 +222,8 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
           // that names nothing cannot say what it changed: the whole screen loads again.
           onSuccess: ({ result, invalidates }) =>
             Effect.gen(function*() {
-              savedResult = result
-              MutableRef.set(confirmed, true)
+              const done = yield* Effect.cached(say({ status: "done", result }))
+              MutableRef.set(confirmed, Option.some(done))
               yield* settleChange("keep")
               // Saved already: an `invalidates` that throws is logged, and the action is
               // still done. Nothing named is made old, and the whole screen loads again
@@ -247,58 +236,19 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
                 Effect.catchCause((cause) =>
                   Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none<ReadonlyArray<string>>())),
               )
-              const names = Option.getOrElse(named, (): ReadonlyArray<string> => [])
-              // Every key named is made old, on screen too: its version moves, so a load
-              // that started before this save is never joined nor kept as fresh, and a
-              // refresh that fails leaves it old for the next visit. A change shown
-              // optimistically names its own key too: the store never held it, and what
-              // it held from before this save is old now.
-              const own = Option.toArray(Option.as(optimistic, key))
-              const targets = [...own, ...names]
-              if (destination) {
-                yield* done
-                // A slow response cannot take over a newer submit, a navigation
-                // still waiting for a guard, or a different history entry.
-                const current = isCurrent() && entry === backend.currentEntryId() &&
-                  navigation === navigations.latest() && now().actions[actionKey]?.id === id
-                if (!current) {
-                  if (isCurrent() && targets.length) yield* store.expire(targets)
-                  return result
-                }
-                if (!changesFragment(backend.currentUrl(), destination)) {
-                  const leaving = Option.isNone(named) ? visibleKeys() : []
-                  const expire = Effect.suspend(() => {
-                    const shown = new Set(visibleKeys())
-                    const keys = [...targets, ...leaving.filter(key => !shown.has(key))]
-                    return isCurrent() && keys.length ? store.expire(keys) : Effect.void
-                  })
-                  yield* Effect.forkIn(navigations.afterAction(destination).pipe(
-                    Effect.ensuring(expire),
-                    Effect.catchCause(reportBackground("Could not follow a successful form submission")),
-                  ), owner.scope, { startImmediately: true })
-                  return result
-                }
-                // A fragment change never goes through the router's loaders.
-                backend.navigate(destination.href, { history: "replace", info: {} })
-              }
-              const expired = yield* Arr.match(targets, {
-                onEmpty: () => Effect.succeed<ReadonlyArray<string>>([]),
-                onNonEmpty: (names) => store.expire(names),
+              yield* afterSave({
+                done, named, own: Option.as(optimistic, key), destination: MutableRef.get(destination),
+                scope: owner.scope, isCurrent,
+                ownsScreen: () => isCurrent() && entry === backend.currentEntryId() &&
+                  navigation === navigations.latest() && now().actions[actionKey]?.id === id,
               })
-              yield* done
-              // Following already refreshes the expired keys. A save with no list
-              // also refreshes the rest of this router's screen.
-              yield* Effect.when(
-                Effect.forkIn(refreshBehind(new Set([...own, ...expired])), owner.scope),
-                Effect.sync(() => isCurrent() && Option.isNone(named)),
-              )
               return result
             }),
         })))
       })
 
     const sent = Effect.gen(function*() {
-      yield* say("pending", Option.none())
+      yield* say({ status: "pending" })
       // The guards of its route's branch first, as a navigation to it would run them:
       // an action sent straight to a guarded address is refused, or led elsewhere,
       // before its input is read or its effect runs.
@@ -329,11 +279,13 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     // interruption is forgotten. One that died after it saved is done, and its defect
     // goes on as it is.
     const died = (cause: Cause.Cause<ActionError<E>>) =>
-      Matching.value({ saved: MutableRef.get(confirmed), told: Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)) }).pipe(
-        Matching.when({ saved: true }, () => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause))),
-        Matching.when({ told: true }, () => Effect.failCause(cause)),
-        Matching.orElse(() => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause })))),
-      )
+      Option.match(MutableRef.get(confirmed), {
+        onSome: done => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
+        onNone: () => Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
+          onTrue: () => Effect.failCause(cause),
+          onFalse: () => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause }))),
+        }),
+      })
     return yield* sent.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget), journal.operations.start)
   })
 
