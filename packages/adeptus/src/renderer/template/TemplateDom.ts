@@ -202,6 +202,8 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const element = elementFor(at, next)
     if (next.preserveChildren === true) return element
     const old = previousElement(element)
+    // The very description it was brought to last (one its mount kept): nothing of it changed.
+    if (Option.exists(old, (was) => was === next)) return element
     const state = said(next, "data-router-state")
     const loading = Option.contains(state, "Loading")
     // A region still loading in the render that wrote this document: the server may

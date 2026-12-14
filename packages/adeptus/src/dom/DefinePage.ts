@@ -12,7 +12,8 @@ import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomVie
 import { head, lazy, type DocumentHeadInput, type HeadPage, type HeadSpec, type Lazy, type Transitions } from "../screen/page/Page"
 
 type ParamFields = ParamsSchema["fields"]
-type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
+/** A search field's text in the URL: one value, or every value of its name for a list. */
+type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | ReadonlyArray<string> | undefined>>>
 type FieldsOf<F> = F extends Schema.Struct.Fields ? Schema.Struct<F> : undefined
 type ParamsIn<Params extends ParamFields | undefined> = Decoded<FieldsOf<Params>>
 type SearchIn<Search extends SearchFields | undefined> = DecodedSearch<FieldsOf<Search>>

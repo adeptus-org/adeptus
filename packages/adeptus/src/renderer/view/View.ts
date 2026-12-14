@@ -84,7 +84,10 @@ export interface ViewTools<out H extends Host = Host> {
   /** A route's address in the app this view is mounted in, from its params and
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
    * any feature's, imported without the app; one the app does not mount throws
-   * `RouteNotMounted`, as an address a schema refuses throws its `HrefError`. */
+   * `RouteNotMounted`, as an address a schema refuses throws its `HrefError`. Its type
+   * checks the route's params and search but not that the app mounts it: the app is
+   * declared from the pages whose views hold this, so naming the app's routes here would
+   * make the app's type refer to itself. `app.href` checks both. */
   readonly href: HrefBuilder<AnyRoute, string>
   /** Calls `listener` now and whenever another page is drawn under this view: how a
    * layout knows which of its children is on screen, to mark its tab, say. */

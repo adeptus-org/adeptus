@@ -84,9 +84,11 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
    * its layouts declare, in order of name (a route that declares none: the whole
    * search). A layout uses its id and matched path prefix. Each resource uses its
    * own query key. A load that reads undeclared search from `url` names its own key.
-   * Keys share one space with query keys (`query:…`) and tags (`tag:…`): an own key
-   * starts with neither. A `#` separates a key's levels: what makes `a` old makes
-   * `a#b` old too. */
+   * An own key is kept as written. It may not start with `query:`, `tag:` or `route:`,
+   * the prefixes of query entries, tags and derived address keys: such a key is refused
+   * with `ReservedDataKey`. Routes that name the same key share their data. A `#`
+   * separates a key's levels: what makes `a` old makes `a#b` (and a resource of `a`)
+   * old too. */
   readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** Typed tags this data answers to, besides its key, for an action's `invalidates`
    * (e.g. `Query.tag("projects")`). */

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Equal, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
+import { Boolean as Bool, Context, Effect, Equal, Match, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { inspecting } from "./MountInspection"
 import type { View } from "../view/View"
@@ -8,7 +8,8 @@ import type { ViewRendererShape } from "../view/DomHost"
 import { ViewNotRendered } from "../view/ViewNotRendered"
 import { describe, isTemplate, renderTemplate } from "./Template"
 import { RenderId } from "../Markers"
-import type { BranchCache, TemplateView, Writing } from "./Template"
+import type { TemplateView, Writing } from "./Template"
+import * as Kept from "./Kept"
 import type { InvalidTemplate } from "./errors"
 import { mountDescription } from "./TemplateDom"
 
@@ -34,8 +35,10 @@ const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(resul
  * time another page is drawn under it. Its kept branches belong to its data and query:
  * another of either draws every region again.
  */
-const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unknown>, props: P, adopt: Option.Option<Element>): Node => {
-  const cache: BranchCache = MutableHashMap.empty()
+const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unknown>, given: P, adopt: Option.Option<Element>): Node => {
+  const cache = Kept.make()
+  // Its components find what the mount keeps of them in the services they are drawn with.
+  const props: P = { ...given, services: Context.add(given.services, Kept.KeptDrawing, Option.some(cache)) }
   const writing: Writing = { inspecting: inspecting(props.services), render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
@@ -47,13 +50,14 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
         onTrue: constVoid,
         onFalse: () => {
           MutableRef.set(shown, { ...MutableRef.get(shown), ...next })
-          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown) }), writing, mounted.prior())).node, changedInputs)
+          // The services stay the mount's, which hold what it keeps of the drawing before.
+          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown), services: props.services }), writing, mounted.prior())).node, changedInputs)
         },
       })
     ready.onUpdate((next) => {
       const was = MutableRef.get(shown)
       const changed = was.data !== next.data || was.search !== next.search
-      Bool.match(changed, { onTrue: () => MutableHashMap.clear(cache), onFalse: constVoid })
+      Bool.match(changed, { onTrue: cache.forgetBranches, onFalse: constVoid })
       again(next, changed)
     })
     // Told now too, with the page it was just described with: only another is drawn.
