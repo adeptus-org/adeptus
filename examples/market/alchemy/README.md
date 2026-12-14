@@ -8,7 +8,7 @@ Use Node.js 24.22.0 and npm. After installing workspace dependencies, run these 
 
 ```sh
 npm run build:framework
-app=$(sh examples/market/alchemy-spike/prepare.sh) && cd "$app"
+app=$(sh examples/market/alchemy/prepare.sh) && cd "$app"
 pwd
 npm run typecheck
 npm run build
