@@ -99,19 +99,24 @@ export type ElementRef<E extends Element, C = never> = RefBinding<E, C>
 /** What an element does on one event, handed that event's own kind. */
 export type ElementHandler<Ev extends Event> = (event: Ev) => void | Effect.Effect<unknown>
 
+/** An event heard on an element of kind `E`: its `currentTarget` is that element. */
+export type EventOn<Ev extends Event, E extends Element> = Ev & { readonly currentTarget: E }
+
 /** An element's listeners: each of the DOM's events by its name, handed its own kind
  * of event (`click` a `MouseEvent`); an event of the app's own, named with a dash, a
- * plain `Event`. A name the DOM does not have is a typo, and does not compile. */
-export type ElementEvents =
-  & { readonly [K in keyof HTMLElementEventMap]?: ElementHandler<HTMLElementEventMap[K]> }
-  & { readonly [custom: `${string}-${string}`]: ElementHandler<Event> }
+ * plain `Event`. A name the DOM does not have is a typo, and does not compile. Each is
+ * handed the event with its `currentTarget` as the element it is written on
+ * (`el("input", …)`: an `HTMLInputElement`). */
+export type ElementEvents<E extends Element = Element> =
+  & { readonly [K in keyof HTMLElementEventMap]?: ElementHandler<EventOn<HTMLElementEventMap[K], E>> }
+  & { readonly [custom: `${string}-${string}`]: ElementHandler<EventOn<Event, E>> }
 
 /**
  * Widen the checked ref and event map once at the DOM boundary. The mounter
  * creates each ref's element by its checked tag and namespace. An event handler
  * only receives the event of the key under which the browser registered it.
  */
-export const heardBy = (attrs: { readonly ref?: ElementRef<never, unknown> | undefined; readonly on?: ElementEvents | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
+export const heardBy = (attrs: { readonly ref?: ElementRef<never, unknown> | undefined; readonly on?: ElementEvents<never> | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
   ref: Option.filter(Option.fromNullishOr(attrs.ref), isRefBinding),
   on: (attrs.on ?? {}) as Events,
 })

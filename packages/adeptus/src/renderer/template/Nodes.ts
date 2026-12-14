@@ -21,10 +21,10 @@ export type Attr = string | number | boolean
  * attributes. Typed by the element they are written on: its ref is handed that kind of
  * element, and each of its listeners that event's own. */
 export interface Attributes<E extends RefTarget = AnyElement, C = never> {
-  readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents | undefined
+  readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents<E> | undefined
   readonly key?: string | number
   readonly ref?: ElementRef<E, C>
-  readonly on?: ElementEvents
+  readonly on?: ElementEvents<E>
 }
 
 /**
