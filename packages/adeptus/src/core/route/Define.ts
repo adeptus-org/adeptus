@@ -1,13 +1,14 @@
 import { Duration, Effect, Match as Matching, Option, Predicate, Schema } from "effect"
 import type { Layer } from "effect"
 import type { RouteId } from "../Ids"
+import type { LoadFailed } from "../errors"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
-import type { Values } from "./Schemas"
 import { searchDecoder } from "./Search"
+import type { Values } from "./Schemas"
 import type { MountedProvider } from "./BranchSpec"
 import * as Keys from "./Keys"
 import * as Loader from "./Loader"
@@ -99,6 +100,10 @@ export function descriptor(options: ErasedSpec): AnyRoute {
     Matching.when(Predicate.isFunction, (decide) => decide),
     Matching.orElse((placement) => () => placement),
   )
+  const statusOf = Option.match(Option.fromUndefinedOr(spec.errorStatus), {
+    onNone: () => Option.none,
+    onSome: decide => Option.liftNullishOr(({ error }: LoadFailed) => decide(error)),
+  })
   const source = Object.freeze(Queries.sourceOf(spec, emptyLoad))
   const keys = Keys.make({ spec, source, owner: () => route })
 
@@ -122,7 +127,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       persists: spec.persist === true,
       source,
       placementOf,
-      errorStatus: spec.errorStatus,
+      statusOf,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
       keyOf: keys.forMount(point),
