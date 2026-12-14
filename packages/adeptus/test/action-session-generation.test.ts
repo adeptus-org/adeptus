@@ -10,6 +10,7 @@ import { RunId } from "../src/core/Ids"
 import * as Runs from "../src/core/router/actions/Runs"
 import * as Screens from "../src/core/router/screen/Screens"
 import * as ScreenNames from "../src/core/router/screen/ScreenNames"
+import * as Generations from "../src/core/router/session/Generations"
 import { drawsNothing } from "./support/headless"
 
 /** A memory store whose `expire` waits for the test: the save's upkeep, held. */
@@ -43,7 +44,7 @@ it("discards a deferred publication before it changes either run index", () =>
       ...screens,
       publishWith: (change) => Effect.andThen(Deferred.succeed(waiting, undefined),
         Effect.andThen(Deferred.await(resume), screens.publishWith(change))),
-    }))
+    }), Effect.provide(Generations.layer("")))
     let current = true
     const sender = runs.ofSession(() => current)
     const button = {}
