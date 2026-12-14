@@ -203,6 +203,37 @@ export default defineConfig(({ command, isSsrBuild }) => ({
 
 curl -NsS http://localhost:5174/`,
       },
+      {
+        id: "status-codes",
+        title: "Status codes",
+        body: "Each kind of request answers with its own codes. A document's status comes from its screen; `errorStatus` on a page maps a declared load failure, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. Query endpoints use `queryStatus`, and form actions their binding's `errorStatus`.",
+        table: {
+          headers: ["Request and outcome", "Status"],
+          rows: [
+            ["Document: ready screen", "`200`"],
+            ["Document: no route matches", "`404`, drawn by `screens.notFound`"],
+            ["Document: params or search do not decode", "`400`"],
+            ["Document: a guard or load redirects", "`302` with `Location`"],
+            ["Document: a load fails", "`500`, or the page's `errorStatus` for a declared error"],
+            ["Document: the first screen takes longer than `firstScreenTimeout` (30 s)", "`504`"],
+            ["Query endpoint: success / missing or bad `args` / declared error / refused by `authorize`", "`200` / `400` / `422` (or `queryStatus`) / `403`"],
+            ["Form action, native: saved / invalid / refused / another origin / too large", "`303` / `422` / `422` or the binding's `errorStatus` / `403` / `413`"],
+            ["Form action, enhanced: saved / invalid or refused", "`200` with the result and an optional `Location` / `422` with the failure"],
+          ],
+        },
+      },
+      {
+        id: "seo",
+        subsection: true,
+        title: "Streaming, crawlers and readers without JavaScript",
+        body: "The first chunk holds the whole first screen: everything the page's `query` or `load` returned is in the HTML. Each resource arrives later as a patch that a script swaps in, so without JavaScript, and for crawlers that do not run it, a resource shows its loading branch. Put what must be indexed or read without scripts (titles, descriptions, the main content) in the page's own data, and keep `resources` for what can wait. `head` is rendered on the server with the page's data. Live data that keeps changing (an SSE feed, a WebSocket) is not a resource: hold the connection in a service the page `provides`, write what arrives into a `SubscriptionRef`, and let components follow it, as `examples/orbit/src/live` does.",
+      },
+      {
+        id: "public-cache",
+        subsection: true,
+        title: "Cache public documents",
+        body: "Documents are `private, no-store` by default, because they can hold a reader's data. A page that is the same for everyone can say otherwise with the `headers` option: `headers: () => ({ \"cache-control\": \"public, max-age=60\" })`. The server still sends `private, no-store` when the render read a `no-store` answer or set a cookie, and logs a warning. Browsers may keep `no-store` pages out of their back/forward cache; the router restores its own screens from the store or from `persist` either way.",
+      },
     ],
   },
   {
@@ -452,7 +483,7 @@ curl -i http://127.0.0.1:3000/missing`,
       {
         id: "test-urls",
         title: "Test URLs without loading data",
-        body: "Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.",
+        body: "Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. A route without an `id` is named by its full path pattern, so the map's `routeId` is `\"/map\"`. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.",
         file: "test/routes.test.ts",
         code: `import { Effect } from "effect"
 import { expect, test } from "vite-plus/test"
@@ -464,7 +495,7 @@ const match = (path: string) =>
 test("the map has a direct URL", async () => {
   expect(await match("/map")).toMatchObject({
     _tag: "Matched",
-    routeId: "map",
+    routeId: "/map",
   })
   expect(await match("/unknown")).toMatchObject({ _tag: "NotFound" })
 })`,
@@ -508,6 +539,109 @@ test("unknown paths send a real 404", async () => {
 npm exec -- vp test run`,
       },
       {
+        id: "test-navigation",
+        title: "Test a navigation in memory",
+        body: "`Router.make({ routes: app.tree })` runs the app's routes without a document, for an app made with `App.define` or `WebRouter.define`. Provide in-memory history, a session, a store and a headless renderer. Fork the navigation, move Effect's `TestClock`, and read `router.state` in between: during a `when-ready` navigation the origin stays on screen and `state.origin.phase` is `\"pending\"`. The [Quick start](/docs/quick-start#first-test) project ships the simpler version of this test.",
+        file: "test/navigation.test.ts",
+        code: `import { Effect, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { Router, Session } from "@adeptus/core"
+import { Renderer, Store } from "@adeptus/core/advanced"
+import { layerMemory } from "@adeptus/core/navigation"
+import { App, Page } from "@adeptus/core/web"
+import { expect, test } from "vite-plus/test"
+
+const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.as(Effect.sleep("1 second"), "Notes for " + params.name),
+  view: (page, { el }) => el("h1", {}, page.data),
+})
+const app = App.define({ pages: [home, trail] })
+const services = Layer.mergeAll(
+  layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless,
+)
+
+test("keeps the list until the notes arrive", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const router = yield* Router.make({ routes: app.tree })
+    yield* router.firstScreen
+    const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+    yield* TestClock.adjust("500 millis")
+    expect((yield* router.state).screen.href).toBe("/")
+    expect((yield* router.state).origin?.phase).toBe("pending")
+    yield* TestClock.adjust("500 millis")
+    yield* Fiber.join(task)
+    expect((yield* router.state).screen.href).toBe("/trails/Calima")
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer()))))`,
+      },
+      {
+        id: "test-server-entry",
+        subsection: true,
+        title: "Test server rendering and actions in process",
+        body: "`createServerEntry` gives you the same `render` and `handleRequest` the generated server entry exports, without Vite or a port. Pass the action groups you want to exercise, render a document with a minimal shell, and post forms as Web `Request`s with an `Origin` header: a native post that saves answers `303`, invalid input `422`, another origin `403`. Dispose the entry at the end so its application services are released.",
+        file: "test/server.test.ts",
+        code: `import { Effect, Schema } from "effect"
+import { FormAction } from "@adeptus/core"
+import { createServerEntry, ServerActions } from "@adeptus/core/server"
+import { App, Page } from "@adeptus/core/web"
+import { afterAll, expect, test } from "vite-plus/test"
+
+const rename = FormAction.define({
+  input: Schema.Struct({
+    title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })),
+  }),
+  success: Schema.String,
+  error: Schema.String,
+})
+const editor = Page.define({
+  path: "/edit",
+  actions: { rename },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("h1", {}, "Edit"),
+      el("input", { name: "title", "aria-label": "Title" }),
+      el("button", page.intent("rename"), "Save")),
+})
+const app = App.define({ pages: [editor] })
+
+const shell = \`<!doctype html><html><head></head><body>
+<main id="view"><!--router-view--></main><!--router-tail--></body></html>\`
+const entry = createServerEntry(app, {
+  actions: ServerActions.forPage(editor, {
+    rename: ({ input }) => Effect.succeed(input.title),
+  }, { rename: { redirect: "/edit" } }),
+})
+afterAll(() => entry.dispose())
+
+const origin = "https://app.test"
+const post = (title: string) => {
+  const body = new FormData()
+  body.set("intent", "rename")
+  body.set("title", title)
+  return new Request(origin + "/edit", { method: "POST", body, headers: { origin } })
+}
+
+test("renders the editor", async () => {
+  const response = await entry.render(new Request(origin + "/edit"), shell)
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain("<h1>Edit</h1>")
+})
+
+test("saves a native post and redirects", async () => {
+  const response = await entry.handleRequest(post(" Atlas "))
+  expect(response?.status).toBe(303)
+  expect(response?.headers.get("location")).toBe("/edit")
+})
+
+test("refuses a blank title", async () => {
+  const response = await entry.handleRequest(post("  "))
+  expect(response?.status).toBe(422)
+  await response?.body?.cancel()
+})`,
+      },
+      {
         id: "check-hydration",
         title: "Check the app in a browser",
         body: "A quick smoke test catches most integration issues: disable JavaScript, load `/map`, and verify the heading and link work on their own. Re-enable JavaScript, reload, click **Back to notes**, and press your browser's Back button—client navigation should keep the same document without a reload. If you wired up [Effect HTTP](/docs/http), check the Network panel to confirm client clicks fetch `/_data/title` while direct visits embed it in the HTML.",
@@ -522,6 +656,8 @@ npm exec -- vp test run`,
           "`InvalidShell`: `index.html` is missing `<!--router-view-->` or `<!--router-tail-->`, or they're out of order.",
           "`InvalidPages`: a route ID in `Route.tree` doesn't match the keys in `WebRouter.define({ pages })`.",
           "**404 on refresh in production**: your static host or proxy isn't forwarding direct document URLs to the renderer.",
+          "`AppDisposed`: code called the handle returned by `start` after `dispose()`, for example from a module kept across a hot reload.",
+          "**A page renders only in the browser**: one of its levels has no public schema. Pass `onClientOnly: routes => console.warn(routes)` to `ServerRouter.handler` to list them.",
         ],
       },
       {

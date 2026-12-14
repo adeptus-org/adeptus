@@ -81,12 +81,12 @@ ui.el("img", {
     {
       id: "view-services",
       title: "Read navigation state inside any component",
-      body: "Every Adeptus view automatically has access to two built-in Effect services from `@adeptus/core/web`—no prop drilling or context providers required:",
+      body: "Every Adeptus view automatically has access to two built-in Effect services from `@adeptus/core/web`—no prop drilling or context providers required.\n\n`status.link(href)` returns a reactive ref for that address. It lives as long as something follows it: while a component, a view listener or a head reads it, the router keeps it and reads it again whenever the pending navigation, the last failed one or the address on display changes; once the last follower is gone, the ref is let go. Follow the links a component actually draws, not every link of a long list, and prefer the `data-navigation` attribute in CSS when the link only needs a style.",
       table: {
         headers: ["Service", "What components can read or do"],
         rows: [
-          ["`Navigator`", "Trigger programmatic navigation (`navigate(href, opts)`), inspect current URLs, or submit actions from any nested component via `uses: { nav: Navigator }`."],
-          ["`RouterStatus`", "Subscribe to live navigation phases, pending links (`linkState`), and per-button/per-intent form submission status (`SubmitStatus`) via `follows`."],
+          ["`Navigator`", "Navigate from an event handler via `uses: { nav: Navigator }`: return `nav.go(href)`, `nav.go(href, { history: \"replace\" })`, `nav.back` or `nav.forward`."],
+          ["`RouterStatus`", "Follow, via `follows`: `status.navigation` (the navigation under way and its phase), `status.link(href)` (one link's `Idle`, `Loading` or `Failed`), `status.page` (the page on display) and `status.action(page, intent)` (the latest submission of one form)."],
         ],
       },
     },
