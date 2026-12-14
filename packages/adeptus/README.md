@@ -49,6 +49,17 @@ The plugin generates the HTML shell, browser entry and server entry. It includes
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
 - For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`. `devtools: { remoteBridge: true }` opens them to anyone who reaches the dev server.
 
+### Browser support
+
+The browser router runs on the Navigation API: Chromium-based browsers, Safari 26.2 and later, and current Firefox. Without it, what still works depends on the output:
+
+| Output | Without the Navigation API |
+| --- | --- |
+| `server` (the default, and the Cloudflare and Fetch adapters) | The server's pages work: links and native forms load whole documents. Nothing on the page hydrates, so enhanced forms and client-only interactions do not run. |
+| `static` with `hydrate: true` | The prerendered pages and their links work as plain documents. Nothing hydrates. |
+| `static` | Unaffected: no script runs. |
+| `spa` | The app cannot start. The generated browser entry tells the reader to update the browser instead of showing an error. |
+
 ### Share a layout
 
 Group pages under a common path. Each page keeps its full URL. In the [Trail notes starter](https://github.com/adeptus-org/adeptus/tree/main/packages/create-adeptus/templates/src), replace the final `App.define` with the following code.
