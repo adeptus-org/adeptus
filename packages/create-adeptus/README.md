@@ -1,6 +1,6 @@
 # create-adeptus
 
-Create an Adeptus project with Node.js 24.22.0 and npm. The supported Node range is `^24.22.0 || ^26.12.0`. If npm reports `EBADENGINE` on Node 25, switch to a supported version before installing. With nvm, run `nvm install 24.22.0`.
+Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.0.0`, the range of Vite+ and Vitest. The `cloudflare` template follows the Cloudflare CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
 
 ```sh
 npm create adeptus@0.1.3 my-app -- --template app
@@ -18,11 +18,17 @@ The npm package is `create-adeptus`. The equivalent direct command is `npx creat
 | `spa` | A browser app in `dist`. Point the host's navigation fallback at `index.html`. |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
-Each template includes `npm run typecheck`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.1.3.tgz`. The generator copies the archive into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.1.3.tgz` with `adeptus-ui-0.1.3.tgz` and `adeptus-devtools-0.1.3.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+
+## Work with coding agents
+
+Every project includes an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point agents to the guide and skills shipped in `node_modules/@adeptus/core`. Run `npx skills sync -y` to link the skills into `.agents/skills/` and `.claude/skills/`.
+
+The `app` and `spa` templates install `@adeptus/devtools` and `@adeptus/ui` as development dependencies and enable `adeptus({ devtools: true })`. `npm run dev` then serves the DevTools panel and an MCP endpoint at `/__adeptus/mcp`, registered in `.mcp.json` for the default port 5173. Production builds leave both out.
 
 ## Add server actions
 
-In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. Export a Layer or a function returning a Layer as `services` in `src/app.server.ts` to supply dependencies.
+In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. Export a Layer or a function returning a Layer as `services` in the generated `src/app.server.ts` to supply dependencies.
 
 Run `npm run typecheck` before deploying. It regenerates the server imports and checks the services required by your handlers. Keep `src/.adeptus/` out of version control. A custom `src/entry.server.ts` takes precedence and can import `{ actions }` from `"./.adeptus/actions.server"`.
 
