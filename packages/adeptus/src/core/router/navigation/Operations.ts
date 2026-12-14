@@ -1,4 +1,4 @@
-import { Cause, Context, Deferred, Effect, FiberSet, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, FiberSet, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
 import { detached } from "../../effect/services"
 import { NavigationAborted } from "../../errors"
 import type { RouterInfo } from "../../Navigation"
@@ -11,6 +11,9 @@ export interface Operation {
   /** Where it leads now, and by how many redirects: a guard's redirect moves both. */
   readonly href: string
   readonly attempt: number
+  /** Done once whoever waits stops waiting (interrupted): its navigation is given up
+   * while it is still being decided. */
+  readonly abandoned: Deferred.Deferred<void>
 }
 
 /** The navigations someone waits for (`router.navigate`), told how each ended: the
@@ -30,17 +33,32 @@ export const make = Effect.fnUntraced(function*() {
       Option.flatMap(Option.fromUndefinedOr(info.token), (token) => MutableHashMap.get(tokens, token)),
       (operation) => operation.attempt === (info.redirects ?? 0),
     )
-  /** Starts a navigation by the token it is given, and waits for how it ends; it is
-   * forgotten when the waiting ends, however it ends. */
+  const forget = (operation: Operation) => Effect.sync(() => MutableHashMap.remove(tokens, operation.token))
+  /** Starts a navigation by the token it is given, and waits for how it ends. It is
+   * forgotten once it is told how it ended, or once the waiting ends otherwise. A
+   * waiting that is interrupted gives its navigation up (`abandonedBy`): kept until its
+   * decision is told it ended, which is then when it is forgotten. */
   const awaitOperation = (href: string, start: (token: string) => void) =>
-    Effect.gen(function*() {
-      const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
-      const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
-      MutableHashMap.set(tokens, token, { token, deferred, href, attempt: 0 })
-      return yield* Effect.suspend(() => {
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function*() {
+        const token = `navigation:${MutableRef.incrementAndGet(tokenCount)}`
+        const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
+        const operation: Operation = { token, deferred, href, attempt: 0, abandoned: yield* Deferred.make<void>() }
+        MutableHashMap.set(tokens, token, operation)
         start(token)
-        return Deferred.await(deferred)
-      }).pipe(Effect.ensuring(Effect.sync(() => MutableHashMap.remove(tokens, token))))
+        return yield* restore(Deferred.await(deferred)).pipe(
+          Effect.onExit((exit) =>
+            Exit.hasInterrupts(exit) ? Deferred.succeed(operation.abandoned, undefined) : forget(operation)
+          ),
+        )
+      })
+    )
+  /** Done once whoever waits for this navigation has given it up; never when nobody
+   * waits for it. */
+  const abandonedBy = (info: RouterInfo): Effect.Effect<void> =>
+    Option.match(operationOf(info), {
+      onNone: () => Effect.never,
+      onSome: (operation) => Deferred.await(operation.abandoned),
     })
   /** A guard of this attempt led elsewhere: the one waiting is told by the next attempt,
    * to `href`, and this one speaks for it no more. */
@@ -57,21 +75,24 @@ export const make = Effect.fnUntraced(function*() {
     yield* Option.match(operationOf(info), {
       onNone: () => Effect.void,
       onSome: (operation) =>
-        Result.match(outcome, {
-          onSuccess: (told) => Deferred.succeed(operation.deferred, told),
-          onFailure: (error) => Deferred.fail(operation.deferred, error),
-        }),
+        Effect.andThen(
+          Result.match(outcome, {
+            onSuccess: (told) => Deferred.succeed(operation.deferred, told),
+            onFailure: (error) => Deferred.fail(operation.deferred, error),
+          }),
+          forget(operation),
+        ),
     })
   })
   /** Tells whoever waits for a navigation that the router itself broke on it. */
   const breakOperation = (info: RouterInfo, cause: Cause.Cause<never>) =>
     Option.match(operationOf(info), {
       onNone: () => Effect.void,
-      onSome: (operation) => Effect.asVoid(Deferred.failCause(operation.deferred, cause)),
+      onSome: (operation) => Effect.andThen(Deferred.failCause(operation.deferred, cause), forget(operation)),
     })
   const abortAttempt = (info: RouterInfo, href: string) =>
     settle(info, Result.fail(new NavigationAborted({ href })))
-  return { fork, awaitOperation, redirect, settle, breakOperation, abortAttempt }
+  return { fork, awaitOperation, abandonedBy, redirect, settle, breakOperation, abortAttempt }
 })
 
 export type Operations = Effect.Success<ReturnType<typeof make>>

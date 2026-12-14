@@ -30,6 +30,17 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
   /** Reads the current state. All writes are owned by the router. */
   readonly state: Effect.Effect<RouterState<Rt>>
   readonly changes: Stream.Stream<RouterState<Rt>>
+  /**
+   * Navigates to `href` and waits until its screen is committed (`Committed`), or the
+   * browser is left to load it as a document (`DocumentLoad`). It fails when the
+   * navigation fails at its origin, or is aborted (Stop, a newer navigation).
+   *
+   * Interrupting it (a timeout, a fiber that ends) gives the navigation up while it is
+   * still being decided: its guards and its wait for data stop, and the URL and the
+   * screen stay as they were, as Stop leaves them. Once committed (an `immediate`
+   * route's loading screen, or a screen whose data is here) it goes on, and the
+   * interruption only stops the waiting.
+   */
   readonly navigate: (
     href: string,
     options?: { readonly key?: string; readonly history?: "push" | "replace" },
