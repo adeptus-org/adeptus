@@ -1,10 +1,14 @@
-import { Boolean as Bool, Context, Deferred, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
+import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import * as Producers from "./Producers"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
-// when its readers stop waiting, and ended with the session that started it.
+// for a while when its readers stop waiting (`ABANDONED_LOAD_GRACE`), and ended with
+// the session that started it.
+
+/** How long a load nobody waits for any more goes on before it is ended. */
+export const ABANDONED_LOAD_GRACE: Duration.Input = "5 seconds"
 
 /** How a load is started: who its failure belongs to, and who is told of its fiber. */
 export interface Starting {
@@ -51,7 +55,15 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
   const endingLoads = MutableRef.make(0)
   const accepting = () => scope.state._tag !== "Closed" && MutableRef.get(endingLoads) === 0
   const live = () => Bool.match(scope.state._tag === "Closed", { onTrue: () => [], onFalse: () => running })
-  const producers = Producers.make(accepting)
+  /** A load every reader stopped waiting for (a navigation superseded, a screen left)
+   * goes on for a while, which a reader coming back (Back, a retry, the link pressed
+   * after its prefetch) joins; with still none then, it is ended, its signal aborted. */
+  const abandon: Producers.Abandon = (fiber, orphaned) =>
+    Effect.asVoid(Effect.forkIn(
+      Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), Effect.when(Fiber.interrupt(fiber), Effect.sync(orphaned))),
+      scope,
+    ))
+  const producers = Producers.make(accepting, abandon)
 
   const start = Effect.fnUntraced(
     function*<A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {

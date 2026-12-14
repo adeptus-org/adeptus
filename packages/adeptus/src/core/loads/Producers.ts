@@ -14,14 +14,27 @@ interface Active extends Producer {
   readonly replace: (next: Producer) => void
 }
 
+/** What becomes of a load its last reader stopped waiting for while it ran: `orphaned`
+ * says, when asked, whether it still has none. */
+export type Abandon = (fiber: Producer["fiber"], orphaned: () => boolean) => Effect.Effect<void>
+
 /** Only the current producer is indexed. A replaced one points to its exact successor
  * until its last reader leaves, even if that successor has already finished. */
-export const make = (accepting: () => boolean) => {
+export const make = (accepting: () => boolean, abandon: Abandon) => {
   const current = MutableHashMap.empty<DataKey, Active>()
   const get = (key: DataKey) => MutableHashMap.get(current, key)
 
   const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>): Producer => {
     const successor = MutableRef.make(Option.none<Producer>())
+    // Who waits for it now: the last to stop waiting while it runs leaves it to `abandon`.
+    const waiting = MutableRef.make(0)
+    const leave = Effect.suspend(() =>
+      Bool.match(MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined, {
+        onTrue: () => abandon(fiber, () => MutableRef.get(waiting) === 0),
+        onFalse: () => Effect.void,
+      })
+    )
+    const awaited = Effect.acquireUseRelease(Effect.sync(() => MutableRef.incrementAndGet(waiting)), () => Fiber.await(fiber), () => leave)
     const producer: Active = {
       fiber,
       replace: (next) => {
@@ -30,7 +43,7 @@ export const make = (accepting: () => boolean) => {
         // FiberSet still owns the old fiber until its finalizers finish.
         fiber.interruptUnsafe()
       },
-      await: (reader) => Effect.flatMap(Fiber.await(fiber), (exit) =>
+      await: (reader) => Effect.flatMap(awaited, (exit) =>
         Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
           onTrue: () => Option.match(Option.filter(MutableRef.get(successor), accepting), {
             onNone: () => exit,
