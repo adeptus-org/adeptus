@@ -420,7 +420,12 @@ type Settings<P extends FormPage> = {
 type Ambiguous<P extends FormPage> = {
   [K in Names<P>]: Types.IsUnion<P[typeof pageForms][K]>
 }[Names<P>]
-type Groupable<P extends FormPage> = [Names<P>] extends [never] ? never
+/** What a page with no form in its `actions` object is told: its forms, if it has any, are
+ * spread into an action callback, where only `ServerActions.bind` can see them. */
+interface NoFormsToGroup {
+  readonly "This page declares no form in an actions object: bind a FormAction spread into an action callback with ServerActions.bind(page, intent, form, run)": never
+}
+type Groupable<P extends FormPage> = [Names<P>] extends [never] ? NoFormsToGroup
   : string extends Names<P> ? never
   : true extends Types.IsUnion<P> | Types.IsUnion<P[typeof pageForms]> | Ambiguous<P> ? never
   : unknown
