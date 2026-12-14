@@ -50,11 +50,18 @@ const browser = () => {
     },
   }
   globals.HTMLElement = class {}
-  globals.window = { navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] } }
+  const keys: Array<(event: unknown) => void> = []
+  globals.window = {
+    navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] },
+    addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === "keydown") keys.push(listener) },
+    removeEventListener: (type: string, listener: (event: unknown) => void) => { if (type === "keydown") keys.splice(keys.indexOf(listener), 1) },
+  }
+  /** A key is pressed in the page. */
+  const key = (name: string) => { for (const listener of [...keys]) listener({ key: name, defaultPrevented: false }) }
   /** A link of the page is pressed. */
   const press = (href: string, attributes: Record<string, string>) =>
     dispatch(href, { sourceElement: { getAttribute: (name: string) => attributes[name] ?? null } })
-  return { press, navigated, prevented, handlers }
+  return { press, key, navigated, prevented, handlers }
 }
 
 const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
@@ -86,4 +93,22 @@ it("a pressed link that is not marked goes on as the browser's own push", () =>
     yield* Effect.promise(() => expect.poll(() => page.handlers.length).toBeGreaterThan(0))
     expect(page.prevented).toEqual([])
     expect(page.navigated).toEqual([])
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
+
+const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.sleep("200 millis"), 2) })
+const slowRoutes = Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }])
+
+it("emulated: Escape stops a navigation still being decided, and the URL stays", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const page = browser()
+    const router = yield* Router.make({ routes: slowRoutes }).pipe(Effect.provide(Navigation.layerBrowser("emulated")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    page.press("/slow", {})
+    expect(page.prevented).toEqual(["/slow"])
+    yield* Effect.sleep("20 millis")
+    page.key("Escape")
+    yield* Effect.sleep("400 millis")
+    expect(page.navigated).toEqual([])
+    expect(router.snapshot().screen.href).toBe("/")
+    expect(router.snapshot().pending).toBeNull()
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))

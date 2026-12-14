@@ -22,7 +22,7 @@ export interface Waiting {
 }
 
 export const make = Effect.fnUntraced(function*() {
-  const { navigation, claims, handler } = yield* ListenerInputs
+  const { navigation, window, claims, handler } = yield* ListenerInputs
   const { runner } = yield* HistoryRunner
   const { keepPosition } = yield* ScrollPositions
   // A marker that names none of the decisions waiting (used already, or copied by
@@ -64,6 +64,13 @@ export const make = Effect.fnUntraced(function*() {
      * with no navigation of the browser's between them. */
     const decideThrough = (asked: NavigationRequest): void => {
       const fiber = runner.start(asked)
+      // No navigation of the browser's is under way for its stop button to stop:
+      // Escape stops this one while it is decided, the URL left where it was.
+      const stop = (event: Event) => {
+        if (Reflect.get(event, "key") === "Escape" && !event.defaultPrevented) runner.fork(Fiber.interrupt(fiber))
+      }
+      window.addEventListener("keydown", stop)
+      fiber.addObserver(() => window.removeEventListener("keydown", stop))
       runner.fork(Effect.map(Fiber.join(fiber), (decided) =>
         Match.value(decided).pipe(
           Match.tag("Commit", (commit) => again(commit, asked)),
