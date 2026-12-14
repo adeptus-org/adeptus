@@ -60,6 +60,31 @@ it("takes localhost, 127.0.0.1 and [::1] on the same port as one loopback origin
   expect(write).toHaveBeenCalledTimes(3)
 })
 
+it("refuses a form over its byte limit with 413 before parsing or running it", async () => {
+  const write = vi.fn((id: number, title: string) => Effect.succeed(id + "/" + title))
+  const limited = ServerActions.handler(tree, [binding], { maxFormBytes: 64 })
+  const run = (body: BodyInit, headers: HeadersInit = {}) => Effect.runPromise(limited(new Request(origin + "/books/42", {
+    method: "POST", headers: { origin, "x-user": "reader", "content-type": "application/x-www-form-urlencoded", ...headers }, body,
+  })).pipe(Effect.provideService(Writer, write)))
+  const large = new URLSearchParams({ title: "x".repeat(100), intent: "rename" }).toString()
+  expect((await run(large)).status).toBe(413)
+  // A body that says nothing of its length is counted as it streams.
+  const streamed = new ReadableStream<Uint8Array>({
+    pull: (controller) => controller.enqueue(new TextEncoder().encode("title=" + "y".repeat(32) + "&")),
+  })
+  // Node's Request requires duplex for a stream body.
+  const init: RequestInit & { readonly duplex: "half" } = {
+    method: "POST", headers: { origin, "x-user": "reader", "content-type": "application/x-www-form-urlencoded" }, body: streamed, duplex: "half",
+  }
+  const unbounded = await Effect.runPromise(limited(new Request(origin + "/books/42", init)).pipe(Effect.provideService(Writer, write)))
+  expect(unbounded.status).toBe(413)
+  expect((await run("title=Comets&intent=rename")).status).toBe(303)
+  expect((await run("%%%", { "content-type": "multipart/form-data" })).status).toBe(400)
+  expect(write).toHaveBeenCalledTimes(1)
+  // The default accepts an ordinary form.
+  expect((await Effect.runPromise(dispatch(post("Comets")).pipe(Effect.provideService(Writer, write)))).status).toBe(303)
+})
+
 it("uses the declared codecs for enhanced success and domain failure", async () => {
   let writes = 0
   const write = (id: number, title: string) => {

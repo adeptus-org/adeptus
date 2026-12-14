@@ -21,6 +21,7 @@ import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
 import { dispatcher, type ActionNeeds, type Binding } from "./Actions"
+import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
 
 export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
 export { PAYLOAD_ID } from "../screen/Transport"
@@ -126,7 +127,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
   // Validate the tree once, before even a document-only request can run guards.
-  const dispatch = dispatcher(app.tree, options.actions ?? [])
+  const dispatch = dispatcher(app.tree, options.actions ?? [], { maxFormBytes: options.maxFormBytes ?? DEFAULT_MAX_FORM_BYTES })
   const run = Effect.fnUntraced(function*<R>(
     request: Request,
     document: boolean,

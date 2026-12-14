@@ -174,6 +174,8 @@ export default ServerActions.forPage(editor, {
 
 With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them.
 
+A submission larger than 1 MiB is answered with 413 before it is parsed, whether its `Content-Length` says so or its body grows past the limit. Export `options = { maxFormBytes }` from `src/app.server.ts`, or pass it to `createServerEntry`, to raise the limit for forms that upload files.
+
 ### Redirect after saving
 
 The third argument to `ServerActions.forPage` configures each intent. Use a path for a fixed destination or a function of the decoded success value. In a server module that imports the app and the issue pages, a create handler can use the ID assigned by the database.
