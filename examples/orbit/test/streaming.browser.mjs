@@ -44,7 +44,7 @@ async function journal(call, tabId, cursor, network) {
   // The bridge may still be forwarding events after the DOM has changed.
   const deadline = performance.now() + 10_000
   do {
-    const result = await call("get_trace", { tabId, cursor, limit: 1000 })
+    const result = await call("get_trace", { tabId, cursor, limit: 500 })
     assert.ok(!result.truncated)
     const { events } = result
     const reads = events.filter((e) => e._tag === "ResourceReadRecorded" && e.route === "streaming")
