@@ -286,7 +286,21 @@ export class ViewUnavailable extends Schema.TaggedError<ViewUnavailable>()("View
  * another navigation replaced it, or the browser stopped it. */
 export class NavigationAborted extends Schema.TaggedError<NavigationAborted>()("NavigationAborted", {
   href: Schema.String,
-}) {}
+}) {
+  override get message() {
+    return `The navigation to ${this.href} was aborted before its screen was committed.`
+  }
+}
+
+/** `router.navigate` was given something that is no address, even read against the
+ * current one. */
+export class InvalidHref extends Schema.TaggedError<InvalidHref>()("InvalidHref", {
+  href: Schema.String,
+}) {
+  override get message() {
+    return `${this.href} is not an address the router can navigate to.`
+  }
+}
 
 
 /** The constructor preserves the supplied error. Decoding at the schema boundary yields unknown. */

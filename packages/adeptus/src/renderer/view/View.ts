@@ -68,7 +68,7 @@ export interface ViewTools<out H extends Host = Host> {
   readonly linkState: (href: string, listener: (state: LinkStatus) => void, options?: LinkStateOptions) => void
   /** `history: "replace"` takes the current entry's place: what a page's own state in
    * its query (`?open=notes`) wants, so Back does not walk through every change. */
-  readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "push" | "replace" }) => void
+  readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "auto" | "push" | "replace" }) => void
   /** Back and Forward, as the reader's own. */
   readonly back: () => void
   readonly forward: () => void

@@ -7,7 +7,7 @@ import type { Context, Effect, Fiber, Option, Stream } from "effect"
 import type { StoreShape } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
-import type { ActionError, NavigationAborted, RouteNotFound } from "../errors"
+import type { ActionError, InvalidHref, NavigationAborted, RouteNotFound } from "../errors"
 import type { Hydrate } from "./firstscreen/Shipped"
 import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
@@ -21,6 +21,11 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
   readonly hydrate?: Hydrate
 }
 
+
+/** How a navigation enters the history: a new entry (`push`), in place of the current
+ * one (`replace`), or `auto`, the default: in its place when it is to the address the
+ * history is at already, as a new entry otherwise. */
+export type NavigateHistory = "auto" | "push" | "replace"
 
 /** What app code does with a router: read its state, move it, run its actions, and
  * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
@@ -43,8 +48,8 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
    */
   readonly navigate: (
     href: string,
-    options?: { readonly key?: string; readonly history?: "push" | "replace" },
-  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Rt>>>
+    options?: { readonly key?: string; readonly history?: NavigateHistory },
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Rt>>>
   /**
    * Warms `href` before anyone navigates there: runs its guards, reads its layouts' and
    * its page's data through the store (a fresh entry is not loaded again, a load in

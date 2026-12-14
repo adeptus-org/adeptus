@@ -7,7 +7,7 @@ import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
 import type { DataKey } from "../Ids"
 import { appServices } from "../effect/services"
-import { type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
+import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
@@ -52,7 +52,7 @@ import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, 
 import type { AnyRoute, ErrorOf, AsLayout, RouteTree } from "../route/Route"
 
 export type { LevelRead }
-export type { Drawing, FirstScreenHost, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
+export type { Drawing, FirstScreenHost, NavigateHistory, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
 import type * as Types from "./RouterTypes"
 import type { RouterOf, RouterOptions } from "./RouterTypes"
 
@@ -228,7 +228,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   // whose loader, guard or action supplied the erased fields.
   const typed = <S extends State>(state: S) => state as RouterState<Tree> & Pick<S, "linkFailure">
   /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
-  const asked = (url: URL, history: "push" | "replace", key: Option.Option<string>) =>
+  const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
     operations.awaitOperation(address(url), (token) => {
       navigateBackend(url, history, { token, key: Option.getOrNull(key) })
     }).pipe(
@@ -255,18 +255,18 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     snapshot: () => typed(now()),
     subscribe: subscribe(false),
     subscribeRenderer: subscribe(true),
-    navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "push", key }: {
+    navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "auto", key }: {
       readonly key?: string
-      readonly history?: "push" | "replace"
+      readonly history?: Types.NavigateHistory
     } = {}) {
-      const url = yield* Effect.fromOption(parseUrl(raw), () => new NavigationAborted({ href: raw }))
+      const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
       const href = address(url)
       return yield* Matching.value({
         closed: scope.state._tag === "Closed",
         fragment: changesFragment(backend.currentUrl(), url),
         document: !claims(url),
       }).pipe(
-        Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | OriginError<ErrorOf<Tree>>> =>
+        Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Tree>>> =>
           Effect.fail(new NavigationAborted({ href }))),
         Matching.when({ fragment: true }, () => navigateFragment(url, history)),
         // Not the router's: the browser loads it as a document.
