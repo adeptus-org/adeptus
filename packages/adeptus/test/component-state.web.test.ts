@@ -2,7 +2,8 @@
 import { Boolean as Bool, Context, Effect, Option, Result, Schema, SubscriptionRef } from "effect"
 import { expect, it, onTestFinished } from "vitest"
 import { Query, Route } from "../src"
-import { Inspection, makeInspection } from "../src/dom/Inspection"
+import { makeInspection } from "../src/dom/Inspection"
+import { inspectionContext } from "../src/dom/InspectMount"
 import { RenderId, viewScope } from "../src/renderer"
 import { renderer, renderTemplate } from "../src/renderer/template"
 import { Page, type ReadyProps } from "../src/web"
@@ -278,7 +279,7 @@ it("follows the ref selected by current props through SSR, new props and inspect
   const b = Effect.runSync(SubscriptionRef.make("B"))
   const labels = Context.Service<{ a: typeof a; b: typeof b }>("test/local/Labels")
   const inspection = makeInspection()
-  const page = fixture(Context.make(labels, { a, b }).pipe(Context.add(Inspection, inspection)))
+  const page = fixture(Context.make(labels, { a, b }).pipe(Context.merge(inspectionContext(inspection))))
   let draws = 0
   const Row = Page.component({
     state: () => 0,

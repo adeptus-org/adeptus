@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest"
 import { Route } from "../src"
 import * as Template from "../src/renderer/template/Template"
 import { mountDescription } from "../src/renderer/template/TemplateDom"
-import { Inspection, inspectionIn, makeInspection, scopedInspection } from "../src/dom/Inspection"
+import { inspectionIn, makeInspection, scopedInspection } from "../src/dom/Inspection"
+import { inspectionContext } from "../src/dom/InspectMount"
 import { pageResources, Region } from "../src/renderer/template/Nodes"
 import type { ViewTools } from "../src/dom/DomView"
 import type { ResourceState } from "../src/core/route/Route"
@@ -44,7 +45,7 @@ describe("devtools live component, ref, and region inspection", () => {
 
     try {
       const countRef = await Effect.runPromise(SubscriptionRef.make(3))
-      const services = Context.make(Counter, { count: countRef }).pipe(Context.add(Inspection, inspection))
+      const services = Context.make(Counter, { count: countRef }).pipe(Context.merge(inspectionContext(inspection)))
       const ui = Template.uiIn(services)
 
       let refMounts = 0
@@ -206,7 +207,7 @@ it("drops stale handles when a template reuses a former component and ref's DOM 
   const inspection = makeInspection()
   const controller = new AbortController()
   const count = await Effect.runPromise(SubscriptionRef.make(1))
-  const services = Context.make(Counter, { count }).pipe(Context.add(Inspection, inspection))
+  const services = Context.make(Counter, { count }).pipe(Context.merge(inspectionContext(inspection)))
   const tools = makeTools(services, controller.signal)
   const mounts: Array<AbortSignal> = []
   const track = Template.ref<HTMLElement>()((_el, _tools, signal) => Effect.sync(() => { mounts.push(signal) }))

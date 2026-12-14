@@ -1,10 +1,10 @@
 import { Boolean as Bool, Effect, Equal, Match, MutableHashMap, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import { constVoid } from "effect/Function"
-import { inspectionIn } from "../../dom/Inspection"
+import { inspecting } from "./MountInspection"
 import type { View } from "../view/View"
-import type { AnyReadyProps, ViewTools } from "../../dom/DomView"
+import type { AnyReadyProps, ViewTools } from "../view/DomHost"
 import { ViewRenderFailed, type RenderedView, type ServerView, type ServerViewInput, type ServerViewTarget } from "../view/ViewRenderer"
-import type { ViewRendererShape } from "../../dom/DomView"
+import type { ViewRendererShape } from "../view/DomHost"
 import { ViewNotRendered } from "../view/ViewNotRendered"
 import { describe, isTemplate, renderTemplate } from "./Template"
 import { RenderId } from "../Markers"
@@ -36,7 +36,7 @@ const atEdge = <A, E>(result: Result.Result<A, E>): A => Result.getOrThrow(resul
  */
 const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unknown>, props: P, adopt: Option.Option<Element>): Node => {
   const cache: BranchCache = MutableHashMap.empty()
-  const writing: Writing = { inspecting: inspectionIn(props.services) !== undefined, render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
+  const writing: Writing = { inspecting: inspecting(props.services), render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
     /** What the template was last described with, of what changes while it is mounted. */
