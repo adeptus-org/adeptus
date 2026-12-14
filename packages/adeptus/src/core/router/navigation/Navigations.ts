@@ -48,7 +48,7 @@ export const make = Effect.fnUntraced(function*() {
   const { now, publishWith } = yield* ScreenState
   const { notFound, invalid } = yield* ScreenNames
   const { generation } = yield* Lifetimes
-  const { breakOperation, awaitOperation } = yield* NavigationOperations
+  const { breakOperation, awaitOperation, abandonedBy } = yield* NavigationOperations
   const releasing = release(publishWith)
   const underway = yield* NavigationsUnderway
   const { nextNavigation, counted } = underway
@@ -108,7 +108,11 @@ export const make = Effect.fnUntraced(function*() {
   const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
     Effect.suspend(() => {
       const id = nextNavigation()
-      return counted(decideNew(request, id, askedBy(request))).pipe(
+      // Given up by whoever waits for it (`router.navigate`, interrupted) while it is
+      // still being decided: stopped there, as Stop would, and nothing moves.
+      const deciding = Effect.raceFirst(counted(decideNew(request, id, askedBy(request))),
+        Effect.andThen(abandonedBy(request.info), Effect.interrupt))
+      return deciding.pipe(
         Effect.onError((cause) =>
           Bool.match(Cause.hasInterruptsOnly(cause), {
             onTrue: () => Effect.andThen(releasing(id), resyncLater),
