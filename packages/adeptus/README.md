@@ -533,7 +533,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
 | `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
 | `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
-| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix |
+| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix, `mounts` combines several |
 | `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
 | `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
@@ -553,10 +553,10 @@ import { endpoint } from "./catalog"
 import { reads } from "./catalog.server"
 
 const routes = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose } = mount("/_data", HttpRouter.toWebHandler(routes))
+export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRouter.toWebHandler(routes))
 ```
 
-Export these beside `render` in the server entry. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
 A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
 
