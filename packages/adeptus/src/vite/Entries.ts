@@ -89,12 +89,14 @@ if (import.meta.hot) {
 
 export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean) => `
 ${application}
-import { createServerEntry } from "@adeptus/core/server"
+import { addressRenderIds, createServerEntry, RenderIds } from "@adeptus/core/server"
+import { Layer } from "effect"
 const entry = createServerEntry(app, {
   queries,
   requireEveryForm: ${everyForm},
   scriptNonce: ${nonce},
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
+  ${staticSite ? "// Each page is built once: its ids come from its address, so a build is the same each time.\n  appLayer: Layer.succeed(RenderIds, addressRenderIds)," : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
