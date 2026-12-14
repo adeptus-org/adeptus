@@ -99,6 +99,30 @@ describe("Query.tag", () => {
       expect(yield* summary.get({ id: "1", org: "b" })).toBe("b/1:v3")
     })))
 
+  it(".all invalidates every entry tagged with the parameterized tag, with no need to list .all", () =>
+    run(Effect.gen(function*() {
+      const store = yield* Store.Store
+      const projectTag = Query.tag("project", { id: Schema.String })
+      const otherTag = Query.tag("projects")
+      const state = { calls: 0 }
+      const project = Query.define("query-tag/project-only", {
+        args: { id: Schema.String },
+        success: Schema.String,
+        staleTime: "1 hour",
+        tags: ({ id }) => [projectTag({ id })],
+        fetch: ({ id }) => Effect.sync(() => `${id}:${++state.calls}`),
+      })
+      expect([yield* project.get({ id: "1" }), yield* project.get({ id: "2" })]).toEqual(["1:1", "2:2"])
+      yield* store.expire([otherTag])
+      expect([yield* project.get({ id: "1" }), yield* project.get({ id: "2" })]).toEqual(["1:1", "2:2"])
+      yield* store.expire([projectTag.all])
+      expect([yield* project.get({ id: "1" }), yield* project.get({ id: "2" })]).toEqual(["1:3", "2:4"])
+      // A tag's arguments may hold the separator of its levels: still its own entry.
+      expect(yield* project.get({ id: "a#b" })).toBe("a#b:5")
+      yield* store.expire([projectTag({ id: "a" })])
+      expect(yield* project.get({ id: "a#b" })).toBe("a#b:5")
+    })))
+
   it(".make(badArgs) fails with InvalidQueryArgs", async () => {
     const projectTag = Query.tag("project", { id: Schema.String, org: Schema.String })
     const error = await Effect.runPromise(Effect.flip(projectTag.make({ id: 123 as unknown as string, org: "a" })))

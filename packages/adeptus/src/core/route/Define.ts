@@ -4,6 +4,7 @@ import type { RouteId } from "../Ids"
 import type { LoadFailed } from "../errors"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
+import { withGroups } from "../query/Tag"
 import { buildAction } from "./Actions"
 import type { Actions } from "./Actions"
 import { encoder } from "./Encoder"
@@ -93,7 +94,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       Matching.when(Predicate.isFunction, (factory) => factory),
       Matching.orElse((layer) => () => layer),
     ))
-  const tags = spec.tags ?? (() => [])
+  const tags = withGroups(spec.tags ?? (() => []))
   const resources = spec.resources ?? (() => ({}))
   const actionsOf = Object.freeze({ ...(spec.actions ?? (() => ({})))({ action: buildAction }) })
   const placementOf = Matching.value(spec.onLoadError ?? "origin").pipe(
