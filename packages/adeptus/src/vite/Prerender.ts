@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url"
 import { Option, Schema } from "effect"
 import type { Plugin } from "vite"
 import { directivesOf } from "../core/cache/Freshness"
-import { serverModule } from "./Dispatch"
+import { serverModule } from "../host/Dispatch"
 import { robotsOf, sitemapOf } from "./Sitemap"
 
 const pageState = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({

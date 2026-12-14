@@ -39,7 +39,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
 - `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions, ResponseHeaders, signedCookieSession, SignedSession
 - `@adeptus/core/advanced`: Renderer, Store and the other ports for tests and adapters
-- `@adeptus/core/node`: serve. `@adeptus/core/worker`: createWorker
+- `@adeptus/core/node`: serve, requestOf, send. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute, mount, mounts
 - `@adeptus/core/vite`: adeptus, routerPlugin
 - `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock

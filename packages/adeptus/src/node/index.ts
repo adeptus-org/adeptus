@@ -5,12 +5,14 @@ import { join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Option from "effect/Option"
 import * as Mime from "effect/http/Mime"
-import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
 import { IfNoneMatch, listed } from "../server/HeaderLists"
-import { requestOf, send } from "../vite/Node"
-import { serveRequest } from "../vite/Production"
+import { requestOf, send } from "../host/Node"
+import { serveRequest } from "../host/Production"
 
-export type { ServerEntry } from "../vite/Dispatch"
+export type { ServerEntry } from "../host/Dispatch"
+/** Node's request and response, as the standard ones a server entry takes and gives. */
+export { requestOf, send } from "../host/Node"
 
 export interface ServeOptions extends DispatchOptions {
   /** Directory containing the built index.html and public assets. */

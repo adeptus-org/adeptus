@@ -2,7 +2,7 @@
 // config, and several mounts combine into one entry export.
 import { expect, it } from "vitest"
 import { mount, mounts } from "../src/server/http"
-import { targetFor } from "../src/vite/Dispatch"
+import { targetFor } from "../src/host/Dispatch"
 
 const api = (name: string, released: Array<string>) => ({
   handler: async () => new Response(name),
