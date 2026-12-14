@@ -82,20 +82,20 @@ inBrowsers((current) => {
     await page.locator('[data-testid=trades][data-state=Failed]').waitFor()
     const history = await page.evaluate(() => navigation.entries().length)
     failRefresh = true
-    // The router cancels a POST navigation to run its action in place. Locator
-    // auto-wait can then wait for a document navigation that never commits.
     const state = (testid, tag) => page.waitForFunction(([id, expected]) =>
       document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected, [testid, tag])
     try {
       await state("action-feedback", "Idle")
-      await page.getByRole("button", { name: "Refresh quote" }).click({ noWaitAfter: true })
+      // The router claims the form as it is submitted: no navigation is left for the
+      // next locator action to wait for.
+      await page.getByRole("button", { name: "Refresh quote" }).click()
       await state("action-feedback", "Pending")
       release.resolve()
       // The quote service's 503 is the action's declared MarketError: a refusal.
       await state("action-feedback", "Refused")
       unavailable = false
       failRefresh = false
-      await page.evaluate(() => document.querySelector('[data-testid="retry-action"]').click())
+      await page.getByTestId("retry-action").click()
       await state("action-feedback", "Succeeded")
       await state("trades", "Ready")
       assert.equal(await page.getByTestId("retry-action").isHidden(), true)
