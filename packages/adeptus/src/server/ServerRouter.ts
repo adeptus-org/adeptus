@@ -13,7 +13,6 @@ import type { Definition } from "../dom/Definition"
 import { DEFAULT_FIRST_SCREEN_TIMEOUT, DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal, Reply } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
-import { RenderIds } from "./document/RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
 import { observer, stage } from "./ActionTiming"
@@ -310,4 +309,3 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
   }
 }
 
-export const ServerRouter = { handler, CurrentRequest, DocumentShell, RenderIds }

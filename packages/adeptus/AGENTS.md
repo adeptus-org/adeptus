@@ -37,7 +37,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core`: Route, Router, Query, Session, FormAction, Replay
 - `@adeptus/core/navigation`: layerBrowser, layerMemory
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
-- `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions, ResponseHeaders, signedCookieSession, SignedSession
+- `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter (`handler`, and `routes` for Effect's HttpRouter), DocumentShell, ServerActions, ResponseHeaders, KeptDocuments, signedCookieSession, SignedSession
 - `@adeptus/core/advanced`: Renderer, Store and the other ports for tests and adapters
 - `@adeptus/core/node`: serve, requestOf, send. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute, mount, mounts
