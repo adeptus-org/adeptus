@@ -10,28 +10,38 @@ import type { MountPoint } from "./Mount"
 import type { SearchSchema, Values } from "./Schemas"
 import type { Source } from "./Queries"
 import type { CacheKeyError } from "./Shapes"
+import { repeatedFields } from "./Search"
 import type { ErasedSpec } from "./Spec"
 
 // The key of a route's data at an address: its query's entry, its own `key`, or else the
 // address it was loaded at; and the store's key, typed by the schema it is kept with.
 
-/** The search of an address as a key sees it: the fields the route declares, each
- * once (the first, as the decoder reads it), in order of name. A tracking parameter or
- * another order is the same data. A route that declares none keeps the whole search:
- * its load may read the URL itself. */
-const searchOf = (declared: ReadonlySet<string>) => (url: URL): string => {
-  if (declared.size === 0) return url.search
-  const fields = Arr.dedupeWith([...url.searchParams].filter(([name]) => declared.has(name)), ([a], [b]) => a === b)
+/** The search fields a key reads: their names, and those written as lists. */
+interface Declared {
+  readonly names: ReadonlySet<string>
+  readonly repeated: ReadonlySet<string>
+}
+
+/** The search of an address as a key sees it: the fields the route declares, in order
+ * of name, each once (the first, as the decoder reads it) or, for a list, every value
+ * in the order given. A tracking parameter or another order of names is the same data.
+ * A route that declares none keeps the whole search: its load may read the URL itself. */
+const searchOf = ({ names, repeated }: Declared) => (url: URL): string => {
+  if (names.size === 0) return url.search
+  const fields = Arr.dedupeWith([...url.searchParams].filter(([name]) => names.has(name)), ([a], [b]) => a === b && !repeated.has(a))
+  // A stable sort: a list's values keep their order.
   const kept = new URLSearchParams(Arr.sort(fields, Order.mapInput(Order.String, ([name]: readonly [string, string]) => name)))
   return kept.size === 0 ? "" : `?${kept}`
 }
 
-/** The names of the search fields of these schemas. */
-const fieldsOf = (schemas: ReadonlyArray<SearchSchema>): ReadonlySet<string> =>
-  new Set(schemas.flatMap((schema) => Object.keys(schema.fields)))
+/** The search fields of these schemas. */
+const fieldsOf = (schemas: ReadonlyArray<SearchSchema>): Declared => ({
+  names: new Set(schemas.flatMap((schema) => Object.keys(schema.fields))),
+  repeated: repeatedFields(schemas),
+})
 
 /** The address a route itself matched, as a key. */
-const addressKey = (id: RouteId, declared: ReadonlySet<string>) => {
+const addressKey = (id: RouteId, declared: Declared) => {
   const search = searchOf(declared)
   return (url: URL) => DataKey.make(`${id}:${url.pathname}${search(url)}`)
 }
