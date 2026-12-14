@@ -91,7 +91,8 @@ inBrowsers((current) => {
       await page.getByRole("button", { name: "Refresh quote" }).click({ noWaitAfter: true })
       await state("action-feedback", "Pending")
       release.resolve()
-      await state("action-feedback", "Failed")
+      // The quote service's 503 is the action's declared MarketError: a refusal.
+      await state("action-feedback", "Refused")
       unavailable = false
       failRefresh = false
       await page.evaluate(() => document.querySelector('[data-testid="retry-action"]').click())
