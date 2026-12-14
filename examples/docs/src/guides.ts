@@ -1,0 +1,711 @@
+import type { Article } from "./article-model"
+
+/** Guides that cut across the tutorials: signing in, security, hosting, the tools
+ * around an app, and what to expect of the framework. */
+
+export const auth: Article = {
+  slug: "auth",
+  title: "Authentication and sessions",
+  summary:
+    "Sign readers in with a signed session cookie, guard private pages, tell the browser whose data it holds, and keep forms safe from other sites.",
+  group: "Server and HTTP",
+  sections: [
+    {
+      id: "model",
+      title: "How the pieces fit",
+      body: "Adeptus does not ship a user database or a password check: it gives you the places to put them and keeps three things apart.",
+      list: [
+        "**Credentials** stay in an `HttpOnly` cookie the browser sends with every request. Page code never reads them.",
+        "**Identity** is an opaque, public string such as a user ID (`SessionIdentity`). The router partitions its cache and history snapshots by it, ships it with each server render, and adopts a server render only for the same identity.",
+        "**Authorization** happens on the server, where the request is: in guards for documents and form posts, in action handlers, and in `authorize` for query endpoints. A guard in the browser only decides navigation.",
+      ],
+    },
+    {
+      id: "session-cookie",
+      title: "Keep the session in a signed cookie",
+      body: "`signedCookieSession` keeps the identity and its expiry in an HMAC-signed, `HttpOnly`, `SameSite=Lax` cookie, `Secure` over HTTPS. Build it for each request in `services` of `src/app.server.ts`. It provides `SessionIdentity` to the router and `SignedSession` to actions. The secret comes from the server's configuration and must have at least 32 characters, or the request fails with `WeakSessionSecret`. An expired or tampered cookie reads as no one.",
+      file: "src/app.server.ts",
+      code: `import { Config, Effect, Layer } from "effect"
+import { signedCookieSession } from "@adeptus/core/server"
+
+export const services = Layer.unwrap(Effect.gen(function* () {
+  const secret = yield* Config.redacted("SESSION_SECRET")
+  return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
+}))`,
+    },
+    {
+      id: "login-page",
+      title: "Declare the sign-in forms",
+      body: "The sign-in page declares two forms. `Schema.Trim` cleans the e-mail; the password is checked as given. The handlers in the next step decide what each form does.",
+      file: "src/app.ts",
+      code: `import { Effect, Schema } from "effect"
+import { FormAction, Route, Session } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const login = Page.define({
+  path: "/login",
+  actions: {
+    signIn: FormAction.define({
+      input: Schema.Struct({
+        email: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter your e-mail" })),
+        password: Schema.String.check(Schema.isNonEmpty({ message: "Enter your password" })),
+      }),
+      success: Schema.Boolean,
+      error: Schema.String,
+    }),
+    signOut: FormAction.define({ input: Schema.Struct({}), success: Schema.Boolean, error: Schema.String }),
+  },
+  view: (page, { el }) =>
+    el("section", {},
+      el("h1", { tabindex: "-1", "data-router-focus": "" }, "Sign in"),
+      el("form", { method: "post" },
+        el("input", { name: "email", type: "email", autocomplete: "username", "aria-label": "E-mail" }),
+        el("input", { name: "password", type: "password", autocomplete: "current-password", "aria-label": "Password" }),
+        el("button", page.intent("signIn"), "Sign in")),
+      el("form", { method: "post" }, el("button", page.intent("signOut"), "Sign out"))),
+})
+
+const signedIn = Effect.gen(function* () {
+  const session = yield* Session.SessionIdentity
+  if ((yield* session.current) === "") return yield* Route.redirect("/login")
+})
+
+export const account = Page.define({
+  path: "/account",
+  guard: () => signedIn,
+  view: (_, { el }) => el("h1", { tabindex: "-1", "data-router-focus": "" }, "Your account"),
+})
+
+export const app = App.define({ pages: [login, account] })`,
+    },
+    {
+      id: "login-actions",
+      subsection: true,
+      title: "Sign in and out on the server",
+      body: "`SignedSession.signIn(identity)` sets the cookie on the action's response and `signOut` expires it. Put your own password check in a server module. The settings list `email` in `fields`, so a refused native post shows the e-mail again and never echoes the password.",
+      file: "src/login.actions.server.ts",
+      code: `import { Effect } from "effect"
+import { ServerActions, SignedSession } from "@adeptus/core/server"
+import { login } from "./app"
+import { checkPassword } from "./accounts.server"
+
+export default ServerActions.forPage(login, {
+  signIn: ({ input }) => Effect.gen(function* () {
+    const user = yield* checkPassword(input.email, input.password)
+    yield* Effect.orDie((yield* SignedSession).signIn(user.id))
+    return true
+  }),
+  signOut: () => Effect.gen(function* () {
+    yield* Effect.orDie((yield* SignedSession).signOut)
+    return true
+  }),
+}, {
+  signIn: { redirect: "/account", fields: ["email"] },
+  signOut: { redirect: "/login" },
+})`,
+    },
+    {
+      id: "redirect-after-saving",
+      subsection: true,
+      title: "Redirect after saving",
+      body: "The third argument of `ServerActions.forPage` configures each intent. `redirect` is a path, or a function of the decoded success value such as `created => app.href(detail, { id: created.id })`. Only successful writes redirect. The destination must have the same origin: a fixed cross-origin path throws `InvalidDeclaration` when it is bound, and a function's cross-origin result is logged and ignored. A native form gets a `303`. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. `nativeRedirect` applies only to native forms, for a page that opens a drawer in place when JavaScript runs. Without `redirect`, a native form returns to its URL and an enhanced one revalidates the current screen.",
+    },
+    {
+      id: "guard-pages",
+      title: "Guard private pages",
+      body: "The `account` page above has a guard that reads `SessionIdentity`, which both sides have: on the server it comes from the cookie, in the browser from the identity the page was rendered for. A guard runs before the route's services and loaders, for documents, client navigations and form posts to the page. Redirect to the sign-in page when no one is signed in. Keep the real permission checks on the server, in the queries and handlers that read and write the data, because a guard cannot protect a query endpoint: endpoints have no route.",
+    },
+    {
+      id: "browser-identity",
+      title: "Tell the browser whose data it holds",
+      body: "The server ships the identity with each render, and the browser adopts that render only when its own session has the same identity. Give the generated browser entry the identity the server rendered: put it in a `PublicConfig.Service`, encode it per request from `options.config` in `src/app.server.ts`, and build the browser's session from it with `client.session` in `src/app.ts`. Only the public identity goes into the document.",
+      file: "src/identity.ts",
+      code: `import { Effect, Layer, Schema } from "effect"
+import { Session } from "@adeptus/core"
+import { PublicConfig } from "@adeptus/core/web"
+
+export class Identity extends PublicConfig.Service<Identity>()("app/Identity", Schema.String) {}
+
+// In src/app.ts: export const client = { session: browserSession }
+export const browserSession = Layer.unwrap(Effect.map(PublicConfig.read(Identity), Session.fixed))
+
+// In src/app.server.ts, with the request's identity at hand:
+// export const options = { config: (request: Request) => Identity.encode(identityOf(request)) }`,
+    },
+    {
+      id: "identity-changes",
+      subsection: true,
+      title: "Start fresh when the identity changes",
+      body: "When the identity changes, the router moves its store to the new identity: memory emptied, loads under way interrupted, history snapshots of the previous identity dropped, and the current address drawn again. With `Session.fixed`, the browser learns a new identity from the next document. Make sign-in and sign-out end with one: a native form does it by itself, and an enhanced one can load the destination as a document once the action succeeds. Follow `Session.fromRef` instead when your app can update a `SubscriptionRef` with the new public identity, as the [Sessions guide](/docs/sessions#browser-session) shows.",
+      file: "src/reload.ts",
+      code: `import { Effect } from "effect"
+import { Page } from "@adeptus/core/web"
+import { login } from "./app"
+
+// Attach with ref: reloadAfterSignIn() on the sign-in form.
+export const reloadAfterSignIn = Page.ref<HTMLFormElement>()((_, tools): Effect.Effect<void> =>
+  Effect.sync(() =>
+    tools.actionState(login, "signIn", (state) => {
+      if (state._tag === "Succeeded") location.assign("/account")
+    })))`,
+    },
+    {
+      id: "csrf",
+      title: "Forms from other sites",
+      body: "Every form action checks that the submission comes from the app's own origin, using `Origin`, then `Sec-Fetch-Site`, then `Referer`, before it runs a guard or decodes input. Another origin gets `403`. The session cookie is `SameSite=Lax`, so browsers do not send it with cross-site posts either. Behind a proxy, set `ORIGIN` to the public origin, or every form submitted from the public address is refused. On a loopback listener without `ORIGIN`, `localhost`, `127.0.0.1` and `[::1]` on the same port count as one origin.\n\nQuery endpoints answer only `GET` and `HEAD`, so they change nothing, but they return data: authorize each one with `authorize` on `queryRoute`, or `authorizeQuery` in the server entry options. Its typed failure answers `403` before the arguments are decoded. See [Security](/docs/security).",
+    },
+    {
+      id: "cookies-and-headers",
+      subsection: true,
+      title: "Set other cookies and headers",
+      body: "`ResponseHeaders` from `@adeptus/core/server` is available to actions, guards, query endpoints and the request's Layer: `append(name, value)`, `setCookie(name, value, options)` and `expireCookie(name)`. They go out with the action's `303`, JSON or `422` reply, and with a document once its first screen is drawn. A document that sets a cookie is sent `private, no-store`. Adeptus writes `content-type`, `cache-control`, `location` and `set-cookie` itself, and `append` refuses them with `ReservedHeader`.",
+    },
+  ],
+}
+
+export const security: Article = {
+  slug: "security",
+  title: "Security",
+  summary:
+    "What Adeptus does for you at each boundary—templates, forms, server data, headers and development tools—and what stays your responsibility.",
+  group: "Server and HTTP",
+  sections: [
+    {
+      id: "templates",
+      title: "What templates escape and refuse",
+      body: "Views build elements with `ui.el(tag, attributes, ...children)`. There is no API that writes raw HTML.",
+      list: [
+        "**Text and attribute values** are escaped in server HTML and set as text or attributes in the browser, so a value can never become markup.",
+        "**Tag and attribute names** are checked. A name HTML does not have fails the render with `InvalidTemplate` (`UnsupportedTag`, `InvalidAttribute`), and so does an event handler written as an attribute (`onclick`): handlers go in `on: { click }`.",
+        "**Script addresses** in attributes the browser follows (`href`, `src`, `action`, `formaction`, `xlink:href`, `data`, `poster` and similar) are written as `about:blank#blocked` when they would run script: `javascript:`, `vbscript:` or a `data:` document. `data:` images, video and audio stay. Other addresses are written as given: check the scheme of user-supplied links yourself (`https:` only, say).",
+        "**`style`** is written as given. Build it from values you control.",
+      ],
+    },
+    {
+      id: "server-data",
+      title: "What reaches the browser",
+      body: "Anything a query's success or error schema encodes, and anything in a page's `dataSchema` or `errorSchema`, is serialized into the HTML for hydration, even fields the view never draws. Keep those schemas to what the reader may see. `Schema.Redacted` fields keep a branch out of server rendering. A value its schema cannot encode answers `500` and is logged on the server; it is never sent. `PublicConfig` is public by name. Keep secrets, tokens and credentials out of query arguments and session identities: arguments appear in endpoint URLs, and identities in the document.",
+    },
+    {
+      id: "forms",
+      title: "Forms and endpoints",
+      body: "Form actions check the origin of each submission and answer `403` to another origin (see [Authentication](/docs/auth#csrf)). A submission larger than 1 MiB answers `413` before it is parsed; raise `maxFormBytes` only for the forms that upload. Invalid native posts show only the fields listed in `fields`, so passwords are never echoed. Query endpoints have no route, so no guard protects them: authorize each one with `authorize` or `authorizeQuery`, and check ownership inside the query. Every POST runs the page's guards before decoding input.",
+    },
+    {
+      id: "headers",
+      title: "Response headers and script nonces",
+      body: "Documents are `private, no-store` unless your `headers` option says otherwise, and always when they set a cookie or read a `no-store` answer. The generated server entry gives each production document a fresh script nonce and sends `Content-Security-Policy: script-src 'nonce-…'`; keep `nonce=\"__ROUTER_NONCE__\"` on your own scripts in a custom `index.html`. A static or SPA build has no server to send that header: configure CSP on your host. Pass a `headers(request, nonce)` callback to add HSTS, framing and referrer policies, and reuse the nonce in a custom policy.",
+    },
+    {
+      id: "errors",
+      title: "Error messages",
+      body: "A loader's typed error reaches the error view, which decides what to say. The default error screen describes it generically. A defect shows only \"Something went wrong loading this page.\" in production; its cause goes to the server log, and in development to the browser console, the terminal and Vite's overlay. A form action's defect answers `500` without details. Keep exception messages, stack traces and internal identifiers out of the error schemas you hydrate.",
+    },
+    {
+      id: "devtools",
+      title: "Development tools",
+      body: "DevTools, its bridge and the MCP endpoint exist only on the Vite dev server and are left out of production builds. They answer only loopback requests from the dev server's own pages, even with `vite --host`, unless you set `devtools: { remoteBridge: true }`. They can read application state and drive tabs, so use test data. `includeJournal` on a server handler sends server timing, routes and outcomes to the browser's DevTools: keep it to development. A headless token is a server-only secret: never put it in a `VITE_` variable.",
+    },
+    {
+      id: "report",
+      title: "Report a vulnerability",
+      body: "Report security issues privately as described in the repository's [security policy](https://github.com/adeptus-org/adeptus/blob/main/SECURITY.md), not in a public issue.",
+    },
+  ],
+}
+
+export const deployTargets: Article = {
+  slug: "deploy-targets",
+  title: "Deployment targets",
+  summary:
+    "Run the built app on Node behind a proxy, in a container, on Cloudflare Workers, on another Fetch runtime, or on a static host.",
+  group: "Development",
+  sections: [
+    {
+      id: "choose",
+      title: "Choose a target",
+      table: {
+        headers: ["Target", "Vite config and output"],
+        rows: [
+          ["Node.js", "`adeptus()`. `dist/server/start.mjs` serves documents, endpoints, actions and `dist/client`. See [Node behind a proxy](/docs/deploy-targets#node)."],
+          ["Cloudflare Workers", "`adeptus({ adapter: \"cloudflare\" })` with the Cloudflare plugin. The `cloudflare` template is set up. See [Cloudflare](/docs/deploy-targets#cloudflare)."],
+          ["Bun, Deno or another Fetch runtime", "`adeptus({ adapter: \"fetch\" })`. `dist/server/fetch.mjs` exports `fetch(request)`. See [Fetch runtimes](/docs/deploy-targets#fetch)."],
+          ["Static host", "`adeptus({ output: \"static\" })`. Every page is an HTML file in `dist/`. See [static hosts](/docs/deployment#static-hosts)."],
+          ["SPA host", "`adeptus({ output: \"spa\" })`. One `index.html` and a navigation fallback. See [browser-only builds](/docs/deployment#spa)."],
+        ],
+      },
+      body: "Server output (`app` and `cloudflare` templates) is needed for server rendering per request, form actions, query endpoints, sessions and script nonces. Static and SPA builds need none of them.",
+    },
+    {
+      id: "node",
+      title: "Node behind a proxy",
+      body: "`npm start` runs `node dist/server/start.mjs`. Ship `dist/`, `package.json` and the installed production dependencies (`@adeptus/core`, `effect` and your own). The server listens on `HOST` and `PORT` (`127.0.0.1:3000` by default) and prints the URL it answers for.\n\nSet `ORIGIN` to the public origin behind a proxy: redirects use it and form actions refuse submissions from any other origin. On `SIGTERM` the server stops accepting connections, waits up to 10 seconds for open responses, then cuts them and releases the app's services. It serves `dist/client/assets/` with a one-year immutable cache and other public files with `no-cache` and an `ETag`. It does not compress: let the proxy or CDN do it. Make the proxy stream responses without buffering, or streamed resources arrive only at the end.",
+      file: "Terminal",
+      code: `HOST=0.0.0.0 PORT=8080 ORIGIN=https://trails.example.com node dist/server/start.mjs`,
+    },
+    {
+      id: "docker",
+      subsection: true,
+      title: "Run it in a container",
+      body: "Build in one stage and copy the output and production dependencies into the next. Listen on all interfaces inside the container and set `ORIGIN` to the address readers use.",
+      file: "Dockerfile",
+      code: `FROM node:24-slim AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=build /app/dist ./dist
+EXPOSE 3000
+CMD ["node", "dist/server/start.mjs"]`,
+    },
+    {
+      id: "cloudflare",
+      title: "Cloudflare Workers",
+      body: "Create the project with `--template cloudflare`, or pair `adeptus({ adapter: \"cloudflare\" })` with `cloudflare()` from `@cloudflare/vite-plugin`. The Worker hands every request to `createWorker` from `@adeptus/core/worker`, which serves documents, endpoints and actions and reads static files through the `ASSETS` binding. Give the Worker the requests first and keep HTML and not-found handling to Adeptus: `htmlHandling: \"none\"`, `notFoundHandling: \"none\"` and `runWorkerFirst: true`. Deploy with the Cloudflare CLI (`npm run deploy` runs `vp build && cf deploy --prebuilt`); check the Worker name first.\n\n`createWorker(entry)` shares one entry, and its `appLayer`, across the isolate. Pass a function `(env, ctx) => entry` to build services from the Worker's bindings; the request's services then live until its response body ends (`ctx.waitUntil`).",
+      file: "worker.ts",
+      code: `import { createWorker } from "@adeptus/core/worker"
+import * as entry from "./src/.adeptus/entry.server"
+
+export default createWorker(entry)`,
+    },
+    {
+      id: "cloudflare-config",
+      subsection: true,
+      title: "Worker configuration",
+      file: "cloudflare.config.ts",
+      body: "The `cloudflare` template writes this configuration for the `cf` CLI.",
+      code: `import { bindings, defineConfig } from "cf/config"
+
+export default defineConfig({
+  worker: {
+    name: "trail-notes",
+    entrypoint: "./worker.ts",
+    compatibilityDate: "2026-12-09",
+    compatibilityFlags: ["global_fetch_strictly_public"],
+    workersDev: true,
+    env: { ASSETS: bindings.assets() },
+    assets: { htmlHandling: "none", notFoundHandling: "none", runWorkerFirst: true },
+  },
+})`,
+    },
+    {
+      id: "fetch",
+      title: "Bun, Deno and other Fetch runtimes",
+      body: "With `adeptus({ adapter: \"fetch\" })`, the build writes `dist/server/fetch.mjs`, which exports `fetch(request)` (and a default `{ fetch }`). It answers documents, query endpoints and form actions with the built shell inlined. It does not read `dist/client`: put the runtime's static file serving in front of it for `/assets/` and the other public files. The adapter is tested on Node's Fetch implementation; check your runtime's streaming and `Request.signal` behavior before relying on streamed resources.",
+      file: "server.ts · Bun",
+      code: `import { fetch as app } from "./dist/server/fetch.mjs"
+
+Bun.serve({
+  port: Number(process.env.PORT ?? 3000),
+  async fetch(request) {
+    const { pathname } = new URL(request.url)
+    const file = Bun.file("dist/client" + pathname)
+    if (pathname.startsWith("/assets/") && await file.exists()) {
+      return new Response(file, { headers: { "cache-control": "public, max-age=31536000, immutable" } })
+    }
+    return app(request)
+  },
+})`,
+    },
+    {
+      id: "static-and-spa-hosts",
+      title: "Static and SPA hosts",
+      body: "A static build writes `index.html` per page directory and a `404.html`. Configure the host to serve directory indexes, to answer missing paths with `404.html` and a 404 status, and to accept a trailing slash. A SPA build needs a fallback from every document path to `index.html`; exclude `/assets/` and your API paths from the fallback so missing files still answer 404. Neither has form actions, sessions or a CSP header from Adeptus: add headers in the host's configuration.",
+    },
+  ],
+}
+
+export const vitePlugin: Article = {
+  slug: "vite-plugin",
+  title: "Vite plugin and CLI",
+  summary:
+    "Every option of adeptus(), the combinations it refuses, what it generates, how edits reload during development, and the adeptus sync command.",
+  group: "Reference",
+  sections: [
+    {
+      id: "options",
+      title: "Options of adeptus()",
+      body: "Import `adeptus` from `@adeptus/core/vite` and put it in `plugins`. Every option is optional.",
+      table: {
+        headers: ["Option", "What it does"],
+        rows: [
+          ["`output`", "`\"server\"` (default): server rendering, `dist/client` and `dist/server`. `\"static\"`: HTML files in `dist/`. `\"spa\"`: a browser-only app in `dist/`."],
+          ["`adapter`", "For server output: `\"node\"` (default, writes `dist/server/start.mjs`), `\"fetch\"` (writes `dist/server/fetch.mjs`) or `\"cloudflare\"` (the Cloudflare plugin builds the Worker)."],
+          ["`hydrate`", "Whether the browser starts the router. On by default for server and SPA output; off for static output, which then ships no JavaScript."],
+          ["`prerender`", "For static output: the exact URLs to write. Defaults to `pagePaths` exported by `src/app.ts`, else every literal path."],
+          ["`devtools`", "`true` loads the DevTools panel and serves the bridge and MCP endpoint in development. `{ actions: true }` adds server action timings; `{ headless: { token } }` accepts headless runs; `{ remoteBridge: true }` serves the bridge beyond loopback."],
+          ["`apiPrefixes`", "Paths that belong to endpoints and are checked before static files. Replaces the default `[\"/api\", \"/_data\"]`. A page under one of them is refused with `PageUnderEndpoint`."],
+          ["`scriptNonce`", "For server output: a fresh script nonce and CSP header per production document. On by default."],
+          ["`spaDev`", "In development, serve only the endpoints and let Vite answer documents as a SPA."],
+          ["`customHost`", "Build both environments but write no Node launcher: your own host imports `dist/server/entry.server.js`."],
+        ],
+      },
+    },
+    {
+      id: "refused",
+      subsection: true,
+      title: "Combinations the plugin refuses",
+      body: "The plugin stops the build with a message for these:",
+      list: [
+        "`adapter: \"cloudflare\"` with `output` other than `\"server\"`: publish static or SPA assets directly.",
+        "`adapter: \"cloudflare\"` without the Cloudflare plugin (or Alchemy) in the Vite plugins.",
+        "`prerender` without `output: \"static\"`.",
+        "`hydrate: false` without `output: \"static\"`.",
+        "`devtools: { actions: true }` on a dev server that does not listen on a private loopback address.",
+        "A static `index.html` with scripts and `hydrate` off.",
+        "A browser import of a server module (`*.server.ts`, `src/entry.server.ts`).",
+      ],
+    },
+    {
+      id: "generated",
+      title: "What the plugin generates",
+      body: "Without your own files, the plugin generates the HTML shell (with a `<main id=\"view\">` outlet and `src/style.css` when present), the browser entry and the server entry. Add `index.html`, `src/entry.client.ts` or `src/entry.server.ts` to replace one; restart Vite after adding or removing one. The generated browser entry mounts the `app` exported by `src/app.ts`, provides the endpoints in its `queries` export and the options in its `client` export. The generated server entry reads `src/app.server.ts` (`appLayer`, `services`, `options`, `dispose`) and every `src/**/*.actions.server.ts` module's default export.",
+    },
+    {
+      id: "dev-reload",
+      subsection: true,
+      title: "What an edit reloads in development",
+      list: [
+        "**A module the browser imports** (`src/app.ts`, a view, a component): the generated browser entry disposes the mounted app and starts it again on the new code. Component state and the browser cache start over; the URL stays.",
+        "**A server module** (`src/app.server.ts`, an action module, a `.server.ts` module): the next request loads the new server entry. Its application services are released once the requests that use them end.",
+        "**Adding or removing an action module**: the plugin regenerates `src/.adeptus/` and the server imports.",
+        "**`index.html`, a custom entry added or removed, `vite.config.ts`**: restart Vite.",
+      ],
+      body: "Vite decides what each edit invalidates; Adeptus makes the swap clean on both sides.",
+    },
+    {
+      id: "cli",
+      title: "The adeptus CLI",
+      body: "`@adeptus/core` installs an `adeptus` command. `adeptus sync` writes `src/.adeptus/`: the generated server entry with every discovered action module, and `client.check.ts`. Run it before `tsc --noEmit` so TypeScript checks the server entry's requirements and the browser entry: `tsc` then reports a service a page reads in the browser that neither `client.provide` nor the endpoints in `queries` supply, and an exported endpoint of a `Query.define`. `adeptus sync --check` writes nothing and fails when the generated files are stale, for CI. Include `src/.adeptus/*.ts` in `tsconfig.json` and keep the directory out of version control.",
+      file: "package.json · scripts",
+      code: `"typecheck": "adeptus sync && tsc --noEmit"`,
+    },
+    {
+      id: "router-plugin",
+      title: "routerPlugin() for your own pipeline",
+      body: "`routerPlugin()` from `@adeptus/core/vite` only serves documents and endpoints in Vite's dev server and preview, for a project that builds its client and server itself. It takes `apiPrefixes` and `ssr: false` (endpoints only). With DevTools, put `devtoolsBridge()` from `@adeptus/devtools/vite` before it. `startSsr({ root, port })` starts that setup programmatically.",
+    },
+  ],
+}
+
+export const agents: Article = {
+  slug: "agents",
+  title: "Connect your agent",
+  summary:
+    "Give a coding agent the guides that match your installed version, and a live view of the running app through the DevTools MCP server.",
+  group: "Development",
+  sections: [
+    {
+      id: "guides",
+      title: "Point the agent at the installed guides",
+      body: "Projects from `create-adeptus` include an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point to the guides shipped inside the packages, which match the installed version:",
+      list: [
+        "`node_modules/@adeptus/core/AGENTS.md`: pages, routes, data, navigation and forms, with compiled examples.",
+        "`node_modules/@adeptus/core/skills/`: the `adeptus-core`, `adeptus-fullstack` and `adeptus-verify` skills.",
+        "`node_modules/@adeptus/ui/AGENTS.md` and its `adeptus-ui` skill, and `node_modules/@adeptus/devtools/AGENTS.md`.",
+        "`node_modules/effect/AGENTS.md` for Effect itself.",
+      ],
+    },
+    {
+      id: "skills",
+      subsection: true,
+      title: "Install the skills",
+      body: "`npx skills sync -y` links the skills of the installed packages into `.agents/skills/` and `.claude/skills/`. `npx skills add adeptus-org/adeptus` installs them from GitHub instead.",
+      file: "Terminal",
+      code: `npx skills sync -y`,
+    },
+    {
+      id: "mcp",
+      title: "Register the DevTools MCP server",
+      body: "With `adeptus({ devtools: true })` (the `app` and `spa` templates), `npm run dev` serves a Streamable HTTP MCP server at `/__adeptus/mcp` and prints its URL. The templates register it in `.mcp.json` for port 5173; change the port there if Vite picks another. Open the app in a browser tab: the tools act on connected tabs.",
+      table: {
+        headers: ["Client", "How to add it"],
+        rows: [
+          ["Claude Code", "`claude mcp add --transport http adeptus http://localhost:5173/__adeptus/mcp`, or the project's `.mcp.json`."],
+          ["`.mcp.json` (Claude Code and others that read it)", "`{ \"mcpServers\": { \"adeptus\": { \"type\": \"http\", \"url\": \"http://localhost:5173/__adeptus/mcp\" } } }`"],
+          ["Cursor", "The same `mcpServers` entry with `url` in `.cursor/mcp.json`."],
+          ["Codex CLI", "An HTTP MCP server entry for the same URL in its configuration; check your version's documentation for the exact key."],
+        ],
+      },
+    },
+    {
+      id: "tools",
+      title: "The tools",
+      body: "Every tool takes an optional `tabId` from `list_tabs`; with one tab connected, it is picked automatically.",
+      table: {
+        headers: ["Tool", "What it does"],
+        rows: [
+          ["`list_tabs`", "Read: the connected tabs and where each is."],
+          ["`get_snapshot`", "Read: a fresh router snapshot: address, screen, pending navigation and its origin, route levels, cache, optimistic overlays, Chaos Lab state."],
+          ["`get_trace`", "Read: the latest events with spans, filtered by navigation, tags, route or origin; `view: \"summary\"` for counts and failures; a cursor to page."],
+          ["`get_chain`", "Read: the causal chain of an event's `operationId` and `origin`."],
+          ["`get_bottleneck`", "Read: the critical path of the latest completed navigation."],
+          ["`get_hydration_report`", "Read: whether the browser adopted the server's HTML and data, and why not."],
+          ["`get_console`", "Read: uncaught errors, rejections and console errors and warnings."],
+          ["`get_dom`", "Read: an accessible outline of the page under a selector, without form values."],
+          ["`get_recording`, `export_vitest`", "Read: the journal as a replay recording, or a Vitest file that replays it against `src/app.ts`."],
+          ["`wait_for_idle`", "Read: waits until nothing is pending and the journal is quiet."],
+          ["`navigate`, `back`, `forward`, `reload`", "Write: move the tab and wait until the navigation ends; returns its outcome, screen and duration."],
+          ["`invalidate`", "Write: make cache keys stale, as a query's `invalidate` does."],
+          ["`set_chaos_rule`, `clear_chaos_rules`, `release_all_held`", "Write: delay, fail or hold matching loads, and undo it."],
+          ["`clear_journal`", "Write: forget the tab's retained events."],
+        ],
+      },
+    },
+    {
+      id: "loop",
+      title: "A verification loop",
+      list: [
+        "Run `npm run typecheck` and `npm test` after each change.",
+        "Open the page in a tab, call `list_tabs`, then `navigate` to the path under test.",
+        "Read `get_console` for errors and `get_dom` for what the reader sees.",
+        "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",
+        "For a slow page, `get_trace` with `view: \"summary\"`, then `get_bottleneck` and `get_chain`.",
+        "For pending and error screens, `set_chaos_rule` on the route, navigate, then `clear_chaos_rules` and `release_all_held`.",
+        "`export_vitest` saves the session as a test under `test/`: run it before and after the fix.",
+      ],
+      body: "The `adeptus-verify` skill walks an agent through the same steps.",
+    },
+    {
+      id: "webmcp",
+      title: "WebMCP in the page",
+      body: "In a browser with WebMCP support, `Devtools.layer({ webMcp: true })` registers `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` in the document itself, for agents that run in the browser. They are read-only and redacted: URLs hidden, cache keys aliased, payloads and error details left out. Registration is off by default and ends with the layer.",
+    },
+    {
+      id: "safety",
+      title: "Keep it local",
+      body: "The MCP endpoint answers only this machine's loopback requests, so a remote agent cannot reach it unless you set `devtools: { remoteBridge: true }`. Its write tools navigate tabs and inject failures: give agents a dedicated tab and test data. See [who can reach the bridge](/docs/devtools#exposure).",
+    },
+  ],
+}
+
+export const performance: Article = {
+  slug: "performance",
+  title: "Performance",
+  summary:
+    "What an Adeptus page costs to load, how to keep views out of the first chunk, how large lists and long sessions behave, and how to measure.",
+  group: "Development",
+  sections: [
+    {
+      id: "baseline",
+      title: "The baseline cost",
+      body: "A new `app` project builds to about 417 KB of JavaScript, 145 KB gzipped, for two pages. Most of it is Effect (about 187 KB before compression) and the router core (about 127 KB); the renderer, DOM outlet, cache and navigation add the rest, and the app's own code is about 1 KB. That cost is paid once: later pages add only their own code. It is in the same range as a React framework's hello world and well above a framework that compiles views away. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
+    },
+    {
+      id: "split",
+      title: "Keep views out of the first chunk",
+      body: "`Page.lazy` moves a page's view into a module of its own, loaded next to the page's data the first time it is needed, so the code never adds a step to the navigation. The page's route, schemas and loader stay in the first chunk because the router needs them to match and load. Split the views of large or rarely visited pages, and import heavy third-party libraries inside those modules or inside `Page.elementResource`.",
+      file: "src/app.ts · a lazy view",
+      code: `view: Page.lazy(async () => (await import("./report.view")).reportView),`,
+    },
+    {
+      id: "lists",
+      title: "Large lists",
+      body: "A template redraws what changed: keyed children move instead of being rebuilt, and a component that follows a ref redraws alone. Give rows a stable `key`. The renderer still describes every row it draws, so thousands of rows on one screen cost time on each redraw. Paginate through `search` (`?page=2`) or draw a window of rows from a component that follows the scroll position. `status.link(href)` keeps a reactive ref per address for as long as something follows it: follow the links a component draws, and use the `data-navigation` attribute in CSS for the rest.",
+    },
+    {
+      id: "ssr",
+      title: "Server rendering and streaming",
+      body: "The server sends the document once the first screen's essential data is ready, then streams each resource as it resolves. Put slow reads in `resources` so they do not hold the first byte. A proxy that buffers responses undoes streaming. Documents wait at most `firstScreenTimeout` (30 seconds, then `504`) for the first screen and `streamTimeout` (60 seconds) for late resources, after which the browser loads them itself.",
+    },
+    {
+      id: "cache-lifetime",
+      title: "The cache in long sessions",
+      body: "The browser's `Cache.memory` lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })`). A load nobody waits for any more is ended after a grace period. Session changes empty the cache. Prefer `staleTime` or HTTP freshness over polling: freshness controls reuse and never starts timers.",
+    },
+    {
+      id: "measure",
+      title: "Measure without DevTools",
+      body: "DevTools records every event and keeps snapshots for time travel, which costs time and memory. Measure production builds (`npm run build` and `npm start` or `npm run preview`) with DevTools off, in the browser's performance panel and with real network throttling. Use DevTools' Timeline and `get_bottleneck` to find *where* time goes, then confirm the gain on a production build.",
+    },
+  ],
+}
+
+export const troubleshooting: Article = {
+  slug: "troubleshooting",
+  title: "Troubleshooting",
+  summary: "Common errors, what each one means, and how to fix it.",
+  group: "Development",
+  sections: [
+    {
+      id: "navigation-unsupported",
+      title: "NavigationUnsupported",
+      body: "`start` fails with `NavigationUnsupported` in a browser without the Navigation API. Server-rendered and static pages stay usable as ordinary documents; the generated entry ignores the error when it hydrates. A SPA has nothing to show: catch the error and draw a message. See [browser support](/docs/navigation-drivers#browser-support).",
+    },
+    {
+      id: "empty-outlet",
+      title: "The page mounts blank",
+      list: [
+        "`RootNotFound`: the selector passed to `start` matches no element of the document.",
+        "`InvalidShell`: `index.html` lacks `<!--router-view-->` or `<!--router-tail-->`, or has them out of order.",
+        "`InvalidPages`: a route ID of the tree has no entry in `WebRouter.define({ pages })`, or a key names no route.",
+        "`PageUnderEndpoint`: a page's path is under an endpoint prefix (`/api`, `/_data`), where it could never render.",
+        "**404 on refresh in production**: the host does not forward document URLs to the server, or a static host has no directory indexes.",
+      ],
+      body: "If the page mounts blank, the error usually names the cause. With the generated entry it is written into `#view` in development.",
+    },
+    {
+      id: "hydration",
+      title: "Hydration loads the data again",
+      body: "The browser adopts the server's HTML and data only when they match: same address, same session identity, and a complete payload from the same build. Open DevTools or call `get_hydration_report`: it names the reason. Common causes are a browser session that differs from the server's (see [Authentication](/docs/auth#browser-identity)), a page whose level has no public schema (`ssr: true` with `dataSchema`), a `no-store` answer, or client and server bundles from different builds.",
+    },
+    {
+      id: "contracts",
+      title: "Contract defects",
+      list: [
+        "`QueryContractMismatch`: two readers of one cache entry declare different schemas. Give each query a unique name, or make the routes that share an entry share its data contract.",
+        "`InvalidCacheWrite`: a value could not be written under its schema, for example a loader returning a value its `dataSchema` refuses. The message names the key and the issue.",
+        "`InvalidQueryArgs`: a query's arguments do not encode with its `args` schema.",
+        "A first screen whose value its schema cannot ship answers `500`, and the server log names the query and the issue.",
+      ],
+      body: "These are defects in the app's declarations, reported as soon as the read happens.",
+    },
+    {
+      id: "invalid-template",
+      title: "InvalidTemplate",
+      body: "A view broke a rule of HTML. `reason` says which: `UnsupportedTag` (a tag HTML does not have, or one parsed by its own rules such as `script`), `InvalidAttribute` (a name HTML does not have, or `onclick` as an attribute: use `on`), `DuplicateKey` (two siblings with one `key`), `VoidChildren` (children in `input` or `img`), `NestedRegion` (a `ui.stream` inside another), `RegionInComponent` (a `ui.stream` in a component that follows refs), `UnknownResource` or `InvalidResource` (a resource the view does not have), `MissingSlot`. `detail` names the culprit.",
+    },
+    {
+      id: "playwright",
+      title: "Playwright waits after an enhanced form",
+      body: "A click on a submit button of an enhanced form starts a navigation event that the router cancels or holds, and Playwright can wait for a navigation that never comes. Click with `{ noWaitAfter: true }` and wait for what the reader sees instead, such as the status text or the new heading.",
+      file: "test/e2e.spec.ts",
+      code: `await page.getByRole("button", { name: "Save" }).click({ noWaitAfter: true })
+await page.getByRole("status").getByText("Saved").waitFor()`,
+    },
+    {
+      id: "page-inference",
+      title: "TS2769 on Page.define",
+      body: "`Page.define` has one overload per kind of loader, so a mistake in one option is reported as \"No overload matches this call\". Read the last overload's message: it is usually the one you meant. Check that `load` returns what `dataSchema` describes, that `query` returns a `Route.query(...)`, and that every `:segment` of `path` is in `params`. When a page and a component refer to each other (the component follows `status.action(page, intent)`), annotate the view's return type so TypeScript can finish inferring the page: `view: (page, ui): Page.TemplateRoot<RouterStatus> => ...`. A function given as `onLoadError` may need its parameter annotated with the loader's error type.",
+    },
+    {
+      id: "redirect-loop",
+      title: "RedirectLoop",
+      body: "A navigation followed more than five redirects in a row, or a guard redirected to the address it guards. Check guards that redirect to a page whose own guard redirects back, such as a sign-in page that requires a session.",
+    },
+  ],
+}
+
+export const comparison: Article = {
+  slug: "comparison",
+  title: "Comparison",
+  summary:
+    "How Adeptus differs from React Router, Next.js and TanStack Router, what it does not have yet, and how the published measurements were taken.",
+  group: "Reference",
+  sections: [
+    {
+      id: "shape",
+      title: "What is different",
+      table: {
+        headers: ["Topic", "Adeptus"],
+        rows: [
+          ["Data before the screen", "Waits for a destination's data before changing the screen, like React Router and Remix loaders. In Chromium the browser itself holds the navigation (precommit), so its Stop button and spinner follow it."],
+          ["Where loaders run", "A page's `load` runs on the server for the first document and **in the browser** afterwards. Server-only reads go through `Query.Service` endpoints. React Router loaders always run on the server; Next.js Server Components never run in the browser."],
+          ["Views", "Templates written with `ui.el(tag, attributes, ...children)`. No JSX, no React, Vue or Svelte interop today."],
+          ["Effects and services", "Loaders, guards and actions are Effects with typed errors; services are Effect Layers scoped to routes, requests or the app."],
+          ["Cache", "A store keyed by query and arguments, with HTTP freshness, tags and dependency tracking between queries; memory by default in the browser, none on the server."],
+          ["Testing", "The same router runs in memory with `TestClock`: navigation tests need no DOM."],
+          ["Tooling", "A DevTools panel and an MCP server for the running app."],
+        ],
+      },
+      body: "Adeptus is closest in spirit to React Router's data APIs and TanStack Router's typed search, with Effect underneath.",
+    },
+    {
+      id: "missing",
+      title: "What it does not have",
+      list: [
+        "JSX or a component model from another library. Plan to port views.",
+        "React Server Components or partial prerendering.",
+        "An image component, a font loader or built-in i18n.",
+        "A plugin ecosystem: Adeptus is pre-1.0 and its APIs can change in a minor release (see [Versioning](/docs/versioning)).",
+        "A small runtime: the baseline is about 145 KB gzipped (see [Performance](/docs/performance)).",
+      ],
+      body: "Choose another framework if any of these is essential today.",
+    },
+    {
+      id: "methodology",
+      title: "How the measurements were taken",
+      body: "The repository's comparison builds the same market app in Adeptus and Next.js App Router for production, serves both from one machine against the same local data provider with fixed delays, and drives them with Playwright: a direct visit to a detail page and a catalog → detail → Back journey, 15 alternating pairs after a warm-up pair. It records first byte, first visible price, mount signal, first streamed row and history return. Run it with `npm run qa:compare` from the workspace; the scripts live in `scripts/comparison`.\n\nThat run disabled link prefetching in Next.js and used `no-store` server fetches, while Adeptus kept its cache: choices of that experiment, not each framework's defaults. On it, the two were within a few milliseconds on first byte, first price and Back; Adeptus showed the first streamed row about 130 ms earlier and loaded less external JavaScript on that page (about 298 KiB against 457 KiB decoded). Those numbers describe those two apps on one machine, not frameworks in general. A run with each framework's defaults is planned and will replace this section.",
+    },
+  ],
+}
+
+export const versioning: Article = {
+  slug: "versioning",
+  title: "Versioning and changes",
+  summary: "What a version number promises before 1.0, which packages move together, and where to read what changed.",
+  group: "Reference",
+  sections: [
+    {
+      id: "policy",
+      title: "Before 1.0",
+      list: [
+        "A minor release (`0.2.0`) can change or remove public APIs. Its changelog entry lists each breaking change with the code to update.",
+        "A patch release (`0.2.1`) only fixes bugs, improves documentation or adds APIs.",
+        "`@adeptus/core`, `@adeptus/ui`, `@adeptus/devtools` and `create-adeptus` are released together with the same version. Install them at the same exact version: each requires its siblings at that version.",
+        "Effect is a peer dependency on the 4.2 line. A change of the supported Effect version is a minor release.",
+        "`@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.",
+        "`@adeptus/ui` is experimental and pins an exact beta of `@ui-sdk/core`.",
+      ],
+      body: "Adeptus is pre-1.0. The rules below hold until 1.0.",
+    },
+    {
+      id: "runtimes",
+      title: "Supported runtimes",
+      body: "Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (the Cloudflare template follows the `cf` CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`), current Chromium and WebKit, and Cloudflare Workers. Browsers without the Navigation API get server-rendered documents only.",
+    },
+    {
+      id: "changelog",
+      title: "Read what changed",
+      body: "The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists every release, grouped into Added, Changed, Fixed, Security and Removed. Each package's README, `AGENTS.md` and skills ship with it and match the installed version, so an upgrade brings its own guides.",
+    },
+  ],
+}
+
+export const extending: Article = {
+  slug: "extending",
+  title: "Extending Adeptus",
+  summary:
+    "The ports behind the router—history, cache, store, renderer—and what it takes to replace one.",
+  group: "Architecture",
+  sections: [
+    {
+      id: "ports",
+      title: "The ports",
+      body: "The router asks its Layer for a few services and never reaches past them. Replacing one is a matter of providing another Layer.",
+      table: {
+        headers: ["Port", "What it is for"],
+        rows: [
+          ["`Navigation` (`@adeptus/core/navigation`)", "Where history lives: `layerBrowser` (Navigation API) or `layerMemory`. A host with its own history implements the service."],
+          ["`Cache` (`@adeptus/core/cache`, `/advanced`)", "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`."],
+          ["`Store`, `Loads` (`@adeptus/core/advanced`)", "The store over the cache and the loads in flight. Tests use `Store.none`."],
+          ["`SessionIdentity` (`@adeptus/core`)", "Whose data it is: `Session.anonymous`, `fixed`, `fromRef`, or your own service."],
+          ["`ViewRenderer` (`@adeptus/core/renderer`)", "What draws the views: the template renderer by default (`@adeptus/core/renderer/template`)."],
+          ["`Renderer` (`@adeptus/core/advanced`)", "How a screen is prepared and committed: `Renderer.headless` in tests."],
+        ],
+      },
+    },
+    {
+      id: "storage",
+      title: "Keep the cache in another store",
+      body: "`Cache.storage(layer)` takes an Effect `KeyValueStore` Layer, so IndexedDB or a native host's storage only needs a `KeyValueStore` implementation. Pass it as `cache` to `start` or `WebRouter.platform`, or to `ServerRouter.handler` on the server. Persisted answers are partitioned by session identity and versioned per query.",
+    },
+    {
+      id: "renderer",
+      title: "Draw with another renderer",
+      body: "A `ViewRenderer` mounts the views of a screen into the outlet. It registers synchronous drawing with `router.subscribeRenderer(draw)`: its result says whether it drew, and a failure it returns fails the commit as a defect of that navigation. `router.forScreen(effect)` runs work that lives as long as the screen, `router.retryResource(key)` re-reads one resource, and `router.urlAt(delta)` reads the history around the current entry. A custom history adapter awaits `commit.render` to decide scrolling: preserve it on `reused`, apply the destination's policy on `replaced`, and leave it to the winner on `superseded`.",
+    },
+    {
+      id: "reference",
+      title: "Read the signatures",
+      body: "The [API reference](/docs/api-reference) is generated from the packages' type declarations and lists every export of each entry point with its signature and documentation.",
+    },
+  ],
+}
