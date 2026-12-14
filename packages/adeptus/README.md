@@ -405,6 +405,8 @@ Page screens are direct callbacks and take precedence over the matching app fall
 
 In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it. `options.queryStatus` controls the separate query endpoints.
 
+A loader that dies shows only "Something went wrong loading this page." on the screen. Its route and whole cause go to the browser console, and in `vp dev` the generated client also sends them to the terminal running Vite and to Vite's error overlay.
+
 ## Access and route services
 
 `guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
@@ -475,7 +477,7 @@ With the generated client, `adeptus({ devtools: { actions: true } })` enables lo
 
 For headless sessions, use `adeptus({ devtools: { headless: { token } } })` with a server-only token. Keep the token out of client code and variables prefixed with `VITE_`.
 
-For a custom integration, add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
+For a custom integration, add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. `navigate` waits for the navigation to end and returns its outcome; other writes return once the tab has applied them. Vite prints the MCP URL; connect with `claude mcp add --transport http adeptus <url>`.
 
 In a browser with WebMCP support, enable `Devtools.layer({ webMcp: true })` to offer `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` directly in that document. These read-only tools query the retained journal on demand. They hide URLs, replace cache keys with session-local aliases and omit event payloads and error details. Route and query names remain visible. Closing the layer removes the tools. Registration is off by default.
 

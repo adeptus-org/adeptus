@@ -258,11 +258,7 @@ export const mount = (
             onFalse: constVoid,
           })
         })),
-      refreshDiff: () => {
-        // Trigger re-read of selectedEntry so diff updates
-        void run(SubscriptionRef.update(store.selectedEntry, cur =>
-          Option.getOrUndefined(Option.map(Option.fromUndefinedOr(cur), entry => ({ ...entry })))))
-      },
+      refreshDiff: () => void run(SubscriptionRef.update(store.diffRevision, (revision) => revision + 1)),
       setPicking: (active) => void run(SubscriptionRef.set(store.picking, active)),
       setHighlightStatus: (handleId, status) => void run(store.setHighlightStatus(handleId, status)),
       setPicked: (info) => {

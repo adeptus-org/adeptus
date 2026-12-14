@@ -22,7 +22,8 @@ const decodeMessage = Schema.decodeUnknownOption(codec)
  */
 export interface ChannelPort {
   readonly send: (message: ChannelMessage) => Effect.Effect<void>
-  readonly stream: Stream.Stream<ChannelMessage>
+  /** Subscribes now, for the scope: no message sent after it returns is missed. */
+  readonly subscribe: Effect.Effect<Stream.Stream<ChannelMessage>, never, Scope.Scope>
 }
 
 interface BroadcastChannelLike {
@@ -76,7 +77,7 @@ export const openBroadcast = (
               })
             }
           }),
-        stream: Stream.fromPubSub(pubsub),
+        subscribe: Effect.map(PubSub.subscribe(pubsub), Stream.fromSubscription),
       })
     }),
   })
@@ -91,13 +92,13 @@ export const makeMemoryHub = Effect.gen(function*() {
     const id = Symbol("peer")
     return {
       send: (message) => PubSub.publish(bus, { sender: id, raw: encodeMessage(message) }).pipe(Effect.asVoid),
-      stream: Stream.fromPubSub(bus).pipe(
+      subscribe: Effect.map(PubSub.subscribe(bus), (subscription) => Stream.fromSubscription(subscription).pipe(
         Stream.filter((envelope) => envelope.sender !== id),
         Stream.filterMap((envelope) => Option.match(decodeMessage(envelope.raw), {
           onNone: () => Result.failVoid,
           onSome: Result.succeed,
         })),
-      ),
+      )),
     }
   }
   return { peer }
@@ -233,7 +234,7 @@ export const attachAppTab = (
           ),
       })
 
-    const incoming = Stream.filter(port.stream, (message) => !("tabId" in message) || message.tabId === options.tabId)
+    const incoming = Stream.filter(yield* port.subscribe, (message) => !("tabId" in message) || message.tabId === options.tabId)
     yield* Effect.forkScoped(
       Stream.runForEach(incoming, (message) =>
         Match.valueTags(message, {
@@ -313,8 +314,6 @@ export const attachAppTab = (
         })),
     )
 
-    // Ensure the forked subscription fiber is subscribed before announcing Hello.
-    yield* Effect.yieldNow
     yield* announce
     yield* Effect.addFinalizer(() => port.send({ _tag: "Bye", tabId: options.tabId }))
 
@@ -406,7 +405,7 @@ export const attachPopout = (
     })
 
     yield* Effect.forkScoped(
-      Stream.runForEach(port.stream, (message) =>
+      Stream.runForEach(yield* port.subscribe, (message) =>
         Match.valueTags(message, {
           Hello: ({ tab }) =>
             Effect.gen(function*() {
@@ -491,8 +490,6 @@ export const attachPopout = (
         })),
     )
 
-    // Ensure the forked subscription fiber is subscribed before broadcasting Discover.
-    yield* Effect.yieldNow
     yield* port.send({ _tag: "Discover", popoutId: options.popoutId })
     yield* withSelected(claim)
     yield* Effect.addFinalizer(() => release)

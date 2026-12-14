@@ -12,7 +12,7 @@ it("coalesces channel tasks from the first arrival, isolating tab histories and 
   Effect.runPromise(Effect.gen(function*() {
     const panel = { event: vi.fn(), replaceEvents: vi.fn(), snapshot: vi.fn(), setTabs: vi.fn() }
     const snapshot: Inspector.RouterInspectionSnapshot = {
-      href: "/", screen: "Ready", levels: [], cache: [], optimistic: [], held: [], rules: [],
+      href: "/", screen: "Ready", pending: null, origin: null, levels: [], cache: [], optimistic: [], held: [], rules: [],
     }
     yield* Effect.scoped(Effect.gen(function*() {
       const feed = yield* popoutFeed(panel, "old")

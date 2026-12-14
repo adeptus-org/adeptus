@@ -173,6 +173,8 @@ export interface DevtoolsStoreShape {
   readonly connections: SubscriptionRef.SubscriptionRef<ConnectionSelection>
   readonly navigationEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
   readonly selectedEntry: SubscriptionRef.SubscriptionRef<TimelineEntry | undefined>
+  /** Counts state diffs that arrived from a tab: the event view reads them again on each. */
+  readonly diffRevision: SubscriptionRef.SubscriptionRef<number>
   readonly travelling: SubscriptionRef.SubscriptionRef<number | undefined>
   readonly runStatus: SubscriptionRef.SubscriptionRef<string>
   readonly policy: SubscriptionRef.SubscriptionRef<Policy>
@@ -289,6 +291,7 @@ export const makeStore = (options: {
     const connections = yield* SubscriptionRef.make(initialConnections)
     const navigationEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
     const selectedEntry = yield* SubscriptionRef.make<TimelineEntry | undefined>(undefined)
+    const diffRevision = yield* SubscriptionRef.make(0)
     const travelling = yield* SubscriptionRef.make<number | undefined>(undefined)
     const runStatus = yield* SubscriptionRef.make("Connecting…")
     const policy = yield* SubscriptionRef.make(initialPolicy)
@@ -579,14 +582,12 @@ export const makeStore = (options: {
     })
 
     const downloadText = (filename: string, mime: string, text: string) => {
-      const view = options.document.defaultView
       const link = options.document.createElement("a")
       link.download = filename
       link.href = `data:${mime};charset=utf-8,${encodeURIComponent(text)}`
       options.document.body.append(link)
       link.click()
       link.remove()
-      void view?.navigator.clipboard?.writeText(text).catch(() => undefined)
     }
 
     return {
@@ -611,6 +612,7 @@ export const makeStore = (options: {
       connections,
       navigationEntry,
       selectedEntry,
+      diffRevision,
       travelling,
       runStatus,
       policy,

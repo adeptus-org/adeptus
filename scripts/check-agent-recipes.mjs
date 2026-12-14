@@ -99,7 +99,7 @@ try {
     export const tree = Route.tree([{ path: "/", route: Route.define({ id: "home" }) }])
   `,
   )
-  sources.set("replay.ts", Replay.toVitest({ start: "/", events: [] }, { routesImport: "./routes" }))
+  sources.set("replay.ts", Replay.toVitest({ start: "/", events: [] }, { appImport: "./routes", appExport: "tree", routes: "tree" }))
   const modules = []
   for (const [path, source] of sources) {
     const module = join(dir, path)

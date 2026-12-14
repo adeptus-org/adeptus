@@ -113,7 +113,7 @@ describe("WebMCP", () => {
         { previousKey: "key-1", nextKey: "key-1", reason: "reused" },
         { previousKey: "key-1", nextKey: null, nextRoute: null },
       ]
-      expect(result).toMatchObject({ events, trace: { spans: events.map((e) => ({ raw: [e] })) } })
+      expect(result).toMatchObject({ events, spans: events.map((_, index) => ({ events: [index] })) })
       expect(JSON.stringify(result)).not.toContain(key)
     }))))
 
@@ -132,7 +132,7 @@ describe("WebMCP", () => {
       const result = yield* Effect.promise(() => host.get("get_trace").execute())
       expect(result).toMatchObject({
         events: [{ ...sample, operationId: "op-1", parentIds: ["op-2"] }],
-        trace: { spans: [{ kind: "transport", label: "SSE #2", raw: [sample], durationMs: 0 }] },
+        spans: [{ kind: "transport", label: "SSE #2", events: [0], durationMs: 0 }],
       })
       expect(JSON.stringify(result)).not.toMatch(/secret|private|Alice/)
     }))))

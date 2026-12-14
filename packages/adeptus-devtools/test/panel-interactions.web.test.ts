@@ -25,7 +25,7 @@ const event = (seq: number): Journal.RouterEvent => ({
 })
 
 const snapshot: Inspector.RouterInspectionSnapshot = {
-  href: "/", screen: "Ready", levels: [], routes: [], cache: [], optimistic: [], held: [], rules: [],
+  href: "/", screen: "Ready", pending: null, origin: null, levels: [], routes: [], cache: [], optimistic: [], held: [], rules: [],
 }
 
 const pick = (mode: ChannelProtocol.PickedRegionInfo["override"]): ChannelProtocol.PickedElementInfo => ({

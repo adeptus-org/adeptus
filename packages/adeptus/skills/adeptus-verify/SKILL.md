@@ -71,4 +71,4 @@ The starter enables `adeptus({ devtools: true })` and registers `.mcp.json`. Sta
 
 ## Turn a recording into a test
 
-Export the failing recording from the inspector. `Replay.toVitest(recording, { routesImport, routesExport })` from `@adeptus/core` generates a Vitest file. Replace redacted fields with synthetic values, check the recording for secrets, and run the test before and after the fix.
+Export the failing recording from the inspector, or call the MCP tool `export_vitest`. `Replay.toVitest(recording)` from `@adeptus/core` generates a Vitest file that imports `app` from `../src/app`, for a test saved in `test/`; pass `{ appImport, appExport, routes }` for another layout. Replace redacted fields with synthetic values, check the recording for secrets, and run the test before and after the fix.

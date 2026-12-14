@@ -12,7 +12,7 @@ import { Owners } from "../router/session/Owners"
 import { RouterChaos } from "./Chaos"
 import { record } from "./Frames"
 import { RouterInspector } from "./Inspector"
-import type { OptimisticOverlayInfo, RouteLevelInfo, RouterHandle, RouterInspectionSnapshot } from "./Inspector"
+import type { OptimisticOverlayInfo, OriginInfo, RouteLevelInfo, RouterHandle, RouterInspectionSnapshot } from "./Inspector"
 
 type Controls = Pick<RouterHandle, "back" | "forward" | "reload"> & {
   readonly navigate: (href: string) => Effect.Effect<unknown, unknown>
@@ -38,6 +38,11 @@ const describeOverlay = ([key, overlay]: readonly [string, Overlay]): Optimistic
   }
 }
 
+const describeOrigin = (origin: NonNullable<State["origin"]>): OriginInfo => ({
+  id: origin.id, phase: origin.phase, href: origin.href, key: origin.key,
+  error: origin.error === null ? null : { _tag: origin.error._tag, message: origin.error.message },
+})
+
 /** A live snapshot reads the current screen independently of recorded history.
  * Overlay serialization and cache inspection only run on demand. */
 const snapshot = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
@@ -57,13 +62,17 @@ const snapshot = Effect.fnUntraced(function*(servicesFor: (at: Found) => Context
     }
   }
   return Effect.gen(function*(): Effect.fn.Return<RouterInspectionSnapshot> {
-    const current = now().screen
+    const router = now()
+    const current = router.screen
     const levels = [
       ...layoutsOf(current).map(layout => level(layout, "layout")),
       ...Option.toArray(pageOf(current)).map(page => level(page, "page")),
     ]
     return {
-      href: current.href, screen: current._tag, levels,
+      href: current.href, screen: current._tag,
+      pending: router.pending === null ? null : { id: router.pending.id, href: router.pending.href, key: router.pending.key },
+      origin: router.origin === null ? null : describeOrigin(router.origin),
+      levels,
       routes: flatten(routes).map(({ id, path }) => ({ id, path })),
       cache: [...(yield* cache.inspect ?? Effect.succeed([]))],
       optimistic: Array.from(yield* Ref.get(state.overlays), describeOverlay),

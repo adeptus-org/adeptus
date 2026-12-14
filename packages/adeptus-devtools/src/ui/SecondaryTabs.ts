@@ -1,5 +1,6 @@
 import { formatMs, parseReadableKey } from "../TraceLabels"
 import { toolLabels } from "../McpTools"
+import { BRIDGE_PATHS } from "../BridgeProtocol"
 import { Array as Arr, Boolean as Bool, DateTime, Effect, Option, SubscriptionRef } from "effect"
 import type { Inspector } from "@adeptus/core"
 import type { TemplateUI } from "@adeptus/core/renderer/template"
@@ -545,9 +546,9 @@ export const AgentTab = Page.component(
   },
   (_props: {}, { store }, ui, { rawEvents, snapshot, replayInfo }) => {
     const origin = globalThis.location?.origin ?? "http://localhost:5174"
-    const base = `${origin}/__adeptus/devtools`
-    const mcpUrl = `${origin}/__adeptus/mcp`
-    const mcpConfig = JSON.stringify({ mcpServers: { "adeptus": { url: mcpUrl } } }, null, 2)
+    const base = `${origin}${BRIDGE_PATHS.devtools}`
+    const mcpUrl = `${origin}${BRIDGE_PATHS.mcp}`
+    const mcpConfig = JSON.stringify({ mcpServers: { adeptus: { type: "http", url: mcpUrl } } }, null, 2)
     const toolTone = { read: "tag-pill", write: "tag-pill warn" }
     const loadReproText = (filename: string, text: string) =>
       Effect.matchEffect(decodeReproPack(text), {
@@ -588,7 +589,7 @@ export const AgentTab = Page.component(
           "Copy config",
         ),
       ),
-      ui.el("div", { class: "prop-ro" }, "With multiple tabs, choose a tabId from list_tabs. Writes are dispatched immediately. Check get_snapshot for the result."),
+      ui.el("div", { class: "prop-ro" }, `Claude Code: claude mcp add --transport http adeptus ${mcpUrl}. With multiple tabs, choose a tabId from list_tabs. Navigation tools wait for the navigation to end.`),
       ui.el(
         "div",
         { class: "mcp-tools" },
@@ -624,7 +625,7 @@ export const AgentTab = Page.component(
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields redacted automatically (email, token, password, secret)`),
+          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email)`),
           ui.el(
             "div",
             { class: "ev-actions" },
