@@ -340,7 +340,7 @@ import { Config, Effect, Layer } from "effect"
 import { signedCookieSession } from "@adeptus/core/server"
 
 export const services = Layer.unwrap(Effect.gen(function*() {
-  const secret = yield* Config.redacted("SESSION_SECRET") // at least 32 characters
+  const secret = yield* Config.Redacted("SESSION_SECRET") // at least 32 characters
   return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
 }))
 ```

@@ -2,6 +2,7 @@ import type { Article } from "./article-model"
 
 export const structure: Article = {
   slug: "directory-structure",
+  project: "trail-notes",
   title: "Directory structure",
   summary:
     "A new `app` project keeps its application code in one file. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
@@ -42,7 +43,7 @@ export const structure: Article = {
       id: "share-a-layout",
       title: "Share a layout",
       body: "In `src/app.ts`, replace the final `App.define` call to show a header on every page. The layout keeps its own view while `outlet()` displays the active child. Child pages keep their full paths, so links to them stay the same. The page with the layout’s own path becomes its index. You can also put one layout inside another.",
-      file: "src/app.ts",
+      file: "src/app.ts · replace app",
       code: `const guide = App.layout({
   path: "/",
   pages: [home, trail],

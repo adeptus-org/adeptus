@@ -17,7 +17,7 @@ export const lifecycle: Article = {
       subsection: true,
       title: "Match the URL to an article",
       body: 'In `src/paths.ts`, `/docs/:slug` maps to `articleRoute`, which decodes the final segment into `{ slug: "routes" }`. Because some static hosts automatically append a trailing slash, a second route maps `/docs/:slug/` using the exact same factory.',
-      file: "src/paths.ts",
+      file: "examples/docs/src/paths.ts",
       code: `const articleAt = <const Id extends string>(id: Id) =>
   Route.define({
     id,

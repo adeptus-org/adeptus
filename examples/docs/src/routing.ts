@@ -3,6 +3,7 @@ import type { Article } from "./article-model"
 export const routing: ReadonlyArray<Article> = [
   {
     slug: "routes",
+    project: "project-editor",
     title: "Route definitions",
     summary:
       "Build a project detail page and an editor that share a layout, with bookmarkable URLs for every tab.",
@@ -116,6 +117,7 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
   },
   {
     slug: "navigation",
+    project: "project-editor",
     title: "Navigation",
     summary:
       "Wire your routes to views, keep shared navigation mounted across child pages, and control when the address bar updates.",
@@ -294,6 +296,7 @@ export function openNotes(id: string) {
   },
   {
     slug: "data-loading",
+    project: "project-editor",
     title: "Data loading",
     summary:
       "Load the project title up front, stream its notes independently, and reuse typed queries across routes.",
@@ -416,6 +419,7 @@ export const project = Route.define({
   },
   {
     slug: "cache",
+    project: "project-editor",
     title: "Caching and invalidation",
     summary:
       "Decide which reads stick around across visits, how stale data behaves, and how a write refreshes only what changed.",
@@ -514,6 +518,22 @@ export const changeAccount = (id: string) =>
   },
   {
     slug: "actions",
+    project: "project-editor",
+    prelude: [
+      {
+        file: "src/projects.server.ts",
+        code: `import { Context, Effect } from "effect"
+import type { Project } from "./queries"
+import { Refused } from "./rename"
+
+type Write = (title: string) => Effect.Effect<typeof Project.Type, Refused>
+export class Projects extends Context.Service<Projects, { readonly rename: Write }>()("app/Projects") {}
+export const projectsFor = (_request: Request): Projects["Service"] => ({
+  rename: (title) => Effect.succeed({ id: "atlas", title }),
+})
+export const write = (request: Request, title: string) => projectsFor(request).rename(title)`,
+      },
+    ],
     title: "Actions and forms",
     summary:
       "Rename a project with a typed form, update the UI optimistically while saving, and roll back cleanly if the server says no.",
@@ -544,7 +564,7 @@ export const renameForm = FormAction.define({
         id: "page-form",
         title: "Add a server form to a page",
         body: "With `Page.define`, put the contract in `actions`. Use `page.intent` for the submit button. The name is checked against that page’s actions. Export the page and include it in your app. The server uses the same contract to check input, success and error types.",
-        file: "src/app.ts",
+        file: "src/editor.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { renameForm } from "./rename"
 
@@ -565,7 +585,7 @@ export const editor = Page.define({
         body: "In an app using `adeptus()`, default-export a group from any `src/**/*.actions.server.ts` file. The keys must match the page’s form contracts. Here `write` authenticates the request, checks permission to change the project and returns an Effect with a `Project` or a `Refused` error. Keep database access in a separate server module.\n\nVite discovers the group automatically. Only the default export of each module is read: a named export is not a binding. A form declared in a page's `actions` with no binding makes the generated server entry refuse to start with `InvalidDeclaration`, naming the page and intent, and a POST with an intent nobody binds answers 404. The app and Cloudflare starters run `adeptus sync` before TypeScript when you run `npm run typecheck`. For an existing project, include `src/.adeptus/*.ts` in your TypeScript config and run sync before type checking. Ignore the generated directory in Git.",
         file: "src/editor.actions.server.ts",
         code: `import { ServerActions } from "@adeptus/core/server"
-import { editor } from "./app"
+import { editor } from "./editor"
 import { write } from "./projects.server"
 
 export default ServerActions.forPage(editor, {
@@ -596,8 +616,9 @@ export const services = (request: Request) =>
         title: "Read files and repeated fields",
         body: "An input schema decodes the first value of each field. For uploads and repeated fields (`<select multiple>`, several checkboxes with one name), read the raw `FormData`: a server handler receives it as `formData` next to `input`, and a route `load` receives it during a submission. A submission larger than 1 MiB answers `413` before it is parsed. Raise the limit with `options = { maxFormBytes }` exported from `src/app.server.ts`, or `maxFormBytes` in `createServerEntry`, for the forms that upload files, and check each file's size and type yourself.",
         file: "src/upload.ts · reading every value",
-        code: `const tags = (form: FormData) => form.getAll("tag").filter((value) => typeof value === "string")
-const files = (form: FormData) => form.getAll("photo").filter((value) => value instanceof File)`,
+        check: "compile",
+        code: `export const tags = (form: FormData) => form.getAll("tag").filter((value) => typeof value === "string")
+export const files = (form: FormData) => form.getAll("photo").filter((value) => value instanceof File)`,
       },
       {
         id: "action-timing",
@@ -728,6 +749,7 @@ export function handleEdits(write: Write) {
   },
   {
     slug: "errors",
+    project: "project-editor",
     title: "Errors and loading",
     summary:
       "Show progress right where people are looking, and handle bad URLs, missing records, and failed requests cleanly.",

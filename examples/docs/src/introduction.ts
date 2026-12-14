@@ -6,6 +6,7 @@ import types from "../../../packages/create-adeptus/templates/tsconfig.json?raw"
 export const introduction: ReadonlyArray<Article> = [
   {
     slug: "quick-start",
+    project: "trail-notes",
     title: "Quick start",
     summary:
       "Create a two-page trail guide with server rendering, typed links, browser navigation and a navigation test. All the application code lives in one file.",
