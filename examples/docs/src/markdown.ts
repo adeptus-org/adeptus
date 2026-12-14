@@ -1,4 +1,4 @@
-import type { Article } from "./articles"
+import type { Article } from "./article-model"
 import { articleHref } from "./paths"
 
 export function markdown(article: Article, origin?: string) {
