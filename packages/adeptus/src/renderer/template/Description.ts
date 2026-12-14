@@ -7,6 +7,7 @@ import { Equal, Option, Predicate, Schema } from "effect"
 import type { Effect, Result, Scope } from "effect"
 import type { Prior } from "./Identity"
 import type { InvalidTemplate } from "./errors"
+import type { InspectedDescription } from "./Inspect"
 import type { ViewTools } from "../view/DomHost"
 import type { RegionWriter } from "../view/ViewRenderer"
 
@@ -161,6 +162,8 @@ export interface ElementDescription {
   /** True on a projected `ui.stream` region placeholder during a component's own `live.again()`
    * re-draw: tells the DOM reconciler to keep the mounted region element and its children untouched. */
   readonly preserveChildren?: boolean | undefined
+  /** What an inspector reads of it: only when described for one. */
+  readonly inspected?: InspectedDescription | undefined
 }
 export interface TextDescription {
   readonly _tag: "Text"
@@ -181,6 +184,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
     textareaValue: Schema.optional(Schema.String),
     live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
     preserveChildren: Schema.optional(Schema.Boolean),
+    inspected: Schema.optional(Schema.declare((value): value is InspectedDescription => Predicate.isObject(value))),
   }),
 ])
 
