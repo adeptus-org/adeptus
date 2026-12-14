@@ -11,7 +11,7 @@ import type { Description, ElementDescription, Handler, Live, Ref, TextDescripti
 import { identityOf, sameDefinition, type Position, type Prior } from "./Identity"
 import { liveElements } from "./LiveElements"
 import { staying } from "./Moves"
-import { MountInspection, unobserved } from "./MountInspection"
+import { Inspection, unobserved } from "./MountInspection"
 import type { MountObserver } from "./MountInspection"
 
 /**
@@ -400,7 +400,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
 
   const flush = () => { for (const ref of queued.splice(0)) ref() }
   /** Who is told what this mount does: an inspector, when one is provided. */
-  const observer: MountObserver = Option.match(Context.get(props.services, MountInspection), {
+  const observer: MountObserver = Option.match(Option.fromUndefinedOr(Context.get(props.services, Inspection)), {
     onNone: () => unobserved,
     onSome: (inspector) => inspector.observe({
       previous: previousElement,

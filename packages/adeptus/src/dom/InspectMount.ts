@@ -1,21 +1,21 @@
 /**
  * The devtools' inspection of the mounts of templates: each element a mount brings to
  * a description is registered under the handles the inspector shows (its component,
- * its template, its ref, its region), with what the inspector may do to it. Provided
- * with the inspection (`inspectionContext`); a mount with none never loads this.
+ * its template, its ref, its region), with what the inspector may do to it. Each
+ * inspection session observes the mounts drawn with it (`Inspection.observe`); a mount
+ * with none never loads this.
  */
-import { Context, Effect, Option, Result } from "effect"
+import { Effect, Option, Result } from "effect"
 import type { RegionOverrideMode } from "../core/inspector/Inspector"
 import { sameRef } from "../renderer/template/Description"
 import type { ElementDescription } from "../renderer/template/Description"
 import { inspectionIdentity } from "../renderer/template/Identity"
 import type { TemplateDescriptionMeta } from "../renderer/template/Inspect"
-import { MountInspection } from "../renderer/template/MountInspection"
-import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
-import { Inspection } from "./Inspection"
+import type { MountHooks, MountObserver } from "../renderer/template/MountInspection"
+import type { InspectionTables } from "./Inspection"
 
 /** One mount as the inspection sees it. */
-const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver => {
+export const observeMount = (inspection: InspectionTables, hooks: MountHooks): MountObserver => {
   /** Regions the inspector shows in another state than their own. */
   const overrides = new Map<Element, RegionOverrideMode>()
   /** The page template of a component drawn again by itself as that template's root:
@@ -141,13 +141,3 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
     },
   }
 }
-
-/** The inspection of every mount drawn with it. */
-export const inspectMounts = (inspection: Inspection): MountInspector => ({
-  observe: (hooks) => observeMount(inspection, hooks),
-})
-
-/** The services an inspection is provided as: the session itself, and the inspection
- * of the templates' mounts it is told by. */
-export const inspectionContext = (session: Inspection) =>
-  Context.make(Inspection, session).pipe(Context.add(MountInspection, Option.some(inspectMounts(session))))

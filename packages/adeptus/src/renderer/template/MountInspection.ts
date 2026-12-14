@@ -1,10 +1,11 @@
 /**
  * What a template's mount in a document says to an inspector, and what it lets one do:
  * the contract between the reconciler (`TemplateDom`) and the devtools' inspection
- * (`dom/InspectMount`). Nobody listens unless an inspector is provided: the mount is
- * then told to no one (`unobserved`), and the inspector's code is never loaded by it.
+ * (`dom/InspectMount`). Nobody listens unless an inspection is provided (the devtools'
+ * session, `Inspection`): the mount is then told to no one (`unobserved`), and the
+ * inspector's code is never loaded by it.
  */
-import { Context, Option } from "effect"
+import { Context, type Option } from "effect"
 import type { Description, ElementDescription, Live, Ref } from "./Description"
 
 /** What a mount lets its inspector do to the elements it owns. */
@@ -40,8 +41,9 @@ export interface MountInspector {
   readonly observe: (hooks: MountHooks) => MountObserver
 }
 
-export const MountInspection = Context.Reference<Option.Option<MountInspector>>("adeptus/template/MountInspection", {
-  defaultValue: Option.none,
+/** The inspection the mounts drawn with these services are told by, if any. */
+export const Inspection = Context.Reference<MountInspector | undefined>("adeptus/dom/Inspection", {
+  defaultValue: () => undefined,
 })
 
 /** What a mount tells when no inspector listens: nothing. */
@@ -54,4 +56,4 @@ export const unobserved: MountObserver = {
 }
 
 /** Whether an inspector listens to the mounts drawn with these services. */
-export const inspecting = (services: Context.Context<never>): boolean => Option.isSome(Context.get(services, MountInspection))
+export const inspecting = (services: Context.Context<never>): boolean => Context.get(services, Inspection) !== undefined
