@@ -13,7 +13,8 @@ import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
 import { Router } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
-import { InvalidRoutes, LoadDefect } from "../core/errors"
+import { InvalidRoutes } from "../core/errors"
+import { defectsOf } from "./DevDefects"
 import type { RouterState } from "../core/router/screen/State"
 import { RouterInspector } from "../core/inspector/Inspector"
 import * as RouterTiming from "../core/inspector/RouterTiming"
@@ -190,6 +191,16 @@ function platform<CE, CR>(
   })
 }
 
+/** A loader that died is a bug: the browser's log says which route and why, with the
+ * whole cause, once for each. The screen only says that the page failed. */
+const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<AnyRoute>> }) =>
+  router.changes.pipe(
+    Stream.flatMap((state) => Stream.fromIterable(defectsOf(state))),
+    Stream.changesWith((a, b) => a.defect === b.defect),
+    Stream.runForEach(({ defect }) => Effect.logError(`Adeptus could not load route ${defect.routeId}`, defect.cause)),
+    Effect.forkScoped,
+  )
+
 /**
  * The app's router, built and drawn on its platform: a scoped Layer of its router's
  * own service, which whoever needs it asks for (`yield* Shop`). Built, the outlet is
@@ -209,21 +220,6 @@ function platform<CE, CR>(
  * )
  * ```
  */
-/** The defects a state shows: its screen's, and a navigation's that failed where it started. */
-const defectsOf = (state: RouterState<AnyRoute>): ReadonlyArray<LoadDefect> =>
-  [state.screen._tag === "Failed" ? state.screen.error : undefined, state.linkFailure?.error]
-    .filter((error): error is LoadDefect => error instanceof LoadDefect)
-
-/** A loader that died is a bug: the browser's log says which route and why, with the
- * whole cause, once for each. The screen only says that the page failed. */
-const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<AnyRoute>> }) =>
-  router.changes.pipe(
-    Stream.flatMap((state) => Stream.fromIterable(defectsOf(state))),
-    Stream.changesWith((a, b) => a === b),
-    Stream.runForEach((defect) => Effect.logError(`Adeptus could not load route ${defect.routeId}`, defect.cause)),
-    Effect.forkScoped,
-  )
-
 const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: Options<Routes>,

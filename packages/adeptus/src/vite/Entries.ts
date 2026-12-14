@@ -28,6 +28,7 @@ if (!app?.tree) throw new Error("Export app or a default App.define(...) from sr
 export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
+import { DevDefects } from "@adeptus/core/web/advanced"
 import { Query } from "@adeptus/core"
 import { Layer } from "effect"
 ${tools ? 'import { Devtools } from "@adeptus/devtools"' : ""}
@@ -51,6 +52,9 @@ mounted.catch(error => {
   }
 })
 if (import.meta.hot) {
+  const hot = import.meta.hot
+  // A loader's defect also reaches the terminal and Vite's error overlay.
+  mounted.then(app => DevDefects.forward(app, hot), () => undefined)
   const dispose = () => mounted.then(app => app.dispose(), () => undefined)
   import.meta.hot.dispose(dispose)
   // Release the Navigation API listener before Vite calls location.reload().

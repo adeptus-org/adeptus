@@ -405,6 +405,8 @@ Page screens are direct callbacks and take precedence over the matching app fall
 
 In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it. `options.queryStatus` controls the separate query endpoints.
 
+A loader that dies shows only "Something went wrong loading this page." on the screen. Its route and whole cause go to the browser console, and in `vp dev` the generated client also sends them to the terminal running Vite and to Vite's error overlay. A server-side defect is printed by the dev server as it renders.
+
 ## Access and route services
 
 `guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
