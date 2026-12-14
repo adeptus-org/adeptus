@@ -1,4 +1,5 @@
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Option, Predicate, Schema } from "effect"
+import { constVoid } from "effect/Function"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
 import { holdsRedacted } from "../redacted"
@@ -9,16 +10,16 @@ export const actionMediaType = "application/vnd.adeptus.action+json"
 
 /** A form may only lead to a document on its own origin. Check the server's
  * destination again in the browser before letting it reach the history. */
-export function formDestination(href: string, from: URL): URL | undefined {
-  if (!URL.canParse(href, from)) return
-  const to = new URL(href, from)
-  if (to.origin === from.origin && to.protocol === from.protocol && !to.username && !to.password) return to
-}
+export const formDestination = (href: string, from: URL): Option.Option<URL> =>
+  Option.liftPredicate(href, Predicate.isString).pipe(
+    Option.flatMapNullishOr(value => URL.parse(value, from)),
+    Option.filter(to => to.origin === from.origin && to.protocol === from.protocol && !to.username && !to.password),
+  )
 
 /** The destination belongs to this submission. The action still returns its
  * decoded success to the caller and its invalidation callback. */
-export const ReceiveRedirect = Context.Reference<((to: URL) => void) | undefined>(
-  "adeptus/ReceiveFormRedirect", { defaultValue: () => undefined },
+export const ReceiveRedirect = Context.Reference<(to: URL) => void>(
+  "adeptus/ReceiveFormRedirect", { defaultValue: () => constVoid },
 )
 
 /** A transport or HTTP error, separate from the domain error declared by the form. */
@@ -26,6 +27,16 @@ export class FormRequestError extends Schema.TaggedError<FormRequestError>()("Fo
   status: Schema.Number,
   message: Schema.String,
 }) {}
+
+const acceptLocation = (headers: Headers, from: URL, invalid: () => FormRequestError) =>
+  Option.match(Option.fromNullOr(headers.get("location")), {
+    onNone: () => Effect.void,
+    onSome: href => Effect.gen(function*() {
+      const to = yield* Effect.fromOption(formDestination(href, from), invalid)
+      const receive = yield* ReceiveRedirect
+      receive(to)
+    }),
+  })
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 export interface Definition<I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec> {
@@ -94,13 +105,7 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
       }
       if (!packet.response.ok) return yield* invalid()
       const result = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(spec.success))(reply.value).pipe(Effect.mapError(invalid))
-      const href = packet.response.headers.get("location")
-      if (href !== null) {
-        const to = formDestination(href, url)
-        if (!to) return yield* invalid()
-        const receiveRedirect = yield* ReceiveRedirect
-        receiveRedirect?.(to)
-      }
+      yield* acceptLocation(packet.response.headers, url, invalid)
       return result
     }),
   }
