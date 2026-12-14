@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option } from "effect"
 import type { Stream } from "effect"
 import { JournalWriter } from "../../journal/Writer"
-import type { InitialDatum, ReceivedLate, ServerPayload, ShippedEntry } from "../../ServerPayload"
+import type { InitialDatum, ReceivedLate, ServerPayload, ShippedAction, ShippedEntry } from "../../ServerPayload"
 import { fromPorts } from "../../store/Store"
 import * as Adoption from "./Adoption"
 import { firstRead, missing, type LateDecision } from "./Arrival"
@@ -27,6 +27,9 @@ export interface Hydrate {
    * for every level that reads it, and is never kept (not in the store, its storage
    * or the history entry). One that does not decode is loaded as any other. */
   readonly initialData?: ReadonlyArray<InitialDatum>
+  /** The native form the page was drawn in answer to, when its action did not save it
+   * (`ServerPayload.action`): its action's latest run until the page sends another. */
+  readonly action?: ShippedAction
 }
 
 /** A reservation only makes sense for an identifiable stream with work to do.
