@@ -10,6 +10,7 @@ import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
 import { identityOf, inspectionIdentity, sameDefinition, type Position, type Prior } from "./Identity"
 import { liveElements } from "./LiveElements"
+import { staying } from "./Moves"
 import { inspectionIn } from "../../dom/Inspection"
 import { componentDescriptionMeta, regionDescriptionMeta, templateDescriptionMeta } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
@@ -430,47 +431,79 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     })
 
   /** Puts the wanted children in place, reusing keyed ones wherever they are and the
-   * rest where they stand; what is left over goes. */
+   * rest where they stand; what is left over goes. Of those reused, the longest run
+   * already in order stays put and only the others move (`staying`). */
   function placeChildren(parent: Element, wanted: ReadonlyArray<Description>) {
     // If the server patched this region while the client was running, release the detached fallback.
     for (const node of (knownChildren.get(parent) ?? []).filter((one) => one.parentNode !== parent)) retire(node)
-    // The common case stays in order. Only index the remaining siblings after
-    // a mismatch. Multiple outlet marks still match in document order.
+    const was = Array.from(parent.childNodes)
+    const found = matchChildren(was, wanted)
+    const placed = wanted.map((child, i) => reconcile(Option.fromNullishOr(found[i]), child))
+    const kept = new Set<Node>(placed)
+    for (const removed of was.filter((node) => !kept.has(node))) {
+      retire(removed)
+      removed.remove()
+    }
+    arrange(parent, was, placed)
+    knownChildren.set(parent, Array.from(parent.childNodes))
+  }
+
+  /** The node each wanted child is brought to, if one is there: the one in its place
+   * while the keys agree (the common case, in order), then the one of its key wherever
+   * it is. Text, and server nodes before hydration, are taken where they stand. */
+  const matchChildren = (was: ReadonlyArray<ChildNode>, wanted: ReadonlyArray<Description>): ReadonlyArray<ChildNode | undefined> => {
     const position = (child: Description) =>
       child._tag === "Element" ? identityOf(child)?.position : undefined
     const keyOf = (node: ChildNode) => {
       const old = previous.get(node)
       return old ? Option.getOrUndefined(templateKey(old)) ?? position(old) : Option.getOrUndefined(domKey(node))
     }
-    let remaining: Map<Position | undefined, ChildNode[]> | undefined
-    const candidate = (at: ChildNode | null, child: Description): Option.Option<Node> => {
-      if (!at) return Option.none()
-      if (child._tag === "Text") return Option.liftPredicate(at, isText)
+    const used = new Set<ChildNode>()
+    /** The first node not taken yet, from the place reached in order. */
+    let next = 0
+    const here = (): ChildNode | undefined => {
+      while (next < was.length && used.has(was[next] as ChildNode)) next++
+      return was[next]
+    }
+    // Only index the remaining siblings after a mismatch. Multiple outlet marks
+    // still match in document order.
+    let remaining: Map<Position | undefined, Array<ChildNode>> | undefined
+    const take = (node: ChildNode | undefined, at: ChildNode | undefined): ChildNode | undefined => {
+      if (node === undefined) return undefined
+      used.add(node)
+      if (node === at) next++
+      return node
+    }
+    return wanted.map((child) => {
+      const at = here()
+      if (at === undefined) return undefined
+      if (child._tag === "Text") return take(isText(at) ? at : undefined, at)
       const explicit = Option.getOrUndefined(templateKey(child))
-      const wanted = explicit ?? position(child)
+      const key = explicit ?? position(child)
       // Before hydration, only explicit keys are present on the server DOM.
-      if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return Option.some(at)
-      if (!remaining && keyOf(at) === wanted) return Option.some(at)
-      remaining ??= Map.groupBy(siblingsFrom(at), keyOf)
-      return Option.fromNullishOr(remaining.get(wanted)?.shift())
+      if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return take(at, at)
+      if (!remaining && keyOf(at) === key) return take(at, at)
+      remaining ??= Map.groupBy(was.slice(next).filter((node) => !used.has(node)), keyOf)
+      const same = remaining.get(key)
+      while (same !== undefined && same.length > 0 && used.has(same[0] as ChildNode)) same.shift()
+      return take(same?.shift(), at)
+    })
+  }
+
+  /** Moves the placed children into their order, leaving the longest run of those that
+   * already stand in it where they are. New ones go in where they belong. A focused row
+   * stays connected (even in browsers without Element.moveBefore): the rest move around it. */
+  const arrange = (parent: Element, was: ReadonlyArray<ChildNode>, placed: ReadonlyArray<Node>) => {
+    const before = new Map<Node, number>(was.map((node, i) => [node, i]))
+    const places = placed.map((node) => before.get(node) ?? -1)
+    const focused = document.activeElement === null ? -1 : placed.findIndex((node, i) => places[i] !== -1 && node.contains(document.activeElement))
+    const stays = staying(places, focused)
+    let anchor: Node | null = null
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const node = placed[i] as Node
+      if (!stays.has(i)) parent.insertBefore(node, anchor)
+      anchor = node
     }
-    const cursor = MutableRef.make(Option.fromNullishOr(parent.firstChild))
-    for (const child of wanted) {
-      const at = Option.getOrNull(MutableRef.get(cursor))
-      const node = reconcile(candidate(at, child), child)
-      // Keep a focused row connected (even in browsers without Element.moveBefore):
-      // what stands before it moves after it instead.
-      onlyIf(node !== at, () => Bool.match(node.parentNode === parent && node.contains(document.activeElement), {
-        onTrue: () => { for (const sibling of siblingsBefore(at, node)) parent.insertBefore(sibling, node.nextSibling) },
-        onFalse: () => void parent.insertBefore(node, at),
-      }))
-      MutableRef.set(cursor, Option.fromNullishOr(node.nextSibling))
-    }
-    for (const removed of siblingsFrom(Option.getOrNull(MutableRef.get(cursor)))) {
-      retire(removed)
-      removed.remove()
-    }
-    knownChildren.set(parent, Array.from(parent.childNodes))
   }
 
   const flush = () => { for (const ref of queued.splice(0)) ref() }
@@ -505,14 +538,6 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     },
   }
 }
-
-/** The nodes from `from` up to `to`, `to` left out: what moves after a focused row. */
-const siblingsBefore = (from: ChildNode | null, to: Node): ReadonlyArray<ChildNode> =>
-  Arr.takeWhile(siblingsFrom(from), (node) => node !== to)
-
-/** `from` and every sibling after it, read before any of them moves. */
-const siblingsFrom = (from: ChildNode | null): ReadonlyArray<ChildNode> =>
-  Arr.unfold(Option.fromNullishOr(from), (at) => Option.map(at, (node) => [node, Option.fromNullishOr(node.nextSibling)] as const))
 
 export const isDescription = (value: unknown): value is Description =>
   Predicate.isTagged(value, "Text") || Predicate.isTagged(value, "Element")
