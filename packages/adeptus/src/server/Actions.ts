@@ -461,13 +461,15 @@ declare const writerPage: unique symbol
 type Provider<P> = { readonly [writerPage]: P }
 
 // Effect identifies services by string key. Independent applications may both
-// mount "/edit". Share the key only when both calls hold the same descriptor.
+// mount "/edit". Share the key only when both calls hold the same descriptor: the WeakMap
+// only remembers the key a descriptor was given.
 const keys = new WeakMap<FormPage, Context.Service<Provider<FormPage>, Writers<FormPage, never>>>()
-let nextKey = 0
 function keyFor(page: FormPage) {
   const existing = keys.get(page)
   if (existing) return existing
-  const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>("adeptus/server/actions/" + nextKey++)
+  // Named by the page, so a missing writer says whose it is; made unique by a random
+  // suffix, so two pages at the same path never share one, with no counter to keep.
+  const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>("adeptus/server/actions:" + String(page.id) + "#" + crypto.randomUUID())
   keys.set(page, key)
   return key
 }
