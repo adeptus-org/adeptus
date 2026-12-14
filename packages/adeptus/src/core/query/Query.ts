@@ -9,7 +9,7 @@ export { entryKey, keyOf, tagOf } from "./Key"
 export { QueryTag, tag } from "./Tag"
 export type { ParameterizedTag } from "./Tag"
 export * from "./Timing"
-import type { QueryTag } from "./Tag"
+import { withGroups, type QueryTag } from "./Tag"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Placeholder, Query } from "./Types"
 export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Placeholder, PlaceholderPeek, Query, Source } from "./Types"
@@ -69,7 +69,7 @@ const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoS
   const args = argumentCodec(options.args)
   // A time of its own makes it a source that is not HTTP, unless it says otherwise.
   const staleTime = Option.fromNullishOr(options.staleTime)
-  const tags = options.tags ?? (() => [])
+  const tags = withGroups(options.tags ?? (() => []))
   return {
     name,
     args,

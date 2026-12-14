@@ -3,6 +3,7 @@ import { KeyValueStore, Persistable, Persistence } from "effect/persistence"
 import type { Random } from "effect"
 import { CountedVersion, VersionToken } from "../core/cache/CacheContract"
 import type { Codec } from "../core/cache/CacheContract"
+import { levelsOf } from "../core/query/Tag"
 
 /** How long the store keeps a value at most, whatever its response said. */
 const STORED_FOR_MILLIS = 7 * 24 * 60 * 60 * 1000
@@ -35,13 +36,9 @@ class StoreKey implements Persistable.Persistable<Codec, typeof Schema.Never> {
 /** A time as the storage keeps it: for ever is the greatest number JSON has. */
 const finite = (n: number) => Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => Number.MAX_SAFE_INTEGER })
 
-/** A key, its tags, and each prefix of the key up to a `#`: every name whose expiry
- * makes the key old. */
-export const expiryNames = (name: string, tags: Iterable<string>) => {
-  const parts = name.split("#")
-  const prefixes = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("#"))
-  return new Set([name, ...tags, ...prefixes])
-}
+/** A key, each prefix of it up to a `#`, and its tags (their groups included where
+ * they were declared): every name whose expiry makes the key old. */
+export const expiryNames = (name: string, tags: Iterable<string>) => new Set([...levelsOf(name), ...tags])
 
 /** The storage, revisions and expiry epochs of one Store session. */
 export const open = Effect.fnUntraced(function*(
