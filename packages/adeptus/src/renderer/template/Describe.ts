@@ -10,6 +10,7 @@ import type { ResourceState } from "../../core/route/Route"
 import { LoadDefect } from "../../core/errors"
 import { RouteId } from "../../core/Ids"
 import { voidTags } from "../Html"
+import { safeAttribute } from "../Urls"
 import { RegionId, regionAttributes } from "../Markers"
 import type { RenderId } from "../Markers"
 import { InvalidTemplate } from "./errors"
@@ -73,13 +74,15 @@ const written = (value: Attributes<never, unknown>[string]): Option.Option<strin
     Match.orElse(() => Option.none()),
   )
 
-const attributesOf = (attrs: Attributes<never, unknown>, excludeValue = false): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
+/** An element's attributes as written on `tag`: names checked, and each address the
+ * browser follows made inert when it would run script (`safeAttribute`). */
+const attributesOf = (tag: string, attrs: Attributes<never, unknown>, excludeValue: boolean): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
   Result.map(
     Result.all(
       Object.entries(attrs)
         .filter(([name]) => !ownedByRenderer.has(name) && !(excludeValue && name === "value"))
         .flatMap(([name, value]) => Option.toArray(Option.map(written(value), (text) => [name, text] as const)))
-        .map(([name, text]) => Result.map(decodeAttribute(name), (checked) => [checked, text] as const)),
+        .map(([name, text]) => Result.map(decodeAttribute(name), (checked) => [checked, safeAttribute(tag, checked, text)] as const)),
     ),
     (entries) => ({
       ...Object.fromEntries(entries),
@@ -175,7 +178,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     return Result.flatMap(
       Result.all({
         tag: decodeTag(node.tag),
-        attributes: attributesOf(node.attrs, textareaValue !== undefined),
+        attributes: attributesOf(node.tag, node.attrs, textareaValue !== undefined),
         children: textareaValue === undefined
           ? visitAll(node.children, inside, before)
           : Result.succeed<ReadonlyArray<Description>>(textareaValue === "" ? [] : [{ _tag: "Text", text: textareaValue }]),
