@@ -1,4 +1,5 @@
 import { Cause, Context, Deferred, Effect, Exit, FiberSet, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
+import type { Fiber, Scope } from "effect"
 import { detached } from "../../effect/services"
 import { NavigationAborted } from "../../errors"
 import type { RouterInfo } from "../../Navigation"
@@ -16,10 +17,30 @@ export interface Operation {
   readonly abandoned: Deferred.Deferred<void>
 }
 
+type Outcome = Result.Result<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
+
+/** The navigations someone waits for, by the token each carries in its `RouterInfo`. */
+export interface Operations {
+  /** Work started from the history's or a renderer's callbacks, ended with the router. */
+  readonly fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>
+  /** Starts a navigation by the token it is given, and waits for how it ends. */
+  readonly awaitOperation: (href: string, start: (token: string) => void) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
+  /** Done once whoever waits for this navigation has given it up. */
+  readonly abandonedBy: (info: RouterInfo) => Effect.Effect<void>
+  /** A guard of this attempt led to `href`: the next attempt speaks for it. */
+  readonly redirect: (info: RouterInfo, href: string, attempt: number) => Effect.Effect<void>
+  /** Tells whoever waits how its navigation ended. */
+  readonly settle: (info: RouterInfo, outcome: Outcome) => Effect.Effect<void>
+  /** Tells whoever waits that the router itself broke on its navigation. */
+  readonly breakOperation: (info: RouterInfo, cause: Cause.Cause<never>) => Effect.Effect<void>
+  /** Tells whoever waits that its navigation was aborted. */
+  readonly abortAttempt: (info: RouterInfo, href: string) => Effect.Effect<void>
+}
+
 /** The navigations someone waits for (`router.navigate`), told how each ended: the
  * whole protocol of one, from its start to its answer, through its redirects. Those
  * still waiting when the router stops are told they were aborted. */
-export const make = Effect.fnUntraced(function*() {
+export const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations, never, Scope.Scope> {
   const tokens = MutableHashMap.empty<string, Operation>()
   /** Work started from history/renderer callbacks, detached from the caller's span and ended with the router. */
   const fork = yield* detached(FiberSet.makeRuntime<never>())
@@ -70,7 +91,7 @@ export const make = Effect.fnUntraced(function*() {
     })
   const settle = Effect.fn("Router.settle")(function*(
     info: RouterInfo,
-    outcome: Result.Result<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>,
+    outcome: Outcome,
   ) {
     yield* Option.match(operationOf(info), {
       onNone: () => Effect.void,
@@ -92,10 +113,8 @@ export const make = Effect.fnUntraced(function*() {
     })
   const abortAttempt = (info: RouterInfo, href: string) =>
     settle(info, Result.fail(new NavigationAborted({ href })))
-  return { fork, awaitOperation, abandonedBy, redirect, settle, breakOperation, abortAttempt }
+  return { fork: (effect) => fork(effect), awaitOperation, abandonedBy, redirect, settle, breakOperation, abortAttempt }
 })
-
-export type Operations = Effect.Success<ReturnType<typeof make>>
 
 /** The operations that wait for a navigation's outcome: whoever asked is told how it ended. */
 export class NavigationOperations extends Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
