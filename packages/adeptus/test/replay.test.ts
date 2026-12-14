@@ -131,3 +131,16 @@ describe("a recorded session, played again", () => {
     expect(server.count).toBe(105)
   })
 })
+
+describe("outline diffs", () => {
+  it("compares long sessions in linear space, keeping the minimal change", () => {
+    const before = Array.from({ length: 20_000 }, (_, index) => `event ${index}`)
+    const after = [...before.slice(0, 10_000), "loader broken failure", ...before.slice(10_001)]
+    const diff = Replay.diffOutlines(before, after)
+    expect(diff.filter((entry) => entry.kind !== "same")).toEqual([
+      { kind: "removed", line: "event 10000" },
+      { kind: "added", line: "loader broken failure" },
+    ])
+    expect(diff).toHaveLength(20_001)
+  })
+})
