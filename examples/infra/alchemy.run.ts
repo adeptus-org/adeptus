@@ -8,7 +8,7 @@ const assets = { htmlHandling: "none", notFoundHandling: "none", runWorkerFirst:
 
 // Include the linked framework sources even when the workspace version stays the same.
 const memo = {
-  include: ["src/**", "cloud/**", "alchemy-spike/worker.ts", "public/**", "index.html", "*.ts", "package.json", "../../packages/*/src/**"],
+  include: ["src/**", "cloud/**", "alchemy/worker.ts", "public/**", "index.html", "*.ts", "package.json", "../../packages/*/src/**"],
   lockfile: true,
 }
 
@@ -26,9 +26,9 @@ export default Alchemy.Stack(
     })
     const market = yield* Cloudflare.Website.Vite("Market", {
       rootDir: "../market",
-      main: "alchemy-spike/worker.ts",
+      main: "alchemy/worker.ts",
       compatibility, assets, memo,
-      env: { DB: Cloudflare.D1.Database("Catalog", { migrations: "../market/alchemy-spike/migrations" }) },
+      env: { DB: Cloudflare.D1.Database("Catalog", { migrations: "../market/alchemy/migrations" }) },
     })
     const playground = yield* Cloudflare.Website.Vite("Playground", {
       rootDir: "../playground",

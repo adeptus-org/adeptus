@@ -30,13 +30,11 @@ On a direct visit, the server renders the summary first and streams recent trade
 | `src/app.server.ts` | The Coinbase reads as `appLayer`, built once per server, and the server `options`: a per-request memory cache and the status of a failed data request. |
 | `src/detail.actions.server.ts` | The server side of **Refresh quote**, bound with `ServerActions.bind`. It works with and without JavaScript. |
 | `src/live.ts`, `src/live.view.ts` | The live view: a page service holds the session, and the panel runs the WebSocket stream for as long as it is on screen. |
-| `src/entry.server.ts`, `src/entry.client.ts` | The entries the plugin would generate, written out so that the framework comparison and the Alchemy Worker can build the server without the plugin. The browser entry also explains what still works in a browser without the Navigation API. |
+| `src/entry.server.ts`, `src/entry.client.ts` | The entries the plugin would generate, written out so that the framework comparison in `scripts/comparison` can build the server without the plugin. The browser entry also explains what still works in a browser without the Navigation API. |
 
 ## Deploy
 
 Market is one of the public demos. Nothing in this repository deploys it automatically. Deploy it in either of these ways:
 
-- With the [shared Alchemy stack](../infra/README.md), which also creates the D1 catalog.
+- With the [shared Alchemy stack](../infra/README.md), which also creates the D1 catalog. [Market with Alchemy](alchemy/README.md) describes the Worker it deploys, which reads its catalog from Cloudflare D1.
 - With the Cloudflare CLI. From this directory, run `npx cf auth login`, then `npm run deploy`. This builds the Worker with `vp build --mode cloudflare` and deploys `cloudflare.config.ts` (Worker `adeptus-market`) to `workers.dev`.
-
-Use the [shared Alchemy stack](../infra/README.md) to deploy this app with a D1 catalog. See [Market with Alchemy](alchemy-spike/README.md) for a standalone Worker that reads its catalog from Cloudflare D1.
