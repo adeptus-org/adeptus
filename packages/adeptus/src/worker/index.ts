@@ -1,4 +1,4 @@
-import type { DispatchOptions, ServerEntry } from "../vite/Dispatch"
+import { checkPages, type DispatchOptions, type ServerEntry } from "../vite/Dispatch"
 import { serveRequest } from "../vite/Production"
 
 export type { ServerEntry } from "../vite/Dispatch"
@@ -40,6 +40,7 @@ export function createWorker<Env extends WorkerEnv = WorkerEnv, Context extends 
       const entry = typeof source === "function" ? source(env, ctx) : source
       let dispose = typeof source === "function" ? entry.dispose : undefined
       try {
+        checkPages(entry, options)
         const response = await serveRequest(
           request, entry, options, () => readShell(request, env), () => env.ASSETS.fetch(request), options.indexRedirect,
         )

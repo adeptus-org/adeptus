@@ -28,9 +28,17 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
+  /** How long a document waits for its first screen: its guards, request services
+   * and blocking loaders (30 seconds by default). Past it the request answers 504 and
+   * everything it started is interrupted and released. Forms and queries have none. */
+  readonly firstScreenTimeout?: Duration.Input
   /** Optional server action bindings (`ServerActions.bind`) dispatched automatically on
    * non-GET/HEAD requests using the same `requestLayer` as document renders. */
   readonly actions?: ReadonlyArray<Binding<ActionNeeds>>
+  /** The largest form submission an action reads, in bytes (1 MiB by default). A
+   * declared or streamed body over it is answered with 413 before it is parsed.
+   * Raise it for forms that upload files. */
+  readonly maxFormBytes?: number
   /** Typed public configuration shipped inside the SSR payload (`PublicConfig.Service`),
    * either static or derived per `Request`. Decoded on the client with the same `Schema`. */
   readonly config?: ConfigInput | ((request: Request) => ConfigInput)
@@ -40,6 +48,11 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * reads for the rest of it. One that fails to be built answers the request with a
    * 500; what else it needs, the handler needs. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
+  /** The MemoMap of the application's services (a `ManagedRuntime`'s `memoMap`). Each
+   * request builds its `requestLayer` in a child of it: a Layer the application already
+   * built is reused, not built again, and what the request builds is released with it.
+   * `createServerEntry` passes the one of its `appLayer`. */
+  readonly appMemoMap?: Layer.MemoMap
   /** Include server event timing, routes and outcomes in the devtools timeline.
    * Loader values, errors, stack traces and private keys stay out of the journal sent to the browser. */
   readonly includeJournal?: boolean

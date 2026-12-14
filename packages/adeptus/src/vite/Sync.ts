@@ -33,29 +33,43 @@ function bindings(files: ReadonlyArray<string>) {
 }
 
 function entry(configured: boolean) {
-  return `import { createServerEntry } from "@adeptus/core/server"
+  return `import { createServerEntry, type ServerCheck } from "@adeptus/core/server"
 import * as source from "../app"
 import { actions } from "./actions.server"
 ${configured ? `import * as server from "../app.server"
 import { Layer } from "effect"
 
-const defaults = { services: Layer.empty, options: {}, dispose: undefined }
-const { services, options, dispose } = { ...defaults, ...server }
+const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, dispose: (): void | Promise<void> => undefined }
+const { appLayer, services, options, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
-export { dispose }
-` : ""}
+type Provided = Layer.Success<typeof appLayer> | Layer.Success<ReturnType<typeof requestLayer>>
+` : "type Provided = never\n"}
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
+const target = app ?? main
 
-export const { render, handleRequest, apiPrefixes } = createServerEntry(app ?? main, {
+/** Names the services that pages, queries and actions read and src/app.server.ts does not provide. */
+export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided> = "ok"
+
+const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
-  ${configured ? "...options, requestLayer, " : ""}queries, actions,
+  ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
+export const { render, handleRequest, apiPrefixes, pages } = entry
+${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
+export const dispose = () => entry.dispose().finally(release)` : "export const dispose = entry.dispose"}
 `
 }
+
+/** Never imported or bundled: tsc reports here a service or query the browser lacks. */
+const clientCheck = `import type { ClientCheck } from "@adeptus/core/vite"
+import type * as source from "../app"
+
+export const client: ClientCheck<typeof source> = "ok"
+`
 
 const info = (path: string) => lstatSync(path, { throwIfNoEntry: false })
 
@@ -73,8 +87,10 @@ export function syncActions(root: string, check = false) {
   const generated = !manual && (files.length > 0 || configured)
   // The Worker imports this stable path even after the app adds a custom entry.
   const forward = manual && info(join(root, "worker.ts"))?.isFile()
+  // The generated browser entry composes src/app.ts: tsc checks it through this file.
+  const checked = !!info(join(src, "app.ts"))?.isFile() && !info(join(src, "entry.client.ts"))
   const existing = info(dir)
-  if (!existing && !generated && !forward && !files.length) return false
+  if (!existing && !generated && !forward && !checked && !files.length) return false
   if (existing && !existing.isDirectory()) throw new Error("Expected a generated source directory: " + dir)
 
   const pending = new Map<string, string | undefined>()
@@ -94,6 +110,7 @@ export function syncActions(root: string, check = false) {
   }
   plan("actions.server.ts", generated || files.length ? bindings(files) : undefined)
   plan("entry.server.ts", generated ? entry(configured) : forward ? 'export * from "../entry.server"\n' : undefined)
+  plan("client.check.ts", checked ? clientCheck : undefined)
   if (check && pending.size) throw new Error("Generated server files are stale. Run adeptus sync.")
   if (!existing) mkdirSync(dir)
   for (const [path, output] of pending) {

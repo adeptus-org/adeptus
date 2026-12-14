@@ -4,7 +4,7 @@ import { createServer as createHttpServer } from "node:http"
 import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
-import { dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
+import { checkPages, dispatch, fileLike, respond, targetFor, type DispatchOptions } from "./Dispatch"
 import { eligible, localHost, observe } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
 import { requestOf, send } from "./Node"
@@ -13,6 +13,7 @@ import { applicationPlugins, type AdeptusOptions } from "./Application"
 export { dispatch, type DispatchOptions, type ServerEntry } from "./Dispatch"
 export { requestOf, send } from "./Node"
 export type { AdeptusOptions }
+export type { ClientCheck } from "./ClientCheck"
 
 /** Application defaults for development, build and preview. */
 export function adeptus(options: AdeptusOptions = {}): Array<PluginOption> {
@@ -38,6 +39,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = requestOf(incoming, outgoing, url)
         await host.use(async entry => {
+          checkPages(entry, options)
           if (request.signal.aborted) return
           await send(await dispatch(request, entry, () => template(url), options), outgoing, request.signal)
         })
@@ -50,6 +52,8 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
       }
     })
   })
+  // Map the entry's stack traces to its source, as the plugin does.
+  process.setSourceMapsEnabled(true)
   const vite = await createServer({
     root, server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error",
     // Keep project middleware first, then endpoints, then Vite's static files.
@@ -129,6 +133,7 @@ const middleware = (
     if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
     if (target === "pass" && (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))) return next()
     await host.use(async entry => {
+      checkPages(entry, options)
       const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
       if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
       const request = requestOf(incoming, outgoing, url)
@@ -154,6 +159,10 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
   const ssrPlugin: Plugin = {
     name: "router-ssr",
     configureServer(server) {
+      // Vite evaluates the server entry with inline source maps. Node applies them to
+      // stack traces, so a logged defect points at the source line, as Vite's own
+      // module runner does with its "node" interceptor.
+      process.setSourceMapsEnabled(true)
       if (server.config.server.middlewareMode) return
       const path = resolve(server.config.root, options.template ?? "index.html")
       const load = options.loadTemplate ?? (() => readFile(path, "utf8"))

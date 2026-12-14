@@ -4,7 +4,7 @@ import { InvalidDeclaration, validationIssues } from "../core/errors"
 import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
-import { intentOf } from "../core/route/Actions"
+import { intentOf, issuesOf, type FieldIssue } from "../core/route/Actions"
 import type { ActionFields, AnyRoute, DecodedAddress, FormContract, FormFields, GivenAt, GivesOf, IdOf, LevelServicesOf, IntentOf, ParamsOf, RouteTree, SearchOf } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
@@ -12,6 +12,8 @@ import { errorStatus } from "./http/ErrorStatus"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
+import { DEFAULT_MAX_FORM_BYTES, readForm } from "./FormBody"
+import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -37,7 +39,12 @@ interface Options<E, A> extends Redirects<A> {
 }
 const execute = Symbol("adeptus/server/dispatchForm")
 
-type Submit<R> = (at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
+/** How much a form submission may weigh before it is parsed. */
+export interface FormLimits {
+  readonly maxFormBytes: number
+}
+
+type Submit<R> =(at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
 
 class Binding<R, Owner extends AnyRoute = AnyRoute> {
   readonly #submit: Submit<R>
@@ -97,34 +104,62 @@ const redirect = (location: Option.Option<string>) => Option.match(location, {
   onSome: location => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
 })
 
-/** Native forms always navigate. An enhanced reply carries a destination only when requested. */
+// Static destinations are checked against a stand-in origin when they are bound.
+const anyOrigin = new URL("http://adeptus.invalid/")
+
+/** A fixed destination must be a path of this app, before any submission can commit a write. */
+function checkDestinations(api: BindApi, options: Redirects<never>) {
+  for (const to of [options.redirect, options.nativeRedirect]) {
+    if (Predicate.isString(to) && Option.isNone(formDestination(to, anyOrigin))) {
+      throw new InvalidDeclaration({ api, reason: "path-not-same-origin", subject: to })
+    }
+  }
+}
+
+/** Native forms always navigate. An enhanced reply carries a destination only when requested.
+ * A destination chosen from the result is known only after the write: one that leaves this
+ * origin is dropped with a warning, and the saved submission answers as if it had none. */
 function afterSave<A>(request: Request, enhanced: boolean, options: Redirects<A>, result: A, codec: Schema.Codec<A, unknown>) {
-  const location = (destination: Destination<A>) => Match.value(destination).pipe(
-    Match.when(Predicate.isFunction, choose => choose(result)),
-    Match.orElse(href => href),
-    href => locationOf(href, request),
-  )
-  const send = (location?: string) => Effect.map(
+  const location = (destination: Destination<A>) => {
+    const href = Predicate.isFunction(destination) ? destination(result) : destination
+    return Option.match(locationOf(href, request), {
+      onSome: Effect.succeedSome,
+      onNone: () => Effect.as(
+        Effect.logWarning(`A form redirect left this origin and was dropped after the action saved: ${JSON.stringify(href)}`),
+        Option.none<string>(),
+      ),
+    })
+  }
+  const send = (location: Option.Option<string>) => Effect.map(
     Schema.encodeEffect(Schema.toCodecJson(codec))(result).pipe(Effect.orDie),
-    value => json("Success", value, 200, location),
+    value => json("Success", value, 200, Option.getOrUndefined(location)),
   )
+  const here = locationOf(request.url, request)
   return Bool.match(enhanced, {
-    onFalse: () => Effect.succeed(redirect(location(options.nativeRedirect ?? options.redirect ?? request.url))),
+    onFalse: () => Effect.map(location(options.nativeRedirect ?? options.redirect ?? request.url),
+      (to) => redirect(Option.orElse(to, () => here))),
     onTrue: () => Option.match(Option.fromUndefinedOr(options.redirect), {
-      onNone: send,
-      onSome: to => Option.match(location(to), { onSome: send, onNone: () => Effect.succeed(invalidRedirect()) }),
+      onNone: () => send(Option.none()),
+      onSome: to => Effect.flatMap(location(to), send),
     }),
   })
 }
 
-/** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
-function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
+/** A retryable native form. Only app-declared fields are shown, with the issues the
+ * input schema found in them, the same `issues` an enhanced form's status carries.
+ * Issues of other fields are counted, never echoed: they may hold submitted secrets. */
+function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<FieldIssue>) {
   const url = new URL(request.url)
-  const fields = names.map(name => {
-    const invalid = issues.includes(name)
-    return `<label>${escapeText(name)} <input name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${invalid ? ' aria-invalid="true"' : ''}>${invalid ? ' <span>Invalid value.</span>' : ''}</label>`
+  const fields = names.map((name, index) => {
+    const own = issuesOf(issues, name)
+    const id = "field-" + index
+    const described = own.length > 0 ? ` aria-invalid="true" aria-describedby="${id}-issues"` : ""
+    const said = own.length > 0 ? `<span id="${id}-issues">${own.map(issue => escapeText(issue.message)).join(" ")}</span>` : ""
+    return `<p><label for="${id}">${escapeText(name)}</label> <input id="${id}" name="${escapeAttribute(name)}" value="${escapeAttribute(Option.getOrElse(Rec.get(values, name), () => ""))}"${described}> ${said}</p>`
   }).join("")
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
+  const hidden = issues.filter(issue => !names.some(name => issue.path[0] === name)).length
+  const summary = hidden > 0 ? ` ${hidden} other ${hidden === 1 ? "value was" : "values were"} not valid.` : ""
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Check the form</title><main><h1>Check the form</h1><p role="alert">The submitted values could not be saved.${summary}</p><form method="post" action="${escapeAttribute(url.href)}">${fields}<button name="intent" value="${escapeAttribute(intent)}">Submit</button></form></main></html>`
   return new Response(html, { status: 422, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } })
 }
 
@@ -159,19 +194,20 @@ export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
   if (Predicate.isFunction(formOrRun)) {
     const forms = route[pageForms]
     if (forms && Object.hasOwn(forms, intent) && !Predicate.isFunction(runOrOptions)) {
-      return bindForm(route, intent, forms[intent], formOrRun, runOrOptions)
+      return bindForm("ServerActions.bind", route, intent, forms[intent], formOrRun, runOrOptions)
     }
   } else if (Predicate.isFunction(runOrOptions)) {
-    return bindForm(route, intent, formOrRun, runOrOptions, options)
+    return bindForm("ServerActions.bind", route, intent, formOrRun, runOrOptions, options)
   }
   throw new InvalidDeclaration({ api: "ServerActions.bind", reason: "contract-mismatch", subject: intent })
 }
 
 function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
-  route: Rt, intent: string, definition: Definition<I, A, E>,
+  api: BindApi, route: Rt, intent: string, definition: Definition<I, A, E>,
   run: Run<Rt, Definition<I, A, E>, R>,
   options: Options<E["Type"], A["Type"]> = {},
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt> {
+  checkDestinations(api, options)
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
     Effect.fnUntraced(function*(at: GuardedAddress, enhanced: boolean) {
@@ -182,7 +218,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       if (Result.isFailure(decoded)) {
         return Bool.match(enhanced, {
           onTrue: () => problem("Invalid form fields", 422),
-          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue).flatMap((issue) => issue.path.slice(0, 1))),
+          onFalse: () => invalid(at.request, intent, values, fields, validationIssues(decoded.failure.issue)),
         })
       }
       const { match: { params, search }, request, formData } = at
@@ -206,26 +242,41 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
     }))
 }
 
+const loopbackNames = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+/** The same listener, by name: on a loopback address, `localhost`, `127.0.0.1` and
+ * `[::1]` with the same scheme and port all reach this server. Anywhere else the
+ * origin must be exact. */
+const sameListener = (from: URL, to: URL) =>
+  from.origin === to.origin || (loopbackNames.has(from.hostname) && loopbackNames.has(to.hostname) &&
+    from.protocol === to.protocol && from.port === to.port)
+
+const originOf = (value: string) => Option.fromNullOr(URL.parse(value))
+
 /** Native forms carry Origin. A same-origin Fetch Metadata header or Referer also works for hosts that omit it. */
 function sameOrigin(request: Request) {
   const url = new URL(request.url)
   const origin = Option.fromNullOr(request.headers.get("origin"))
   const site = request.headers.get("sec-fetch-site")
-  const referer = Option.filter(Option.fromNullOr(request.headers.get("referer")), value => URL.canParse(value))
+  const referer = Option.flatMap(Option.fromNullOr(request.headers.get("referer")), originOf)
   return Match.value({ site, origin }).pipe(
     Match.when({ site: "cross-site" }, () => false),
-    Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.contains(origin, url.origin)),
+    Match.when(({ origin }) => Option.isSome(origin), ({ origin }) => Option.exists(Option.flatMap(origin, originOf), (from) => sameListener(from, url))),
     Match.when({ site: "same-origin" }, () => true),
-    Match.orElse(() => Option.exists(referer, (from) => new URL(from).origin === url.origin)),
+    Match.orElse(() => Option.exists(referer, (from) => sameListener(from, url))),
   )
 }
+
+/** Refused with what an operator needs: the origin this server expected. */
+const crossOrigin = (request: Request) =>
+  problem(`Cross-origin submission refused. This server expects forms from ${new URL(request.url).origin}; set ORIGIN to the app's public origin when it runs behind a proxy.`, 403)
 
 /** The caller owns the store and scope. Registration checks the exact descriptor
  * before its branch Layers can supply the services counted by ActionNeeds. */
 export function dispatcher<Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
-  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+  tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits,
 ): (request: Request) => Effect.Effect<Response, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
-export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>) {
+export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>, limits: FormLimits) {
   Result.getOrThrow(validateRoutes(rootsOf(tree)))
   const registered = new Map<AnyRoute, Map<string, Binding<R>>>()
   for (const binding of bindings) {
@@ -240,14 +291,19 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
   }
   const dispatch = Effect.fn("ServerActions.dispatch")(function*(request: Request) {
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } })
-    if (!sameOrigin(request)) return problem("Cross-origin submission refused", 403)
+    if (!sameOrigin(request)) return crossOrigin(request)
     const url = new URL(request.url)
     const chain = yield* stage(request, "match", addressChain(rootsOf(tree), url))
     if (Option.isNone(chain)) return problem("Unknown route", 404)
     const { layouts, page } = chain.value
     if (!isDecoded(page)) return problem("Invalid address", 400)
-    const body = yield* Effect.result(stage(request, "body", Effect.tryPromise({ try: () => request.formData(), catch: () => undefined })))
-    if (Result.isFailure(body)) return problem("Invalid form data", 400)
+    const body = yield* Effect.result(stage(request, "body", readForm(request, limits.maxFormBytes)))
+    if (Result.isFailure(body)) {
+      return Match.valueTags(body.failure, {
+        FormTooLarge: ({ limit }) => problem(`Form submission larger than ${limit} bytes`, 413),
+        UnreadableForm: () => problem("Invalid form data", 400),
+      })
+    }
     const formData = body.success
     const intentOpt = intentOf(formData)
     if (Option.isNone(intentOpt)) return problem("Missing action", 400)
@@ -274,13 +330,39 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
   return (request: Request) => Effect.provideService(dispatch(request), CurrentTree, Option.some(tree))
 }
 
+interface Placed {
+  readonly descriptor: AnyRoute & Partial<WithForms<Definitions>>
+  readonly path: string
+  readonly children: ReadonlyArray<Placed>
+}
+
+/** Refuse a tree with a form no binding serves: a native POST to it would be a 404.
+ * A form is one declared in a page's `actions` object (`FormAction.define`). */
+export function requireEveryForm(tree: { readonly mounted: ReadonlyArray<Placed> }, bindings: ReadonlyArray<Binding<unknown>>): void {
+  const visit = (placed: Placed): void => {
+    for (const intent of Object.keys(placed.descriptor[pageForms] ?? {})) {
+      if (!bindings.some((binding) => binding.route === placed.descriptor && binding.intent === intent)) {
+        throw new InvalidDeclaration({ api: "ServerActions.handler", reason: "missing-handler", subject: `the form ${intent} of ${placed.path}` })
+      }
+    }
+    placed.children.forEach(visit)
+  }
+  tree.mounted.forEach(visit)
+}
+
 /** Standalone form handler. Only this entry point needs a fresh default store.
- * The integrated handler supplies its request's configured store instead. */
+ * The integrated handler supplies its request's configured store instead.
+ * Submissions over `maxFormBytes` (1 MiB by default) are answered with 413. */
 export const handler = <Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
-  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+  tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits = { maxFormBytes: DEFAULT_MAX_FORM_BYTES },
 ) => {
-  const dispatch = dispatcher(tree, bindings)
-  return (request: Request) => runRequest(request, dispatch(request)).pipe(
+  const dispatch = dispatcher(tree, bindings, limits)
+  return (request: Request) => Effect.gen(function*() {
+    const headers = yield* collectHeaders
+    const response = yield* runRequest(request, Effect.provideService(dispatch(request), ResponseHeaders, headers.service))
+    yield* headers.writeTo(response.headers)
+    return response
+  }).pipe(
     Effect.catchCause(unlessInterrupted(cause =>
       Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)))),
   )
@@ -305,6 +387,7 @@ type Groupable<P extends FormPage> = [Names<P>] extends [never] ? never
   : unknown
 
 type GroupApi = "ServerActions.forPage" | "ServerActions.service"
+type BindApi = GroupApi | "ServerActions.bind"
 function intents(api: GroupApi, page: FormPage, settings: Settings<FormPage>, handlers?: Writers<FormPage, unknown>) {
   const forms = page[pageForms]
   const names = Object.keys(forms ?? {})
@@ -332,7 +415,7 @@ export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, 
 export function forPage(page: FormPage, handlers: Writers<FormPage, unknown>, settings: Settings<FormPage> = {}): unknown {
   const api = "ServerActions.forPage"
   return intents(api, page, settings, handlers).map(name =>
-    bindForm(page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
+    bindForm(api, page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
 }
 
 declare const writerPage: unique symbol
@@ -363,7 +446,7 @@ export function service(page: FormPage, settings: Settings<FormPage> = {}): unkn
   const names = intents(api, page, settings)
   const Key = keyFor(page)
   const bindings = names.map(name =>
-    bindForm(page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
+    bindForm(api, page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
       Object.hasOwn(settings, name) ? settings[name] : undefined))
   return { Key, bindings }
 }

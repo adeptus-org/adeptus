@@ -36,12 +36,23 @@ it("serves only built files, keeps the shell private and uses the public origin 
     clientDir: pathToFileURL(clientDir), port: 0, host: "127.0.0.1", origin: publicOrigin,
   })
   const origin = "http://127.0.0.1:" + server.port
+  expect(server.url).toBe(publicOrigin + "/")
   try {
     const page = await fetch(origin + "/about?q=1")
     expect(await page.text()).toBe("<main>https://example.org/about?q=1</main>")
     const file = await fetch(origin + "/assets/site.js?v=2")
     expect(file.headers.get("content-type")).toContain("javascript")
     expect(await file.text()).toBe("loaded()")
+    // Hashed build files are kept for good; other public files are revalidated.
+    expect(file.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
+    const robots = await fetch(origin + "/robots.txt")
+    await robots.text()
+    expect(robots.headers.get("cache-control")).toBe("public, no-cache")
+    const etag = robots.headers.get("etag") ?? ""
+    expect(etag).toMatch(/^W\/"/)
+    const again = await fetch(origin + "/robots.txt", { headers: { "if-none-match": etag } })
+    expect(again.status).toBe(304)
+    expect(await again.text()).toBe("")
     expect(await (await fetch(origin + "/robots.txt")).text()).toBe("public")
     expect(await (await fetch(origin + "/reports.json")).json()).toBe("live")
     for (const path of ["/assets/missing.css", "/.env", "/link.txt", "/%2e%2e%2fprivate.txt", "/api/missing"]) {
@@ -57,6 +68,33 @@ it("serves only built files, keeps the shell private and uses the public origin 
     await Promise.all([server.close(), server.close()])
   }
   expect(dispose).toHaveBeenCalledTimes(1)
+})
+
+it("cuts responses still open at the shutdown deadline, then disposes", { timeout: 5_000 }, async ({ onTestFinished }) => {
+  const clientDir = await mkdtemp(join(tmpdir(), "adeptus-drain-"))
+  onTestFinished(() => rm(clientDir, { recursive: true, force: true }))
+  await writeFile(join(clientDir, "index.html"), shell)
+  const aborted = vi.fn()
+  const dispose = vi.fn()
+  const started = Promise.withResolvers<void>()
+  // A document that never ends until its request is aborted.
+  const stuck: ServerEntry = {
+    render: (request) => new Promise<Response>((_, reject) => {
+      started.resolve()
+      request.signal.addEventListener("abort", () => {
+        aborted()
+        reject(new Error("aborted"))
+      })
+    }),
+    dispose,
+  }
+  const server = await serve(stuck, { clientDir, port: 0, host: "127.0.0.1", shutdownTimeout: 50 })
+  const pending = fetch("http://127.0.0.1:" + server.port + "/slow").catch(() => undefined)
+  await started.promise
+  await server.close()
+  expect(aborted).toHaveBeenCalledOnce()
+  expect(dispose).toHaveBeenCalledOnce()
+  await pending
 })
 
 it("releases services on failed startup", async ({ onTestFinished }) => {

@@ -37,7 +37,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core`: Route, Router, Query, Session, FormAction, Replay
 - `@adeptus/core/navigation`: layerBrowser, layerMemory
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
-- `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions
+- `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions, ResponseHeaders, signedCookieSession, SignedSession
 - `@adeptus/core/advanced`: Renderer, Store and the other ports for tests and adapters
 - `@adeptus/core/node`: serve. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute, mount
@@ -148,7 +148,7 @@ test("keeps the trail list until the notes arrive", () =>
 
 ## Save a form on the server
 
-Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies as `services` from `src/app.server.ts`. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`. The starter's `npm run typecheck` already does both.
+Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies from `src/app.server.ts`: `appLayer` is built once for the server and released on shutdown (pools, clients), and `services`, a Layer or a function of the `Request`, is built for each request over it. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`: it also checks that the browser entry provides every service its pages read. The starter's `npm run typecheck` already does both. A failed action exposes `action.issues` (the fields the input schema refused) and `action.refusal` (the action's declared error); spread `Form.field(action, { name, id }).control` on an input for `aria-invalid` and `aria-describedby`. Set cookies and headers from an action through `ResponseHeaders`, and keep a signed session with `signedCookieSession`.
 
 The redirect after a successful write is the third argument of `ServerActions.forPage`, for example `{ create: { redirect: result => app.href(detail, { id: result.id }) } }`. Omit it to revalidate in place.
 
