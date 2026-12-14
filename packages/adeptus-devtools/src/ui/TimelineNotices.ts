@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, SubscriptionRef } from "effect"
 import { Page } from "@adeptus/core/web"
-import { analyzeSession } from "../Advisor"
+import { findings as advise } from "../Advisor"
+import { Overhead } from "../Overhead"
+import { TimelineIndex } from "../TimelineIndex"
 import type { AdvisorFinding, FindingSeverity } from "../Advisor"
 import { DevtoolsStore } from "../Store"
 import type { DevtoolsStoreShape } from "../Store"
@@ -42,15 +44,16 @@ const findingsCount = Match.type<number>().pipe(
 
 const AdvisorBody = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
-    follows: ({ store, timeline }) => ({
-      rawEvents: timeline.rawEvents,
+    uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, overhead: Overhead },
+    follows: ({ store, index }) => ({
+      recording: index.state,
       snapshot: store.snapshot,
       dismissedFindings: store.dismissedFindings,
     }),
   },
-  (_props: {}, { store, timeline }, ui, { rawEvents, snapshot, dismissedFindings }) => {
-    const findings = analyzeSession(rawEvents.items, snapshot).filter((f) => !dismissedFindings.has(f.id))
+  (_props: {}, { store, timeline, overhead }, ui, { recording, snapshot, dismissedFindings }) => {
+    overhead.redrawing()
+    const findings = advise(recording.evidence, snapshot).filter((f) => !dismissedFindings.has(f.id))
     return ui.el(
       "div",
       { class: "advisor-drawer" },

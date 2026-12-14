@@ -8,14 +8,16 @@ import { Page } from "@adeptus/core/web"
 import { ScrollArea, SegmentedControl } from "@adeptus/ui"
 import { AdvisorDrawer, ConnectionBanner } from "./TimelineNotices"
 import { renderStats } from "../RenderStats"
-import { latestGroups, timelineModel, timelineWindow } from "../TimelineModel"
+import { timelineModel, timelineWindow } from "../TimelineModel"
 import { timeLabel } from "../TimelineTiming"
 import { gapSummary, milestones } from "./TimelineSummary"
 import { eventRow, spanBranch } from "./SpanTree"
 import { ScrubberBar } from "./ScrubberBar"
 import { messageCount } from "../TraceDetails"
 import { KIND_META, PHASE_COLOR } from "./TraceColors"
-import { buildGroups, journalEvents, navigationGroups, visibleGroups } from "../TimelineGroups"
+import { journalEvents, latestVisible, navigationGroups, showing, showsEveryRow } from "../TimelineGroups"
+import { TimelineIndex } from "../TimelineIndex"
+import { Overhead } from "../Overhead"
 import { DevtoolsStore } from "../Store"
 import { Timeline } from "../Timeline"
 import { compareView } from "./CompareView"
@@ -82,11 +84,11 @@ const toggle =
 /** Main Trace v2 + Raw Events Timeline powered by `@adeptus/ui` `SegmentedControl`. */
 const Waterfall = Page.component(
   {
-    uses: { store: DevtoolsStore, timeline: Timeline },
-    follows: ({ store, timeline }) => ({
+    uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, overhead: Overhead },
+    follows: ({ store, timeline, index }) => ({
       navigationEntry: timeline.navigationEntry,
       policy: timeline.policy,
-      entries: timeline.entries,
+      recording: index.state,
       selectedEntry: timeline.selectedEntry,
       travelling: timeline.travelling,
       searchQuery: timeline.searchQuery,
@@ -100,27 +102,32 @@ const Waterfall = Page.component(
   },
   (
     { navigation }: { navigation?: boolean },
-    { store, timeline },
+    { store, timeline, overhead },
     ui,
-    { navigationEntry, policy, entries: log, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
+    { navigationEntry, policy, recording, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
   ) => {
-    const entries = log.items
+    overhead.redrawing()
+    // Each batch draws the latest operations from the index: no view reads the whole recording.
+    const entries = recording.rows
     const viewMode = Bool.match(navigation === true, {
       onTrue: () => "spans", onFalse: () => store.traceView.instance.api.getValue() ?? "spans",
     })
     const scaleMode = store.scaleMode.instance.api.getValue() ?? "fit"
-    const allGroups = buildGroups(entries)
     const { navigations, current, commit } = navigationGroups(Bool.match(navigation === true, {
-      onTrue: () => allGroups, onFalse: () => [],
+      onTrue: () => recording.groups.all(), onFalse: () => [],
     }), navigationEntry)
     const active = current?.group
     // A link from Connections opens the navigation independently of Timeline filters.
-    const groups = Bool.match(navigation === true, {
-      onTrue: () => Arr.fromNullishOr(active).map(g => ({ ...g, visible: g.items })),
-      onFalse: () => visibleGroups(allGroups, shownKinds, searchQuery, visibleByPolicy(policy, entries)),
-    })
     // Only the latest operations are measured and drawn until the reader asks for more.
-    const { shown, hidden } = latestGroups(groups, size)
+    const { shown, hidden } = Bool.match(navigation === true, {
+      onTrue: () => ({ shown: Arr.fromNullishOr(active).map(g => ({ ...g, visible: g.items })), hidden: 0 }),
+      onFalse: () => latestVisible(
+        recording.groups,
+        size,
+        showing(shownKinds, searchQuery, visibleByPolicy(policy, entries)),
+        showsEveryRow(shownKinds, searchQuery, policy),
+      ),
+    })
     const { traces, fold, canFold, toggleAll } = timelineModel(shown, {
       spans: viewMode === "spans",
       sharedScale: scaleMode === "shared",
@@ -136,8 +143,8 @@ const Waterfall = Page.component(
       Option.filter(([a, b]) => a !== b),
       Option.flatMap((pair) =>
         Option.all([
-          Arr.findFirst(allGroups, (g) => g.id === pair[0]),
-          Arr.findFirst(allGroups, (g) => g.id === pair[1]),
+          Option.fromUndefinedOr(recording.groups.byId(pair[0])),
+          Option.fromUndefinedOr(recording.groups.byId(pair[1])),
         ]),
       ),
     )
@@ -237,7 +244,7 @@ const Waterfall = Page.component(
           { class: "dots", role: "group", "aria-label": "Event types" },
           ...Rows.Kind.literals.map((kind) => {
             const { label, color } = KIND_META[kind]
-            const count = entries.filter((e) => e.row.kind === kind).length
+            const count = recording.kinds.get(kind) ?? 0
             const on = shownKinds.has(kind)
             return ui.el(
               "button",
@@ -285,7 +292,7 @@ const Waterfall = Page.component(
             ui,
             timeline.timelineScroll,
             {},
-            ui.when(groups.length === 0, () =>
+            ui.when(shown.length === 0, () =>
               ui.el("div", { class: "empty" }, "No events to display. Check the filters or navigate in the app."),
             ),
             ui.when(hidden > 0, () =>

@@ -1,7 +1,7 @@
 import { Boolean as Bool, Iterable, Match, Number as Num, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import { collapseSpans } from "./Trace"
-import { journalEvents, type visibleGroups } from "./TimelineGroups"
+import { journalEvents, type VisibleGroup } from "./TimelineGroups"
 import { rulerTicks, timelineTiming } from "./TimelineTiming"
 import { traceBranches } from "./TraceBranches"
 
@@ -24,16 +24,9 @@ const messageSum = Option.makeReducer(Num.ReducerSum)
 /** How many of the latest operations the timeline draws at first, and adds at a time. */
 export const timelineWindow = 50
 
-/** The latest `size` groups, and how many earlier ones stay undrawn: a long session
- * keeps a bounded timeline instead of one that grows with every navigation. */
-export const latestGroups = <A>(groups: ReadonlyArray<A>, size: number) => {
-  const hidden = Math.max(0, groups.length - Math.max(1, size))
-  return { shown: groups.slice(hidden), hidden }
-}
-
 /** Separate search folds from the full timeline. Returning to the original
  * query restores the reader's place. Only record departures from defaults. */
-export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options: TimelineOptions) => {
+export const timelineModel = (groups: ReadonlyArray<VisibleGroup>, options: TimelineOptions) => {
   const { searching, collapsedGroups } = options
   const shared = groups.filter((group) => !group.independent).reduce((max, g) => Math.max(max, g.endAt - g.startAt), 0)
   const keyFor = Bool.match(searching, {
