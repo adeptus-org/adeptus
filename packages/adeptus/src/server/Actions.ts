@@ -12,6 +12,7 @@ import { errorStatus } from "./http/ErrorStatus"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
+import { DEFAULT_MAX_FORM_BYTES, readForm } from "./FormBody"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -37,7 +38,12 @@ interface Options<E, A> extends Redirects<A> {
 }
 const execute = Symbol("adeptus/server/dispatchForm")
 
-type Submit<R> = (at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
+/** How much a form submission may weigh before it is parsed. */
+export interface FormLimits {
+  readonly maxFormBytes: number
+}
+
+type Submit<R> =(at: GuardedAddress, enhanced: boolean) => Effect.Effect<Response, never, R>
 
 class Binding<R, Owner extends AnyRoute = AnyRoute> {
   readonly #submit: Submit<R>
@@ -238,9 +244,9 @@ const crossOrigin = (request: Request) =>
 /** The caller owns the store and scope. Registration checks the exact descriptor
  * before its branch Layers can supply the services counted by ActionNeeds. */
 export function dispatcher<Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
-  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+  tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits,
 ): (request: Request) => Effect.Effect<Response, never, ActionNeeds<Routes, B[number]> | Scope.Scope | Ports>
-export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>) {
+export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: RouteTree<Routes, Services, Reads>, bindings: ReadonlyArray<Binding<R>>, limits: FormLimits) {
   Result.getOrThrow(validateRoutes(rootsOf(tree)))
   const registered = new Map<AnyRoute, Map<string, Binding<R>>>()
   for (const binding of bindings) {
@@ -261,8 +267,13 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (Option.isNone(chain)) return problem("Unknown route", 404)
     const { layouts, page } = chain.value
     if (!isDecoded(page)) return problem("Invalid address", 400)
-    const body = yield* Effect.result(stage(request, "body", Effect.tryPromise({ try: () => request.formData(), catch: () => undefined })))
-    if (Result.isFailure(body)) return problem("Invalid form data", 400)
+    const body = yield* Effect.result(stage(request, "body", readForm(request, limits.maxFormBytes)))
+    if (Result.isFailure(body)) {
+      return Match.valueTags(body.failure, {
+        FormTooLarge: ({ limit }) => problem(`Form submission larger than ${limit} bytes`, 413),
+        UnreadableForm: () => problem("Invalid form data", 400),
+      })
+    }
     const formData = body.success
     const intentOpt = intentOf(formData)
     if (Option.isNone(intentOpt)) return problem("Missing action", 400)
@@ -290,11 +301,12 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
 }
 
 /** Standalone form handler. Only this entry point needs a fresh default store.
- * The integrated handler supplies its request's configured store instead. */
+ * The integrated handler supplies its request's configured store instead.
+ * Submissions over `maxFormBytes` (1 MiB by default) are answered with 413. */
 export const handler = <Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
-  tree: RouteTree<Routes, Services, Reads>, bindings: B,
+  tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits = { maxFormBytes: DEFAULT_MAX_FORM_BYTES },
 ) => {
-  const dispatch = dispatcher(tree, bindings)
+  const dispatch = dispatcher(tree, bindings, limits)
   return (request: Request) => runRequest(request, dispatch(request)).pipe(
     Effect.catchCause(unlessInterrupted(cause =>
       Effect.as(Effect.logError("Form submission failed", cause), problem("Form submission failed", 500)))),

@@ -31,6 +31,10 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
   /** Optional server action bindings (`ServerActions.bind`) dispatched automatically on
    * non-GET/HEAD requests using the same `requestLayer` as document renders. */
   readonly actions?: ReadonlyArray<Binding<ActionNeeds>>
+  /** The largest form submission an action reads, in bytes (1 MiB by default). A
+   * declared or streamed body over it is answered with 413 before it is parsed.
+   * Raise it for forms that upload files. */
+  readonly maxFormBytes?: number
   /** Typed public configuration shipped inside the SSR payload (`PublicConfig.Service`),
    * either static or derived per `Request`. Decoded on the client with the same `Schema`. */
   readonly config?: ConfigInput | ((request: Request) => ConfigInput)
