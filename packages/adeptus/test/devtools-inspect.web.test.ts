@@ -256,3 +256,19 @@ it("drops stale handles when a template reuses a former component and ref's DOM 
     inspection.dispose()
   }
 })
+
+it("carries what an inspector reads on the description, and nothing when none inspects", () => {
+  const services = Context.make(Counter, { count: Effect.runSync(SubscriptionRef.make(3)) })
+  const Badge = Template.component(
+    { name: "Badge", uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count }) },
+    (_props, _services, ui, now) => ui.el("b", {}, String(now.count)),
+  )
+  const root = (inspecting: boolean) => {
+    const ui = Template.uiIn(inspecting ? Context.merge(services, inspectionContext(makeInspection())) : services)
+    return Result.getOrThrow(Template.describe(ui.el("p", {}, Badge(ui, {})), { inspecting, render: Option.none(), prefix: "", cache: Option.none() })).node
+  }
+  const inspected = root(true).children[0]
+  expect(inspected?._tag === "Element" && inspected.inspected?.component?.name).toBe("Badge")
+  const plain = root(false).children[0]
+  expect(plain?._tag === "Element" && "inspected" in plain).toBe(false)
+})

@@ -19,7 +19,7 @@ import type { Described, Description, ElementDescription, TextDescription } from
 import { componentRegions, liveNodes, pageResources, Region } from "./Nodes"
 import { definitionOf, identify, matchingParent, positionOf, resolveRoot, type Position, type Prior } from "./Identity"
 import type { Attributes, TemplateNode, TemplateRoot } from "./Nodes"
-import { componentDescriptionMeta, componentTemplateMeta, regionDescriptionMeta, templateDescriptionMeta, templateTemplateMeta } from "./Inspect"
+import type { ComponentTemplateMeta, InspectedDescription, RegionDescriptionMeta, TemplateTemplateMeta } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
 
 type State = ResourceState<unknown, unknown>
@@ -167,9 +167,8 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
     const { node, definition, key, position, owner } = resolveRoot(source, slot, prior)
     const before = matchingParent(prior, node, position)
     const live = Option.fromNullishOr(liveNodes.get(node))
-    // What only an inspector reads: looked for only while one is.
-    const cmpMeta = writing.inspecting === true ? Option.fromNullishOr(componentTemplateMeta.get(node)) : Option.none()
-    const tplMeta = writing.inspecting === true ? Option.fromNullishOr(templateTemplateMeta.get(source)) : Option.none()
+    // What only an inspector reads: carried on, only while one is.
+    const inspected = writing.inspecting === true ? inspectedOf(node.inspected?.component, source.inspected?.template, slot) : undefined
     // What a component that follows refs draws is the component's, wherever it is.
     const inside: Within = Option.isSome(live) && within === "page" ? "component" : within
     // A textarea's initial value is escaped text. Keep an explicit value separate
@@ -205,54 +204,55 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
                   (described) => described.node,
                 ),
               }))),
+              ...(inspected === undefined ? {} : { inspected }),
             },
             (described) => !voidTags.has(described.tag) || described.children.length === 0,
             () => invalid("VoidChildren", tag),
           ),
           (described) => {
             if (!writing.server) identify(described, { definition, host: node[definitionOf], key, position, token: owner })
-            Option.match(cmpMeta, {
-              onNone: () => {},
-              onSome: (meta) => {
-                componentDescriptionMeta.set(described, {
-                  name: meta.name,
-                  uses: meta.uses,
-                  getProps: meta.getProps,
-                  getOriginalProps: meta.getOriginalProps,
-                  hasPropOverride: meta.hasPropOverride,
-                  setProps: meta.setProps,
-                  resetProps: meta.resetProps,
-                  getFollows: meta.getFollows,
-                  setFollow: meta.setFollow,
-                  again: (prior?: Prior) => Result.map(
-                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot),
-                    (next) => next.node,
-                  ),
-                })
-              },
-            })
-            Option.match(tplMeta, {
-              onNone: () => {},
-              onSome: (meta) => {
-                templateDescriptionMeta.set(described, {
-                  routeId: meta.routeId,
-                  getData: meta.getData,
-                  getOriginalData: meta.getOriginalData,
-                  hasDataOverride: meta.hasDataOverride,
-                  setData: meta.setData,
-                  resetData: meta.resetData,
-                  getParams: meta.getParams,
-                  getSearch: meta.getSearch,
-                  again: (prior?: Prior) => Result.map(
-                    describe(meta.drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot),
-                    (next) => next.node,
-                  ),
-                })
-              },
-            })
           },
         ),
     )
+  }
+
+  /** What an inspector reads of an element's description: its component's and its
+   * page template's, each able to describe it again. */
+  const inspectedOf = (
+    component: ComponentTemplateMeta | undefined, template: TemplateTemplateMeta | undefined, slot: Position,
+  ): InspectedDescription | undefined => {
+    if (component === undefined && template === undefined) return undefined
+    const again = (drawAgain: () => TemplateRoot<unknown, unknown>) => (prior?: Prior) =>
+      Result.map(describe(drawAgain(), { ...writing, cache: Option.none(), preservedRegions: preservedForLive }, prior, slot), (next) => next.node)
+    return {
+      ...(component === undefined ? {} : {
+        component: {
+          name: component.name,
+          uses: component.uses,
+          getProps: component.getProps,
+          getOriginalProps: component.getOriginalProps,
+          hasPropOverride: component.hasPropOverride,
+          setProps: component.setProps,
+          resetProps: component.resetProps,
+          getFollows: component.getFollows,
+          setFollow: component.setFollow,
+          again: again(component.drawAgain),
+        },
+      }),
+      ...(template === undefined ? {} : {
+        template: {
+          routeId: template.routeId,
+          getData: template.getData,
+          getOriginalData: template.getOriginalData,
+          hasDataOverride: template.hasDataOverride,
+          setData: template.setData,
+          resetData: template.resetData,
+          getParams: template.getParams,
+          getSearch: template.getSearch,
+          again: again(template.drawAgain),
+        },
+      }),
+    }
   }
 
   const region = (node: Region<unknown, unknown>, parent: Prior | undefined, slot: Position): Result.Result<ElementDescription, InvalidTemplate> => {
@@ -286,55 +286,57 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
       element({ _tag: "Element", tag: "div", attrs: { ...node.attrs, ...regionAttributes(writing.render, id, state._tag) }, children: [] }, "region", undefined, slot),
       (wrapper) =>
         Result.map(children, (drawn) => {
-          const described: ElementDescription = { ...wrapper, children: drawn }
+          const inspected = writing.inspecting === true ? { ...wrapper.inspected, region: regionMeta() } : undefined
+          const described: ElementDescription = { ...wrapper, children: drawn, ...(inspected === undefined ? {} : { inspected }) }
           if (!writing.server) identify(described, { position: place })
-          if (writing.inspecting === true) {
-            regionDescriptionMeta.set(described, {
-              regionId: id,
-              name,
-              realState: state._tag,
-              renderMode: (mode: RegionOverrideMode) =>
-                Match.value(mode).pipe(
-                  Match.when("live", () =>
-                    Result.map(branch(node.current()), (nextChildren) => ({
-                      stateTag: state._tag,
-                      children: nextChildren,
-                    }))),
-                  Match.when("loading", () =>
-                    Result.flatMap(
-                      Effect.runSync(Effect.result(node.patch({ _tag: "Loading" }))),
-                      (child) =>
-                        Result.map(branch(child), (nextChildren) => ({
-                          stateTag: "Loading" as const,
-                          children: nextChildren,
-                        })),
-                    )),
-                  Match.when("error", () =>
-                    Result.flatMap(
-                      Effect.runSync(
-                        Effect.result(
-                          node.patch({
-                            _tag: "Failed",
-                            error: new LoadDefect({
-                              routeId: RouteId.make(name),
-                              cause: Cause.die("Simulated error from DevTools"),
-                            }),
-                          }),
-                        ),
-                      ),
-                      (child) =>
-                        Result.map(branch(child), (nextChildren) => ({
-                          stateTag: "Failed" as const,
-                          children: nextChildren,
-                        })),
-                    )),
-                  Match.exhaustive,
-                ),
-            })
-          }
           return described
         }),
     )
+
+    function regionMeta(): RegionDescriptionMeta {
+      return {
+        regionId: id,
+        name,
+        realState: state._tag,
+        renderMode: (mode: RegionOverrideMode) =>
+          Match.value(mode).pipe(
+            Match.when("live", () =>
+              Result.map(branch(node.current()), (nextChildren) => ({
+                stateTag: state._tag,
+                children: nextChildren,
+              }))),
+            Match.when("loading", () =>
+              Result.flatMap(
+                Effect.runSync(Effect.result(node.patch({ _tag: "Loading" }))),
+                (child) =>
+                  Result.map(branch(child), (nextChildren) => ({
+                    stateTag: "Loading" as const,
+                    children: nextChildren,
+                  })),
+              )),
+            Match.when("error", () =>
+              Result.flatMap(
+                Effect.runSync(
+                  Effect.result(
+                    node.patch({
+                      _tag: "Failed",
+                      error: new LoadDefect({
+                        routeId: RouteId.make(name),
+                        cause: Cause.die("Simulated error from DevTools"),
+                      }),
+                    }),
+                  ),
+                ),
+                (child) =>
+                  Result.map(branch(child), (nextChildren) => ({
+                    stateTag: "Failed" as const,
+                    children: nextChildren,
+                  })),
+              )),
+            Match.exhaustive,
+          ),
+      }
+    }
   }
 
   const preservedRegion = (node: Region<unknown, unknown>, id: RegionId, slot: Position): Result.Result<ElementDescription, InvalidTemplate> =>

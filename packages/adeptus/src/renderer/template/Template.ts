@@ -21,7 +21,7 @@ import { levelOf } from "./Component"
 export type { LocalState } from "./LocalState"
 import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
 import { inspecting } from "./MountInspection"
-import { componentTemplateMeta, inspectedValue, templateTemplateMeta } from "./Inspect"
+import { inspectedValue } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
 export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, Component, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -259,25 +259,21 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
       const { page, issued } = pageOf(route, effectiveProps)
       // The app may return a previously constructed tree. Each draw has its own resource bindings.
       const drawn = draw(page, uiIn(props.services))
-      const root = { ...drawn }
+      const root: TemplateRoot<unknown, unknown> = data === undefined ? { ...drawn } : { ...drawn, inspected: { ...drawn.inspected, template: {
+        routeId: props.routeId,
+        getData: data.current,
+        getOriginalData: data.original,
+        hasDataOverride: data.active,
+        setData: data.set,
+        resetData: data.reset,
+        getParams: () => props.params,
+        getSearch: () => props.search,
+        drawAgain: buildRoot,
+      } } }
       if (issued.length) pageResources.set(root, new Set(issued))
       // A page that is one component that follows refs: its root is still that component's.
       if (drawn._tag === "Element" && root._tag === "Element") {
         for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-        for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
-      }
-      if (data) {
-        templateTemplateMeta.set(root, {
-          routeId: props.routeId,
-          getData: data.current,
-          getOriginalData: data.original,
-          hasDataOverride: data.active,
-          setData: data.set,
-          resetData: data.reset,
-          getParams: () => props.params,
-          getSearch: () => props.search,
-          drawAgain: buildRoot,
-        })
       }
       return root
     }
@@ -305,7 +301,6 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
       const root = { ...drawn }
       if (drawn._tag === "Element" && root._tag === "Element") {
         for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-        for (const cmp of Option.toArray(Option.fromNullishOr(componentTemplateMeta.get(drawn)))) componentTemplateMeta.set(root, cmp)
       }
       return root
     })

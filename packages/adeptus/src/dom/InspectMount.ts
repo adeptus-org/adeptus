@@ -9,7 +9,7 @@ import type { RegionOverrideMode } from "../core/inspector/Inspector"
 import { sameRef } from "../renderer/template/Description"
 import type { ElementDescription } from "../renderer/template/Description"
 import { inspectionIdentity } from "../renderer/template/Identity"
-import { componentDescriptionMeta, regionDescriptionMeta, templateDescriptionMeta } from "../renderer/template/Inspect"
+import type { TemplateDescriptionMeta } from "../renderer/template/Inspect"
 import { MountInspection } from "../renderer/template/MountInspection"
 import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
 import { Inspection } from "./Inspection"
@@ -18,14 +18,17 @@ import { Inspection } from "./Inspection"
 const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver => {
   /** Regions the inspector shows in another state than their own. */
   const overrides = new Map<Element, RegionOverrideMode>()
-  const describedAs = <M>(element: Element, metaOf: (description: ElementDescription) => M | undefined, meta: M) =>
-    Option.exists(hooks.previous(element), (description) => metaOf(description) === meta)
+  /** The page template of a component drawn again by itself as that template's root:
+   * its own description says only the component's. */
+  const carried = new Map<Element, TemplateDescriptionMeta>()
+  const templateOf = (element: Element, description: ElementDescription) =>
+    description.inspected?.template ?? carried.get(element)
 
   const component = (element: Element, next: ElementDescription) => {
-    const meta = componentDescriptionMeta.get(next)
+    const meta = next.inspected?.component
     if (meta === undefined) return inspection.unregisterComponent(element)
     const current = () => Option.exists(hooks.previous(element),
-      (description) => componentDescriptionMeta.get(description)?.getProps === meta.getProps)
+      (description) => description.inspected?.component?.getProps === meta.getProps)
     inspection.registerComponent(element, {
       name: meta.name,
       identity: inspectionIdentity(next),
@@ -46,7 +49,7 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
   }
 
   const template = (element: Element, next: ElementDescription) => {
-    const meta = templateDescriptionMeta.get(next)
+    const meta = templateOf(element, next)
     if (meta === undefined) return inspection.unregisterTemplate(element)
     inspection.registerTemplate(element, {
       routeId: meta.routeId,
@@ -58,7 +61,7 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
       getParams: meta.getParams,
       getSearch: meta.getSearch,
       redraw: () => {
-        if (!Option.exists(hooks.previous(element), (description) => templateDescriptionMeta.get(description)?.getData === meta.getData)) return
+        if (!Option.exists(hooks.previous(element), (description) => templateOf(element, description)?.getData === meta.getData)) return
         hooks.drawAgain(element, meta.again)
         hooks.flush()
       },
@@ -82,14 +85,14 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
   }
 
   const region = (element: Element, next: ElementDescription) => {
-    const meta = regionDescriptionMeta.get(next)
+    const meta = next.inspected?.region
     if (meta === undefined) {
       inspection.unregisterRegion(element)
       overrides.delete(element)
       return
     }
     const applyMode = (mode: RegionOverrideMode) => {
-      if (!describedAs(element, (description) => regionDescriptionMeta.get(description), meta)) return
+      if (!Option.exists(hooks.previous(element), (description) => description.inspected?.region === meta)) return
       if (mode === "live") overrides.delete(element)
       else overrides.set(element, mode)
       for (const { stateTag, children } of Option.toArray(Result.getSuccess(meta.renderMode(mode)))) {
@@ -113,6 +116,7 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
   return {
     patched: (element, next) => {
       inspection.recordPatch()
+      if (next.inspected?.template !== undefined) carried.delete(element)
       component(element, next)
       template(element, next)
       ref(element, next)
@@ -122,16 +126,17 @@ const observeMount = (inspection: Inspection, hooks: MountHooks): MountObserver 
       inspection.recordComponentRedraw(element)
       // A component can also be the template's root. A local redraw replaces
       // only the component description, preserving its enclosing template.
-      if (templateDescriptionMeta.has(next)) return
+      if (next.inspected?.template !== undefined) return
       for (const prior of Option.toArray(hooks.previous(element))) {
-        const meta = templateDescriptionMeta.get(prior)
-        if (meta !== undefined) templateDescriptionMeta.set(next, meta)
+        const meta = templateOf(element, prior)
+        if (meta !== undefined) carried.set(element, meta)
       }
     },
     listenerChanged: inspection.recordListenerChange,
     refChanged: inspection.recordRefChange,
     retired: (element) => {
       overrides.delete(element)
+      carried.delete(element)
       inspection.unregisterElement(element)
     },
   }
