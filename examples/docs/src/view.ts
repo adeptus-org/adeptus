@@ -1,9 +1,10 @@
 import type { Page } from "@adeptus/core/web"
 import type { Child } from "@adeptus/core/renderer/template"
-import { articles, type Article } from "./articles"
-import { groups } from "./article-model"
+import { groups, type Article } from "./article-model"
 import trailSource from "./trail.ts?raw"
-import { apiHref, articleHref } from "./paths"
+import { apiHref, articleHref, articleIndex } from "./paths"
+import { copyPage } from "./clipboard"
+import { markdown } from "./markdown"
 
 export type El = Page.TemplateUI["el"]
 
@@ -45,7 +46,7 @@ function searchTrigger(el: El) {
 }
 
 function navigation(el: El, current: string) {
-  const activeGroup = articles.find((article) => article.slug === current)?.group ?? groups[0]
+  const activeGroup = articleIndex.find((article) => article.slug === current)?.group ?? groups[0]
   return el(
     "nav",
     { class: "sidebar-nav", "aria-label": "Documentation pages" },
@@ -57,7 +58,7 @@ function navigation(el: El, current: string) {
         el(
           "div",
           { class: "group-links" },
-          ...articles
+          ...articleIndex
             .filter((article) => article.group === group)
             .map(({ slug, title }) =>
               el(
@@ -420,7 +421,7 @@ export function overview(el: El) {
               {},
               el("h2", {}, icon(el, symbol), title),
               ...links.map((slug) =>
-                el("a", { href: articleHref(slug) }, articles.find((a) => a.slug === slug)!.title, icon(el, "arrow")),
+                el("a", { href: articleHref(slug) }, articleIndex.find((a) => a.slug === slug)!.title, icon(el, "arrow")),
               ),
             ),
           ),
@@ -592,9 +593,9 @@ function sectionView(el: El, section: Article["sections"][number]) {
 }
 
 export function articlePage(el: El, article: Article) {
-  const index = articles.findIndex((item) => item.slug === article.slug)
-  const previous = articles[index - 1]
-  const next = articles[index + 1]
+  const index = articleIndex.findIndex((item) => item.slug === article.slug)
+  const previous = articleIndex[index - 1]
+  const next = articleIndex[index + 1]
   const sectionLinks = () =>
     article.sections.map(({ id, title, subsection }) =>
       el("a", { href: `#${id}`, class: subsection ? "nested" : undefined }, title),
@@ -651,7 +652,11 @@ export function articlePage(el: El, article: Article) {
           {
             type: "button",
             class: "copy-page enhanced",
-            "data-copy-page": article.slug,
+            on: {
+              click: (event) => {
+                void copyPage(event.currentTarget, markdown(article, location.origin))
+              },
+            },
             title: "Copy as Markdown",
             "aria-label": "Copy as Markdown",
           },

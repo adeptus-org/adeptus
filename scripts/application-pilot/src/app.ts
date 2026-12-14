@@ -11,7 +11,7 @@ export class MyNotes extends Query.Service<MyNotes>()("notes/List", {
 }) {}
 export const queries = [Query.endpoint(MyNotes, { path: "/reads/notes", onTransportError: () => "Unavailable" })]
 
-const title = Schema.Trimmed.check(Schema.isNonEmpty())
+const title = Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" }))
 const id = Schema.NumberFromString.check(Schema.isInt())
 const result = { success: Schema.Boolean, error: Schema.String }
 

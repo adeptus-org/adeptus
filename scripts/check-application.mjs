@@ -133,7 +133,7 @@ async function exercise(browser, origin, javaScriptEnabled) {
     await page.goto(path)
     await ready()
     assert.equal(await page.locator("h2").count(), 0)
-    await page.getByLabel("New title").fill("First note")
+    await page.getByLabel("New title").fill("  First note ")
     await submit("Create")
     await page.waitForFunction(() => document.querySelector("h2")?.textContent === "First note")
     assert.equal(await page.getByLabel("New title").inputValue(), "")

@@ -14,7 +14,7 @@ import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 
 export const rename = FormAction.define({
-  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
   success: Schema.String,
   error: Schema.String,
 })

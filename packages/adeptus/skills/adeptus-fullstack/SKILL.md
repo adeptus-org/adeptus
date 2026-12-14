@@ -29,7 +29,7 @@ export const editor = Page.define({
   path: "/profile",
   actions: {
     rename: FormAction.define({
-      input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      input: Schema.Struct({ name: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a name" })) }),
       success: Schema.String,
       error: Schema.String,
     }),
@@ -41,6 +41,8 @@ export const editor = Page.define({
 })
 export const app = App.define({ pages: [editor] })
 ```
+
+`Schema.Trim` removes surrounding spaces while decoding, so `"Ada "` arrives as `"Ada"` and a blank name fails with the message. `Schema.Trimmed` only accepts values that are already trimmed, so it refuses `"Ada "` instead.
 
 ```ts
 // src/profile.actions.server.ts
