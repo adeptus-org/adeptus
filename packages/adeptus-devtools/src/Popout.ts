@@ -51,50 +51,25 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   })
 
   const panel = yield* Panel.mount(document, {
-    invalidate: key => send({ _tag: "Invalidate", keys: [key] }),
-    simulateInvalidate: key => runCmd(controller?.requestSimulate([key])),
-    navigate: href => send({ _tag: "Navigate", href }),
-    back: () => send({ _tag: "Back" }),
-    forward: () => send({ _tag: "Forward" }),
-    reload: () => send({ _tag: "Reload" }),
-    travel: seq => {
-      send({ _tag: "Travel", seq })
-      runCmd(controller?.requestDiff(Math.max(0, seq - 1), seq))
+    runId: undefined,
+    command: command => {
+      send(command)
+      // The state diff of a step back in time arrives after the step.
+      if (command._tag === "Travel") runCmd(controller?.requestDiff(Math.max(0, command.seq - 1), command.seq))
     },
-    resume: () => send({ _tag: "Resume" }),
+    simulateInvalidate: key => runCmd(controller?.requestSimulate([key])),
     diffAt: (fromSeq, toSeq) => diffCache.get(`${fromSeq}:${toSeq}`) ?? [],
     vitestTest: (use) => use(Replay.toVitest(buildRecording())),
     requestInstances: () => runCmd(controller?.requestInstances),
     revealInstance: id => runCmd(controller?.revealInstance(id)),
     highlightAncestor: request => runCmd(controller?.highlightAncestor(request)),
-    refreshSnapshot: () => send({ _tag: "RequestSnapshot" }),
-    setChaosRule: rule => send({ _tag: "SetChaosRule", rule }),
-    removeChaosRule: id => send({ _tag: "RemoveChaosRule", id }),
-    clearChaosRules: () => send({ _tag: "ClearChaosRules" }),
-    releaseHeld: id => send({ _tag: "ReleaseHeld", id }),
-    releaseAllHeld: () => send({ _tag: "ReleaseAllHeld" }),
+    popout: Option.none(),
     selectTab: tabId => runCmd(controller?.selectTab(tabId)),
     setFollowFocused: follow => controller?.setFollowFocused(follow),
     dockBack: () => {
       runCmd(controller?.release)
       options.onClose?.()
     },
-    togglePick: active => Bool.match(active, {
-      onTrue: () => send({ _tag: "StartPick" }),
-      onFalse: () => send({ _tag: "StopPick" }),
-    }),
-    toggleXray: active => Bool.match(active, {
-      onTrue: () => send({ _tag: "StartXray" }),
-      onFalse: () => send({ _tag: "StopXray" }),
-    }),
-    setComponentProps: (handleId, props) => send({ _tag: "SetComponentProps", handleId, props }),
-    resetComponentProps: handleId => send({ _tag: "ResetComponentProps", handleId }),
-    setComponentFollow: (handleId, name, value) => send({ _tag: "SetComponentFollow", handleId, name, value }),
-    remountRef: handleId => send({ _tag: "RemountRef", handleId }),
-    overrideRegionState: (handleId, mode) => send({ _tag: "OverrideRegionState", handleId, mode }),
-    setTemplateData: (handleId, data) => send({ _tag: "SetTemplateData", handleId, data }),
-    resetTemplateData: handleId => send({ _tag: "ResetTemplateData", handleId }),
-    overrideScreenState: (handleId, mode) => send({ _tag: "OverrideScreenState", handleId, mode }),
   }, { mode: "popout", open: true, standalone: true })
 
   const feed = yield* popoutFeed(panel, options.initialTabId)

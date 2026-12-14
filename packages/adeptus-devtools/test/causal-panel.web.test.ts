@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { Array as Arr, Effect, Option } from "effect"
-import { constVoid } from "effect/Function"
+
 import type { Journal } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { describe, expect, it, vi } from "vitest"
 import * as Panel from "../src/Panel"
+import * as Controls from "../src/Controls"
 
 const check = (test: () => void) => Effect.promise(() => vi.waitFor(test, { interval: 10 }))
 const loading = (seq: number, key: string): Journal.RouterEvent => ({
@@ -17,7 +18,7 @@ const patch = (at: number, label: string): Journal.RouterEvent => ({
 
 const mount = Effect.gen(function*() {
   const panel = yield* Panel.mount(document, {
-    invalidate: constVoid, reload: constVoid, travel: constVoid, resume: constVoid, recording: constVoid,
+    ...Controls.inert,
   }, { mode: "popout", open: true })
   const shadow = Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
   const click = (selector: string, text: string) =>

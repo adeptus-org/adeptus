@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { IncomingMessage, ServerResponse } from "node:http"
 import { Socket } from "node:net"
-import { Effect, Match, Option } from "effect"
+import { Effect, Logger, Match, Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { Inspector, NavigationId } from "@adeptus/core"
 import { Dom } from "@adeptus/core/web"
 import { Devtools } from "../src"
 import * as Bridge from "../src/Bridge"
+import * as Commands from "../src/Commands"
 import { BRIDGE_EVENTS } from "../src/BridgeProtocol"
 import { serveTab } from "../src/vite/BridgeHttp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
@@ -115,7 +116,7 @@ describe("Vite bridge sessions", () => {
       }),
     }
 
-    const bridge = Bridge.attach(hot, (use) => { Effect.runSync(use(handle)) })
+    const bridge = Bridge.attach(hot, (use) => { Effect.runSync(use(handle)) }, Commands.noTools)
     bridge.sendEvent({ _tag: "NavigationStarted", seq: 1, at: 50, navigation: NavigationId.make(1), href: "/dashboard", kind: "push", by: "user" })
     bridge.pushSnapshot()
 
@@ -336,5 +337,38 @@ describe("Vite bridge sessions", () => {
       Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
     )))
     expect(sessions.listTabs()).toEqual([])
+  })
+
+  it("runs an agent's commands with the panel's own interpreter, and refuses what the router lacks", async () => {
+    const sessions = createBridgeSessions()
+    const { hot, client } = browser(sessions)
+    const warnings: Array<string> = []
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const inspector = yield* RouterInspector
+      yield* inspector.attach({
+        inspect: Effect.succeed(snapshot("/tools")),
+        navigate: () => Effect.void,
+        invalidate: () => Effect.void,
+        reload: Effect.void,
+      })
+      const root = Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
+      const pick = () => root.querySelector<HTMLButtonElement>('button.inspect-tool[aria-label="Pick"]')
+      yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
+      const tabId = sessions.listTabs()[0]!.tabId
+      // The picker an agent starts is the one the panel shows, and stops.
+      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StartPick" } })
+      yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("true")))
+      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StopPick" } })
+      yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("false")))
+      // This router keeps no history of its own: going back is refused, not ignored.
+      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "Back" } })
+      yield* Effect.promise(() => vi.waitFor(() => expect(warnings).toEqual(["This tab cannot run Back"])))
+    }).pipe(
+      Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
+      Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => {
+        warnings.push(...(Array.isArray(message) ? message : [message]).map(String))
+      })])),
+    )))
   })
 })

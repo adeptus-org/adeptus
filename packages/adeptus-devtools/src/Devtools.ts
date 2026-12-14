@@ -6,7 +6,8 @@ import * as ChannelProtocol from "./ChannelProtocol"
 import { Inspect, ScreenOverrides } from "@adeptus/core/renderer/template"
 import { Dom } from "@adeptus/core/web"
 import * as Bridge from "./Bridge"
-import { BRIDGE_PATHS } from "./BridgeProtocol"
+import { BRIDGE_PATHS, type BridgeCommand } from "./BridgeProtocol"
+import * as Commands from "./Commands"
 import * as Changes from "./Changes"
 import * as Channel from "./Channel"
 import * as Picker from "./Picker"
@@ -322,56 +323,56 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       return captureInstances(inspection, snapshot, yield* kept.events, yield* Clock.currentTimeMillis)
     })
     const refreshSnapshot = () => ask(refresh)
-    const update = (change: Effect.Effect<unknown>) =>
-      ask((handle) => Effect.andThen(change, refresh(handle)))
+
+    // What this tab does for a command beside its router, whoever sent it.
+    const tools: Commands.TabTools = {
+      travel: (seq) => Effect.sync(() => travel(seq)),
+      resume: Effect.sync(resume),
+      startPick: Effect.sync(startPick),
+      stopPick: Effect.sync(stopPick),
+      startXray: Effect.sync(startXray),
+      stopXray: Effect.sync(stopXray),
+      setComponentProps: (handleId, props) => Effect.sync(() => setComponentProps(handleId, props)),
+      resetComponentProps: (handleId) => Effect.sync(() => resetComponentProps(handleId)),
+      setComponentFollow: (handleId, name, value) => Effect.sync(() => setComponentFollow(handleId, name, value)),
+      remountRef: (handleId) => Effect.sync(() => remountRef(handleId)),
+      overrideRegionState: (handleId, mode) => Effect.sync(() => overrideRegionState(handleId, mode)),
+      setTemplateData: (handleId, data) => Effect.sync(() => setTemplateData(handleId, data)),
+      resetTemplateData: (handleId) => Effect.sync(() => resetTemplateData(handleId)),
+      overrideScreenState: (handleId, mode) => Effect.sync(() => overrideScreenState(handleId, mode)),
+    }
+    const command = (sent: BridgeCommand) =>
+      ask((handle) => Effect.andThen(Commands.run(handle, tools)(sent), refresh(handle)))
 
     const panel = yield* Panel.mount(document, {
-      invalidate: (key) => ask((handle) => Effect.andThen(handle.invalidate([key]), refresh(handle))),
+      runId: undefined,
+      command,
       simulateInvalidate: key => ask(handle => Option.match(Option.fromUndefinedOr(handle.simulateInvalidate?.([key])), {
         onNone: () => Effect.void,
         onSome: simulation => Effect.map(simulation, panel.impacted),
       })),
-      navigate: (href) => ask((handle) => handle.navigate(href)),
-      back: () => ask((handle) => handle.back ?? Effect.void),
-      forward: () => ask((handle) => handle.forward ?? Effect.void),
-      reload: () => ask((handle) => handle.reload),
-      travel,
-      resume,
       diffAt: (fromSeq, toSeq) =>
         Option.match(MutableRef.get(attached), {
           onNone: () => [],
           onSome: (handle) => handle.diffAt?.(fromSeq, toSeq) ?? [],
         }),
       vitestTest,
-      refreshSnapshot,
       requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances?.(snapshot))),
       revealInstance,
       highlightAncestor: request => Bool.match(claimed, { onFalse: () => highlightAncestor(request), onTrue: constVoid }),
-      setChaosRule: (rule) => update(chaos.setRule(rule)),
-      removeChaosRule: (id) => update(chaos.removeRule(id)),
-      clearChaosRules: () => update(chaos.clearRules),
-      releaseHeld: (id) => update(chaos.release(id)),
-      releaseAllHeld: () => update(chaos.releaseAll),
-      popout: Option.getOrUndefined(Option.map(channel, channelName => () => {
+      popout: Option.map(channel, channelName => () => {
         openPopoutWindow(document, {
           channelName,
           initialTabId: tabId,
           url: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.bridge), `${BRIDGE_PATHS.devtools}/popout`)),
         })
-      })),
+      }),
       dockBack: () => {
         for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.dockBack)
       },
-      togglePick: active => Bool.match(active, { onTrue: startPick, onFalse: stopPick }),
-      toggleXray: active => Bool.match(active, { onTrue: startXray, onFalse: stopXray }),
-      setComponentProps,
-      resetComponentProps,
-      setComponentFollow,
-      remountRef,
-      overrideRegionState,
-      setTemplateData,
-      resetTemplateData,
-      overrideScreenState,
+      // The docked panel inspects only its own tab, and has no window to follow focus.
+      selectTab: constVoid,
+      setFollowFocused: constVoid,
     }, options)
     // The overlay on the page keeps clear of the drawer the panel reports.
     const highlight = yield* Highlight.make(document, (handleId, status) => {
@@ -410,20 +411,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           revealInstance,
           highlightAncestor,
           getHandle: () => MutableRef.get(attached),
-          travel,
-          resume,
-          startPick,
-          stopPick,
-          startXray,
-          stopXray,
-          setComponentProps,
-          resetComponentProps,
-          setComponentFollow,
-          remountRef,
-          overrideRegionState,
-          setTemplateData,
-          resetTemplateData,
-          overrideScreenState,
+          tools,
           onCommandSnapshot: mirrorSnapshot,
           onClaimedChange: active => Bool.match(active !== claimed, {
             onTrue: () => {
@@ -465,7 +453,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const bridge = yield* Option.match(Option.fromUndefinedOr(options.bridge), {
       onNone: () => Effect.succeed(undefined),
       onSome: hot => Effect.acquireRelease(
-        Effect.sync(() => Bridge.attach(hot, ask, { travel, resume }, inspection, { tabId, refresh, document })),
+        Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document })),
         connection => Effect.sync(() => connection.dispose()),
       ),
     })

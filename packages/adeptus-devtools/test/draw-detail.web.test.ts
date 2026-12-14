@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { NavigationId, ScreenId } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
 import { Panel } from "../src"
+import * as Controls from "../src/Controls"
 
 it.each([
   { mode: "popout", selector: ".detail-col .draw-detail" },
@@ -10,7 +11,7 @@ it.each([
 ] as const)("shows the DOM pass, its context and a collapsible payload in $mode", ({ mode, selector }) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const navigation = NavigationId.make(3)

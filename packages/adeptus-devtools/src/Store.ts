@@ -6,6 +6,7 @@ import { makeAncestorSelection } from "./AncestorSelection"
 import { constUndefined, constVoid } from "effect/Function"
 import type { Scope } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
+import type { BridgeCommand } from "./BridgeProtocol"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import * as Rows from "./Rows"
 import {
@@ -38,9 +39,12 @@ import type {
   ToolbarHandle,
   TreeHandle,
 } from "@adeptus/ui"
+import type { DevtoolsControls } from "./Controls"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
 import type { Redaction } from "./ReproPack"
 import { makeRenderStateControls } from "./RenderStateControls"
+
+export type { DevtoolsControls } from "./Controls"
 
 export type TabId = "timeline" | "navigation" | "connections" | "cache" | "lab" | "routes" | "instances" | "agent"
 export type InspectorTabId = "element" | "event"
@@ -102,45 +106,6 @@ export interface PopoutTabsState {
   readonly selectedTabId: string | undefined
   readonly connected: boolean
   readonly lastSeen: number | undefined
-}
-
-export interface DevtoolsControls {
-  readonly runId?: string
-  readonly invalidate: (key: string) => void
-  readonly simulateInvalidate?: ((key: string) => void) | undefined
-  readonly navigate?: ((href: string) => void) | undefined
-  readonly back?: (() => void) | undefined
-  readonly forward?: (() => void) | undefined
-  readonly reload: () => void
-  readonly travel: (seq: number) => void
-  readonly resume: () => void
-  readonly diffAt?: ((fromSeq: number, toSeq: number) => ReadonlyArray<Inspector.StateDiffEntry>) | undefined
-  /** Optional custom serialization for the panel recording. */
-  readonly recording?: (use: (json: string) => void, events: ReadonlyArray<Journal.RouterEvent>) => void
-  readonly vitestTest?: ((use: (code: string) => void) => void) | undefined
-  readonly requestInstances?: () => void
-  readonly revealInstance?: (handleId: string) => void
-  readonly highlightAncestor?: (request: ChannelProtocol.HighlightRequest) => void
-  readonly refreshSnapshot?: (() => void) | undefined
-  readonly setChaosRule?: ((rule: Inspector.ChaosRule) => void) | undefined
-  readonly removeChaosRule?: ((id: string) => void) | undefined
-  readonly clearChaosRules?: (() => void) | undefined
-  readonly releaseHeld?: ((id: string) => void) | undefined
-  readonly releaseAllHeld?: (() => void) | undefined
-  readonly popout?: (() => void) | undefined
-  readonly dockBack?: (() => void) | undefined
-  readonly selectTab?: ((tabId: string) => void) | undefined
-  readonly setFollowFocused?: ((follow: boolean) => void) | undefined
-  readonly togglePick?: ((active: boolean) => void) | undefined
-  readonly toggleXray?: ((active: boolean) => void) | undefined
-  readonly setComponentProps?: ((handleId: string, props: unknown) => void) | undefined
-  readonly resetComponentProps?: ((handleId: string) => void) | undefined
-  readonly setComponentFollow?: ((handleId: string, name: string, value: unknown) => void) | undefined
-  readonly remountRef?: ((handleId: string) => void) | undefined
-  readonly overrideRegionState?: ((handleId: string, mode: "live" | "loading" | "error") => void) | undefined
-  readonly setTemplateData?: ((handleId: string, data: unknown) => void) | undefined
-  readonly resetTemplateData?: ((handleId: string) => void) | undefined
-  readonly overrideScreenState?: ((handleId: string, mode: "live" | "loading" | "error") => void) | undefined
 }
 
 export interface DevtoolsStoreShape {
@@ -341,12 +306,13 @@ export const makeStore = (options: {
 
     const setNetworkProfile = Effect.fnUntraced(function*(profile: NetworkProfile) {
       yield* SubscriptionRef.set(networkProfile, profile)
-      Match.value(profile).pipe(
-        Match.when("off", () => options.controls.removeChaosRule?.("profile-network")),
-        Match.orElse(active => options.controls.setChaosRule?.({
-          id: "profile-network", target: "loader", match: "*", enabled: true, ...networkRules[active],
+      options.controls.command(Match.value(profile).pipe(
+        Match.when("off", (): BridgeCommand => ({ _tag: "RemoveChaosRule", id: "profile-network" })),
+        Match.orElse((active): BridgeCommand => ({
+          _tag: "SetChaosRule",
+          rule: { id: "profile-network", target: "loader", match: "*", enabled: true, ...networkRules[active] },
         })),
-      )
+      ))
     })
 
     const toggleCompareGroup = (groupId: string): Effect.Effect<void> =>
@@ -359,10 +325,10 @@ export const makeStore = (options: {
       yield* SubscriptionRef.update(connections, current =>
         Bool.match(current.commit !== undefined, { onTrue: () => initialConnections, onFalse: () => current }))
       yield* SubscriptionRef.set(travelling, seq)
-      Option.match(Option.fromUndefinedOr(seq), {
-        onNone: () => options.controls.resume(),
-        onSome: target => options.controls.travel(target),
-      })
+      options.controls.command(Option.match(Option.fromUndefinedOr(seq), {
+        onNone: (): BridgeCommand => ({ _tag: "Resume" }),
+        onSome: (target): BridgeCommand => ({ _tag: "Travel", seq: target }),
+      }))
     })
 
     // Scoped adeptus-ui headless primitive handles
@@ -374,8 +340,8 @@ export const makeStore = (options: {
       }),
       onValueChange: val => Match.value(val).pipe(
         Match.whenOr("timeline", "navigation", "connections", constVoid),
-        Match.when("instances", () => options.controls.requestInstances?.()),
-        Match.orElse(() => options.controls.refreshSnapshot?.()),
+        Match.when("instances", () => options.controls.requestInstances()),
+        Match.orElse(() => options.controls.command({ _tag: "RequestSnapshot" })),
       ),
     })
     const inspectorTabs = yield* Tabs.make<InspectorTabId>({ id: "devtools-inspector-tabs", defaultValue: "event" })
@@ -415,7 +381,7 @@ export const makeStore = (options: {
       onCheckedChange: (checked) => {
         Effect.runSync(SubscriptionRef.set(followFocused, checked))
         Effect.runSync(savePref({ followFocused: checked }))
-        options.controls.setFollowFocused?.(checked)
+        options.controls.setFollowFocused(checked)
       },
     })
     const tabPopover = yield* Popover.make({ id: "devtools-tab-popover" })

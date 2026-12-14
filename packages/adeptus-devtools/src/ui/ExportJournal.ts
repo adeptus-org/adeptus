@@ -14,18 +14,13 @@ export const exportJournal = (store: DevtoolsStoreShape, target: EventTarget | n
     onSome: ({ ownerDocument }) => {
       const events = SubscriptionRef.getUnsafe(store.rawEvents)
       const start = events.find((e) => e._tag === "NavigationStarted")?.href ?? "/"
-      const download = (json: string) => {
-        const blob = new Blob([json], { type: "application/json" })
-        const link = ownerDocument.createElement("a")
-        const url = URL.createObjectURL(blob)
-        link.href = url
-        link.download = `adeptus-trace-${DateTime.toEpochMillis(DateTime.nowUnsafe())}.json`
-        link.click()
-        URL.revokeObjectURL(url)
-      }
-      Option.match(Option.fromUndefinedOr(store.controls.recording), {
-        onSome: (serialize) => serialize(download, events),
-        onNone: () => download(JSON.stringify(encode({ start, events }), null, 2)),
-      })
+      const json = JSON.stringify(encode({ start, events }), null, 2)
+      const blob = new Blob([json], { type: "application/json" })
+      const link = ownerDocument.createElement("a")
+      const url = URL.createObjectURL(blob)
+      link.href = url
+      link.download = `adeptus-trace-${DateTime.toEpochMillis(DateTime.nowUnsafe())}.json`
+      link.click()
+      URL.revokeObjectURL(url)
     },
   })

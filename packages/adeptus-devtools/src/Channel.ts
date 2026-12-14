@@ -2,6 +2,7 @@ import { Boolean as Bool, Clock, Effect, Match, MutableRef, Option, PubSub, Resu
 import { constVoid } from "effect/Function"
 import type { Inspector, Journal } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
+import * as Commands from "./Commands"
 import { ChannelMessage, DEFAULT_CHANNEL_NAME, type PickedElementInfo, type TabSummary } from "./ChannelProtocol"
 import type { HighlightRequest, HighlightStatus } from "./ChannelProtocol"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
@@ -112,20 +113,8 @@ export interface AppTabOptions {
   readonly highlightAncestor?: (request: HighlightRequest) => void
   readonly getEvents: () => Effect.Effect<ReadonlyArray<RouterEvent>>
   readonly getHandle: () => Option.Option<RouterHandle>
-  readonly travel: (seq: number) => void
-  readonly resume: () => void
-  readonly startPick?: (() => void) | undefined
-  readonly stopPick?: (() => void) | undefined
-  readonly startXray?: (() => void) | undefined
-  readonly stopXray?: (() => void) | undefined
-  readonly setComponentProps?: ((handleId: string, props: unknown) => void) | undefined
-  readonly resetComponentProps?: ((handleId: string) => void) | undefined
-  readonly setComponentFollow?: ((handleId: string, name: string, value: unknown) => void) | undefined
-  readonly remountRef?: ((handleId: string) => void) | undefined
-  readonly overrideRegionState?: ((handleId: string, mode: Inspector.RegionOverrideMode) => void) | undefined
-  readonly setTemplateData?: ((handleId: string, data: unknown) => void) | undefined
-  readonly resetTemplateData?: ((handleId: string) => void) | undefined
-  readonly overrideScreenState?: ((handleId: string, mode: Inspector.RegionOverrideMode) => void) | undefined
+  /** What the tab does for a command beside its router. */
+  readonly tools: Commands.TabTools
   readonly onCommandSnapshot?: (snapshot: RouterInspectionSnapshot) => void
   readonly onClaimedChange: (claimed: boolean) => void
 }
@@ -194,33 +183,7 @@ export const attachAppTab = (
       Option.match(options.getHandle(), {
         onNone: () => Effect.void,
         onSome: (handle) =>
-          Match.valueTags(command, {
-            Invalidate: ({ keys }) => handle.invalidate(keys),
-            Navigate: ({ href }) => handle.navigate(href),
-            Back: () => handle.back ?? Effect.void,
-            Forward: () => handle.forward ?? Effect.void,
-            Reload: () => handle.reload,
-            Travel: ({ seq }) => Effect.sync(() => options.travel(seq)),
-            Resume: () => Effect.sync(() => options.resume()),
-            SetChaosRule: ({ rule }) => handle.chaos?.setRule(rule) ?? Effect.void,
-            RemoveChaosRule: ({ id }) => handle.chaos?.removeRule(id) ?? Effect.void,
-            ClearChaosRules: () => handle.chaos?.clearRules ?? Effect.void,
-            ReleaseHeld: ({ id }) => Effect.asVoid(handle.chaos?.release(id) ?? Effect.void),
-            ReleaseAllHeld: () => Effect.asVoid(handle.chaos?.releaseAll ?? Effect.void),
-            StartPick: () => Effect.sync(() => options.startPick?.()),
-            StopPick: () => Effect.sync(() => options.stopPick?.()),
-            StartXray: () => Effect.sync(() => options.startXray?.()),
-            StopXray: () => Effect.sync(() => options.stopXray?.()),
-            SetComponentProps: ({ handleId, props }) => Effect.sync(() => options.setComponentProps?.(handleId, props)),
-            ResetComponentProps: ({ handleId }) => Effect.sync(() => options.resetComponentProps?.(handleId)),
-            SetComponentFollow: ({ handleId, name, value }) => Effect.sync(() => options.setComponentFollow?.(handleId, name, value)),
-            RemountRef: ({ handleId }) => Effect.sync(() => options.remountRef?.(handleId)),
-            OverrideRegionState: ({ handleId, mode }) => Effect.sync(() => options.overrideRegionState?.(handleId, mode)),
-            SetTemplateData: ({ handleId, data }) => Effect.sync(() => options.setTemplateData?.(handleId, data)),
-            ResetTemplateData: ({ handleId }) => Effect.sync(() => options.resetTemplateData?.(handleId)),
-            OverrideScreenState: ({ handleId, mode }) => Effect.sync(() => options.overrideScreenState?.(handleId, mode)),
-            RequestSnapshot: () => Effect.void,
-          }).pipe(
+          Commands.run(handle, options.tools)(command).pipe(
             Effect.andThen(
               Option.match(Option.fromUndefinedOr(handle.inspect), {
                 onNone: () => Effect.void,

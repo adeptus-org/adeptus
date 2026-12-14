@@ -3,6 +3,7 @@ import type { TemplateElement, TemplateUI } from "@adeptus/core/renderer/templat
 import { Page } from "@adeptus/core/web"
 import { Tree } from "@adeptus/ui"
 import { instanceTree, type InstanceBranch } from "../InstanceTree"
+import { drives } from "../Controls"
 import { DevtoolsStore, type DevtoolsStoreShape } from "../Store"
 import { isInput } from "./DomTargets"
 import { svgIcon } from "./Icons"
@@ -19,7 +20,7 @@ const branchRow = (
     ...(node.services ?? []),
     ...(node.follows ?? []).map(name => `↳ ${name}`),
   ].join(" · ")
-  const reveal = Option.fromUndefinedOr(node.handleId).pipe(Option.filter(() => store.controls.revealInstance !== undefined))
+  const reveal = Option.fromUndefinedOr(node.handleId).pipe(Option.filter(() => drives(store.controls)))
   return Tree.Item(
     ui, tree,
     {
@@ -49,7 +50,7 @@ const branchRow = (
         type: "button", class: "icon-btn", title: "Open in Element inspector", "aria-label": `Inspect ${node.name}`,
         on: { click: event => {
           event.stopPropagation()
-          return store.controls.revealInstance?.(id)
+          return store.controls.revealInstance(id)
         } },
       }, svgIcon(ui, "target", 15))),
     ),
@@ -89,7 +90,7 @@ export const InstancesTab = Page.component(
         ),
         ui.el("button", {
           class: "btn-ghost", type: "button", "aria-label": "Refresh instances",
-          on: { click: () => store.controls.requestInstances?.() },
+          on: { click: () => store.controls.requestInstances() },
         }, svgIcon(ui, "refresh", 14), "Refresh"),
       ),
       Option.match(Option.fromNullOr(snapshot), {

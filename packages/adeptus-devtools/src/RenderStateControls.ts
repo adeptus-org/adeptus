@@ -2,7 +2,7 @@ import { Effect, Exit, Iterable, Option, Scope } from "effect"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import { SegmentedControl } from "@adeptus/ui"
 import type { SegmentedControlHandle } from "@adeptus/ui"
-import type { DevtoolsControls } from "./Store"
+import type { DevtoolsControls } from "./Controls"
 
 type Override = ChannelProtocol.PickedRegionInfo["override"]
 
@@ -13,8 +13,8 @@ export const makeRenderStateControls = Effect.fnUntraced(function*(controls: Dev
   const handles = new Map<string, SegmentedControlHandle>()
   const scopes = new Map<string, Scope.Closeable>()
   const overrideState = {
-    screen: (id: string, mode: Override) => controls.overrideScreenState?.(id, mode),
-    region: (id: string, mode: Override) => controls.overrideRegionState?.(id, mode),
+    screen: (handleId: string, mode: Override) => controls.command({ _tag: "OverrideScreenState", handleId, mode }),
+    region: (handleId: string, mode: Override) => controls.command({ _tag: "OverrideRegionState", handleId, mode }),
   }
   const create = Effect.fnUntraced(function*(key: string, kind: keyof typeof overrideState, handleId: string, override: Override) {
     const scope = yield* Scope.fork(parent)
