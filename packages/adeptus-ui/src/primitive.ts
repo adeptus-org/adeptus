@@ -23,6 +23,14 @@ type Activation = PrimitiveParts<Primitive>[typeof activation]
 const bindPartRef = Page.ref<HTMLElement, { readonly part: Part; readonly active: Activation }>()(
   Effect.fnUntraced(function*(element, { part, active }) {
     for (const start of Option.toArray(active)) yield* start
+    // A part is one element. Two on the page at once share its state and focus,
+    // as repeated parts do when nothing, such as an id or a value, tells them apart.
+    if (part.el !== undefined && part.el !== element && part.el.isConnected) {
+      yield* Effect.logWarning(
+        `The part "${part.slot}" is drawn on two elements at once, so they act as one. ` +
+          `Give each its own slotProps, such as a distinct id.`,
+      )
+    }
     return yield* Effect.acquireRelease(
       Effect.sync(() => {
         const attach = coreRef(part, { by: "framework", attaches: "all" })

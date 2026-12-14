@@ -1,0 +1,691 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`part catalog > draws every part of Accordion 1`] = `
+[
+  "Header: <h3>",
+  "Item: <div>",
+  "Panel: absent until shown",
+  "Root: <div>",
+  "Trigger: <button> aria-expanded=false",
+]
+`;
+
+exports[`part catalog > draws every part of AlertDialog 1`] = `
+[
+  "Backdrop: absent until shown",
+  "Close: <button>",
+  "Content: absent until shown",
+  "Description: <p>",
+  "Shortcut: <span> aria-hidden=true",
+  "Title: <h3>",
+  "Trigger: <button> aria-haspopup=dialog",
+]
+`;
+
+exports[`part catalog > draws every part of Autocomplete 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Clear: <button>",
+  "Content: absent until shown",
+  "Empty: <div> aria-atomic=true aria-live=polite role=status",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Header: <div>",
+  "Input: <input> aria-autocomplete=list aria-expanded=false role=combobox",
+  "Item: <div> role=option",
+  "ItemIcon: <span> aria-hidden=true",
+  "ItemText: <div>",
+  "Label: <label>",
+  "List: <div> role=listbox",
+  "Separator: <hr> aria-hidden=true role=none",
+  "Status: <div> aria-atomic=true aria-live=polite role=status",
+  "Trigger: <button> aria-expanded=false",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Avatar 1`] = `
+[
+  "Fallback: <div>",
+  "Image: <img> aria-hidden=true",
+  "Root: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of Button 1`] = `
+[
+  "Root: <button>",
+]
+`;
+
+exports[`part catalog > draws every part of Calendar 1`] = `
+[
+  "Day: needs its slot props",
+  "Grid: <div> aria-label=December 2026 role=grid",
+  "Heading: <h3> aria-live=polite",
+  "MonthSelect: <select> aria-label=Month",
+  "Next: <button> aria-label=Next month",
+  "Previous: <button> aria-label=Previous month",
+  "Root: <div>",
+  "Week: <div> role=row",
+  "Weekday: <div> role=columnheader",
+  "Weekdays: <div> role=row",
+  "YearSelect: <select> aria-label=Year",
+]
+`;
+
+exports[`part catalog > draws every part of Carousel 1`] = `
+[
+  "Content: <div> aria-atomic=false aria-live=polite",
+  "Indicator: <span> aria-selected=false role=tab",
+  "IndicatorGroup: <div> role=tablist",
+  "Item: <div> aria-roledescription=slide role=group",
+  "Next: <button>",
+  "PlayToggle: <button>",
+  "Previous: <button> aria-disabled=true",
+  "Root: <div> aria-roledescription=carousel role=region",
+  "Viewport: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of Checkbox 1`] = `
+[
+  "Indicator: <span>",
+  "Input: <input> aria-hidden=true",
+  "Root: <button> aria-checked=false role=checkbox",
+]
+`;
+
+exports[`part catalog > draws every part of CheckboxGroup 1`] = `
+[
+  "Group: <div> role=group",
+  "GroupInput: <input> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of Collapsible 1`] = `
+[
+  "Panel: <div>",
+  "Root: <div>",
+  "Trigger: <button> aria-expanded=false",
+]
+`;
+
+exports[`part catalog > draws every part of ColorPicker 1`] = `
+[
+  "Area: <div>",
+  "AreaCanvas: <canvas> aria-hidden=true",
+  "AreaThumb: <div> aria-label=Saturation and brightness aria-roledescription=2D slider aria-valuemax=100 aria-valuemin=0 aria-valuenow=0 aria-valuetext=Saturation 0%, Brightness 0% role=slider",
+  "ChannelInput: <input> aria-label=Hue",
+  "EyeDropper: <button>",
+  "HiddenInput: <input>",
+  "Input: <input>",
+  "Root: <div> role=group",
+  "Slider: <div>",
+  "SliderThumb: <div> aria-label=Hue aria-orientation=horizontal aria-valuemax=360 aria-valuemin=0 aria-valuenow=0 aria-valuetext=0 degrees role=slider",
+  "Swatch: <div> aria-label=black role=img",
+  "SwatchItem: <button> aria-label=a aria-selected=false role=option",
+  "Swatches: <div> aria-orientation=horizontal role=listbox",
+]
+`;
+
+exports[`part catalog > draws every part of Combobox 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Chip: <div>",
+  "ChipRemove: <button>",
+  "Chips: <div>",
+  "ChipsOverflow: <span>",
+  "Clear: <button>",
+  "Content: absent until shown",
+  "Create: <div>",
+  "Empty: <div>",
+  "FormInput: <input> aria-hidden=true",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Header: <div>",
+  "Input: <input> aria-autocomplete=list aria-expanded=false role=combobox",
+  "Item: <div> aria-selected=false role=option",
+  "ItemIcon: <span>",
+  "ItemIndicator: <span>",
+  "ItemText: <span>",
+  "Label: <label>",
+  "List: <div> role=listbox",
+  "Root: <div>",
+  "SelectAll: <div>",
+  "Separator: <hr> aria-hidden=true role=none",
+  "Status: <div>",
+  "Trigger: <button>",
+  "Value: <span>",
+  "ValueIcon: <span>",
+  "ValueInput: <input>",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Command 1`] = `
+[
+  "Empty: <div> aria-atomic=true aria-live=polite role=status",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Input: <input> aria-autocomplete=list aria-expanded=true role=combobox",
+  "Item: <div> role=option",
+  "ItemIcon: <span> aria-hidden=true",
+  "ItemText: <div>",
+  "List: <div> role=listbox",
+  "Page: <div> role=none",
+  "Root: <div>",
+  "Separator: <hr> aria-hidden=true role=none",
+  "Shortcut: <span> aria-hidden=true",
+  "Status: <div> aria-atomic=true aria-live=polite role=status",
+]
+`;
+
+exports[`part catalog > draws every part of DateInput 1`] = `
+[
+  "HiddenInput: <input>",
+  "Root: <div> role=group",
+  "Segment: <div> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of DatePicker 1`] = `
+[
+  "Clear: <button>",
+  "Content: absent until shown",
+  "Day: needs its slot props",
+  "Grid: <div> aria-label=December 2026 role=grid",
+  "Heading: <h3> aria-live=polite",
+  "HiddenInput: <input>",
+  "Hint: <div>",
+  "Input: <input>",
+  "MonthSelect: <select> aria-label=Month",
+  "Next: <button> aria-label=Next month",
+  "Preset: <button> aria-pressed=true",
+  "Previous: <button> aria-label=Previous month",
+  "Root: <div>",
+  "Trigger: <button> aria-expanded=false aria-haspopup=dialog aria-label=Choose date",
+  "Viewport: absent until shown",
+  "Week: <div> role=row",
+  "Weekday: <div> role=columnheader",
+  "Weekdays: <div> role=row",
+  "YearSelect: <select> aria-label=Year",
+]
+`;
+
+exports[`part catalog > draws every part of Dialog 1`] = `
+[
+  "Backdrop: absent until shown",
+  "Close: <button>",
+  "Content: absent until shown",
+  "Description: <p>",
+  "Shortcut: <kbd> aria-hidden=true",
+  "Title: <h2>",
+  "Trigger: <button> aria-haspopup=dialog",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Drawer 1`] = `
+[
+  "Backdrop: absent until shown",
+  "Close: <button>",
+  "Content: absent until shown",
+  "Description: <p>",
+  "Handle: <div>",
+  "Outlet: <div>",
+  "Shortcut: <span> aria-hidden=true",
+  "Title: <h3>",
+  "Trigger: <button> aria-haspopup=dialog",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Field 1`] = `
+[
+  "Control: <div>",
+  "Description: <p>",
+  "Error: <div>",
+  "Label: <label>",
+  "Root: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of FieldGroup 1`] = `
+[
+  "Group: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of FieldSet 1`] = `
+[
+  "Description: <p>",
+  "Legend: <legend>",
+  "Set: <fieldset>",
+]
+`;
+
+exports[`part catalog > draws every part of FileInput 1`] = `
+[
+  "Dropzone: <div>",
+  "Input: <input> aria-hidden=true",
+  "Item: <div> role=listitem",
+  "ItemRemove: needs its slot props",
+  "List: <div> role=list",
+  "Root: <div>",
+  "Trigger: <button>",
+]
+`;
+
+exports[`part catalog > draws every part of HoverCard 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Content: absent until shown",
+  "Trigger: <button>",
+]
+`;
+
+exports[`part catalog > draws every part of ImageCropper 1`] = `
+[
+  "Flip: <button>",
+  "Grid: <div> aria-hidden=true",
+  "Handle: <div> aria-roledescription=resize handle role=slider",
+  "Image: <img>",
+  "Root: <div> aria-busy=true role=group",
+  "Rotate: <button>",
+  "Selection: <div> aria-label=Crop aria-roledescription=crop area aria-valuemin=0 role=slider",
+  "Viewport: <div>",
+  "Zoom: <button> aria-label=Zoom role=slider",
+]
+`;
+
+exports[`part catalog > draws every part of Input 1`] = `
+[
+  "Root: <input>",
+]
+`;
+
+exports[`part catalog > draws every part of InputGroup 1`] = `
+[
+  "Clear: <button>",
+  "Group: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of Label 1`] = `
+[
+  "Root: <label>",
+]
+`;
+
+exports[`part catalog > draws every part of Listbox 1`] = `
+[
+  "FormInput: <input> aria-hidden=true",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Item: <div> aria-selected=false role=option",
+  "ItemIcon: <span> aria-hidden=true",
+  "ItemIndicator: <div> aria-hidden=true",
+  "Root: <div> aria-orientation=vertical role=listbox",
+  "Separator: <hr> aria-hidden=true role=none",
+  "ValueInput: <input>",
+]
+`;
+
+exports[`part catalog > draws every part of Menu 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "CheckboxItem: <div>",
+  "Content: absent until shown",
+  "ContextTrigger: <div>",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Item: <div> role=menuitem",
+  "ItemIcon: <span>",
+  "ItemIndicator: <span>",
+  "RadioGroup: <div>",
+  "RadioItem: <div>",
+  "Separator: <hr> aria-orientation=horizontal role=separator",
+  "Shortcut: <span> aria-hidden=true",
+  "Trigger: <button> aria-expanded=false aria-haspopup=menu",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Menubar 1`] = `
+[
+  "Root: <div> aria-orientation=horizontal role=menubar",
+]
+`;
+
+exports[`part catalog > draws every part of Meter 1`] = `
+[
+  "Indicator: <span>",
+  "Label: <label>",
+  "Root: <div> aria-valuemax=100 aria-valuemin=0 aria-valuenow=0 aria-valuetext=0% role=meter",
+  "Track: <div>",
+  "Value: <div> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of NavigationMenu 1`] = `
+[
+  "Content: absent until shown",
+  "Indicator: <span> aria-hidden=true",
+  "Item: <li>",
+  "Link: <a>",
+  "LinkIcon: <span> aria-hidden=true",
+  "List: <ul>",
+  "Root: <nav>",
+  "Trigger: <button> aria-expanded=false",
+  "Viewport: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of NumberInput 1`] = `
+[
+  "Control: <input>",
+  "Decrement: <button>",
+  "Group: <div> role=group",
+  "HiddenInput: <input>",
+  "Increment: <button>",
+  "Root: <div>",
+  "ScrubArea: <div>",
+  "ScrubAreaCursor: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of OtpInput 1`] = `
+[
+  "Control: <input>",
+  "Group: <div> aria-hidden=true",
+  "Root: <div>",
+  "Separator: <hr> aria-hidden=true",
+  "Slot: <div> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of Pagination 1`] = `
+[
+  "Ellipsis: <span> aria-hidden=true",
+  "First: <button> aria-disabled=true",
+  "Item: <div> role=listitem",
+  "Last: <button> aria-disabled=true",
+  "Link: <button>",
+  "List: <div> role=list",
+  "Next: <button> aria-disabled=true",
+  "Previous: <button> aria-disabled=true",
+  "Root: <nav> role=navigation",
+]
+`;
+
+exports[`part catalog > draws every part of PasswordInput 1`] = `
+[
+  "Control: <div>",
+  "Root: <div>",
+  "Toggle: <button> aria-pressed=false",
+]
+`;
+
+exports[`part catalog > draws every part of Popover 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Close: <button>",
+  "Content: absent until shown",
+  "Description: <p>",
+  "Shortcut: <kbd> aria-hidden=true",
+  "Title: <h3>",
+  "Trigger: <button> aria-expanded=false aria-haspopup=dialog",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Progress 1`] = `
+[
+  "Indicator: <span>",
+  "Label: <label>",
+  "Root: <div> aria-valuemax=100 aria-valuemin=0 role=progressbar",
+  "Track: <div>",
+  "Value: <div> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of RadioGroup 1`] = `
+[
+  "Group: <div> role=radiogroup",
+  "Indicator: <span>",
+  "Input: <input> aria-hidden=true",
+  "Root: <button> aria-checked=false role=radio",
+]
+`;
+
+exports[`part catalog > draws every part of Rating 1`] = `
+[
+  "Input: <input> aria-hidden=true",
+  "Item: <div>",
+  "Radio: <input> aria-checked=false aria-label=0 stars role=radio",
+  "Root: <div> role=radiogroup",
+]
+`;
+
+exports[`part catalog > draws every part of Resizable 1`] = `
+[
+  "Handle: <div> aria-orientation=vertical role=separator",
+  "Panel: <div>",
+  "Root: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of ScrollArea 1`] = `
+[
+  "Content: <div>",
+  "Corner: <div> aria-hidden=true",
+  "Root: <div>",
+  "ScrollToEnd: <button>",
+  "Scrollbar: <div> aria-hidden=true",
+  "Thumb: <span>",
+  "Viewport: <div>",
+]
+`;
+
+exports[`part catalog > draws every part of SegmentedControl 1`] = `
+[
+  "Indicator: <span> aria-hidden=true role=presentation",
+  "Input: <input> aria-hidden=true",
+  "Item: <button> aria-checked=false role=radio",
+  "Root: <div> aria-orientation=horizontal role=radiogroup",
+]
+`;
+
+exports[`part catalog > draws every part of Select 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Clear: <button>",
+  "Content: absent until shown",
+  "Empty: <div>",
+  "FormInput: <input> aria-hidden=true",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Input: <input>",
+  "Item: <div> aria-selected=false role=option",
+  "ItemIcon: <span>",
+  "ItemIndicator: <span>",
+  "ItemText: <span>",
+  "Label: <label>",
+  "List: <div>",
+  "Root: <div>",
+  "ScrollDownArrow: <div> aria-hidden=true",
+  "ScrollUpArrow: <div> aria-hidden=true",
+  "SelectAll: <div>",
+  "Separator: <hr> aria-hidden=true role=none",
+  "Status: <div>",
+  "Trigger: <button> aria-expanded=false aria-haspopup=listbox role=combobox",
+  "Value: <div>",
+  "ValueIcon: <span>",
+  "ValueInput: <input>",
+  "Viewport: absent until shown",
+]
+`;
+
+exports[`part catalog > draws every part of Separator 1`] = `
+[
+  "Root: <div> aria-orientation=horizontal role=separator",
+]
+`;
+
+exports[`part catalog > draws every part of Slider 1`] = `
+[
+  "Control: <div>",
+  "Indicator: <div>",
+  "Input: <input>",
+  "Root: <div> role=group",
+  "Thumb: <div>",
+  "ThumbInput: <input> aria-orientation=horizontal aria-valuetext=0 role=slider",
+  "Track: <div>",
+  "Value: <output> aria-live=off role=status",
+]
+`;
+
+exports[`part catalog > draws every part of Switch 1`] = `
+[
+  "Input: <input> aria-hidden=true",
+  "Root: <button> aria-checked=false role=switch",
+  "Thumb: <span>",
+]
+`;
+
+exports[`part catalog > draws every part of Tabs 1`] = `
+[
+  "Indicator: <span> aria-hidden=true role=presentation",
+  "List: <div> role=tablist",
+  "Panel: <div> role=tabpanel",
+  "Root: <div>",
+  "Tab: <button> aria-selected=true role=tab",
+  "TabIcon: <span>",
+]
+`;
+
+exports[`part catalog > draws every part of Textarea 1`] = `
+[
+  "Root: <textarea>",
+]
+`;
+
+exports[`part catalog > draws every part of TimeInput 1`] = `
+[
+  "HiddenInput: <input>",
+  "Root: <div> role=group",
+  "Segment: <div> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of Timeline 1`] = `
+[
+  "Connector: <span> aria-hidden=true",
+  "Description: <p>",
+  "Item: <div> role=listitem",
+  "Marker: <span> aria-hidden=true",
+  "Root: <div> role=list",
+  "Time: <div>",
+  "Title: <h3>",
+]
+`;
+
+exports[`part catalog > draws every part of Toast 1`] = `
+[
+  "Action: <button>",
+  "Close: <button>",
+  "Description: <p>",
+  "List: <div>",
+  "Progress: <div>",
+  "Region: <div>",
+  "Root: <div>",
+  "Title: <h3>",
+]
+`;
+
+exports[`part catalog > draws every part of Toggle 1`] = `
+[
+  "Icon: <span> aria-hidden=true",
+  "Root: <button> aria-pressed=false",
+]
+`;
+
+exports[`part catalog > draws every part of ToggleGroup 1`] = `
+[
+  "Group: <div> role=group",
+]
+`;
+
+exports[`part catalog > draws every part of TokenInput 1`] = `
+[
+  "Editor: <div> aria-multiline=true role=textbox",
+  "FormInput: <input> aria-hidden=true",
+  "Root: <div>",
+  "Token: <div>",
+  "TokenRemove: <button> aria-hidden=true",
+]
+`;
+
+exports[`part catalog > draws every part of Toolbar 1`] = `
+[
+  "Button: <button>",
+  "Group: <div> role=group",
+  "Input: <input>",
+  "Link: <a>",
+  "Root: <div> aria-orientation=horizontal role=toolbar",
+  "Separator: <hr> aria-orientation=vertical role=separator",
+]
+`;
+
+exports[`part catalog > draws every part of Tooltip 1`] = `
+[
+  "Arrow: <span> aria-hidden=true",
+  "Content: <div> role=tooltip",
+  "Shortcut: <kbd>",
+  "Trigger: <button>",
+]
+`;
+
+exports[`part catalog > draws every part of Tree 1`] = `
+[
+  "Checkbox: <div> aria-hidden=true",
+  "Group: <div> role=group",
+  "Indicator: <span> aria-hidden=true",
+  "Item: <div> aria-level=1 aria-selected=false role=treeitem",
+  "Label: <label>",
+  "Root: <div> role=tree",
+]
+`;
+
+exports[`part catalog > draws every part of TriggerMenu 1`] = `
+[
+  "Content: absent until shown",
+  "Empty: <div> aria-atomic=true aria-live=polite role=status",
+  "Group: <div> role=group",
+  "GroupLabel: <div>",
+  "Hint: <div> aria-hidden=true",
+  "Input: <input> aria-autocomplete=list aria-haspopup=listbox",
+  "Item: <div> role=option",
+  "ItemIcon: <span> aria-hidden=true",
+  "List: <div> role=listbox",
+  "Separator: <hr> aria-hidden=true role=none",
+  "Status: <div> aria-atomic=true aria-live=polite role=status",
+]
+`;
+
+exports[`part catalog > draws every part of Waterfall 1`] = `
+[
+  "Axis: <div> aria-hidden=true",
+  "Bar: <div> role=gridcell",
+  "Cell: <div> role=gridcell",
+  "ColumnHeader: <div> role=columnheader",
+  "HeaderRow: <div> role=row",
+  "Indicator: <span> aria-hidden=true",
+  "Mark: <div>",
+  "Root: <div> role=treegrid",
+  "Row: <div> aria-level=1 role=row",
+  "RowHeader: <div> role=rowheader",
+  "Tick: <div>",
+]
+`;
