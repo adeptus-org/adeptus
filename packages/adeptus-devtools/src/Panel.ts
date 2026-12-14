@@ -8,6 +8,7 @@ import type * as ChannelProtocol from "./ChannelProtocol"
 import { describe, mountDescription, uiIn } from "@adeptus/core/renderer/template"
 import type { DrawerInset } from "./Highlight"
 import { Lab } from "./Lab"
+import { Overhead } from "./Overhead"
 import { Selection } from "./Selection"
 import { DevtoolsStore } from "./Store"
 import type { DevtoolsControls } from "./Store"
@@ -21,7 +22,7 @@ import { DevtoolsShell } from "./ui/Shell"
 type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]>
 
 /** Everything a mounted panel's views use. */
-export type PanelServices = DevtoolsStore | Timeline | Selection | Lab
+export type PanelServices = DevtoolsStore | Timeline | Selection | Lab | Overhead
 
 export interface Panel {
   readonly setRunStatus: (message: string) => void
@@ -70,7 +71,7 @@ const ownsKeys = (event: KeyboardEvent) => event.composedPath().some((target) =>
 
 /**
  * A panel's services: its shell, the recording of `size` events, what is picked on
- * the page and the lab, each built once for the panel's lifetime.
+ * the page, the lab and the panel's own cost, each built once for the panel's lifetime.
  */
 export const services = (options: {
   readonly document: Document
@@ -80,7 +81,7 @@ export const services = (options: {
   readonly controls: DevtoolsControls
   readonly redaction: Redaction
 }): Layer.Layer<PanelServices> =>
-  Selection.layer.pipe(
+  Layer.merge(Selection.layer, Overhead.layer).pipe(
     Layer.provideMerge(Layer.merge(Timeline.layer({ size: options.size }), Lab.layer)),
     Layer.provideMerge(DevtoolsStore.layer(options)),
   )

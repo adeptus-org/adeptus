@@ -638,7 +638,8 @@ export const InspectedEvent = Page.component(
       diffRevision: timeline.diffRevision,
     }),
   },
-  ({ label }: { label?: boolean }, { store, timeline }, ui, { selectedEntry, entries, navigationEntry }) => {
+  ({ label }: { label?: boolean }, { store, timeline }, ui, { selectedEntry, entries: log, navigationEntry }) => {
+    const entries = log.items
     const target = Bool.match(store.mainTabs.instance.api.getValue() === "navigation", {
       onFalse: () => selectedEntry ?? entries.at(-1),
       onTrue: () => {

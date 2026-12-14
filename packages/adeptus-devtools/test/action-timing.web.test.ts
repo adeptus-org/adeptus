@@ -31,8 +31,8 @@ it("removes form values before retention and transport while leaving the origina
     const timeline = yield* Timeline
     for (const ingest of [timeline.ingestEvents, timeline.replaceEvents]) {
       yield* ingest([raw, done])
-      expect(yield* SubscriptionRef.get(timeline.rawEvents)).toEqual([safe, done])
-      const entries = yield* SubscriptionRef.get(timeline.entries)
+      expect((yield* SubscriptionRef.get(timeline.rawEvents)).items).toEqual([safe, done])
+      const entries = (yield* SubscriptionRef.get(timeline.entries)).items
       expect(entries.map(e => e.raw)).toEqual([safe, done])
       expect(entries.filter(e => matchesEntry(e, "phase=database")).map(e => e.raw)).toEqual([done])
     }

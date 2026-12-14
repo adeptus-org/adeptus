@@ -12,7 +12,7 @@ export const exportJournal = (timeline: TimelineShape, target: EventTarget | nul
   Option.match(Option.fromUndefinedOr(htmlElement(target)), {
     onNone: constVoid,
     onSome: ({ ownerDocument }) => {
-      const events = SubscriptionRef.getUnsafe(timeline.rawEvents)
+      const events = SubscriptionRef.getUnsafe(timeline.rawEvents).items
       const start = events.find((e) => e._tag === "NavigationStarted")?.href ?? "/"
       const json = JSON.stringify(encode({ start, events }), null, 2)
       const blob = new Blob([json], { type: "application/json" })
