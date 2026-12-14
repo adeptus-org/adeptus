@@ -2,14 +2,15 @@ import { Boolean as Bool, Effect, Option, SubscriptionRef } from "effect"
 import type { Journal } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { addRule, choices, linked, ruleLabel, sameRule, type Policy, type Rule } from "../RecordingPolicy"
-import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
+import type { DevtoolsStoreShape } from "../Store"
+import type { TimelineEntry, TimelineShape } from "../Timeline"
 import { atCommit, inspectTransport } from "../ConnectionSelection"
 import { operationLabels } from "./OperationLabels"
 import { serverMillis } from "../TraceLabels"
 import { htmlElement } from "./DomTargets"
 import { selectTimelineEntry } from "./TimelineNotices"
 
-const rulesFor = (ui: Page.TemplateUI, store: DevtoolsStoreShape, event: Journal.RouterEvent) => {
+const rulesFor = (ui: Page.TemplateUI, timeline: TimelineShape, event: Journal.RouterEvent) => {
   const fields = choices(event)
   const action = (label: string, title: string, apply: (current: Policy, rule: Rule) => Policy) =>
     ui.el(
@@ -22,7 +23,7 @@ const rulesFor = (ui: Page.TemplateUI, store: DevtoolsStoreShape, event: Journal
           click: (e) => {
             const select = htmlElement(e.currentTarget)?.parentElement?.querySelector("select")
             const rule = fields[select?.selectedIndex ?? 0] ?? fields[0]
-            return SubscriptionRef.update(store.policy, (p) => apply(p, rule))
+            return SubscriptionRef.update(timeline.policy, (p) => apply(p, rule))
           },
         },
       },
@@ -53,14 +54,14 @@ const rulesFor = (ui: Page.TemplateUI, store: DevtoolsStoreShape, event: Journal
   )
 }
 
-export const filterStrip = (ui: Page.TemplateUI, store: DevtoolsStoreShape, policy: Policy) => {
+export const filterStrip = (ui: Page.TemplateUI, timeline: TimelineShape, policy: Policy) => {
   const remove = (label: string, apply: (p: Policy) => Policy) =>
     ui.el(
       "button",
       {
         type: "button",
         title: `Remove · ${label}`,
-        on: { click: () => SubscriptionRef.update(store.policy, apply) },
+        on: { click: () => SubscriptionRef.update(timeline.policy, apply) },
       },
       `${label} ×`,
     )
@@ -103,6 +104,7 @@ const linkLabel = ({ raw }: TimelineEntry) =>
 export const eventActions = (
   ui: Page.TemplateUI,
   store: DevtoolsStoreShape,
+  timeline: TimelineShape,
   entry: TimelineEntry,
   entries: ReadonlyArray<TimelineEntry>,
 ) => {
@@ -113,9 +115,9 @@ export const eventActions = (
       onTrue: () =>
         Effect.andThen(
           Effect.sync(() => store.traceView.instance.api.setValue("events")),
-          selectTimelineEntry(store, row),
+          selectTimelineEntry(store, timeline, row),
         ),
-      onFalse: () => selectTimelineEntry(store, row),
+      onFalse: () => selectTimelineEntry(store, timeline, row),
     })
   return ui.option(
     Option.liftPredicate(entry.raw, (e) => "_tag" in e),
@@ -131,7 +133,7 @@ export const eventActions = (
           ui.el("button", {
             class: "rule-action", type: "button", on: { click: () => atCommit(store, entry) },
           }, "Connections at commit")),
-        rulesFor(ui, store, event),
+        rulesFor(ui, timeline, event),
         ui.when(connected.length > 1, () =>
           ui.el(
             "section",
@@ -146,7 +148,7 @@ export const eventActions = (
                   class: "rule-action",
                   type: "button",
                   on: {
-                    click: () => SubscriptionRef.update(store.policy, (p) => ({ ...p, chain: event, only: undefined })),
+                    click: () => SubscriptionRef.update(timeline.policy, (p) => ({ ...p, chain: event, only: undefined })),
                   },
                 },
                 "Isolate chain",

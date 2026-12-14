@@ -17,6 +17,7 @@ import { messageCount } from "../TraceDetails"
 import { KIND_META, PHASE_COLOR } from "./TraceColors"
 import { buildGroups, journalEvents, navigationGroups, visibleGroups } from "../TimelineGroups"
 import { DevtoolsStore } from "../Store"
+import { Timeline } from "../Timeline"
 import { compareView } from "./CompareView"
 import { atCommit, openNavigation } from "../ConnectionSelection"
 import { isSelect, isInput } from "./DomTargets"
@@ -81,28 +82,29 @@ const toggle =
 /** Main Trace v2 + Raw Events Timeline powered by `@adeptus/ui` `SegmentedControl`. */
 const Waterfall = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
-      navigationEntry: store.navigationEntry,
-      policy: store.policy,
-      entries: store.entries,
-      selectedEntry: store.selectedEntry,
-      travelling: store.travelling,
-      searchQuery: store.searchQuery,
-      shownKinds: store.shownKinds,
-      collapsedGroups: store.collapsedGroups,
-      comparePair: store.comparePair,
-      timelineWindow: store.timelineWindow,
+    uses: { store: DevtoolsStore, timeline: Timeline },
+    follows: ({ store, timeline }) => ({
+      navigationEntry: timeline.navigationEntry,
+      policy: timeline.policy,
+      entries: timeline.entries,
+      selectedEntry: timeline.selectedEntry,
+      travelling: timeline.travelling,
+      searchQuery: timeline.searchQuery,
+      shownKinds: timeline.shownKinds,
+      collapsedGroups: timeline.collapsedGroups,
+      comparePair: timeline.comparePair,
+      timelineWindow: timeline.timelineWindow,
       traceTick: store.traceView.tick,
       scaleTick: store.scaleMode.tick,
     }),
   },
   (
     { navigation }: { navigation?: boolean },
-    { store },
+    { store, timeline },
     ui,
-    { navigationEntry, policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
+    { navigationEntry, policy, entries: log, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
   ) => {
+    const entries = log.items
     const viewMode = Bool.match(navigation === true, {
       onTrue: () => "spans", onFalse: () => store.traceView.instance.api.getValue() ?? "spans",
     })
@@ -125,8 +127,8 @@ const Waterfall = Page.component(
       searching: !navigation && (searchQuery.trim().length > 0 || !!policy.only || !!policy.chain),
       collapsedGroups,
     })
-    const selection = { store, entries, selectedEntry, travelling, chain: linked(entries, selectedEntry?.raw) }
-    const toggleGroup = (key: string) => SubscriptionRef.update(store.collapsedGroups, toggle(key))
+    const selection = { store, timeline, entries, selectedEntry, travelling, chain: linked(entries, selectedEntry?.raw) }
+    const toggleGroup = (key: string) => SubscriptionRef.update(timeline.collapsedGroups, toggle(key))
     const foldLabel = Bool.match(fold, { onTrue: () => "Collapse all", onFalse: () => "Expand all" })
     const foldTitle = `${foldLabel} branches`
     const comparison = Option.fromUndefinedOr(comparePair).pipe(
@@ -148,7 +150,7 @@ const Waterfall = Page.component(
           { ...a, rawEvents: journalEvents(a.items) },
           { ...b, rawEvents: journalEvents(b.items) },
           () => {
-            Effect.runSync(SubscriptionRef.set(store.comparePair, undefined))
+            Effect.runSync(SubscriptionRef.set(timeline.comparePair, undefined))
           },
         ),
       ),
@@ -165,7 +167,7 @@ const Waterfall = Page.component(
           ),
           ui.el(
             "button",
-            { class: "btn-warn", type: "button", on: { click: () => store.travelTo(undefined) } },
+            { class: "btn-warn", type: "button", on: { click: () => timeline.travelTo(undefined) } },
             "Back to live",
           ),
         ),
@@ -179,7 +181,7 @@ const Waterfall = Page.component(
               const id = Option.getOrUndefined(Option.map(Option.liftPredicate(event.currentTarget, isSelect), s => s.value))
               const target = navigations.find(n => n.group.id === id)
               return Option.match(Option.fromUndefinedOr(target?.end ?? target?.start), {
-                onNone: () => Effect.void, onSome: entry => openNavigation(store, entry),
+                onNone: () => Effect.void, onSome: entry => openNavigation(store, timeline, entry),
               })
             } },
           }, ...navigations.map(({ group: g, navId }) => ui.el("option", { value: g.id, selected: g === active },
@@ -212,7 +214,7 @@ const Waterfall = Page.component(
             on: {
               input: (e) =>
                 Option.match(Option.liftPredicate(e.currentTarget, isInput), {
-                  onSome: (input) => SubscriptionRef.set(store.searchQuery, input.value),
+                  onSome: (input) => SubscriptionRef.set(timeline.searchQuery, input.value),
                   onNone: () => Effect.void,
                 }),
             },
@@ -245,7 +247,7 @@ const Waterfall = Page.component(
                 title: `Toggle ${label}`,
                 "aria-pressed": String(on),
                 style: `--k-dot:${color}`,
-                on: { click: () => SubscriptionRef.update(store.shownKinds, toggle(kind)) },
+                on: { click: () => SubscriptionRef.update(timeline.shownKinds, toggle(kind)) },
               },
               ui.el("span", { class: "swatch" }),
               ui.el("span", { class: "dot-lbl" }, label),
@@ -261,27 +263,27 @@ const Waterfall = Page.component(
               type: "button",
               "aria-label": foldTitle,
               title: foldTitle,
-              on: { click: () => SubscriptionRef.update(store.collapsedGroups, toggleAll) },
+              on: { click: () => SubscriptionRef.update(timeline.collapsedGroups, toggleAll) },
             },
             svgIcon(ui, Bool.match(fold, { onTrue: () => "fold", onFalse: () => "unfold" }), 15),
             ui.el("span", {}, foldLabel),
           ),
         ),
       ),
-      filterStrip(ui, store, policy),
+      filterStrip(ui, timeline, policy),
       )),
       // Scrollable timeline groups powered by `@adeptus/ui` `ScrollArea`
       ScrollArea.Root(
         ui,
-        store.timelineScroll,
+        timeline.timelineScroll,
         { attrs: { class: "ui-scroll-root" } },
         ScrollArea.Viewport(
           ui,
-          store.timelineScroll,
+          timeline.timelineScroll,
           { attrs: { class: "ui-scroll-viewport" } },
           ScrollArea.Content(
             ui,
-            store.timelineScroll,
+            timeline.timelineScroll,
             {},
             ui.when(groups.length === 0, () =>
               ui.el("div", { class: "empty" }, "No events to display. Check the filters or navigate in the app."),
@@ -292,7 +294,7 @@ const Waterfall = Page.component(
                 {
                   class: "btn-ghost show-earlier",
                   type: "button",
-                  on: { click: () => SubscriptionRef.update(store.timelineWindow, (n) => n + timelineWindow) },
+                  on: { click: () => SubscriptionRef.update(timeline.timelineWindow, (n) => n + timelineWindow) },
                 },
                 `Show ${Math.min(hidden, timelineWindow)} earlier operations · ${hidden} not drawn`,
               ),

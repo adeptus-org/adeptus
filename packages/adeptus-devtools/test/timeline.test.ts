@@ -7,7 +7,7 @@ import * as Rows from "../src/Rows"
 import { describe, expect, it } from "vitest"
 import { traceBranches } from "../src/TraceBranches"
 import { renderStats } from "../src/RenderStats"
-import type { TimelineEntry } from "../src/Store"
+import type { TimelineEntry } from "../src/Timeline"
 import { buildGroups, journalEvents, visibleGroups } from "../src/TimelineGroups"
 import { rulerTicks, spanPosition, timelineTiming } from "../src/TimelineTiming"
 

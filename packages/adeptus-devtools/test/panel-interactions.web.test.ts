@@ -3,7 +3,7 @@ import { Effect, SubscriptionRef } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
-import { makeStore, Panel } from "../src"
+import { Panel, Selection, Timeline } from "../src"
 import type { BridgeCommand } from "../src/BridgeProtocol"
 import * as Controls from "../src/Controls"
 
@@ -13,6 +13,10 @@ type Actions = ReturnType<typeof controls>
 /** The commands of one kind the panel sent. */
 const sent = (actions: Actions, tag: BridgeCommand["_tag"]) =>
   actions.command.mock.calls.map(([command]) => command).filter((command) => command._tag === tag)
+
+/** The services of a panel that is not drawn. */
+const services = () =>
+  Panel.services({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
 
 const event = (seq: number): Journal.RouterEvent => ({
   _tag: "KeysExpired", seq, at: seq, cause: "explicit", keys: [`key-${seq}`],
@@ -158,8 +162,8 @@ describe("DevTools panel interactions", () => {
     }))
 
   it("retains the selected ancestor on refresh and follows the next explicit pick", () =>
-    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
+    Effect.runPromise(Effect.gen(function*() {
+      const selection = yield* Selection
       const page = pick("live")
       const info: ChannelProtocol.PickedElementInfo = {
         ...page,
@@ -168,17 +172,17 @@ describe("DevTools panel interactions", () => {
           { id: "title", kind: "component", label: "Title", regions: [], ownsScreen: false },
         ],
       }
-      yield* store.setPicked({ ...info, focusId: "title" })
-      expect(yield* SubscriptionRef.get(store.selectedAncestorId)).toBe("title")
-      store.ancestorTree.instance.api.setValue("page")
-      yield* store.setPicked(info)
-      expect(yield* SubscriptionRef.get(store.selectedAncestorId)).toBe("page")
-      yield* store.setPicked({ ...info, focusId: "title" })
-      expect(store.ancestorTree.instance.api.getValue()).toBe("title")
-      yield* store.setPicked(null)
-      expect(yield* SubscriptionRef.get(store.selectedAncestorId)).toBeUndefined()
-      expect(store.ancestorTree.instance.api.getValue()).toBeNull()
-    }))))
+      yield* selection.setPicked({ ...info, focusId: "title" })
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("title")
+      selection.ancestorTree.instance.api.setValue("page")
+      yield* selection.setPicked(info)
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("page")
+      yield* selection.setPicked({ ...info, focusId: "title" })
+      expect(selection.ancestorTree.instance.api.getValue()).toBe("title")
+      yield* selection.setPicked(null)
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBeUndefined()
+      expect(selection.ancestorTree.instance.api.getValue()).toBeNull()
+    }).pipe(Effect.provide(services()))))
 
   it.each(["docked", "popout"] as const)("previews without changing the pinned ancestor and locates it in %s mode", mode =>
     withPanel(async (panel, shadow, actions) => {
@@ -282,22 +286,23 @@ describe("DevTools panel interactions", () => {
     }))
 
   it("bounds replay and incoming batches, releases obsolete controls and avoids attributing unrelated DOM", () =>
-    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
-      yield* store.ingestEvents([event(1), event(2)])
-      yield* store.ingestEvents([event(3), event(4)])
-      expect((yield* SubscriptionRef.get(store.rawEvents)).map((e) => e.seq)).toEqual([2, 3, 4])
-      yield* store.replaceEvents([event(5), event(6), event(7), event(8)])
-      expect((yield* SubscriptionRef.get(store.entries)).map((e) => e.journalSeq)).toEqual([6, 7, 8])
-      yield* store.recordDomChange([document.body])
-      const last = (yield* SubscriptionRef.get(store.entries)).at(-1)!
+    Effect.runPromise(Effect.gen(function*() {
+      const timeline = yield* Timeline
+      const selection = yield* Selection
+      yield* timeline.ingestEvents([event(1), event(2)])
+      yield* timeline.ingestEvents([event(3), event(4)])
+      expect((yield* SubscriptionRef.get(timeline.rawEvents)).items.map((e) => e.seq)).toEqual([2, 3, 4])
+      yield* timeline.replaceEvents([event(5), event(6), event(7), event(8)])
+      expect((yield* SubscriptionRef.get(timeline.entries)).items.map((e) => e.journalSeq)).toEqual([6, 7, 8])
+      yield* timeline.recordDomChange([document.body])
+      const last = (yield* SubscriptionRef.get(timeline.entries)).at(-1)!
       expect(last.causedBySeq).toBeUndefined()
       expect(last.raw).toEqual(["body"])
-      yield* store.setPicked(pick("live"))
-      expect(store.renderStateControls.size).toBe(3)
-      yield* store.setPicked(null)
-      expect(store.renderStateControls.size).toBe(0)
-    }))))
+      yield* selection.setPicked(pick("live"))
+      expect(selection.renderStateControls.size).toBe(3)
+      yield* selection.setPicked(null)
+      expect(selection.renderStateControls.size).toBe(0)
+    }).pipe(Effect.provide(services()))))
 })
 
 it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s", mode =>

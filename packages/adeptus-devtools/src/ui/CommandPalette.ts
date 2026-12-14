@@ -3,7 +3,10 @@ import type { Inspector } from "@adeptus/core"
 import { Page } from "@adeptus/core/web"
 import { Command, Dialog } from "@adeptus/ui"
 import { formatMs, parseReadableKey } from "../TraceLabels"
-import { DevtoolsStore, type DevtoolsStoreShape, type NetworkProfile, type TimelineEntry } from "../Store"
+import { Lab, type LabShape, type NetworkProfile } from "../Lab"
+import { DevtoolsStore, type DevtoolsStoreShape } from "../Store"
+import type { BoundedLog } from "../BoundedLog"
+import { Timeline, type TimelineEntry, type TimelineShape } from "../Timeline"
 import { svgIcon } from "./Icons"
 import type { IconName } from "./Icons"
 
@@ -23,14 +26,15 @@ const networkPresets = [
 
 const labCommands = (
   store: DevtoolsStoreShape,
+  lab: LabShape,
   profile: NetworkProfile,
   count: number,
 ): Array<PaletteCommand> => [
   ...networkPresets.map(({ id, icon, turnOn, turnOff }) => ({
     id: `net-${id}`, icon, meta: "preset",
     ...Bool.match(profile === id, {
-      onTrue: () => ({ title: turnOff, run: () => store.setNetworkProfile("off") }),
-      onFalse: () => ({ title: turnOn, run: () => store.setNetworkProfile(id) }),
+      onTrue: () => ({ title: turnOff, run: () => lab.setNetworkProfile("off") }),
+      onFalse: () => ({ title: turnOn, run: () => lab.setNetworkProfile(id) }),
     }),
   })),
   {
@@ -38,7 +42,7 @@ const labCommands = (
     icon: "lab",
     title: "Clear all chaos rules",
     meta: `${count} active`,
-    run: () => Effect.andThen(store.setNetworkProfile("off"), Effect.sync(() => store.controls.command({ _tag: "ClearChaosRules" }))),
+    run: () => Effect.andThen(lab.setNetworkProfile("off"), Effect.sync(() => store.controls.command({ _tag: "ClearChaosRules" }))),
   },
 ]
 
@@ -75,11 +79,10 @@ const cacheCommands = (
 }
 
 // Read backwards, stopping as soon as four distinct local states are available.
-const recentCommands = (store: DevtoolsStoreShape, entries: ReadonlyArray<TimelineEntry>): Array<PaletteCommand> => {
+const recentCommands = (timeline: TimelineShape, entries: BoundedLog<TimelineEntry>): Array<PaletteCommand> => {
   const seen = new Set<number>()
   return pipe(
-    entries.keys(),
-    Iterable.map((i) => entries[entries.length - i - 1]),
+    entries.newestFirst(),
     Iterable.flatMap(({ journalSeq, row }) => Arr.fromNullishOr(journalSeq).map((seq) => ({ seq, row }))),
     Iterable.filter(({ seq }) => !seen.has(seq)),
     Iterable.take(4),
@@ -87,7 +90,7 @@ const recentCommands = (store: DevtoolsStoreShape, entries: ReadonlyArray<Timeli
       seen.add(seq)
       return {
         id: `ev-${seq}`, icon: "history", title: `#${seq} · ${row.title}`, meta: "travel",
-        run: () => store.travelTo(seq),
+        run: () => timeline.travelTo(seq),
       }
     }),
   )
@@ -96,16 +99,16 @@ const recentCommands = (store: DevtoolsStoreShape, entries: ReadonlyArray<Timeli
 /** The command list only subscribes to the journal while the dialog is present. */
 const PaletteContents = Page.component(
   {
-    uses: { store: DevtoolsStore },
-    follows: ({ store }) => ({
+    uses: { store: DevtoolsStore, timeline: Timeline, lab: Lab },
+    follows: ({ store, timeline, lab }) => ({
       tick: store.paletteCommands.tick,
       query: store.paletteQuery,
       snapshot: store.snapshot,
-      entries: store.entries,
-      networkProfile: store.networkProfile,
+      entries: timeline.entries,
+      networkProfile: lab.networkProfile,
     }),
   },
-  (_props: {}, { store }, ui, { query, snapshot, entries, networkProfile }) => {
+  (_props: {}, { store, timeline, lab }, ui, { query, snapshot, entries, networkProfile }) => {
     const commands = store.paletteCommands
     const routes = (snapshot?.routes ?? [])
       .filter((route) => !route.path.includes(":"))
@@ -140,8 +143,8 @@ const PaletteContents = Page.component(
     }
     const grouped = [
       { section: "CACHE", items: cacheCommands(store, snapshot?.cache ?? []) },
-      { section: "LAB", items: labCommands(store, networkProfile, snapshot?.rules.length ?? 0) },
-      { section: "GO TO", items: [instances, connections, ...routes, ...recentCommands(store, entries)] },
+      { section: "LAB", items: labCommands(store, lab, networkProfile, snapshot?.rules.length ?? 0) },
+      { section: "GO TO", items: [instances, connections, ...routes, ...recentCommands(timeline, entries)] },
       { section: "LAYOUT", items: [reset] },
     ].filter((group) => group.items.length > 0)
 
