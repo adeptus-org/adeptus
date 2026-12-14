@@ -1,4 +1,4 @@
-import { Effect, Match, Option, Schema } from "effect"
+import { Effect, Match, Option, Schema, Predicate } from "effect"
 import { Route, type ActionStatus, type QueryContext } from "@adeptus/core"
 import { App, Form, Page, RouterStatus } from "@adeptus/core/web"
 import { MyTasks, TaskById } from "./queries"
@@ -40,7 +40,9 @@ const said = (status: Status, pending: string, done: string) =>
   Match.valueTags(status, {
     Idle: () => "",
     Pending: () => pending,
-    Failed: ({ issues, message }) => (issues.length > 0 ? "Check the highlighted fields." : message),
+    Invalid: () => "Check the highlighted fields.",
+    Refused: ({ error }) => (Predicate.hasProperty(error, "message") ? String(error.message) : "That was refused."),
+    Failed: ({ message }) => message,
     Succeeded: () => done,
   })
 
