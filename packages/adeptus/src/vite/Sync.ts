@@ -59,6 +59,13 @@ export const dispose = () => entry.dispose().finally(release)` : "export const d
 `
 }
 
+/** Never imported or bundled: tsc reports here a service or query the browser lacks. */
+const clientCheck = `import type { ClientCheck } from "@adeptus/core/vite"
+import type * as source from "../app"
+
+export const client: ClientCheck<typeof source> = "ok"
+`
+
 const info = (path: string) => lstatSync(path, { throwIfNoEntry: false })
 
 /** Static imports preserve each binding's exact service requirements. This runs
@@ -75,8 +82,10 @@ export function syncActions(root: string, check = false) {
   const generated = !manual && (files.length > 0 || configured)
   // The Worker imports this stable path even after the app adds a custom entry.
   const forward = manual && info(join(root, "worker.ts"))?.isFile()
+  // The generated browser entry composes src/app.ts: tsc checks it through this file.
+  const checked = !!info(join(src, "app.ts"))?.isFile() && !info(join(src, "entry.client.ts"))
   const existing = info(dir)
-  if (!existing && !generated && !forward && !files.length) return false
+  if (!existing && !generated && !forward && !checked && !files.length) return false
   if (existing && !existing.isDirectory()) throw new Error("Expected a generated source directory: " + dir)
 
   const pending = new Map<string, string | undefined>()
@@ -96,6 +105,7 @@ export function syncActions(root: string, check = false) {
   }
   plan("actions.server.ts", generated || files.length ? bindings(files) : undefined)
   plan("entry.server.ts", generated ? entry(configured) : forward ? 'export * from "../entry.server"\n' : undefined)
+  plan("client.check.ts", checked ? clientCheck : undefined)
   if (check && pending.size) throw new Error("Generated server files are stale. Run adeptus sync.")
   if (!existing) mkdirSync(dir)
   for (const [path, output] of pending) {

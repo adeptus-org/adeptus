@@ -13,6 +13,7 @@ import { applicationPlugins, type AdeptusOptions } from "./Application"
 export { dispatch, type DispatchOptions, type ServerEntry } from "./Dispatch"
 export { requestOf, send } from "./Node"
 export type { AdeptusOptions }
+export type { ClientCheck } from "./ClientCheck"
 
 /** Application defaults for development, build and preview. */
 export function adeptus(options: AdeptusOptions = {}): Array<PluginOption> {
