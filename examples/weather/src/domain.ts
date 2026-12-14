@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Match, Schema } from "effect"
 
 export const TempUnit = Schema.Literals(["C", "F"])
 export type TempUnit = typeof TempUnit.Type
@@ -142,6 +142,14 @@ export class WeatherError extends Schema.TaggedError<WeatherError>()("WeatherErr
   message: Schema.String,
   kind: Schema.Literals(["not-found", "upstream", "timeout"]),
 }) {}
+
+/** The HTTP status a failed read answers with, for a page or a data endpoint. */
+export const weatherStatus = ({ kind }: WeatherError) => Match.value(kind).pipe(
+  Match.when("not-found", () => 404),
+  Match.when("timeout", () => 504),
+  Match.when("upstream", () => 502),
+  Match.exhaustive,
+)
 
 export const HourlyPoint = Schema.Struct({
   hourIndex: Schema.Number,
