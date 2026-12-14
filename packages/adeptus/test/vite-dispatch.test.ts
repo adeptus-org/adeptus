@@ -128,6 +128,7 @@ it("serves declared API routes before the generated SPA fallback, even with a wi
 })
 
 it("fails a Cloudflare build without the provider instead of shipping an unrendered shell", async () => {
+  // @ts-expect-error A static site has no Worker: refused when typed, and at runtime when not.
   expect(() => adeptus({ adapter: "cloudflare", output: "static" })).toThrow(/requires server output/)
   await expect(resolveConfig({
     configFile: false, plugins: [adeptus({ adapter: "cloudflare" })],
