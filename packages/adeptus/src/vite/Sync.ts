@@ -56,7 +56,7 @@ const entry = createServerEntry(target, {
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
-  ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions,
+  ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
 export const { render, handleRequest, apiPrefixes, pages } = entry
 ${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */

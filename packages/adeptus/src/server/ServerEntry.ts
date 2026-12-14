@@ -7,7 +7,7 @@ import * as Session from "../core/Session"
 import type { Definition } from "../dom/Definition"
 import type { ViewRenderer } from "../dom/DomView"
 import * as Templates from "../renderer/template"
-import type { ActionNeeds, Binding } from "./Actions"
+import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
 import { DocumentShell } from "./document/Shell"
 import type { HandlerOptions } from "./HandlerOptions"
 import { type Authorize, queryHandler } from "./http/QueryRoute"
@@ -46,6 +46,9 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     readonly authorizeQuery?: Authorize<QA>
     /** Bind form actions to their implementation on the server. */
     readonly actions?: B
+    /** Refuse to start when a form declared in a page's `actions` object has no binding in
+     * `actions`: its native POST would answer 404. The entry `adeptus sync` writes sets it. */
+    readonly requireEveryForm?: boolean
   }
 
 /** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
@@ -130,6 +133,7 @@ export function createServerEntry<
   type Required = Needs<Routes, Reads, PR, QR | QA, B>
   const requestLayer = services<Required, A>(options)
   const runtime = ManagedRuntime.make(Layer.merge(appServices<A>(options), defaults))
+  if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
   const routes = requestHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | QA | Built>>()
   for (const endpoint of options?.queries ?? []) {
