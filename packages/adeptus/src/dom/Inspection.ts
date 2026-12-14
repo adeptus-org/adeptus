@@ -264,7 +264,10 @@ export const Inspection = Context.Reference<Inspection | undefined>("adeptus/dom
   defaultValue: () => undefined,
 })
 export const inspectionIn = (services: Context.Context<never>) => Context.get(services, Inspection)
-export const scopedInspection = Effect.acquireRelease(Effect.sync(makeInspection), (session) => Effect.sync(session.dispose))
+export const scopedInspection = /* @__PURE__ */ Effect.acquireRelease(
+  /* @__PURE__ */ Effect.sync(makeInspection),
+  (session) => Effect.sync(session.dispose),
+)
 
 /**
  * Safely converts an arbitrary JS value (props, ref capture, SubscriptionRef value) into

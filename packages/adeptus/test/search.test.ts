@@ -60,3 +60,29 @@ it("decodes the query with the route's schema, builds it into links, and reloads
     expect(tab._tag === "Ready" && tab.search).toEqual({ tab: "a" })
     expect(loaded.filter((entry) => entry === "board")).toHaveLength(1)
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
+
+it("round trips undefined search values without filling optional keys or bypassing defaults", async () => {
+  const list = Route.define({
+    id: "issues",
+    search: Schema.Struct({
+      status: Schema.UndefinedOr(Schema.Literals(["open", "closed"])),
+      q: Schema.UndefinedOr(Schema.String),
+      sort: Schema.optional(Schema.String),
+      owner: Schema.optionalKey(Schema.String),
+      lang: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("en"))),
+    }),
+  })
+  const tree = Route.tree([{ path: "/", route: list }])
+  const match = (path: string) => Effect.runPromise(tree.match(new URL(path, "https://app.test")))
+  for (const [path, status, q] of [
+    ["/", undefined, undefined], ["/?status=open", "open", undefined],
+    ["/?q=hydration", undefined, "hydration"], ["/?q=&q=2", undefined, ""],
+  ] as const) {
+    const found = await match(path)
+    if (found._tag !== "Matched") throw new Error("Expected a match at " + path)
+    expect(found.search).toStrictEqual({ status, q, lang: "en" })
+    const again = await match(tree.href(list, { search: found.search }))
+    expect(again._tag === "Matched" && again.search).toStrictEqual(found.search)
+  }
+  expect(await match("/?status=bogus")).toMatchObject({ _tag: "Invalid", error: { fields: ["status"] } })
+})

@@ -1,40 +1,63 @@
 import { Predicate, Schema, type Layer } from "effect"
 import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Resources } from "../core/route/Route"
 import { descriptor, type NoLoad } from "../core/route/Define"
+import type { RouteError } from "../core/route/BranchSpec"
 import type { Decoded } from "../core/route/Schemas"
 import type { Declared, ErasedSpec, RouteOptions, SourceKind } from "../core/route/Spec"
 import { pageForms, type ClientActions, type Definitions, type WithForms } from "../core/route/FormAction"
 import type { ParamsAt } from "../core/route/TreeTypes"
-import { template } from "../renderer/template/Template"
-import type { TemplatePage, TemplateRoot, TemplateUI, TemplateView } from "../renderer/template/Template"
-import type { ReadyProps } from "../renderer/view/View"
+import { screen, template } from "../renderer/template/Template"
+import type { ClientNeedsOf, NeedsOf, TemplatePage, TemplateRoot, TemplateScreen, TemplateUI, TemplateView } from "../renderer/template/Template"
+import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomView"
 import { head, type DocumentHead, type HeadPage, type HeadSpec, type Transitions } from "../screen/page/Page"
 
 type ParamFields = ParamsSchema["fields"]
 type SearchFields = Readonly<Record<string, Schema.Top & Schema.ConstraintCodec<unknown, string | undefined>>>
 type FieldsOf<F> = F extends Schema.Struct.Fields ? Schema.Struct<F> : undefined
 type WithoutAddress<T extends { readonly actions?: unknown }, F extends Definitions> = T extends unknown
-  ? Omit<T, "id" | "params" | "search" | "actions"> & {
+  ? Omit<T, "id" | "params" | "search" | "actions" | "errorStatus"> & {
     /** Declare shared FormAction contracts by intent, or build custom client actions. */
     readonly actions?: T["actions"] | (Readonly<F> & Definitions)
   } & ([keyof F] extends [never] ? {} : { readonly actions: Readonly<F> })
   : never
 
+type ScreenRoot = TemplateRoot<unknown, unknown>
+type Screen<P extends ViewTools, Root extends ScreenRoot> = (props: TemplateScreen<P>, ui: TemplateUI) => Root
+// A screen or head may come before resources and actions. Contextually typing
+// either with the full route would fix those later callbacks' return types to {}.
+type ScreenRoute<Params extends ParamFields | undefined, Search extends SearchFields | undefined, Data = never> =
+  DefinedRoute<FieldsOf<Params>, undefined, Data, never, never, {}, {}, FieldsOf<Search>>
+type PageScreens<
+  Params extends ParamFields | undefined, Search extends SearchFields | undefined,
+  Data, E, Loading extends ScreenRoot, Failure extends ScreenRoot,
+> = {
+  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHead
+  /** HTTP 4xx or 5xx status for declared loader errors during server rendering. */
+  readonly errorStatus?: (error: NoInfer<E>) => number | undefined
+  /** Override the app's loading and error screens for this route. These screens use app services. */
+  readonly screens?: {
+    readonly loading?: Screen<FrameProps<ScreenRoute<Params, Search>>, Loading>
+    readonly error?: Screen<ErrorViewProps<NoInfer<E>>, Failure>
+  }
+}
 type PageOptions<Path extends string, Params, Search, R extends AnyRoute, Needs, ClientNeeds> = {
   readonly path: Path
   readonly params?: Params
   readonly search?: Search
   readonly view: (page: TemplatePage<R>, ui: TemplateUI) => TemplateRoot<Needs, ClientNeeds>
-  readonly head?: (page: HeadPage<R>) => DocumentHead
   readonly transitions?: Transitions
 } & Declared<{ params: Params; search: Search }> & ParamsAt<Path, R>
 
 /** The tree and the template must use the very same route descriptor. */
 export const pageSpec = Symbol("adeptus/Page")
-export interface DeclaredPage<Needs = unknown, ClientNeeds = unknown> extends AnyRoute {
+export interface DeclaredPage<Needs = unknown, ClientNeeds = unknown, Screens extends ScreenRoot = ScreenRoot> extends AnyRoute {
   readonly id: string
   readonly [pageSpec]: () => {
-    readonly views: { readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds> }
+    readonly views: {
+      readonly ready: TemplateView<ReadyProps<AnyRoute>, Needs, ClientNeeds>
+      readonly loading?: TemplateView<FrameProps<AnyRoute>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
+      readonly error?: TemplateView<ErrorViewProps<unknown>, NeedsOf<Screens>, ClientNeedsOf<Screens>>
+    }
     readonly head?: HeadSpec<AnyRoute>
     readonly transitions?: Transitions
   }
@@ -82,11 +105,14 @@ export interface Declare<Group extends boolean> {
     ClientNeeds = never,
     const Children extends PageList = PageList,
     const F extends Definitions = {},
+    Loading extends ScreenRoot = never,
+    Failure extends ScreenRoot = never,
   >(
     options: WithoutAddress<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, Data, E, R, Res, Acts, GE, GR, P, Kind>, F>
       & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & PageScreens<Params, Search, Data, RouteError<E, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
-  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds> & WithForms<F>>
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, Data, E, R, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P, Kind extends true | "RouteQuery" ? true : false> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
   <
     const Path extends `/${string}`,
     const Params extends ParamFields | undefined = undefined,
@@ -100,11 +126,14 @@ export interface Declare<Group extends boolean> {
     ClientNeeds = never,
     const Children extends PageList = PageList,
     const F extends Definitions = {},
+    Loading extends ScreenRoot = never,
+    Failure extends ScreenRoot = never,
   >(
     options: WithoutAddress<NoLoad<RouteOptions<undefined, FieldsOf<Params>, FieldsOf<Search>, null, never, never, Res, Acts, GE, GR, P, undefined>>, F>
       & PageOptions<Path, Params, Search, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, NoInfer<P>>, Needs, ClientNeeds>
+      & PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure>
       & ChildrenOf<Group, Path, Params, Children>,
-  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds> & WithForms<F>>
+  ): Entry<Group, Path, Children, DefinedRoute<FieldsOf<Params>, Id<Group, Path>, null, never, never, Res, Acts & ClientActions<F>, FieldsOf<Search>, GE, GR, P> & DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> & WithForms<F>>
 }
 
 function pageActions(actions: ErasedSpec["actions"] | Definitions) {
@@ -128,8 +157,9 @@ function declare(group: boolean): unknown {
     readonly transitions?: Transitions
   }) => {
     // Each callback is installed exclusively on the descriptor whose types it declared.
-    const { path, params, search, view, head: metadata, transitions, pages, ...optionsOfRoute } =
-      options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown> & { readonly pages?: PageList }
+    const { path, params, search, view, screens, head: metadata, transitions, pages, ...optionsOfRoute } =
+      options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown>
+        & PageScreens<ParamFields, SearchFields, unknown, unknown, ScreenRoot, ScreenRoot> & { readonly pages?: PageList }
     const declaration = {
       ...optionsOfRoute,
       ...pageActions(options.actions),
@@ -137,8 +167,12 @@ function declare(group: boolean): unknown {
       params: params && Schema.Struct(params),
       search: search && Schema.Struct(search),
       [pageSpec]: () => ({
-        views: { ready: template(route, view) },
-        head: metadata && head(route, metadata),
+        views: {
+          ready: template(route, view),
+          loading: screens?.loading && screen<FrameProps<AnyRoute>>()(screens.loading),
+          error: screens?.error && screen<ErrorViewProps<unknown>>()(screens.error),
+        },
+        head: metadata && head<AnyRoute>(route, metadata),
         transitions,
       }),
     }

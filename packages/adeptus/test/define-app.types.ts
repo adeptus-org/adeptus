@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect"
-import { Query, Route } from "../src"
+import { FormAction, Query, Route } from "../src"
 import type { ReadServicesOfTree, ServicesOfTree } from "../src"
 import { App, Page, start, type RoutesOfApp } from "../src/web"
 import { expectTypeOf } from "vitest"
@@ -20,6 +20,9 @@ const home = Page.define({
   path: "/",
   view: (page, { el }) => {
     expectTypeOf(page.data).toEqualTypeOf<null>()
+    page.hrefSelf()
+    // @ts-expect-error this page does not declare search fields
+    page.hrefSelf({ search: { lang: "es" } })
     return el("a", { href: page.href(trail, { name: "Calima" }) }, "Home")
   },
 })
@@ -58,18 +61,56 @@ class City extends Query.Service<City>()("test/City", {
   error: Schema.String,
 }) {}
 class Local extends Context.Service<Local, string>()("test/Local") {}
+class Activity extends Query.Service<Activity>()("test/Activity", {
+  args: { id: Schema.Number },
+  success: Schema.Array(Schema.String),
+  error: Schema.String,
+}) {}
 
+// Status, screens and head may appear before resources. The ready view and
+// the app's request layer must still infer the named query and its services.
 const city = Page.define({
   path: "/city/:id",
   params: { id: Schema.NumberFromString },
   search: { lang: Schema.String },
   query: ({ params }) => Route.query(City, { id: params.id }),
-  head: page => ({ title: page.data.toUpperCase() }),
+  errorStatus: error => {
+    expectTypeOf(error).toEqualTypeOf<string>()
+    return error === "missing" ? 404 : undefined
+  },
+  screens: {
+    loading: (props, ui) => {
+      expectTypeOf(props.params.id).toEqualTypeOf<number>()
+      expectTypeOf(props.search.lang).toEqualTypeOf<string>()
+      return ui.el("p", {}, "Opening " + props.params.id)
+    },
+    error: ({ error }, ui) => {
+      if (error._tag === "LoadFailed") expectTypeOf(error.error).toEqualTypeOf<string>()
+      return ui.el("p", {}, error.message)
+    },
+  },
+  head: page => {
+    expectTypeOf(page.params.id).toEqualTypeOf<number>()
+    expectTypeOf(page.search.lang).toEqualTypeOf<string>()
+    return { title: page.data.toUpperCase() }
+  },
+  resources: ({ params }) => ({ activity: Route.query(Activity, params) }),
+  actions: { save: FormAction.define({ input: Schema.Struct({}), success: Schema.Boolean, error: Schema.String }) },
   view: (page, ui) => {
     expectTypeOf(page.params.id).toEqualTypeOf<number>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
     expectTypeOf(page.data).toEqualTypeOf<string>()
-    return ui.el("h1", {}, page.data)
+    expectTypeOf<keyof typeof page.resources>().toEqualTypeOf<"activity">()
+    const activity = ui.read(page.resources.activity)
+    if (activity._tag === "Ready") expectTypeOf(activity.value).toEqualTypeOf<ReadonlyArray<string>>()
+    page.intent("save")
+    // @ts-expect-error screens must not widen the page's intents
+    page.intent("unknown")
+    // @ts-expect-error hrefSelf requires every non-optional search field
+    page.hrefSelf()
+    // @ts-expect-error the path parameters are already bound
+    page.hrefSelf(page.params, { search: page.search })
+    return ui.el("a", { href: page.hrefSelf({ search: { lang: "es" } }) }, page.data)
   },
 })
 const clientOnly = Page.define({
@@ -83,8 +124,8 @@ site.href(city, { id: 12 }, { search: { lang: "en" } })
 site.href(city, { id: 12 })
 // @ts-expect-error this route is not part of this app
 site.href(home)
-expectTypeOf<ServicesOfTree<typeof site.tree>>().toEqualTypeOf<City | Local>()
-expectTypeOf<ReadServicesOfTree<typeof site.tree>>().toEqualTypeOf<City>()
+expectTypeOf<ServicesOfTree<typeof site.tree>>().toEqualTypeOf<City | Activity | Local>()
+expectTypeOf<ReadServicesOfTree<typeof site.tree>>().toEqualTypeOf<City | Activity>()
 
 class Theme extends Context.Service<Theme, string>()("test/Theme") {}
 const focus = Page.ref<HTMLButtonElement>()(() => Effect.asVoid(Local))
@@ -104,3 +145,27 @@ const owned = Page.define({
 const ownedApp = App.define({ pages: [owned] })
 expectTypeOf<ServicesOfTree<typeof ownedApp.tree>>().toEqualTypeOf<Local>()
 expectTypeOf<ReadServicesOfTree<typeof ownedApp.tree>>().toEqualTypeOf<never>()
+
+class LoadingLabel extends Context.Service<LoadingLabel, string>()("test/LoadingLabel") {}
+const label = Page.component({ uses: { label: LoadingLabel } }, (_: {}, { label }, ui) => ui.el("p", {}, label))
+const filtered = Page.define({
+  path: "/list",
+  search: { status: Schema.optional(Schema.Literals(["open", "closed"])) },
+  provides: themeLayer,
+  screens: {
+    loading: (_, ui) => label(ui, {}),
+    error: (_, ui) => button(ui, {}),
+  },
+  view: (page, ui) => {
+    // @ts-expect-error an invalid filter cannot be linked
+    page.hrefSelf({ search: { status: "other" } })
+    return ui.el("nav", {},
+      ui.el("a", { href: page.hrefSelf() }, "All"),
+      ui.el("a", { href: page.hrefSelf({ search: { status: "open" } }) }, "Open"),
+    )
+  },
+})
+const filteredApp = App.define({ pages: [filtered] })
+// Screens are drawn without the page's layer. Its error screen still needs Theme.
+expectTypeOf<ServicesOfTree<typeof filteredApp.tree>>().toEqualTypeOf<LoadingLabel | Theme | Local>()
+expectTypeOf<ReadServicesOfTree<typeof filteredApp.tree>>().toEqualTypeOf<LoadingLabel | Theme>()

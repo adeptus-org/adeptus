@@ -44,11 +44,11 @@ export const rendering = (decided: Decision): Effect.Effect<void> =>
 export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
-  const { routes } = yield* EngineConfig
+  const { routes, claims } = yield* EngineConfig
   const { now, publishWith } = yield* ScreenState
   const { notFound, invalid } = yield* ScreenNames
   const { generation } = yield* Lifetimes
-  const { breakOperation } = yield* NavigationOperations
+  const { breakOperation, awaitOperation } = yield* NavigationOperations
   const releasing = release(publishWith)
   const underway = yield* NavigationsUnderway
   const { nextNavigation, counted } = underway
@@ -125,7 +125,7 @@ export const make = Effect.fnUntraced(function*() {
    * is a scope of that generation's, closed once what it decided is drawn or dropped. */
   /** Who asked for a navigation, as its request says: the first screen, a redirect, or the reader. */
   const askedBy = (request: NavigationRequest): NavigationBy =>
-    request.initial === true ? "initial" : request.info.redirects !== undefined ? "redirect" : "user"
+    request.initial === true ? "initial" : request.info.redirects !== undefined || request.info.afterAction ? "redirect" : "user"
 
   const decideNew = (request: NavigationRequest, id: NavigationId, by: NavigationBy) =>
     decideAs(request, id, by, matchChain(routes, request.url))
@@ -195,7 +195,13 @@ export const make = Effect.fnUntraced(function*() {
   const redecide = (owner: Scope.Scope) =>
     Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideNew(ownRequest("reload"), nextNavigation(), "router")), rendering), owner)).pipe(Effect.asVoid)
 
-  return { nextNavigation, ownRequest, decide, decideAs, redecide, firstRedirect, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
+  /** A POST replaces its entry. Wait for the new screen before expiring keys
+   * that could trigger a read of the page the write just removed. */
+  const afterAction = (to: URL) => claims(to)
+    ? Effect.ignore(awaitOperation(address(to), token => moves.navigateBackend(to, "replace", { token, afterAction: true })))
+    : Effect.sync(() => { moves.navigateBackend(to, "replace", {}) })
+
+  return { nextNavigation, latest: underway.latest, afterAction, ownRequest, decide, decideAs, redecide, firstRedirect, navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment }
 })
 
 export type Navigations = Effect.Success<ReturnType<typeof make>>

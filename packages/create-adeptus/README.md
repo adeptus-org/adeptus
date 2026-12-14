@@ -1,6 +1,6 @@
 # create-adeptus
 
-Create an Adeptus project with Node.js 24.22.0 and npm.
+Create an Adeptus project with Node.js 24.22.0 and npm. The supported Node range is `^24.22.0 || ^26.12.0`. If npm reports `EBADENGINE` on Node 25, switch to a supported version before installing. With nvm, run `nvm install 24.22.0`.
 
 ```sh
 npm create adeptus@0.1.1 my-app -- --template app
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Use a new or empty directory. Omit `--template` to choose interactively. Start with `src/app.ts`, then visit `/trails/Calima` to check the result.
+The npm package is `create-adeptus`. The equivalent direct command is `npx create-adeptus@latest my-app --template app`. Use a new or empty directory. Omit `--template` to choose interactively. The generated README describes the selected template. Start with `src/app.ts`, then visit `/trails/Calima` to check the result.
 
 | Template | Build output |
 | --- | --- |

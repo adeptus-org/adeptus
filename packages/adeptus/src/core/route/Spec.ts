@@ -171,6 +171,9 @@ export type RouteOptions<
     /** Only a `when-ready` navigation whose URL has not moved can show the error
      * at its origin; every other one shows it at the destination. Defaults to `origin`. */
     readonly onLoadError?: ErrorPlacement | ((error: RouteError<E, GE, P>) => ErrorPlacement)
+    /** SSR status for a declared load failure at this level. Return undefined
+     * for the default. The server's status option has precedence. */
+    readonly errorStatus?: (error: NoInfer<RouteError<E, GE, P>>) => number | undefined
   }
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -192,6 +195,7 @@ export interface ErasedSpec {
   readonly persist?: Persist
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
+  readonly errorStatus?: (error: unknown) => number | undefined
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
   readonly guard?: MountedGuard

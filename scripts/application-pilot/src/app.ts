@@ -27,7 +27,7 @@ export const notes = Page.define({
     el("h1", {}, "Notes"),
     el("form", { method: "post" },
       el("input", { name: "title", "aria-label": "New title" }),
-      el("button", page.intent("create"), "Create")),
+      el("button", { ...page.intent("create"), ref: Page.resetOnSuccess() }, "Create")),
     ...page.data.map(note => el("form", { method: "post" },
       el("h2", {}, note.title),
       el("input", { type: "hidden", name: "id", value: String(note.id) }),

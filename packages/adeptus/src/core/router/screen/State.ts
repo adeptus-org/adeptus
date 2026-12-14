@@ -6,6 +6,7 @@ import { FormFields, ResourceState, Values } from "../../route/Route"
 import type {
   ActionErrorOf,
   ActionFailureOf,
+  ActionResultOf,
   AnyRoute, IdOf,
   DataOf,
   DecodedMatch,
@@ -239,19 +240,24 @@ export const ActionRun = Schema.Struct({
   status: ActionRunStatus,
   /** The form's fields, as sent. */
   input: FormFields,
+  /** Only a completed run has a result. It stays local to the router. */
+  result: Schema.optionalKey(Schema.Unknown),
   error: Schema.NullOr(ActionError),
 })
 /** The schema's type, with the action's own error. */
 export type ActionRun<E> = Typed<typeof ActionRun.Type, { readonly error: ActionError<E> | null }>
 
 /** A run of one action of one route, typed by it: narrowing on `routeId` and
- * `intent` gives the error that action fails with. */
+ * `intent` gives the error and result of that action. */
 export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown } ? {
     readonly [K in IntentOf<Rt>]: Typed<typeof ActionRun.Type, {
       readonly routeId: IdOf<Rt>
       readonly intent: K
       readonly error: ActionError<ActionFailureOf<Rt, K>> | null
-    }>
+    }> & (
+      | { readonly status: "done"; readonly result: ActionResultOf<Rt, K> }
+      | { readonly status: "pending" | "error"; readonly result?: never }
+    )
   }[IntentOf<Rt>]
   : Rt extends AnyRoute ? typeof ActionRun.Type : never
 

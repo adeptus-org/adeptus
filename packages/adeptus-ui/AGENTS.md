@@ -59,6 +59,8 @@ export const settings = Route.define({
 
 ## Keep a single switch local
 
+Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
+
 ```ts
 import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
@@ -75,11 +77,16 @@ export const Compact = Page.component({
     checked,
     onCheckedChange: value =>
       Effect.runSync(ui.state.update(s => ({ ...s, checked: value }))),
-  }, () => Switch.Root(ui, toggle, {},
-    Switch.Thumb(ui, toggle, {}), "Compact mode",
+  }, () => Switch.Root(ui, toggle,
+    { attrs: { class: "density", "aria-label": "Compact mode" } },
+    Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
   ))
 })
 ```
+
+Style the button with `.density[aria-checked="true"]` and the thumb with `.thumb[data-checked]`. The root has `role="switch"`. Both parts emit either `data-checked` or `data-unchecked` and can also carry `data-disabled`, `data-readonly` or `data-required`. A switch emits no `data-state` attribute.
+
+For other controls, check the selector table in this package's README or inspect the part's `data-slot` in the browser while changing its state. The “Naming” section in `node_modules/@ui-sdk/core/docs/core.md` covers the SDK's attribute conventions.
 
 ## Read a project by URL
 

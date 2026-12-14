@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Match, Option, Predicate, Record as Rec, Result, Schema } from "effect"
 import type { Scope, Types } from "effect"
 import { InvalidDeclaration, validationIssues } from "../core/errors"
-import { actionMediaType, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
+import { actionMediaType, formDestination, pageForms, type Definition, type Definitions, type WithForms } from "../core/route/FormAction"
 import { validateRoutes } from "../core/route/Nodes"
 import { CurrentTree, nodeOf, rootsOf, addressChain, contractOf, formContractOf, formFields, isDecoded, openRequestBranch } from "../core/route/Route"
 import { intentOf } from "../core/route/Actions"
@@ -19,11 +19,12 @@ interface GuardedAddress {
   readonly formData: FormData
   readonly request: Request
 }
-interface Options<E> {
+interface Options<E, A> {
   /** HTTP status for a declared domain error. Defaults to 422. */
   readonly errorStatus?: (error: E) => number
-  /** Destination of a successful native POST. Defaults to this form's URL. */
-  readonly redirect?: string
+  /** Same-origin destination after success. Without it native forms return to
+   * their URL and enhanced forms stay in place and revalidate. */
+  readonly redirect?: string | ((result: A) => string)
   /** Only these public fields may be echoed on the editable validation page. */
   readonly fields?: ReadonlyArray<string>
 }
@@ -72,18 +73,19 @@ function ownedBy<Rt extends AnyRoute>(at: GuardedAddress, route: Rt): at is Guar
 const problem = (message: string, status: number) => new Response(message, {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "private, no-store" },
 })
-const json = (tag: "Success" | "Failure", value: unknown, status: number) =>
+const json = (tag: "Success" | "Failure", value: unknown, status: number, location?: string) =>
   new Response(JSON.stringify({ _tag: tag, value }), {
-    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie" },
+    status, headers: { "content-type": actionMediaType, "cache-control": "private, no-store", vary: "Accept, Cookie", ...(location ? { location } : {}) },
   })
-function redirect(to: string, request: Request) {
-  const url = new URL(to, request.url)
-  const location = Bool.match(url.pathname.startsWith("//"), { onTrue: () => url.href, onFalse: () => url.pathname + url.search + url.hash })
-  return Bool.match(url.origin === new URL(request.url).origin, {
-    onTrue: () => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } }),
-    onFalse: () => problem("Invalid form redirect", 500),
-  })
+function locationOf(to: string, request: Request) {
+  const url = formDestination(to, new URL(request.url))
+  if (!url) return
+  // A path starting with // would be interpreted as another host.
+  return url.pathname.startsWith("//") ? url.href : url.pathname + url.search + url.hash
 }
+const invalidRedirect = () => problem("Invalid form redirect", 500)
+const redirect = (location: string | undefined) => location === undefined ? invalidRedirect()
+  : new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store" } })
 
 /** A retryable native form. Only app-declared fields are shown; error text never echoes submitted secrets. */
 function invalid(request: Request, intent: string, values: FormFields, names: ReadonlyArray<string>, issues: ReadonlyArray<PropertyKey>) {
@@ -112,17 +114,17 @@ type SingleIntent<K, Form> = true extends Types.IsUnion<K> | Types.IsUnion<Form>
 export function bind<Rt extends AnyRoute & WithForms<Definitions>, K extends keyof Rt[typeof pageForms] & string, R>(
   route: Rt, intent: K & SingleIntent<K, Rt[typeof pageForms][K]>,
   run: Run<Rt, Rt[typeof pageForms][K], R>,
-  options?: Options<Rt[typeof pageForms][K]["error"]["Type"]>,
+  options?: Options<Rt[typeof pageForms][K]["error"]["Type"], Rt[typeof pageForms][K]["success"]["Type"]>,
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt>
 /** Custom actions built with the action callback supply the shared contract explicitly. */
 export function bind<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
   route: Rt, intent: IntentOf<Rt>, definition: Definition<I, A, E>,
-  run: Run<Rt, Definition<I, A, E>, R>, options?: Options<E["Type"]>,
+  run: Run<Rt, Definition<I, A, E>, R>, options?: Options<E["Type"], A["Type"]>,
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt>
 export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
   route: Rt, intent: string,
   formOrRun: Definitions[string] | Run<Rt, Definitions[string], R>,
-  runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown>, options?: Options<unknown>,
+  runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown, unknown>, options?: Options<unknown, unknown>,
 ) {
   if (Predicate.isFunction(formOrRun)) {
     const forms = route[pageForms]
@@ -138,7 +140,7 @@ export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
 function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec, R>(
   route: Rt, intent: string, definition: Definition<I, A, E>,
   run: Run<Rt, Definition<I, A, E>, R>,
-  options: Options<E["Type"]> = {},
+  options: Options<E["Type"], A["Type"]> = {},
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt> {
   const form = { [contractOf]: definition[contractOf], input: definition.input, success: definition.success, error: definition.error }
   return new Binding(route, intent, form,
@@ -168,9 +170,13 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       const outcome = yield* Effect.result(stage(request, "handler", Effect.suspend(() =>
         Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
       if (Result.isFailure(outcome)) return yield* stage(request, "encode", refusal(outcome.failure))
-      return yield* stage(request, "encode", Bool.match(enhanced, {
-        onTrue: () => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie), (value) => json("Success", value, 200)),
-        onFalse: () => Effect.succeed(redirect(options.redirect ?? request.url, request)),
+      return yield* stage(request, "encode", Effect.gen(function*() {
+        const target = Predicate.isFunction(options.redirect) ? options.redirect(outcome.success) : options.redirect
+        const location = target === undefined ? undefined : locationOf(target, request)
+        if (options.redirect !== undefined && !location) return invalidRedirect()
+        if (!enhanced) return redirect(location ?? locationOf(request.url, request))
+        const value = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(form.success))(outcome.success).pipe(Effect.orDie)
+        return json("Success", value, 200, location)
       }))
     }))
 }
@@ -232,7 +238,7 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     const { outcome } = yield* stage(request, "guard", openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context))
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(outcome, {
-      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(href, request) })),
+      Redirect: ({ href }) => Effect.succeed(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(locationOf(href, request)) })),
       Refused: failure => Effect.succeed(Bool.match(accessDenied(failure), {
         onTrue: () => problem("Access denied", 403),
         onFalse: () => problem("Form submission failed", 500),
@@ -261,7 +267,7 @@ type Writers<P extends FormPage, R> = {
   readonly [K in Names<P>]: Run<P, P[typeof pageForms][K], R>
 }
 type Settings<P extends FormPage> = {
-  readonly [K in Names<P>]?: Options<P[typeof pageForms][K]["error"]["Type"]>
+  readonly [K in Names<P>]?: Options<P[typeof pageForms][K]["error"]["Type"], P[typeof pageForms][K]["success"]["Type"]>
 }
 
 // A group covers every declared form. Each key must select exactly one contract.

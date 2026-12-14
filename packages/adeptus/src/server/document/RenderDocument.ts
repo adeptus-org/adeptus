@@ -260,7 +260,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // The state the router keeps, read typed by the routes it was built with.
       const status = Option.getOrElse(
         Option.flatMap(Option.fromNullishOr(options.status), (said) => said(state)),
-        () => statusOf[screen._tag],
+        () => {
+          if (screen._tag !== "Failed" || screen.error._tag !== "LoadFailed") return statusOf[screen._tag]
+          const { routeId, error } = screen.error
+          const route = branch.find(level => level.at.route.id === routeId)?.at.route
+          const status = route?.errorStatus?.(error)
+          return status !== undefined && Number.isInteger(status) && status >= 400 && status <= 599
+            ? status : statusOf.Failed
+        },
       )
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec

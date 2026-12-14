@@ -6,6 +6,14 @@ For a new application, start with `App.define({ pages })` and `Page.define({ pat
 
 For a form backed by a server, put the named `FormAction.define` contracts in the page's `actions` object. Render submit buttons with `page.intent(name)` and default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. Provide dependencies via `services` in `src/app.server.ts`. For swappable writers export `ServerActions.service(page).bindings` and provide the same group's `Key`. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts`. A custom `src/entry.server.ts` must import the generated actions or register `ServerActions.bind` explicitly. Keep the callback form of `actions` for optimistic updates and custom transports. The generated client composes `client.provide` with the endpoints exported as `queries`.
 
+## Common page tasks
+
+- Use `search: { q: Schema.optional(Schema.String) }` for a filter. Link from the same view with `page.hrefSelf({ search: { ...page.search, q } })`. This avoids a circular reference to the page being initialized. `Schema.UndefinedOr` keeps the key required when building links, even when the value is undefined.
+- Redirect after a successful form with the third argument of `ServerActions.forPage`, for example `{ create: { redirect: result => app.href(detail, { id: result.id }) } }` or `{ remove: { redirect: "/" } }`. Use a same-origin destination. Omit the redirect to revalidate in place with JavaScript.
+- A component can use `uses: { status: RouterStatus }` and `follows: ({ status }, { intent }: { intent: string }) => ({ action: status.action(intent) })`. Check `action._tag` before reading `action.message` on failure or `action.result` on success. Use `status.action(pageDescriptor, "create")` to infer the result. Use `status.page` and `status.link(href)` for current and pending navigation. Return `nav.go(href)` or `nav.back` from handlers with `uses: { nav: Navigator }`.
+- Put `ref: Page.resetOnSuccess()` on the submitting button to restore native field defaults. Clear controlled state in the form's `on.reset` handler. For an editor use `ui.el("textarea", { name: "body", value: text })`.
+- Define page overrides in `Page.define({ screens: { loading, error }, ... })` with direct callbacks. In `screens.error`, a declared failure is `props.error.error` when `props.error._tag === "LoadFailed"`. Map that domain error to an HTTP response with `errorStatus: error => error instanceof Missing ? 404 : undefined`. A missing route already returns 404.
+
 1. Describe the destination screen before splitting it into components.
 2. Route.tree maps URL patterns to Route.define contracts.
 3. Decode path params and search with Effect Schema.
@@ -31,7 +39,7 @@ For a form backed by a server, put the named `FormAction.define` contracts in th
 
 - `@adeptus/core` — Route, Router, Query, Session, FormAction, Replay
 - `@adeptus/core/navigation` — layerBrowser, layerMemory
-- `@adeptus/core/web` — App, Page, WebRouter, Motion, PublicConfig, start
+- `@adeptus/core/web` — App, Page, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
 - `@adeptus/core/server` — createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions
 - `@adeptus/core/node` — serve
 - `@adeptus/core/worker` — createWorker

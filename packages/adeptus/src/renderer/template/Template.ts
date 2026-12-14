@@ -1,7 +1,9 @@
 import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema } from "effect"
 import type { Scope } from "effect"
 import type { AnyRoute, IntentOf, Resources, ResourceState } from "../../core/route/Route"
-import { routeResources } from "../../core/route/Route"
+import { CurrentTree, routeResources } from "../../core/route/Route"
+import type { SearchOption } from "../../core/route/Href"
+import { selfLinks } from "../../core/route/Links"
 import { isRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf } from "../../core/query/PublishedResource"
 import { LoadFailed } from "../../core/errors"
@@ -93,6 +95,8 @@ type TemplateResources<R extends AnyRoute> = R extends AnyRoute
 
 export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"> & {
   readonly resources: TemplateResources<R>
+  /** Replace this level's search while retaining the path and other levels' declared fields. */
+  readonly hrefSelf: (...args: SearchOption<ReadyProps<R>["search"]>) => string
   /** Native submitter attributes for an action declared on this route. */
   readonly intent: <K extends IntentOf<R>>(value: K) => { readonly name: "intent"; readonly value: K }
 }
@@ -224,9 +228,14 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
       },
     })
   })))
+  let links: ReturnType<typeof selfLinks> | undefined
+  const hrefSelf = (options?: unknown) => {
+    links ??= selfLinks(Context.get(props.services, CurrentTree), route, props.url)
+    return links(options)
+  }
   // Record.map preserves every key, but its return type describes a homogeneous record.
   // Each key keeps its own state and the success/error codecs of that state's bound query.
-  const page: TemplatePage<R> = Object.freeze({ ...props, intent, resources: refs as TemplatePage<R>["resources"] })
+  const page: TemplatePage<R> = Object.freeze({ ...props, hrefSelf, intent, resources: refs as TemplatePage<R>["resources"] })
   const issued = Object.values<ResourceRef<unknown, unknown>>(refs)
   return { page, issued }
 }

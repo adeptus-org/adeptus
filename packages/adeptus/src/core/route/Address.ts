@@ -1,7 +1,7 @@
-import { Array as Arr, Effect, Match as Matching, Option, Result, Schema, Tuple } from "effect"
+import { Array as Arr, Effect, Match as Matching, Option, Result, Schema, SchemaAST, Tuple } from "effect"
 import { InvalidRouteParams, InvalidSearch } from "../errors"
 import { addressIssues } from "./Schemas"
-import type { Values } from "./Schemas"
+import type { SearchSchema, Values } from "./Schemas"
 import type { AnyRoute, MountedRoute } from "./Shapes"
 import type { LayoutMatch, TreeMatch } from "./TreeTypes"
 import { prepare, type Prepared } from "./Queries"
@@ -57,8 +57,20 @@ const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.R
   return Arr.match(malformed, { onEmpty: () => Result.succeed(raw), onNonEmpty: (names) => Result.fail(names) })
 }
 
-/** The query as a search schema reads it: the first value of each name. */
-const rawSearch = (url: URL) => bare([...url.searchParams].reverse())
+/** Encoding drops undefined values. Restore them for required keys whose wire
+ * type includes undefined. Optional keys stay absent so their defaults run. */
+const rawSearch = (url: URL, schema: SearchSchema) => {
+  const raw = bare<string | undefined>([...url.searchParams].reverse())
+  for (const [name, field] of Object.entries(schema.fields)) {
+    if (Object.hasOwn(raw, name)) continue
+    const wire = SchemaAST.toEncoded(field.ast)
+    if (!SchemaAST.isOptional(wire) &&
+      (SchemaAST.isUndefined(wire) || (SchemaAST.isUnion(wire) && wire.types.some(SchemaAST.isUndefined)))) {
+      raw[name] = undefined
+    }
+  }
+  return raw
+}
 
 /** Decodes a route's params and its query with its schemas, which may be
  * asynchronous: the router waits for them before the loader runs. Neither needs
@@ -79,7 +91,7 @@ const decodeAddress = (selected: Selected, actual: ReadonlyArray<string>, url: U
   const search = Option.match(Option.fromNullishOr(route.search), {
     onNone: () => Effect.succeed<Values>({}),
     onSome: (schema) => Effect.mapError(
-      Schema.decodeUnknownEffect(schema, { errors: "all" })(rawSearch(url)),
+      Schema.decodeUnknownEffect(schema, { errors: "all" })(rawSearch(url, schema)),
       (error) => new InvalidSearch({ path: route.path, ...addressIssues(error, schema.fields) }),
     ),
   })

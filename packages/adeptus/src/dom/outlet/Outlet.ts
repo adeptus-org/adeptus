@@ -145,16 +145,22 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
 
     // Doing what was decided -----------------------------------------------------
 
+    const lastHref = MutableRef.make<string | undefined>(undefined)
     /** Deliver each content change once. Even a listener that throws has received
      * that snapshot. A pending link must be able to navigate away from its view. */
     const updateViews = (on: OnScreen<Rt>, planned: Plan, screen: ScreenShown): Applied<Rt> => {
       let failure = Option.none<unknown>()
       // Told with the screen's address as it is now: its query may be what changed.
       const url = new URL(screen.href, dom.base())
+      // A self-link can retain fields owned by another level. A search-only
+      // navigation changes the URL for every retained view, even if its own
+      // decoded search stayed the same. A new screen already tells layouts via onPage.
+      const newAddress = MutableRef.getAndSet(lastHref, screen.href) !== screen.href && planned._tag === "Keep"
       const notify = (own: Listeners<Rt>, next: Content) => {
+        const change = { ...next, url, under: pageInfoOf(screen) }
         for (const listener of own.updates) {
           try {
-            listener({ ...next, url })
+            listener(change)
           } catch (error) {
             if (Option.isNone(failure)) failure = Option.some(error)
           }
@@ -165,12 +171,16 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
       const levels = on.levels.map((level, index) => {
         if (index >= kept) return level
         const next = Option.flatMap(Arr.get(planned.layouts, index), (layout) => told(level.content, layout))
-        return Option.isSome(next) ? { ...level, content: notify(level.own, next.value) } : level
+        if (Option.isSome(next)) return { ...level, content: notify(level.own, next.value) }
+        return newAddress ? { ...level, content: notify(level.own, level.content) } : level
       })
       let page = on.page
-      if (planned._tag === "Keep" && Option.isSome(planned.tell) && Option.isSome(page)) {
-        const content = notify(page.value.own, planned.tell.value)
-        page = Option.some({ ...page.value, content: Option.some(content) })
+      if (planned._tag === "Keep" && Option.isSome(page)) {
+        const next = Option.isNone(planned.tell) && newAddress ? page.value.content : planned.tell
+        if (Option.isSome(next)) {
+          const content = notify(page.value.own, next.value)
+          page = Option.some({ ...page.value, content: Option.some(content) })
+        }
       }
       const shown = { ...on, levels, page }
       return Option.match(failure, {
@@ -380,7 +390,7 @@ export const mount = Effect.fn("Outlet.mount")(function*<R extends AnyRoute, L e
         for (const watch of own.watches) if (watch.tell(state)) notified = true
       }
       if (planned._tag === "Mount") return priorRoot && outlet.firstElementChild === priorRoot ? "adopt" : "mount"
-      if (planned.frame._tag === "Mount" || Option.isSome(planned.tell) ||
+      if (planned.frame._tag === "Mount" || next.page !== on.page ||
         next.levels.some((level, index) => level !== on.levels[index])) return "update"
       return notified ? "watch" : "keep"
     }

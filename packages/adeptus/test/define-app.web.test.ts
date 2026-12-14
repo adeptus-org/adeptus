@@ -83,3 +83,107 @@ it("binds a query and a native form to the same page and rejects duplicate paths
   const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
   expect(await response.text()).toContain("After")
 })
+
+it("links to this screen through its search codec, retaining only other levels' fields across hydration and navigation", async () => {
+  const issues = Page.define({
+    path: "/teams/:id/issues",
+    params: { id: Schema.String },
+    search: { page: Schema.optional(Schema.NumberFromString), q: Schema.optional(Schema.String) },
+    view: (page, ui) => ui.el("section", {},
+      ui.el("a", { id: "next", href: page.hrefSelf({ search: { page: (page.search.page ?? 1) + 1, q: "a & b" } }) }, "Next"),
+      ui.el("a", { id: "clear", href: page.hrefSelf() }, "Clear"),
+    ),
+  })
+  const layout = App.layout({
+    path: "/",
+    search: { lang: Schema.String },
+    pages: [issues],
+    view: (page, ui) => ui.el("div", { "data-page": page.under.href },
+      ui.el("a", { id: "lang", href: page.hrefSelf({ search: { lang: "es" } }) }, "Español"),
+      ui.outlet(),
+    ),
+  })
+  const app = App.define({ pages: [layout] })
+  const path = "/teams/Blue%20skies/issues"
+  const url = `https://example.org${path}?lang=en&lang=fr&page=2&q=old&extra=discard`
+  const render = served(ServerRouter.handler(app, {}), shell)
+  const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
+  document.body.innerHTML = new DOMParser().parseFromString(await response.text(), "text/html").body.innerHTML
+  const href = (selector: string) => document.querySelector(selector)?.getAttribute("href")
+  const next = document.querySelector("#next")
+  const target = path + "?lang=en&page=3&q=a+%26+b"
+  expect(href("#next")).toBe(target)
+  expect(href("#clear")).toBe(path + "?lang=en")
+  expect(href("#lang")).toBe(path + "?page=2&q=old&lang=es")
+  const running = await start(app, { root: "#view", hydrate: true, navigation: Navigation.layerMemory(url) })
+  try {
+    expect(document.querySelector("#next")).toBe(next)
+    await running.navigate(target)
+    expect(document.querySelector("[data-page]")?.getAttribute("data-page")).toBe(target)
+    expect(href("#next")).toBe(path + "?lang=en&page=4&q=a+%26+b")
+    expect(href("#lang")).toBe(path + "?page=3&q=a+%26+b&lang=es")
+    await running.navigate(path + "?page=3&q=a+%26+b&lang=es")
+    expect(href("#next")).toBe(path + "?lang=es&page=4&q=a+%26+b")
+    await running.navigate(path + "?lang=es")
+    expect(href("#clear")).toBe(path + "?lang=es")
+    expect(href("#lang")).toBe(path + "?lang=es")
+  } finally {
+    await running.dispose()
+    document.body.replaceChildren()
+  }
+})
+
+it("prefers page screens for a failed SSR query and an immediate navigation, falling back to app screens elsewhere", async () => {
+  const gate = Promise.withResolvers<void>()
+  const detail = Query.define("test/page-screens", {
+    args: { id: Schema.String }, success: Schema.String, error: Schema.String,
+    fetch: ({ id }) => Effect.andThen(id === "slow" ? Effect.promise(() => gate.promise) : Effect.void, Effect.fail("Missing " + id)),
+  })
+  const issue = Page.define({
+    path: "/issues/:id",
+    params: { id: Schema.String },
+    query: ({ params }) => Route.query(detail, params),
+    commit: "immediate",
+    screens: {
+      loading: ({ params }, ui) => ui.el("p", {}, "Opening " + params.id),
+      error: ({ error }, ui) => ui.el("p", {}, error._tag === "LoadFailed" ? error.error : error._tag),
+    },
+    view: (page, ui) => ui.el("h1", {}, page.data),
+  })
+  const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
+  const other = Page.define({
+    path: "/other",
+    query: () => Route.query(detail, { id: "other" }),
+    onLoadError: "destination",
+    view: (page, ui) => ui.el("h1", {}, page.data),
+  })
+  const app = App.define({
+    pages: [home, issue, other],
+    screens: {
+      loading: Page.screen((_, ui) => ui.el("p", {}, "Loading")),
+      error: Page.screen((_, ui) => ui.el("p", {}, "App error")),
+    },
+  })
+  const render = served(ServerRouter.handler(app, {}), shell)
+  const url = "https://example.org/issues/404"
+  const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
+  document.body.innerHTML = new DOMParser().parseFromString(await response.text(), "text/html").body.innerHTML
+  const failed = document.querySelector("#view p")
+  expect(failed?.textContent).toBe("Missing 404")
+  const running = await start(app, { root: "#view", hydrate: true, navigation: Navigation.layerMemory(url) })
+  try {
+    expect(document.querySelector("#view p")).toBe(failed)
+    await running.navigate("/")
+    const opening = running.navigate("/issues/slow")
+    await expect.poll(() => document.querySelector("#view")?.textContent).toBe("Opening slow")
+    gate.resolve()
+    await opening
+    await expect.poll(() => document.querySelector("#view")?.textContent).toBe("Missing slow")
+    await running.navigate("/other")
+    expect(document.querySelector("#view")?.textContent).toBe("App error")
+  } finally {
+    gate.resolve()
+    await running.dispose()
+    document.body.replaceChildren()
+  }
+})

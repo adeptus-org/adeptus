@@ -1,6 +1,6 @@
 import { Context, Effect, Equal, Option, SubscriptionRef } from "effect"
 import type { RunId } from "../../core/Ids"
-import type { ActionStatus, AnyRoute, LinkStatus } from "../../core/route/Route"
+import type { ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { Router } from "../../core/router/Router"
 import type { RouterState } from "../../core/router/screen/State"
@@ -11,12 +11,14 @@ import { actionStatus, linkStatus } from "./ViewStatus"
 
 type ObservedRouter<Rt extends AnyRoute> = Pick<
   Router<Rt>,
-  "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot"
+  "tree" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot"
 >
 
 const erased = <Rt extends AnyRoute>(state: RouterState<Rt>): typeof RouterState.Type => state
 
 interface ActionEntry {
+  readonly intent: string
+  readonly routeId?: string
   readonly ref: SubscriptionRef.SubscriptionRef<ActionStatus>
   lastRunId: RunId | null
   lastStatus: ActionStatus
@@ -41,8 +43,11 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const actions = new Map<string, ActionEntry>()
   const links = new Map<string, LinkEntry>()
 
-  const readAction = (state: RouterState<Rt>, intent: string) => {
-    const run = Option.fromNullishOr(erased(state).actions[actionKeyOf(new URL(state.screen.href, base()), intent)])
+  const readAction = (state: RouterState<Rt>, intent: string, routeId?: string) => {
+    const run = Option.filter(
+      Option.fromNullishOr(erased(state).actions[actionKeyOf(new URL(state.screen.href, base()), intent)]),
+      found => routeId === undefined || routeId === found.routeId,
+    )
     return {
       runId: Option.getOrNull(Option.map(run, (r) => r.id)),
       status: actionStatus(run),
@@ -60,21 +65,36 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     urlAt: router.urlAt,
   }
 
+  // A name alone can match unrelated contracts. Check descriptor identity in
+  // this tree, then filter every publication by its unique mounted route ID.
+  function action<R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
+  function action(intent: string): SubscriptionRef.SubscriptionRef<ActionStatus>
+  function action(...args: [AnyRoute, string] | [string]): unknown {
+    const intent = args.length === 1 ? args[0] : args[1]
+    let routeId: string | undefined
+    if (args.length === 2) {
+      const route = router.tree.mountedOf(args[0])
+      if (Option.isNone(route)) return Effect.runSync(SubscriptionRef.make<ActionStatus>({ _tag: "Idle" }))
+      routeId = route.value.id
+    }
+    const key = JSON.stringify([routeId, intent])
+    let entry = actions.get(key)
+    if (!entry) {
+      const current = readAction(router.snapshot(), intent, routeId)
+      entry = {
+        intent, routeId,
+        ref: Effect.runSync(SubscriptionRef.make(current.status)),
+        lastRunId: current.runId,
+        lastStatus: current.status,
+      }
+      actions.set(key, entry)
+    }
+    return entry.ref
+  }
+
   const status = {
     page: pageRef,
-    action: (intent: string): SubscriptionRef.SubscriptionRef<ActionStatus> => {
-      let entry = actions.get(intent)
-      if (!entry) {
-        const current = readAction(router.snapshot(), intent)
-        entry = {
-          ref: Effect.runSync(SubscriptionRef.make(current.status)),
-          lastRunId: current.runId,
-          lastStatus: current.status,
-        }
-        actions.set(intent, entry)
-      }
-      return entry.ref
-    },
+    action,
     link: (href: string, options?: LinkStateOptions): SubscriptionRef.SubscriptionRef<LinkStatus> => {
       const cacheKey = `${options?.key ?? ""}\0${href}`
       let entry = links.get(cacheKey)
@@ -100,8 +120,8 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
       lastPage = nextPage
       Effect.runSync(SubscriptionRef.set(pageRef, nextPage))
     }
-    for (const [intent, entry] of actions) {
-      const next = readAction(state, intent)
+    for (const entry of actions.values()) {
+      const next = readAction(state, entry.intent, entry.routeId)
       if (next.runId !== entry.lastRunId || !Equal.equals(entry.lastStatus, next.status)) {
         entry.lastRunId = next.runId
         entry.lastStatus = next.status

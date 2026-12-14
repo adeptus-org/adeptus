@@ -36,6 +36,7 @@ const onlyIf = (holds: boolean, act: () => void): void => Bool.match(holds, { on
 /** What a handler returned, when it is an Effect to run. */
 const runs = (said: ReturnType<Handler>): said is Effect.Effect<unknown> => Effect.isEffect(said)
 const isInput = (element: Element): element is HTMLInputElement => element.localName === "input" && element.namespaceURI !== SVG_NS
+const isTextarea = (element: Element): element is HTMLTextAreaElement => element.localName === "textarea" && element.namespaceURI !== SVG_NS
 
 /** The attributes that name an element to the router: such an element is only ever
  * reused for the same name, never for an ordinary sibling of the same tag. */
@@ -258,6 +259,12 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     onlyIf(Option.isNone(MutableRef.get(owner)) && marked, () => MutableRef.set(owner, Option.some(element)))
     const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
     onlyIf(!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren, () => placeChildren(element, next.children))
+    // Child text initializes the field. After a user edit it only updates the
+    // default, so synchronize a changed declaration without moving the caret.
+    if (next.textareaValue !== undefined && Option.isSome(old) && old.value.textareaValue !== next.textareaValue &&
+      isTextarea(element) && element.value !== next.textareaValue) {
+      element.value = next.textareaValue
+    }
     for (const ref of Option.toArray(next.ref)) {
       const commit = ref.commit
       if (commit) queued.push(() => onlyIf(!signal.aborted && previous.get(element) === next, () => commit(element)))

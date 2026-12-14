@@ -52,6 +52,7 @@ export interface MountedRoute {
   /** Whether its data and resources are kept in the history entry (`persist: true`). */
   readonly persists: boolean
   readonly placementOf: (error: unknown) => ErrorPlacement
+  readonly errorStatus?: (error: unknown) => number | undefined
   readonly keyOf: (params: Values, url: URL, search: Values) => DataKey
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: ActionsFor<Values, unknown, Values>

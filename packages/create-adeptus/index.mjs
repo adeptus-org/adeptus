@@ -6,7 +6,51 @@ import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import pkg from "./package.json" with { type: "json" }
 
-const usage = "npm create adeptus@latest <folder> -- --template app|static|spa|cloudflare [--core <version-or-tarball>]"
+const usage = `npm create adeptus@latest <folder> -- --template <name>
+npx create-adeptus@latest <folder> --template <name>
+
+Choose a new or empty directory. Omit the template to choose interactively.
+
+  app         Server rendering on Node.js with browser navigation (default)
+  static      Pre-rendered HTML pages that work without JavaScript
+  spa         Browser-only app with an index.html fallback
+  cloudflare  Server rendering on Cloudflare Workers with static assets
+
+Requires Node.js ${pkg.engines.node}. Run npm install and npm run dev in the new directory.`
+
+const nextSteps = {
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  static: "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
+  spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
+  cloudflare: "Edit `src/app.server.ts` for request services. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
+}
+
+function readme(name, template) {
+  return `# ${name}
+
+This project uses the Adeptus \`${template}\` template. Use Node.js ${pkg.engines.node} and npm.
+
+\`\`\`sh
+npm install
+npm run dev
+\`\`\`
+
+Open the local URL printed by Vite, then follow the Calima link. Edit the pages in
+\`src/app.ts\` and styles in \`src/style.css\`.
+
+## Verify a production build
+
+\`\`\`sh
+npm run typecheck
+npm run build
+npm run preview
+\`\`\`
+
+${nextSteps[template]}
+
+See the [Adeptus guide](https://github.com/adeptus-org/adeptus/tree/main/packages/adeptus) for routing, data loading and forms.
+`
+}
 const plugins = {
   app: "adeptus()",
   static: 'adeptus({ output: "static" })',
@@ -77,6 +121,7 @@ function manifest(name, template, core) {
     name,
     private: true,
     type: "module",
+    engines: pkg.engines,
     scripts,
     dependencies: { "@adeptus/core": core, effect: "4.2.0" },
     devDependencies,
@@ -93,6 +138,7 @@ function create({ folder, template, core }) {
 
   const read = file => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
   const files = {
+    "README.md": readme(name, template),
     "vite.config.ts": viteConfig(template),
     "tsconfig.json": read("tsconfig.json"),
     "src/app.ts": read("src/app.ts"),

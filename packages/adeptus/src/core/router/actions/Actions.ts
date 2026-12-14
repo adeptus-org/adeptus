@@ -1,9 +1,10 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
-import { Navigation } from "../../Navigation"
+import { changesFragment, Navigation } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
 import { RunId } from "../../Ids"
-import { formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
+import { contractOf, formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
+import { ReceiveRedirect } from "../../route/FormAction"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, BuiltAction, IntentOf, RouteTree, Values } from "../../route/Route"
 import type { ActionError } from "../../errors"
 import { detached } from "../../effect/services"
@@ -23,6 +24,9 @@ import { Lifetimes } from "../session/Generations"
 import { Refresh, Refreshing } from "../resources/Refresh"
 import { KeysShown } from "../resources/KeysShown"
 import { ShippedAnswers } from "../firstscreen/Shipped"
+import { RouterNavigations } from "../navigation/Navigations"
+import { ScreenState } from "../screen/Screens"
+import { reportBackground } from "../Background"
 import type { ActionRunData, Found } from "../screen/State"
 import type { Cache } from "../../cache/CachePort"
 import { invalidatedName } from "../../query/RouteQuery"
@@ -47,10 +51,12 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
 }): Effect.fn.Return<
   ActionRuntime<Rt | AsLayout<Layouts>>,
   never,
-  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers | JournalWriter
+  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers | JournalWriter | RouterNavigations | ScreenState
 > {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
+  const navigations = yield* RouterNavigations
+  const { now } = yield* ScreenState
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { generation } = yield* Lifetimes
@@ -115,6 +121,8 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     source: Option.Option<{}>,
   ) {
     const isCurrent = () => generation() === owner
+    const entry = backend.currentEntryId()
+    const navigation = navigations.latest()
     const { tell, untell } = runs.ofSession(isCurrent)
     const href = address(url)
     const { action, at, branch } = yield* Option.match(
@@ -127,8 +135,13 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
     let server: ServerTiming | undefined
+    let destination: URL | undefined
+    let savedResult: unknown
     const say = (status: ActionRunData["status"], error: Option.Option<ActionError<E>>) => {
-      const run: ActionRunData = { id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error) }
+      const run: ActionRunData = {
+        id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, status, input: fields, error: Option.getOrNull(error),
+        ...(status === "done" ? { result: savedResult } : {}),
+      }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
       return Effect.andThen(
@@ -187,7 +200,10 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
         // In a scope of its own: what the action acquires is released when it ends.
         // Interrupted while it runs, it is forgotten; once it has ended, what it ended
         // as is told whole.
-        const submit = timings ? Effect.provideService(prepared.run, ReceiveTiming, timing => { server = timing }) : prepared.run
+        const request = action[contractOf]
+          ? Effect.provideService(prepared.run, ReceiveRedirect, to => { destination = to })
+          : prepared.run
+        const submit = timings ? Effect.provideService(request, ReceiveTiming, timing => { server = timing }) : request
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(Effect.exit(restore(Effect.scoped(
             Bool.match(chaos.enabled, {
@@ -217,6 +233,7 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
           // that names nothing cannot say what it changed: the whole screen loads again.
           onSuccess: ({ result, invalidates }) =>
             Effect.gen(function*() {
+              savedResult = result
               MutableRef.set(confirmed, true)
               yield* settleChange("keep")
               // Saved already: an `invalidates` that throws is logged, and the action is
@@ -238,6 +255,32 @@ export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, L
               // it held from before this save is old now.
               const own = Option.toArray(Option.as(optimistic, key))
               const targets = [...own, ...names]
+              if (destination) {
+                yield* done
+                // A slow response cannot take over a newer submit, a navigation
+                // still waiting for a guard, or a different history entry.
+                const current = isCurrent() && entry === backend.currentEntryId() &&
+                  navigation === navigations.latest() && now().actions[actionKey]?.id === id
+                if (!current) {
+                  if (isCurrent() && targets.length) yield* store.expire(targets)
+                  return result
+                }
+                if (!changesFragment(backend.currentUrl(), destination)) {
+                  const leaving = Option.isNone(named) ? visibleKeys() : []
+                  const expire = Effect.suspend(() => {
+                    const shown = new Set(visibleKeys())
+                    const keys = [...targets, ...leaving.filter(key => !shown.has(key))]
+                    return isCurrent() && keys.length ? store.expire(keys) : Effect.void
+                  })
+                  yield* Effect.forkIn(navigations.afterAction(destination).pipe(
+                    Effect.ensuring(expire),
+                    Effect.catchCause(reportBackground("Could not follow a successful form submission")),
+                  ), owner.scope, { startImmediately: true })
+                  return result
+                }
+                // A fragment change never goes through the router's loaders.
+                backend.navigate(destination.href, { history: "replace", info: {} })
+              }
               const expired = yield* Arr.match(targets, {
                 onEmpty: () => Effect.succeed<ReadonlyArray<string>>([]),
                 onNonEmpty: (names) => store.expire(names),

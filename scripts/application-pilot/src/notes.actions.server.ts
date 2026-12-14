@@ -16,4 +16,8 @@ export default ServerActions.forPage(notes, {
   create: ({ input }) => write(user => insert.run(user, input.title)),
   edit: ({ input }) => write(user => update.run(input.title, user, input.id)),
   remove: ({ input }) => write(user => drop.run(user, input.id)),
-}, { create: { ...forbidden, fields: ["title"] }, edit: forbidden, remove: forbidden })
+}, {
+  create: { ...forbidden, fields: ["title"] },
+  edit: forbidden,
+  remove: { ...forbidden, redirect: "/account/notes?deleted=1" },
+})

@@ -121,6 +121,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       persists: spec.persist === true,
       source,
       placementOf,
+      errorStatus: spec.errorStatus,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
       keyOf: keys.forMount(point),

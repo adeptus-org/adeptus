@@ -8,7 +8,7 @@ type AddressSearch<R> = SearchOf<R> & LayoutSearch<R>
 
 /** What a link takes for the query: nothing without a `search` schema, an optional
  * `{ search }` when every field of it is optional, a required one otherwise. */
-type SearchOption<Search> = [keyof Search] extends [never] ? []
+export type SearchOption<Search> = [keyof Search] extends [never] ? []
   : {} extends Search ? [options?: { readonly search?: Search }]
   : [options: { readonly search: Search }]
 

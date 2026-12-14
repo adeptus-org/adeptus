@@ -64,7 +64,7 @@ export const make = Effect.fnUntraced(function*() {
       // rest of it (a slower layout, its views) was told to no screen: it reaches
       // this one now, as any later change would.
       // The changes still pending over them too.
-      yield* following.catchUp(now().screen)
+      yield* following.catchUp(now().screen, request.info.afterAction === true)
       yield* optimism.catchUp
     })
 

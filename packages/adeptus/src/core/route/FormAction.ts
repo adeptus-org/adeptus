@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Context, Effect, Schema } from "effect"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
 import { holdsRedacted } from "../redacted"
@@ -6,6 +6,20 @@ import { contractOf } from "./Route"
 import type { ActionFields, BuiltAction, FormContract } from "./Route"
 
 export const actionMediaType = "application/vnd.adeptus.action+json"
+
+/** A form may only lead to a document on its own origin. Check the server's
+ * destination again in the browser before letting it reach the history. */
+export function formDestination(href: string, from: URL): URL | undefined {
+  if (!URL.canParse(href, from)) return
+  const to = new URL(href, from)
+  if (to.origin === from.origin && to.protocol === from.protocol && !to.username && !to.password) return to
+}
+
+/** The destination belongs to this submission. The action still returns its
+ * decoded success to the caller and its invalidation callback. */
+export const ReceiveRedirect = Context.Reference<((to: URL) => void) | undefined>(
+  "adeptus/ReceiveFormRedirect", { defaultValue: () => undefined },
+)
 
 /** A transport or HTTP error, separate from the domain error declared by the form. */
 export class FormRequestError extends Schema.TaggedError<FormRequestError>()("FormRequestError", {
@@ -79,7 +93,15 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
         return yield* Effect.fail(error)
       }
       if (!packet.response.ok) return yield* invalid()
-      return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(spec.success))(reply.value).pipe(Effect.mapError(invalid))
+      const result = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(spec.success))(reply.value).pipe(Effect.mapError(invalid))
+      const href = packet.response.headers.get("location")
+      if (href !== null) {
+        const to = formDestination(href, url)
+        if (!to) return yield* invalid()
+        const receiveRedirect = yield* ReceiveRedirect
+        receiveRedirect?.(to)
+      }
+      return result
     }),
   }
   return Object.freeze(form)

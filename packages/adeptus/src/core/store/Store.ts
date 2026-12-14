@@ -60,4 +60,4 @@ export const ports = <E, R>(cache: Layer.Layer<Cache, E, R>): Layer.Layer<Ports,
   cache.pipe(Layer.provideMerge(Loads.layer))
 
 /** The cache that keeps nothing, and its loads. */
-export const none: Layer.Layer<Ports> = ports(CacheNone)
+export const none: Layer.Layer<Ports> = /* @__PURE__ */ ports(CacheNone)

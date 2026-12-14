@@ -17,7 +17,7 @@ const idle: ActionStatus = { _tag: "Idle" }
 const runShown: { readonly [S in ActionRunStatus]: (run: Run) => ActionStatus } = {
   pending: (run) => ({ _tag: "Pending", input: run.input }),
   error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
-  done: (run) => ({ _tag: "Succeeded", input: run.input }),
+  done: (run) => ({ _tag: "Succeeded", input: run.input, result: run.result }),
 }
 
 export const actionStatus = (run: Option.Option<Run>): ActionStatus =>

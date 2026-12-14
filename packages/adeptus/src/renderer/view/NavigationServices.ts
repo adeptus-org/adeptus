@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, SubscriptionRef } from "effect"
-import type { ActionStatus, LinkStatus } from "../../core/route/Route"
+import type { ActionResultOf, ActionStatus, AnyRoute, IntentOf, LinkStatus } from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
 export interface NavigatorGoOptions {
@@ -37,8 +37,12 @@ export class Navigator extends Context.Service<Navigator, NavigatorShape>()("ade
  * declaratively without imperative DOM mutation.
  */
 export interface RouterStatusShape {
-  /** Reactive status of the current page's action for `intent` (`Idle | Pending | Succeeded | Failed`). */
-  readonly action: (intent: string) => SubscriptionRef.SubscriptionRef<ActionStatus>
+  readonly action: {
+    /** Select a contract to infer its result. Other routes with this intent stay idle. */
+    <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>>>
+    /** Observe the current page by name alone. Its success result is unknown. */
+    (intent: string): SubscriptionRef.SubscriptionRef<ActionStatus>
+  }
   /** Reactive status of a link to `href` (`Idle | Loading | Failed`). */
   readonly link: (href: string, options?: LinkStateOptions) => SubscriptionRef.SubscriptionRef<LinkStatus>
   /** Reactive info of the currently displayed page (`href`, `routeId`, `params`). */
@@ -50,11 +54,10 @@ const idleLink: LinkStatus = { _tag: "Idle" }
 const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 
 export const staticRouterStatus = (page: PageInfo = emptyPage): RouterStatusShape => {
-  const actionRef = Effect.runSync(SubscriptionRef.make<ActionStatus>(idleAction))
   const linkRef = Effect.runSync(SubscriptionRef.make<LinkStatus>(idleLink))
   const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(page))
   return {
-    action: () => actionRef,
+    action: <A>() => Effect.runSync(SubscriptionRef.make<ActionStatus<A>>(idleAction)),
     link: () => linkRef,
     page: pageRef,
   }

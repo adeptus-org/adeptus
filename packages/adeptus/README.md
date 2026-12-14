@@ -68,6 +68,38 @@ The page at the layout's own path is its index. The header stays mounted while t
 
 For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
 
+### Link to filters on the current page
+
+Use `page.hrefSelf` inside a page's own initializer. It avoids the circular inference that `page.href(home, ...)` can cause inside the declaration of `home`.
+
+```ts
+import { Schema } from "effect"
+import { Page } from "@adeptus/core/web"
+
+export const home = Page.define({
+  path: "/",
+  search: {
+    status: Schema.optional(Schema.Literals(["open", "closed"])),
+    q: Schema.optional(Schema.String),
+  },
+  view: (page, ui) => ui.el("nav", {},
+    ui.el("a", { href: page.hrefSelf({ search: { ...page.search, status: "open" } }) }, "Open"),
+    ui.el("a", { href: page.hrefSelf({ search: { q: page.search.q } }) }, "Any status"),
+    ui.el("a", { href: page.hrefSelf() }, "Clear filters")),
+})
+```
+
+`hrefSelf` keeps the active path and fields declared only by other levels of the branch. It replaces this level's search. Spread `page.search` to keep its other fields. Supply every required key. Undeclared query parameters and fragments are dropped.
+
+| Search field | URL without that parameter | Link input |
+| --- | --- | --- |
+| `Schema.String` | Invalid address (400) | Required string |
+| `Schema.optional(Schema.String)` | The key is absent | Omit the key or pass `undefined` |
+| `Schema.optionalKey(Schema.String)` | The key is absent | Omit the key or supply a string |
+| `Schema.UndefinedOr(Schema.String)` | The key is present with value `undefined` | Pass the key, even for `undefined` |
+
+For a filter that can be omitted, start with `Schema.optional`. The router restores required keys that accept `undefined` when decoding a URL. This convention only applies to route search. An empty `?q=` still supplies an empty string, and a value outside a declared set still fails validation.
+
 ### Generate a static site from data
 
 In the static starter, adding a name to `trails` adds both the link and the document. To migrate an existing project, remove the fixed `prerender` list in `vite.config.ts` and export the paths after defining `app` in `src/app.ts`.
@@ -141,6 +173,61 @@ export default ServerActions.forPage(editor, {
 ```
 
 With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them.
+
+### Redirect after saving
+
+The third argument to `ServerActions.forPage` configures each intent. Use a path for a fixed destination or a function of the decoded success value. In a server module that imports the app and the issue pages, a create handler can use the ID assigned by the database.
+
+```ts
+export default ServerActions.forPage(newIssue, {
+  create: ({ input }) => insertIssue(input),
+}, {
+  create: { redirect: created => app.href(issueDetail, { id: created.id }) },
+})
+```
+
+For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
+
+Without an explicit redirect, a native form returns to its URL. An enhanced form stays on the current screen and revalidates its data. To restore a form's initial field values after a successful submission, put `ref: Page.resetOnSuccess()` on its submit button.
+
+```ts
+ui.el("button", { ...page.intent("rename"), ref: Page.resetOnSuccess() }, "Save")
+```
+
+This ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+
+### Observe a form or follow a link
+
+`RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
+
+```ts
+import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
+
+export const Feedback = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, { intent }: { intent: string }) => ({ action: status.action(intent) }),
+}, (_, __, ui, { action }) => {
+  const text = action._tag === "Pending" ? "Saving…"
+    : action._tag === "Failed" ? action.message
+    : action._tag === "Succeeded" ? "Saved" : ""
+  return ui.el("p", { role: "status" }, text)
+})
+
+export const Link = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, { href }: { href: string; label: string }) =>
+    ({ link: status.link(href), current: status.page }),
+}, ({ href, label }, _, ui, { link, current }) =>
+  ui.el("a", { href, "aria-current": current.href === href ? "page" : undefined },
+    link._tag === "Loading" ? "Opening…" : label))
+
+export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
+  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
+```
+
+Render `Feedback(ui, { intent: "rename" })` inside the form. `status.action("rename")` tracks the latest submission for this pathname and intent. On `Succeeded`, `action.input` contains the submitted strings and `action.result` is the decoded value. A name can occur on several routes, so this value has type `unknown`. Use `status.action(editor, "rename")` to infer the result from the page contract, a boolean in the profile example. Use `tools.submitState(button, listener)` in a ref to distinguish two submitters with the same intent.
+
+For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Use plain anchors for destinations that should work without JavaScript.
 
 ### Supply services per request
 
@@ -271,6 +358,31 @@ Acquisition runs on the client in the element's ref scope. An asynchronous acqui
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
 
 Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+
+### Show a page error and return the right HTTP status
+
+An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. Set `errorStatus` on the page to map a declared failure to a 4xx or 5xx document response. The callback receives the domain error directly. A page's error view receives a wrapper.
+
+```ts
+const detail = Page.define({
+  path: "/issues/:id",
+  params: { id: Schema.String },
+  query: ({ params }) => Route.query(IssueDetail, params),
+  errorStatus: error => error instanceof IssueNotFound ? 404 : undefined,
+  commit: "immediate",
+  screens: {
+    loading: ({ params }, ui) => ui.el("p", {}, "Opening " + params.id),
+    error: ({ error }, ui) => ui.el("h1", {},
+      error._tag === "LoadFailed" && error.error instanceof IssueNotFound
+        ? "Issue not found" : "Unable to open issue"),
+  },
+  view: (page, ui) => ui.el("h1", {}, page.data.title),
+})
+```
+
+Page screens are direct callbacks and take precedence over the matching app fallback in `App.define({ screens: { error: Page.screen(...) } })`. They can use app services. A loading screen appears during an immediate navigation that needs data. With the default `"when-ready"`, set `onLoadError: "destination"` to show a failed navigation at the destination.
+
+In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it. `options.queryStatus` controls the separate query endpoints.
 
 ## Access and route services
 

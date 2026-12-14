@@ -46,10 +46,12 @@ export const localStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.
   storage(KeyValueStore.layerStorage(() => window.localStorage))
 
 /** The page's tab storage: outlives a reload, not the tab. */
-export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> = storage(KeyValueStore.layerStorage(() => globalThis.sessionStorage))
+export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> =
+  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.sessionStorage))
 
 /** The page's storage of every tab, which outlives the browser. */
-export const localStorage: Layer.Layer<Cache, never, Loads.Loads> = storage(KeyValueStore.layerStorage(() => globalThis.localStorage))
+export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
+  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.localStorage))
 
 /** A store over a memory cache of its own, and loads of its own, over the
  * `KeyValueStore` provided: what a program that reads the store directly builds. */

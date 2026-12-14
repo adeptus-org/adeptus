@@ -2,6 +2,7 @@
 import { Boolean as Bool, Context, Effect, Option, Result, Schema, SubscriptionRef } from "effect"
 import { expect, it, onTestFinished } from "vitest"
 import { Query, Route } from "../src"
+import { Inspection, makeInspection } from "../src/dom/Inspection"
 import { RenderId, viewScope } from "../src/renderer"
 import { renderer, renderTemplate } from "../src/renderer/template"
 import { Page, type ReadyProps } from "../src/web"
@@ -50,6 +51,61 @@ const fixture = (services: Context.Context<never> = Context.empty()) => {
 
 const Field = Page.component({ uses: {} }, ({ label }: { label: string }, _, ui) =>
   ui.el("input", { "aria-label": label }))
+
+it("writes textarea values as escaped text and keeps edited fields until the declared value changes", () => {
+  const page = fixture()
+  const initial = "\r\n</textarea><b> & \"draft\"\rnext"
+  const view = Page.template(route, ({ data }, ui) => ui.el("section", {},
+    ui.el("textarea", { name: "note", value: data[0] === "a" ? initial : data[0] }),
+    ui.el("textarea", { name: "default" }, data[0]),
+  ))
+  const html = Result.getOrThrow(page.render(view)).html
+  expect(html).toContain('<textarea name="note">\n\n&lt;/textarea&gt;&lt;b&gt; &amp; "draft"\nnext</textarea>')
+  page.host.innerHTML = html
+  const [note, plain] = page.host.querySelectorAll("textarea")
+  note.value = "draft"
+  note.focus()
+  note.setSelectionRange(1, 3)
+  plain.value = "another draft"
+  page.hydrate(view)
+  page.arrive()
+  expect(page.host.querySelector("textarea")).toBe(note)
+  expect([note.value, note.selectionStart, note.selectionEnd]).toEqual(["draft", 1, 3])
+  expect(note.hasAttribute("value")).toBe(false)
+  expect(note.defaultValue).toBe('\n</textarea><b> & "draft"\nnext')
+  page.redraw(["draft"])
+  expect([note.selectionStart, note.selectionEnd]).toEqual([1, 3])
+  page.redraw(["replaced"])
+  expect([note.value, note.defaultValue, plain.value]).toEqual(["replaced", "replaced", "another draft"])
+  page.redraw([""])
+  expect([note.value, note.defaultValue]).toEqual(["", ""])
+})
+
+it("restores a textarea from local state after switching from preview to edit", async () => {
+  const page = fixture()
+  const Editor = Page.component({ state: () => ({ preview: false, text: "" }) }, (_, __, { el, state }) =>
+    el("section", {},
+      el("button", { on: { click: () => state.update(s => ({ ...s, preview: !s.preview })) } }, "Toggle"),
+      state.value.preview ? el("p", {}, state.value.text) : el("textarea", {
+        value: state.value.text,
+        on: { input: event => {
+          const text = (event.currentTarget as HTMLTextAreaElement).value
+          return state.update(s => ({ ...s, text }))
+        } },
+      }),
+    ))
+  page.mount(Page.template(route, (_, ui) => Editor(ui, {})))
+  const editor = page.host.querySelector("textarea")!
+  const toggle = page.host.querySelector("button")!
+  const draft = "\ntext <&>\nnext"
+  editor.value = draft
+  editor.dispatchEvent(new Event("input"))
+  toggle.click()
+  await expect.poll(() => page.host.querySelector("p")?.textContent).toBe(draft)
+  toggle.click()
+  await expect.poll(() => page.host.querySelector("textarea")?.value).toBe(draft)
+  expect(page.host.querySelector("textarea")).not.toBe(editor)
+})
 
 it.each(["", "between"])("keeps an unkeyed field through hydration and a changing sibling (separator %j)", separator => {
   const page = fixture()
@@ -216,6 +272,49 @@ it("retires a replaced child through a transparent wrapper even when both draw a
 })
 
 const Label = Context.Service<SubscriptionRef.SubscriptionRef<string>>("test/local/Label")
+
+it("follows the ref selected by current props through SSR, new props and inspector edits", async () => {
+  const a = Effect.runSync(SubscriptionRef.make("A"))
+  const b = Effect.runSync(SubscriptionRef.make("B"))
+  const labels = Context.Service<{ a: typeof a; b: typeof b }>("test/local/Labels")
+  const inspection = makeInspection()
+  const page = fixture(Context.make(labels, { a, b }).pipe(Context.add(Inspection, inspection)))
+  let draws = 0
+  const Row = Page.component({
+    state: () => 0,
+    uses: { labels },
+    follows: ({ labels }, props: { name: string }) => {
+      expect(props).not.toHaveProperty("key")
+      return { text: props.name === "a" ? labels.a : labels.b }
+    },
+  }, (props, _, { el, state }, { text }) => {
+    draws++
+    return el("button", { on: { click: () => state.update(n => n + 1) } }, props.name, text, state.value)
+  })
+  const view = Page.template(route, ({ data }, ui) => Row(ui, { key: "fixed", name: data[0] }))
+  page.host.innerHTML = Result.getOrThrow(page.render(view)).html
+  const row = page.host.querySelector("button")!
+  expect(row.textContent).toBe("aA0")
+  expect(page.hydrate(view)).toBe(row)
+  row.click()
+  await expect.poll(() => row.textContent).toBe("aA1")
+  page.redraw(["b"])
+  expect(row.textContent).toBe("bB1")
+  const previous = draws
+  await Effect.runPromise(SubscriptionRef.set(a, "X"))
+  await Effect.runPromise(SubscriptionRef.set(b, "Y"))
+  await expect.poll(() => row.textContent).toBe("bY1")
+  expect(draws).toBe(previous + 1)
+  const handle = Option.getOrThrow(inspection.inspectElement(page.host, row).component)
+  handle.setProps({ name: "a" })
+  handle.redraw()
+  expect(handle.getFollows()).toEqual({ text: "X" })
+  await Effect.runPromise(handle.setFollow("text", "Z"))
+  await expect.poll(() => row.textContent).toBe("aZ1")
+  handle.resetProps()
+  handle.redraw()
+  expect(row.textContent).toBe("bY1")
+})
 
 it("keeps a followed component live through a transparent wrapper", async () => {
   const label = Effect.runSync(SubscriptionRef.make("old"))
