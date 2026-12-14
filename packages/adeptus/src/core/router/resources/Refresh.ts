@@ -4,6 +4,7 @@ import { Navigation } from "../../Navigation"
 import { keepShown, reportBackground } from "../Background"
 import * as RefreshReads from "./RefreshReads"
 import { pageOf } from "../screen/Parts"
+import { matchOf } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -52,7 +53,7 @@ export const make = Effect.fnUntraced(function*() {
       key: part.key, found,
       page: Option.map(Option.liftPredicate(part, level => "screenId" in level), level => level.screenId),
     }))), target => target.key)
-    yield* duringRefresh(new Set(included.map((part) => part.params)), once, forced, includes)
+    yield* duringRefresh(new Set(included.map(matchOf)), once, forced, includes)
     yield* Effect.forEach(
       Object.values(byKey),
       targets => {

@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Option } from "effect"
 import { pageOf } from "../screen/Parts"
+import { matchOf, type MatchToken } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -9,7 +10,8 @@ import { Owners } from "../session/Owners"
 
 /** What a part on screen shows: its own key and those its resources are bound to. */
 export interface Shown {
-  readonly params: object
+  /** The match the part was mounted for. */
+  readonly match: MatchToken
   readonly keys: ReadonlySet<string>
 }
 
@@ -32,7 +34,7 @@ export const make = Effect.fnUntraced(function*() {
   }
   const keysOf = (part: Part) => [part.key, ...boundKeys(part)]
   /** What each part on screen shows now. */
-  const shownNow = (): ReadonlyArray<Shown> => parts().map((part) => ({ params: part.params, keys: new Set(keysOf(part)) }))
+  const shownNow = (): ReadonlyArray<Shown> => parts().map((part) => ({ match: matchOf(part), keys: new Set(keysOf(part)) }))
   /** Every key the screen shows now. */
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */

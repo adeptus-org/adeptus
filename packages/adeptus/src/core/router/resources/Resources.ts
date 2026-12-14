@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, Match, MutableRef, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, Match, Option, Result, Scope } from "effect"
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import * as RouterTiming from "../../inspector/RouterTiming"
@@ -14,6 +14,7 @@ import { keepShown, reportDrawFailure } from "../Background"
 import { resourceAnswer } from "../screen/Failures"
 import { isFresh, isScreen, loadedAgain, pageOf, partAt, shownAs, showsReady, withPart } from "../screen/Parts"
 import { bindingPlan, sameRead } from "./ResourceBindings"
+import type { MatchToken } from "../screen/Matches"
 import type { Binding } from "./ResourceBindings"
 import type { ResourceRead } from "./ResourceReads"
 import type { Changed } from "../screen/Screens"
@@ -325,10 +326,10 @@ export const make = Effect.fnUntraced(function*() {
     })
 
   const refreshes = Refreshes.make()
-  const duringRefresh = (parts: ReadonlySet<object>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) =>
+  const duringRefresh = (parts: ReadonlySet<MatchToken>, read: RefreshReads.RefreshRead, force: boolean, includes: (key: string) => boolean) =>
     refreshes.during({ parts, read, force }, includes)
   const rebound = (binding: Binding, force: boolean) => {
-    const refresh = refreshes.latestFor(binding.found.params)
+    const refresh = refreshes.latestFor(binding.found)
     return reloadResource(binding, force || Option.exists(refresh, (one) => one.force), Option.map(refresh, (one) => one.read))
   }
   const planBindings = bindingPlan({
@@ -395,9 +396,9 @@ export const make = Effect.fnUntraced(function*() {
     const screen = now().screen
     const deliveries = targets.flatMap(({ found, page }) =>
       Option.toArray(Option.filter(partAt(screen, found, page), current)).flatMap(part =>
-        Option.toArray(liveOwner(part)).map(({ revision }) => {
-          const ticket = MutableRef.incrementAndGet(revision)
-          return { part, page, valid: () => MutableRef.get(revision) === ticket && current() }
+        Option.toArray(liveOwner(part)).map(({ receive }) => {
+          const latest = receive()
+          return { part, page, valid: () => latest() && current() }
         })))
     return Effect.flatMap(shownOver(key, answer.data), data =>
       Effect.forEach(deliveries, ({ part, page, valid }) =>

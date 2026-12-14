@@ -5,6 +5,7 @@ import type { ExpiredBefore } from "../resources/ExpiredKeys"
 import { Refresh, Refreshing } from "../resources/Refresh"
 import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
+import { matchOf } from "../screen/Matches"
 
 // What of a navigation's destination was made old while it was being decided: each
 // read received at the turn it was received, and those made old after that and not yet
@@ -33,7 +34,7 @@ export const make = Effect.fnUntraced(function*() {
   const takeIn = (events: ReadonlyArray<ExpiredBefore>) => Effect.sync(() => {
     for (const { keys, turn, shown, operation } of events) {
       for (const key of keys) {
-        const showing = branch.some((at) => shown.some((part) => part.params === at.params && part.keys.has(key)))
+        const showing = branch.some((at) => shown.some((part) => part.match === matchOf(at) && part.keys.has(key)))
         Bool.match((received.get(key) ?? turn) < turn && !showing, {
           onFalse: () => {},
           onTrue: () => {
