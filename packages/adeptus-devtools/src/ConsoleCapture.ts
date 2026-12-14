@@ -26,21 +26,33 @@ type Level = ConsoleEntry["level"]
  */
 export const capture = (view: Window, console: Console, report: (entry: ConsoleEntry) => void): (() => void) => {
   const now = () => view.performance?.now() ?? Date.now()
+  // Reporting can itself log: Vite's client logs a message it cannot send yet. What
+  // is logged while reporting is not reported, or each report would cause another.
+  let reporting = false
+  const reportOnce = (entry: ConsoleEntry) => {
+    if (reporting) return
+    reporting = true
+    try {
+      report(entry)
+    } finally {
+      reporting = false
+    }
+  }
   const original: Record<Level, (...values: Array<unknown>) => void> = { error: console.error, warn: console.warn }
   const wrapped: Record<Level, (...values: Array<unknown>) => void> = {
     error: (...values) => {
       original.error.apply(console, values)
-      report({ at: now(), level: "error", source: "console", message: message(values) })
+      reportOnce({ at: now(), level: "error", source: "console", message: message(values) })
     },
     warn: (...values) => {
       original.warn.apply(console, values)
-      report({ at: now(), level: "warn", source: "console", message: message(values) })
+      reportOnce({ at: now(), level: "warn", source: "console", message: message(values) })
     },
   }
   const onError = (event: ErrorEvent) =>
-    report({ at: now(), level: "error", source: "uncaught", message: message([event.error ?? event.message]) })
+    reportOnce({ at: now(), level: "error", source: "uncaught", message: message([event.error ?? event.message]) })
   const onRejection = (event: PromiseRejectionEvent) =>
-    report({ at: now(), level: "error", source: "rejection", message: message([event.reason]) })
+    reportOnce({ at: now(), level: "error", source: "rejection", message: message([event.reason]) })
   console.error = wrapped.error
   console.warn = wrapped.warn
   view.addEventListener("error", onError)
