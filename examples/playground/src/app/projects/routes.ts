@@ -1,7 +1,8 @@
-import { Effect, Schema, SchemaGetter } from "effect"
+import { Effect, Ref, Schema, SchemaGetter } from "effect"
 import { FormAction, Route } from "@adeptus/core"
 import { ChangeRefused, Project, ProjectId } from "./domain"
 import { MembersOf, NotesOf, ProjectById, ProjectWithOwner } from "./queries"
+import { NextScenario } from "../scenario"
 import { ProjectApi } from "../api"
 import { projectsTag } from "../catalog/queries"
 
@@ -58,8 +59,7 @@ export const project = Route.define({
   onLoadError: (error) => error.presentation,
 })
 
-/** The SPA demo can run without a document server. Its native SSR form and its
- * existing client-side API adapter use the same input, domain result and error. */
+/** Native and enhanced submissions share the same contract. */
 export const renameForm = FormAction.define({
   input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
   success: Project,
@@ -78,7 +78,14 @@ export const projectEdit = Route.define({
       // The form's fields, decoded: a title that is empty never reaches the server.
       ...renameForm,
       optimistic: ({ data, input }) => ({ ...data, title: input.title }),
-      run: ({ input, params }) => Effect.flatMap(ProjectApi, (api) => api.rename(params.id, input.title)),
+      // Only the panel's deliberate failure uses the simulated client transport.
+      run: at => Effect.gen(function* () {
+        const scenario = yield* NextScenario
+        if ((yield* Ref.get(scenario)) === "action") {
+          return yield* (yield* ProjectApi).rename(at.params.id, at.input.title)
+        }
+        return yield* renameForm.run(at)
+      }),
       // The title is in every list of projects too: those load again before they show.
       invalidates: () => [projectsTag],
     }),

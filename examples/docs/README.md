@@ -27,6 +27,8 @@ The development server and static build run [downloads.mjs](downloads.mjs). It p
 
 `npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript. It also unpacks Trail notes into a temporary directory, installs its dependencies with npm, checks types, builds it and exercises both pages in Chromium and WebKit.
 
+The [Alchemy stack](../infra/README.md) publishes the built directory as a static site with a custom 404 page.
+
 ## Edit the guides
 
 The [article index](src/articles.ts) assembles the [introduction](src/welcome.ts), [quick start and concepts](src/introduction.ts), [directory structure](src/structure.ts), [request lifecycle](src/lifecycle.ts), [services and layers](src/services.ts), [routing](src/routing.ts), [UI and DevTools](src/interfaces.ts), [production](src/production.ts), [examples](src/examples.ts) and the API reference. Quick start reads the actual starter files using Vite’s raw imports. Each article has a slug, title, summary, navigation group and sections. Set `subsection: true` to nest a heading under the previous section in the article and its table of contents. Keep section IDs stable because readers can link directly to them. The sidebar, on-page contents, search results, adjacent-page links and build path list read from this collection.

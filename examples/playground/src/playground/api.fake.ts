@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Option, Ref, Schema, Stream, SubscriptionRef } 
 import { Activity, ActivityUnavailable } from "../app/activity/domain"
 import { CatalogUnavailable, ChangeRefused, Project, ProjectCard, ProjectFailure } from "../app/projects/domain"
 import type { Artwork, Owner, ProjectId } from "../app/projects/domain"
+import { NextScenario } from "../app/scenario"
+export { NextScenario, Scenario } from "../app/scenario"
 import { ProjectApi } from "../app/api"
 import { SignedIn } from "../app/session"
 import type { DemoUser } from "../app/session"
@@ -27,10 +29,6 @@ const projectOwners: Record<Artwork, Owner> = {
   prisma: { name: "Diego Vela", role: "Art director", email: "diego@studio.example" },
 }
 
-/** What the next request to the server does: the panel's choice. */
-export const Scenario = Schema.Literals(["success", "origin", "destination", "action"])
-export type Scenario = typeof Scenario.Type
-
 /** While true, Alice's inbox answers only once it is let go: to see her late answer
  * arrive after Bob signed in. */
 export class HoldAlice extends Context.Service<HoldAlice, SubscriptionRef.SubscriptionRef<boolean>>()("demo/HoldAlice") {
@@ -41,12 +39,6 @@ const inboxes: Record<DemoUser, ReadonlyArray<string>> = {
   alice: ["Alice: Review the Atlas color proofs", "Alice: Confirm the Prism photo shoot"],
   bob: ["Bob: Send the Orbit credits", "Bob: Finalize the printing budget"],
 }
-
-/** What the next project load does. The demo's panel sets it; a test sets its own. */
-export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario>>()("demo/NextScenario") {
-  static readonly layer = Layer.effect(NextScenario, Ref.make<Scenario>("success"))
-}
-
 
 /** Where the API is: the page's own origin in the browser (relative addresses), the
  * request's on a server, which has no page to be relative to. */

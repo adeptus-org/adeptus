@@ -5,7 +5,7 @@ const name = "adeptus-playground"
 export default defineConfig({
   worker: {
     name,
-    entrypoint: "./worker.ts",
+    entrypoint: "./cloud/worker.ts",
     compatibilityDate: "2026-12-09",
     workersDev: true,
     env: {

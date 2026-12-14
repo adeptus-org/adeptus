@@ -1,10 +1,10 @@
 import { bindings, defineConfig } from "cf/config"
-import { requiredOrigin } from "../origin.ts"
+import { requiredOrigin } from "./cloud/origin.ts"
 
 export default defineConfig({
   worker: {
     name: "adeptus-supply",
-    entrypoint: "./worker.ts",
+    entrypoint: "./cloud/storefront/worker.ts",
     compatibilityDate: "2026-12-03",
     compatibilityFlags: ["global_fetch_strictly_public"],
     workersDev: true,

@@ -21,9 +21,8 @@
     "examples/docs",
     "examples/playground",
     "examples/market",
-    "examples/market/cloud",
     "examples/supply",
-    "examples/supply/cloud/*",
+    "examples/supply/cloud/api",
     "examples/weather",
     "examples/orbit"
   ],

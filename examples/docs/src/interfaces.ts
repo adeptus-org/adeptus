@@ -361,7 +361,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
             ["**MCP inspection** (`/__adeptus/mcp`)", "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), and `get_hydration_report`."],
             ["**Chaos Lab** (`RouterChaos` / MCP)", "Inject live delays, failures, or holds on specific routes/queries (`set_chaos_rule`, `release_all_held`) to test `when-ready`, pending states, and race conditions without editing code."],
             ["**Session Replay** (`Replay.toVitest`)", "Export any recorded `Journal` session directly into runnable Vitest test code."],
-            ["**Headless SSR & test tracing**", "Provide `@adeptus/devtools/headless` with `devtoolsBridge({ headless: { token } })` to stream server or Vitest traces into the visual popout RunViewer."],
+            ["**Headless SSR & test tracing**", "Provide `@adeptus/devtools/headless` with `adeptus({ devtools: { headless: { token } } })` and a server-only token to stream server or Vitest traces into the visual popout RunViewer."],
           ],
         },
         callout: {

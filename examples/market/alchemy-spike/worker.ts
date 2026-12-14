@@ -2,12 +2,12 @@ import { Effect, Layer, Schema } from "effect"
 import * as Cache from "@adeptus/core/cache"
 import { createServerEntry } from "@adeptus/core/server"
 import { createWorker } from "@adeptus/core/worker"
-import type { Bindings } from "./alchemy.run"
-import { app } from "./src/app"
-import { MarketList } from "./src/data"
-import { marketReads } from "./src/data.server"
-import { marketHttp } from "./src/http.server"
-import { failure, Market } from "./src/market"
+import type { Bindings } from "../alchemy.run"
+import { app } from "../src/app"
+import { MarketList } from "../src/data"
+import { marketReads } from "../src/data.server"
+import { marketHttp } from "../src/http.server"
+import { failure, Market } from "../src/market"
 
 const decodeMarkets = Schema.decodeUnknownEffect(Schema.Array(Market))
 const catalog = (db: Bindings["DB"]) => MarketList.toLayer(() =>

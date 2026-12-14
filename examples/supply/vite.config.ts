@@ -1,22 +1,11 @@
-import { gzipSync } from "node:zlib"
 import { defineConfig } from "vite-plus"
+import { compressAssets } from "./compress"
 import { adeptus } from "@adeptus/core/vite"
 
-export default defineConfig({
+export default defineConfig(async ({ mode }) => ({
   plugins: [
-    adeptus({ customHost: true, scriptNonce: false }),
-    {
-      name: "compress-store-assets",
-      apply: "build",
-      applyToEnvironment: environment => environment.name === "client",
-      generateBundle(_, bundle) {
-        for (const file of Object.values(bundle)) {
-          if (/\.(css|js)$/.test(file.fileName)) {
-            const source = file.type === "asset" ? file.source : file.code
-            this.emitFile({ type: "asset", fileName: file.fileName + ".gz", source: gzipSync(source) })
-          }
-        }
-      },
-    },
+    adeptus({ customHost: true, scriptNonce: false, adapter: mode === "cloudflare" ? "cloudflare" : "node" }),
+    mode === "cloudflare" && (await import("@cloudflare/vite-plugin")).cloudflare(),
+    mode !== "cloudflare" && process.env.ALCHEMY_CLOUDFLARE_VITE_INJECTED !== "1" && compressAssets,
   ],
-})
+}))

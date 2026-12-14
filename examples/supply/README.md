@@ -25,7 +25,9 @@ The storefront Worker renders a product page by querying the API Worker over HTT
 
 The storefront uses a first-party cart cookie. Browser writes pass through the storefront Worker to the API. A Durable Object backed by SQLite serializes updates and stores each cart. Checkout, gift card delivery and newsletter signup are simulated.
 
-Sign in with `cf auth login` and review the Worker names in `cloud/api` and `cloud/storefront`. Deploy the API first, then set its URL before deploying the storefront.
+The [Alchemy stack](../infra/README.md) provisions both Workers, binds the cart namespace and passes the API URL to the storefront.
+
+For a direct CLI deployment, sign in with `cf auth login` and review the Worker names in `cloud/api/cloudflare.config.ts` and `cloudflare.config.ts`. Deploy the API first, then set its URL before deploying the storefront.
 
 ```sh
 npm run deploy:api

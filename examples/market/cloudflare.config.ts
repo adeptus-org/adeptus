@@ -3,7 +3,7 @@ import { bindings, defineConfig } from "cf/config"
 export default defineConfig({
   worker: {
     name: "adeptus-market",
-    entrypoint: "./worker.ts",
+    entrypoint: "./cloud/worker.ts",
     compatibilityDate: "2026-12-09",
     workersDev: true,
     compatibilityFlags: ["global_fetch_strictly_public"],

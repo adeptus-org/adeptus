@@ -20,7 +20,11 @@ export interface AdeptusOptions extends DispatchOptions {
   readonly prerender?: readonly string[]
   readonly hydrate?: boolean
   /** Opt into action timings only on a private loopback dev server. */
-  readonly devtools?: boolean | { readonly actions?: boolean }
+  readonly devtools?: boolean | {
+    readonly actions?: boolean
+    /** Server-only bearer token for headless sessions. Never use a VITE_ variable. */
+    readonly headless?: { readonly token: string } | undefined
+  }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
   /** Use the application's own HTTP host, keeping the two Vite build environments. */
@@ -207,7 +211,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
           next()
         })
         const bridge = await vite.ssrLoadModule("@adeptus/devtools/vite")
-        bridge.attachDevtoolsBridge(vite)
+        bridge.attachDevtoolsBridge(vite, typeof options.devtools === "object" ? { headless: options.devtools.headless } : {})
       }
       if (generatedHtml && (spa || options.spaDev || worker)) {
         const install = () => vite.middlewares.use(async (req, res, next) => {

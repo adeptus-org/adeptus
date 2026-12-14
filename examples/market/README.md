@@ -23,4 +23,4 @@ On a direct visit, the server renders the summary first and streams recent trade
 | `npm run qa:stream` | Test streaming and hydration in Chromium and WebKit. |
 | `npm run qa:live` | Check the integration against the live Coinbase API. |
 
-See [Market with Alchemy](alchemy-spike/README.md) for a standalone Worker that reads its catalog from Cloudflare D1.
+Use the [shared Alchemy stack](../infra/README.md) to deploy this app with a D1 catalog. See [Market with Alchemy](alchemy-spike/README.md) for a standalone Worker that reads its catalog from Cloudflare D1.

@@ -10,7 +10,8 @@
     "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
     "deploy:api": "cd cloud/api && cf deploy",
-    "deploy:storefront": "vp run build && cd cloud/storefront && cf deploy"
+    "deploy:storefront": "vp run build:worker && cf deploy --prebuilt",
+    "build:worker": "vp build --mode cloudflare"
   },
   "dependencies": {
     "effect": "4.2.0",

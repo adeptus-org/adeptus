@@ -48,7 +48,8 @@ test("a direct product document and a cold carousel click cross the API boundary
   assert.equal(document.status(), 200)
   assert.ok((await document.text()).includes(firstDetail.description), "SSR contains the full product detail")
   await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
-  assert.equal(await page.locator("meta[name=supply-api-origin]").getAttribute("content"), api)
+  const payload = JSON.parse(await page.locator("#router-state").textContent())
+  assert.equal(payload.config["supply/Config"].apiOrigin, api)
   assert.deepEqual(reads, [], "hydration adopts the server's render of the uncacheable product without reading it")
   assert.deepEqual(
     await page.evaluate(() => {
@@ -64,6 +65,8 @@ test("a direct product document and a cold carousel click cross the API boundary
   assert.equal(setting.status(), 200)
   await page.reload({ waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => document.documentElement.hasAttribute("data-app-ready"))
+  assert.deepEqual(documents, [document.url(), document.url()], "initial document and explicit reload")
+  documents.length = 0
   const pending = page.waitForResponse((r) => new URL(r.url()).pathname === detailPath(second.slug))
   const thumbnail = page.locator(`[data-carousel-product="${second.slug}"]`)
   await thumbnail.click({ noWaitAfter: true })
@@ -81,7 +84,7 @@ test("a direct product document and a cold carousel click cross the API boundary
   await page.locator(`.sy-product[data-product="${second.slug}"] h1`).waitFor()
   assert.equal(await thumbnail.getAttribute("aria-current"), "page")
   assert.equal(await page.locator('[data-carousel-product][aria-busy="true"]').count(), 0)
-  assert.equal(documents.length, 1, "carousel navigation stays in the current document")
+  assert.equal(documents.length, 0, "carousel navigation stays in the current document")
   assert.deepEqual(reads, [result.url()], "no detail read for hydration and one for the carousel")
   assert.deepEqual(errors, [])
   t.diagnostic(`SSR on ${shop}, carousel GET ${result.url()}`)

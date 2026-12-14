@@ -9,6 +9,7 @@ Run `npm ci` at the workspace root to install dependencies and build the framewo
 | `npm run dev` | Start Vite+ and the local API. |
 | `npm run dev:ssr` | Render the first screen on Node and hydrate it in the browser. The default port is 5174. |
 | `npm run build` | Build the client and SSR entry in `dist`. |
+| `npm start` | Serve the built app with an in-memory catalog on Node. |
 | `npm test` | Check the routes, API contracts and form behavior. |
 | `npm run e2e` | Run browser and SSR checks in Chromium and WebKit with Playwright. |
 
@@ -16,8 +17,17 @@ With the SSR server running, open [Atlas](http://localhost:5174/projects/e5696d4
 
 To test session isolation, check **Hold Alice’s inbox response**, open **Inbox** and switch to Bob. Release Alice’s response and check that only Bob’s messages appear.
 
+## Follow a rename
+
+Run `npm run dev:ssr` on localhost and open **Edit title**. Save a title and select the server action in the DevTools timeline. The service timer wraps the catalog write. The failure switch still exercises the client API adapter. The production Worker omits the DevTools journal and timing header.
+
+Vite discovers [the writer](src/app/projects/edit.actions.server.ts) during development and build. This optimistic route has a custom client callback, so the writer names the shared form contract explicitly. The [server entry](src/entry.server.ts) imports the generated action list. Run `npm run typecheck` to sync it before checking types.
+
 ## Cloudflare Worker
+
+Use the [Alchemy stack](../infra/README.md) to deploy a separate catalog per visitor.
+
 
 The `adeptus-playground` Worker renders pages on the server and gives each browser a persistent copy of the catalog. Edit Atlas and reload the page to check that the change survives.
 
-To deploy your own copy, choose a unique Worker name in [cloud/cloudflare.config.ts](cloud/cloudflare.config.ts). Run `npm run deploy` from `examples/playground` with the Cloudflare CLI authenticated.
+To deploy your own copy, choose a unique Worker name in [cloudflare.config.ts](cloudflare.config.ts). Run `npm run deploy` from `examples/playground` with the Cloudflare CLI authenticated.

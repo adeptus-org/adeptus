@@ -25,6 +25,16 @@ jobs:
       - run: npm ci
       - run: npm exec -- playwright install --with-deps chromium webkit
       - run: npm run build
+      - name: Verify example builds and Cloudflare entries
+        env:
+          SUPPLY_API_ORIGIN: https://api.example.com
+        run: |
+          node scripts/check-example-builds.mjs
+          npm run build:worker --workspace @adeptus-example/market
+          npm run build:worker --workspace @adeptus-example/playground
+          npm run build:worker --workspace @adeptus-example/supply
+          npm ci --prefix examples/infra
+          npm run typecheck --prefix examples/infra
       - run: npm run check
       - run: npm run test:memory
 

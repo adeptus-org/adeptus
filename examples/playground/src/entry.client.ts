@@ -28,7 +28,7 @@ const AppLive = WebRouter.layer(app, {
   },
 }).pipe(
   // In development, the router's devtools: what it does, and what each change redraws.
-  Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : Layer.empty),
+  Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot, actionTimings: true }) : Layer.empty),
   Layer.provide(ClientServices),
   Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
   // The cache is a Layer of `@adeptus/core/cache`, chosen in the panel; without one
