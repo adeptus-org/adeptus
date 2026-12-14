@@ -10,7 +10,7 @@ import * as Store from "../core/store/Store"
 import * as Memory from "../navigation/Memory"
 import type { Navigation } from "../core/Navigation"
 import type { Definition } from "../dom/Definition"
-import { DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
+import { DEFAULT_FIRST_SCREEN_TIMEOUT, DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal, Reply } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
 import { RenderIds } from "./document/RenderPayload"
@@ -184,13 +184,27 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       // A Layer can be lending its services to a store-owned load. Keep a handle to
       // preparation so either interruption can stop the reader and its load together.
       const preparation = yield* Effect.forkChild(prepare)
-      const reply = yield* restore(Effect.raceFirst(
-        Fiber.join(preparation),
-        Effect.andThen(aborted(request.signal), Effect.interrupt),
-      )).pipe(Effect.onInterrupt(() => Effect.all([
+      const stop = Effect.all([
         Effect.exit(Fiber.interrupt(preparation)),
         Effect.exit(drain),
-      ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
+      ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))
+      // A document's first screen has a deadline: a blocking loader cannot hold the
+      // connection and its services forever. A form or a query runs to its end.
+      const settled = document
+        ? Effect.timeoutOption(Fiber.join(preparation), options.firstScreenTimeout ?? DEFAULT_FIRST_SCREEN_TIMEOUT)
+        : Effect.asSome(Fiber.join(preparation))
+      const outcome = yield* restore(Effect.raceFirst(
+        settled,
+        Effect.andThen(aborted(request.signal), Effect.interrupt),
+      )).pipe(Effect.onInterrupt(() => stop))
+      if (Option.isNone(outcome)) {
+        yield* stop
+        yield* Effect.logWarning(`The first screen of ${new URL(request.url).pathname} was not ready in time; the request was answered 504 and its loads were interrupted.`)
+        return yield* Effect.as(close(Exit.void), new Response("Gateway Timeout", {
+          status: 504, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
+        }))
+      }
+      const reply = outcome.value
       if (reply._tag === "Direct") {
         yield* appHeaders.writeTo(reply.response.headers)
         return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)

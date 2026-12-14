@@ -28,6 +28,10 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * the client loads it. Twice this, the request's scope (its `requestLayer`
    * included) is closed even if nobody reads or cancels the body. */
   readonly streamTimeout?: Duration.Input
+  /** How long a document waits for its first screen: its guards, request services
+   * and blocking loaders (30 seconds by default). Past it the request answers 504 and
+   * everything it started is interrupted and released. Forms and queries have none. */
+  readonly firstScreenTimeout?: Duration.Input
   /** Optional server action bindings (`ServerActions.bind`) dispatched automatically on
    * non-GET/HEAD requests using the same `requestLayer` as document renders. */
   readonly actions?: ReadonlyArray<Binding<ActionNeeds>>
