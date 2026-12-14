@@ -55,6 +55,16 @@ export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends A
       & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA, B>, A>
     : never
 
+/** `"ok"` when what an app's pages, queries `Q` and actions `B` read on the server is
+ * built by each request or `Provided`; otherwise a type naming the services missing. The
+ * entry `adeptus sync` writes checks it before its `createServerEntry` call, so `tsc`
+ * names them instead of printing the options' whole type. */
+export type ServerCheck<App, Q extends Queries, B extends Actions, Provided> =
+  App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer _Layouts, infer _Self>
+    ? [Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided>] extends [never] ? "ok"
+      : { readonly "These services have no Layer on the server. Provide them with appLayer or services in src/app.server.ts": Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided> }
+    : never
+
 export interface ServerEntry {
   readonly apiPrefixes: ReadonlyArray<string>
   readonly render: (request: Request, template: string) => Promise<Response>

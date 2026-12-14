@@ -88,7 +88,8 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   syncActions(root)
   const missing = check()
   expect(missing.status).not.toBe(0)
-  expect(missing.stdout).toMatch(/entry\.server\.ts.*requestLayer/s)
+  // The first error names the service, not the options' whole type.
+  expect(missing.stdout.split("\n")[0]).toMatch(/entry\.server\.ts.*These services have no Layer on the server.*Writer/)
   writeFileSync(join(src, "app.server.ts"), `
     import { Layer } from "effect"
     import { Writer } from "./save.actions.server"
