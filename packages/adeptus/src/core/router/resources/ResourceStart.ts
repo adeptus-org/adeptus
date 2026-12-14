@@ -23,7 +23,7 @@ export interface Started {
   readonly loads: Map<DataKey, Fiber.Fiber<CacheRead, LoadErrorData>>
   readonly revalidations: ReadonlyMap<DataKey, RefreshRead>
   readonly keys: Set<string>
-  readonly received: (key: string) => void
+  readonly received: (key: string) => Effect.Effect<void>
   /** What the history entry kept of its resources, by key: drawn, stale, until they load. */
   readonly kept: ReadonlyMap<string, unknown>
 }
@@ -58,7 +58,7 @@ export const make = Effect.fnUntraced(function*() {
         const force = Option.isSome(into.afterAction) || (!delivers && Option.exists(store.peek(read.key), (held) => held.stale))
         const job = readResource(name, read, force, true)
         const load = Option.match(into.afterAction, { onNone: () => job, onSome: (shared) => shared.read(read.key, job) })
-        const fiber = yield* Effect.forkIn(Effect.tap(load, () => Effect.sync(() => into.received(read.key))), scope)
+        const fiber = yield* Effect.forkIn(Effect.tap(load, () => into.received(read.key)), scope)
         into.loads.set(read.key, fiber)
         for (const render of Option.toArray(server)) render.onResourceStarted(read.key, fiber)
       }), Effect.succeed(!answered(read)))

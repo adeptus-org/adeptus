@@ -33,7 +33,8 @@ export interface BranchRead {
   readonly first: boolean
   readonly formData: Option.Option<FormData>
   readonly keys: Set<string>
-  readonly received: (key: string) => void
+  /** A read of the destination received now. */
+  readonly received: (key: string) => Effect.Effect<void>
   readonly afterAction: boolean
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
@@ -163,8 +164,7 @@ export const make = Effect.fnUntraced(function*() {
         )),
         Effect.tap(Result.match({
           onFailure: () => Effect.void,
-          onSuccess: (answer) => {
-            branch.received(key)
+          onSuccess: (answer) => Effect.andThen(branch.received(key), Effect.suspend(() => {
             const start = () => startResources(at, url, answer.data, early)
             const stale = answer.source === "stale-cache" && !revalidations.has(key) &&
               (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
@@ -176,7 +176,7 @@ export const make = Effect.fnUntraced(function*() {
                 return start()
               }),
             })
-          },
+          })),
         })),
       )
     }

@@ -20,13 +20,15 @@ export interface Redirects {
   /** The decision that leads a navigation on to `to`, its `redirects`-th redirect in a
    * row (this one counted). */
   readonly follow: (request: NavigationRequest, id: NavigationId, redirects: number, to: URL) => Effect.Effect<Decision>
-  /** Where a guard or loader led the document's first screen instead, if one did. */
+  /** Where a guard or loader led the document's first screen instead, if one did: read
+   * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
   readonly firstRedirect: () => Option.Option<string>
 }
 
 export const make = Effect.fnUntraced(function*() {
   const { claims, server: render } = yield* EngineConfig
-  /** Where a guard or loader led the document's first screen instead, if one did. */
+  /** Where a guard or loader led the document's first screen instead, if one did: read
+   * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
   const firstRedirect = MutableRef.make(Option.none<string>())
   const moves = yield* HistoryMoves
   const underway = yield* NavigationsUnderway
