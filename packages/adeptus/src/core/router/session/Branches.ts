@@ -211,16 +211,13 @@ export class BranchServices extends Context.Service<BranchServices, {
 
 /** This router's branches, as the navigations and the loads use them. */
 export const layer = <Services>(branches: Branches<Services>) =>
-  Layer.mergeAll(
-    Layer.succeed(BranchAccess, {
-      openBranch: branches.openBranch,
-      isOpen: branches.isOpen,
-      branchesOf: branches.branchesOf,
-      mountBranches: branches.mountBranches,
-    }),
-    Layer.succeed(BranchServices, {
-      runLoad: branches.runLoad,
-      branchesOf: branches.branchesOf,
-      borrow: branches.borrow,
-    }),
-  )
+  Layer.succeedContext(Context.make(BranchAccess, {
+    openBranch: branches.openBranch,
+    isOpen: branches.isOpen,
+    branchesOf: branches.branchesOf,
+    mountBranches: branches.mountBranches,
+  }).pipe(Context.add(BranchServices, {
+    runLoad: branches.runLoad,
+    branchesOf: branches.branchesOf,
+    borrow: branches.borrow,
+  })))
