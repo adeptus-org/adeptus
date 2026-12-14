@@ -4,6 +4,7 @@ import * as Transport from "./Transport"
 import { Journal } from "@adeptus/core"
 import { makeMetadata, withoutActionFields } from "./Metadata"
 import { batchSize, RunBatch } from "./RunProtocol"
+import { BRIDGE_PATHS } from "./BridgeProtocol"
 
 export interface HeadlessOptions {
   /** Vite origin, or the full URL of a custom DevTools base path. */
@@ -26,7 +27,7 @@ const base = (url: string) => {
   const endpoint = new URL(url)
   endpoint.pathname = endpoint.pathname.replace(/\/?$/, "/")
   return Bool.match(endpoint.pathname === "/", {
-    onTrue: () => new URL("/__adeptus/devtools/", endpoint),
+    onTrue: () => new URL(`${BRIDGE_PATHS.devtools}/`, endpoint),
     onFalse: () => endpoint,
   })
 }

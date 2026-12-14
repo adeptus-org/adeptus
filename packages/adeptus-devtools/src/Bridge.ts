@@ -2,7 +2,9 @@ import { Boolean as Bool, Effect, Match, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
 import type { Inspect } from "@adeptus/core/renderer/template"
-import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame } from "./BridgeProtocol"
+import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame, BridgeQuery, type BridgeReply } from "./BridgeProtocol"
+import { capture } from "./ConsoleCapture"
+import { outline } from "./DomOutline"
 import { withoutActionFields } from "./Metadata"
 
 type RouterEvent = Journal.RouterEvent
@@ -23,6 +25,7 @@ const encodeEvent = Schema.encodeSync(Schema.toCodecJson(RouterEventSchema))
 const encodeSnapshot = Schema.encodeSync(Schema.toCodecJson(RouterInspectionSnapshot))
 const decodeFrame = Schema.decodeUnknownOption(BridgeFrame)
 const decodeCommand = Schema.decodeUnknownOption(Schema.toCodecJson(BridgeCommand))
+const decodeQuery = Schema.decodeUnknownOption(BridgeQuery)
 
 /**
  * Connects a browser devtools session to Vite's HMR WebSocket (`import.meta.hot`),
@@ -38,6 +41,8 @@ export const attach = (
     readonly tabId: string
     /** Publish a fresh inspection to all local and remote views. */
     readonly refresh: (handle: RouterHandle) => Effect.Effect<void>
+    /** The page whose structure and errors the dev server may read. */
+    readonly document: Document
   },
 ) => {
   let disposed = false
@@ -64,6 +69,32 @@ export const attach = (
       Option.filter((frame) => frame.tabId === tabId),
       Option.flatMap((frame) => decodeCommand(frame.payload)),
     ),
+  })
+
+  // Queries and the page's errors need the page: only a session has one.
+  const answer = (document: Document) => (query: BridgeQuery): BridgeReply => {
+    const root = Option.liftThrowable(() => document.querySelector(query.selector))()
+    return Option.match(Option.flatMap(root, Option.fromNullOr), {
+      onNone: () => ({ id: query.id, result: { _tag: "Missing", message: `Nothing on the page matches ${query.selector}` } }),
+      onSome: (element) => ({
+        id: query.id,
+        result: { _tag: "Outline", href: document.location?.href ?? "", title: document.title, ...outline(element, query.maxNodes) },
+      }),
+    })
+  }
+  const onQuery = Option.match(active, {
+    onNone: () => constVoid,
+    onSome: ({ tabId, document }) => (raw: unknown) => {
+      const query = decodeFrame(raw).pipe(
+        Option.filter((frame) => frame.tabId === tabId),
+        Option.flatMap((frame) => decodeQuery(frame.payload)),
+      )
+      for (const asked of Option.toArray(query)) send(BRIDGE_EVENTS.reply, () => answer(document)(asked))
+    },
+  })
+  const uncapture = Option.match(Option.flatMap(active, ({ document }) => Option.fromNullOr(document.defaultView)), {
+    onNone: () => constVoid,
+    onSome: (view) => capture(view, globalThis.console, (entry) => send(BRIDGE_EVENTS.console, () => entry)),
   })
 
   const run = (command: BridgeCommand) =>
@@ -147,6 +178,7 @@ export const attach = (
   })
 
   hot.on(BRIDGE_EVENTS.command, onCommand)
+  hot.on(BRIDGE_EVENTS.query, onQuery)
 
   return {
     sendEvent: (event: RouterEvent) => send(BRIDGE_EVENTS.event, () => encodeEvent(withoutActionFields(event))),
@@ -155,7 +187,9 @@ export const attach = (
     dispose: () => {
       send(BRIDGE_EVENTS.disconnect, () => null)
       disposed = true
+      uncapture()
       hot.off?.(BRIDGE_EVENTS.command, onCommand)
+      hot.off?.(BRIDGE_EVENTS.query, onQuery)
     },
   }
 }

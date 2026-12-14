@@ -48,7 +48,7 @@ const save = ServerActions.measure("database", saveName(input.name))
 
 The optional categories are `database`, `service` and `external`. The timing header contains only fixed phase names and numbers, up to 32 measurements and 4 KiB. No trace lookup endpoint or shared identifier is needed. A browser extension or same-origin script can see the timings. Even a duration can reveal which branch ran.
 
-Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. Enabling timings also restricts the generated DevTools HTTP bridge to direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
+Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. The DevTools HTTP bridge and MCP only answer direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
 
 DevTools removes submitted fields before recording an action. To replay an exported Vitest test, replace each `"fieldsRedacted": true` in the recording with a `"fields"` object containing synthetic values.
 
@@ -120,7 +120,19 @@ A `state` badge marks a component with private local state. **Mount identity** s
 
 ## MCP and WebMCP
 
-Call `list_tabs` on `/__adeptus/mcp` and supply a `tabId` if several tabs are attached. From `get_trace`, take an event's `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
+With the bridge installed, Vite prints the endpoint under its own URLs, as in `➜  MCP:     http://localhost:5173/__adeptus/mcp`. It speaks Streamable HTTP. Add it to Claude Code with:
+
+```sh
+claude mcp add --transport http adeptus http://localhost:5173/__adeptus/mcp
+```
+
+Or in a project's `.mcp.json`: `{ "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }`.
+
+The bridge and MCP only answer this machine: requests must arrive over loopback without proxy headers, name a loopback host such as `localhost`, and, from a browser, come from a page of the same dev server. Other machines and other origins get 403 even when Vite listens on `--host`.
+
+Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapshot` asks the tab for a fresh snapshot, including the `pending` navigation and the `origin` one. `navigate`, `back`, `forward` and `reload` wait until that navigation ends and return its outcome, screen and duration. `navigate` takes a path within the app only. `wait_for_idle` waits until the journal is quiet and nothing is pending. `get_console` reads the page's uncaught errors, rejections and console errors and warnings. `get_dom` outlines the accessible structure under a selector, without form values. `export_vitest` writes a replay test for `test/`, against the `app` of `src/app.ts`.
+
+`get_trace` returns the latest 50 events with spans that point at them by index. Filter it by `navigation`, `tags`, `route` or `origin`, or ask for `view: "summary"` for counts, navigations and failures. From an event, take its `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
 
 Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
 

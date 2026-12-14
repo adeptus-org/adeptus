@@ -6,6 +6,7 @@ import * as ChannelProtocol from "./ChannelProtocol"
 import { Inspect, ScreenOverrides } from "@adeptus/core/renderer/template"
 import { Dom } from "@adeptus/core/web"
 import * as Bridge from "./Bridge"
+import { BRIDGE_PATHS } from "./BridgeProtocol"
 import * as Changes from "./Changes"
 import * as Channel from "./Channel"
 import * as Picker from "./Picker"
@@ -16,6 +17,10 @@ import { captureInstances, instanceElement } from "./CaptureInstances"
 import * as Panel from "./Panel"
 import { withoutActionFields } from "./Metadata"
 import { openPopoutWindow } from "./Popout"
+
+/** Events after which the dev server's copy of the snapshot is refreshed: a navigation
+ * that starts shows as pending there before it ends. */
+const mirrored: ReadonlySet<string> = new Set(["NavigationStarted", "NavigationEnded", "LoaderEnded", "ActionRun"])
 
 export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly root?: string | undefined
@@ -356,7 +361,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         openPopoutWindow(document, {
           channelName,
           initialTabId: tabId,
-          url: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.bridge), "/__adeptus/devtools/popout")),
+          url: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.bridge), `${BRIDGE_PATHS.devtools}/popout`)),
         })
       })),
       dockBack: () => {
@@ -457,7 +462,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const bridge = yield* Option.match(Option.fromUndefinedOr(options.bridge), {
       onNone: () => Effect.succeed(undefined),
       onSome: hot => Effect.acquireRelease(
-        Effect.sync(() => Bridge.attach(hot, ask, { travel, resume }, inspection, { tabId, refresh })),
+        Effect.sync(() => Bridge.attach(hot, ask, { travel, resume }, inspection, { tabId, refresh, document })),
         connection => Effect.sync(() => connection.dispose()),
       ),
     })
@@ -480,7 +485,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       )
       panel.event(event)
       bridge?.sendEvent(event)
-      Bool.match(bridge !== undefined && (event._tag === "NavigationEnded" || event._tag === "LoaderEnded" || event._tag === "ActionRun"), {
+      Bool.match(bridge !== undefined && mirrored.has(event._tag), {
         onTrue: refreshSnapshot, onFalse: constVoid,
       })
       return publishToTab(event)
