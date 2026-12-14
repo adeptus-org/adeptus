@@ -38,13 +38,18 @@ type CheckedHrefInput<Routes, Input extends [AnyRoute, ...Array<unknown>]> = Inp
   ? [RejectingRoutes<Routes, R, Args>] extends [never] ? Input : never
   : never
 
+/** What a link that does not compile is checked against, so the compiler says what is
+ * wrong with it: a route the tree does not mount is named, and a single route's wrong
+ * params or search are set against the ones it takes. */
+type Expected<Routes extends AnyRoute, Input extends [AnyRoute, ...Array<unknown>]> = [Input[0]] extends [Routes]
+  ? Types.IsUnion<Input[0]> extends true ? CheckedHrefInput<Routes, Input> : InputAt<Routes, Input[0]>
+  : readonly [route: { readonly "a page this app does not mount": Input[0]["id"] }, ...args: Array<unknown>]
+
 /** A single descriptor gets contextual parameter and search types. A union may be
  * forwarded as complete tuples, or used directly with arguments valid for every route. */
 export interface HrefBuilder<Routes extends AnyRoute, Out> {
   <R extends Routes>(...input: InputAt<Routes, R>): Out
-  <const Input extends [Routes, ...Array<unknown>]>(...input: Input & NoInfer<
-    Types.IsUnion<Input[0]> extends true ? CheckedHrefInput<Routes, Input> : never
-  >): Out
+  <const Input extends [AnyRoute, ...Array<unknown>]>(...input: Input & NoInfer<Expected<Routes, Input>>): Out
 }
 
 /** Why an address could not be built: a param or a query field the route's schema

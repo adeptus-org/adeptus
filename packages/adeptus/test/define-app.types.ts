@@ -33,6 +33,11 @@ app.href(trail, { name: "Calima" })
 app.href(trail)
 // @ts-expect-error wrong type for the decoded path parameter
 app.href(trail, { name: 2 })
+// @ts-expect-error a misspelt param: the error names the param the page takes
+app.href(trail, { nam: "Calima" })
+const orphan = Page.define({ path: "/orphan", view: homeView })
+// @ts-expect-error a page the app does not mount: the error names it
+app.href(orphan)
 // @ts-expect-error the path must match the declared fields
 Page.define({ path: "/bad/:param", params: { name: Schema.String }, view: homeView })
 // @ts-expect-error the schema of a path parameter must encode to text
