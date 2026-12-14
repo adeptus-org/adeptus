@@ -1,12 +1,14 @@
-import { Boolean as Bool, Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Semaphore, Stream, String as Str } from "effect"
+import { Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Ref, Semaphore, Stream, String as Str } from "effect"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Inspector, Journal, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
 import { Inspect, ScreenOverrides } from "@adeptus/core/renderer/template"
 import { Dom } from "@adeptus/core/web"
+import * as Activity from "./Activity"
 import * as Bridge from "./Bridge"
-import { BRIDGE_PATHS } from "./BridgeProtocol"
+import { BRIDGE_PATHS, type BridgeCommand } from "./BridgeProtocol"
+import * as Commands from "./Commands"
 import * as Changes from "./Changes"
 import * as Channel from "./Channel"
 import * as Picker from "./Picker"
@@ -17,6 +19,7 @@ import { captureInstances, instanceElement } from "./CaptureInstances"
 import * as Panel from "./Panel"
 import { withoutActionFields } from "./Metadata"
 import { openPopoutWindow } from "./Popout"
+import { toRules } from "./ReproPack"
 
 /** Events after which the dev server's copy of the snapshot is refreshed: a navigation
  * that starts shows as pending there before it ends. */
@@ -32,6 +35,18 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly actionTimings?: boolean
   readonly channel?: string | false | undefined
 }
+
+type AppTab = Effect.Success<ReturnType<typeof Channel.attachAppTab>>
+
+/** The element last picked or revealed, the root it was found under, and what it showed. */
+interface Selection {
+  readonly root: Option.Option<Element>
+  readonly element: Option.Option<Element>
+  readonly info: Option.Option<ChannelProtocol.PickedElementInfo>
+}
+
+const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<void>): Effect.Effect<void> =>
+  Option.match(found, { onNone: () => Effect.void, onSome: use })
 
 /**
  * Effect-native DevTools layer built declaratively with `@adeptus/core/renderer/template` and
@@ -66,11 +81,11 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const shown = yield* FiberHandle.make<never>()
     const travelLock = yield* Semaphore.make(1)
     const resume = () => {
-      panel.setTravelling?.(undefined)
+      panel.setTravelling(undefined)
       void run(travelLock.withPermits(1)(FiberHandle.clear(shown)))
     }
     const travel = (seq: number) => {
-      panel.setTravelling?.(seq)
+      panel.setTravelling(seq)
       Option.match(MutableRef.get(painter), {
         onNone: () => {},
         onSome: (p) =>
@@ -85,11 +100,10 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       })
     }
 
+    // The one bounded copy of the journal this tab keeps: the picker, the pop-out's
+    // history, recordings and browser agents all read it.
     const retention = { size: options.size ?? 5_000 }
-    const kept = yield* Bool.match(options.webMcp === true, {
-      onTrue: () => WebMcp.makeJournal(document, retention),
-      onFalse: () => Journal.make(retention),
-    })
+    const kept = yield* (options.webMcp === true ? WebMcp.makeJournal(document, retention) : Journal.make(retention))
     const buildRecording = Effect.gen(function*() {
       const events = yield* kept.events
       const first = events.find((event) => event._tag === "NavigationStarted")
@@ -100,43 +114,31 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       void run(Effect.map(buildRecording, (rec) => use(Replay.toVitest(rec))))
 
     const channel = Option.liftPredicate(options.channel ?? ChannelProtocol.DEFAULT_CHANNEL_NAME, Predicate.isString)
-    let appTab: Effect.Success<ReturnType<typeof Channel.attachAppTab>> | undefined
-    let failureCount = 0
-    let eventCount = 0
-    let latestSnap: Inspector.RouterInspectionSnapshot | null = null
-    const latestEvents: Array<Journal.RouterEvent> = []
-    let lastPickedRoot: Element | null = null
-    let lastPickedElement: Element | null = null
-    let lastPickedInfo: ChannelProtocol.PickedElementInfo | null = null
-    let claimed = false
-    let highlightedId: string | undefined
-    const highlight = yield* Highlight.make(document, (handleId, status) => {
-      Bool.match(claimed, {
-        onTrue: () => void run(appTab?.sendVisibility(handleId, status) ?? Effect.void),
-        onFalse: () => panel.setHighlightStatus?.(handleId, status),
-      })
-    })
+    // What this tab shares with pop-outs, once it does, and whether one of them drives it.
+    const appTab = yield* Ref.make(Option.none<AppTab>())
+    const claimed = yield* Ref.make(false)
+    const activity = yield* Ref.make(Activity.none)
+    const latestSnapshot = yield* Ref.make<Inspector.RouterInspectionSnapshot | null>(null)
+    const selection = yield* Ref.make<Selection>({ root: Option.none(), element: Option.none(), info: Option.none() })
+    const highlighted = yield* Ref.make(Option.none<string>())
+    const withTab = (use: (tab: AppTab) => Effect.Effect<void>) => Effect.flatMap(Ref.get(appTab), (tab) => whenFound(tab, use))
+    const unlessClaimed = (effect: Effect.Effect<void>) => Effect.flatMap(Ref.get(claimed), (active) => active ? Effect.void : effect)
+
     // An ancestor preview never replaces the picked element, which is still
     // needed to refresh the entire chain after editing props or subscriptions.
-    const clearHighlight = () => {
-      highlightedId = undefined
-      highlight.clear()
-    }
-    const highlightAncestor = (request: ChannelProtocol.HighlightRequest) => Match.valueTags(request, {
-      Clear: clearHighlight,
-      ScrollIntoView: ({ handleId }) => Bool.match(handleId === highlightedId, {
-        onTrue: highlight.scrollIntoView, onFalse: constVoid,
-      }),
-      Show: ({ handleId, preview }) => Option.match(
-        Option.fromUndefinedOr(lastPickedInfo?.ancestors?.find(node => node.id === handleId)),
-        {
-          onNone: clearHighlight,
-          onSome: ancestor => {
-            highlightedId = handleId
-            highlight.show(ancestor, preview, () => Option.getOrUndefined(instanceElement(inspection, handleId)))
-          },
-        },
-      ),
+    const clearHighlight = Effect.andThen(Ref.set(highlighted, Option.none()), Effect.sync(() => highlight.clear()))
+    const highlightAncestor = (request: ChannelProtocol.HighlightRequest): Effect.Effect<void> => Match.valueTags(request, {
+      Clear: () => clearHighlight,
+      ScrollIntoView: ({ handleId }) => Effect.flatMap(Ref.get(highlighted), (current) =>
+        Option.contains(current, handleId) ? Effect.sync(() => highlight.scrollIntoView()) : Effect.void),
+      Show: ({ handleId, preview }) => Effect.flatMap(Ref.get(selection), ({ info }) =>
+        Option.match(Option.flatMap(info, (picked) => Option.fromUndefinedOr(picked.ancestors?.find((node) => node.id === handleId))), {
+          onNone: () => clearHighlight,
+          onSome: (ancestor) => Effect.andThen(
+            Ref.set(highlighted, Option.some(handleId)),
+            Effect.sync(() => highlight.show(ancestor, preview, () => Option.getOrUndefined(instanceElement(inspection, handleId)))),
+          ),
+        })),
     })
     const pickerHandle = yield* FiberHandle.make<never>()
     const xrayHandle = yield* FiberHandle.make<never>()
@@ -151,8 +153,8 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const changeTool = (operation: Effect.Effect<unknown>) => {
       void run(Effect.gen(function*() {
         yield* operation
-        panel.setInspectionTools?.(yield* inspectionTools)
-        yield* (appTab?.announce ?? Effect.void)
+        panel.setInspectionTools(yield* inspectionTools)
+        yield* withTab((tab) => tab.announce)
       }))
     }
     const stopXray = () => changeTool(FiberHandle.clear(xrayHandle))
@@ -165,98 +167,56 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       )
     }
 
-    const pushPicked = (info: ChannelProtocol.PickedElementInfo, focusId?: string) => {
-      lastPickedInfo = info
-      const selection = { ...info, ...(focusId !== undefined && { focusId }) }
-      Bool.match(claimed, { onFalse: () => panel.setPicked?.(selection), onTrue: constVoid })
-      for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.sendPicked(selection))
-    }
+    const pushPicked = Effect.fnUntraced(function*(info: ChannelProtocol.PickedElementInfo, focusId: string | undefined) {
+      yield* Ref.update(selection, (current) => ({ ...current, info: Option.some(info) }))
+      const picked = focusId === undefined ? info : { ...info, focusId }
+      yield* unlessClaimed(Effect.sync(() => panel.setPicked(picked)))
+      yield* withTab((tab) => tab.sendPicked(picked))
+    })
 
-    const inside = (root: Element, element: Element | null | undefined) =>
-      Option.filter(Option.fromNullishOr(element), candidate => root.contains(candidate))
-    const resolve = (root: Element, element: Element) =>
-      Option.fromNullishOr(Picker.resolveElement(root, element, latestSnap, latestEvents, inspection))
-    const emitPickedRefresh = (fallbackElement?: Element) => {
-      const refreshed = Option.flatMap(Option.fromNullOr(lastPickedRoot), root => {
-        const target = Option.orElse(inside(root, lastPickedElement), () => inside(root, fallbackElement))
-        return Option.flatMap(target, element => resolve(root, element))
-      })
-      Option.match(refreshed, { onSome: pushPicked, onNone: constVoid })
-    }
+    const inside = (root: Element, element: Option.Option<Element>) =>
+      Option.filter(element, (candidate) => root.contains(candidate))
+    const resolve = Effect.fnUntraced(function*(root: Element, element: Element) {
+      const snapshot = yield* Ref.get(latestSnapshot)
+      const events = yield* kept.events
+      return Option.fromNullishOr(Picker.resolveElement(root, element, snapshot, events, inspection))
+    })
+    /** Shows the picked element again after an edit changed what it draws. */
+    const refreshPicked = Effect.fnUntraced(function*(fallback: Option.Option<Element>) {
+      const { root, element } = yield* Ref.get(selection)
+      if (Option.isNone(root)) return
+      const target = Option.orElse(inside(root.value, element), () => inside(root.value, fallback))
+      if (Option.isNone(target)) return
+      const info = yield* resolve(root.value, target.value)
+      if (Option.isSome(info)) yield* pushPicked(info.value, undefined)
+    })
+    const redrawn = refreshPicked(Option.none())
 
-    const setComponentProps = (handleId: string, nextProps: unknown) => {
-      Option.match(inspection.getComponentById(handleId), {
-        onNone: () => {},
-        onSome: (cmp) => { cmp.setProps(nextProps); cmp.redraw(); emitPickedRefresh() },
-      })
-    }
-    const resetComponentProps = (handleId: string) => {
-      Option.match(inspection.getComponentById(handleId), {
-        onNone: () => {},
-        onSome: (cmp) => { cmp.resetProps(); cmp.redraw(); emitPickedRefresh() },
-      })
-    }
-    const setComponentFollow = (handleId: string, name: string, value: unknown) => {
-      Option.match(inspection.getComponentById(handleId), {
-        onNone: () => {},
-        onSome: (cmp) => {
-          void run(Effect.andThen(cmp.setFollow(name, value), Effect.andThen(Effect.yieldNow, Effect.sync(emitPickedRefresh))))
-        },
-      })
-    }
-    const remountRef = (handleId: string) => {
-      Option.match(inspection.getRefById(handleId), {
-        onNone: () => {},
-        onSome: (r) => { r.remount(); emitPickedRefresh() },
-      })
-    }
-    const overrideRegionState = (handleId: string, mode: Inspect.RegionOverrideMode) => {
-      Option.match(inspection.getRegionById(handleId), {
-        onNone: () => {},
-        onSome: (reg) => { reg.setOverride(mode); emitPickedRefresh(reg.element) },
-      })
-    }
-    const setTemplateData = (handleId: string, nextData: unknown) => {
-      Option.match(inspection.getTemplateById(handleId), {
-        onNone: () => {},
-        onSome: (tpl) => { tpl.setData(nextData); tpl.redraw(); emitPickedRefresh() },
-      })
-    }
-    const resetTemplateData = (handleId: string) => {
-      Option.match(inspection.getTemplateById(handleId), {
-        onNone: () => {},
-        onSome: (tpl) => { tpl.resetData(); tpl.redraw(); emitPickedRefresh() },
-      })
-    }
-    const overrideScreenState = (handleId: string, mode: Inspect.RegionOverrideMode) => {
-      Option.match(inspection.getScreenById(handleId), {
-        onNone: () => {},
-        onSome: (scr) => {
-          scr.setOverride(mode)
-          const updatedScreen = {
-            handleId: scr.id,
-            routeId: scr.getRouteId(),
-            realScreen: scr.getRealScreen(),
-            override: scr.getOverride(),
-          }
-          const previous = () => Option.map(Option.fromNullOr(lastPickedInfo), info => ({ ...info, screen: updatedScreen }))
-          const live = () => Option.flatMap(Option.fromNullOr(lastPickedRoot), root => {
-            const template = Option.flatMap(Option.fromNullOr(updatedScreen.routeId),
-              routeId => inspection.findTemplateByRouteId(routeId, root))
-            const target = Option.match(template, {
-              onNone: () => Option.getOrElse(inside(root, lastPickedElement), () => root),
-              onSome: tpl => {
-                lastPickedElement = tpl.element
-                return tpl.element
-              },
-            })
-            return Option.orElse(resolve(root, target), previous)
+    const overrideScreenState = (handleId: string, mode: Inspect.RegionOverrideMode) =>
+      whenFound(inspection.getScreenById(handleId), (scr) => Effect.gen(function*() {
+        scr.setOverride(mode)
+        const screen = {
+          handleId: scr.id,
+          routeId: scr.getRouteId(),
+          realScreen: scr.getRealScreen(),
+          override: scr.getOverride(),
+        }
+        const current = yield* Ref.get(selection)
+        const previous = Option.map(current.info, (info) => ({ ...info, screen }))
+        // A live screen draws its template again: show it, or what was picked before.
+        const live = whenFound(current.root, (root) => Effect.gen(function*() {
+          const template = Option.flatMap(Option.fromNullOr(screen.routeId), (routeId) => inspection.findTemplateByRouteId(routeId, root))
+          const target = Option.match(template, {
+            onNone: () => Option.getOrElse(inside(root, current.element), () => root),
+            onSome: (tpl) => tpl.element,
           })
-          const refreshed = Bool.match(mode === "live", { onTrue: live, onFalse: previous })
-          Option.match(refreshed, { onSome: pushPicked, onNone: constVoid })
-        },
-      })
-    }
+          if (Option.isSome(template)) yield* Ref.update(selection, (now) => ({ ...now, element: Option.some(target) }))
+          const refreshed = Option.orElse(yield* resolve(root, target), () => previous)
+          if (Option.isSome(refreshed)) yield* pushPicked(refreshed.value, undefined)
+        }))
+        if (mode === "live") return yield* live
+        if (Option.isSome(previous)) yield* pushPicked(previous.value, undefined)
+      }))
 
     const stopPick = () => changeTool(FiberHandle.clear(pickerHandle))
     const inspectionRoot = () =>
@@ -264,16 +224,17 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         Option.flatMap(Option.fromUndefinedOr(options.root), (sel) => Option.fromNullOr(document.querySelector(sel))),
         { onNone: () => document.body, onSome: (el) => el },
       )
-    const revealInstance = (id: string) => {
+    const choose = (root: Element, element: Element) =>
+      Ref.update(selection, (current) => ({ ...current, root: Option.some(root), element: Option.some(element) }))
+    const revealInstance = Effect.fnUntraced(function*(id: string) {
       const root = inspectionRoot()
-      for (const element of Option.toArray(instanceElement(inspection, id))) {
-        for (const info of Option.toArray(resolve(root, element))) {
-          lastPickedRoot = root
-          lastPickedElement = element
-          pushPicked(info, id)
-        }
-      }
-    }
+      const element = instanceElement(inspection, id)
+      if (Option.isNone(element)) return
+      const info = yield* resolve(root, element.value)
+      if (Option.isNone(info)) return
+      yield* choose(root, element.value)
+      yield* pushPicked(info.value, id)
+    })
     const startPick = () => {
       const targetRoot = inspectionRoot()
       refreshSnapshot()
@@ -286,14 +247,13 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
                 document,
                 root: targetRoot,
                 inspection,
-                getSnapshot: () => latestSnap,
-                getEvents: () => latestEvents,
-                onPick: (info, element) => {
-                  lastPickedRoot = targetRoot
-                  lastPickedElement = element
-                  pushPicked(info, info.ancestors?.at(-1)?.id)
+                snapshot: Ref.get(latestSnapshot),
+                events: kept.events,
+                onPick: (info, element) => void run(Effect.gen(function*() {
+                  yield* choose(targetRoot, element)
+                  yield* pushPicked(info, info.ancestors?.at(-1)?.id)
                   stopPick()
-                },
+                })),
                 onCancel: stopPick,
               }),
               Effect.never,
@@ -305,79 +265,106 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
 
     // One inspection per mutation. Commands from the pop-out already send their
     // result back over the channel, so mirror only to the dock and Vite there.
-    const mirrorSnapshot = (snap: Inspector.RouterInspectionSnapshot) => {
-      latestSnap = snap
-      panel.snapshot(snap)
-      bridge?.sendSnapshot(snap)
-    }
+    const mirrorSnapshot = (snap: Inspector.RouterInspectionSnapshot) =>
+      Effect.andThen(Ref.set(latestSnapshot, snap), Effect.sync(() => {
+        panel.snapshot(snap)
+        bridge?.sendSnapshot(snap)
+      }))
     const refresh = (handle: Inspector.RouterHandle): Effect.Effect<void> =>
       Option.match(Option.fromUndefinedOr(handle.inspect), {
         onNone: () => Effect.void,
-        onSome: inspect => Effect.flatMap(inspect, snap => {
-          mirrorSnapshot(snap)
-          return appTab?.sendSnapshot(snap) ?? Effect.void
-        }),
+        onSome: inspect => Effect.flatMap(inspect, snap =>
+          Effect.andThen(mirrorSnapshot(snap), withTab((tab) => tab.sendSnapshot(snap)))),
       })
     const getInstances = Effect.gen(function*() {
       const snapshot = yield* Option.match(MutableRef.get(attached), {
         onNone: () => Effect.succeed(null),
         onSome: handle => handle.inspect ?? Effect.succeed(null),
       })
-      latestSnap = snapshot
+      yield* Ref.set(latestSnapshot, snapshot)
       return captureInstances(inspection, snapshot, yield* kept.events, yield* Clock.currentTimeMillis)
     })
     const refreshSnapshot = () => ask(refresh)
-    const update = (change: Effect.Effect<unknown>) =>
-      ask((handle) => Effect.andThen(change, refresh(handle)))
+
+    // What this tab does for a command beside its router, whoever sent it.
+    const tools: Commands.TabTools = {
+      travel: (seq) => Effect.sync(() => travel(seq)),
+      resume: Effect.sync(resume),
+      startPick: Effect.sync(startPick),
+      stopPick: Effect.sync(stopPick),
+      startXray: Effect.sync(startXray),
+      stopXray: Effect.sync(stopXray),
+      setComponentProps: (handleId, props) => whenFound(inspection.getComponentById(handleId), (cmp) =>
+        Effect.andThen(Effect.sync(() => { cmp.setProps(props); cmp.redraw() }), redrawn)),
+      resetComponentProps: (handleId) => whenFound(inspection.getComponentById(handleId), (cmp) =>
+        Effect.andThen(Effect.sync(() => { cmp.resetProps(); cmp.redraw() }), redrawn)),
+      setComponentFollow: (handleId, name, value) => whenFound(inspection.getComponentById(handleId), (cmp) =>
+        Effect.andThen(cmp.setFollow(name, value), Effect.andThen(Effect.yieldNow, redrawn))),
+      remountRef: (handleId) => whenFound(inspection.getRefById(handleId), (ref) =>
+        Effect.andThen(Effect.sync(() => ref.remount()), redrawn)),
+      overrideRegionState: (handleId, mode) => whenFound(inspection.getRegionById(handleId), (reg) =>
+        Effect.andThen(Effect.sync(() => reg.setOverride(mode)), refreshPicked(Option.some(reg.element)))),
+      setTemplateData: (handleId, data) => whenFound(inspection.getTemplateById(handleId), (tpl) =>
+        Effect.andThen(Effect.sync(() => { tpl.setData(data); tpl.redraw() }), redrawn)),
+      resetTemplateData: (handleId) => whenFound(inspection.getTemplateById(handleId), (tpl) =>
+        Effect.andThen(Effect.sync(() => { tpl.resetData(); tpl.redraw() }), redrawn)),
+      overrideScreenState,
+    }
+    const command = (sent: BridgeCommand) =>
+      ask((handle) => Effect.andThen(Commands.run(handle, tools)(sent), refresh(handle)))
 
     const panel = yield* Panel.mount(document, {
-      invalidate: (key) => ask((handle) => Effect.andThen(handle.invalidate([key]), refresh(handle))),
+      runId: undefined,
+      command,
       simulateInvalidate: key => ask(handle => Option.match(Option.fromUndefinedOr(handle.simulateInvalidate?.([key])), {
         onNone: () => Effect.void,
         onSome: simulation => Effect.map(simulation, panel.impacted),
       })),
-      navigate: (href) => ask((handle) => handle.navigate(href)),
-      back: () => ask((handle) => handle.back ?? Effect.void),
-      forward: () => ask((handle) => handle.forward ?? Effect.void),
-      reload: () => ask((handle) => handle.reload),
-      travel,
-      resume,
       diffAt: (fromSeq, toSeq) =>
         Option.match(MutableRef.get(attached), {
           onNone: () => [],
           onSome: (handle) => handle.diffAt?.(fromSeq, toSeq) ?? [],
         }),
       vitestTest,
-      refreshSnapshot,
-      requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances?.(snapshot))),
-      revealInstance,
-      highlightAncestor: request => Bool.match(claimed, { onFalse: () => highlightAncestor(request), onTrue: constVoid }),
-      setChaosRule: (rule) => update(chaos.setRule(rule)),
-      removeChaosRule: (id) => update(chaos.removeRule(id)),
-      clearChaosRules: () => update(chaos.clearRules),
-      releaseHeld: (id) => update(chaos.release(id)),
-      releaseAllHeld: () => update(chaos.releaseAll),
-      popout: Option.getOrUndefined(Option.map(channel, channelName => () => {
+      requestInstances: () => void run(Effect.map(getInstances, snapshot => panel.setInstances(snapshot))),
+      revealInstance: (id) => void run(revealInstance(id)),
+      highlightAncestor: (request) => void run(unlessClaimed(highlightAncestor(request))),
+      popout: Option.map(channel, channelName => () => {
         openPopoutWindow(document, {
           channelName,
           initialTabId: tabId,
           url: Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.bridge), `${BRIDGE_PATHS.devtools}/popout`)),
         })
-      })),
-      dockBack: () => {
-        for (const tab of Option.toArray(Option.fromUndefinedOr(appTab))) void run(tab.dockBack)
-      },
-      togglePick: active => Bool.match(active, { onTrue: startPick, onFalse: stopPick }),
-      toggleXray: active => Bool.match(active, { onTrue: startXray, onFalse: stopXray }),
-      setComponentProps,
-      resetComponentProps,
-      setComponentFollow,
-      remountRef,
-      overrideRegionState,
-      setTemplateData,
-      resetTemplateData,
-      overrideScreenState,
+      }),
+      dockBack: () => void run(withTab((tab) => tab.dockBack)),
+      // The docked panel inspects only its own tab, and has no window to follow focus.
+      selectTab: constVoid,
+      setFollowFocused: constVoid,
     }, options)
+    // The overlay on the page keeps clear of the drawer the panel reports.
+    const highlight = yield* Highlight.make(document, (handleId, status) => void run(
+      Effect.flatMap(Ref.get(claimed), (active) => active
+        ? withTab((tab) => tab.sendVisibility(handleId, status))
+        : Effect.sync(() => panel.setHighlightStatus(handleId, status))),
+    ), panel.drawer)
+
+    const bridge = yield* Option.match(Option.fromUndefinedOr(options.bridge), {
+      onNone: () => Effect.succeed(undefined),
+      onSome: hot => Effect.acquireRelease(
+        Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document })),
+        connection => Effect.sync(() => connection.dispose()),
+      ),
+    })
+
+    const changeClaim = Effect.fnUntraced(function*(active: boolean) {
+      if ((yield* Ref.getAndSet(claimed, active)) === active) return
+      yield* clearHighlight
+      // A picker is modal in the app. Never leave it intercepting clicks
+      // after its inspector window has gone away.
+      if (!active && Option.isSome(yield* FiberHandle.get(pickerHandle))) stopPick()
+      panel.setPicked(null)
+      panel.setClaimed(active)
+    })
 
     for (const channelName of Option.toArray(channel)) {
       const portOpt = yield* Channel.openBroadcast(channelName, view ?? undefined)
@@ -386,17 +373,19 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           Effect.gen(function*() {
             const now = yield* Clock.currentTimeMillis
             const held = yield* chaos.held
+            const { events, failures } = yield* Ref.get(activity)
             return {
               tabId,
               title: document.title || "Router",
               href: (document.location?.pathname ?? "/") + (document.location?.search ?? ""),
               origin: document.location?.origin ?? "",
               focused: document.hasFocus?.() ?? true,
-              failures: failureCount,
+              failures,
               heldCount: held.length,
-              eventCount,
+              eventCount: events,
               lastSeen: now,
               inspectionTools: yield* inspectionTools,
+              redact: toRules(options.redact ?? []),
             }
           })
         const tab = yield* Channel.attachAppTab(port, {
@@ -404,40 +393,14 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           getSummary,
           getEvents: () => kept.events,
           getInstances,
-          revealInstance,
-          highlightAncestor,
+          revealInstance: (id) => void run(revealInstance(id)),
+          highlightAncestor: (request) => void run(highlightAncestor(request)),
           getHandle: () => MutableRef.get(attached),
-          travel,
-          resume,
-          startPick,
-          stopPick,
-          startXray,
-          stopXray,
-          setComponentProps,
-          resetComponentProps,
-          setComponentFollow,
-          remountRef,
-          overrideRegionState,
-          setTemplateData,
-          resetTemplateData,
-          overrideScreenState,
-          onCommandSnapshot: mirrorSnapshot,
-          onClaimedChange: active => Bool.match(active !== claimed, {
-            onTrue: () => {
-              claimed = active
-              clearHighlight()
-              // A picker is modal in the app. Never leave it intercepting clicks
-              // after its inspector window has gone away.
-              Bool.match(!active && Option.isSome(FiberHandle.getUnsafe(pickerHandle)), {
-                onTrue: stopPick, onFalse: constVoid,
-              })
-              panel.setPicked?.(null)
-              panel.setClaimed?.(active)
-            },
-            onFalse: constVoid,
-          }),
+          tools,
+          onCommandSnapshot: (snapshot) => void run(mirrorSnapshot(snapshot)),
+          onClaimedChange: (active) => void run(changeClaim(active)),
         })
-        appTab = tab
+        yield* Ref.set(appTab, Option.some(tab))
         for (const window of Option.toArray(Option.fromNullOr(view))) {
           yield* Effect.acquireRelease(
             Effect.sync(() => {
@@ -459,37 +422,17 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       }
     }
 
-    const bridge = yield* Option.match(Option.fromUndefinedOr(options.bridge), {
-      onNone: () => Effect.succeed(undefined),
-      onSome: hot => Effect.acquireRelease(
-        Effect.sync(() => Bridge.attach(hot, ask, { travel, resume }, inspection, { tabId, refresh, document })),
-        connection => Effect.sync(() => connection.dispose()),
-      ),
-    })
-
-    const publishToTab = Option.match(Option.fromUndefinedOr(appTab), {
-      onNone: () => () => Effect.void,
-      onSome: tab => (event: Journal.RouterEvent) => Effect.andThen(
-        tab.sendEvent(event),
-        Effect.when(tab.announce, Effect.succeed(event._tag === "NavigationEnded")),
-      ),
-    })
-    yield* Effect.forkScoped(Stream.runForEach(kept.stream, event => {
-      eventCount++
-      latestEvents.push(event)
-      Bool.match(latestEvents.length > 5_000, { onTrue: () => latestEvents.shift(), onFalse: constVoid })
-      failureCount += Number(
-        (event._tag === "NavigationEnded" && event.outcome === "failed") ||
-        (event._tag === "LoaderEnded" && event.outcome === "failure") ||
-        (event._tag === "ActionRun" && event.status === "error"),
-      )
+    const publishToTab = (event: Journal.RouterEvent) => withTab((tab) => Effect.andThen(
+      tab.sendEvent(event),
+      Effect.when(tab.announce, Effect.succeed(event._tag === "NavigationEnded")),
+    ))
+    yield* Effect.forkScoped(Stream.runForEach(Activity.tally(kept.stream), ([event, counted]) => Effect.gen(function*() {
+      yield* Ref.set(activity, counted)
       panel.event(event)
       bridge?.sendEvent(event)
-      Bool.match(bridge !== undefined && mirrored.has(event._tag), {
-        onTrue: refreshSnapshot, onFalse: constVoid,
-      })
-      return publishToTab(event)
-    }))
+      if (bridge !== undefined && mirrored.has(event._tag)) refreshSnapshot()
+      yield* publishToTab(event)
+    })))
 
     const root = Option.flatMap(Option.fromUndefinedOr(options.root), (selector) => Option.fromNullOr(document.querySelector(selector)))
     yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))

@@ -7,6 +7,7 @@ import type { TemplateUI } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { Accordion, Tree } from "@adeptus/ui"
 import { buildReproPack, decodeReproPack } from "../ReproPack"
+import { drives } from "../Controls"
 import { DevtoolsStore } from "../Store"
 import type { NetworkProfile } from "../Store"
 import { percentage } from "../TimelineTiming"
@@ -61,7 +62,7 @@ export const CacheTab = Page.component(
                 class: "btn-ghost",
                 type: "button",
                 style: "margin-left:auto",
-                on: { click: () => store.controls.refreshSnapshot?.() },
+                on: { click: () => store.controls.command({ _tag: "RequestSnapshot" }) },
               },
               "Refresh",
             ),
@@ -139,17 +140,17 @@ export const CacheTab = Page.component(
                         {
                           class: "btn-ghost",
                           type: "button",
-                          on: { click: () => store.controls.invalidate(entry.key) },
+                          on: { click: () => store.controls.command({ _tag: "Invalidate", keys: [entry.key] }) },
                         },
                         "Invalidate",
                       ),
-                      ui.when(store.controls.simulateInvalidate !== undefined, () =>
+                      ui.when(drives(store.controls), () =>
                         ui.el(
                           "button",
                           {
                             class: "btn-ghost",
                             type: "button",
-                            on: { click: () => store.controls.simulateInvalidate?.(entry.key) },
+                            on: { click: () => store.controls.simulateInvalidate(entry.key) },
                           },
                           "Simulate cascade",
                         )),
@@ -246,7 +247,7 @@ export const LabTab = Page.component(
               class: "btn-danger",
               type: "button",
               style: "margin-left:auto",
-              on: { click: () => store.controls.clearChaosRules?.() },
+              on: { click: () => store.controls.command({ _tag: "ClearChaosRules" }) },
             },
             "Clear all",
           )),
@@ -271,7 +272,7 @@ export const LabTab = Page.component(
                 class: "btn-ghost",
                 type: "button",
                 style: "margin-left:auto",
-                on: { click: () => store.controls.removeChaosRule?.(rule.id) },
+                on: { click: () => store.controls.command({ _tag: "RemoveChaosRule", id: rule.id }) },
               },
               "Remove",
             ),
@@ -288,7 +289,7 @@ export const LabTab = Page.component(
               class: "btn-warn",
               type: "button",
               style: "margin-left:auto",
-              on: { click: () => store.controls.releaseAllHeld?.() },
+              on: { click: () => store.controls.command({ _tag: "ReleaseAllHeld" }) },
             },
             "Release all",
           )),
@@ -310,7 +311,7 @@ export const LabTab = Page.component(
                 class: "btn-warn",
                 type: "button",
                 style: "margin-left:auto",
-                on: { click: () => store.controls.releaseHeld?.(call.id) },
+                on: { click: () => store.controls.command({ _tag: "ReleaseHeld", id: call.id }) },
               },
               "Release",
             ),
@@ -423,7 +424,7 @@ export const RoutesTab = Page.component(
             store.routeTree,
             { attrs: { class: "anc-tree", "aria-label": "Mounted route tree" } },
             ...routes.map((r) => {
-              const canNavigate = !r.path.includes(":") && store.controls.navigate !== undefined
+              const canNavigate = !r.path.includes(":") && drives(store.controls)
               return Tree.Item(
                 ui,
                 store.routeTree,
@@ -457,7 +458,7 @@ export const RoutesTab = Page.component(
                         on: {
                           click: (e) => {
                             e.stopPropagation()
-                            store.controls.navigate?.(r.path)
+                            store.controls.command({ _tag: "Navigate", href: r.path })
                           },
                         },
                       },
@@ -473,7 +474,7 @@ export const RoutesTab = Page.component(
               onEmpty: () => "No samples",
               onNonEmpty: (loads) => formatMs(Math.round(loads.reduce((sum, e) => sum + e.millis, 0) / loads.length)),
             })
-            const canGo = !r.path.includes(":") && store.controls.navigate !== undefined
+            const canGo = !r.path.includes(":") && drives(store.controls)
             return ui.el(
               "div",
               { class: "whatif-card" },
@@ -510,7 +511,7 @@ export const RoutesTab = Page.component(
                   { class: "ev-actions", style: "margin-top:8px" },
                   ui.el(
                     "button",
-                    { class: "btn-primary", type: "button", on: { click: () => store.controls.navigate?.(r.path) } },
+                    { class: "btn-primary", type: "button", on: { click: () => store.controls.command({ _tag: "Navigate", href: r.path }) } },
                     `Go to ${r.path}`,
                   ),
                 )),
@@ -524,7 +525,7 @@ export const RoutesTab = Page.component(
               {
                 class: "btn-ghost",
                 type: "button",
-                on: { click: () => store.controls.refreshSnapshot?.() },
+                on: { click: () => store.controls.command({ _tag: "RequestSnapshot" }) },
               },
               "Refresh routes",
             ),
@@ -625,7 +626,7 @@ export const AgentTab = Page.component(
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email)`),
+          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`),
           ui.el(
             "div",
             { class: "ev-actions" },
@@ -635,8 +636,10 @@ export const AgentTab = Page.component(
                 class: "btn-primary",
                 type: "button",
                 on: {
-                  click: () => Effect.map(DateTime.now, (now) => {
-                    const pack = buildReproPack({ events: rawEvents, snapshot, origin })
+                  click: () => Effect.gen(function*() {
+                    const now = yield* DateTime.now
+                    const redaction = yield* SubscriptionRef.get(store.redaction)
+                    const pack = buildReproPack({ events: rawEvents, snapshot, origin, redaction })
                     store.downloadText(`adeptus-${now.epochMilliseconds}.repro.json`, "application/json", JSON.stringify(pack, null, 2))
                   }),
                 },
@@ -651,7 +654,7 @@ export const AgentTab = Page.component(
                 type: "button",
                 on: {
                   click: () =>
-                    store.controls.vitestTest?.((code) => store.downloadText("adeptus-replay.test.ts", "text/plain", code)),
+                    store.controls.vitestTest((code) => store.downloadText("adeptus-replay.test.ts", "text/plain", code)),
                 },
               },
               "Export Vitest",

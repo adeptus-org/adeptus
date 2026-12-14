@@ -3,6 +3,7 @@ import { type Journal, NavigationId } from "@adeptus/core"
 import { Effect } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { Panel, type DevtoolsControls } from "../src"
+import * as Controls from "../src/Controls"
 
 type Sample = typeof Journal.TransportRecorded.Type
 
@@ -35,10 +36,10 @@ const orbit: Journal.RouterEvent[] = [
 const withPanel = (mode: "docked" | "popout",
   test: (root: ShadowRoot, panel: Panel.Panel, controls: DevtoolsControls) => Promise<void>,
 ) => Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-  const controls = { invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn() }
+  const controls = { ...Controls.inert, command: vi.fn() }
   const panel = yield* Panel.mount(document, controls, { open: true, mode })
   const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-  panel.replaceEvents?.(orbit)
+  panel.replaceEvents(orbit)
   yield* Effect.promise(() => test(root, panel, controls))
 })))
 
@@ -91,8 +92,8 @@ describe("Connections panel", () => {
       })
       button(root, "Return to live")!.click()
       await eventually(() => expect(root.querySelectorAll('.cx-tree [data-state="closed"]')).toHaveLength(2))
-      expect(controls.travel).not.toHaveBeenCalled()
-      expect(controls.resume).not.toHaveBeenCalled()
+      expect(controls.command).not.toHaveBeenCalledWith(expect.objectContaining({ _tag: "Travel" }))
+      expect(controls.command).not.toHaveBeenCalledWith({ _tag: "Resume" })
     }))
 
   it.each(["docked", "popout"] as const)("keeps channel totals when inspecting a retry and replay in %s", mode =>
@@ -127,7 +128,7 @@ describe("Connections panel", () => {
       })
       button(root, "Inspect preceding gap")!.click()
       await eventually(() => expect(gap(root)?.getAttribute("aria-pressed")).toBe("true"))
-      panel.replaceEvents?.(orbit.slice(-6))
+      panel.replaceEvents(orbit.slice(-6))
       await eventually(() => {
         expect(channels(root)).toHaveLength(2)
         expect(query(root).value).toBe("")

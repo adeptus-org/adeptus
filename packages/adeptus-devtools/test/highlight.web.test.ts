@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Effect } from "effect"
+import { Effect, Stream, SubscriptionRef } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import * as Highlight from "../src/Highlight"
 import type { PickedAncestor } from "../src/ChannelProtocol"
@@ -28,6 +28,7 @@ const elementAt = (rect: DOMRect) => {
   document.body.append(button)
   return button
 }
+const noDrawer: Highlight.DrawerInset = { current: () => 0, changes: Stream.empty }
 const until = (check: () => void) => Effect.promise(() => vi.waitFor(check, { interval: 10 }))
 
 afterEach(() => {
@@ -41,7 +42,7 @@ it("marks the live handle in a non-interactive shadow and releases it on clear o
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const overlay = yield* Highlight.make(document, report)
+        const overlay = yield* Highlight.make(document, report, noDrawer)
         expect(host()).toBeNull()
         overlay.show(row, true, () => button)
         expect(host()?.style.pointerEvents).toBe("none")
@@ -72,7 +73,7 @@ it("tracks scrolling and layout changes, reporting only visibility changes and s
     Effect.scoped(
       Effect.gen(function* () {
         const report = vi.fn()
-        const overlay = yield* Highlight.make(document, report)
+        const overlay = yield* Highlight.make(document, report, noDrawer)
         const rect = new DOMRect(32, window.innerHeight + 40, 120, 40)
         const button = elementAt(rect)
         const scroll = vi.spyOn(button, "scrollIntoView")
@@ -106,7 +107,7 @@ it("resolves a replaced root, loses disconnected nodes and stops watching on cle
     Effect.scoped(
       Effect.gen(function* () {
         const report = vi.fn()
-        const overlay = yield* Highlight.make(document, report)
+        const overlay = yield* Highlight.make(document, report, noDrawer)
         let button = elementAt(new DOMRect(0, 20, 30, 50))
         const resolve = vi.fn(() => button)
         overlay.show(row, false, resolve)
@@ -133,7 +134,7 @@ it("clips to a nested scrollport and reports every explicit request, including a
     Effect.scoped(
       Effect.gen(function* () {
         const report = vi.fn()
-        const overlay = yield* Highlight.make(document, report)
+        const overlay = yield* Highlight.make(document, report, noDrawer)
         const parent = document.createElement("div")
         parent.style.overflowY = "auto"
         parent.getBoundingClientRect = () => new DOMRect(0, 100, 300, 100)
@@ -162,23 +163,19 @@ it("keeps the mark, tooltip and requested scroll center above the open, resizabl
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const panel = document.createElement("div")
-        panel.setAttribute("data-adeptus-devtools", "")
-        const root = document.createElement("div")
-        root.className = "root"
-        panel.attachShadow({ mode: "open" }).append(root)
-        document.body.append(panel)
-        const drawer = document.createElement("div")
-        drawer.className = "sheet open"
-        let bottom = 256
-        drawer.getBoundingClientRect = () => new DOMRect(0, bottom, window.innerWidth, window.innerHeight - bottom)
+        const inset = yield* SubscriptionRef.make(0)
+        const drawer: Highlight.DrawerInset = {
+          current: () => SubscriptionRef.getUnsafe(inset),
+          changes: SubscriptionRef.changes(inset),
+        }
         const rect = new DOMRect(32, 335, 110, 40)
         const button = elementAt(rect)
         const report = vi.fn()
-        const overlay = yield* Highlight.make(document, report)
+        const overlay = yield* Highlight.make(document, report, drawer)
         overlay.show(row, false, () => button)
         expect(report).toHaveBeenLastCalledWith("c1", "visible")
-        root.append(drawer)
+        // The panel opens its drawer: nothing about it is read from the page.
+        yield* SubscriptionRef.set(inset, window.innerHeight - 256)
         yield* until(() => expect(report).toHaveBeenLastCalledWith("c1", "below"))
         const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {})
         overlay.scrollIntoView()
@@ -186,14 +183,13 @@ it("keeps the mark, tooltip and requested scroll center above the open, resizabl
         rect.y = 108
         window.dispatchEvent(new Event("scroll"))
         yield* until(() => expect(part(".box")?.style.top).toBe("108px"))
-        bottom = 130
-        drawer.style.setProperty("--dock-h", "638px")
+        yield* SubscriptionRef.set(inset, window.innerHeight - 130)
         yield* until(() => expect(part(".box")?.style.height).toBe("22px"))
         rect.y = 15
         rect.height = 350
         window.dispatchEvent(new Event("resize"))
         yield* until(() => expect(part(".tip")?.style.top).toBe("88px"))
-        drawer.remove()
+        yield* SubscriptionRef.set(inset, 0)
         yield* until(() => expect(part(".box")?.style.height).toBe("350px"))
       }),
     ),

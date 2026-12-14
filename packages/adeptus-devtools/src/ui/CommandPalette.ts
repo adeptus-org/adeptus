@@ -38,7 +38,7 @@ const labCommands = (
     icon: "lab",
     title: "Clear all chaos rules",
     meta: `${count} active`,
-    run: () => Effect.andThen(store.setNetworkProfile("off"), Effect.sync(() => store.controls.clearChaosRules?.())),
+    run: () => Effect.andThen(store.setNetworkProfile("off"), Effect.sync(() => store.controls.command({ _tag: "ClearChaosRules" }))),
   },
 ]
 
@@ -55,7 +55,7 @@ const cacheCommands = (
       title: "Invalidate all stale entries",
       meta: `${entries.length} keys`,
       run: () => Effect.sync(() => {
-        for (const entry of entries) controls.invalidate(entry.key)
+        controls.command({ _tag: "Invalidate", keys: entries.map((entry) => entry.key) })
       }),
     }],
   })
@@ -69,7 +69,7 @@ const cacheCommands = (
         onTrue: () => "stale",
         onFalse: () => `fresh ${formatMs(entry.freshLeftMillis)}`,
       }),
-      run: () => Effect.sync(() => controls.invalidate(entry.key)),
+      run: () => Effect.sync(() => controls.command({ _tag: "Invalidate", keys: [entry.key] })),
     })),
   ]
 }
@@ -115,7 +115,7 @@ const PaletteContents = Page.component(
         icon: "navigate",
         title: route.path,
         meta: `route · ${route.id}`,
-        run: () => Effect.sync(() => store.controls.navigate?.(route.path)),
+        run: () => Effect.sync(() => store.controls.command({ _tag: "Navigate", href: route.path })),
       }))
     const instances: PaletteCommand = {
       id: "open-instances",

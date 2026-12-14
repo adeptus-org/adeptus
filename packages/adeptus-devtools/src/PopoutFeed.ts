@@ -22,9 +22,9 @@ export const popoutFeed = Effect.fnUntraced(function*(
   let scheduled: ReturnType<typeof run> | undefined
   const flush = Effect.sync(() => {
     scheduled = undefined
-    for (const update of Option.toArray(Option.fromUndefinedOr(tabs))) panel.setTabs?.(...update)
+    for (const update of Option.toArray(Option.fromUndefinedOr(tabs))) panel.setTabs(...update)
     Bool.match(history, {
-      onTrue: () => panel.replaceEvents?.(events),
+      onTrue: () => panel.replaceEvents(events),
       onFalse: () => events.forEach(event => panel.event(event)),
     })
     for (const latest of Option.toArray(Option.fromUndefinedOr(snapshot))) panel.snapshot(latest)

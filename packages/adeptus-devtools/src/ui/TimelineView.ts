@@ -8,7 +8,7 @@ import { Page } from "@adeptus/core/web"
 import { ScrollArea, SegmentedControl } from "@adeptus/ui"
 import { AdvisorDrawer, ConnectionBanner } from "./TimelineNotices"
 import { renderStats } from "../RenderStats"
-import { timelineModel } from "../TimelineModel"
+import { latestGroups, timelineModel, timelineWindow } from "../TimelineModel"
 import { timeLabel } from "../TimelineTiming"
 import { gapSummary, milestones } from "./TimelineSummary"
 import { eventRow, spanBranch } from "./SpanTree"
@@ -92,6 +92,7 @@ const Waterfall = Page.component(
       shownKinds: store.shownKinds,
       collapsedGroups: store.collapsedGroups,
       comparePair: store.comparePair,
+      timelineWindow: store.timelineWindow,
       traceTick: store.traceView.tick,
       scaleTick: store.scaleMode.tick,
     }),
@@ -100,7 +101,7 @@ const Waterfall = Page.component(
     { navigation }: { navigation?: boolean },
     { store },
     ui,
-    { navigationEntry, policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair },
+    { navigationEntry, policy, entries, selectedEntry, travelling, searchQuery, shownKinds, collapsedGroups, comparePair, timelineWindow: size },
   ) => {
     const viewMode = Bool.match(navigation === true, {
       onTrue: () => "spans", onFalse: () => store.traceView.instance.api.getValue() ?? "spans",
@@ -116,7 +117,9 @@ const Waterfall = Page.component(
       onTrue: () => Arr.fromNullishOr(active).map(g => ({ ...g, visible: g.items })),
       onFalse: () => visibleGroups(allGroups, shownKinds, searchQuery, visibleByPolicy(policy, entries)),
     })
-    const { traces, fold, canFold, toggleAll } = timelineModel(groups, {
+    // Only the latest operations are measured and drawn until the reader asks for more.
+    const { shown, hidden } = latestGroups(groups, size)
+    const { traces, fold, canFold, toggleAll } = timelineModel(shown, {
       spans: viewMode === "spans",
       sharedScale: scaleMode === "shared",
       searching: !navigation && (searchQuery.trim().length > 0 || !!policy.only || !!policy.chain),
@@ -282,6 +285,17 @@ const Waterfall = Page.component(
             {},
             ui.when(groups.length === 0, () =>
               ui.el("div", { class: "empty" }, "No events to display. Check the filters or navigate in the app."),
+            ),
+            ui.when(hidden > 0, () =>
+              ui.el(
+                "button",
+                {
+                  class: "btn-ghost show-earlier",
+                  type: "button",
+                  on: { click: () => SubscriptionRef.update(store.timelineWindow, (n) => n + timelineWindow) },
+                },
+                `Show ${Math.min(hidden, timelineWindow)} earlier operations · ${hidden} not drawn`,
+              ),
             ),
             ...traces.map(({ grp, key, isCollapsed, timing, trace, messages, hasSsr }) =>
               ui.el(

@@ -71,7 +71,7 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
 
   // Recompute from the settled state instead of sending each intermediate change
   // (e.g. moving a preview to the selection updates several refs in one turn).
-  const send = (request: HighlightRequest) => host.controls.highlightAncestor?.(request)
+  const send = (request: HighlightRequest) => host.controls.highlightAncestor(request)
   const observe = <A>(ref: SubscriptionRef.SubscriptionRef<A>) => SubscriptionRef.changes(ref).pipe(Stream.map(constVoid))
   const changes = Stream.mergeAll([
     observe(selectedAncestorId), observe(previewAncestorId), observe(highlightEnabled),
@@ -87,13 +87,13 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
       onSome: target => send({ _tag: "Show", ...target }),
     })
   })
-  yield* Effect.when(changes.pipe(
+  yield* changes.pipe(
     Stream.map(next),
     Stream.changesWith((a, b) => a?.handleId === b?.handleId && a?.preview === b?.preview),
     Stream.dropWhile(Predicate.isNull),
     Stream.runForEach(publish),
     Effect.forkScoped,
-  ), Effect.succeed(host.controls.highlightAncestor !== undefined))
+  )
 
   const scrollToAncestor = Effect.sync(() => Option.match(target(), {
     onNone: constVoid,

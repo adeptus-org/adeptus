@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
+import type { RefBinding } from "@adeptus/core/renderer/template"
 import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
 import { analyzeSession } from "../Advisor"
 import { DevtoolsStore } from "../Store"
@@ -34,6 +35,43 @@ const networkBadge: Record<NetworkProfile, string> = {
   "slow-3g": "3G",
   offline: "OFFLINE",
 }
+
+const drawerGeometry = {}
+
+/** Publishes how much of the window the open drawer covers, as it opens, is resized
+ * and closes, so an overlay on the page can keep clear of it. */
+const measureDrawer = (inset: SubscriptionRef.SubscriptionRef<number>): RefBinding<HTMLElement> => ({
+  _tag: "RefBinding",
+  definition: drawerGeometry,
+  capture: inset,
+  run: (sheet) => Effect.acquireRelease(
+    Effect.sync(() => {
+      const view = sheet.ownerDocument.defaultView
+      const measure = () => {
+        const rect = sheet.getBoundingClientRect()
+        const covered = rect.height > 0 ? Math.max(0, (view?.innerHeight ?? rect.bottom) - rect.top) : 0
+        // A DOM callback: the edge where the measurement enters the store.
+        Effect.runSync(SubscriptionRef.set(inset, covered))
+      }
+      const resize = Option.map(Option.fromNullOr(view), (window) => new window.ResizeObserver(measure))
+      for (const observer of Option.toArray(resize)) observer.observe(sheet)
+      sheet.addEventListener("animationend", measure)
+      sheet.addEventListener("transitionend", measure)
+      view?.addEventListener("resize", measure)
+      measure()
+      return { view, resize, measure }
+    }),
+    ({ view, resize, measure }) => Effect.andThen(
+      Effect.sync(() => {
+        for (const observer of Option.toArray(resize)) observer.disconnect()
+        sheet.removeEventListener("animationend", measure)
+        sheet.removeEventListener("transitionend", measure)
+        view?.removeEventListener("resize", measure)
+      }),
+      SubscriptionRef.set(inset, 0),
+    ),
+  ),
+})
 
 const findingCount = (count: number, label: string) =>
   Bool.match(count === 1, { onTrue: () => `1 ${label}`, onFalse: () => `${count} ${label}s` })
@@ -187,7 +225,7 @@ const PopoutTopBar = Page.component(
                 type: "button",
                 on: {
                   click: () => {
-                    store.controls.selectTab?.(t.tabId)
+                    store.controls.selectTab(t.tabId)
                     store.tabPopover.instance.api.close()
                   },
                 },
@@ -231,7 +269,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "back" },
-            attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.back?.() } },
+            attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.command({ _tag: "Back" }) } },
           },
           svgIcon(ui, "back", 14),
         ),
@@ -240,7 +278,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "forward" },
-            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.forward?.() } },
+            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.command({ _tag: "Forward" }) } },
           },
           svgIcon(ui, "forward", 14),
         ),
@@ -249,7 +287,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "reload" },
-            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.reload() } },
+            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.command({ _tag: "Reload" }) } },
           },
           svgIcon(ui, "refresh", 14),
         ),
@@ -269,7 +307,7 @@ const PopoutTopBar = Page.component(
                 Option.map((input) => input.value.trim()),
                 Option.filter(Str.isNonEmpty),
               )
-              for (const href of Option.toArray(destination)) store.controls.navigate?.(href)
+              for (const href of Option.toArray(destination)) store.controls.command({ _tag: "Navigate", href })
             },
           },
         }),
@@ -324,7 +362,7 @@ const PopoutTopBar = Page.component(
           class: "icon-btn",
           type: "button",
           title: "Dock back into app tab",
-          on: { click: () => store.controls.dockBack?.() },
+          on: { click: () => store.controls.dockBack() },
         },
         svgIcon(ui, "dock", 14),
       ),
@@ -373,7 +411,7 @@ const DockedHeader = Page.component(
         store.topToolbar,
         { attrs: { class: "head-actions", "aria-label": "DevTools actions" } },
         inspectionTools(ui, store, picking, xrayActive),
-        ui.when(store.controls.popout !== undefined, () =>
+        ui.option(store.controls.popout, (popout) =>
           Toolbar.Button(
             ui,
             store.topToolbar,
@@ -382,7 +420,7 @@ const DockedHeader = Page.component(
               attrs: {
                 class: "icon-btn",
                 title: "Pop out to separate window",
-                on: { click: () => store.controls.popout?.() },
+                on: { click: popout },
               },
             },
             svgIcon(ui, "popout", 14),
@@ -596,7 +634,7 @@ const Launcher = Page.component(
     const action = Bool.match(claimed, {
       onTrue: () => ({
         title: "DevTools is open in another tab — click to dock back",
-        click: () => store.controls.dockBack?.(),
+        click: () => store.controls.dockBack(),
         label: () => ui.el("span", { class: "launcher-label" }, "In another tab"),
         held: String(heldCount),
       }),
@@ -649,6 +687,7 @@ export const DevtoolsShell = Page.component(
         "div",
         {
           class: Bool.match(isPopout, { onTrue: () => "sheet popout open", onFalse: () => "sheet open" }),
+          ref: isPopout ? undefined : measureDrawer(store.drawerInset),
           style: Option.fromUndefinedOr(prefs.dockHeight).pipe(
             Option.filter((height) => !isPopout && height !== 0),
             Option.map((height) => `--dock-h:${height}px`),

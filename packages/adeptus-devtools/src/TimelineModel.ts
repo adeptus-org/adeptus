@@ -21,6 +21,16 @@ const windowMessages = Match.type<Journal.RouterEvent>().pipe(
 // without a measured window has no count yet, even while it is open.
 const messageSum = Option.makeReducer(Num.ReducerSum)
 
+/** How many of the latest operations the timeline draws at first, and adds at a time. */
+export const timelineWindow = 50
+
+/** The latest `size` groups, and how many earlier ones stay undrawn: a long session
+ * keeps a bounded timeline instead of one that grows with every navigation. */
+export const latestGroups = <A>(groups: ReadonlyArray<A>, size: number) => {
+  const hidden = Math.max(0, groups.length - Math.max(1, size))
+  return { shown: groups.slice(hidden), hidden }
+}
+
 /** Separate search folds from the full timeline. Returning to the original
  * query restores the reader's place. Only record departures from defaults. */
 export const timelineModel = (groups: ReturnType<typeof visibleGroups>, options: TimelineOptions) => {
