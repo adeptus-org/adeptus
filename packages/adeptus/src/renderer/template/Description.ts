@@ -7,7 +7,7 @@ import { Equal, Option, Predicate, Schema } from "effect"
 import type { Effect, Result, Scope } from "effect"
 import type { Prior } from "./Identity"
 import type { InvalidTemplate } from "./errors"
-import type { ViewTools } from "../../dom/DomView"
+import type { ViewTools } from "../view/DomHost"
 import type { RegionWriter } from "../view/ViewRenderer"
 
 // Names ----------------------------------------------------------------------------

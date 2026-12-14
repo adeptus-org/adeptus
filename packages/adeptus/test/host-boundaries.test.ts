@@ -5,7 +5,7 @@
 // that are the browser's own adapters are named here, each with why.
 import { join, relative } from "node:path"
 import { describe, expect, it } from "vitest"
-import { filesIn, localImportsOf, namesIn, src } from "./support/boundaries"
+import { filesIn, localDependenciesOf, localImportsOf, namesIn, src } from "./support/boundaries"
 
 /** Names of the DOM and of the browser's globals. */
 const domNames = new Set([
@@ -27,6 +27,10 @@ const adapters = new Map([
   ["renderer/template/index.ts", "template renderer's Layer for the DOM host"],
   // The template family's views are typed for the DOM host, the one its renderer draws in.
   ["renderer/template/Template.ts", "template views typed for the DOM host"],
+  // What an inspector is told of a template's mount in a document.
+  ["renderer/template/MountInspection.ts", "template mounts as an inspector sees them"],
+  // The DOM host's view tools and renderer service: the contract dom/ adapts to.
+  ["renderer/view/DomHost.ts", "the DOM host's view contract"],
   // The renderer's entry point: its web names are the DOM host's.
   ["renderer/index.ts", "entry point"],
 ].map(([file, why]) => [join(src, file), why]))
@@ -59,8 +63,38 @@ describe("the host-free layers", () => {
   })
 
   it("tells the DOM when it sees it, and not a key that only shares its name", () => {
-    expect([...namesIn(join(src, "dom/DomView.ts"))].filter(isDomName)).toEqual(expect.arrayContaining(["Document", "Node", "Element"]))
+    expect([...namesIn(join(src, "renderer/view/DomHost.ts"))].filter(isDomName)).toEqual(expect.arrayContaining(["Document", "Node", "Element"]))
     // Router.ts says `{ document: true }`: a key, not the global.
     expect(namesIn(join(src, "core/router/Router.ts")).has("document")).toBe(false)
+  })
+})
+
+// The renderer is what dom/ adapts to the browser: dom/ and web/ depend on it, never
+// the other way. Only the package's entry points for the renderer gather the browser's
+// adapters beside it, for apps to import from one place.
+const rendererEntries = new Set(["renderer/index.ts", "renderer/template/index.ts"].map((file) => join(src, file)))
+
+describe("the renderer", () => {
+  it("depends on nothing of dom/ or web/, adapters included, outside its entry points", () => {
+    const breaches = filesIn(join(src, "renderer")).filter((file) => !rendererEntries.has(file)).flatMap((file) =>
+      localDependenciesOf(file)
+        .filter((imported) => outside.some((dir) => imported.startsWith(dir + "/")))
+        .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`)
+    )
+    expect(breaches).toEqual([])
+  })
+
+  it("reconciles with no inspection code of its own: an inspector observes a mount from outside", () => {
+    const reconciler = localDependenciesOf(join(src, "renderer/template/TemplateDom.ts")).map((file) => relative(src, file))
+    expect(reconciler).toContain("renderer/template/MountInspection.ts")
+    expect(reconciler.filter((file) => /\/(Inspect|Inspection|InspectMount)\.ts$/.test(file))).toEqual([])
+  })
+
+  it("is not depended on by dom/ through the entry points that gather dom/'s adapters", () => {
+    const through = filesIn(join(src, "dom")).flatMap((file) =>
+      localDependenciesOf(file).filter((imported) => rendererEntries.has(imported))
+        .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`)
+    )
+    expect(through).toEqual([])
   })
 })

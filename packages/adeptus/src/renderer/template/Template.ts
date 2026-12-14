@@ -8,7 +8,7 @@ import { isRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf } from "../../core/query/PublishedResource"
 import { LoadFailed } from "../../core/errors"
 import type { DescribedView, ServerProps } from "../view/View"
-import type { ReadyProps, ViewTools } from "../../dom/DomView"
+import type { ReadyProps, ViewTools } from "../view/DomHost"
 import { RendererFamily, viewFamily } from "../view/View"
 export { ServiceNotProvided } from "../view/ViewServices"
 export type { Follows, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
@@ -20,7 +20,7 @@ import { InvalidTemplate } from "./errors"
 import { levelOf } from "./Component"
 export type { LocalState } from "./LocalState"
 import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
-import { inspectionIn } from "../../dom/Inspection"
+import { inspecting } from "./MountInspection"
 import { componentTemplateMeta, inspectedValue, templateTemplateMeta } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
@@ -178,7 +178,7 @@ export type TemplateUI = typeof draws & {
 
 /** What a template is drawn with in a level of those services: `ui` for a component
  * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`). */
-export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspectionIn(services) !== undefined } })
+export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspecting(services) } })
 
 /**
  * Declares a module-level element ref behavior: runs inside the element's own Effect
@@ -252,7 +252,7 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
   route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateRoot<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
-    const data = inspectionIn(props.services) ? inspectedValue(props.data) : undefined
+    const data = inspecting(props.services) ? inspectedValue(props.data) : undefined
 
     const buildRoot = (): TemplateRoot<unknown, unknown> => {
       const effectiveProps = data ? { ...props, data: data.current() } : props
