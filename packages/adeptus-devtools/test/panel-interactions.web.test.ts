@@ -165,7 +165,7 @@ describe("DevTools panel interactions", () => {
 
   it("retains the selected ancestor on refresh and follows the next explicit pick", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true })
+      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
       const page = pick("live")
       const info: ChannelProtocol.PickedElementInfo = {
         ...page,
@@ -289,7 +289,7 @@ describe("DevTools panel interactions", () => {
 
   it("bounds replay and incoming batches, releases obsolete controls and avoids attributing unrelated DOM", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true })
+      const store = yield* makeStore({ document, controls: controls(), mode: "popout", size: 3, initialOpen: true, redaction: [] })
       yield* store.ingestEvents([event(1), event(2)])
       yield* store.ingestEvents([event(3), event(4)])
       expect((yield* SubscriptionRef.get(store.rawEvents)).map((e) => e.seq)).toEqual([2, 3, 4])

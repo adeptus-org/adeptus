@@ -17,6 +17,7 @@ import { captureInstances, instanceElement } from "./CaptureInstances"
 import * as Panel from "./Panel"
 import { withoutActionFields } from "./Metadata"
 import { openPopoutWindow } from "./Popout"
+import { toRules } from "./ReproPack"
 
 /** Events after which the dev server's copy of the snapshot is refreshed: a navigation
  * that starts shows as pending there before it ends. */
@@ -397,6 +398,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
               eventCount,
               lastSeen: now,
               inspectionTools: yield* inspectionTools,
+              redact: toRules(options.redact ?? []),
             }
           })
         const tab = yield* Channel.attachAppTab(port, {

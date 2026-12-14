@@ -1,9 +1,18 @@
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { NavigationId, ScreenId, type Inspector, type Journal } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { analyzeSession } from "../src/Advisor"
-import { buildReproPack, decodeReproPack, InvalidReproPack, parseReproPack } from "../src/ReproPack"
+import { TabSummary } from "../src/ChannelProtocol"
+import {
+  buildReproPack, decodeReproPack, fromRules, InvalidReproPack, parseReproPack, toRules, type RedactionRule,
+} from "../src/ReproPack"
+
+const decodeSummary = Schema.decodeUnknownSync(Schema.toCodecJson(TabSummary))
+const summaryOf = (redact: ReadonlyArray<RedactionRule>): TabSummary => ({
+  tabId: "tab-1", title: "App", href: "/", origin: "http://localhost:5173", focused: true,
+  failures: 0, heldCount: 0, eventCount: 0, lastSeen: 0, redact,
+})
 
 describe("DevTools Advisor (Screen 18)", () => {
   it("flags slow loaders and defects without guessing what legacy draw timings did", () => {
@@ -136,7 +145,7 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
         data: { name: "Ada", email: "ada@example.com", nested: { token: "secret-123", password: "pw" } },
       },
     ]
-    const pack = buildReproPack({ events, snapshot: null, origin: "http://localhost:5173" })
+    const pack = buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: [] })
     const raw = JSON.stringify(pack)
     expect(raw).not.toContain("ada@example.com")
     expect(raw).not.toContain("secret-123")
@@ -161,17 +170,41 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
         },
       },
     ]
-    const raw = JSON.stringify(buildReproPack({ events, snapshot: null, origin: "http://localhost:5173" }))
+    const raw = JSON.stringify(buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: [] }))
     expect(raw).not.toMatch(/leak-/)
     // What replay needs stays: the cache key, other fields, and the rest of the address.
     expect(raw).toContain("query:account:{}")
     expect(raw).toContain(`"keyboard":"visible"`)
     expect(raw).toContain("/callback?code=1&access_token=%5BREDACTED%5D&state=ok#top")
   })
+
+  it("withholds the names an app adds, also in a pop-out that received them", () => {
+    const events: ReadonlyArray<Journal.RouterEvent> = [
+      {
+        _tag: "NavigationStarted", seq: 1, at: 1, navigation: NavigationId.make(1),
+        href: "/patients?ssn=leak-a&page=2", kind: "push", by: "user",
+      },
+      {
+        _tag: "LoaderEnded", seq: 2, at: 2, route: "patient", key: Store.DataKey.make("query:patient:{}"),
+        outcome: "success", millis: 3, data: { ssn: "leak-b", diagnosis: { code: "leak-c" }, ward: "east" },
+      },
+    ]
+    const redaction = [/^ssn$/i, /^diagnosis$/g]
+    const own = JSON.stringify(buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction }))
+    expect(own).not.toMatch(/leak-/)
+    expect(own).toContain(`"ward":"east"`)
+    expect(own).toContain("page=2")
+    // A pop-out learns the patterns from the tab's summary; one it cannot compile is dropped.
+    const summary = decodeSummary({ ...summaryOf(toRules(redaction)), redact: [...toRules(redaction), { source: "(", flags: "" }] })
+    const received = fromRules(summary.redact ?? [])
+    expect(received).toHaveLength(2)
+    const relayed = buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: received })
+    expect(JSON.stringify(relayed.events)).toBe(JSON.stringify(JSON.parse(own).events))
+  })
 })
 
 it("rejects invalid recordings before replacing the current timeline", async () => {
-  const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test" })
+  const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test", redaction: [] })
   for (const raw of ["{", '{"version":1,"events":[null]}', ...[
     { events: [null] }, { events: [{ _tag: "NavigationStarted" }] }, { rules: [{}] }, { version: 2 }, { cacheCount: -1 },
   ].map(fields => JSON.stringify({ ...empty, ...fields }))]) {
