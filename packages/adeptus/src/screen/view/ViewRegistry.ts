@@ -16,6 +16,11 @@ import type { DrawnRoute, DrawnSlots, ViewInput, ViewsTable } from "./View"
 const drawnLookup = Symbol("Views.lookup")
 /** A route's drawn slots by its id, for any route: what the renderer reads. */
 type Lookup<T extends ViewTools> = (id: RouteId) => Option.Option<DrawnRoute<T>>
+/** The lookup, with the tree it was made for: what binds a table to its tree. */
+interface Drawn<T extends ViewTools> {
+  readonly mounted: ReadonlyArray<MountedRoute>
+  readonly lookup: Lookup<T>
+}
 
 type DrawnAt<R, K, T extends ViewTools> = R extends AnyRoute ? [IdOf<R> & K] extends [never] ? never
   : DrawnSlots<ReadyProps<R, T>, FrameProps<R, T>, ErrorViewProps<ErrorOf<R>, T>> : never
@@ -25,26 +30,23 @@ export interface Views<in out R extends AnyRoute, T extends ViewTools = ViewTool
   readonly of: <K extends IdOf<R>>(id: K) => Option.Option<DrawnAt<R, K, T>>
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
   /** Every route's drawn slots, erased: the renderer's, through `lookupFor` only. */
-  readonly [drawnLookup]: Lookup<T>
+  readonly [drawnLookup]: Drawn<T>
 }
 
 /** Transitions receive screen ids at runtime. They only read motion metadata. */
 export const motionsAt = <R extends AnyRoute, T extends ViewTools>(
   views: Views<R, T>, id: RouteId,
-): Option.Option<Pick<DrawnRoute<T>, "enter" | "exit">> => views[drawnLookup](id)
-
-/** The tree each table was made for, by the table. */
-const registries = new WeakMap<object, ReadonlyArray<MountedRoute>>()
+): Option.Option<Pick<DrawnRoute<T>, "enter" | "exit">> => views[drawnLookup].lookup(id)
 
 /** Called only at mount. The table and the router must share their mounted descriptors:
- * a table of another tree fails with `ForeignViews`. */
+ * a table of another tree fails with `ForeignViews`. The table carries the tree it was
+ * made for. */
 export const lookupFor = <T extends ViewTools>(
   tree: Parameters<typeof rootsOf>[0], views: Pick<Views<AnyRoute, T>, typeof drawnLookup>,
-): Effect.Effect<Lookup<T>, ForeignViews> =>
-  Option.match(Option.filter(Option.fromUndefinedOr(registries.get(views)), (mounted) => mounted === rootsOf(tree)), {
-    onNone: () => Effect.fail(new ForeignViews()),
-    onSome: () => Effect.succeed(views[drawnLookup]),
-  })
+): Effect.Effect<Lookup<T>, ForeignViews> => {
+  const { mounted, lookup } = views[drawnLookup]
+  return mounted === rootsOf(tree) ? Effect.succeed(lookup) : Effect.fail(new ForeignViews())
+}
 
 interface Slots<Ready, Frame, Failure> {
   readonly ready: ViewInput<Ready>
@@ -91,8 +93,7 @@ const registry = <R extends AnyRoute, T extends ViewTools>(
     ...routeIds.slice(0, -1).flatMap(needed("ready")),
     ...Option.toArray(Arr.last(routeIds)).flatMap(needed(state)),
   ], { concurrency: "unbounded" }))
-  const views: Views<R, T> = { of: lookup, prepare, [drawnLookup]: lookup }
-  registries.set(views, mounted)
+  const views: Views<R, T> = { of: lookup, prepare, [drawnLookup]: { mounted, lookup } }
   return views
 }
 

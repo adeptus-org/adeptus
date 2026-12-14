@@ -5,7 +5,7 @@
  */
 import { Equal, Option, Predicate, Schema } from "effect"
 import type { Effect, Result, Scope } from "effect"
-import type { Prior } from "./Identity"
+import type { Identity, Prior } from "./Identity"
 import type { InvalidTemplate } from "./errors"
 import type { InspectedDescription } from "./Inspect"
 import type { ViewTools } from "../view/DomHost"
@@ -164,6 +164,9 @@ export interface ElementDescription {
   readonly preserveChildren?: boolean | undefined
   /** What an inspector reads of it: only when described for one. */
   readonly inspected?: InspectedDescription | undefined
+  /** Who it is among its siblings and whose state it holds: what the browser matches a
+   * mount against. Only on a description for the browser; never written as HTML. */
+  readonly identity?: Identity | undefined
 }
 export interface TextDescription {
   readonly _tag: "Text"
@@ -185,6 +188,7 @@ export const Description: Schema.Schema<Description> = Schema.Union([
     live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
     preserveChildren: Schema.optional(Schema.Boolean),
     inspected: Schema.optional(Schema.declare((value): value is InspectedDescription => Predicate.isObject(value))),
+    identity: Schema.optional(Schema.declare((value): value is Identity => Predicate.hasProperty(value, "position"))),
   }),
 ])
 

@@ -19,7 +19,7 @@ import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
 import { levelOf } from "./Component"
 export type { LocalState } from "./LocalState"
-import { liveNodes, nodeOf, pageResources, Region } from "./Nodes"
+import { nodeOf, Region } from "./Nodes"
 import { inspecting } from "./MountInspection"
 import { inspectedValue } from "./Inspect"
 import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
@@ -168,7 +168,7 @@ const draws = {
       Failed: ({ error }): Child<unknown, unknown> => branches.error(error),
     }))
     return new Region(attrs, resource, () => draw(resource.state), state =>
-      Effect.map(resource.decode(state), draw))
+      Effect.map(resource.decode(state), draw), false)
   },
 }
 
@@ -260,7 +260,10 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
       const { page, issued } = pageOf(route, effectiveProps)
       // The app may return a previously constructed tree. Each draw has its own resource bindings.
       const drawn = draw(page, uiIn(props.services))
-      const root: TemplateRoot<unknown, unknown> = data === undefined ? { ...drawn } : { ...drawn, inspected: { ...drawn.inspected, template: {
+      // What its regions may name goes with its root. A page that is one component that
+      // follows refs keeps that component's `live` on its root.
+      const own = { ...drawn, ...(issued.length ? { resources: new Set<object>(issued) } : {}) }
+      const root: TemplateRoot<unknown, unknown> = data === undefined ? own : { ...own, inspected: { ...drawn.inspected, template: {
         routeId: props.routeId,
         getData: data.current,
         getOriginalData: data.original,
@@ -271,11 +274,6 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
         getSearch: () => props.search,
         drawAgain: buildRoot,
       } } }
-      if (issued.length) pageResources.set(root, new Set(issued))
-      // A page that is one component that follows refs: its root is still that component's.
-      if (drawn._tag === "Element" && root._tag === "Element") {
-        for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-      }
       return root
     }
     return buildRoot()
@@ -298,12 +296,8 @@ export function screen<P extends ViewTools = ViewTools>(
 export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<unknown, unknown>) {
   const made = <N, CN>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<N, CN>): TemplateView<P, N, CN> =>
     templates.view((props: TemplateScreen<P>) => {
-      const drawn = draw(props, uiIn(props.services))
-      const root = { ...drawn }
-      if (drawn._tag === "Element" && root._tag === "Element") {
-        for (const live of Option.toArray(Option.fromNullishOr(liveNodes.get(drawn)))) liveNodes.set(root, live)
-      }
-      return root
+      // Its own root: a component's that follows refs keeps its `live`.
+      return { ...draw(props, uiIn(props.services)) }
     })
   return given === undefined ? made : made(given)
 }
