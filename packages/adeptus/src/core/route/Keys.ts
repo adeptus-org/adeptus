@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Match, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, Order, Result } from "effect"
 import { DataKey, type RouteId } from "../Ids"
 import type { CacheKey } from "../store/Store"
 import { key as schemaKey, routeKey } from "../cache/CacheKey"
@@ -7,7 +7,7 @@ import type { InvalidQueryArgs } from "../errors"
 import * as Query from "../query/Query"
 import { synchronousResult } from "../effect/synchronous"
 import type { MountPoint } from "./Mount"
-import type { Values } from "./Schemas"
+import type { SearchSchema, Values } from "./Schemas"
 import type { Source } from "./Queries"
 import type { CacheKeyError } from "./Shapes"
 import type { ErasedSpec } from "./Spec"
@@ -15,8 +15,26 @@ import type { ErasedSpec } from "./Spec"
 // The key of a route's data at an address: its query's entry, its own `key`, or else the
 // address it was loaded at; and the store's key, typed by the schema it is kept with.
 
+/** The search of an address as a key sees it: the fields the route declares, each
+ * once (the first, as the decoder reads it), in order of name. A tracking parameter or
+ * another order is the same data. A route that declares none keeps the whole search:
+ * its load may read the URL itself. */
+const searchOf = (declared: ReadonlySet<string>) => (url: URL): string => {
+  if (declared.size === 0) return url.search
+  const fields = Arr.dedupeWith([...url.searchParams].filter(([name]) => declared.has(name)), ([a], [b]) => a === b)
+  const kept = new URLSearchParams(Arr.sort(fields, Order.mapInput(Order.String, ([name]: readonly [string, string]) => name)))
+  return kept.size === 0 ? "" : `?${kept}`
+}
+
+/** The names of the search fields of these schemas. */
+const fieldsOf = (schemas: ReadonlyArray<SearchSchema>): ReadonlySet<string> =>
+  new Set(schemas.flatMap((schema) => Object.keys(schema.fields)))
+
 /** The address a route itself matched, as a key. */
-const addressKey = (id: RouteId) => (url: URL) => DataKey.make(`${id}:${url.pathname}${url.search}`)
+const addressKey = (id: RouteId, declared: ReadonlySet<string>) => {
+  const search = searchOf(declared)
+  return (url: URL) => DataKey.make(`${id}:${url.pathname}${search(url)}`)
+}
 
 interface Address {
   readonly params: Values
@@ -25,7 +43,7 @@ interface Address {
 }
 
 export const make = (deps: {
-  readonly spec: Pick<ErasedSpec, "key" | "dataSchema">
+  readonly spec: Pick<ErasedSpec, "key" | "dataSchema" | "search">
   readonly source: Source
   /** The descriptor that owns a key it names itself. */
   readonly owner: () => object
@@ -50,7 +68,7 @@ export const make = (deps: {
 
   // Only a named descriptor knows its key before a tree has mounted it.
   const direct = (id: RouteId) => {
-    const atAddress = addressKey(id)
+    const atAddress = addressKey(id, fieldsOf(Arr.fromNullishOr(spec.search)))
     /** Direct callers supply the decoded inputs independently of any match. */
     const cacheKeyEffect = ({ params, search = {}, url }: Address): Effect.Effect<CacheKey<unknown>, InvalidQueryArgs> =>
       Effect.suspend(() => Match.valueTags(source, {
@@ -73,10 +91,10 @@ export const make = (deps: {
 
   // The mounted prefix belongs to a layout. Navigating between children
   // or changing a page's search must not produce a new layout entry.
-  const forMount = ({ id, path, role }: MountPoint) => {
+  const forMount = ({ id, path, role, search }: MountPoint) => {
     const segments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
     const atPrefix = (url: URL) => DataKey.make(`${id}:${url.pathname.split("/").slice(0, segments).join("/") || "/"}`)
-    return keyWith(Bool.match(role === "Page", { onTrue: () => addressKey(id), onFalse: () => atPrefix }))
+    return keyWith(Bool.match(role === "Page", { onTrue: () => addressKey(id, fieldsOf(search)), onFalse: () => atPrefix }))
   }
 
   return { forMount, direct }

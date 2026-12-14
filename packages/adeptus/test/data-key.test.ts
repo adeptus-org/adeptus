@@ -53,6 +53,31 @@ it("derives page, layout and query identities without a key option and keeps the
     headless, layerMemory, Navigation.layerMemory("https://test.local/team/42?tab=feed"),
   )))))
 
+it("keys a page's data by the search fields it declares: undeclared ones and their order make no new entry", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    let loads = 0
+    const list = Route.define({
+      id: "list", search: Schema.Struct({ page: Schema.String, sort: Schema.optional(Schema.String) }),
+      load: ({ search }) => Effect.sync(() => `${search.page}:${++loads}`),
+    })
+    const plain = Route.define({ id: "plain", load: ({ url }) => Effect.succeed(url.search) })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/list", route: list }, { path: "/plain", route: plain }]) })
+    yield* router.firstScreen
+    for (const href of ["/list?page=1", "/list?page=1&utm_source=x", "/list?utm_source=x&page=1", "/list?page=1&page=2"]) {
+      yield* router.navigate(href)
+    }
+    expect(loads).toBe(1)
+    yield* router.navigate("/list?sort=name&page=1")
+    yield* router.navigate("/list?page=1&sort=name")
+    expect(loads).toBe(2)
+    expect(list.cacheKey({ params: {}, search: { page: "1" }, url: new URL("https://test.local/list?utm=1&page=1") }).name)
+      .toBe("list:/list?page=1")
+    // A route that declares no search keeps all of it: its load may read the URL.
+    expect(plain.cacheKey({ params: {}, url: new URL("https://test.local/plain?b=2&a=1") }).name).toBe("plain:/plain?b=2&a=1")
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
+    headless, layerMemory, Navigation.layerMemory("https://test.local/list?page=1"),
+  )))))
+
 it("uses the event's key type across the writer, the store and cache mutations", () => {
   type Identity = Parameters<JournalWriter["Service"]["loader"]>[0]
   type Key = typeof Journal.LoaderStarted.Type.key
