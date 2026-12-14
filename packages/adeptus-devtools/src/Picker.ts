@@ -219,8 +219,9 @@ export interface PickerOptions {
   readonly inspection?: Inspection
   readonly document: Document
   readonly root: Element
-  readonly getSnapshot: () => RouterInspectionSnapshot | null
-  readonly getEvents: () => ReadonlyArray<RouterEvent>
+  /** The router's latest snapshot and the events kept of it, read as the pointer moves. */
+  readonly snapshot: Effect.Effect<RouterInspectionSnapshot | null>
+  readonly events: Effect.Effect<ReadonlyArray<RouterEvent>>
   readonly onPick: (info: PickedElementInfo, element: Element) => void
   readonly onCancel: () => void
 }
@@ -291,6 +292,9 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
         tip.replaceChildren(line1, line2)
       }
 
+      // DOM handlers are where the picker reads what the router knows.
+      const read = () => Effect.runSync(Effect.all({ snapshot: options.snapshot, events: options.events }))
+
       const onMove = (e: PointerEvent) => {
         const target = Option.fromNullOr(document.elementFromPoint(e.clientX, e.clientY)).pipe(
           Option.filter((el) => !el.closest("[data-adeptus-devtools]") && root.contains(el)),
@@ -309,7 +313,8 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
             box.style.height = `${rect.height}px`
             // Preview only needs the route. Defer copying component props,
             // template data and live subscriptions until the actual pick.
-            const info = resolveElement(root, element, options.getSnapshot(), options.getEvents())
+            const { snapshot, events } = read()
+            const info = resolveElement(root, element, snapshot, events)
             return Option.map(Option.fromNullOr(info), info => showTip(info, rect))
           },
         })
@@ -328,9 +333,8 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
             e.stopPropagation()
             const picked = Option.gen(function*() {
               const element = yield* Option.filter(target, node => root.contains(node))
-              const info = yield* Option.fromNullOr(resolveElement(
-                root, element, options.getSnapshot(), options.getEvents(), options.inspection,
-              ))
+              const { snapshot, events } = read()
+              const info = yield* Option.fromNullOr(resolveElement(root, element, snapshot, events, options.inspection))
               return { info, element }
             })
             Option.match(picked, {

@@ -65,7 +65,7 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
     highlightAncestor: request => runCmd(controller?.highlightAncestor(request)),
     popout: Option.none(),
     selectTab: tabId => runCmd(controller?.selectTab(tabId)),
-    setFollowFocused: follow => controller?.setFollowFocused(follow),
+    setFollowFocused: follow => runCmd(controller?.setFollowFocused(follow)),
     dockBack: () => {
       runCmd(controller?.release)
       options.onClose?.()
@@ -126,9 +126,7 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   for (const view of Option.toArray(Option.fromNullOr(document.defaultView))) {
     const onHide = () => Effect.runSync(session.release)
     const onShow = (event: PageTransitionEvent) => {
-      for (const tab of Option.toArray(Option.filter(Option.fromUndefinedOr(session.getSelectedTabId()), () => event.persisted))) {
-        runCmd(session.selectTab(tab))
-      }
+      if (event.persisted) runCmd(Effect.flatMap(session.selectedTabId, Option.match({ onNone: () => Effect.void, onSome: session.selectTab })))
     }
     view.addEventListener("pagehide", onHide)
     view.addEventListener("pageshow", onShow)
