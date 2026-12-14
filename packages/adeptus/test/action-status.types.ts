@@ -68,13 +68,14 @@ const retitle = FormAction.define({
   success: Schema.FiniteFromString,
   error: Schema.String,
 })
-const message = (action: ActionStatus<number>) =>
+const message = (action: ActionStatus<number, string>) =>
   action._tag === "Succeeded" ? `Saved as ${action.result}` : action._tag === "Pending" ? "Saving…" : ""
 const Saved = Page.component({
   uses: { status: RouterStatus },
   follows: ({ status }) => ({ action: status.form(retitle) }),
 }, (_props: {}, _services, ui, { action }) => {
-  expectTypeOf(action).toEqualTypeOf<ActionStatus<number>>()
+  // The contract types both the result and the refusal.
+  expectTypeOf(action).toEqualTypeOf<ActionStatus<number, string>>()
   return ui.el("p", { role: "status" }, message(action))
 })
 export const titled = Page.define({
@@ -82,6 +83,6 @@ export const titled = Page.define({
   actions: { retitle },
   view: (page, ui) => ui.el("form", { method: "post" }, ui.el("button", page.intent("retitle"), "Save"), Saved(ui, {})),
 })
-expectTypeOf(SubscriptionRef.getUnsafe(status.form(retitle))).toEqualTypeOf<ActionStatus<number>>()
+expectTypeOf(SubscriptionRef.getUnsafe(status.form(retitle))).toEqualTypeOf<ActionStatus<number, string>>()
 // @ts-expect-error A form is followed by its FormAction contract, not by an intent's name.
 status.form("retitle")
