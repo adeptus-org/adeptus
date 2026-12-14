@@ -31,11 +31,11 @@ it("derives page, layout and query identities without a key option and keeps the
     const events = yield* journal.events
     const starts = events.filter(e => e._tag === "LoaderStarted")
     const queryKey = yield* settings.keyOfEffect({ id: "42" })
-    const feedKey = "feed:/team/42?tab=feed"
+    const feedKey = "route:feed:/team/42?tab=feed"
     const expected = [
-      ["team", "team:/team/42"],
+      ["team", "route:team:/team/42"],
       ["feed", feedKey],
-      ["feed", "feed:/team/42?tab=activity"],
+      ["feed", "route:feed:/team/42?tab=activity"],
       ["details", queryKey],
     ]
     const encode = Schema.encodeSync(Journal.LoaderStarted)
@@ -71,9 +71,9 @@ it("keys a page's data by the search fields it declares: undeclared ones and the
     yield* router.navigate("/list?page=1&sort=name")
     expect(loads).toBe(2)
     expect(list.cacheKey({ params: {}, search: { page: "1" }, url: new URL("https://test.local/list?utm=1&page=1") }).name)
-      .toBe("list:/list?page=1")
+      .toBe("route:list:/list?page=1")
     // A route that declares no search keeps all of it: its load may read the URL.
-    expect(plain.cacheKey({ params: {}, url: new URL("https://test.local/plain?b=2&a=1") }).name).toBe("plain:/plain?b=2&a=1")
+    expect(plain.cacheKey({ params: {}, url: new URL("https://test.local/plain?b=2&a=1") }).name).toBe("route:plain:/plain?b=2&a=1")
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(
     headless, layerMemory, Navigation.layerMemory("https://test.local/list?page=1"),
   )))))
