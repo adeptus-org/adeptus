@@ -2,7 +2,7 @@ import { Boolean as Bool, Context, Effect, Fiber, Option, Ref, Schema, Scope, Tr
 import { constTrue } from "effect/Function"
 import { cacheOwner } from "../cache/CacheKey"
 import { revokes, type VersionedRead } from "../cache/CacheLookup"
-import { inputsOfRead, type CacheSource, type ReadOptions } from "../cache/CacheContract"
+import { inputsOfRead, type CacheSource, type LentLoad, type ReadOptions } from "../cache/CacheContract"
 import { fromPorts, remainingAt } from "../store/Store"
 import { entryKey, tagOf } from "./Key"
 import { QueryAttempt, type Read } from "./ReadPolicy"
@@ -30,12 +30,16 @@ export type ReadOwner = <A, E, R>(
 
 export const fromLayer: ReadOwner = run => run({})
 
+/** A reader that lends its services to the load it starts. Interrupted, it ends that
+ * load if nobody else waits for it, so `Effect.timeout` or a race around the read
+ * returns as soon as the load's finalizers have run; if other readers wait for it, it
+ * goes on for them, and the reader waits for it to end before its services go. */
 export const fromReader: ReadOwner = run => Effect.suspend(() => {
   // Register synchronously before interruption is possible. Only producers
   // started by this reader can outlive its services. A joiner borrows nothing.
-  const borrowers = new Set<Fiber.Fiber<unknown, unknown>>()
-  return Effect.onInterrupt(run({ onLoad: fiber => borrowers.add(fiber) }),
-    () => Effect.forEach(borrowers, Fiber.await, { discard: true }))
+  const borrowed = new Set<LentLoad>()
+  return Effect.onInterrupt(run({ onLoad: load => borrowed.add(load) }),
+    () => Effect.forEach(borrowed, (load) => Effect.andThen(load.abandon, Fiber.await(load.fiber)), { discard: true }))
 })
 
 export const fresh = (source: CacheSource) => source === "network" || source === "cache"

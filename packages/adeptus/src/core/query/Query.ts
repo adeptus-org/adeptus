@@ -128,6 +128,12 @@ const operations = <Args, A, E, Acquire, Run>(
  * connection, say, released when the Layer closes, after the fetches under way) is a
  * `Service`.
  *
+ * The read that starts a fetch lends it its services; the reads that come while it
+ * runs share it. A read that is interrupted (`Effect.timeout`, a race, a request that
+ * ends) ends the fetch if no other read waits for it, and returns once its finalizers
+ * have run. If others wait, the fetch goes on for them, and the interrupted read waits
+ * for it to end before its services are released. A read that only joined leaves at once.
+ *
  * ```ts
  * export const CatalogList = Query.define("demo/CatalogList", {
  *   args: { q: Schema.String },
