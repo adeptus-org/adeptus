@@ -1,8 +1,7 @@
 import { Boolean as Bool, Cause, Context, Match } from "effect"
 import { ScreenId } from "../../core/Ids"
 import { LoadDefect } from "../../core/errors"
-import type { Inspection, RegionOverrideMode } from "../Inspection"
-import { inspectionContext } from "../InspectMount"
+import { inspectionContext, type Inspection, type RegionOverrideMode } from "../Inspection"
 import { ScreenInspection } from "./ScreenInspection"
 import { trackOutletCause } from "./OutletCause"
 

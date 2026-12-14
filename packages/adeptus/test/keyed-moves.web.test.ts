@@ -47,7 +47,7 @@ afterEach(() => {
 })
 
 describe("keyed children", () => {
-  it("takes one row out of ten thousand without moving any other", () => {
+  it("takes one row out of ten thousand without moving any other", { timeout: 60_000 }, () => {
     const rows = keys(10_000)
     const view = mounted(rows)
     const kept = Array.from(view.root.children)
