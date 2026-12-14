@@ -24,7 +24,10 @@ export interface DispatchOptions {
 }
 
 const defaultPrefixes = ["/api", "/_data"]
-const asset = /^\/(?:@|src\/|assets\/|node_modules\/)|\.[a-z0-9]+$/i
+/** Vite's and the build's own files: never a page. */
+const buildFile = /^\/(?:@|src\/|assets\/|node_modules\/)/
+/** A last segment with an extension, as a file has: `/robots.txt`, or a page's `/docs/v1.2`. */
+export const fileLike = (path: string) => /\.[a-z0-9]+$/i.test(path)
 
 type Target = "endpoint" | "document" | "pass"
 
@@ -37,8 +40,12 @@ export const targetFor = (
     Match.withReturnType<Target>(),
     Match.when(path => (options.apiPrefixes ?? defaultPrefixes).some(prefix => matchesPrefix(path, prefix)) ||
       entry?.apiPrefixes?.some(prefix => matchesPrefix(path, prefix)) === true, () => "endpoint"),
-    Match.when(path => asset.test(path), () => "pass"),
+    Match.when(path => buildFile.test(path), () => "pass"),
     Match.when(() => method !== "GET" && method !== "HEAD", () => "endpoint"),
+    // A file-like path is a document only for a browser asking for HTML by name: an
+    // image or a script asks for */* too. Hosts serve a file of that name first.
+    Match.when(path => fileLike(path), () =>
+      listed(Accept, accept ?? "").some(type => type === "text/html") ? "document" : "pass"),
     Match.when(() => listed(Accept, accept ?? "*/*").some(type => type === "text/html" || type === "*/*"), () => "document"),
     Match.orElse(() => "pass"),
   )
