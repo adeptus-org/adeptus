@@ -24,7 +24,8 @@
     "examples/supply",
     "examples/supply/cloud/api",
     "examples/weather",
-    "examples/orbit"
+    "examples/orbit",
+    "examples/tasks"
   ],
   "scripts": {
     "prepare": "vp run build:framework",
@@ -35,7 +36,7 @@
     "typecheck": "tsc --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
     "check:agents": "node scripts/check-agent-recipes.mjs",
     "check": "vp run lint --quiet && vp run typecheck && vp run check:agents && vp test run",
-    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs",
+    "lint": "vp lint vite.config.ts packages examples/docs examples/orbit examples/playground examples/market examples/supply examples/tasks scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs",
     "fmt": "vp fmt",
     "dev": "vp -C examples/playground dev",
     "dev:docs": "vp -C examples/docs run dev",
