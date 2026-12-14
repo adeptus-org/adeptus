@@ -101,8 +101,8 @@ if (import.meta.hot) {
 
 export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean) => `
 ${application}
-import { addressRenderIds, createServerEntry, RenderIds } from "@adeptus/core/server"
-import { Layer } from "effect"
+import { createServerEntry } from "@adeptus/core/server"
+${staticSite ? 'import { addressRenderIds, RenderIds } from "@adeptus/core/server"\nimport { Layer } from "effect"' : ""}
 const entry = createServerEntry(app, {
   queries,
   requireEveryForm: ${everyForm},
