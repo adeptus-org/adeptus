@@ -190,13 +190,15 @@ For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes
 
 Use `{ add: { nativeRedirect: "/cart" } }` when JavaScript opens a cart drawer in place and a native POST should open the cart page. `nativeRedirect` accepts the same values as `redirect` and overrides it only for native forms.
 
-Without an explicit redirect, a native form returns to its URL. An enhanced form stays on the current screen and revalidates its data. To restore a form's initial field values after a successful submission, put `ref: Page.resetOnSuccess()` on its submit button.
+Without an explicit redirect, a native form returns to its URL. An enhanced form stays on the current screen and revalidates its data. A form keeps its fields by default. To restore the initial field values after a successful submission, opt in on the submit button.
 
 ```ts
-ui.el("button", { ...page.intent("rename"), ref: Page.resetOnSuccess() }, "Save")
+import { Form } from "@adeptus/core/web"
+
+ui.el("button", { ...page.intent("rename"), ref: Form.resetOnSuccess() }, "Save")
 ```
 
-This ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
 
 ### Observe a form or follow a link
 
