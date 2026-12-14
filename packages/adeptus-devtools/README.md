@@ -40,7 +40,7 @@ Restart a running Vite process after changing its plugin graph. Keep it on a tru
 
 ## Follow a form submission
 
-Server timing is off by default. To enable it alongside the generated panel, set `adeptus({ devtools: { actions: true } })` in `vite.config.ts` and restart Vite. Submit a form with JavaScript enabled on the local Node dev server. Only enhanced POST requests on loopback can receive the timing header. Preview, Workers and custom hosts omit it.
+Server timing is off by default. To enable it alongside the generated panel, set `adeptus({ devtools: { actions: true } })` in `vite.config.ts` and restart Vite. Submit a form with JavaScript enabled on the local Node dev server. Only enhanced POST requests on loopback can receive the timing header. Preview, Workers and custom hosts omit it. A `src/entry.server.ts` of your own passes `actionTimings: import.meta.env.DEV` to `createServerEntry`.
 
 In **Timeline**, select the action marked **Server**. The row measures the browser's entire submission. **Server timing** shows how much time the server spent on each recorded phase, relative to the start of its own request. Overlapping bars can represent work inside the handler. Use **Isolate chain** to follow the submission through optimistic updates and any linked refreshes. In `get_trace` and `get_chain`, look for `server` on the final `ActionRun`.
 
