@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, Option, Stream, SubscriptionRef } from "effect"
-import { heldAfter } from "../../core/effect/refs"
 import { aborted } from "../../core/effect/signals"
+import { followedAfter } from "../view/Followers"
 import { heldNow, resolveUses } from "../view/ViewServices"
 import type { Follows, HeldBy, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
 import { componentTemplateMeta, inspectedValue } from "./Inspect"
@@ -17,7 +17,7 @@ export const levelOf = Symbol("adeptus/template/level")
 /** A ref as an element follows it: told of each value after the one it was drawn
  * with, until the element is a component's no longer. */
 const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Following => (tools, changed, until) =>
-  tools.run(Effect.raceFirst(Stream.runForEach(heldAfter(ref, drawn), () => Effect.sync(changed)), aborted(until)))
+  tools.run(Effect.raceFirst(Stream.runForEach(followedAfter(tools.services, ref, drawn, until), () => Effect.sync(changed)), aborted(until)))
 
 type ComponentKey = { readonly key?: string | number }
 /** A draw cannot require a prop that the renderer consumes before the call. */
