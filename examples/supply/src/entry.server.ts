@@ -24,7 +24,7 @@ const cartAction = (intent: "add" | "update", method: "POST" | "PATCH") =>
         body: JSON.stringify(input),
       }),
     {
-      redirect: "/cart",
+      nativeRedirect: "/cart",
       errorStatus: (error) => error.status,
       fields: ["slug", "variantId", "quantity", "lineId", "sendOn"],
     },

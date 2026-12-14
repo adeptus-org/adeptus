@@ -188,6 +188,8 @@ export default ServerActions.forPage(newIssue, {
 
 For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
 
+Use `{ add: { nativeRedirect: "/cart" } }` when JavaScript opens a cart drawer in place and a native POST should open the cart page. `nativeRedirect` accepts the same values as `redirect` and overrides it only for native forms.
+
 Without an explicit redirect, a native form returns to its URL. An enhanced form stays on the current screen and revalidates its data. To restore a form's initial field values after a successful submission, put `ref: Page.resetOnSuccess()` on its submit button.
 
 ```ts

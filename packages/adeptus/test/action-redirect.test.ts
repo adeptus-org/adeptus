@@ -59,6 +59,20 @@ it.each([false, true])("rejects invalid destinations on the server (enhanced: %s
   }
 })
 
+it("can redirect native forms while enhanced forms revalidate in place", async () => {
+  const nativeRedirect = vi.fn(({ id }: { id: number }) => "/issues/" + id)
+  const actions = ServerActions.forPage(editor, { create: write }, { create: { nativeRedirect } })
+  const entry = createServerEntry(app, { actions })
+  const enhanced = await entry.handleRequest(post(true))
+  expect(enhanced?.status).toBe(200)
+  expect(enhanced?.headers.has("location")).toBe(false)
+  expect(nativeRedirect).not.toHaveBeenCalled()
+  const native = await entry.handleRequest(post(false))
+  expect(native?.status).toBe(303)
+  expect(native?.headers.get("location")).toBe("/issues/42")
+  expect(nativeRedirect).toHaveBeenCalledOnce()
+})
+
 it("rejects a foreign Location even on a valid enhanced success", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ _tag: "Success", value: { id: "42" } }, {
     headers: { "content-type": accept, location: "https://other.test/" },
