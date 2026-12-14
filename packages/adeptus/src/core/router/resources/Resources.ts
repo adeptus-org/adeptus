@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, FiberSet, Match, MutableRef, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, Match, MutableRef, Option, Result, Scope } from "effect"
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import * as RouterTiming from "../../inspector/RouterTiming"
@@ -64,7 +64,7 @@ export const make = Effect.fnUntraced(function*() {
   const clock = yield* Clock.Clock
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
-  const { now, modify, publishWith, screenFibers } = yield* ScreenState
+  const { now, modify, publishWith, behindScreen } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { mountOwner, liveOwner } = yield* Owners
   const { readKey, read } = yield* KeyReads
@@ -220,7 +220,7 @@ export const make = Effect.fnUntraced(function*() {
         Effect.succeed(storable),
       ),
     )
-    const load = Effect.forEach(loads, (job) => FiberSet.run(screenFibers, job), { discard: true })
+    const load = Effect.forEach(loads, (job) => behindScreen(job), { discard: true })
     return { screen, start: Effect.andThen(persistHeld, load) }
   })
 
@@ -336,7 +336,7 @@ export const make = Effect.fnUntraced(function*() {
   })
 
   const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) =>
-    Effect.forEach(jobs, (job) => FiberSet.run(screenFibers, job), { discard: true })
+    Effect.forEach(jobs, (job) => behindScreen(job), { discard: true })
 
   const reconcileResources = Effect.fn("Router.reconcileResources")(function*(part: Part, url: URL, page: Option.Option<ScreenId>,
     data: unknown, currentRead: () => boolean) {
@@ -435,7 +435,7 @@ export const make = Effect.fnUntraced(function*() {
       Effect.catchCause(reportDrawFailure),
     )
     return Option.match(page, {
-      onNone: () => FiberSet.run(screenFibers, checked),
+      onNone: () => behindScreen(checked),
       onSome: () => Effect.forkIn(checked, generation().scope),
     })
   }

@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Effect, Filter, Match as Matching, MutableRef, Option, Scope, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Filter, Match as Matching, Option, Scope, Stream } from "effect"
 import * as Query from "../../query/Query"
 import type { Chain } from "../../route/Route"
 import { isRouteQuery, readsOnServer } from "../../query/RouteQuery"
@@ -63,7 +63,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
     )
 
   const mine = (shipped: Hydrate) => Effect.map(session.current,
-    current => current === shipped.identity && MutableRef.get(identity) === shipped.identity)
+    current => current === shipped.identity && identity() === shipped.identity)
   const onceValue = (shipped: Hydrate, key: string, asked: DataContract, datum: InitialDatum) =>
     Effect.flatMap(Clock.currentTimeMillis, now => acceptOnce(key, asked, datum, shipped.receivedAt ?? now, mine(shipped)))
 
@@ -135,7 +135,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
             receivedAt: Option.some(late.receivedAt ?? now),
             ...(late.serverMillis !== undefined && { serverMillis: late.serverMillis }),
           })),
-        Effect.sync(() => late.render === delivery.render && late.identity === shipped.identity && late.identity === MutableRef.get(identity)),
+        Effect.sync(() => late.render === delivery.render && late.identity === shipped.identity && late.identity === identity()),
       )
     // Once the response has ended (or was cut, or this session is no longer the one it
     // was for), what never came is released, and loaded as any other.
@@ -146,7 +146,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
   })
 
   // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
-  for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === MutableRef.get(identity)))) {
+  for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === identity()))) {
     yield* Effect.when(adoptFirst(forClient(shipped)), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
     for (const delivery of Option.toArray(lateDelivery(shipped))) yield* reserveLate(shipped, delivery)
   }

@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, FiberSet, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { fromPorts, remainingAt } from "../../store/Store"
 import { EngineConfig } from "../Config"
@@ -44,7 +44,7 @@ export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
   const store = yield* fromPorts
-  const { screenFibers } = yield* ScreenState
+  const { behindScreen } = yield* ScreenState
   const { read } = yield* KeyReads
   const { startResources, bindResources, shownOver } = yield* ScreenResources
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
@@ -193,7 +193,7 @@ export const make = Effect.fnUntraced(function*() {
       held: levels.map((level) => level.screen),
       /** Confirmation starts only once a failure can be drawn at this level. */
       recheck: levels.filter(({ source }) => loadedAgain[source]),
-      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
+      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => behindScreen(job), { discard: true }),
       early,
       // A layout under the same key may have been the read that found it in the
       // store; the page then says where its data came from, not that memory had it.

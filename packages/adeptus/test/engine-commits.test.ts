@@ -2,7 +2,7 @@
 // layer. The screen, the drawing and the operations are the real pieces; the branches,
 // the keys followed and the pending changes are stand-ins that only say when they are
 // asked. What is looked at is the order a drawn commit keeps, and what one overtaken does.
-import { Effect, Layer, Option, Queue, Ref, Result } from "effect"
+import { Effect, Layer, Option, Queue, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../src/core/errors"
 import { NavigationId } from "../src/core/Ids"
@@ -86,10 +86,10 @@ it("draws a commit, then mounts its levels, catches its keys up, then its pendin
 it("draws nothing for a commit a newer navigation overtook, and tells it it was stopped", () =>
   run((log) => Effect.gen(function*() {
     const commits = yield* CommitSteps
-    const { now, shown } = yield* ScreenState
+    const { now, claimScreen } = yield* ScreenState
     const { notFound } = yield* ScreenNames
     const before = now().screen
-    yield* Ref.set(shown, 2)
+    yield* claimScreen(NavigationId.make(2))
     const commit = commits(request, NavigationId.make(1), Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))
     expect(yield* commit.render).toBe("superseded")
     expect(now().screen).toBe(before)
