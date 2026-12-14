@@ -20,6 +20,7 @@ import * as Expiries from "./Expiries"
 import { HistoryMoves } from "./Moves"
 import { NavigationOperations } from "./Operations"
 import * as Redirects from "./Redirects"
+import * as Preloads from "./Preloads"
 import { ScreenState } from "../screen/Screens"
 import * as Underway from "./Underway"
 import { NavigationsUnderway } from "./Underway"
@@ -215,7 +216,7 @@ export class RouterNavigations extends Context.Service<RouterNavigations, Naviga
 
 /** The navigations, with every capability they use: built for this router only, each
  * capability once (a layer is built once however many pieces need it), none seen outside. */
-export const layer = Layer.effect(RouterNavigations, make()).pipe(
+export const layer = Layer.merge(Layer.effect(RouterNavigations, make()), Preloads.layer).pipe(
   Layer.provide(Destinations.layer),
   Layer.provide(Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
   Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),

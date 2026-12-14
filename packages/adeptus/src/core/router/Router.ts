@@ -37,6 +37,7 @@ import * as PendingChanges from "./actions/PendingChanges"
 import * as Availability from "./reads/Availability"
 import * as Hydration from "./firstscreen/Hydration"
 import * as Navigations from "./navigation/Navigations"
+import * as Preloads from "./navigation/Preloads"
 import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as Config from "./Config"
@@ -175,6 +176,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const loads = Context.get(pieces, Loads.KeyReads)
   const resources = Context.get(pieces, Resources.ScreenResources)
   const navigations = Context.get(pieces, Navigations.RouterNavigations)
+  const { preload } = Context.get(pieces, Preloads.Preloads)
   const { firstRedirect } = navigations
 
   // Actions receive the services of their own branch.
@@ -276,6 +278,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
         Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
       )
     }),
+    preload: (raw) => Option.match(parseUrl(raw), { onNone: () => Effect.void, onSome: preload }),
     back: Effect.sync(() => backend.traverse(-1)),
     forward: Effect.sync(() => backend.traverse(1)),
     urlAt: backend.urlAt,
