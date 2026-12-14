@@ -36,6 +36,7 @@ it("serves only built files, keeps the shell private and uses the public origin 
     clientDir: pathToFileURL(clientDir), port: 0, host: "127.0.0.1", origin: publicOrigin,
   })
   const origin = "http://127.0.0.1:" + server.port
+  expect(server.url).toBe(publicOrigin + "/")
   try {
     const page = await fetch(origin + "/about?q=1")
     expect(await page.text()).toBe("<main>https://example.org/about?q=1</main>")

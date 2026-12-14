@@ -123,7 +123,7 @@ const server = await serve(entry, {
   clientDir: new URL("../client/", import.meta.url),
   apiPrefixes: ${JSON.stringify(apiPrefixes)},
 })
-console.log("Adeptus listening on port " + server.port)
+console.log("Adeptus listening on port " + server.port + ": " + server.url)
 const close = () => server.close().catch(error => {
   console.error(error)
   process.exitCode = 1

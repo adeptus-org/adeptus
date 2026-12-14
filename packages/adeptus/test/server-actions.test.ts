@@ -43,6 +43,23 @@ it("dispatches the native action once after authorization and returns an editabl
   expect(write.mock.calls).toEqual([[42, "Comets"]])
 })
 
+it("takes localhost, 127.0.0.1 and [::1] on the same port as one loopback origin", async () => {
+  const write = vi.fn((id: number, title: string) => Effect.succeed(id + "/" + title))
+  const run = (url: string, from: HeadersInit) => Effect.runPromise(dispatch(new Request(url + "/books/42", {
+    method: "POST", headers: { "x-user": "reader", ...from }, body: new URLSearchParams({ title: "Comets", intent: "rename" }),
+  })).pipe(Effect.provideService(Writer, write)))
+  expect((await run("http://127.0.0.1:3000", { origin: "http://localhost:3000" })).status).toBe(303)
+  expect((await run("http://localhost:3000", { origin: "http://[::1]:3000" })).status).toBe(303)
+  expect((await run("http://127.0.0.1:3000", { referer: "http://localhost:3000/books/42" })).status).toBe(303)
+  for (const origin of ["http://localhost:3001", "https://localhost:3000", "http://example.test:3000", "null"]) {
+    const refused = await run("http://127.0.0.1:3000", { origin })
+    expect(refused.status).toBe(403)
+    expect(await refused.text()).toContain("http://127.0.0.1:3000")
+  }
+  expect((await run("https://forms.test", { origin: "http://localhost" })).status).toBe(403)
+  expect(write).toHaveBeenCalledTimes(3)
+})
+
 it("uses the declared codecs for enhanced success and domain failure", async () => {
   let writes = 0
   const write = (id: number, title: string) => {

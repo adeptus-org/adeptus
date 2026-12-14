@@ -18,8 +18,18 @@ export interface ServeOptions extends DispatchOptions {
   readonly port?: number
   /** Defaults to HOST or 127.0.0.1. */
   readonly host?: string
-  /** Public origin used by redirects and actions. Set ORIGIN behind a proxy. */
+  /** Public origin used by redirects and the same-origin check of form actions.
+   * Defaults to ORIGIN, or the listener's own address. On a loopback listener
+   * `localhost`, `127.0.0.1` and `[::1]` are the same origin. Set ORIGIN behind a
+   * proxy, or forms submitted from the public address are refused with a 403. */
   readonly origin?: string
+}
+
+export interface Served {
+  readonly port: number
+  /** The origin requests are answered for: what to open in a browser. */
+  readonly url: string
+  readonly close: () => Promise<void>
 }
 
 /** Only serve regular files found at startup. The URL never becomes a disk path. */
@@ -45,7 +55,7 @@ async function clientAssets(directory: string) {
 
 /** Serve a built Adeptus app without starting Vite. Closing the listener drains
  * active responses before disposing the server entry's services. */
-export async function serve(entry: ServerEntry, options: ServeOptions): Promise<{ port: number; close: () => Promise<void> }> {
+export async function serve(entry: ServerEntry, options: ServeOptions): Promise<Served> {
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
   const port = options.port ?? Number(process.env.PORT ?? 3000)
   const origin = options.origin ?? process.env.ORIGIN
@@ -105,7 +115,7 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
     if (!address || typeof address === "string") throw new Error("Expected a listening TCP server")
     if (!origin) base.port = String(address.port)
     let closing: Promise<void> | undefined
-    return { port: address.port, close: () => closing ??= shutdown() }
+    return { port: address.port, url: base.href, close: () => closing ??= shutdown() }
   } catch (error) {
     await shutdown()
     throw error
