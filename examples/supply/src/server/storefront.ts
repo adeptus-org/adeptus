@@ -92,6 +92,7 @@ export function storefront(platform: Platform): ServerEntry {
     apiPrefixes: [...entry.apiPrefixes, ...prefixes],
     pages: entry.pages,
     dispose: entry.dispose,
+    revalidate: entry.revalidate,
     async render(request, template) {
       const shopper = asShopper(request)
       return issue(await entry.render(shopper.request, template), shopper.fresh, new URL(request.url))
