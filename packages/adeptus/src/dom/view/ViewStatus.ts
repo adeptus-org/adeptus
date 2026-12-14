@@ -17,7 +17,12 @@ const idle: Shown = { _tag: "Idle" }
  * succeeded, and what to tell when it failed. */
 const runShown: { readonly [S in ActionRunStatus]: (run: Run) => Shown } = {
   pending: (run) => ({ _tag: "Pending", input: run.input }),
-  error: (run) => ({ _tag: "Failed", message: run.error?.message ?? "" }),
+  error: (run) => ({
+    _tag: "Failed",
+    message: run.error?.message ?? "",
+    issues: run.error?._tag === "InvalidActionInput" ? run.error.issues ?? [] : [],
+    refusal: run.error?._tag === "ActionFailed" ? Option.some(run.error.error) : Option.none(),
+  }),
   done: (run) => ({ _tag: "Succeeded", input: run.input, result: run.result }),
 }
 
