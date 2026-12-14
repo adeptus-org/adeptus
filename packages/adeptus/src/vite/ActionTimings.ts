@@ -22,12 +22,19 @@ function direct(url: URL, socket: Socket, names: Iterable<string>) {
 
 // Vite middlewares run before the built-in Host check. The local CLI has no
 // Origin, but an Origin supplied by a browser must match this exact listener.
-export function privateBridge({ socket, headers }: IncomingMessage) {
+export function privateBridge({ socket, headers }: Pick<IncomingMessage, "socket" | "headers">) {
   if (!headers.host) return false
   const protocol = "encrypted" in socket && socket.encrypted ? "https:" : "http:"
   const url = URL.parse(protocol + "//" + headers.host)
   return !!url && url.host === headers.host.toLowerCase() &&
     direct(url, socket, Object.keys(headers)) && (!("origin" in headers) || headers.origin === url.origin)
+}
+
+/** A request for the devtools bridge or MCP endpoint that does not come from this
+ * machine's loopback listener: refused, whatever host Vite listens on. */
+export function bridgeRefused(req: Pick<IncomingMessage, "url" | "socket" | "headers">) {
+  const path = URL.parse(req.url ?? "", "http://localhost")?.pathname
+  return path !== undefined && /^\/__adeptus\/(?:mcp|devtools)(?:\/|$)/.test(path) && !privateBridge(req)
 }
 
 /** Only an enhanced same-origin form on the local development socket.
