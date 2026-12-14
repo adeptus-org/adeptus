@@ -122,7 +122,7 @@ describe("guards", () => {
       yield* settle(router)
       expect(memory.entries()).toEqual(["/login"])
       expect(router.snapshot().screen.routeId).toBe("login")
-      expect(router.redirected()).toBe("/login")
+      expect(router.redirected()).toEqual({ href: "/login", status: 302 })
     }))
   })
 

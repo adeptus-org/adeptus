@@ -5,6 +5,7 @@ import type { Decision, NavigationRequest } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import { HistoryMoves } from "./Moves"
+import type { RedirectStatus } from "../../route/Redirect"
 import { NavigationsUnderway } from "./Underway"
 import { NavigationOperations } from "./Operations"
 
@@ -15,34 +16,47 @@ import { NavigationOperations } from "./Operations"
 /** How many redirects in a row a navigation follows before it is a failure. */
 export const MAX_REDIRECTS = 5
 
+/** Where a redirect leads, resolved against the address it was met at, and the HTTP
+ * status a server answers it with. */
+export interface Led {
+  readonly to: URL
+  readonly status: RedirectStatus
+}
+
+/** Where the first screen led instead, for a server to answer with. */
+export interface FirstRedirect {
+  readonly href: string
+  readonly status: RedirectStatus
+}
+
 /** How a guard's or a load's redirect leads elsewhere. */
 export interface Redirects {
-  /** The decision that leads a navigation on to `to`, its `redirects`-th redirect in a
+  /** The decision that leads a navigation on to `led.to`, its `redirects`-th redirect in a
    * row (this one counted). */
-  readonly follow: (request: NavigationRequest, id: NavigationId, redirects: number, to: URL) => Effect.Effect<Decision>
+  readonly follow: (request: NavigationRequest, id: NavigationId, redirects: number, led: Led) => Effect.Effect<Decision>
   /** Where a guard or loader led the document's first screen instead, if one did: read
    * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
-  readonly firstRedirect: () => Option.Option<string>
+  readonly firstRedirect: () => Option.Option<FirstRedirect>
 }
 
 export const make = Effect.fnUntraced(function*() {
   const { claims, server: render } = yield* EngineConfig
   /** Where a guard or loader led the document's first screen instead, if one did: read
    * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
-  const firstRedirect = MutableRef.make(Option.none<string>())
+  const firstRedirect = MutableRef.make(Option.none<FirstRedirect>())
   const moves = yield* HistoryMoves
   const underway = yield* NavigationsUnderway
   const { redirect, settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const backend = yield* Navigation
 
   /** `redirects` counts this one. */
-  const follow = (request: NavigationRequest, id: NavigationId, redirects: number, to: URL): Effect.Effect<Decision> =>
+  const follow = (request: NavigationRequest, id: NavigationId, redirects: number, { to, status }: Led): Effect.Effect<Decision> =>
     Effect.gen(function*() {
       const first = request.initial === true
       // SSR returns Location. A second navigation would run a different branch
       // with the first request's services and transport permissions.
       const server = first && Option.isSome(render)
-      if (first) yield* Effect.sync(() => MutableRef.set(firstRedirect, Option.some(server ? to.href : address(to))))
+      if (first) yield* Effect.sync(() => MutableRef.set(firstRedirect, Option.some({ href: server ? to.href : address(to), status })))
       // The navigation that asked is told once, when the redirect's is drawn.
       yield* redirect(request.info, address(to), redirects)
       // A link (the URL has not moved) goes on to the target, leaving no entry of the

@@ -1,7 +1,6 @@
 import { Effect, Layer, ManagedRuntime, Option } from "effect"
 import type { Loads } from "../core/loads/Loads"
-import { InvalidDeclaration } from "../core/errors"
-import { bindQuery, type Bindable } from "../core/query/QueryEndpoint"
+import type { Bindable } from "../core/query/QueryEndpoint"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import * as Session from "../core/Session"
 import type { Definition } from "../dom/Definition"
@@ -9,9 +8,11 @@ import type { ViewRenderer } from "../dom/DomView"
 import * as Templates from "../renderer/template"
 import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
 import { DocumentShell, marked, type Shell } from "./document/Shell"
+import * as KeptDocuments from "./document/KeptDocuments"
 import type { HandlerOptions } from "./HandlerOptions"
-import { type Authorize, queryHandler } from "./http/QueryRoute"
-import { type Built, requestHandlers } from "./ServerRouter"
+import type { Authorize } from "./http/QueryRoute"
+import type { Built } from "./ServerRouter"
+import { appHandlers } from "./ServerRoutes"
 
 type Platform = Session.SessionIdentity | ViewRenderer
 type Queries = ReadonlyArray<Bindable<unknown, unknown>>
@@ -49,6 +50,12 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     /** Refuse to start when a form declared in a page's `actions` object has no binding in
      * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
     readonly requireEveryForm?: boolean
+    /** Keep in memory, between requests, the documents whose headers say anyone may keep
+     * them (`public` with `s-maxage` or `max-age`, from `headers`): each is served while
+     * fresh, and while within its `stale-while-revalidate` it is served stale and drawn
+     * again behind it. `revalidate(paths)`, or `KeptDocuments` in an action, forgets them
+     * at once. None are kept by default. */
+    readonly keepDocuments?: KeptDocuments.MemoryOptions
   }
 
 /** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
@@ -74,6 +81,9 @@ export interface ServerEntry {
   readonly pages: ReadonlyArray<string>
   readonly render: (request: Request, template: string) => Promise<Response>
   readonly handleRequest: (request: Request, template?: () => Promise<string>) => Promise<Response> | undefined
+  /** Forgets the kept documents of these paths (`keepDocuments`): the next request for
+   * one draws it anew. */
+  readonly revalidate: (paths: ReadonlyArray<string>) => Promise<void>
   /** Releases the application's services once the host has drained its requests. */
   readonly dispose: () => Promise<void>
 }
@@ -144,24 +154,19 @@ export function createServerEntry<
 ): ServerEntry {
   type Required = Needs<Routes, Reads, PR, QR | QA, B>
   const requestLayer = services<Required, A>(options)
-  const runtime = ManagedRuntime.make(Layer.merge(appServices<A>(options), defaults))
+  const kept = Option.match(Option.fromUndefinedOr(options?.keepDocuments), { onNone: () => Layer.empty, onSome: KeptDocuments.memory })
+  const runtime = ManagedRuntime.make(Layer.mergeAll(appServices<A>(options), defaults, kept))
   if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
-  const routes = requestHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
-  const queries = new Map<string, (request: Request) => Effect.Effect<Response, unknown, QR | QA | Built>>()
-  for (const endpoint of options?.queries ?? []) {
-    const { path } = endpoint
-    if (queries.has(path)) throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: path })
-    queries.set(path, endpoint[bindQuery](source => queryHandler(source, options?.queryStatus, options?.authorizeQuery)))
-  }
+  // What `ServerRouter.routes` serves through Effect's HttpRouter, dispatched here
+  // without one: the host has already told documents from endpoints.
+  const served = appHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   return {
-    apiPrefixes: [...queries.keys()],
+    apiPrefixes: served.queryPaths,
     pages: pagesOf(app.tree.mounted),
-    render: (request, template) => runtime.runPromise(routes.document(request).pipe(
-      Effect.provide(DocumentShell.layer(template)),
-    )),
+    render: (request, template) => runtime.runPromise(served.document(request).pipe(Effect.provide(DocumentShell.layer(template)))),
+    revalidate: (paths) => runtime.runPromise(Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths))),
     handleRequest(request, template) {
-      const query = queries.get(new URL(request.url).pathname)
-      const reply = query ? routes.direct(request, query(request)) : routes.action(request, shellOf(template))
+      const reply = Option.getOrUndefined(served.query(request)) ?? served.submit(request, shellOf(template))
       if (reply === undefined) return undefined
       return runtime.runPromise(reply)
     },

@@ -38,5 +38,5 @@ export const app = WebRouter.define({
 
 - Page keys are route IDs. Without an explicit `id`, `Route.tree` derives one from the full path pattern, such as `/projects/:id` or `layout:/projects/:id` for a layout.
 - Callbacks such as `onLoadError` and `actions` infer their types fully here, so no annotation is needed.
-- `tree.href(project, { id })` builds links. `Route.redirect(tree.href(...))` redirects from a `guard`.
+- `tree.href(project, { id })` builds links. `Route.redirect(tree.href(...))` redirects from a `guard` (a 302 on the server); `Route.redirectWith(308)(...)` answers with another status.
 - `AppRouter.layer` provides the router in tests together with `layerMemory`, `Session.anonymous`, `Store.none` and `Renderer.headless`.

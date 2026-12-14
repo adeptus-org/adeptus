@@ -14,6 +14,8 @@ export const entryFor = (transport?: ApiTransport) => createServerEntry(app, {
   requestLayer: request => servicesForRequest(request, transport),
   status: statusForScreen,
   includeJournal: import.meta.env.DEV,
+  // The dev server lets only its own loopback forms ask for their stages' timings.
+  actionTimings: import.meta.env.DEV,
 })
 
 const local = entryFor()

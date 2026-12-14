@@ -145,6 +145,27 @@ it("can handle a download without an Accept header or an HTML shell", async () =
   expect(render).not.toHaveBeenCalled()
 })
 
+it("shares an import between overlapping requests, reports a disposer that fails, and refuses requests once closed", async () => {
+  const broken = new Error("pool would not close")
+  const report = vi.fn()
+  let imports = 0
+  const gate = Promise.withResolvers<void>()
+  const host = entryHost(async () => {
+    imports++
+    await gate.promise
+    return { render: () => new Response("ssr"), dispose: () => Promise.reject(broken) }
+  }, report)
+  const seen: Array<unknown> = []
+  const both = Promise.all([host.use(async (entry) => { seen.push(entry.dispose) }), host.use(async (entry) => { seen.push(entry.dispose) })])
+  gate.resolve()
+  await both
+  expect(imports).toBe(1)
+  expect(seen[0]).toBe(seen[1])
+  await host.close()
+  expect(report).toHaveBeenCalledWith(broken)
+  await expect(host.use(async () => {})).rejects.toThrow("Server entry has closed")
+})
+
 it("holds replaced services until the last stream closes, including during shutdown", async () => {
   const first = vi.fn()
   const last = vi.fn()

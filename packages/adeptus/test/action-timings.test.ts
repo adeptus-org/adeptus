@@ -1,10 +1,10 @@
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, type Exit, Layer, Schema, Tracer } from "effect"
 import { expect, it } from "vitest"
 import { FormAction } from "../src"
 import { header, limit, timingFrom } from "../src/core/journal/ActionTiming"
 import { actionMediaType } from "../src/core/route/FormAction"
 import { createServerEntry, ServerActions } from "../src/server"
-import { eligible, localHost, observe } from "../src/vite/ActionTimings"
+import { eligible, localHost, unlessEligible } from "../src/vite/ActionTimings"
 import { App, Page } from "../src/web"
 
 const origin = "http://localhost:5173"
@@ -50,19 +50,18 @@ const editor = Page.define({
   view: (_, ui) => ui.el("form", {}),
 })
 const app = App.define({ pages: [editor] })
-const entry = createServerEntry(app, {
+const options = {
   actions: ServerActions.forPage(editor, {
     save: ({ input }) => Effect.flatMap(User, name =>
       ServerActions.measure(name === "second" ? "external" : "database",
         input.name === "refused" ? Effect.fail("private") : Effect.succeed(true))),
   }),
-  requestLayer: request => Layer.succeed(User, request.headers.get("x-test") ?? "private"),
-})
+  requestLayer: (request: Request) => Layer.succeed(User, request.headers.get("x-test") ?? "private"),
+}
+const entry = createServerEntry(app, { ...options, actionTimings: true })
 
 async function inspect(request: Request) {
-  const finish = observe(request)
   const response = (await entry.handleRequest(request))!
-  finish(response)
   const raw = response.headers.get(header)
   expect(raw).not.toMatch(/private|name|cookie|edit|account|save|query|refused|hidden/i)
   expect(response.headers.get("cache-control")).toContain("no-store")
@@ -71,8 +70,12 @@ async function inspect(request: Request) {
 }
 
 it("correlates each response independently and only describes work that ran", async () => {
-  // HTTP headers alone cannot activate the observer in a standalone entry.
-  expect((await entry.handleRequest(post()))?.headers.has(header)).toBe(false)
+  // The header alone tells nothing of an entry not built to.
+  expect((await createServerEntry(app, options).handleRequest(post()))?.headers.has(header)).toBe(false)
+  // The dev host lets only its own loopback requests ask.
+  expect((await entry.handleRequest(unlessEligible(post(), { socket: { ...socket, remoteAddress: "192.0.2.4" } }, true)))?.headers.has(header)).toBe(false)
+  expect((await entry.handleRequest(unlessEligible(post(), { socket }, false)))?.headers.has(header)).toBe(false)
+  expect((await entry.handleRequest(unlessEligible(post(), { socket }, true)))?.headers.has(header)).toBe(true)
   const [ok, failed, denied, invalid, malformed] = await Promise.all([
     inspect(post()), inspect(post("refused", { "x-test": "second" })),
     inspect(post("private", { "x-test": "blocked" })), inspect(post("")),
@@ -83,4 +86,24 @@ it("correlates each response independently and only describes work that ran", as
   expect(malformed).toEqual({ status: 400, phases: ["services", "match", "body", "release"] })
   expect(denied).toEqual({ status: 403, phases: ["services", "match", "body", "guard", "release"] })
   expect(invalid).toEqual({ status: 422, phases: ["services", "match", "body", "guard", "validation", "release"] })
+})
+
+it("reads the timings from the spans the app's own tracer still receives", async () => {
+  const ended: Array<string> = []
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options)
+      return Object.assign(span, {
+        end: (time: bigint, exit: Exit.Exit<unknown, unknown>) => {
+          ended.push(options.name)
+          Tracer.NativeSpan.prototype.end.call(span, time, exit)
+        },
+      })
+    },
+  })
+  const traced = createServerEntry(app, { ...options, actionTimings: true, appLayer: Layer.succeed(Tracer.Tracer, tracer) })
+  const response = (await traced.handleRequest(post()))!
+  expect(timingFrom(response.headers.get(header))?.phases.map((part) => part.phase)).toContain("handler")
+  expect(ended).toEqual(expect.arrayContaining(["Adeptus.stage.handler", "Adeptus.stage.database", "Adeptus.action"]))
+  await traced.dispose()
 })

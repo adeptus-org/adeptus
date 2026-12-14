@@ -73,7 +73,7 @@ describe("a load that redirects", () => {
     return run("/items/old", made, (router, memory) => Effect.gen(function*() {
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen.href).toBe("/items/new"))
       expect(memory.entries()).toEqual(["/items/new"])
-      expect(router.redirected()).toBe("/items/new")
+      expect(router.redirected()).toEqual({ href: "/items/new", status: 302 })
     }))
   })
 

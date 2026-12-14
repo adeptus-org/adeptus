@@ -2,6 +2,7 @@ import { Boolean as Bool } from "effect"
 import { matchesPrefix } from "../../http/Prefix"
 
 export { queryRoute, type Authorize } from "./QueryRoute"
+export { eventRoute, type EventRequest, type EventRouteOptions, type ServerEvent } from "./EventRoute"
 
 /** A Web handler with its part of the URL space: what a server entry exports beside
  * `render`. Its `apiPrefixes` tell the host which paths are never documents. */

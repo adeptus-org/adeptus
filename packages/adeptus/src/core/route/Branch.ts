@@ -1,7 +1,7 @@
 import { Boolean as Bool, Cause, Context, Effect, Layer, Option, Schema, Scope } from "effect"
 import { appServices } from "../effect/services"
 import type { MountedGuard, MountedProvider } from "./BranchSpec"
-import { Redirect } from "./Redirect"
+import { Redirect, type RedirectStatus } from "./Redirect"
 import type { Values } from "./Schemas"
 import type { MountedRoute } from "./Shapes"
 
@@ -12,7 +12,7 @@ type BranchPhase = typeof BranchPhase.Type
  * attributed to the level whose guard or Layer failed. */
 export type BranchOutcome<Services = never> =
   | { readonly _tag: "Open"; readonly context: Context.Context<Services> }
-  | { readonly _tag: "Redirect"; readonly href: string; readonly at: MountedRoute }
+  | { readonly _tag: "Redirect"; readonly href: string; readonly status: RedirectStatus; readonly at: MountedRoute }
   | { readonly _tag: "Refused"; readonly phase: BranchPhase; readonly at: MountedRoute; readonly cause: Cause.Cause<unknown> }
 
 /** One matched level with its address decoded. */
@@ -88,6 +88,6 @@ export const openRequestBranch = Effect.fn("Route.openRequestBranch")(function*<
 /** Guards and Layer acquisitions can both redirect or refuse entry. */
 const stopped = (phase: BranchPhase, at: MountedRoute, cause: Cause.Cause<unknown>): Stopped =>
   Option.match(Option.filter(Cause.findErrorOption(cause), Schema.is(Redirect)), {
-    onSome: (redirect) => ({ _tag: "Redirect", href: redirect.href, at }),
+    onSome: (redirect) => ({ _tag: "Redirect", href: redirect.href, status: redirect.status, at }),
     onNone: () => ({ _tag: "Refused", phase, at, cause }),
   })
