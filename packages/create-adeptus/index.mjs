@@ -1,10 +1,19 @@
 #!/usr/bin/env node
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, resolve } from "node:path"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { stdin, stdout } from "node:process"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
-import pkg from "./package.json" with { type: "json" }
+
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"))
+
+// The Node versions every dependency of a project supports: Vite+ and Vitest
+// for all templates, plus the Cloudflare CLI for the Worker.
+const engines = {
+  node: "^22.18.0 || ^24.11.0 || >=26.0.0",
+  cloudflare: "^22.23.0 || ^24.22.0 || ^26.12.0",
+}
+const nodeRange = template => template === "cloudflare" ? engines.cloudflare : engines.node
 
 const usage = `npm create adeptus@latest <folder> -- --template <name>
 npx create-adeptus@latest <folder> --template <name>
@@ -16,19 +25,26 @@ Choose a new or empty directory. Omit the template to choose interactively.
   spa         Browser-only app with an index.html fallback
   cloudflare  Server rendering on Cloudflare Workers with static assets
 
-Requires Node.js ${pkg.engines.node}. Run npm install and npm run dev in the new directory.`
+Requires Node.js ${engines.node} (${engines.cloudflare} for cloudflare).
+Then run cd <folder>, npm install and npm run dev.`
 
 const nextSteps = {
-  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services to `services` in `src/app.server.ts` and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
   static: "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
-  cloudflare: "Edit `src/app.server.ts` for request services. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
+  cloudflare: "Add request services to `services` in `src/app.server.ts`. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
 }
+
+// Templates whose dev server runs on Node.js get the DevTools panel and its MCP
+// endpoint. The Vite bridge cannot load inside the Worker runtime of the
+// Cloudflare plugin, and the static template runs no JavaScript.
+const inspected = template => template === "app" || template === "spa"
+const serverCode = template => template === "app" || template === "cloudflare"
 
 function readme(name, template) {
   return `# ${name}
 
-This project uses the Adeptus \`${template}\` template. Use Node.js ${pkg.engines.node} and npm.
+This project uses the Adeptus \`${template}\` template. Use Node.js ${nodeRange(template)} and npm.
 
 \`\`\`sh
 npm install
@@ -42,19 +58,77 @@ Open the local URL printed by Vite, then follow the Calima link. Edit the pages 
 
 \`\`\`sh
 npm run typecheck
+npm test
 npm run build
 npm run preview
 \`\`\`
 
 ${nextSteps[template]}
 
-See the [Adeptus guide](https://github.com/adeptus-org/adeptus/tree/main/packages/adeptus) for routing, data loading and forms.
+The guide for your installed version is \`node_modules/@adeptus/core/README.md\`. Coding agents start from \`AGENTS.md\`.
 `
 }
+
+function agentGuide(template) {
+  const commands = [
+    ["npm run dev", "Start the Vite dev server"],
+    ["npm run typecheck", serverCode(template) ? "Generate the server imports with `adeptus sync`, then run `tsc --noEmit`" : "Run `tsc --noEmit`"],
+    ["npm test", "Run the Vitest tests in `src/**/*.test.ts`"],
+    ["npm run build", "Build for production"],
+    ["npm run preview", "Serve the production build"],
+    ...template === "app" ? [["npm start", "Run the built Node.js server"]] : [],
+    ...template === "cloudflare" ? [["npm run deploy", "Build and deploy the Worker with the Cloudflare CLI. Ask before running it"]] : [],
+  ]
+  const files = [
+    "- `src/app.ts`: the pages. `App.define` and `Page.define` from `@adeptus/core/web` declare URLs, data and views.",
+    "- `src/style.css`: global styles, included automatically.",
+    "- `src/app.test.ts`: a navigation test with `layerMemory`. Add tests next to it.",
+    ...serverCode(template) ? [
+      "- `src/app.server.ts`: server-only `services`, a Layer or a function from `Request` to a Layer.",
+      "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
+    ] : [],
+    ...template === "static" ? ["- `pagePaths` in `src/app.ts`: every URL written at build time."] : [],
+    ...template === "cloudflare" ? ["- `cloudflare.config.ts` and `worker.ts`: the Worker. Use the `cf` CLI, not Wrangler."] : [],
+  ]
+  const devtools = inspected(template) ? `
+## Inspect the running app
+
+\`npm run dev\` serves the DevTools MCP endpoint at \`http://localhost:5173/__adeptus/mcp\`, registered as \`adeptus\` in \`.mcp.json\`. Update the port there if Vite prints another one. Open the app in a browser tab, call \`list_tabs\`, then \`get_snapshot\`, \`navigate\` and \`get_trace\`. Follow \`node_modules/@adeptus/core/skills/adeptus-verify/references/mcp.md\`.
+` : ""
+  return `# Agent guide
+
+This is an Adeptus \`${template}\` project: a full-stack TypeScript framework on Effect and Vite. Do not translate React or Next.js patterns.
+
+Before writing code, read \`node_modules/@adeptus/core/AGENTS.md\`. It matches the installed version.${inspected(template) ? " `node_modules/@adeptus/ui/AGENTS.md` and `node_modules/@adeptus/devtools/AGENTS.md` cover the UI controls and DevTools." : ""} For Effect itself, read \`node_modules/effect/AGENTS.md\`.
+
+## Skills
+
+Read the skill that matches the task:
+
+- \`node_modules/@adeptus/core/skills/adeptus-core/SKILL.md\`: pages, routes, links, data loading, navigation policy and components.
+- \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions and queries.
+- \`node_modules/@adeptus/core/skills/adeptus-verify/SKILL.md\`: tests and the DevTools MCP.
+${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: `@adeptus/ui` controls.\n" : ""}
+\`npx skills sync -y\` links them into \`.agents/skills/\` and \`.claude/skills/\`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+${commands.map(([command, what]) => `| \`${command}\` | ${what} |`).join("\n")}
+
+Run \`npm run typecheck\` and \`npm test\` after every change.
+
+## Files
+
+${files.join("\n")}
+${devtools}`
+}
+
 const plugins = {
-  app: "adeptus()",
+  app: "adeptus({ devtools: true })",
   static: 'adeptus({ output: "static" })',
-  spa: 'adeptus({ output: "spa" })',
+  spa: 'adeptus({ output: "spa", devtools: true })',
   cloudflare: 'adeptus({ adapter: "cloudflare" }), cloudflare()',
 }
 
@@ -102,14 +176,36 @@ export default defineConfig({
 `
 }
 
-function manifest(name, template, core) {
-  const scripts = { dev: "vp dev", build: "vp build", preview: "vp preview", typecheck: "tsc --noEmit" }
-  if (template === "app" || template === "cloudflare") scripts.typecheck = "adeptus sync && tsc --noEmit"
+/** The framework packages a project installs, by name: one version from npm, or
+ * local archives that sit next to each other, as `npm pack` writes them. */
+function frameworkSources(template, core) {
+  const names = inspected(template) ? ["core", "ui", "devtools"] : ["core"]
+  if (!core.endsWith(".tgz")) {
+    if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(core)) {
+      throw new Error("Pass a version like " + pkg.version + " or an .tgz file for --core.")
+    }
+    return names.map(name => ({ name, range: core }))
+  }
+  return names.map(name => {
+    const archive = join(dirname(core), basename(core).replace("adeptus-core-", "adeptus-" + name + "-"))
+    if (!existsSync(archive)) throw new Error("Put " + basename(archive) + " next to " + basename(core) + ".")
+    return { name, range: "file:./adeptus-" + name + ".tgz", archive }
+  })
+}
+
+function manifest(name, template, sources) {
+  const range = Object.fromEntries(sources.map(source => [source.name, source.range]))
+  const scripts = { dev: "vp dev", build: "vp build", preview: "vp preview", typecheck: "tsc --noEmit", test: "vp test run" }
+  if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
   const devDependencies = {
     "@types/node": "^24.12.0",
     typescript: "7.0.2",
     vite: "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",
+  }
+  if (inspected(template)) {
+    devDependencies["@adeptus/devtools"] = range.devtools
+    devDependencies["@adeptus/ui"] = range.ui
   }
   if (template === "app") scripts.start = "node dist/server/start.mjs"
   if (template === "cloudflare") {
@@ -121,9 +217,9 @@ function manifest(name, template, core) {
     name,
     private: true,
     type: "module",
-    engines: pkg.engines,
+    engines: { node: nodeRange(template) },
     scripts,
-    dependencies: { "@adeptus/core": core, effect: "4.2.0" },
+    dependencies: { "@adeptus/core": range.core, effect: "4.2.0" },
     devDependencies,
   }
 }
@@ -137,37 +233,49 @@ function create({ folder, template, core }) {
   if (!name) throw new Error("Use a project name with at least one letter or number.")
 
   const read = file => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
+  const sources = frameworkSources(template, core)
   const files = {
     "README.md": readme(name, template),
+    "AGENTS.md": agentGuide(template),
+    "CLAUDE.md": "@AGENTS.md\n",
     "vite.config.ts": viteConfig(template),
     "tsconfig.json": read("tsconfig.json"),
     "src/app.ts": read("src/app.ts"),
+    "src/app.test.ts": read("src/app.test.ts"),
     "src/style.css": read("src/style.css"),
     ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
   }
+  if (inspected(template)) {
+    const mcp = { mcpServers: { adeptus: { type: "http", url: "http://localhost:5173/__adeptus/mcp" } } }
+    files[".mcp.json"] = JSON.stringify(mcp, null, 2) + "\n"
+  }
+  if (serverCode(template)) files["src/app.server.ts"] = read("src/app.server.ts")
   if (template === "static") {
     files["src/app.ts"] += "\nexport const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]\n"
   }
   if (template === "cloudflare") {
-    files["src/app.server.ts"] = 'import { Layer } from "effect"\n\nexport const services = Layer.empty\n'
     files["worker.ts"] = read("worker.ts.template")
     files["cloudflare.config.ts"] = read("cloudflare.config.ts").replace("adeptus-project", name)
     files["index.html"] = read("index.html")
   }
-  if (core.endsWith(".tgz")) {
-    files["adeptus-core.tgz"] = readFileSync(core)
-    core = "file:./adeptus-core.tgz"
-  } else if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(core)) {
-    throw new Error("Pass a version like " + pkg.version + " or an .tgz file for --core.")
+  for (const { name, archive } of sources) {
+    if (archive) files["adeptus-" + name + ".tgz"] = readFileSync(archive)
   }
-  files["package.json"] = JSON.stringify(manifest(name, template, core), null, 2) + "\n"
+  files["package.json"] = JSON.stringify(manifest(name, template, sources), null, 2) + "\n"
 
   mkdirSync(folder, { recursive: true })
   mkdirSync(resolve(folder, "src"))
   for (const [file, content] of Object.entries(files)) {
     writeFileSync(resolve(folder, file), content, { flag: "wx" })
   }
-  console.log(`Created ${name} in ${folder}\nRun npm install and npm run dev in that folder.`)
+  const path = relative(process.cwd(), folder) || "."
+  console.log(`Created ${name} in ${folder}. Next:
+
+  cd ${/[\s"'$]/.test(path) ? JSON.stringify(path) : path}
+  npm install
+  npm run dev
+
+Coding agents start from AGENTS.md.`)
 }
 
 try {

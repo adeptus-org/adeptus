@@ -40,7 +40,7 @@ const archives = names.map(name => {
   assert.ok(root.license && paths.includes("package/LICENSE"), "Missing license in " + name)
   assert.ok(paths.includes("package/README.md"))
   for (const path of paths) {
-    assert.match(path, /^package\/(?:README\.md|LICENSE|AGENTS\.md|package\.json|dist\/.+|templates\/.+|layer\.css|index\.mjs|adeptus\.mjs)$/)
+    assert.match(path, /^package\/(?:README\.md|LICENSE|AGENTS\.md|package\.json|dist\/.+|templates\/.+|skills\/[\w-]+\/[\w./-]+\.md|layer\.css|index\.mjs|adeptus\.mjs)$/)
     assert.doesNotMatch(path, /(?:^|\/)(?:\.{1,2}|\.env[^/]*|node_modules|\.npmrc)(?:\/|$)|\.(?:pem|key|p12|sqlite|tgz)$/i)
   }
   for (const entry of Object.values(manifest.exports ?? {})) {
@@ -55,7 +55,9 @@ const archives = names.map(name => {
   if (name === "@adeptus/core") {
     assert.equal(manifest.bin.adeptus, "adeptus.mjs")
     assert.ok(paths.includes("package/adeptus.mjs") && paths.includes("package/dist/adeptus.js"))
+    assert.ok(paths.includes("package/skills/adeptus-core/SKILL.md"), "Missing agent skills in " + name)
   }
+  if (name === "@adeptus/ui") assert.ok(paths.includes("package/skills/adeptus-ui/SKILL.md"), "Missing agent skills in " + name)
   if (name === "create-adeptus") {
     assert.equal(manifest.bin["create-adeptus"].replace(/^\.\//, ""), "index.mjs")
     assert.ok(paths.includes("package/templates/src/app.ts"))
@@ -85,4 +87,17 @@ for (const archive of archives) {
 for (const { file } of pending) {
   execFileSync("npm", ["publish", file, "--registry", registry, "--access", "public", "--ignore-scripts",
     ...(publish ? ["--provenance"] : ["--dry-run"])], { stdio: "inherit" })
+}
+
+// Prerelease placeholders left on npm should point users to a real release.
+// Deprecating needs a maintainer's npm login, so this only prints the command.
+for (const name of names) {
+  const response = await fetch(registry + "/" + name.replace("/", "%2f"), { signal: AbortSignal.timeout(20_000) })
+  if (response.status !== 200) continue
+  const { versions } = await response.json()
+  for (const [published, { deprecated }] of Object.entries(versions)) {
+    if (!published.startsWith("0.0.0-") || deprecated) continue
+    console.warn(`Placeholder ${name}@${published} is not deprecated. A maintainer should run:
+  npm deprecate ${name}@${published} "Placeholder release. Install the latest version."`)
+  }
 }

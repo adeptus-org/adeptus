@@ -29,7 +29,7 @@ npm install
 npm run dev
 ```
 
-> Tested on Node.js 24+ with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+> Requires Node.js 22.18+, 24.11+ or 26 with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
 Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled—you still get **Notes for Calima** and a working **All trails** link.
 
@@ -85,6 +85,19 @@ Pass a template name to `--template`, or run `npm create adeptus@latest` to pick
 
 Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
+## Work with coding agents
+
+Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
+
+| Skill | Use it when |
+| --- | --- |
+| `adeptus-core` | Adding pages, routes, queries, links, navigation policy or components |
+| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries |
+| `adeptus-verify` | Testing navigation, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui` | Composing `@adeptus/ui` controls |
+
+Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
+
 ## Packages
 
 | Package | Description |
@@ -104,6 +117,10 @@ Every template includes `npm run typecheck` and `npm run preview`. Already using
 | [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. |
 | [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. |
 | [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. |
+
+## Status
+
+Adeptus is pre-1.0: minor releases can change public APIs, and patch releases only fix or add. The [changelog](CHANGELOG.md) lists every change and the full versioning policy.
 
 ## Contributing
 

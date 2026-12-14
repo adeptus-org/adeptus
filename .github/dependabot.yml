@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # The workflows pin actions by commit SHA. Dependabot proposes the new SHA.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The workspace lockfile covers the packages and examples.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Effect, Vite+ and TypeScript move together with the framework and the
+      # starters. Upgrade them deliberately.
+      - dependency-name: effect
+      - dependency-name: vite-plus
+      - dependency-name: vite
+      - dependency-name: typescript

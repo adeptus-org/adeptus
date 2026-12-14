@@ -1,129 +1,205 @@
 # @adeptus/core
 
-## Think in screens
+This guide matches the installed version. The task skills next to it go deeper, each with compiled examples:
 
-For a new application, start with `App.define({ pages })` and `Page.define({ path, view })` in `src/app.ts`. Use `App.layout({ path, pages, view })` and render the active child with `ui.outlet()`. The `adeptus()` plugin handles development, build and preview. Add a server entry when you need request-scoped services or form actions.
+- `skills/adeptus-core/SKILL.md`: pages, routes, queries, links, navigation policy and components.
+- `skills/adeptus-fullstack/SKILL.md`: server rendering, server services, form actions and HTTP queries.
+- `skills/adeptus-verify/SKILL.md`: Vitest navigation tests and the DevTools MCP of a running app.
 
-For a form backed by a server, put the named `FormAction.define` contracts in the page's `actions` object. Render submit buttons with `page.intent(name)` and default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. Provide dependencies via `services` in `src/app.server.ts`. For swappable writers export `ServerActions.service(page).bindings` and provide the same group's `Key`. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts`. A custom `src/entry.server.ts` must import the generated actions or register `ServerActions.bind` explicitly. Keep the callback form of `actions` for optimistic updates and custom transports. The generated client composes `client.provide` with the endpoints exported as `queries`.
+## Choose how to declare pages
 
-## Common page tasks
+Start with `Page.define` and `App.define` from `@adeptus/core/web` in `src/app.ts`. A page declares its URL, data, actions and view together, and the `adeptus()` Vite plugin generates the HTML shell, the browser entry and the server entry from it. Use `App.layout({ path, pages, view })` and render the active child with `ui.outlet()`.
 
-- Use `search: { q: Schema.optional(Schema.String) }` for a filter. Link from the same view with `page.hrefSelf({ search: { ...page.search, q } })`. This avoids a circular reference to the page being initialized. `Schema.UndefinedOr` keeps the key required when building links, even when the value is undefined.
-- Redirect after a successful form with the third argument of `ServerActions.forPage`, for example `{ create: { redirect: result => app.href(detail, { id: result.id }) } }` or `{ remove: { redirect: "/" } }`. Use a same-origin destination. Omit the redirect to revalidate in place with JavaScript. Use `nativeRedirect` for a destination that only applies to native forms.
-- Use `uses: { status: RouterStatus }` and `follows: ({ status }) => ({ action: status.action(editor, "create") })` in a component. Pass the descriptor that declares the action. TypeScript infers `action.result` on success. Read `action.message` on failure. If the page includes the component that observes it, annotate the page's view return type with `Page.TemplateRoot<RouterStatus>` to break the inference cycle.
-- Use `status.page` and `status.link(href)` for current and pending navigation. Return `nav.go(href)` or `nav.back` from handlers with `uses: { nav: Navigator }`.
-- Forms keep their values by default. To reset after a successful submission, import `Form` from `@adeptus/core/web` and put `ref: Form.resetOnSuccess()` on the submitting button. Clear controlled state in the form's `on.reset` handler. For an editor use `ui.el("textarea", { name: "body", value: text })`.
-- Define page overrides in `Page.define({ screens: { loading, error }, ... })` with direct callbacks. In `screens.error`, a declared failure is `props.error.error` when `props.error._tag === "LoadFailed"`. Map that domain error to an HTTP response with `errorStatus: error => error instanceof Missing ? 404 : undefined`. A missing route already returns 404.
+Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with `WebRouter.define` and `Page.template` only when the route contract must exist without its view: a routes module that tests, a server or another renderer import without the templates, or one route tree shared by several apps. Keep one style per app. `start`, `ServerRouter.handler` and `Router.make({ routes: app.tree })` accept the result of either.
 
 1. Describe the destination screen before splitting it into components.
-2. Route.tree maps URL patterns to Route.define contracts.
-3. Decode path params and search with Effect Schema.
-4. Query defines a reusable read. Route.query selects its arguments.
-5. Load the primary data once. Stream slower resources independently.
-6. Allocate branch services in provides for the lifetime of their owner.
-7. Screen describes what is visible during navigation.
-8. Page.template draws loaded data. Page.component owns local interactions.
-9. layerBrowser drives real history. start wires the browser app.
-10. layerMemory drives the same navigation logic in isolation.
+2. Put identity in path params and shareable controls in `search`. Decode both with Effect Schema.
+3. `Query.define` describes a reusable read. `Route.query` selects its arguments.
+4. Load the primary data once. Stream slower reads as `resources`.
+5. Allocate branch services in `provides` for the lifetime of their owner.
+6. Decide what stays visible during navigation with `commit` and `onLoadError`.
+7. The view draws loaded data. `Page.component` owns local interactions.
+8. `layerMemory` and `TestClock` drive the same navigation in Vitest.
 
 ## Stop before translating a React or Next.js pattern
 
 | Avoid | Use instead |
 | --- | --- |
-| fetch on component mount | Route.define({ query }) or resources |
-| Shareable tab or filter in ui.state | Route search schema and typed links |
-| Mock window.history or happy-dom for navigation | layerMemory and TestClock |
-| Mutate the store for instant feedback | action({ optimistic }) returning new data |
-| Browser service in a loader | Page.ref for client-only ClientNeeds |
+| fetch on component mount | A page `load`, `query` or `resources` |
+| Shareable tab or filter in `ui.state` | A `search` schema and typed links |
+| Mock `window.history` or happy-dom for navigation | `layerMemory` and `TestClock` |
+| A loading spinner component | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"` |
+| Mutate the store for instant feedback | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
+| Browser service in a loader | `Page.ref` for client-only ClientNeeds |
 
 ## Public imports
 
-- `@adeptus/core` — Route, Router, Query, Session, FormAction, Replay
-- `@adeptus/core/navigation` — layerBrowser, layerMemory
-- `@adeptus/core/web` — App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
-- `@adeptus/core/server` — createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions
-- `@adeptus/core/node` — serve
-- `@adeptus/core/worker` — createWorker
-- `@adeptus/core/server/http` — queryRoute, mount
-- `effect` — Effect, Schema, Layer, Context, SubscriptionRef
-- `effect/testing` — TestClock
-- `@adeptus/core/vite` — adeptus, routerPlugin
+- `@adeptus/core`: Route, Router, Query, Session, FormAction, Replay
+- `@adeptus/core/navigation`: layerBrowser, layerMemory
+- `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
+- `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter, DocumentShell, ServerActions
+- `@adeptus/core/advanced`: Renderer, Store and the other ports for tests and adapters
+- `@adeptus/core/node`: serve. `@adeptus/core/worker`: createWorker
+- `@adeptus/core/server/http`: queryRoute, mount
+- `@adeptus/core/vite`: adeptus, routerPlugin
+- `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock
 
 ## Read a project by URL
+
+Mark the heading that should receive focus after a navigation with `data-router-focus`. Give it `tabindex: -1` so it can take focus.
 
 ```ts
 import { Effect, Schema } from "effect"
 import { Query, Route } from "@adeptus/core"
-import { Page } from "@adeptus/core/web"
+import { App, Page } from "@adeptus/core/web"
 
 const Project = Query.define("app/Project", {
   args: { id: Schema.String },
   success: Schema.String,
   fetch: ({ id }) => Effect.succeed("Project " + id),
 })
-export const project = Route.define({
-  id: "project",
-  params: Schema.Struct({ id: Schema.String }),
+const project = Page.define({
+  path: "/projects/:id",
+  params: { id: Schema.String },
   query: ({ params }) => Route.query(Project, params),
+  head: page => ({ title: page.data }),
+  view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
-export const detail = Page.template(project, (page, { el }) =>
-  el("h1", {}, page.data),
-)
+const home = Page.define({
+  path: "/",
+  view: (page, { el }) => el("a", { href: page.href(project, { id: "atlas" }) }, "Atlas"),
+})
+export const app = App.define({ pages: [home, project] })
 ```
 
-## Bind a screen and its transition
+## Decide what stays visible during a navigation
+
+With the default `commit: "when-ready"`, the current screen stays interactive while the next page loads. The URL and the view change together once the data is ready. The link that started the navigation carries `data-navigation="pending"` after a short delay, then `"committing"`, or `"failed"` if the load fails. Style those states in CSS.
+
+`onLoadError` decides where a failed `"when-ready"` load is shown. `"origin"` (the default) keeps the current screen and marks the link failed. `"destination"` moves to the new URL and shows its error screen. A function chooses per error. In `Page.define`, annotate its parameter with the loader's error type when the loader reads `params`. With `commit: "immediate"`, the URL changes at once and `screens.loading` shows until the data arrives. Its failures always show at the destination.
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Route, Router } from "@adeptus/core"
-import { Motion, Page, WebRouter } from "@adeptus/core/web"
+import { App, Page } from "@adeptus/core/web"
 
-const home = Route.define({
-  id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home"),
+class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
+  get message() { return this.trail + " is closed" }
+}
+const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
+  if (name === "Dapa") return yield* new Closed({ trail: name })
+  return "Notes for " + name
 })
-const tree = Route.tree([{ path: "/", route: home }])
-class App extends Router.Service<App>()("app/Router", tree) {}
-
-export const app = WebRouter.define({
-  router: App,
-  pages: {
-    home: {
-      views: { ready: Page.template(home, (p, ui) => ui.el("h1", {}, p.data)) },
-      enter: Motion.fadeIn({ duration: 200 }),
-    },
-  },
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => loadTrail(params.name),
+  onLoadError: (error: Closed) => error.trail === "Dapa" ? "destination" : "origin",
+  screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
+  view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
+const report = Page.define({
+  path: "/report",
+  load: () => Effect.as(Effect.sleep("2 seconds"), "Ready"),
+  commit: "immediate",
+  screens: { loading: (_, ui) => ui.el("p", { role: "status" }, "Preparing the report…") },
+  view: (page, { el }) => el("h1", {}, page.data),
+})
+export const app = App.define({ pages: [trail, report] })
 ```
 
-## Check a delayed navigation with Vitest
+`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, and `status.page` is the current page.
+
+## Check what stays visible with Vitest
+
+`Router.make` runs the app's routes without a document. Fork the navigation, move the `TestClock`, and read `router.state`. `state.origin.phase` says how a `"when-ready"` navigation is doing at its origin.
 
 ```ts
 import { Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Route, Router, Session } from "@adeptus/core"
-import { layerMemory } from "@adeptus/core/navigation"
+import { Router, Session } from "@adeptus/core"
 import { Renderer, Store } from "@adeptus/core/advanced"
+import { layerMemory } from "@adeptus/core/navigation"
+import { App, Page } from "@adeptus/core/web"
 import { expect, test } from "vitest"
-const slow = Route.define({
-  id: "slow", dataSchema: Schema.String,
-  load: () => Effect.as(Effect.sleep("1 second"), "done"),
-})
-const tree = Route.tree([{ path: "/slow", route: slow }])
-class App extends Router.Service<App>()("test/App", tree) {}
 
-test("publishes the delayed screen", async () => {
-  const services = App.layer.pipe(Layer.provide(Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)))
-  await Effect.runPromise(Effect.gen(function* () {
-    const router = yield* App
-    const task = yield* Effect.forkChild(router.navigate("/slow"))
-    yield* TestClock.adjust("1 second")
-    yield* Fiber.join(task)
-    const screen = (yield* router.state).screen
-    expect(screen._tag).toBe("Ready")
-    expect(screen.href).toBe("/slow")
-  }).pipe(Effect.provide(services), Effect.provide(TestClock.layer())))
+const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.as(Effect.sleep("1 second"), "Notes for " + params.name),
+  view: (page, { el }) => el("h1", {}, page.data),
 })
+const app = App.define({ pages: [home, trail] })
+const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
+
+test("keeps the trail list until the notes arrive", () =>
+  Effect.runPromise(Effect.gen(function* () {
+    const router = yield* Router.make({ routes: app.tree })
+    yield* router.firstScreen
+    const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+    yield* TestClock.adjust("500 millis")
+    expect((yield* router.state).screen.href).toBe("/")
+    expect((yield* router.state).origin?.phase).toBe("pending")
+    yield* TestClock.adjust("500 millis")
+    yield* Fiber.join(task)
+    expect((yield* router.state).screen.href).toBe("/trails/Calima")
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer()))))
 ```
+
+## Save a form on the server
+
+Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies as `services` from `src/app.server.ts`. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`. The starter's `npm run typecheck` already does both.
+
+The redirect after a successful write is the third argument of `ServerActions.forPage`, for example `{ create: { redirect: result => app.href(detail, { id: result.id }) } }`. Omit it to revalidate in place.
+
+## Show an optimistic change and keep it on the server
+
+The callback form `actions: ({ action }) => ({ ... })` builds client actions. **Their `run` executes in the browser.** A `run` of your own never reaches the server, so its change disappears on reload, and a native POST of that intent finds no handler. To save on the server, spread the `FormAction` contract into the action. Its `run` posts the form. Then bind the same contract with `ServerActions.bind`, because `ServerActions.forPage` only sees contracts declared directly in `actions`.
+
+```ts
+// src/app.ts
+import { Effect, Schema } from "effect"
+import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const rename = FormAction.define({
+  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  success: Schema.String,
+  error: Schema.String,
+})
+const Project = Query.define("app/Project", {
+  args: { id: Schema.String },
+  success: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  fetch: ({ id }) => Effect.succeed({ id, title: "Atlas" }),
+})
+export const editor = Page.define({
+  path: "/projects/:id",
+  params: { id: Schema.String },
+  query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(Project, params),
+  actions: ({ action }) => ({
+    rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
+  }),
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("h1", {}, page.data.title),
+      el("input", { name: "title", "aria-label": "Title" }),
+      el("button", page.intent("rename"), "Rename")),
+})
+export const app = App.define({ pages: [editor] })
+```
+
+```ts
+// src/editor.actions.server.ts
+import { Effect } from "effect"
+import { ServerActions } from "@adeptus/core/server"
+import { editor, rename } from "./app"
+
+export default [
+  ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title)),
+]
+```
+
+The optimistic data shows at once and is withdrawn if the server refuses. Add `invalidates` to the action to say which other reads the change made stale. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
 
 ## Expose the same read to SSR and browser code
 
@@ -146,23 +222,40 @@ export const client = Title.toLayer(endpoint.fetch)
 export const http = queryRoute(endpoint)
 ```
 
-## Focus a heading on mount
+## Separate a route from its view
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Route } from "@adeptus/core"
+import { Route, Router } from "@adeptus/core"
+import { Motion, Page, WebRouter } from "@adeptus/core/web"
+
+const home = Route.define({
+  id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home"),
+})
+const tree = Route.tree([{ path: "/", route: home }])
+class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
+
+export const app = WebRouter.define({
+  router: AppRouter,
+  pages: {
+    home: {
+      views: { ready: Page.template(home, (p, ui) => ui.el("h1", {}, p.data)) },
+      enter: Motion.fadeIn({ duration: 200 }),
+    },
+  },
+})
+```
+
+## Focus a heading on mount
+
+```ts
+import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 
-const focus = Page.ref<HTMLHeadingElement>()((node) =>
-  Effect.sync(() => node.focus()),
-)
-const detail = Route.define({
-  id: "detail",
-  dataSchema: Schema.String,
-  load: () => Effect.succeed("Details"),
-})
+const focus = Page.ref<HTMLHeadingElement>()(node => Effect.sync(() => node.focus()))
 
-export const heading = Page.template(detail, (page, ui) =>
-  ui.el("h1", { tabindex: -1, ref: focus() }, page.data),
-)
+export const detail = Page.define({
+  path: "/details",
+  view: (_, ui) => ui.el("h1", { tabindex: -1, ref: focus() }, "Details"),
+})
 ```

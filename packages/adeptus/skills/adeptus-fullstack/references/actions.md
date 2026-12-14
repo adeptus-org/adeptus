@@ -1,0 +1,83 @@
+# Optimistic actions that save on the server
+
+The `actions` option of a page takes either an object of `FormAction` contracts or a callback `({ action }) => ({ ... })`.
+
+- **Contracts object:** each intent posts to the server. `ServerActions.forPage` binds the handlers. Use it unless you need the browser to change the screen first.
+- **Callback:** each `action({ ... })` runs in the browser. Its `optimistic` function returns the data to show at once. Its `run` decides what happens. Spread a `FormAction` contract to make `run` post the form to the server.
+
+A `run` you write yourself stays in the browser. Its change disappears on reload, and a native POST of that intent finds no server handler. `ServerActions.forPage` only sees contracts declared directly in `actions`, so bind the spread contract with `ServerActions.bind`.
+
+```ts
+// src/app.ts
+import { Effect, Schema } from "effect"
+import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const rename = FormAction.define({
+  input: Schema.Struct({ title: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  success: Schema.String,
+  error: Schema.String,
+})
+export const Project = Query.define("app/Project", {
+  args: { id: Schema.String },
+  success: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  fetch: ({ id }) => Effect.succeed({ id, title: "Atlas" }),
+})
+export const editor = Page.define({
+  path: "/projects/:id",
+  params: { id: Schema.String },
+  query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(Project, params),
+  actions: ({ action }) => ({
+    rename: action({
+      ...rename,
+      optimistic: ({ data, input }) => ({ ...data, title: input.title }),
+      invalidates: ({ params }) => [Route.query(Project, { id: params.id })],
+    }),
+  }),
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("h1", {}, page.data.title),
+      el("input", { name: "title", "aria-label": "Title" }),
+      el("button", page.intent("rename"), "Rename")),
+})
+export const app = App.define({ pages: [editor] })
+```
+
+```ts
+// src/editor.actions.server.ts
+import { Effect } from "effect"
+import { ServerActions } from "@adeptus/core/server"
+import { editor, rename } from "./app"
+
+export default [
+  ServerActions.bind(editor, "rename", rename, ({ params, input }) =>
+    Effect.succeed(params.id + ": " + input.title), { fields: ["title"] }),
+]
+```
+
+- The optimistic data is drawn over the screen and never written to the store. A refused write withdraws only its own change.
+- `invalidates` names what the write made stale: a query, a query with arguments, a tag or a key. Without it the router reloads the whole screen.
+- `fields` lists the inputs a 422 response may echo back to a native form. Leave secrets out.
+- `Page.define` cannot infer `data` for the callback while the loader's `params` are untyped, so annotate the loader's parameter as above. `Route.define` infers it without the annotation.
+
+## Show the action's progress
+
+```ts
+// src/feedback.ts
+import { Match } from "effect"
+import { Page, RouterStatus } from "@adeptus/core/web"
+import { editor } from "./app"
+
+export const Feedback = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ action: status.action(editor, "rename") }),
+}, (_, __, ui, { action }) =>
+  ui.el("p", { role: "status" }, Match.valueTags(action, {
+    Idle: () => "",
+    Pending: () => "Saving…",
+    Failed: ({ message }) => message,
+    Succeeded: ({ result }) => "Saved " + result,
+  })))
+```
+
+The submit button also carries `aria-busy="true"` and `data-router-action="pending"` while its run is pending, and `data-router-action="failed"` after a failure.
