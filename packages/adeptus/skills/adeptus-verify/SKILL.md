@@ -1,25 +1,74 @@
 ---
 name: adeptus-verify
-description: Verify Adeptus apps with TypeScript, memory navigation, TestClock, the Vite runtime MCP, Chaos Lab and Vitest replay.
+description: Use when testing an Adeptus app (navigation, loaders, failures, superseded navigations, cache reuse) with Vitest, layerMemory and TestClock, or when inspecting a running Adeptus dev server through the DevTools MCP endpoint /__adeptus/mcp (list_tabs, get_snapshot, get_trace, chaos rules, Replay.toVitest).
 ---
 
-## Deterministic checks
+# Verify an Adeptus app
 
-Run the app's local tsc --noEmit and test command. Start from the delayed navigation test in node_modules/@adeptus/core/AGENTS.md. Use an absolute layerMemory URL, Renderer.headless, Store.none and Session.anonymous plus application services. Use Store.ports(Cache.memory) with a namespace import from @adeptus/core/cache for reuse tests. Fork delayed navigation, inspect router.state before advancing TestClock, join and assert screen, href and data. Cover supersession and a typed failure.
+Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
 
-## Live checks
+## Deterministic tests
 
-Use a dedicated development tab on a trusted local host. Register devtoolsBridge() from @adeptus/devtools/vite before routerPlugin(). Pass Devtools.layer({ root: "#view", bridge: import.meta.hot }) from @adeptus/devtools to start in dev only. Restart after plugin changes. WebMCP alone exposes read tools only.
+Run the router without a document: `Router.make({ routes: app.tree })` with `layerMemory`, `Session.anonymous`, `Store.none` and `Renderer.headless`. Fork navigations, move the `TestClock` and read `router.state`.
 
-POST JSON-RPC to /__adeptus/mcp on that origin with Content-Type application/json. Start with this body.
+```ts
+import { Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect"
+import { TestClock } from "effect/testing"
+import { Router, Session } from "@adeptus/core"
+import { Renderer, Store } from "@adeptus/core/advanced"
+import { layerMemory } from "@adeptus/core/navigation"
+import { App, Page } from "@adeptus/core/web"
+import { expect, test } from "vitest"
 
-```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tabs","arguments":{}}}
+class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
+  get message() { return this.trail + " is closed" }
+}
+const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
+  yield* Effect.sleep("1 second")
+  if (name === "Dapa") return yield* new Closed({ trail: name })
+  return "Notes for " + name
+})
+const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => loadTrail(params.name),
+  view: (page, { el }) => el("h1", {}, page.data),
+})
+const app = App.define({ pages: [home, trail] })
+const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
+const mount = Router.make({ routes: app.tree }).pipe(Effect.tap(router => router.firstScreen))
+const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof services> | Scope.Scope>) =>
+  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer())))
+
+test("a failed load stays at its origin", () => run(Effect.gen(function* () {
+  const router = yield* mount
+  const task = yield* Effect.forkChild(router.navigate("/trails/Dapa"))
+  yield* TestClock.adjust("1 second")
+  expect(Exit.isFailure(yield* Fiber.await(task))).toBe(true)
+  const state = yield* router.state
+  expect(state.screen.href).toBe("/")
+  expect(state.origin?.phase).toBe("failed")
+})))
+
+test("only the latest navigation publishes", () => run(Effect.gen(function* () {
+  const router = yield* mount
+  yield* Effect.forkChild(router.navigate("/trails/Pance"))
+  const latest = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+  yield* TestClock.adjust("1 second")
+  yield* Fiber.join(latest)
+  expect((yield* router.state).screen.href).toBe("/trails/Calima")
+})))
 ```
 
-Parse result.content[0].text as JSON. Check error and result.isError. Pass the selected tabId in subsequent arguments. Use tools/list to inspect schemas.
+- Use `Store.ports(Cache.memory)`, with `import * as Cache from "@adeptus/core/cache"`, instead of `Store.none` to test cache reuse and `staleTime`.
+- Provide application services next to `services`. Test invalid params and search, `NotFound`, and a typed failure separately.
+- `router.act(page, intent, href, fields)` runs an action without a form.
 
-1. Hard reload an SSR URL. Inspect get_hydration_report for HydrationDecided.adopted, reason and LateEntrySettled outcomes. Missing observations are inconclusive.
-2. Call navigate with href. A dispatched response only acknowledges transport. Poll get_snapshot until the expected href and screen settle with a bounded timeout. Compare get_bottleneck to that navigation. Inspect get_trace spans and get_chain with operationId and origin before attributing sequential waits. Note truncated coverage.
-3. In a fresh tab with no existing rules or holds, call set_chaos_rule with match set to a route id and delayMillis set to 800. Navigate to an uncached key. Verify pending UI and recovery, then repeat with fail on a separate run. Check actual load timing because cache hits can bypass chaos. Always clear_chaos_rules in cleanup and release_all_held if testing hold. Verify cleanup via get_snapshot.
-4. Export the failing recording from the inspector. Replay.toVitest(recording, { routesImport, routesExport }) from @adeptus/core takes a decoded Replay.Recording. Inspect recorded fields for secrets, adapt fixture services and assert the desired behavior. Run the generated test before and after the fix. Report live observations separately from replay results.
+## Live checks through the DevTools MCP
+
+The starter enables `adeptus({ devtools: true })` and registers `.mcp.json`. Start `npm run dev` and open the app in a browser tab, then follow [references/mcp.md](references/mcp.md). Report live observations separately from test results.
+
+## Turn a recording into a test
+
+Export the failing recording from the inspector. `Replay.toVitest(recording, { routesImport, routesExport })` from `@adeptus/core` generates a Vitest file. Replace redacted fields with synthetic values, check the recording for secrets, and run the test before and after the fix.

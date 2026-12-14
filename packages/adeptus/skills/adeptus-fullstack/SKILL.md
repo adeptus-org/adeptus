@@ -1,17 +1,83 @@
 ---
 name: adeptus-fullstack
-description: Implement Adeptus SSR, streaming resources, hydration, HTTP queries, form actions, request sessions and public runtime configuration.
+description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, or public runtime configuration. Explains where each piece of code runs.
 ---
 
-Read node_modules/@adeptus/core/AGENTS.md. Trace one URL through the shared tree, server handler and browser entry.
+# Add server work to an Adeptus app
 
-## Document and data
+Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
 
-1. Put one <!--router-view--> inside the root and <!--router-tail--> after it. Construct ServerRouter.handler(app) from @adeptus/core/server. Run handle(request) with DocumentShell.layer(html), the layer from @adeptus/core/renderer/template and the request's Session. Use Session.anonymous for public pages. Keep private credentials server-side. Partition reads by an opaque identity and agree on identity during hydration.
-2. Declare Query.Service with argument, success and error schemas. Query.endpoint needs a static same-origin path and onTransportError mapping. Supply the service's toLayer(realFetch) to SSR and the HTTP handler. Register queryRoute(endpoint) from @adeptus/core/server/http with HttpRouter.provideRequest(reads) before the HTML fallback. Supply toLayer(endpoint.fetch) to start with hydrate enabled. Check that initial data is adopted and later navigation reaches the endpoint.
-3. Put secondary reads under resources. Render ui.stream(page.resources.report, ...) with pending, success and failure views. Check raw chunks with curl -N and verify late settlement in the browser.
-4. Define only serializable public settings with PublicConfig.Service from @adeptus/core/web. Read them with PublicConfig.read before startup. Inspect emitted HTML for unintended private values.
+## Know where code runs
 
-## Writes
+| Code | Runs in |
+| --- | --- |
+| `src/app.ts`: pages, `load`, `query`, `view` | The server for the first document, then the browser |
+| `run` of a callback action `action({ run })` | **The browser only** |
+| `src/**/*.actions.server.ts`, `src/app.server.ts`, `*.server.ts` | The server only. The client build refuses to import them |
 
-Share FormAction.define from @adeptus/core between route action and server. Bind the implementation with ServerActions.bind(route, intent, form, handler) from @adeptus/core/server. Dispatch via ServerActions.handler(app.tree, [binding]) before the document fallback. Preserve same-origin checks, enforce authorization in the server handler and validate form input. Test invalid input, denied access, successful invalidation and rollback. Verify response status as well as rendered output.
+Keep credentials, database clients and writes in server modules. Only data declared by `dataSchema` or a query's `success` schema reaches the browser.
+
+## Save a form
+
+```ts
+// src/app.ts
+import { Schema } from "effect"
+import { FormAction } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const editor = Page.define({
+  path: "/profile",
+  actions: {
+    rename: FormAction.define({
+      input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      success: Schema.String,
+      error: Schema.String,
+    }),
+  },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("input", { name: "name", "aria-label": "Display name" }),
+      el("button", page.intent("rename"), "Save")),
+})
+export const app = App.define({ pages: [editor] })
+```
+
+```ts
+// src/profile.actions.server.ts
+import { Context, Effect } from "effect"
+import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+
+export class Profiles extends Context.Service<Profiles, {
+  readonly rename: (name: string) => Effect.Effect<string, string>
+}>()("app/Profiles") {}
+
+export default ServerActions.forPage(editor, {
+  rename: ({ input }) => Effect.flatMap(Profiles, profiles => profiles.rename(input.name)),
+})
+```
+
+```ts
+// src/app.server.ts
+import { Effect, Layer } from "effect"
+import { Profiles } from "./profile.actions.server"
+
+export const services = Layer.succeed(Profiles, { rename: name => Effect.succeed(name) })
+```
+
+- The plugin discovers `*.actions.server.ts` modules. `npm run typecheck` runs `adeptus sync` first and checks that `services` supplies what the handlers need.
+- `services` can also be a function from `Request` to a Layer for request-scoped identity. Enforce authorization inside the handler.
+- The form works without JavaScript: a native POST gets a 303, invalid input a 422. With JavaScript the router submits it and revalidates.
+- To move after a successful write, pass a third argument such as `{ rename: { redirect: result => app.href(detail, { id: result.id }) } }`. The destination must be same-origin.
+
+## Show the change before the server answers
+
+A callback action whose `run` you write yourself never reaches the server. Spread the `FormAction` contract into the action instead, so its `run` posts the form, and bind that contract with `ServerActions.bind`. Read [references/actions.md](references/actions.md) for the full example, invalidation and status components.
+
+## Share a read between the server and the browser
+
+Declare a `Query.Service` with schemas, expose it with `Query.endpoint` and supply `toLayer(endpoint.fetch)` in the browser. See [references/queries-and-streaming.md](references/queries-and-streaming.md) for endpoints, streamed `resources` and `PublicConfig`.
+
+## Check
+
+Run `npm run typecheck` and `npm run build`. Submit each form with JavaScript disabled and enabled. Test invalid input, a refused write and the redirect. Inspect the server HTML for private values.
