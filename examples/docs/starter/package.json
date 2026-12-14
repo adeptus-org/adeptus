@@ -1,13 +1,13 @@
 {
   "name": "trail-notes",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "files": [
     "src",
     "vite.config.ts",
     "tsconfig.json",
-    "adeptus-core-0.1.1.tgz"
+    "adeptus-core-0.1.2.tgz"
   ],
   "scripts": {
     "dev": "vp dev",
@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@adeptus/core": "file:./adeptus-core-0.1.1.tgz",
+    "@adeptus/core": "file:./adeptus-core-0.1.2.tgz",
     "effect": "4.2.0"
   },
   "devDependencies": {

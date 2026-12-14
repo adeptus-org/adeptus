@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/devtools",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -51,8 +51,8 @@
   },
   "peerDependencies": {
     "effect": "^4.2.0",
-    "@adeptus/core": "0.1.1",
-    "@adeptus/ui": "0.1.1",
+    "@adeptus/core": "0.1.2",
+    "@adeptus/ui": "0.1.2",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -63,8 +63,8 @@
   "devDependencies": {
     "@types/node": "^24.2.0",
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.1",
-    "@adeptus/ui": "0.1.1",
+    "@adeptus/core": "0.1.2",
+    "@adeptus/ui": "0.1.2",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",

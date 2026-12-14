@@ -3,7 +3,7 @@
 Create an Adeptus project with Node.js 24.22.0 and npm. The supported Node range is `^24.22.0 || ^26.12.0`. If npm reports `EBADENGINE` on Node 25, switch to a supported version before installing. With nvm, run `nvm install 24.22.0`.
 
 ```sh
-npm create adeptus@0.1.1 my-app -- --template app
+npm create adeptus@0.1.2 my-app -- --template app
 cd my-app
 npm install
 npm run dev
@@ -18,7 +18,7 @@ The npm package is `create-adeptus`. The equivalent direct command is `npx creat
 | `spa` | A browser app in `dist`. Point the host's navigation fallback at `index.html`. |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
-Each template includes `npm run typecheck`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.1.1.tgz`. The generator copies the archive into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+Each template includes `npm run typecheck`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.1.2.tgz`. The generator copies the archive into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
 
 ## Add server actions
 
