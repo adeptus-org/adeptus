@@ -126,11 +126,18 @@ export const make = Effect.fnUntraced(function*() {
       )
     })
 
-  /** Decides a navigation in the generation that is current as it starts: its attempt
-   * is a scope of that generation's, closed once what it decided is drawn or dropped. */
-  /** Who asked for a navigation, as its request says: the first screen, a redirect, or the reader. */
+  /** Who asked for a navigation, as its request says: the first screen, one a guard,
+   * a load or an action led to, or the reader. */
   const askedBy = (request: NavigationRequest): NavigationBy =>
-    request.initial === true ? "initial" : request.info.redirects !== undefined || request.info.afterAction ? "redirect" : "user"
+    Matching.value({
+      initial: request.initial === true,
+      led: request.info.redirects !== undefined || request.info.afterAction === true,
+    }).pipe(
+      Matching.withReturnType<NavigationBy>(),
+      Matching.when({ initial: true }, () => "initial"),
+      Matching.when({ led: true }, () => "redirect"),
+      Matching.orElse(() => "user"),
+    )
 
   const decideNew = (request: NavigationRequest, id: NavigationId, by: NavigationBy) =>
     decideAs(request, id, by, matchChain(routes, request.url))
@@ -142,6 +149,8 @@ export const make = Effect.fnUntraced(function*() {
     return decideIn(request, id, by, attributes, resolve).pipe(Effect.withSpan("Router.decide", { attributes }), journal.operations.start)
   }
 
+  /** Decides a navigation in the generation that is current as it starts: its attempt
+   * is a scope of that generation's, closed once what it decided is drawn or dropped. */
   const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>, resolve: Effect.Effect<Option.Option<Chain>>): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
       yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
