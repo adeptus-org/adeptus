@@ -5,7 +5,7 @@ import { validationIssues } from "../errors"
 // how a link to it is doing, and what its params and query decode to.
 
 /** Values by name: what params and a query decode to before a route types them. */
-export const Values = Schema.Record(Schema.String, Schema.Unknown)
+export const Values = /*#__PURE__*/ Schema.Record(Schema.String, Schema.Unknown)
 export type Values = typeof Values.Type
 
 /** A record with no prototype: a key the address gives (`constructor`, say) is only
@@ -22,22 +22,22 @@ export const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record
 
 /** Where a failed load is shown: on the link that started it (`origin`), which
  * keeps the user where they are, or on the page it leads to (`destination`). */
-export const ErrorPlacement = Schema.Literals(["origin", "destination"])
+export const ErrorPlacement = /*#__PURE__*/ Schema.Literals(["origin", "destination"])
 export type ErrorPlacement = typeof ErrorPlacement.Type
 
 /** When the URL moves. `when-ready` waits for the loader (the deferred commit);
  * `immediate` moves it at once and shows the route's loading screen meanwhile.
  * Back, Forward and reload cannot be held, and always wait for the data before
  * they draw, so the scroll position is put back on the page as it will be. */
-export const CommitWhen = Schema.Literals(["when-ready", "immediate"])
+export const CommitWhen = /*#__PURE__*/ Schema.Literals(["when-ready", "immediate"])
 export type CommitWhen = typeof CommitWhen.Type
 
 /** How a link to an address is doing, for the view that shows it. */
-export const LinkStatus = Schema.Union([
-  Schema.TaggedStruct("Idle", {}),
-  Schema.TaggedStruct("Loading", {}),
-  Schema.TaggedStruct("Failed", { message: Schema.String }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+export const LinkStatus = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Loading", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", { message: Schema.String }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type LinkStatus = typeof LinkStatus.Type
 
 type SegmentField = Schema.ConstraintCodec<unknown, string> & {

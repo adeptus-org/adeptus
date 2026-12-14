@@ -13,26 +13,26 @@ import type { PageInfo, ReadyProps } from "../../renderer/view/View"
  */
 
 /** An attribute on `<html>`: a string value, `true` for an empty attribute, or `false`/`undefined` to omit. */
-export const HeadAttr = Schema.Union([Schema.String, Schema.Boolean, Schema.Undefined])
+export const HeadAttr = /*#__PURE__*/ Schema.Union([Schema.String, Schema.Boolean, Schema.Undefined])
 export type HeadAttr = typeof HeadAttr.Type
 
 /** Attributes of a `<meta>` or `<link>` element. */
-export const HeadTag = Schema.Record(Schema.String, Schema.String)
+export const HeadTag = /*#__PURE__*/ Schema.Record(Schema.String, Schema.String)
 export type HeadTag = typeof HeadTag.Type
 
 /** One JSON-LD object (`{ "@context": "https://schema.org", "@type": "Product", … }`),
  * written in a `<script type="application/ld+json">`: data, never run. */
-export const JsonLd = Schema.Record(Schema.String, Schema.Unknown)
+export const JsonLd = /*#__PURE__*/ Schema.Record(Schema.String, Schema.Unknown)
 export type JsonLd = typeof JsonLd.Type
 
 /** What a route's `head` contributes to the document. */
-export const DocumentHead = Schema.Struct({
-  title: Schema.optional(Schema.String),
-  htmlAttributes: Schema.optional(Schema.Record(Schema.String, HeadAttr)),
-  meta: Schema.optional(Schema.Array(HeadTag)),
-  links: Schema.optional(Schema.Array(HeadTag)),
+export const DocumentHead = /*#__PURE__*/ Schema.Struct({
+  title: /*#__PURE__*/ Schema.optional(Schema.String),
+  htmlAttributes: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Record(Schema.String, HeadAttr)),
+  meta: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(HeadTag)),
+  links: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(HeadTag)),
   /** Structured data for search engines: every layout's and the page's are kept. */
-  jsonLd: Schema.optional(Schema.Array(JsonLd)),
+  jsonLd: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(JsonLd)),
 })
 export type DocumentHead = typeof DocumentHead.Type
 

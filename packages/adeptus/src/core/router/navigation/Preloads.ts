@@ -12,7 +12,7 @@ import type { Found } from "../screen/State"
 // through the store, and its views' code, without a screen or the history moving.
 
 /** Warms the destination of an address, as a navigation there would read it. */
-export class Preloads extends Context.Service<Preloads, {
+export class Preloads extends /*#__PURE__*/ Context.Service<Preloads, {
   /**
    * Runs the address's guards and reads its layouts' and its page's data through the
    * store, as a navigation would (a fresh entry is answered by the cache, a load in
@@ -25,7 +25,7 @@ export class Preloads extends Context.Service<Preloads, {
   readonly preload: (url: URL) => Effect.Effect<void>
 }>()("adeptus/router/Preloads") {}
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { routes, claims, server } = yield* EngineConfig
   const { openBranch } = yield* BranchAccess
   const { read } = yield* KeyReads
@@ -69,4 +69,4 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** Preloads for this router: built with the navigations, whose capabilities it shares. */
-export const layer = Layer.effect(Preloads, make())
+export const layer = /*#__PURE__*/ Layer.effect(Preloads, make())

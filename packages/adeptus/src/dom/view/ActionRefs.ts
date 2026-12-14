@@ -11,8 +11,8 @@ type State = typeof RouterState.Type
 type Selection = { readonly intent: string; readonly routeId: string }
 /** Which run of the state a ref shows, if any. */
 type Select = (state: State, base: URL) => Option.Option<ActionRunData>
-const sameRun = Option.makeEquivalence(Equivalence.strictEqual<ActionRunData>())
-const byRun = Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
+const sameRun = /*#__PURE__*/ Option.makeEquivalence(/*#__PURE__*/ Equivalence.strictEqual<ActionRunData>())
+const byRun = /*#__PURE__*/ Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
 
 /** The same intent can belong to different routes on the same path. */
 const selected = ({ intent, routeId }: Selection): Select => (state, base) =>

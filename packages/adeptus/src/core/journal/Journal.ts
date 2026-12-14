@@ -1,5 +1,6 @@
-import { Context, Effect, Layer, PubSub, Stream } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, PubSub, Stream } from "effect"
 import type { RouterEvent } from "./Event"
+import { decodeShipped } from "./Shipped"
 
 /**
  * Where a router writes what it does: a development and test hook, off by default.
@@ -15,12 +16,22 @@ export interface RouterJournal {
   /** Explicit local DevTools opt-in for enhanced server form timings. */
   readonly actionTimings?: boolean
   readonly record: (event: RouterEvent) => void
+  /** Reads the events a server's render carried in its page (`ServerPayload.journal`),
+   * each encoded: the journals made here read them (`Journal.decodeShipped`). One
+   * without it is told none of them, and an app with no such journal never loads
+   * their schema. */
+  readonly shipped?: (encoded: ReadonlyArray<unknown>) => ReadonlyArray<RouterEvent>
+}
+
+/** Tells a journal the events a server's render carried, as the server's. */
+export const recordShipped = (journal: RouterJournal, encoded: ReadonlyArray<unknown>): void => {
+  for (const event of journal.shipped?.(encoded) ?? []) journal.record({ ...event, origin: "server" })
 }
 
 /** The journal that writes nothing. */
 export const noop: RouterJournal = { enabled: false, record: () => {} }
 
-export const RouterJournal = Context.Reference<RouterJournal>("adeptus/RouterJournal", {
+export const RouterJournal = /*#__PURE__*/ Context.Reference<RouterJournal>("adeptus/RouterJournal", {
   defaultValue: () => noop,
 })
 
@@ -38,6 +49,7 @@ export const make = (options?: { readonly size?: number | undefined }): Effect.E
   const size = Math.max(1, options?.size ?? 1_000)
   return Effect.map(PubSub.unbounded<RouterEvent>({ replay: size }), (pubsub) => ({
     enabled: true,
+    shipped: decodeShipped,
     record: (event) => {
       PubSub.publishUnsafe(pubsub, event)
     },
@@ -50,9 +62,14 @@ export const make = (options?: { readonly size?: number | undefined }): Effect.E
 export const layer = (options?: { readonly size?: number | undefined }): Layer.Layer<never> =>
   Layer.effect(RouterJournal, make(options))
 
-/** Writes every event to several journals; enabled when any of them is. Two layers of
- * one reference do not compose: this is how a panel and a test's journal hear the same router. */
+/** Writes every event to several journals; enabled when any of them is, and reading
+ * shipped events when one of them does. Two layers of one reference do not compose:
+ * this is how a panel and a test's journal hear the same router. */
 export const fanout = (...journals: ReadonlyArray<RouterJournal>): RouterJournal => {
   const enabled = journals.filter((journal) => journal.enabled)
-  return { enabled: enabled.length > 0, record: (event) => enabled.forEach((journal) => journal.record(event)) }
+  const record = (event: RouterEvent) => enabled.forEach((journal) => journal.record(event))
+  return Option.match(Arr.findFirst(enabled, (journal) => Option.fromUndefinedOr(journal.shipped)), {
+    onNone: (): RouterJournal => ({ enabled: enabled.length > 0, record }),
+    onSome: (shipped): RouterJournal => ({ enabled: true, record, shipped }),
+  })
 }

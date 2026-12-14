@@ -10,7 +10,7 @@ import type { Runner } from "../Runner"
 // the commit mode, which events it claimed, and the router's handler, with the runner
 // its decisions run on. Every piece of the listener reads them.
 
-export class ListenerInputs extends Context.Service<ListenerInputs, {
+export class ListenerInputs extends /*#__PURE__*/ Context.Service<ListenerInputs, {
   readonly navigation: typeof globalThis.navigation
   readonly window: Window
   readonly mode: CommitMode
@@ -21,12 +21,12 @@ export class ListenerInputs extends Context.Service<ListenerInputs, {
 export const layer = (inputs: ListenerInputs["Service"]) => Layer.succeed(ListenerInputs, inputs)
 
 /** Where the router's decisions run, and how an event's handler waits for one. */
-export class HistoryRunner extends Context.Service<HistoryRunner, {
+export class HistoryRunner extends /*#__PURE__*/ Context.Service<HistoryRunner, {
   readonly runner: Runner
   readonly handle: ReturnType<typeof handlerOf>
 }>()("adeptus/navigation/browser/HistoryRunner") {}
 
-export const runnerLayer = Layer.effect(HistoryRunner, Effect.gen(function*() {
+export const runnerLayer = /*#__PURE__*/ Layer.effect(HistoryRunner, /*#__PURE__*/ Effect.gen(function*() {
   const runner = yield* makeRunner((yield* ListenerInputs).handler)
   return { runner, handle: handlerOf(runner.fork) }
 }))

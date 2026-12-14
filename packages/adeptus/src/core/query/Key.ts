@@ -31,7 +31,7 @@ const isArray = (u: unknown): u is ReadonlyArray<unknown> => Array.isArray(u)
 /** An object written as one (`{}`): JSON carries no other. */
 const isPlainObject = (u: unknown): u is Readonly<Record<string, unknown>> =>
   Predicate.isObject(u) && [Object.prototype, null].includes(Object.getPrototypeOf(u))
-const byName: Order.Order<readonly [string, unknown]> = Order.mapInput(Order.String, ([name]) => name)
+const byName: Order.Order<readonly [string, unknown]> = /*#__PURE__*/ Order.mapInput(Order.String, ([name]) => name)
 /** A number JSON can carry, with `-0` kept apart from `0`. */
 const canonicalNumber = (n: number): Option.Option<string> =>
   Option.map(Option.liftPredicate(n, Number.isFinite), (finite) =>
@@ -46,7 +46,7 @@ export const queryNameOfTag = (key: string) =>
   Option.map(Option.liftPredicate(key, key => key.startsWith(prefix) && Option.isNone(queryNameOfKey(key))),
     tag => tag.slice(prefix.length))
 
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const decodeJson = /*#__PURE__*/ Schema.decodeUnknownOption(/*#__PURE__*/ Schema.fromJsonString(Schema.Unknown))
 
 /** A query key ends in a complete JSON value. Names and string arguments
  * can both contain colons. A query tag alone has no encoded argument. */

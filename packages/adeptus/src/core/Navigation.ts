@@ -7,59 +7,59 @@ import { Context, Effect, Match, Option, Schema, Scope } from "effect"
  * (`navigation/Memory`), for tests and a server.
  */
 
-export const NavigationKind = Schema.Literals(["push", "replace", "reload", "traverse"])
+export const NavigationKind = /*#__PURE__*/ Schema.Literals(["push", "replace", "reload", "traverse"])
 export type NavigationKind = typeof NavigationKind.Type
 
 /** Which entry of the history is the current one: a new one for every push and
  * every replace, even at the same address. The history mints it; the router only
  * compares it. */
-export const EntryId = Schema.String.pipe(Schema.brand("EntryId"))
+export const EntryId = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("EntryId"))
 export type EntryId = typeof EntryId.Type
 
 /** What the router puts in each navigation it starts, and reads back from it. Read
  * back from a history any code may write to, it is decoded. */
-export const RouterInfo = Schema.Struct({
+export const RouterInfo = /*#__PURE__*/ Schema.Struct({
   /** The navigation started by `router.navigate`, so that its result can be told. */
-  token: Schema.optional(Schema.String),
+  token: /*#__PURE__*/ Schema.optional(Schema.String),
   /** Tells apart two links to the same address, for the feedback each shows. */
-  key: Schema.optional(Schema.NullOr(Schema.String)),
+  key: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.NullOr(Schema.String)),
   /** How many redirects (a guard's) led here: a chain of them is cut, never looped. */
-  redirects: Schema.optional(Schema.Number),
+  redirects: /*#__PURE__*/ Schema.optional(Schema.Number),
   /** A successful POST led here. Read this destination after the write. */
-  afterAction: Schema.optional(Schema.Boolean),
+  afterAction: /*#__PURE__*/ Schema.optional(Schema.Boolean),
   /** `router.navigate` asked the blockers (`Navigation.block`) already, and they let it through. */
-  unblocked: Schema.optional(Schema.Boolean),
+  unblocked: /*#__PURE__*/ Schema.optional(Schema.Boolean),
 })
 export type RouterInfo = typeof RouterInfo.Type
 
 /** A navigation the router is asked to decide. */
-export const NavigationRequest = Schema.Struct({
-  url: Schema.instanceOf(URL),
+export const NavigationRequest = /*#__PURE__*/ Schema.Struct({
+  url: /*#__PURE__*/ Schema.instanceOf(URL),
   kind: NavigationKind,
   /** True while the URL has not moved: the navigation can still be cancelled and
    * leave the user where they were. False for Back, Forward and reload. */
   deferred: Schema.Boolean,
-  formData: Schema.Option(Schema.instanceOf(FormData)),
+  formData: /*#__PURE__*/ Schema.Option(/*#__PURE__*/ Schema.instanceOf(FormData)),
   info: RouterInfo,
   /** The key of what started it (a link's), if any. */
-  key: Schema.Option(Schema.String),
+  key: /*#__PURE__*/ Schema.Option(Schema.String),
   /** What started it, as the history has it (on the web, the link or the form's
    * submitter). Opaque to the core, which only hands it on. */
-  source: Schema.optional(Schema.Unknown),
+  source: /*#__PURE__*/ Schema.optional(Schema.Unknown),
   /** The state of the entry being navigated to: for Back and Forward, what was saved there. */
   entryState: Schema.Unknown,
   /** The first screen of the document: nothing moved to it, so it is shown as it is. */
-  initial: Schema.optional(Schema.Boolean),
+  initial: /*#__PURE__*/ Schema.optional(Schema.Boolean),
 })
 export type NavigationRequest = typeof NavigationRequest.Type
 
 /** What the router decided. `Cancel` is data; `Commit` carries the Effect that draws
  * the screen, and `Redirect` the one that navigates anew, which no schema describes, so
  * the union stays a type. */
-export const Cancel = Schema.TaggedStruct("Cancel", {})
+export const Cancel = /*#__PURE__*/ Schema.TaggedStruct("Cancel", {})
 /** Only a render can say whether it kept the mounted screen. Another
  * navigation can publish between the decision and the history's commit. */
-export const CommitOutcome = Schema.Literals(["reused", "replaced", "superseded"])
+export const CommitOutcome = /*#__PURE__*/ Schema.Literals(["reused", "replaced", "superseded"])
 export type CommitOutcome = typeof CommitOutcome.Type
 
 export interface Commit {
@@ -116,10 +116,10 @@ export const abandoned = (decision: Decision): Effect.Effect<void> =>
  * @since 0.2.0
  * @category navigation
  */
-export const NavigationAttempt = Schema.Union([
-  Schema.TaggedStruct("Navigate", { url: Schema.instanceOf(URL), kind: NavigationKind, document: Schema.Boolean }),
-  Schema.TaggedStruct("Unload", {}),
-]).pipe(Schema.toTaggedUnion("_tag"))
+export const NavigationAttempt = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Navigate", { url: /*#__PURE__*/ Schema.instanceOf(URL), kind: NavigationKind, document: Schema.Boolean }),
+  /*#__PURE__*/ Schema.TaggedStruct("Unload", {}),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 /**
  * A navigation a blocker is asked about: `Navigate` or `Unload`.
  *
@@ -139,7 +139,7 @@ export type Blocker = (attempt: NavigationAttempt) => boolean
 
 /** The navigation did not go on: its data failed at its origin, a newer one replaced
  * it, or the history refused it. */
-export class NavigationCancelled extends Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
+export class NavigationCancelled extends /*#__PURE__*/ Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
 
 export interface NavigationHandler {
   /** Whether the router answers for this address. Others are left to the history. */
@@ -164,7 +164,7 @@ export interface Started {
  * The history, as an Effect service: the tag declares what it does, and
  * `NavigationShape` is derived from it.
  */
-export class Navigation extends Context.Service<Navigation, {
+export class Navigation extends /*#__PURE__*/ Context.Service<Navigation, {
   readonly currentUrl: () => URL
   /** Identity of the current entry, including replacement at the same address. */
   readonly currentEntryId: () => EntryId

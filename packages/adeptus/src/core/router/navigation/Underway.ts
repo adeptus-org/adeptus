@@ -64,6 +64,6 @@ export const make = (): Underway => {
 }
 
 /** The navigations under way: how they are numbered, and whether any is still deciding. */
-export class NavigationsUnderway extends Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
+export class NavigationsUnderway extends /*#__PURE__*/ Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
 
-export const layer = Layer.sync(NavigationsUnderway, make)
+export const layer = /*#__PURE__*/ Layer.sync(NavigationsUnderway, make)

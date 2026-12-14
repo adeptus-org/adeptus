@@ -65,7 +65,7 @@ export interface Navigations {
   readonly navigateFragment: HistoryMoves["Service"]["navigateFragment"]
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
   const { routes, claims } = yield* EngineConfig
@@ -245,13 +245,13 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** The one authority over navigations, as the router and its sessions use it. */
-export class RouterNavigations extends Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
+export class RouterNavigations extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
 
 /** The navigations, with every capability they use: built for this router only, each
  * capability once (a layer is built once however many pieces need it), none seen outside. */
-export const layer = Layer.merge(Layer.effect(RouterNavigations, make()), Preloads.layer).pipe(
-  Layer.provide(Destinations.layer),
-  Layer.provide(Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
-  Layer.provide(Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),
-  Layer.provide(Underway.layer),
+export const layer = /*#__PURE__*/ Layer.merge(/*#__PURE__*/ Layer.effect(RouterNavigations, make()), Preloads.layer).pipe(
+  /*#__PURE__*/ Layer.provide(Destinations.layer),
+  /*#__PURE__*/ Layer.provide(/*#__PURE__*/ Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
+  /*#__PURE__*/ Layer.provide(/*#__PURE__*/ Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),
+  /*#__PURE__*/ Layer.provide(Underway.layer),
 )

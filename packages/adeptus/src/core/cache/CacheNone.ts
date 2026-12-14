@@ -23,7 +23,7 @@ import type { ExpiryBatch } from "./CacheContract"
  * What nobody retains is forgotten when its last consumer goes, and otherwise once it
  * has not been used for a while.
  */
-export const make: Effect.Effect<CacheShape, never, Scope.Scope> = Effect.gen(function*() {
+export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const clock = yield* Clock.Clock
   const now = () => clock.currentTimeMillisUnsafe()
   const changed = yield* PubSub.unbounded<string>()

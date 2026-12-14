@@ -8,7 +8,7 @@ export { cacheFailureOwner, cacheOwner }
 export const decodeBase: unique symbol = Symbol("adeptus/cache/decode")
 export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
 
-export class InvalidCacheWrite extends Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
+export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
   key: Schema.String,
   issue: Schema.String,
 }) {

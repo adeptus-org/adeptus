@@ -22,7 +22,7 @@ export interface RefreshRead {
 }
 /** The page, layouts and resource bindings of one refresh share the same read of a key.
  * Discard the answers with this refresh, including when its screen is replaced. */
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const loads = yield* Loads
   const { operations } = yield* JournalWriter
   return Effect.fnUntraced(function*(batch: Batch): Effect.fn.Return<RefreshRead> {

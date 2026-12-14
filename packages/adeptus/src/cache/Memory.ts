@@ -35,7 +35,7 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> => Op
  * says how long an entry nothing uses stays, and whether it then leaves the storage
  * too (a storage that is only memory).
  */
-export const make = Effect.fnUntraced(function*(
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
   loads: () => Pick<LoadSession, "loading" | "size">,
   retention: Retention,
 ): Effect.fn.Return<CacheShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> {

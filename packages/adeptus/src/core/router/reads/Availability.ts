@@ -37,7 +37,7 @@ export interface Availability {
   readonly atHand: (at: Found, url: URL, activation: Activation) => Effect.Effect<boolean>
 }
 
-export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"]) {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"]) {
   const store = yield* fromPorts
 
   /** Whether a read of the level finds something to draw without loading: memory (an
@@ -77,6 +77,6 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
 })
 
 /** What a level has at hand without the network. */
-export class LevelAvailability extends Context.Service<LevelAvailability, Availability>()("adeptus/router/Availability") {}
+export class LevelAvailability extends /*#__PURE__*/ Context.Service<LevelAvailability, Availability>()("adeptus/router/Availability") {}
 
-export const layer = Layer.effect(LevelAvailability, Effect.flatMap(ShippedAnswers, (shipped) => make(shipped.first)))
+export const layer = /*#__PURE__*/ Layer.effect(LevelAvailability, /*#__PURE__*/ Effect.flatMap(ShippedAnswers, (shipped) => make(shipped.first)))

@@ -1,8 +1,8 @@
 import { Schema, TextDiff } from "effect"
 
 /** One line of a replay outline comparison between a recorded session and a new run. */
-export const OutlineDiffLine = Schema.Struct({
-  kind: Schema.Literals(["same", "added", "removed"]),
+export const OutlineDiffLine = /*#__PURE__*/ Schema.Struct({
+  kind: /*#__PURE__*/ Schema.Literals(["same", "added", "removed"]),
   line: Schema.String,
 })
 export type OutlineDiffLine = typeof OutlineDiffLine.Type

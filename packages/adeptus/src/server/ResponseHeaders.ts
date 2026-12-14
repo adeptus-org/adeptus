@@ -8,7 +8,7 @@ export type CookieOptions = NonNullable<Cookies.Cookie["options"]>
 const reserved = new Set(["cache-control", "content-length", "content-type", "location", "set-cookie"])
 
 /** A header the app may not set: the framework writes it, or `setCookie` does. */
-export class ReservedHeader extends Schema.TaggedError<ReservedHeader>()("ReservedHeader", {
+export class ReservedHeader extends /*#__PURE__*/ Schema.TaggedError<ReservedHeader>()("ReservedHeader", {
   name: Schema.String,
 }) {
   override get message() {
@@ -17,7 +17,7 @@ export class ReservedHeader extends Schema.TaggedError<ReservedHeader>()("Reserv
 }
 
 /** A cookie whose name, value, path or domain cannot be sent. */
-export class InvalidCookie extends Schema.TaggedError<InvalidCookie>()("InvalidCookie", {
+export class InvalidCookie extends /*#__PURE__*/ Schema.TaggedError<InvalidCookie>()("InvalidCookie", {
   name: Schema.String,
   reason: Schema.String,
 }) {
@@ -33,7 +33,7 @@ export class InvalidCookie extends Schema.TaggedError<InvalidCookie>()("InvalidC
  * its 422, and with a document sent once its first screen is drawn. A document that
  * sets a cookie is private and never stored by a shared cache.
  */
-export class ResponseHeaders extends Context.Service<ResponseHeaders, {
+export class ResponseHeaders extends /*#__PURE__*/ Context.Service<ResponseHeaders, {
   /** Add a header. The framework's own (content type, caching, location, cookies) are refused. */
   readonly append: (name: string, value: string) => Effect.Effect<void, ReservedHeader>
   /** Set a cookie, replacing one of the same name, domain and path set earlier in this request. */
@@ -62,8 +62,8 @@ const cookie = (name: string, made: Result.Result<Cookies.Cookie, Cookies.Cookie
     onFailure: (error) => Effect.fail(new InvalidCookie({ name, reason: error.reason._tag })),
   })
 
-export const make: Effect.Effect<Collected> = Effect.map(
-  Ref.make<Said>({ headers: [], cookies: Cookies.empty }),
+export const make: Effect.Effect<Collected> = /*#__PURE__*/ Effect.map(
+  /*#__PURE__*/ Ref.make<Said>({ headers: [], cookies: Cookies.empty }),
   (said): Collected => ({
     service: ResponseHeaders.of({
       append: (name, value) =>

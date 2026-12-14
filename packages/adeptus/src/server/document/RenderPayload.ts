@@ -13,11 +13,11 @@ import { sharedTiming, type PreparedEntry } from "./PayloadTiming"
 import type { InitialDatum, ShippedEntry } from "../../core/ServerPayload"
 import * as Store from "../../core/store/Store"
 import { holdsRedacted } from "../../core/redacted"
-import { withPublicJournal } from "./PublicJournal"
+import { withPublicJournal, type BuiltPayload } from "./PublicJournal"
 import { CurrentRequest } from "../Request"
 
 /** Where each render's id comes from: a random UUID unless a test says otherwise. */
-export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<RenderId> }>("adeptus/server/RenderIds", {
+export const RenderIds = /*#__PURE__*/ Context.Reference<{ readonly next: Effect.Effect<RenderId> }>("adeptus/server/RenderIds", {
   defaultValue: () => ({ next: Effect.sync(() => RenderId.make(crypto.randomUUID())) }),
 })
 
@@ -27,15 +27,16 @@ export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<Render
  * document is its own: two builds of the same pages differ only where the pages do.
  */
 export const addressRenderIds: { readonly next: Effect.Effect<RenderId> } = {
-  next: Effect.map(CurrentRequest, (request) =>
+  next: /*#__PURE__*/ Effect.map(CurrentRequest, (request) =>
     RenderId.make("page:" + Option.match(request, { onNone: () => "/", onSome: ({ url }) => new URL(url).pathname }))),
 }
 
-/** The payload's JSON, safe in a `<script>`. */
-export const serializeDocument = (payload: DocumentPayload): string =>
+/** The payload's JSON, safe in a `<script>`, with only what the page may see of the
+ * server's journal. */
+export const serializeDocument = (payload: BuiltPayload): string =>
   inScript(JSON.stringify(Schema.encodeSync(DocumentPayload)(withPublicJournal(payload))))
 
-export const serializePayload: (payload: ServerPayload) => string = serializeDocument
+export const serializePayload: (payload: BuiltPayload) => string = serializeDocument
 
 /** A late entry's JSON, as safe in a `<script>` as the payload's. */
 export const serializeLate = (entry: LateEntry): string =>
@@ -75,7 +76,7 @@ const tellUnshippable = (query: DataContract, schema: "success" | "error") => (e
 /** A value the first screen was drawn with that its own contract cannot ship. The
  * browser could not adopt that screen: the document is a server error, as it is when
  * a cache refuses to keep the value. */
-export class UnshippableValue extends Schema.TaggedError<UnshippableValue>()("UnshippableValue", {
+export class UnshippableValue extends /*#__PURE__*/ Schema.TaggedError<UnshippableValue>()("UnshippableValue", {
   query: Schema.String,
   issue: Schema.String,
 }) {
@@ -173,7 +174,7 @@ export const branchEntry = (reads: SharedReads) =>
     })
 
 /** Encode private answers and observations without exposing hidden arguments. */
-export const onceAnswers = Effect.fnUntraced(function*(
+export const onceAnswers = /*#__PURE__*/ Effect.fnUntraced(function*(
   reads: SharedReads, branch: ReadonlyArray<Queried>, payload: Pick<ServerPayload, "entries" | "pending">,
 ): Effect.fn.Return<ReadonlyArray<InitialDatum>> {
   const cached = new Set(payload.entries.map(entry => entry.key))

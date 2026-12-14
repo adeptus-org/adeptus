@@ -3,7 +3,7 @@ import { Context, Option, Record, Schema, SubscriptionRef } from "effect"
 /** A component asked, as it was drawn, for a service no layout above its page, nor the
  * app, provides. The types refuse it (`WebRouter.define`): thrown only by a view whose
  * needs its type no longer says, or drawn with a `ui` of another level. */
-export class ServiceNotProvided extends Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
+export class ServiceNotProvided extends /*#__PURE__*/ Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
   /** The service's key. */
   service: Schema.String,
 }) {

@@ -49,7 +49,7 @@ const errorOf = (chain: Chain, shipped: ShippedAction): Effect.Effect<Option.Opt
  * latest run on the page at `url`, for the session the render was for: a later run of
  * the same intent is told after it, and replaces it once it ends.
  */
-export const adopt = Effect.fnUntraced(function*(chain: Chain, url: URL, shipped: ShippedAction, identity: string) {
+export const adopt = /*#__PURE__*/ Effect.fnUntraced(function*(chain: Chain, url: URL, shipped: ShippedAction, identity: string) {
   const session = yield* SessionIdentity
   const { identity: current, generation } = yield* Lifetimes
   if ((yield* session.current) !== identity || current() !== identity) return

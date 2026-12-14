@@ -77,7 +77,7 @@ export interface Chains {
 }
 
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
   const store = yield* fromPorts
@@ -250,6 +250,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** A destination's branch read: its page and layouts at once, each bound to its match. */
-export class ChainReads extends Context.Service<ChainReads, Chains>()("adeptus/router/ChainReads") {}
+export class ChainReads extends /*#__PURE__*/ Context.Service<ChainReads, Chains>()("adeptus/router/ChainReads") {}
 
-export const layer = Layer.effect(ChainReads, make())
+export const layer = /*#__PURE__*/ Layer.effect(ChainReads, make())

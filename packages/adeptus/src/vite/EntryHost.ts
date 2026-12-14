@@ -4,7 +4,7 @@ import { serverModule, type ServerEntry } from "../host/Dispatch"
 type Dispose = NonNullable<ServerEntry["dispose"]>
 
 /** A request asked for the entry after the host closed. */
-export class EntryHostClosed extends Schema.TaggedError<EntryHostClosed>()("EntryHostClosed", {}) {
+export class EntryHostClosed extends /*#__PURE__*/ Schema.TaggedError<EntryHostClosed>()("EntryHostClosed", {}) {
   override get message() {
     return "Server entry has closed"
   }
@@ -17,7 +17,7 @@ interface Generations {
   readonly drain: Effect.Effect<void>
 }
 
-class EntryGenerations extends Context.Service<EntryGenerations, Generations>()("adeptus/vite/EntryGenerations") {}
+class EntryGenerations extends /*#__PURE__*/ Context.Service<EntryGenerations, Generations>()("adeptus/vite/EntryGenerations") {}
 
 /**
  * The generations of a server entry Vite may replace between two requests. A

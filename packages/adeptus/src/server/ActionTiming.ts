@@ -2,7 +2,7 @@ import { Array as Arr, Clock, Effect, Option, Schema, Tracer } from "effect"
 import { header, limit, Phase, stages, timingFrom, type ServerTiming } from "../core/journal/ActionTiming"
 
 const prefix = "Adeptus.stage."
-const isPhase = Schema.is(Phase)
+const isPhase = /*#__PURE__*/ Schema.is(Phase)
 const phaseOf = (name: string) => Option.filter(Option.some(name.slice(prefix.length)), (phase) => name.startsWith(prefix) && isPhase(phase))
 
 /** A stage of a request, as a span named by its phase: a fixed vocabulary, so no data

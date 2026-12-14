@@ -53,7 +53,7 @@ export interface Reservation {
   readonly cancel: Effect.Effect<void>
 }
 
-export const make = Effect.fnUntraced(function*({ key, query, store, mine, current, release, take, onSettled }: Options): Effect.fn.Return<Reservation> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*({ key, query, store, mine, current, release, take, onSettled }: Options): Effect.fn.Return<Reservation> {
   const version = yield* store.version(key)
   const start = yield* Clock.currentTimeMillis
   const inputs = Inputs.make(key, query)

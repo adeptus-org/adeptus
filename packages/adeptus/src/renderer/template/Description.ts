@@ -17,17 +17,17 @@ import type { RegionWriter } from "../view/ViewRenderer"
 const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext", "xmp", "iframe", "noscript", "noembed", "noframes", "template"])
 
 /** An element's name a template may write: HTML lowercase or SVG camelCase, none of the special ones. */
-export const TagName = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-zA-Z0-9-]*$/),
-  Schema.makeFilter((tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`),
-).pipe(Schema.brand("TagName"))
+export const TagName = /*#__PURE__*/ Schema.String.check(
+  /*#__PURE__*/ Schema.isPattern(/^[a-z][a-zA-Z0-9-]*$/),
+  /*#__PURE__*/ Schema.makeFilter((tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`),
+).pipe(/*#__PURE__*/ Schema.brand("TagName"))
 export type TagName = typeof TagName.Type
 
 /** An attribute's name a template may write: an event handler goes in `on`, never in an attribute. */
-export const AttributeName = Schema.String.check(
-  Schema.isPattern(/^[a-zA-Z_:][a-zA-Z0-9:._-]*$/),
-  Schema.makeFilter((name: string) => !/^on/i.test(name) || "event handlers go in `on`"),
-).pipe(Schema.brand("AttributeName"))
+export const AttributeName = /*#__PURE__*/ Schema.String.check(
+  /*#__PURE__*/ Schema.isPattern(/^[a-zA-Z_:][a-zA-Z0-9:._-]*$/),
+  /*#__PURE__*/ Schema.makeFilter((name: string) => !/^on/i.test(name) || "event handlers go in `on`"),
+).pipe(/*#__PURE__*/ Schema.brand("AttributeName"))
 export type AttributeName = typeof AttributeName.Type
 
 // What only the browser uses ------------------------------------------------------
@@ -140,8 +140,8 @@ export interface Live {
 // What goes on the wire -------------------------------------------------------------
 
 /** A function, which a schema can only say is one. */
-const Handler = Schema.declare((value): value is Handler => Predicate.isFunction(value))
-const RefSchema = Schema.declare(isRefBinding)
+const Handler = /*#__PURE__*/ Schema.declare((value): value is Handler => Predicate.isFunction(value))
+const RefSchema = /*#__PURE__*/ Schema.declare(isRefBinding)
 
 /** An element as the writer and the DOM agree on it: its name and attributes checked,
  * with what only the browser uses (`ref`, `on`) beside them. */
@@ -175,20 +175,20 @@ export interface TextDescription {
 export type Description = ElementDescription | TextDescription
 
 /** The description of a view, as a schema: recursive, element by element. */
-export const Description: Schema.Schema<Description> = Schema.Union([
-  Schema.TaggedStruct("Text", { text: Schema.String }),
-  Schema.TaggedStruct("Element", {
+export const Description: Schema.Schema<Description> = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Text", { text: Schema.String }),
+  /*#__PURE__*/ Schema.TaggedStruct("Element", {
     tag: TagName,
-    ns: Schema.optional(Schema.Literals(["svg"])),
-    attributes: Schema.Record(Schema.String, Schema.String),
-    ref: Schema.Option(RefSchema),
-    on: Schema.Record(Schema.String, Handler),
-    children: Schema.Array(Schema.suspend((): Schema.Schema<Description> => Description)),
-    textareaValue: Schema.optional(Schema.String),
-    live: Schema.optional(Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
-    preserveChildren: Schema.optional(Schema.Boolean),
-    inspected: Schema.optional(Schema.declare((value): value is InspectedDescription => Predicate.isObject(value))),
-    identity: Schema.optional(Schema.declare((value): value is Identity => Predicate.hasProperty(value, "position"))),
+    ns: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Literals(["svg"])),
+    attributes: /*#__PURE__*/ Schema.Record(Schema.String, Schema.String),
+    ref: /*#__PURE__*/ Schema.Option(RefSchema),
+    on: /*#__PURE__*/ Schema.Record(Schema.String, Handler),
+    children: /*#__PURE__*/ Schema.Array(/*#__PURE__*/ Schema.suspend((): Schema.Schema<Description> => Description)),
+    textareaValue: /*#__PURE__*/ Schema.optional(Schema.String),
+    live: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
+    preserveChildren: /*#__PURE__*/ Schema.optional(Schema.Boolean),
+    inspected: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is InspectedDescription => Predicate.isObject(value))),
+    identity: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is Identity => Predicate.hasProperty(value, "position"))),
   }),
 ])
 

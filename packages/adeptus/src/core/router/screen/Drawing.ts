@@ -24,7 +24,7 @@ export interface Drawing {
   readonly draw: (makePatch: () => ScreenPatch, request: NavigationRequest, id: NavigationId, reason: ScreenReason) => Effect.Effect<boolean>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now, publishScreen } = yield* ScreenState
   const renderer = yield* Renderer
   const journal = yield* JournalWriter
@@ -86,6 +86,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** What the renderer is asked, and the screen it draws. */
-export class ScreenDrawing extends Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
+export class ScreenDrawing extends /*#__PURE__*/ Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
 
-export const layer = Layer.effect(ScreenDrawing, make())
+export const layer = /*#__PURE__*/ Layer.effect(ScreenDrawing, make())

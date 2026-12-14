@@ -37,7 +37,7 @@ export interface Branches<Services> {
 
 /** Where a level's services live: one scope per level, under its parents',
  * held by every attempt, display, action and load that uses it. */
-export const make = Effect.fnUntraced(function*<Services>(
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services>(
   /** The app's services: what a branch's first guards start from. The one input that
    * is not a service: it is typed by the app's tree. */
   services: Context.Context<Services>,
@@ -194,7 +194,7 @@ export const make = Effect.fnUntraced(function*<Services>(
 /** Branch access as the navigations see it, apart from the app's services: whether
  * it opens, where it leads instead or why it is refused, and the levels it mounts. Each
  * consumer borrows the services of its own level. */
-export class BranchAccess extends Context.Service<BranchAccess, {
+export class BranchAccess extends /*#__PURE__*/ Context.Service<BranchAccess, {
   readonly openBranch: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) => Effect.Effect<BranchOutcome>
   readonly isOpen: (at: BranchMatch) => boolean
   readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
@@ -203,7 +203,7 @@ export class BranchAccess extends Context.Service<BranchAccess, {
 
 /** A branch's services as the loads see them, apart from the app's: a level's load run
  * with what its Layers provide, and the scopes a load borrows until it ends. */
-export class BranchServices extends Context.Service<BranchServices, {
+export class BranchServices extends /*#__PURE__*/ Context.Service<BranchServices, {
   readonly runLoad: (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) => Effect.Effect<unknown, unknown>
   readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
   readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
