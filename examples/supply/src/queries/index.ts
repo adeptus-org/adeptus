@@ -39,6 +39,6 @@ export const bagQuery = Query.define("supply/bag", {
   fetch: (_, ctx) => request("/api/cart", Cart, {}, ctx),
 })
 
-export function catalogAt(facet?: [string, string]) {
-  return Route.query(catalogQuery, { query: new URLSearchParams(facet ? [facet] : []).toString() })
+export function catalogAt(facet?: readonly [string, string]) {
+  return Route.query(catalogQuery, { query: new URLSearchParams(facet ? [[facet[0], facet[1]]] : []).toString() })
 }
