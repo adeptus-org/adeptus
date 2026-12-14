@@ -264,7 +264,7 @@ export const mount = (
           const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
           yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))
           Bool.match(changed && connected && store.mainTabs.instance.api.getValue() === "instances", {
-            onTrue: () => controls.requestInstances?.(),
+            onTrue: () => controls.requestInstances(),
             onFalse: constVoid,
           })
         })),

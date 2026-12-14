@@ -7,6 +7,7 @@ import type * as ChannelProtocol from "../ChannelProtocol"
 import type { Child, TemplateElement, TemplateUI } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { ScrollArea, SegmentedControl, Tabs } from "@adeptus/ui"
+import { drives } from "../Controls"
 import { DevtoolsStore } from "../Store"
 import { buildGroups, navigationGroups } from "../TimelineGroups"
 import { measurementFields, measurementScope } from "../Measurements"
@@ -58,13 +59,10 @@ const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined)
     onNone: () => ({}),
     onSome: (key) => ({
       key,
-      onRetry: () => controls.invalidate(key),
-      onFailNext: Option.fromUndefinedOr(controls.setChaosRule).pipe(
-        Option.map((setRule) => (reason: string) => setRule({
-          id: `fail-${key}`, target: "loader", match: key, fail: reason, enabled: true,
-        })),
-        Option.getOrUndefined,
-      ),
+      onRetry: () => controls.command({ _tag: "Invalidate", keys: [key] }),
+      onFailNext: Option.getOrUndefined(Option.liftPredicate((reason: string) => controls.command({
+        _tag: "SetChaosRule", rule: { id: `fail-${key}`, target: "loader", match: key, fail: reason, enabled: true },
+      }), () => drives(controls))),
     }),
   })
 
@@ -104,7 +102,7 @@ const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
 
 const stateDiff = (ui: TemplateUI, store: DevtoolsStoreShape, seq: number) => {
   const previous = Math.max(0, seq - 1)
-  const diffs = store.controls.diffAt?.(previous, seq) ?? []
+  const diffs = store.controls.diffAt(previous, seq)
   return ui.when(diffs.length > 0, () =>
     ui.el(
       "div",
@@ -180,7 +178,7 @@ const renderEventDetailBody = (
             on: {
               click: (e) => {
                 e.stopPropagation()
-                return Effect.when(Effect.sync(() => store.controls.invalidate(key)), Effect.succeed(Str.isNonEmpty(key)))
+                return Effect.when(Effect.sync(() => store.controls.command({ _tag: "Invalidate", keys: [key] })), Effect.succeed(Str.isNonEmpty(key)))
               },
             },
           },
@@ -371,15 +369,16 @@ const chaosControls = (
 
   return {
     armed: actions.some((action) => Option.isSome(action.active)),
-    buttons: ui.option(Option.fromUndefinedOr(controls.setChaosRule), (setRule) =>
+    buttons: ui.when(drives(controls), () =>
       ui.fragment(...actions.map((action) => {
         const { label, click, ...attrs } = Option.match(action.active, {
-          onSome: (rule) => ({ ...action.armed(rule), click: () => controls.removeChaosRule?.(rule.id) }),
+          onSome: (rule) => ({ ...action.armed(rule), click: () => controls.command({ _tag: "RemoveChaosRule", id: rule.id }) }),
           onNone: () => ({
             class: "btn-ghost",
             label: action.label,
-            click: () => setRule({
-              id: `${action.name}-${source.key}`, target: "loader", match: source.key, enabled: true, ...action.preset,
+            click: () => controls.command({
+              _tag: "SetChaosRule",
+              rule: { id: `${action.name}-${source.key}`, target: "loader", match: source.key, enabled: true, ...action.preset },
             }),
           }),
         })
@@ -505,20 +504,20 @@ const renderElementBody = (
     ui.option(Option.fromUndefinedOr(selected?.template), (tpl) =>
       renderDataTable(
         ui, `Data · ${tpl.routeId}`, tpl.data, tpl.originalData,
-        (key, next, data) => store.controls.setTemplateData?.(tpl.handleId, { ...data, [key]: next }),
-        () => store.controls.resetTemplateData?.(tpl.handleId),
+        (key, next, data) => store.controls.command({ _tag: "SetTemplateData", handleId: tpl.handleId, data: { ...data, [key]: next } }),
+        () => store.controls.command({ _tag: "ResetTemplateData", handleId: tpl.handleId }),
       )),
     // 6. PROPS / FOLLOWS (for selected Component)
     ui.option(component, (cmp) =>
       ui.fragment(
         renderDataTable(
           ui, "Props", cmp.props, cmp.originalProps,
-          (key, next, props) => store.controls.setComponentProps?.(cmp.handleId, { ...props, [key]: next }),
-          () => store.controls.resetComponentProps?.(cmp.handleId),
+          (key, next, props) => store.controls.command({ _tag: "SetComponentProps", handleId: cmp.handleId, props: { ...props, [key]: next } }),
+          () => store.controls.command({ _tag: "ResetComponentProps", handleId: cmp.handleId }),
         ),
         renderDataTable(
           ui, "Refs · SubscriptionRef", cmp.follows, null,
-          (key, next) => store.controls.setComponentFollow?.(cmp.handleId, key, next),
+          (key, next) => store.controls.command({ _tag: "SetComponentFollow", handleId: cmp.handleId, name: key, value: next }),
         ),
       )),
     // 7. ELEMENT REF
@@ -541,7 +540,7 @@ const renderElementBody = (
               class: "btn-ghost",
               type: "button",
               style: "margin-left:auto",
-              on: { click: () => store.controls.remountRef?.(refInfo.handleId) },
+              on: { click: () => store.controls.command({ _tag: "RemountRef", handleId: refInfo.handleId }) },
             },
             "Remount",
           ),
@@ -559,7 +558,7 @@ const renderElementBody = (
           { class: "xray-footer" },
           ui.el(
             "button",
-            { class: "btn-ghost", type: "button", on: { click: () => store.controls.invalidate(s.key) } },
+            { class: "btn-ghost", type: "button", on: { click: () => store.controls.command({ _tag: "Invalidate", keys: [s.key] }) } },
             svgIcon(ui, "refresh", 12),
             "Invalidate",
           ),
@@ -588,7 +587,7 @@ const renderElementBody = (
                 class: "btn-warn",
                 type: "button",
                 style: "margin-left:auto",
-                on: { click: () => store.controls.invalidate(s.key) },
+                on: { click: () => store.controls.command({ _tag: "Invalidate", keys: [s.key] }) },
               },
               "Trigger now",
             ),

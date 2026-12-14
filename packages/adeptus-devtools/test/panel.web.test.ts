@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { NavigationId, type Inspector } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { Panel } from "../src"
+import * as Controls from "../src/Controls"
 
 const sampleSnapshot: Inspector.RouterInspectionSnapshot = {
   href: "/projects/42/edit",
@@ -28,11 +29,7 @@ describe("@adeptus/devtools (@adeptus/ui powered)", () => {
   it("mounts declarative Tabs, SegmentedControl, Trace v2, and Element X-Ray inside Shadow DOM", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
       const panel = yield* Panel.mount(document, {
-        invalidate: () => {},
-        reload: () => {},
-        travel: () => {},
-        resume: () => {},
-        recording: () => {},
+        ...Controls.inert,
       }, { open: true, mode: "popout" })
 
       panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation: NavigationId.make(1), href: "/projects/42/edit", kind: "push", by: "initial", origin: "server" })

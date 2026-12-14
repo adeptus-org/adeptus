@@ -4,21 +4,15 @@ import { describe, expect, it, vi } from "vitest"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import { makeStore, Panel } from "../src"
-import type { DevtoolsControls } from "../src"
+import type { BridgeCommand } from "../src/BridgeProtocol"
+import * as Controls from "../src/Controls"
 
-const controls = (): DevtoolsControls => ({
-  invalidate: vi.fn(),
-  reload: vi.fn(),
-  travel: vi.fn(),
-  resume: vi.fn(),
-  recording: vi.fn(),
-  setChaosRule: vi.fn(),
-  togglePick: vi.fn(),
-  highlightAncestor: vi.fn(),
-  toggleXray: vi.fn(),
-  overrideScreenState: vi.fn(),
-  overrideRegionState: vi.fn(),
-})
+const controls = () => ({ ...Controls.inert, command: vi.fn(), highlightAncestor: vi.fn() })
+type Actions = ReturnType<typeof controls>
+
+/** The commands of one kind the panel sent. */
+const sent = (actions: Actions, tag: BridgeCommand["_tag"]) =>
+  actions.command.mock.calls.map(([command]) => command).filter((command) => command._tag === tag)
 
 const event = (seq: number): Journal.RouterEvent => ({
   _tag: "KeysExpired", seq, at: seq, cause: "explicit", keys: [`key-${seq}`],
@@ -50,7 +44,7 @@ const press = (target: EventTarget, key: string, modifiers: KeyboardEventInit = 
 const eventually = (check: () => void) => vi.waitFor(check, { interval: 10 })
 
 const withPanel = (
-  test: (panel: Panel.Panel, shadow: ShadowRoot, actions: DevtoolsControls) => Promise<void>,
+  test: (panel: Panel.Panel, shadow: ShadowRoot, actions: Actions) => Promise<void>,
   mode: "popout" | "docked" = "popout",
 ) => Effect.runPromise(Effect.scoped(Effect.gen(function*() {
   const actions = controls()
@@ -75,7 +69,7 @@ describe("DevTools panel interactions", () => {
       await eventually(() => expect(shadow.querySelector(".palette-item[data-highlighted]")?.textContent).toContain("Fast 3G"))
       press(field, "Enter")
       await eventually(() => expect(shadow.querySelector('[role="dialog"]')).toBeNull())
-      expect(actions.setChaosRule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ delayMillis: 150 }))
+      expect(sent(actions, "SetChaosRule")).toEqual([{ _tag: "SetChaosRule", rule: expect.objectContaining({ delayMillis: 150 }) }])
       expect(shadow.activeElement).toBe(button)
       press(button, "k", { ctrlKey: true })
       await eventually(() => expect(shadow.activeElement?.getAttribute("role")).toBe("combobox"))
@@ -102,9 +96,9 @@ describe("DevTools panel interactions", () => {
       press(content, "ArrowLeft", { isComposing: true })
       press(content, "ArrowLeft", { metaKey: true })
       press(content, "ArrowLeft")
-      await eventually(() => expect(actions.travel).toHaveBeenCalledWith(1))
-      expect(actions.travel).toHaveBeenCalledTimes(1)
-      expect(actions.resume).not.toHaveBeenCalled()
+      await eventually(() => expect(actions.command).toHaveBeenCalledWith({ _tag: "Travel", seq: 1 }))
+      expect(sent(actions, "Travel")).toHaveLength(1)
+      expect(sent(actions, "Resume")).toEqual([])
       expect(field.value).toBe("/editing")
     }))
 
@@ -125,8 +119,8 @@ describe("DevTools panel interactions", () => {
       expect(shadow.activeElement).toBe(search)
       press(search, "Escape")
       await eventually(() => expect(shadow.activeElement === editor).toBe(true))
-      expect(actions.resume).not.toHaveBeenCalled()
-      expect(actions.setChaosRule).not.toHaveBeenCalled()
+      expect(sent(actions, "Resume")).toEqual([])
+      expect(sent(actions, "SetChaosRule")).toEqual([])
     }))
 
   it("discards pending events on replay and leaves application shortcuts alone when closed", () =>
@@ -275,12 +269,12 @@ describe("DevTools panel interactions", () => {
       first.focus()
       press(first, "ArrowRight")
       await eventually(() => expect(selected()).toEqual(["Live", "Loading", "Error"]))
-      expect(actions.overrideRegionState).toHaveBeenCalledExactlyOnceWith("notes", "loading")
-      expect(actions.overrideScreenState).not.toHaveBeenCalled()
-      expect(actions.travel).not.toHaveBeenCalled()
+      expect(sent(actions, "OverrideRegionState")).toEqual([{ _tag: "OverrideRegionState", handleId: "notes", mode: "loading" }])
+      expect(sent(actions, "OverrideScreenState")).toEqual([])
+      expect(sent(actions, "Travel")).toEqual([])
       panel.setPicked?.(pick("error"))
       await eventually(() => expect(selected()).toEqual(["Live", "Error", "Error"]))
-      expect(actions.overrideRegionState).toHaveBeenCalledTimes(1)
+      expect(sent(actions, "OverrideRegionState")).toHaveLength(1)
       expect(shadow.querySelectorAll(".detail-col .ui-scroll-root")).toHaveLength(1)
       shadow.querySelectorAll<HTMLButtonElement>(".insp-tab")[1].click()
       await eventually(() => expect(shadow.querySelector(".rs-seg")).toBeNull())
@@ -311,17 +305,17 @@ it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s",
     const tool = (name: string) => shadow.querySelector<HTMLButtonElement>(`button.inspect-tool[aria-label="${name}"]`)!
     tool("X-Ray").click()
     await eventually(() => expect(tool("X-Ray").getAttribute("aria-pressed")).toBe("true"))
-    expect(actions.toggleXray).toHaveBeenLastCalledWith(true)
+    expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StartXray" })
     expect(tool("Pick").getAttribute("aria-pressed")).toBe("false")
     tool("Pick").click()
     await eventually(() => expect(tool("Pick").title).toBe("Cancel element picker"))
-    expect(actions.togglePick).toHaveBeenLastCalledWith(true)
+    expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StartPick" })
     expect(tool("Pick").getAttribute("aria-pressed")).toBe("true")
     panel.setPicking?.(false)
     await eventually(() => expect(tool("Pick").getAttribute("aria-pressed")).toBe("false"))
     expect(tool("X-Ray").getAttribute("aria-pressed")).toBe("true")
     tool("X-Ray").click()
-    await eventually(() => expect(actions.toggleXray).toHaveBeenLastCalledWith(false))
+    await eventually(() => expect(actions.command).toHaveBeenLastCalledWith({ _tag: "StopXray" }))
   }, mode))
 
 it("follows the inspected tab when an app cancels picking, disconnects or uses the older protocol", () =>
@@ -343,6 +337,5 @@ it("follows the inspected tab when an app cancels picking, disconnects or uses t
     await eventually(() => expect(states()).toEqual(["true", "true"]))
     panel.setTabs?.([], "first", false, 5)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
-    expect(actions.togglePick).not.toHaveBeenCalled()
-    expect(actions.toggleXray).not.toHaveBeenCalled()
+    expect(actions.command).not.toHaveBeenCalled()
   }))

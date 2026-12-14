@@ -6,11 +6,12 @@ import { expect, it, vi } from "vitest"
 import { Panel } from "../src"
 import { Kind } from "../src/Rows"
 import { KIND_META } from "../src/ui/TraceColors"
+import * as Controls from "../src/Controls"
 
 it("shows the published screen and explains which page key changed in the inspector", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const navigation = NavigationId.make(2)
@@ -42,7 +43,7 @@ it("shows the published screen and explains which page key changed in the inspec
 it("shows sequence gaps as warnings and filters live channels independently", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const live: typeof Journal.TransportRecorded.Type = {
@@ -99,7 +100,7 @@ it("shows sequence gaps as warnings and filters live channels independently", ()
 it("refreshes Advisor and disconnected status without visiting the waterfall again", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const navigation = NavigationId.make(1)
@@ -142,7 +143,7 @@ it("refreshes Advisor and disconnected status without visiting the waterfall aga
 it("shows a deliberate omission without a failure badge and separates SSR work from the client wait", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: false, mode: "docked" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const late = {
@@ -175,7 +176,7 @@ it("shows a deliberate omission without a failure badge and separates SSR work f
 it("shows every unattributed interval and the distinct steps of initial adoption", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const navigation = NavigationId.make(1)
     const href = "/city/lima"
@@ -230,7 +231,7 @@ it("shows every unattributed interval and the distinct steps of initial adoption
 it("keeps measured delay, render counters and navigation headers visible together", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const navigation = NavigationId.make(2)
     panel.event({ _tag: "NavigationStarted", seq: 1, at: 100, navigation, href: "/city/lima", kind: "push", by: "user" })
@@ -265,7 +266,7 @@ it("keeps measured delay, render counters and navigation headers visible togethe
 it("folds adjacent DOM work, reveals search hits and preserves the unfiltered selection", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const navigation = NavigationId.make(2)
     panel.event({ _tag: "NavigationStarted", seq: 1, at: 20, navigation, kind: "reload", by: "initial", href: "/city/zurich" })
@@ -310,7 +311,7 @@ it("folds adjacent DOM work, reveals search hits and preserves the unfiltered se
 it("shows the response delivered by Fetch separately from the matched origin and representation", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
     }, { open: true, mode: "popout" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
     const read: typeof Journal.HttpReadRecorded.Type = {
@@ -344,7 +345,7 @@ it("shows a state diff that arrives after the event was selected", () =>
     // The pop-out's diffs come from the tab later: none yet, then one.
     const arrived: Array<{ readonly path: string; readonly before: string; readonly after: string }> = []
     const panel = yield* Panel.mount(document, {
-      invalidate: vi.fn(), reload: vi.fn(), travel: vi.fn(), resume: vi.fn(), recording: vi.fn(),
+      ...Controls.inert,
       diffAt: () => [...arrived],
     }, { open: true, mode: "popout" })
     const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!

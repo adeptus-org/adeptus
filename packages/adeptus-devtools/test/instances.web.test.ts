@@ -10,6 +10,8 @@ import * as Channel from "../src/Channel"
 import type { InstanceSnapshot } from "../src/InstanceSnapshot"
 import { instanceTree } from "../src/InstanceTree"
 import * as Panel from "../src/Panel"
+import * as Commands from "../src/Commands"
+import * as Controls from "../src/Controls"
 
 const router: Inspector.RouterInspectionSnapshot = {
   href: "/sydney", screen: "Ready", pending: null, origin: null, cache: [], optimistic: [], held: [], rules: [],
@@ -88,7 +90,7 @@ describe("Mounted instances", () => {
           getEvents: () => Effect.succeed([]), getHandle: Option.none,
           getInstances: Effect.sync(() => { captured(tabId); return sample }),
           revealInstance: id => reveal(tabId, id),
-          travel: constVoid, resume: constVoid, onClaimedChange: constVoid,
+          tools: Commands.noTools, onClaimedChange: constVoid,
         })
       }
       const receive = vi.fn()
@@ -117,8 +119,7 @@ describe("Mounted instances", () => {
         const requestInstances = vi.fn()
         const revealInstance = vi.fn()
         const panel = yield* Panel.mount(document, {
-          invalidate: constVoid, reload: constVoid, travel: constVoid, resume: constVoid,
-          recording: constVoid, setChaosRule: constVoid, requestInstances, revealInstance,
+          ...Controls.inert, requestInstances, revealInstance,
         }, { mode, open: true })
         const shadow = Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
         expect(requestInstances).not.toHaveBeenCalled()

@@ -1,5 +1,6 @@
 import { Boolean as Bool, Effect, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
+import * as Controls from "./Controls"
 import * as Panel from "./Panel"
 import { RunPage } from "./RunProtocol"
 
@@ -9,13 +10,7 @@ const decode = Schema.decodeUnknownOption(Schema.toCodecJson(RunPage))
 export const mount = Effect.fnUntraced(function* (document: Document, runId: string) {
   const panel = yield* Panel.mount(
     document,
-    {
-      runId,
-      invalidate: constVoid,
-      reload: constVoid,
-      travel: constVoid,
-      resume: constVoid,
-    },
+    { ...Controls.inert, runId },
     { mode: "popout", open: true },
   )
   const url = new URL("runs", document.URL)

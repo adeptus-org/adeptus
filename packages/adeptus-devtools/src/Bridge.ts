@@ -1,15 +1,14 @@
-import { Boolean as Bool, Effect, Match, Option, Schema } from "effect"
+import { Boolean as Bool, Effect, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
-import type { Inspect } from "@adeptus/core/renderer/template"
 import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame, BridgeQuery, type BridgeReply } from "./BridgeProtocol"
+import * as Commands from "./Commands"
 import { capture } from "./ConsoleCapture"
 import { outline } from "./DomOutline"
 import { withoutActionFields } from "./Metadata"
 
 type RouterEvent = Journal.RouterEvent
 type RouterHandle = Inspector.RouterHandle
-type Inspection = Inspect.Inspection
 type RouterInspectionSnapshot = Inspector.RouterInspectionSnapshot
 const { RouterInspectionSnapshot } = Inspector
 const RouterEventSchema = Journal.RouterEvent
@@ -29,14 +28,13 @@ const decodeQuery = Schema.decodeUnknownOption(BridgeQuery)
 
 /**
  * Connects a browser devtools session to Vite's HMR WebSocket (`import.meta.hot`),
- * forwarding journal events and live router snapshots to the dev server and executing
- * remote commands from CLIs or AI agents against `RouterHandle`.
+ * forwarding journal events and live router snapshots to the dev server and running
+ * remote commands from CLIs or AI agents with the tab's own interpreter.
  */
 export const attach = (
   hot: ViteHotLike,
   ask: (use: (handle: RouterHandle) => Effect.Effect<void>) => void,
-  timeTravel?: { readonly travel: (seq: number) => void; readonly resume: () => void },
-  inspection?: Inspection,
+  tools: Commands.TabTools,
   session?: {
     readonly tabId: string
     /** Publish a fresh inspection to all local and remote views. */
@@ -98,80 +96,7 @@ export const attach = (
   })
 
   const run = (command: BridgeCommand) =>
-    ask((handle) =>
-      Match.valueTags(command, {
-        Invalidate: ({ keys }) => handle.invalidate(keys),
-        Navigate: ({ href }) => handle.navigate(href),
-        Back: () => handle.back ?? Effect.void,
-        Forward: () => handle.forward ?? Effect.void,
-        Reload: () => handle.reload,
-        Travel: ({ seq }) => Effect.sync(() => timeTravel?.travel(seq)),
-        Resume: () => Effect.sync(() => timeTravel?.resume()),
-        SetChaosRule: ({ rule }) => handle.chaos?.setRule(rule) ?? Effect.void,
-        RemoveChaosRule: ({ id }) => handle.chaos?.removeRule(id) ?? Effect.void,
-        ClearChaosRules: () => handle.chaos?.clearRules ?? Effect.void,
-        ReleaseHeld: ({ id }) => Effect.asVoid(handle.chaos?.release(id) ?? Effect.void),
-        ReleaseAllHeld: () => Effect.asVoid(handle.chaos?.releaseAll ?? Effect.void),
-        StartPick: () => Effect.void,
-        StopPick: () => Effect.void,
-        StartXray: () => Effect.void,
-        StopXray: () => Effect.void,
-        SetComponentProps: ({ handleId, props }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getComponentById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (cmp) => { cmp.setProps(props); cmp.redraw() },
-            })
-          }),
-        ResetComponentProps: ({ handleId }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getComponentById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (cmp) => { cmp.resetProps(); cmp.redraw() },
-            })
-          }),
-        SetComponentFollow: ({ handleId, name, value }) =>
-          Option.match(inspection?.getComponentById(handleId) ?? Option.none(), {
-            onNone: () => Effect.void,
-            onSome: (cmp) => cmp.setFollow(name, value),
-          }),
-        RemountRef: ({ handleId }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getRefById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (r) => r.remount(),
-            })
-          }),
-        OverrideRegionState: ({ handleId, mode }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getRegionById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (reg) => reg.setOverride(mode),
-            })
-          }),
-        SetTemplateData: ({ handleId, data }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getTemplateById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (tpl) => { tpl.setData(data); tpl.redraw() },
-            })
-          }),
-        ResetTemplateData: ({ handleId }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getTemplateById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (tpl) => { tpl.resetData(); tpl.redraw() },
-            })
-          }),
-        OverrideScreenState: ({ handleId, mode }) =>
-          Effect.sync(() => {
-            Option.match(inspection?.getScreenById(handleId) ?? Option.none(), {
-              onNone: () => {},
-              onSome: (scr) => scr.setOverride(mode),
-            })
-          }),
-        RequestSnapshot: () => Effect.void,
-      }).pipe(Effect.andThen(refresh(handle))))
+    ask((handle) => Effect.andThen(Commands.run(handle, tools)(command), refresh(handle)))
   const onCommand = (raw: unknown) => Bool.match(disposed, {
     onTrue: constVoid,
     onFalse: () => Option.match(parse(raw), { onNone: constVoid, onSome: run }),

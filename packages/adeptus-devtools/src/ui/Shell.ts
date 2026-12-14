@@ -225,7 +225,7 @@ const PopoutTopBar = Page.component(
                 type: "button",
                 on: {
                   click: () => {
-                    store.controls.selectTab?.(t.tabId)
+                    store.controls.selectTab(t.tabId)
                     store.tabPopover.instance.api.close()
                   },
                 },
@@ -269,7 +269,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "back" },
-            attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.back?.() } },
+            attrs: { class: "icon-btn", title: "Back", on: { click: () => store.controls.command({ _tag: "Back" }) } },
           },
           svgIcon(ui, "back", 14),
         ),
@@ -278,7 +278,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "forward" },
-            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.forward?.() } },
+            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.command({ _tag: "Forward" }) } },
           },
           svgIcon(ui, "forward", 14),
         ),
@@ -287,7 +287,7 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "reload" },
-            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.reload() } },
+            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.command({ _tag: "Reload" }) } },
           },
           svgIcon(ui, "refresh", 14),
         ),
@@ -307,7 +307,7 @@ const PopoutTopBar = Page.component(
                 Option.map((input) => input.value.trim()),
                 Option.filter(Str.isNonEmpty),
               )
-              for (const href of Option.toArray(destination)) store.controls.navigate?.(href)
+              for (const href of Option.toArray(destination)) store.controls.command({ _tag: "Navigate", href })
             },
           },
         }),
@@ -362,7 +362,7 @@ const PopoutTopBar = Page.component(
           class: "icon-btn",
           type: "button",
           title: "Dock back into app tab",
-          on: { click: () => store.controls.dockBack?.() },
+          on: { click: () => store.controls.dockBack() },
         },
         svgIcon(ui, "dock", 14),
       ),
@@ -411,7 +411,7 @@ const DockedHeader = Page.component(
         store.topToolbar,
         { attrs: { class: "head-actions", "aria-label": "DevTools actions" } },
         inspectionTools(ui, store, picking, xrayActive),
-        ui.when(store.controls.popout !== undefined, () =>
+        ui.option(store.controls.popout, (popout) =>
           Toolbar.Button(
             ui,
             store.topToolbar,
@@ -420,7 +420,7 @@ const DockedHeader = Page.component(
               attrs: {
                 class: "icon-btn",
                 title: "Pop out to separate window",
-                on: { click: () => store.controls.popout?.() },
+                on: { click: popout },
               },
             },
             svgIcon(ui, "popout", 14),
@@ -634,7 +634,7 @@ const Launcher = Page.component(
     const action = Bool.match(claimed, {
       onTrue: () => ({
         title: "DevTools is open in another tab — click to dock back",
-        click: () => store.controls.dockBack?.(),
+        click: () => store.controls.dockBack(),
         label: () => ui.el("span", { class: "launcher-label" }, "In another tab"),
         held: String(heldCount),
       }),
