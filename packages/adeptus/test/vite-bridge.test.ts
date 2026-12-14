@@ -23,6 +23,7 @@ async function middlewares(devtools: AdeptusOptions["devtools"]) {
     config: { server: { host: "0.0.0.0" }, logger: { error: () => undefined } },
     middlewares: { use: (handler: Connect.NextHandleFunction) => installed.push(handler) },
     watcher: { on: () => vite.watcher },
+    ws: { on: () => undefined },
     environments: {},
     ssrLoadModule: async () => ({ attachDevtoolsBridge: () => undefined }),
   }
