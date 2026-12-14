@@ -1,23 +1,24 @@
 import { pagination, type PaginationOptions } from "@ui-sdk/core/pagination"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type PaginationHandle = PrimitiveHandle<typeof pagination>
 
 const paginationParts = createParts(pagination, {
-  root: "div",
+  root: "nav",
   list: "div",
   item: "div",
-  link: "a",
-  previous: { tag: "button", defaultAttrs: { type: "button" } },
-  next: { tag: "button", defaultAttrs: { type: "button" } },
-  first: { tag: "button", defaultAttrs: { type: "button" } },
-  last: { tag: "button", defaultAttrs: { type: "button" } },
+  // Anchors with getHref, buttons without: the primitive gives buttons their type.
+  link: { tag: "a", unlinked: "button" },
+  previous: { tag: "a", unlinked: "button" },
+  next: { tag: "a", unlinked: "button" },
+  first: { tag: "a", unlinked: "button" },
+  last: { tag: "a", unlinked: "button" },
   ellipsis: "span",
 })
 
 export const Pagination = {
   primitive: pagination,
-  make: (options?: PaginationOptions) => makePrimitive(pagination, options),
+  make: (options: PrimitiveInit<PaginationOptions>) => makePrimitive(pagination, options),
   ...paginationParts,
 } as const
 

@@ -1,5 +1,5 @@
 import { colorPicker, type ColorPickerOptions } from "@ui-sdk/core/color-picker"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ColorPickerHandle = PrimitiveHandle<typeof colorPicker>
 
@@ -21,7 +21,7 @@ const colorPickerParts = createParts(colorPicker, {
 
 export const ColorPicker = {
   primitive: colorPicker,
-  make: (options?: ColorPickerOptions) => makePrimitive(colorPicker, options),
+  make: (options: PrimitiveInit<ColorPickerOptions>) => makePrimitive(colorPicker, options),
   ...colorPickerParts,
 } as const
 

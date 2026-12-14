@@ -1,5 +1,5 @@
 import { toggle, type ToggleOptions, toggleGroup, type ToggleGroupOptions } from "@ui-sdk/core/toggle"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ToggleHandle = PrimitiveHandle<typeof toggle>
 
@@ -10,7 +10,7 @@ const toggleParts = createParts(toggle, {
 
 export const Toggle = {
   primitive: toggle,
-  make: (options?: ToggleOptions) => makePrimitive(toggle, options),
+  make: (options: PrimitiveInit<ToggleOptions>) => makePrimitive(toggle, options),
   ...toggleParts,
 } as const
 
@@ -22,7 +22,7 @@ const toggleGroupParts = createParts(toggleGroup, {
 
 export const ToggleGroup = {
   primitive: toggleGroup,
-  make: (options?: ToggleGroupOptions) => makePrimitive(toggleGroup, options),
+  make: (options: PrimitiveInit<ToggleGroupOptions>) => makePrimitive(toggleGroup, options),
   ...toggleGroupParts,
 } as const
 

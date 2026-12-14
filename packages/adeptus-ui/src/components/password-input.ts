@@ -1,5 +1,5 @@
 import { passwordInput, type PasswordInputOptions } from "@ui-sdk/core/password-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type PasswordInputHandle = PrimitiveHandle<typeof passwordInput>
 
@@ -11,7 +11,7 @@ const passwordInputParts = createParts(passwordInput, {
 
 export const PasswordInput = {
   primitive: passwordInput,
-  make: (options?: PasswordInputOptions) => makePrimitive(passwordInput, options),
+  make: (options: PrimitiveInit<PasswordInputOptions>) => makePrimitive(passwordInput, options),
   ...passwordInputParts,
 } as const
 

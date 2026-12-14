@@ -1,5 +1,5 @@
 import { imageCropper, type ImageCropperOptions } from "@ui-sdk/core/image-cropper"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ImageCropperHandle = PrimitiveHandle<typeof imageCropper>
 
@@ -17,7 +17,7 @@ const imageCropperParts = createParts(imageCropper, {
 
 export const ImageCropper = {
   primitive: imageCropper,
-  make: (options?: ImageCropperOptions) => makePrimitive(imageCropper, options),
+  make: (options: PrimitiveInit<ImageCropperOptions>) => makePrimitive(imageCropper, options),
   ...imageCropperParts,
 } as const
 

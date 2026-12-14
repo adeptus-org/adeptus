@@ -1,5 +1,5 @@
 import { fileInput, type FileInputOptions } from "@ui-sdk/core/file-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type FileInputHandle = PrimitiveHandle<typeof fileInput>
 
@@ -15,7 +15,7 @@ const fileInputParts = createParts(fileInput, {
 
 export const FileInput = {
   primitive: fileInput,
-  make: (options?: FileInputOptions) => makePrimitive(fileInput, options),
+  make: (options: PrimitiveInit<FileInputOptions>) => makePrimitive(fileInput, options),
   ...fileInputParts,
 } as const
 

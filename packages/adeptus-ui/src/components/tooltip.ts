@@ -6,11 +6,13 @@ export type TooltipHandle = PrimitiveHandle<typeof tooltip>
 const parts = createParts(tooltip, {
   trigger: { tag: "button", defaultAttrs: { type: "button" } },
   content: { tag: "div", optional: true },
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
+  shortcut: "kbd",
 })
 
 export const Tooltip = {
   primitive: tooltip,
-  make: (options?: PrimitiveInit<TooltipOptions>) => makePrimitive(tooltip, options),
+  make: (options: PrimitiveInit<TooltipOptions>) => makePrimitive(tooltip, options),
   ...parts,
 } as const
 

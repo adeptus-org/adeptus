@@ -1,5 +1,5 @@
 import { input, type InputOptions, inputGroup, type InputGroupOptions, textarea, type TextareaOptions } from "@ui-sdk/core/input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type InputHandle = PrimitiveHandle<typeof input>
 
@@ -9,7 +9,7 @@ const inputParts = createParts(input, {
 
 export const Input = {
   primitive: input,
-  make: (options?: InputOptions) => makePrimitive(input, options),
+  make: (options: PrimitiveInit<InputOptions>) => makePrimitive(input, options),
   ...inputParts,
 } as const
 
@@ -22,19 +22,19 @@ const inputGroupParts = createParts(inputGroup, {
 
 export const InputGroup = {
   primitive: inputGroup,
-  make: (options?: InputGroupOptions) => makePrimitive(inputGroup, options),
+  make: (options: PrimitiveInit<InputGroupOptions>) => makePrimitive(inputGroup, options),
   ...inputGroupParts,
 } as const
 
 export type TextareaHandle = PrimitiveHandle<typeof textarea>
 
 const textareaParts = createParts(textarea, {
-  root: "input",
+  root: "textarea",
 })
 
 export const Textarea = {
   primitive: textarea,
-  make: (options?: TextareaOptions) => makePrimitive(textarea, options),
+  make: (options: PrimitiveInit<TextareaOptions>) => makePrimitive(textarea, options),
   ...textareaParts,
 } as const
 

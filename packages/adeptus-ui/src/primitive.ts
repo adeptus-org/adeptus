@@ -198,6 +198,18 @@ export const partEl = <
   return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
 }
 
+// A link part is an anchor only while the primitive gives it an href.
+const drawLinked = (
+  ui: Page.TemplateUI,
+  slotPart: ReturnType<typeof resolve>,
+  tags: { readonly linked: HtmlTag; readonly unlinked: HtmlTag },
+  attrs: Attributes<HTMLElement, unknown> | undefined,
+  children: Children,
+) => {
+  const merged = mergeAttributes(slotPart, attrs)
+  return ui.el(merged.href === undefined ? tags.unlinked : tags.linked, merged, ...children)
+}
+
 /** Renders a primitive slot only when `present(part)` is true. */
 export const whenPart = <
   P extends Primitive,
@@ -224,11 +236,16 @@ export type SlotSpec =
   | HtmlTag
   | {
     readonly tag: HtmlTag
+    /** Drawn instead of `tag` while the primitive gives the part no `href`. */
+    readonly unlinked?: HtmlTag
     readonly optional?: boolean
     readonly defaultAttrs?: Record<string, Attr>
   }
 
-type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S : S extends { readonly tag: infer T extends HtmlTag } ? T : never
+type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S
+  : S extends { readonly tag: infer T extends HtmlTag; readonly unlinked: infer U extends HtmlTag } ? T | U
+  : S extends { readonly tag: infer T extends HtmlTag } ? T
+  : never
 type IsOptionalSlot<S extends SlotSpec> = S extends { readonly optional: true } ? true : false
 
 type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
@@ -282,12 +299,14 @@ export function createParts<
   const S extends Readonly<Record<string, SlotSpec>>,
 >(
   _primitive: P,
-  slots: S & Record<Exclude<keyof S, SlotName<P>>, never>,
+  // Every slot of the primitive gets a part: a slot left out is a part people cannot draw.
+  slots: S & Record<Exclude<keyof S, SlotName<P>>, never> & Record<SlotName<P>, SlotSpec>,
 ): PartsMap<P, S> {
   const parts: Record<string, unknown> = {}
 
   for (const [slotName, spec] of Object.entries(slots)) {
     const tag = typeof spec === "string" ? spec : spec.tag
+    const unlinked = typeof spec === "string" ? undefined : spec.unlinked
     const optional = typeof spec === "object" && spec.optional === true
     const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
 
@@ -301,7 +320,12 @@ export function createParts<
         ? { ...defaultAttrs, ...options?.attrs }
         : options?.attrs
       const config = { tag, slotProps: options?.slotProps, attrs }
-      return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
+      if (unlinked === undefined) {
+        return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
+      }
+      const slotPart = resolve(handle, slotName, config.slotProps)
+      const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, children)
+      return optional ? ui.when(slotPart.present, draw) : draw()
     }
 
     parts[toPascal(slotName)] = fn

@@ -1,5 +1,5 @@
 import { dateInput, type DateInputOptions } from "@ui-sdk/core/date-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type DateInputHandle = PrimitiveHandle<typeof dateInput>
 
@@ -11,7 +11,7 @@ const dateInputParts = createParts(dateInput, {
 
 export const DateInput = {
   primitive: dateInput,
-  make: (options?: DateInputOptions) => makePrimitive(dateInput, options),
+  make: (options: PrimitiveInit<DateInputOptions>) => makePrimitive(dateInput, options),
   ...dateInputParts,
 } as const
 

@@ -272,7 +272,7 @@ export const makeStore = (options: {
     const initialNow = yield* Clock.currentTimeMillis
     const instances = yield* SubscriptionRef.make<InstanceSnapshot | null>(null)
     const instanceQuery = yield* SubscriptionRef.make("")
-    const instanceTree = yield* Tree.make({ mode: "none" })
+    const instanceTree = yield* Tree.make({ id: "devtools-instance-tree", mode: "none" })
     const snapshotAt = yield* SubscriptionRef.make<number>(initialNow)
     const now = yield* SubscriptionRef.make<number>(initialNow)
     yield* Effect.forkScoped(
@@ -355,7 +355,7 @@ export const makeStore = (options: {
     })
 
     // Scoped adeptus-ui headless primitive handles
-    const mainTabs = yield* Tabs.make<TabId>({
+    const mainTabs = yield* Tabs.make<TabId>({ id: "devtools-main-tabs",
       defaultValue: "timeline",
       orientation: Bool.match(options.mode === "popout", {
         onTrue: (): "vertical" => "vertical",
@@ -367,13 +367,13 @@ export const makeStore = (options: {
         Match.orElse(() => options.controls.refreshSnapshot?.()),
       ),
     })
-    const inspectorTabs = yield* Tabs.make<InspectorTabId>({ defaultValue: "event" })
-    const makeCommands = Command.make({
+    const inspectorTabs = yield* Tabs.make<InspectorTabId>({ id: "devtools-inspector-tabs", defaultValue: "event" })
+    const makeCommands = Command.make({ id: "devtools-make-commands",
       filter: "contains",
       onQueryChange: (query) => Effect.runSync(SubscriptionRef.set(paletteQuery, query)),
     })
     const commands = yield* ScopedRef.fromAcquire(makeCommands)
-    const paletteDialog = yield* Dialog.make({
+    const paletteDialog = yield* Dialog.make({ id: "devtools-palette-dialog",
       onOpenChange: (active) => {
         Effect.runSync(SubscriptionRef.set(paletteOpen, active))
         Bool.match(active, { onTrue: constVoid, onFalse: () => ScopedRef.getUnsafe(commands).instance.api.setQuery("") })
@@ -385,21 +385,21 @@ export const makeStore = (options: {
       }),
     })
     const renderStates = yield* makeRenderStateControls(options.controls)
-    const traceView = yield* SegmentedControl.make<TraceViewMode>({
+    const traceView = yield* SegmentedControl.make<TraceViewMode>({ id: "devtools-trace-view",
       defaultValue: initialPrefs.traceView ?? "spans",
       onValueChange: value => Option.match(traceViewOf(value), {
         onNone: constVoid,
         onSome: traceView => Effect.runSync(savePref({ traceView })),
       }),
     })
-    const scaleMode = yield* SegmentedControl.make<ScaleMode>({
+    const scaleMode = yield* SegmentedControl.make<ScaleMode>({ id: "devtools-scale-mode",
       defaultValue: initialPrefs.scaleMode ?? "fit",
       onValueChange: value => Option.match(scaleOf(value), {
         onNone: constVoid,
         onSome: scaleMode => Effect.runSync(savePref({ scaleMode })),
       }),
     })
-    const followSwitch = yield* Switch.make({
+    const followSwitch = yield* Switch.make({ id: "devtools-follow-switch",
       defaultChecked: initialPrefs.followFocused ?? false,
       onCheckedChange: (checked) => {
         Effect.runSync(SubscriptionRef.set(followFocused, checked))
@@ -407,11 +407,11 @@ export const makeStore = (options: {
         options.controls.setFollowFocused?.(checked)
       },
     })
-    const tabPopover = yield* Popover.make()
-    const splitPane = yield* Resizable.make({ orientation: "horizontal", autoSaveId: "adeptus:devtools:inspector" })
-    const topToolbar = yield* Toolbar.make({ orientation: "horizontal" })
-    const scrubToolbar = yield* Toolbar.make({ orientation: "horizontal" })
-    const scrubSlider = yield* Slider.make({
+    const tabPopover = yield* Popover.make({ id: "devtools-tab-popover" })
+    const splitPane = yield* Resizable.make({ id: "devtools-split-pane", orientation: "horizontal", autoSaveId: "adeptus:devtools:inspector" })
+    const topToolbar = yield* Toolbar.make({ id: "devtools-top-toolbar", orientation: "horizontal" })
+    const scrubToolbar = yield* Toolbar.make({ id: "devtools-scrub-toolbar", orientation: "horizontal" })
+    const scrubSlider = yield* Slider.make({ id: "devtools-scrub-slider",
       min: 0,
       max: 100,
       step: 1,
@@ -427,14 +427,14 @@ export const makeStore = (options: {
         },
       }),
     })
-    const timelineScroll = yield* ScrollArea.make()
-    const inspectorScroll = yield* ScrollArea.make()
-    const cacheAccordion = yield* Accordion.make({ multiple: true })
+    const timelineScroll = yield* ScrollArea.make({ id: "devtools-timeline-scroll" })
+    const inspectorScroll = yield* ScrollArea.make({ id: "devtools-inspector-scroll" })
+    const cacheAccordion = yield* Accordion.make({ id: "devtools-cache-accordion", multiple: true })
     const { syncAncestors, ...selection } = yield* makeAncestorSelection({
       open, claimed, picking, travelling, mainTabs, inspectorTabs, controls: options.controls, mode: options.mode,
     })
-    const routeTree = yield* Tree.make({ mode: "single" })
-    const separator = yield* Separator.make({ orientation: "horizontal" })
+    const routeTree = yield* Tree.make({ id: "devtools-route-tree", mode: "single" })
+    const separator = yield* Separator.make({ id: "devtools-separator", orientation: "horizontal" })
 
     const navigations = new Map<string, number>()
     const actionStarts = new Map<string, number>()

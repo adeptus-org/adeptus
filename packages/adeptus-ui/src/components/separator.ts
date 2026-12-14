@@ -1,5 +1,5 @@
 import { separator, type SeparatorOptions } from "@ui-sdk/core/separator"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type SeparatorHandle = PrimitiveHandle<typeof separator>
 
@@ -9,7 +9,7 @@ const separatorParts = createParts(separator, {
 
 export const Separator = {
   primitive: separator,
-  make: (options?: SeparatorOptions) => makePrimitive(separator, options),
+  make: (options: PrimitiveInit<SeparatorOptions>) => makePrimitive(separator, options),
   ...separatorParts,
 } as const
 

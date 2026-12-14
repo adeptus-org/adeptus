@@ -1,5 +1,5 @@
 import { menubar, type MenubarOptions } from "@ui-sdk/core/menubar"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type MenubarHandle = PrimitiveHandle<typeof menubar>
 
@@ -9,7 +9,7 @@ const menubarParts = createParts(menubar, {
 
 export const Menubar = {
   primitive: menubar,
-  make: (options?: MenubarOptions) => makePrimitive(menubar, options),
+  make: (options: PrimitiveInit<MenubarOptions>) => makePrimitive(menubar, options),
   ...menubarParts,
 } as const
 

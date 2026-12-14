@@ -1,5 +1,5 @@
 import { collapsible, type CollapsibleOptions } from "@ui-sdk/core/collapsible"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type CollapsibleHandle = PrimitiveHandle<typeof collapsible>
 
@@ -11,7 +11,7 @@ const collapsibleParts = createParts(collapsible, {
 
 export const Collapsible = {
   primitive: collapsible,
-  make: (options?: CollapsibleOptions) => makePrimitive(collapsible, options),
+  make: (options: PrimitiveInit<CollapsibleOptions>) => makePrimitive(collapsible, options),
   ...collapsibleParts,
 } as const
 

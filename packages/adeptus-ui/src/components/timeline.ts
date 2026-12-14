@@ -1,5 +1,5 @@
 import { timeline, type TimelineOptions } from "@ui-sdk/core/timeline"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type TimelineHandle = PrimitiveHandle<typeof timeline>
 
@@ -15,7 +15,7 @@ const timelineParts = createParts(timeline, {
 
 export const Timeline = {
   primitive: timeline,
-  make: (options?: TimelineOptions) => makePrimitive(timeline, options),
+  make: (options: PrimitiveInit<TimelineOptions>) => makePrimitive(timeline, options),
   ...timelineParts,
 } as const
 

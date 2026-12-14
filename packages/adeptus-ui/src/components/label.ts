@@ -1,5 +1,5 @@
 import { label, type LabelOptions } from "@ui-sdk/core/label"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type LabelHandle = PrimitiveHandle<typeof label>
 
@@ -9,7 +9,7 @@ const labelParts = createParts(label, {
 
 export const Label = {
   primitive: label,
-  make: (options?: LabelOptions) => makePrimitive(label, options),
+  make: (options: PrimitiveInit<LabelOptions>) => makePrimitive(label, options),
   ...labelParts,
 } as const
 

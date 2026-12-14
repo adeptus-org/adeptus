@@ -11,11 +11,12 @@ const parts = createParts(dialog, {
   title: "h2",
   description: "p",
   close: { tag: "button", defaultAttrs: { type: "button" } },
+  shortcut: "kbd",
 })
 
 export const Dialog = {
   primitive: dialog,
-  make: (options?: PrimitiveInit<DialogOptions>) => makePrimitive(dialog, options),
+  make: (options: PrimitiveInit<DialogOptions>) => makePrimitive(dialog, options),
   ...parts,
 } as const
 

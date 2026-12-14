@@ -1,12 +1,12 @@
 import { numberInput, type NumberInputOptions } from "@ui-sdk/core/number-input"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type NumberInputHandle = PrimitiveHandle<typeof numberInput>
 
 const numberInputParts = createParts(numberInput, {
   root: "div",
   group: "div",
-  control: "div",
+  control: "input",
   increment: { tag: "button", defaultAttrs: { type: "button" } },
   decrement: { tag: "button", defaultAttrs: { type: "button" } },
   "scrub-area": "div",
@@ -16,7 +16,7 @@ const numberInputParts = createParts(numberInput, {
 
 export const NumberInput = {
   primitive: numberInput,
-  make: (options?: NumberInputOptions) => makePrimitive(numberInput, options),
+  make: (options: PrimitiveInit<NumberInputOptions>) => makePrimitive(numberInput, options),
   ...numberInputParts,
 } as const
 

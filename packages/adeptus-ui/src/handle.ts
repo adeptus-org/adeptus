@@ -5,8 +5,9 @@ import { constFalse, constVoid } from "effect/Function"
 import type { Scope } from "effect"
 
 export type PrimitiveInit<Options> = Options & {
-  /** Stable across server and client. Supply distinct ids for distinct controls. */
-  readonly id?: string
+  /** Names the control's parts. The server and the browser must draw the same id,
+   * so give each control on a page its own fixed id, such as "checkout-country". */
+  readonly id: string
 }
 
 // While a control is drawn, each of its parts can carry the same one-shot
@@ -33,7 +34,6 @@ export interface PrimitiveHandle<P extends Primitive, T = never> extends LocalPr
 }
 
 const isBrowser = () => typeof document !== "undefined"
-let primitiveCounter = 0
 
 // The SDK's generic components declare their options in terms of this["T"].
 // Specialize the callback parameters with the same value type as their wrapper.
@@ -95,10 +95,10 @@ export const localPrimitive = <P extends Primitive, T = never>(
 /** Creates a scoped primitive instance bound to an Effect `Scope`. */
 export const makePrimitive = <P extends Primitive, T = never>(
   primitive: P,
-  options?: PrimitiveInit<PrimitiveOptions<P, T>>,
+  options: PrimitiveInit<PrimitiveOptions<P, T>>,
 ): Effect.Effect<PrimitiveHandle<P, T>, never, Scope.Scope> =>
   Effect.gen(function*() {
-    const initial = { ...options, id: options?.id ?? `ui-${++primitiveCounter}` }
+    const initial = { ...options, id: options.id }
     let destroyed = false
     const parts = renderer<P, T>(primitive, initial, Option.none, () => destroyed)
     const { instance } = parts

@@ -1,5 +1,5 @@
 import { listbox, type ListboxOptions } from "@ui-sdk/core/listbox"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type ListboxHandle = PrimitiveHandle<typeof listbox>
 
@@ -17,7 +17,7 @@ const listboxParts = createParts(listbox, {
 
 export const Listbox = {
   primitive: listbox,
-  make: (options?: ListboxOptions) => makePrimitive(listbox, options),
+  make: (options: PrimitiveInit<ListboxOptions>) => makePrimitive(listbox, options),
   ...listboxParts,
 } as const
 

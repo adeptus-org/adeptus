@@ -1,5 +1,5 @@
 import { radioGroup, type RadioGroupOptions } from "@ui-sdk/core/radio"
-import { createParts, makePrimitive, type PrimitiveHandle } from "../primitive"
+import { createParts, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 export type RadioGroupHandle = PrimitiveHandle<typeof radioGroup>
 
@@ -12,7 +12,7 @@ const radioGroupParts = createParts(radioGroup, {
 
 export const RadioGroup = {
   primitive: radioGroup,
-  make: (options?: RadioGroupOptions) => makePrimitive(radioGroup, options),
+  make: (options: PrimitiveInit<RadioGroupOptions>) => makePrimitive(radioGroup, options),
   ...radioGroupParts,
 } as const
 
