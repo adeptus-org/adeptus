@@ -123,15 +123,15 @@ it("follows only the mounted instance across visits and keeps it across search c
     for (const old of w.made.slice(0, 3)) yield* SubscriptionRef.set(old.open, true)
     yield* Effect.sleep("20 millis")
     expect(w.told.length).toBe(before + 3)
-    // Search does not contribute to the layout's service identity.
+    // Search does not contribute to the layout's service identity, and a new query
+    // keeps the page: its rows go on following the open drawer, told nothing anew.
     yield* w.router.navigate("/shop/item?tab=b")
     expect(w.made).toHaveLength(4)
-    // The new page's rows pick up the open drawer. The same dialog stays subscribed.
-    yield* w.settled(before + 5)
-    expect(w.told.slice(before + 3).toSorted()).toEqual(["row a true", "row b true"])
+    yield* Effect.sleep("20 millis")
+    expect(w.told.length).toBe(before + 3)
     yield* SubscriptionRef.set(w.made[3]!.open, false)
-    yield* w.settled(before + 8)
-    expect(w.told.slice(before + 5).toSorted()).toEqual(["dialog false", "row a false", "row b false"])
+    yield* w.settled(before + 6)
+    expect(w.told.slice(before + 3).toSorted()).toEqual(["dialog false", "row a false", "row b false"])
     expect(w.told.filter(line => line === "dialog false")).toHaveLength(5)
     yield* w.mounted.close
   })))

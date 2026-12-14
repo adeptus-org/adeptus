@@ -73,7 +73,7 @@ const nothing: Mounted = { levels: [], page: Option.none(), frame: Option.none()
 const level = (routeId: string, standIn = false, scoped = false, search: Record<string, unknown> = {}) =>
   ({ routeId, key: DataKey.make(routeId), standIn, scoped, params: {}, search })
 const content = (screen: ScreenData) =>
-  screen._tag === "Ready" ? Option.some({ data: screen.data, resources: screen.resources, search: screen.search }) : Option.none()
+  screen._tag === "Ready" ? Option.some({ key: screen.key, data: screen.data, resources: screen.resources, search: screen.search }) : Option.none()
 const showing = (screen: ScreenData, levels: Mounted["levels"] = []): Mounted =>
   ({ levels, page: Option.some({ screenId: screen.screenId, content: content(screen) }), frame: Option.none() })
 
@@ -104,7 +104,7 @@ describe("which layouts stay", () => {
 })
 
 describe("what a view is told", () => {
-  const shown = { data: { n: 1 }, resources, search }
+  const shown = { key: DataKey.make("page"), data: { n: 1 }, resources, search }
 
   it("says nothing while its data, resources and query are the same values", () => {
     expect(changed(shown, { ...shown })).toBe(false)
@@ -115,7 +115,11 @@ describe("what a view is told", () => {
     expect(changed(shown, { ...shown, data: { n: 1 } })).toBe(true)
     expect(changed(shown, { ...shown, resources: { ...resources, late: { _tag: "Loading" } } })).toBe(true)
     expect(changed(shown, { ...shown, search: { ...search, tab: "notes" } })).toBe(true)
-    expect(told(shown, { ...shown, data: 2 })).toEqual(Option.some({ data: 2, resources, search }))
+    expect(told(shown, { ...shown, data: 2 })).toEqual(Option.some({ key: shown.key, data: 2, resources, search }))
+  })
+
+  it("says its content when its query led to another key, even with data equal to what it shows", () => {
+    expect(changed(shown, { ...shown, key: DataKey.make("page?q=a") })).toBe(true)
   })
 
   it("says nothing of a query or of resources read anew that hold what they held", () => {
