@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, FiberSet, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { fromPorts, remainingAt } from "../../store/Store"
 import { EngineConfig } from "../Config"
@@ -14,9 +14,11 @@ import { asLoadError } from "../screen/Failures"
 import { contractAt, queryAt } from "./Queries"
 import type { BranchAnswer, LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
-import type { Started } from "../resources/Resources"
+import type { Started } from "../resources/ResourceStart"
+import { ResourceStart } from "../resources/ResourceStart"
+import { PendingChanges } from "../actions/PendingChanges"
 import type { Restored } from "../history/EntryRetention"
-import type { Found, LayoutScreen } from "../screen/State"
+import type { Found, LayoutScreen, LoadErrorData, Source } from "../screen/State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
@@ -31,7 +33,8 @@ export interface BranchRead {
   readonly first: boolean
   readonly formData: Option.Option<FormData>
   readonly keys: Set<string>
-  readonly received: (key: string) => void
+  /** A read of the destination received now. */
+  readonly received: (key: string) => Effect.Effect<void>
   readonly afterAction: boolean
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
@@ -39,14 +42,50 @@ export interface BranchRead {
   readonly restored: Option.Option<Restored>
 }
 
+/** A layout of a branch read and held, with what starts once it shows. */
+export interface LayoutLevel {
+  readonly screen: LayoutScreen
+  readonly jobs: ReadonlyArray<Effect.Effect<void>>
+  readonly layout: Found
+  readonly source: Source
+}
+
+/** The level whose read failed, outermost first, and what it failed with. */
+export interface LevelFailure {
+  readonly at: Found
+  readonly error: LoadErrorData
+}
+
+/** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
+export interface ChainLoaded {
+  /** The read each layout drawn was drawn with. */
+  readonly reads: ReadonlyArray<LevelRead>
+  readonly held: ReadonlyArray<LayoutScreen>
+  /** Confirmation starts only once a failure can be drawn at this level. */
+  readonly recheck: ReadonlyArray<LayoutLevel>
+  readonly startLayouts: Effect.Effect<void>
+  readonly early: Started
+  /** Whether a layout under the page's own key found it in the store. */
+  readonly storedByLayout: boolean
+  /** The page's data, or the first level that failed, outermost first. */
+  readonly outcome: Result.Result<BranchAnswer, LevelFailure>
+}
+
+/** A destination's branch read: its page and layouts at once, each bound to its match. */
+export interface Chains {
+  readonly loadChain: (branch: BranchRead) => Effect.Effect<ChainLoaded>
+}
+
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
 export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
   const store = yield* fromPorts
-  const { screenFibers } = yield* ScreenState
+  const { behindScreen } = yield* ScreenState
   const { read } = yield* KeyReads
-  const { startResources, bindResources, shownOver } = yield* ScreenResources
+  const { bindResources } = yield* ScreenResources
+  const { startResources } = yield* ResourceStart
+  const { shownOver } = yield* PendingChanges
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
   const beginRefresh = (yield* RefreshReads.make)([])
@@ -109,7 +148,7 @@ export const make = Effect.fnUntraced(function*() {
                       onSome: Effect.succeed,
                       onNone: () => {
                         const job = read(at, url, formData, force)
-                        return early.afterAction ? early.afterAction.read(key, job) : job
+                        return Option.match(early.afterAction, { onNone: () => job, onSome: (shared) => shared.read(key, job) })
                       },
                     }),
                 }),
@@ -125,8 +164,7 @@ export const make = Effect.fnUntraced(function*() {
         )),
         Effect.tap(Result.match({
           onFailure: () => Effect.void,
-          onSuccess: (answer) => {
-            branch.received(key)
+          onSuccess: (answer) => Effect.andThen(branch.received(key), Effect.suspend(() => {
             const start = () => startResources(at, url, answer.data, early)
             const stale = answer.source === "stale-cache" && !revalidations.has(key) &&
               (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
@@ -138,7 +176,7 @@ export const make = Effect.fnUntraced(function*() {
                 return start()
               }),
             })
-          },
+          })),
         })),
       )
     }
@@ -161,7 +199,10 @@ export const make = Effect.fnUntraced(function*() {
     const early: Started = {
       prepared: new Map(),
       // A redirected form cannot join reads that began before the mutation.
-      afterAction: branch.afterAction ? yield* beginRefresh : undefined,
+      afterAction: yield* Bool.match(branch.afterAction, {
+        onTrue: () => Effect.asSome(beginRefresh),
+        onFalse: () => Effect.succeedNone,
+      }),
       initialReads: yield* Bool.match(first && hasReservations(), {
         onTrue: () => Effect.asSome(beginRefresh),
         onFalse: () => Effect.succeedNone,
@@ -193,7 +234,7 @@ export const make = Effect.fnUntraced(function*() {
       held: levels.map((level) => level.screen),
       /** Confirmation starts only once a failure can be drawn at this level. */
       recheck: levels.filter(({ source }) => loadedAgain[source]),
-      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => FiberSet.run(screenFibers, job), { discard: true }),
+      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => behindScreen(job), { discard: true }),
       early,
       // A layout under the same key may have been the read that found it in the
       // store; the page then says where its data came from, not that memory had it.
@@ -205,13 +246,10 @@ export const make = Effect.fnUntraced(function*() {
       }),
     }
   })
-  return { loadChain }
+  return ChainReads.of({ loadChain })
 })
 
 /** A destination's branch read: its page and layouts at once, each bound to its match. */
-export class ChainReads extends Context.Service<ChainReads, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/ChainReads") {}
+export class ChainReads extends Context.Service<ChainReads, Chains>()("adeptus/router/ChainReads") {}
 
 export const layer = Layer.effect(ChainReads, make())
-
-/** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
-export type ChainLoaded = Effect.Success<ReturnType<ChainReads["Service"]["loadChain"]>>

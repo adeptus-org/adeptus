@@ -1,4 +1,4 @@
-import { Context, Effect, FiberSet, Layer, Option, PubSub, Scope } from "effect"
+import { Context, Effect, Layer, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import { DataKey, ScreenId } from "../../Ids"
@@ -9,6 +9,7 @@ import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
+import { matchOf, type MatchToken } from "../screen/Matches"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
@@ -20,10 +21,18 @@ import { PendingChanges } from "../actions/PendingChanges"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeysShown } from "./KeysShown"
 
+/** The screen following what its keys hold. */
+export interface Following {
+  /** Tells a screen just committed of what its keys hold now: its data, its layouts'
+   * and its resources'. A key that did not change since it was read changes nothing.
+   * After an action, only the parts' own keys: each resource has a forced read of its own. */
+  readonly catchUp: (screen: ScreenData, afterAction: boolean) => Effect.Effect<void>
+}
+
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
 export const make = Effect.fnUntraced(function*() {
-  const { now, modify, screenFibers } = yield* ScreenState
+  const { now, modify, behindScreen } = yield* ScreenState
   const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
   const { visibleKey } = yield* KeysShown
@@ -39,7 +48,7 @@ export const make = Effect.fnUntraced(function*() {
   /** A part of the screen as a key's new value leaves it: its data, if the key is
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<object, BindingUpdate>) => {
+  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<MatchToken, BindingUpdate>) => {
     const owner = liveOwner(part)
     const arrived = Option.toArray(owner).flatMap(({ resources }) => Array.from(resources))
       .filter(([name, entry]) =>
@@ -47,7 +56,7 @@ export const make = Effect.fnUntraced(function*() {
       .map(([name, read]) => [name, showRead(read, { _tag: "Ready", value: raw })] as const)
     const resources = Option.map(Option.liftPredicate(arrived, entries => entries.length > 0),
       entries => ({ ...part.resources, ...Object.fromEntries(entries) }))
-    const plan = Option.filter(Option.fromUndefinedOr(plans.get(part.params)), plan =>
+    const plan = Option.filter(Option.fromUndefinedOr(plans.get(matchOf(part))), plan =>
       part.key === key && !Object.is(part.data, data) && Option.exists(owner, active => active === plan.owner))
     return Option.match(plan, {
       onNone: () => Option.map(resources, next => ({ part: { ...part, resources: next }, jobs: [] })),
@@ -66,11 +75,11 @@ export const make = Effect.fnUntraced(function*() {
       const data = yield* shownOver(key, held.data)
       const shown = now().screen
       const url = new URL(shown.href, backend.currentUrl())
-      const plans = new Map<object, BindingUpdate>()
+      const plans = new Map<MatchToken, BindingUpdate>()
       const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
         if (part.key !== key || Object.is(part.data, data)) return
         for (const owner of Option.toArray(liveOwner(part))) {
-          plans.set(part.params, yield* planBindings(owner, url, page, data, constFalse))
+          plans.set(matchOf(part), yield* planBindings(owner, url, page, data, constFalse))
         }
       })
       for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
@@ -90,10 +99,10 @@ export const make = Effect.fnUntraced(function*() {
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
-  const followChange = (key: DataKey) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
+  const followChange = (key: DataKey) => behindScreen(onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
-  const catchUp = (screen: ScreenData, afterAction = false) => {
+  const catchUp = (screen: ScreenData, afterAction: boolean) => {
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
     // After a POST each resource has its own forced read to deliver. The
     // previous cached answer must not replace Loading while that read runs.
@@ -105,10 +114,8 @@ export const make = Effect.fnUntraced(function*() {
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(changed, (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
   yield* store.retainWhile(visibleKey)
 
-  return { catchUp }
+  return ScreenFollowing.of({ catchUp })
 })
-
-export type Following = Effect.Success<ReturnType<typeof make>>
 
 /** The screen following what its keys hold: every change reaches what shows it, and a
  * screen just committed catches up with what changed since it was read. */

@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, FiberSet, MutableRef, Queue, Scope, Stream } from "effect"
+import { Deferred, Effect, Exit, Queue, Scope, Stream } from "effect"
 import { SessionIdentity } from "../../Session"
 import type { NavigationId } from "../../Ids"
 import type { Timing } from "../../inspector/RouterTiming"
@@ -21,8 +21,8 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
-  const { identity, generations, generation, newGeneration } = yield* Lifetimes
-  const { now, publish, screenFibers } = yield* ScreenState
+  const { identity, follow } = yield* Lifetimes
+  const { now, publish, endScreenWork } = yield* ScreenState
   const { nextScreen } = yield* ScreenNames
   const { redecide } = yield* RouterNavigations
   const shipped = yield* ShippedAnswers
@@ -44,14 +44,12 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
   const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
     yield* Effect.when(
       Effect.gen(function*() {
-        MutableRef.set(identity, next)
+        const { previous, next: nextGeneration } = yield* follow(next)
         // What a server's render answered was for the session before.
         shipped.first.end()
-        // What guards let open was for the session before: they run again. What a
-        // server's render was still sending was for it too: released, never adopted.
-        const previous = generation()
-        const nextGeneration = yield* newGeneration
-        MutableRef.set(generations, nextGeneration)
+        // What guards let open was for the session before: they run again (a new
+        // generation). What a server's render was still sending was for it too:
+        // released, never adopted.
         runs.clear()
         // Its actions' changes were the session before's: none is shown, nor taken back, here.
         yield* resetOptimism
@@ -64,12 +62,12 @@ export const make = Effect.fnUntraced(function*(timing: Timing, firstId: Navigat
           yield* Scope.close(previous.scope, Exit.interrupt())
             .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
           yield* shipped.endReservations
-          yield* FiberSet.clear(screenFibers)
+          yield* endScreenWork
           yield* store.rotate(next)
         }).pipe(Effect.onExit((exit) => Deferred.done(nextGeneration.ready, exit)))
         yield* redecide(nextGeneration.scope)
       }),
-      Effect.sync(() => next !== MutableRef.get(identity)),
+      Effect.sync(() => next !== identity()),
     )
   })
   // One consumer reconciles the router with the session, one change at a time: the

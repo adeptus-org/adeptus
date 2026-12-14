@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, FiberSet, Layer, Option, Ref, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -21,7 +21,7 @@ import { JournalWriter } from "../../journal/Writer"
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
-interface Publication {
+export interface Publication {
   readonly patch: Pick<State, "screen"> & Partial<Pick<State, "source">>
   readonly after: Effect.Effect<unknown>
   readonly reason: ScreenReason
@@ -33,7 +33,7 @@ export const terminal = (reason: Extract<ScreenReason, "not-found" | "invalid" |
   Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
 export const make = Effect.fnUntraced(function*() {
-  const { now, publishScreen, publishWith, shown, screenFibers } = yield* ScreenState
+  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
@@ -47,7 +47,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
    * levels of it that load. */
-  return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => {
+  return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>): Committing => {
     const href = address(request.url)
     /** Another navigation has the screen: this one lets go, and says it was stopped. */
     const superseded = Effect.andThen(
@@ -104,7 +104,7 @@ export const make = Effect.fnUntraced(function*() {
     const broken = (cause: Cause.Cause<never>) =>
       Effect.gen(function*() {
         yield* releasing(id).pipe(Effect.ignoreCause)
-        const mine = (yield* Ref.get(shown)) === id
+        const mine = (yield* lastShown) === id
         yield* Effect.forEach(Option.toArray(Option.filter(page, () => mine)), (at) =>
           Effect.andThen(
             publishScreen(id, "failed", () => Option.some({
@@ -120,10 +120,10 @@ export const make = Effect.fnUntraced(function*() {
     return (prepare: Effect.Effect<Publication>): Commit => ({
       _tag: "Commit",
       render: Effect.gen(function*() {
-        const newer = yield* Ref.modify(shown, (last) => [id < last, Math.max(last, id)] as const)
+        const newer = yield* claimScreen(id)
         return yield* Bool.match(newer, {
           onTrue: () => superseded,
-          onFalse: () => Effect.andThen(FiberSet.clear(screenFibers), Effect.flatMap(prepare, drawing)),
+          onFalse: () => Effect.andThen(endScreenWork, Effect.flatMap(prepare, drawing)),
         })
       }).pipe(Effect.onError((cause) =>
         Bool.match(Cause.hasInterruptsOnly(cause), {
@@ -138,11 +138,13 @@ export const make = Effect.fnUntraced(function*() {
   }
 })
 
-/** How one navigation commits a screen and the work that follows it. */
-export type Committing = ReturnType<Commits>
+/** How one navigation commits a screen and the work that follows it: given what
+ * prepares its publication, the commit the history renders. */
+export type Committing = (prepare: Effect.Effect<Publication>) => Commit
 
-/** How each navigation commits. */
-export type Commits = Effect.Success<ReturnType<typeof make>>
+/** How each navigation commits: `page` is the route the address leads to, if it leads
+ * to one, and `branch` the levels of it that load. */
+export type Commits = (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => Committing
 
 /** How each navigation commits, for the decisions that end in one. */
 export class CommitSteps extends Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}

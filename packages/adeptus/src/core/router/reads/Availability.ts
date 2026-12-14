@@ -19,6 +19,24 @@ export interface Activation {
   readonly first: boolean
 }
 
+/** What a level has at hand without the network. */
+export interface Availability {
+  /** Whether a read of the level finds something to draw without loading: memory (an
+   * ordinary loader's too), or the storage its query is kept in. */
+  readonly held: (at: Found, url: URL) => Effect.Effect<boolean>
+  /** Whether a server's render answered the level for the first screen with what it
+   * draws as it is: its `no-store` answer, or its failure. */
+  readonly answered: (at: Found, url: URL) => boolean
+  /** Whether a page keeps what it shows through a reload, and loads behind it. */
+  readonly keepsThroughReload: (page: Found, url: URL) => Effect.Effect<boolean>
+  /** Whether the document's own render shipped the level's data, on its first screen. */
+  readonly fromRender: (at: Found, url: URL, first: boolean) => boolean
+  /** Whether the activation forces the level's read to the network. */
+  readonly forced: (at: Found, url: URL, activation: Activation) => boolean
+  /** Whether the level can be drawn without the network under this activation. */
+  readonly atHand: (at: Found, url: URL, activation: Activation) => Effect.Effect<boolean>
+}
+
 export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"]) {
   const store = yield* fromPorts
 
@@ -55,10 +73,8 @@ export const make = Effect.fnUntraced(function*(shipped: Shipped.Shipped["first"
       onFalse: () => held(at, url),
     })
 
-  return { held, answered, keepsThroughReload, fromRender, forced, atHand }
+  return LevelAvailability.of({ held, answered, keepsThroughReload, fromRender, forced, atHand })
 })
-
-export type Availability = Effect.Success<ReturnType<typeof make>>
 
 /** What a level has at hand without the network. */
 export class LevelAvailability extends Context.Service<LevelAvailability, Availability>()("adeptus/router/Availability") {}

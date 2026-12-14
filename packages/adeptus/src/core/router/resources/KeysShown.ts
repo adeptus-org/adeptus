@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Option } from "effect"
 import { pageOf } from "../screen/Parts"
+import { matchOf, type MatchToken } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -9,8 +10,19 @@ import { Owners } from "../session/Owners"
 
 /** What a part on screen shows: its own key and those its resources are bound to. */
 export interface Shown {
-  readonly params: object
+  /** The match the part was mounted for. */
+  readonly match: MatchToken
   readonly keys: ReadonlySet<string>
+}
+
+/** The keys the screen shows now. */
+export interface Keys {
+  /** What each part on screen shows now. */
+  readonly shownNow: () => ReadonlyArray<Shown>
+  /** Every key the screen shows now. */
+  readonly visibleKeys: () => ReadonlyArray<string>
+  /** Whether the screen shows a key now. */
+  readonly visibleKey: (key: string) => boolean
 }
 
 export const make = Effect.fnUntraced(function*() {
@@ -22,15 +34,15 @@ export const make = Effect.fnUntraced(function*() {
   }
   const keysOf = (part: Part) => [part.key, ...boundKeys(part)]
   /** What each part on screen shows now. */
-  const shownNow = (): ReadonlyArray<Shown> => parts().map((part) => ({ params: part.params, keys: new Set(keysOf(part)) }))
+  const shownNow = (): ReadonlyArray<Shown> => parts().map((part) => ({ match: matchOf(part), keys: new Set(keysOf(part)) }))
   /** Every key the screen shows now. */
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */
   const visibleKey = (key: string) => parts().some((part) => keysOf(part).some(visible => visible === key))
-  return { shownNow, visibleKeys, visibleKey }
+  return KeysShown.of({ shownNow, visibleKeys, visibleKey })
 })
 
 /** The keys the screen shows now. */
-export class KeysShown extends Context.Service<KeysShown, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/KeysShown") {}
+export class KeysShown extends Context.Service<KeysShown, Keys>()("adeptus/router/KeysShown") {}
 
 export const layer = Layer.effect(KeysShown, make())

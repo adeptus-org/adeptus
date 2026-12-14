@@ -43,7 +43,7 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
     /** What the template was last described with, of what changes while it is mounted. */
-    const shown = MutableRef.make({ data: ready.data, resources: ready.resources, search: ready.search, under: ready.under, url: ready.url })
+    const shown = MutableRef.make({ data: ready.data, dataKey: ready.dataKey, resources: ready.resources, search: ready.search, under: ready.under, url: ready.url })
     /** Describes it again with what changed, while it is on screen. */
     const again = (next: Partial<typeof shown.current>, changedInputs: boolean) =>
       Bool.match(props.signal.aborted, {
@@ -56,8 +56,9 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
       })
     ready.onUpdate((next) => {
       const was = MutableRef.get(shown)
-      const changed = was.data !== next.data || was.search !== next.search
-      Bool.match(changed, { onTrue: cache.forgetBranches, onFalse: constVoid })
+      // New data, search or data key: what was kept of the last draw is stale.
+      const changed = was.data !== next.data || was.search !== next.search || was.dataKey.name !== next.dataKey.name
+      if (changed) cache.forgetBranches()
       again(next, changed)
     })
     // Told now too, with the page it was just described with: only another is drawn.

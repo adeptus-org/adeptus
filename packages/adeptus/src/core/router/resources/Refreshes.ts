@@ -1,21 +1,29 @@
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Scope } from "effect"
 import type { RefreshRead } from "./RefreshReads"
+import { matchOf, type MatchToken, type Mounted } from "../screen/Matches"
 
 // The refreshes under way: cache notifications and direct reads can both rebind a
 // resource while its page is being refreshed, and those jobs belong to the same
 // request as the page.
 
 export interface Refresh {
-  /** The parts of the screen the refresh is for, by their params. */
-  readonly parts: ReadonlySet<object>
+  /** The parts of the screen the refresh is for, by the match each was mounted for. */
+  readonly parts: ReadonlySet<MatchToken>
   readonly read: RefreshRead
   readonly force: boolean
 }
 
-export const make = () => {
-  const refreshes = new Set<Refresh>()
+/** The refreshes of the screen under way. */
+export interface Refreshes {
   /** Holds `refresh` as the latest for its parts for as long as the scope is open:
    * the earlier ones give up the keys it `includes`. */
+  readonly during: (refresh: Refresh, includes: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
+  /** The latest refresh of the part of this match, if one is under way. */
+  readonly latestFor: (part: Mounted) => Option.Option<Refresh>
+}
+
+export const make = (): Refreshes => {
+  const refreshes = new Set<Refresh>()
   const during = (refresh: Refresh, includes: (key: string) => boolean) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -24,8 +32,13 @@ export const make = () => {
       }),
       () => Effect.sync(() => void refreshes.delete(refresh)),
     )
-  /** The latest refresh of the part with these params, if one is under way. */
-  const latestFor = (params: object): Option.Option<Refresh> =>
-    Arr.findLast(Array.from(refreshes), (one) => one.parts.has(params))
+  const latestFor = (part: Mounted): Option.Option<Refresh> =>
+    Arr.findLast(Array.from(refreshes), (one) => one.parts.has(matchOf(part)))
   return { during, latestFor }
 }
+
+/** The refreshes of the screen under way, shared by what binds a resource again and
+ * what refreshes it. */
+export class RefreshesUnderway extends Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
+
+export const layer = Layer.sync(RefreshesUnderway, make)

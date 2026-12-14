@@ -33,9 +33,9 @@ it("traces the published keys and owners without consuming replay sequence numbe
     const original = router.snapshot().screen.screenId
     yield* router.navigate(start + "&tab=map")
     expect(router.snapshot().screen.screenId).toBe(original)
+    // Another key read from the query alone: the page is told it in place.
     yield* router.navigate("/list/all?sat=aqua")
-    const changed = router.snapshot().screen.screenId
-    expect(changed).toBeGreaterThan(original)
+    expect(router.snapshot().screen.screenId).toBe(original)
     yield* router.navigate("/list/all?sat=aqua")
     yield* router.navigate("/list/live?sat=aqua")
     yield* router.reload
@@ -50,7 +50,7 @@ it("traces the published keys and owners without consuming replay sequence numbe
     expect(identities).toMatchObject([
       { reason: "initial", previousKey: null, nextKey: terra, screenId: original },
       { reason: "reused", previousKey: terra, nextKey: terra, previousScreenId: original, screenId: original },
-      { reason: "key-changed", previousKey: terra, nextKey: aqua, previousScreenId: original, screenId: changed },
+      { reason: "reused", previousKey: terra, nextKey: aqua, previousScreenId: original, screenId: original },
       { reason: "same-address" },
       { reason: "path-changed" },
       { reason: "reload" },
@@ -155,7 +155,7 @@ it("rechecks addresses without mounting a new owner for the same query", () =>
     expect(visited).toEqual([start, start + "&tab=map", start + "&redirect=true", start + "&tab=map", "/list/all?sat=aqua", "/list/live?sat=aqua"])
     const events = yield* journal.events
     expect(events.filter(event => event._tag === "ScreenIdentityRecorded").map(event => event.reason))
-      .toEqual(["initial", "reused", "same-address", "key-changed", "path-changed"])
+      .toEqual(["initial", "reused", "same-address", "reused", "path-changed"])
     expect(events.some(event => event._tag === "ScopeChanged" && event.route === "checked")).toBe(false)
     expect(events.filter(event => event._tag === "GuardEvaluated").map(event => event.outcome))
       .toEqual(["allow", "allow", "redirect", "allow", "allow", "allow"])
