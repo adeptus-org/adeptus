@@ -128,13 +128,24 @@ export const open = Effect.fnUntraced(function*(
   const unstore = (name: string) =>
     store.remove(new StoreKey(name, Schema.Unknown)).pipe(unkept("A key could not be removed from the storage"))
 
+  /** Lets go of all a key keeps in the storage: its value and its version. For a
+   * storage that is only memory, once memory forgets the key. */
+  const forget = (name: string) =>
+    Effect.andThen(
+      unstore(name),
+      versions.remove(name).pipe(
+        Effect.tap(() => Effect.sync(() => { unwritten.delete(name) })),
+        unkept("A key's version could not be removed from the storage"),
+      ),
+    )
+
   const nextEpoch = (name: string) => Effect.map(epoch(name), nextToken)
   const setEpoch = (name: string, revision: string) =>
     expiryVersions.set(name, revision).pipe(unkept("A key's expiry could not be written to the storage"))
   const save = (name: string, value: Timed) => store.set(new StoreKey(name, Schema.Unknown), Exit.succeed({
     ...value, freshUntil: finite(value.freshUntil), usableUntil: finite(value.usableUntil),
   })).pipe(unkept("A key's value could not be written to the storage"))
-  return { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, storedReadsCurrent, fromStore, unstore, nextEpoch, setEpoch, save }
+  return { version, nextVersion, setVersion, versionIs, epochsOf, currentEpochs, storedReadsCurrent, fromStore, unstore, forget, nextEpoch, setEpoch, save }
 })
 
 export type Storage = Effect.Success<ReturnType<typeof open>>

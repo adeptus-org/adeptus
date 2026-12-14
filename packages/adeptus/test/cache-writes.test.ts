@@ -27,6 +27,7 @@ const recording = (asked: Array<Asked>): Storage => {
     storedReadsCurrent: () => Effect.succeed(true),
     fromStore: () => Effect.succeedNone,
     unstore: (name) => Effect.sync(() => { asked.push(["unstore", name]) }),
+    forget: (name) => Effect.sync(() => { asked.push(["forget", name]) }),
     nextEpoch: () => Effect.succeed("1.t"),
     setEpoch: () => Effect.void,
     save: (name, value) => Effect.sync(() => { asked.push(["save", name, value.value]) }),
@@ -46,6 +47,7 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
           changed,
           batches: yield* PubSub.unbounded<ExpiryBatch>(),
           loads: () => ({ loading: () => false, size: () => 0 }),
+          retention: { idleMillis: 5 * 60 * 1_000, forgetsStored: false },
         }
       })),
     )),

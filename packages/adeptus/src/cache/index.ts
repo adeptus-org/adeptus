@@ -5,37 +5,56 @@
  * The framework provides `Loads` to all cache implementations.
  *
  * - `none` shares concurrent loads and discards their results after the read.
- * - `memory` reuses answers within one mount or request under each read's policy.
+ * - `memory` reuses answers within one mount or request under each read's policy, and
+ *   lets go of what nothing has used for five minutes (`memoryWith({ idleTime })`).
  * - `sessionStorage` and `localStorage` also persist eligible answers in the tab's
  *   storage or in the storage every tab of the origin shares.
  * - `storage(layer)` backs the in-memory cache with any `KeyValueStore`.
  *
  * The web platform selects its default here. The router core depends only on the port.
  */
-import { Effect, Layer } from "effect"
+import { Duration, Effect, Layer } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { Cache } from "../core/cache/CachePort"
 import * as Loads from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
+import { IDLE_MILLIS } from "./session/Collection"
+import type { Retention } from "./session/Inputs"
 
 export { none } from "../core/cache/Cache"
 
+/** A storage of the platform keeps what memory forgets, for the next document. */
+const stored: Retention = { idleMillis: IDLE_MILLIS, forgetsStored: false }
+
 /** The memory cache, kept besides memory over the `KeyValueStore` provided, and the
- * loads it is read through. */
-export const layer: Layer.Layer<Cache, never, KeyValueStore.KeyValueStore | Loads.Loads> =
-  Layer.effect(Cache, Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current()))).pipe(
+ * loads it is read through, keeping what nothing uses as `retention` says. */
+const kept = (retention: Retention): Layer.Layer<Cache, never, KeyValueStore.KeyValueStore | Loads.Loads> =>
+  Layer.effect(Cache, Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), retention))).pipe(
     // Persistence over the same KeyValueStore, which the versions use directly too.
     Layer.provide(Persistence.layerKvs),
   )
+
+/** The memory cache, kept besides memory over the `KeyValueStore` provided, and the
+ * loads it is read through. What memory forgets stays in the storage. */
+export const layer: Layer.Layer<Cache, never, KeyValueStore.KeyValueStore | Loads.Loads> = kept(stored)
 
 /** The same over the `KeyValueStore` given. */
 export const storage = <E, R>(keyValueStore: Layer.Layer<KeyValueStore.KeyValueStore, E, R>): Layer.Layer<Cache, E, R | Loads.Loads> =>
   layer.pipe(Layer.provide(keyValueStore))
 
-/** What is read is kept in memory, for as long as the page or the request lasts. */
-export const memory: Layer.Layer<Cache, never, Loads.Loads> = storage(KeyValueStore.layerMemory)
+/** What is read is kept in memory, for as long as the page or the request lasts, and
+ * let go of once nothing has read, loaded, shown or been built from it for
+ * `idleTime`: its value and its version leave memory altogether. */
+export const memoryWith = (options: { readonly idleTime: Duration.Input }): Layer.Layer<Cache, never, Loads.Loads> =>
+  kept({ idleMillis: Duration.toMillis(Duration.fromInputUnsafe(options.idleTime)), forgetsStored: true }).pipe(
+    Layer.provide(KeyValueStore.layerMemory),
+  )
+
+/** What is read is kept in memory, for as long as the page or the request lasts, and
+ * let go of once nothing has used it for five minutes. */
+export const memory: Layer.Layer<Cache, never, Loads.Loads> = memoryWith({ idleTime: Duration.millis(IDLE_MILLIS) })
 
 /** A window's own tab storage: outlives a reload, not the tab. */
 export const sessionStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.Loads> =>
@@ -58,6 +77,6 @@ export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
 export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> =
   Effect.gen(function*() {
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current())
+    const cache = yield* Memory.make(() => loads.current(), stored)
     return Store.over(cache, loads)
   })

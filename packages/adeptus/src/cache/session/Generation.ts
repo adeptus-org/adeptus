@@ -18,7 +18,7 @@ import * as Durable from "../Persistence"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
 import { transferOperation } from "../../core/journal/OperationEnvelope"
-import { SessionInputs } from "./Inputs"
+import { SessionInputs, type Retention } from "./Inputs"
 
 // One session's cache, put together: its entries in memory (`Entries`) and what forgets
 // them (`Collection`), their contracts (`Contracts`), reads (`Lookups`), load answers
@@ -36,6 +36,8 @@ interface Services {
   readonly batches: PubSub.PubSub<ExpiryBatch>
   /** The loads in flight of this session: what keeps an entry from being collected. */
   readonly loads: () => Pick<LoadSession, "loading" | "size">
+  /** How long what nothing uses is kept, and whether it leaves the storage then. */
+  readonly retention: Retention
 }
 
 /** One session's cache: what a read goes through, what the app does to it, and what
@@ -49,12 +51,12 @@ export type Generation =
   }
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
   const session = yield* Layer.build(Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
     Layer.provideMerge(Entries.layer),
     Layer.provideMerge(Layer.mergeAll(
-      Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads }),
+      Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads, retention }),
       Durable.layer(identity, kvs, persistence, random),
     )),
   ))
