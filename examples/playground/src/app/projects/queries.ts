@@ -46,7 +46,7 @@ export const OwnerOf = Query.define("demo/OwnerOf", {
   fetch: ({ artwork }) => Effect.flatMap(ProjectApi, (api) => api.owner(artwork)),
 })
 
-/** What "Responsable" shows, and all that crosses from a server: the project's title
+/** What "Owner" shows, and all that crosses from a server: the project's title
  * and who answers for it. Not the owner's contact, which the API gives too. */
 export const ProjectOwner = Schema.Struct({ title: Schema.String, name: Schema.String, role: Schema.String })
 

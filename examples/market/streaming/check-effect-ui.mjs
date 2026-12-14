@@ -14,7 +14,7 @@ function tradesOnTheWire(html) {
   const { document } = parseHTML(html)
   const payload = JSON.parse(document.getElementById("router-state").textContent)
   const pending = payload.pending.find(item => item.query === "public/MarketTrades")
-  assert.ok(payload.rendered && pending, "La respuesta empezó con trades pendiente")
+  assert.ok(payload.rendered && pending, "The response started while trades were pending")
   const late = [...document.querySelectorAll("script[data-router-late]")]
     .map(script => JSON.parse(script.textContent))
     .filter(message => message.entry.key === pending.key)
@@ -113,10 +113,10 @@ async function checkOrder(page, url, htmlFirst) {
     // The server still sent its HTML patch. The old loading region never acquired a table.
     assert.equal(await serverRegion.evaluate(node => node.querySelector("table")), null)
   }
-  assert.deepEqual(requests, [["POST", gate]], "El navegador solo debe abrir la compuerta de la prueba")
+  assert.deepEqual(requests, [["POST", gate]], "The browser should only send the request to release the trades")
   assert.deepEqual(errors, [])
-  assert.equal(await page.locator("#check-server-table").textContent(), htmlFirst ? "Reemplazada" : "Creada en el cliente")
-  assert.equal(await page.locator("#check-server-rows").textContent(), htmlFirst ? `0 de ${ids.length} conservadas` : "Creadas en el cliente")
+  assert.equal(await page.locator("#check-server-table").textContent(), htmlFirst ? "Replaced" : "Created on the client")
+  assert.equal(await page.locator("#check-server-rows").textContent(), htmlFirst ? `0 of ${ids.length} preserved` : "Created on the client")
   assert.equal(await page.locator("#check-reads").textContent(), "1")
   assert.equal(await page.locator("#check-client-reads").textContent(), "0")
 
@@ -138,8 +138,8 @@ export async function checkEffectUi(browser, origin) {
     const page = await browser.newPage()
     try {
       const ids = await checkOrder(page, new URL(path, origin), htmlFirst)
-      const result = htmlFirst ? "HTML primero · tabla y filas reemplazadas" : "cliente primero · tabla creada por Effect UI"
-      console.log(browser.browserType().name(), result, "· 1 lectura SSR, 0 consultas del navegador ·", ids.join(", "))
+      const result = htmlFirst ? "HTML first · table and rows replaced" : "client first · Effect UI created the table"
+      console.log(browser.browserType().name(), result, "· 1 SSR read, 0 browser requests for data ·", ids.join(", "))
     } finally {
       await page.close()
     }

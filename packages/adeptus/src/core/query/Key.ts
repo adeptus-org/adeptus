@@ -38,14 +38,19 @@ const canonicalNumber = (n: number): Option.Option<string> =>
     Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }))
 
 /** The tag every entry of a query answers to, for `invalidateAll` and an action's `invalidates`. */
-export const tagOf = (name: string) => `query:${name}`
+const prefix = "query:"
+export const tagOf = (name: string) => `${prefix}${name}`
+
+/** A family carries no exact argument or durable revision. */
+export const queryNameOfTag = (key: string) =>
+  Option.map(Option.liftPredicate(key, key => key.startsWith(prefix) && Option.isNone(queryNameOfKey(key))),
+    tag => tag.slice(prefix.length))
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 /** A query key ends in a complete JSON value. Names and string arguments
  * can both contain colons. A query tag alone has no encoded argument. */
 export const queryNameOfKey = (key: string): Option.Option<string> => {
-  const prefix = "query:"
   if (!key.startsWith(prefix)) return Option.none()
   for (let colon = key.indexOf(":", prefix.length); colon !== -1; colon = key.indexOf(":", colon + 1)) {
     if (Option.isSome(decodeJson(key.slice(colon + 1)))) return Option.some(key.slice(prefix.length, colon))

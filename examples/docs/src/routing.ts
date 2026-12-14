@@ -4,13 +4,14 @@ export const routing: ReadonlyArray<Article> = [
   {
     slug: "routes",
     title: "Route definitions",
-    summary: "Build a project page and an editor that share a layout. Give every tab a URL you can bookmark.",
+    summary:
+      "Build a project detail page and an editor that share a layout, with bookmarkable URLs for every tab.",
     group: "Routing",
     sections: [
       {
         id: "decode-the-url",
         title: "Decode path and search parameters",
-        body: "Use a copy of the [Quick start](/docs/quick-start) app. This guide and the next five turn it into a project editor.\n\nAt `/projects/atlas?tab=notes`, the path selects Atlas and the search field selects a tab. The schema gives TypeScript the two possible tab names and checks them when someone follows a link. Omit `tab` to open the overview.",
+        body: "Start from a fresh copy of the [Quick start](/docs/quick-start) app. This guide and the next five turn it into a project editor. We’ll use `Route.tree` and `WebRouter.define` to share a layout between nested pages. Keep the starter’s Vite config.\n\nIn a URL like `/projects/atlas?tab=notes`, the path tells us which project to open and the query string picks the active tab. Describing `tab` with `Schema.Literals` lets TypeScript know the only valid values are `\"overview\"` and `\"notes\"`, while leaving it optional so `/projects/atlas` defaults to the overview.",
         file: "src/project.ts",
         code: `import { Effect, Schema } from "effect"
 import { Route } from "@adeptus/core"
@@ -30,7 +31,7 @@ export const project = Route.define({
       {
         id: "guard-a-route",
         title: "Redirect before loading",
-        body: "Send visitors to Atlas before the branch loads. The redirect uses the path assigned to `project` in the next step and returns HTTP 302 on the server. Use `guard` to validate an address or redirect. It receives the decoded `params`, `search` and the full `url`. A guard can read services from the app and parent layouts. The router checks access before it builds this route’s `provides` layer, even when the next navigation can reuse an existing instance.",
+        body: "Sometimes a route shouldn't render at all—like `/` redirecting visitors straight to the `atlas` project. A `guard` runs before any loader starts, receives the decoded `params`, `search`, and full `url`, and can return `Route.redirect` (which automatically sends an HTTP 302 on the server).\n\nGuards can also read services from the app or parent layouts—and they always run *before* Adeptus constructs or reuses the current route's own `provides` layer.",
         file: "src/routes.ts",
         code: `import { Route } from "@adeptus/core"
 import { params, project } from "./project"
@@ -46,7 +47,7 @@ export const edit = Route.define({ id: "edit", params })`,
       {
         id: "nest-pages",
         title: "Map the layout and its children",
-        body: "Append this tree to the same file. The layout wraps the index page at `/projects/:id` and its editor at `/projects/:id/edit`. Child paths are relative. Declare inherited path parameters on each route. TypeScript checks their names against the full path. Use a distinct route ID for every page and layout.",
+        body: "Append the route tree to `src/routes.ts`. Here, `shell` wraps both the index page at `/projects/:id` and its editor at `/projects/:id/edit`. Child paths are always relative to their parent, every route and layout gets its own unique `id`, and each nested route declares the path parameters it expects so TypeScript can verify them against the full URL.",
         file: "src/routes.ts · append",
         code: `export const tree = Route.tree([
   { path: "/", route: home },
@@ -61,7 +62,7 @@ export const edit = Route.define({ id: "edit", params })`,
       {
         id: "build-a-link",
         title: "Build and check a URL",
-        body: "Use `tree.href` for known values. For user input that may fail encoding, use `tree.hrefResult` to inspect the result or `tree.link` in an Effect. The reverse operation, `tree.match`, checks a URL without running guards or loaders. Try `?tab=typo` for `Invalid`, or `/other` for `NotFound`.\n\nTo run this check, add `import './links'` to the browser entry and inspect the console. Continue to [Navigation](/docs/navigation) to render the pages.",
+        body: "Use `tree.href` when you know the arguments are valid. If you're encoding untrusted input that might fail schema checks, use `tree.hrefResult` to inspect the outcome or `tree.link` inside an Effect. Going the other way, `tree.match` checks any URL in isolation without running guards or loaders—try `?tab=typo` to see `Invalid`, or `/other` to see `NotFound`.\n\nIf you want to verify this right away, temporarily add `import './links'` to `src/app.ts` and check the browser console. Next, head to [Navigation](/docs/navigation) to render these pages on screen.",
         file: "src/links.ts · optional check",
         code: `import { Effect } from "effect"
 import { project } from "./project"
@@ -79,19 +80,45 @@ const match = await Effect.runPromise(
 )
 console.log(editor, match._tag) // /projects/atlas/edit Matched`,
       },
+      {
+        id: "route-options",
+        title: "Route options reference",
+        body: "A static page can start with `Route.define({})`. The tree derives a stable ID from the full path pattern. At `/projects/:id`, the index page uses `/projects/:id` and the layout uses `layout:/projects/:id`. A child at `edit` uses `/projects/:id/edit`. Use these keys in `pages`. This walkthrough gives routes short names so the view table can keep the same keys if paths change.",
+        table: {
+          headers: ["Option", "What it does"],
+          rows: [
+            ["`id`", "Optional override for the derived ID. Names must be unique across pages and layouts."],
+            ["`params`", "Schema for dynamic path segments like `:id`."],
+            ["`search`", "Schema for URL query string parameters."],
+            ["`guard`", "Runs before `provides` and loaders; use it for access checks or `Route.redirect`."],
+            ["`provides`", "Effect Layer (or per-params factory) shared with this route and its children."],
+            ["`query`", "Connects a reusable `Route.query` read for essential page data."],
+            ["`load`", "Plain Effect loader when you need direct access to the request signal, cache mode, or form data."],
+            ["`resources`", "Secondary queries that stream independently without holding up the first paint."],
+            ["`actions`", "Named form intents with input validation, optimistic updates, and cache invalidation."],
+            ["`commit`", "`\"when-ready\"` (default) waits for essential data before changing the URL; `\"immediate\"` switches right away."],
+            ["`onLoadError`", "`\"origin\"` (default) keeps the user on the current page; `\"destination\"` shows the error at the target URL."],
+            ["`persist`", "Saves eligible query snapshots in the browser history entry so Back/Forward restores instantly."],
+          ],
+        },
+        callout: {
+          kind: "tip",
+          body: "Every `:segment` in `Route.tree` is checked against the route's `params` schema by TypeScript. If you rename a path parameter and forget to update the schema, `tsc --noEmit` catches it before the code ever runs.",
+        },
+      },
     ],
   },
   {
     slug: "navigation",
     title: "Navigation",
     summary:
-      "Connect the routes to views, keep the project navigation in place and decide when the address bar changes.",
+      "Wire your routes to views, keep shared navigation mounted across child pages, and control when the address bar updates.",
     group: "Routing",
     sections: [
       {
         id: "follow-a-link",
         title: "Navigate between child pages",
-        body: "Continue with the tree from [Route definitions](/docs/routes). Build ordinary anchors with `page.href` so visitors can copy a URL or open it in another tab. Mark one child element with `data-router-outlet`. Adeptus draws the overview or editor there and can keep the layout mounted when the project ID stays the same.",
+        body: "Continuing from [Route definitions](/docs/routes), let's build the shared layout. Render regular `<a>` tags with `page.href`—that way middle-click, copy link, and open-in-new-tab all work just like the web expects. Adding `data-router-outlet` marks where child views render, and Adeptus keeps this layout mounted as long as the project `id` stays the same.",
         file: "src/layout.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { project } from "./project"
@@ -118,7 +145,7 @@ export const layout = Page.template(shell, (page, { el }) => {
         id: "read-the-tab",
         subsection: true,
         title: "Render the selected tab",
-        body: "Read the decoded search field in the template. Changing the tab changes the URL, so the browser can restore it on Back or a reload. The editor starts with a heading. In [Actions and forms](/docs/actions) you’ll replace it with a working form.",
+        body: "In the detail view, read `page.search.tab` directly. Because the active tab lives in the URL instead of local component state, reloading the page or pressing Back restores the exact tab you were looking at. For now, `editor` is just a placeholder heading—you'll turn it into a real form in [Actions and forms](/docs/actions).",
         file: "src/views.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { project } from "./project"
@@ -139,7 +166,7 @@ export const editor = Page.template(edit, (page, { el }) =>
         id: "connect-the-pages",
         subsection: true,
         title: "Register the views",
-        body: "Replace the starter’s app module. Each key in `pages` corresponds to a route ID, including the layout and the redirect. Keep the starter’s browser entry. Open `/`, follow Notes, then Edit, then go Back. You should be at `/projects/atlas?tab=notes` again.",
+        body: "Replace `src/app.ts` and keep `vite.config.ts` as it is. The generated entries also accept `WebRouter.define`. Every route ID in the tree—including layouts and redirect routes—gets an entry in `pages`. Open `/`, click **Notes**, then **Edit**, then hit Back: you should land right back on `/projects/atlas?tab=notes`.",
         file: "src/app.ts",
         code: `import { Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
@@ -164,13 +191,13 @@ export const app = WebRouter.define({
       {
         id: "choose-when-to-commit",
         title: "Choose when the address changes",
-        body: 'The default `commit: "when-ready"` keeps the current address and view while a link’s destination prepares. For a page with a useful loading view, set `commit: "immediate"` on its route. Opening a URL directly or traversing history can also show a loading view while the data arrives. See [Errors and loading](/docs/errors) for both cases.',
+        body: 'By default, Adeptus uses `commit: "when-ready"`: when you click a link, the current page stays visible until the destination\'s essential data is ready. If a route has a meaningful skeleton or loading state, set `commit: "immediate"` on that route to switch the URL right away. Direct page loads and Back/Forward history jumps can also display a loading screen while data arrives—see [Errors and loading](/docs/errors) for how to design both.',
       },
       {
         id: "show-feedback",
         subsection: true,
         title: "Show feedback on the link",
-        body: "During a deferred navigation, the source element can receive `data-navigation`. Quick transitions skip the pending mark. A stable `data-router-link` lets a browser ref distinguish two links to the same address when subscribing with `tools.linkState`. Add these styles to a stylesheet loaded by the app.",
+        body: "When a deferred navigation takes a moment, Adeptus marks the clicked anchor with `data-navigation=\"pending\"` (fast transitions finish without flashing the attribute). Adding a stable `data-router-link` attribute lets a browser ref distinguish two links pointing to the same URL via `tools.linkState`. Drop these rules into your stylesheet to give users subtle, immediate feedback:",
         file: "CSS",
         code: `a[data-navigation="pending"] {
   cursor: progress;
@@ -184,13 +211,13 @@ a[data-navigation="failed"] {
       {
         id: "navigate-from-code",
         title: "Navigate from code",
-        body: 'Keep the handle returned by `start` when an application command needs to navigate. Use `history: "replace"` for changes that should leave no extra Back step. The promise resolves on commit or handoff to the browser and can reject if a newer navigation supersedes it or a load fails at the origin. Call `running.dispose()` when removing the host.',
-        file: "src/entry.client.ts · optional replacement",
+        body: 'To trigger navigation from a command or keyboard shortcut, create `src/entry.client.ts`, restart Vite, and hold onto the handle returned by `start`. Pass `history: "replace"` if the transition shouldn\'t add another Back entry. The returned Promise resolves once the navigation commits (or hands off to the browser), and rejects if a newer navigation supersedes it or a load fails at the origin.',
+        file: "src/entry.client.ts · optional custom entry",
         code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
 import { project } from "./project"
 
-const running = await start(app, { root: "#view" })
+const running = await start(app, { root: "#view", hydrate: true })
 if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())
 
 export function openNotes(id: string) {
@@ -203,13 +230,14 @@ export function openNotes(id: string) {
   {
     slug: "data-loading",
     title: "Data loading",
-    summary: "Load the project first, stream its notes independently and reuse typed reads across routes.",
+    summary:
+      "Load the project title up front, stream its notes independently, and reuse typed queries across routes.",
     group: "Data and forms",
     sections: [
       {
         id: "define-a-query",
         title: "Define a read and its failure",
-        body: "Give the project app from [Navigation](/docs/navigation) a small in-memory data source. The query name and encoded arguments identify one read. Reuse the definition anywhere you need that project. `MissingProject` models an expected failure, so a view can tell a missing record from an unexpected error. The map lives in the browser and resets on reload.",
+        body: "Let's give the project app from [Navigation](/docs/navigation) a small in-memory store. A query is uniquely identified by its name plus its encoded arguments, so any route that asks for `ProjectById` with `{ id: \"atlas\" }` shares the same definition. Modeling `MissingProject` as a `TaggedError` lets your views distinguish a missing record from an unexpected crash. (Because `titles` is a plain `Map` in the browser, it resets on reload.)",
         file: "src/queries.ts",
         code: `import { Effect, Schema } from "effect"
 import { Query } from "@adeptus/core"
@@ -236,7 +264,7 @@ export const ProjectById = Query.define("projects/ById", {
         id: "defer-a-resource",
         subsection: true,
         title: "Give slow data its own query",
-        body: "Append a second query. The delay simulates a slow notes service. A named resource lets the title appear while the notes are still loading. Each resource gets its own loading, success and failure states.",
+        body: "Not every piece of data deserves to block the page. Append a second query with a 1-second delay to simulate a slower notes service—putting it in `resources` lets the project heading render immediately while notes handle their own loading and error states.",
         file: "src/queries.ts · append",
         code: `export const Notes = Query.define("projects/Notes", {
   args: { id: Schema.String },
@@ -250,7 +278,7 @@ export const ProjectById = Query.define("projects/ById", {
       {
         id: "load-the-page",
         title: "Select the data for a route",
-        body: "In `src/project.ts`, remove `Effect` from the imports and replace the old `project` declaration. Keep the existing params and search schemas. Use `query` to select the entry from `params`, `search` and `url`. Keep side effects in the fetcher. Choose `load` instead when you need a plain Effect with the request signal, cache mode, response callback and form data. This example starts notes for either tab so they may already be ready when a visitor opens Notes.",
+        body: "Update `project` in `src/project.ts` (you can drop the unused `Effect` import while keeping `params` and `search`). Here `query` picks the primary read and `resources` kicks off `Notes` in parallel—even when the user opens Overview, notes start warming up in the background so switching to the Notes tab feels instant. Reach for `load` instead of `query` only when you need a plain Effect with raw request signals, cache headers, or form data.",
         file: "src/project.ts · replace project",
         code: `import { Notes, ProjectById } from "./queries"
 
@@ -269,7 +297,7 @@ export const project = Route.define({
         id: "render-the-resource",
         subsection: true,
         title: "Render the resource",
-        body: "Replace just the detail view. Open `/projects/atlas?tab=notes` directly and watch the heading appear before the note. The region can also receive server-streamed updates. If a note fails, the project and its editor remain usable.",
+        body: "Replace `detail` in `src/views.ts` to render `page.resources.notes` with `ui.stream`. Open `/projects/atlas?tab=notes` directly and you'll see the heading appear right away while the note arrives a second later. Because the resource is isolated, a notes failure never takes down the project header or its editor—and the exact same code handles server-streamed updates too.",
         file: "src/views.ts · replace detail",
         code: `export const detail = Page.template(project, (page, ui) =>
   ui.el("section", {},
@@ -288,7 +316,7 @@ export const project = Route.define({
       {
         id: "compose-queries",
         title: "Read one query inside another",
-        body: "Use `get` inside a fetcher to wait for fresh data and record a dependency. Here a changed project can invalidate its derived label. The input schema already guarantees a string ID, so an encoding failure would be a programming error. Handle `InvalidQueryArgs` explicitly if the arguments could fail validation.",
+        body: "One query can call another via `.get()`, and Adeptus tracks the dependency graph automatically:\n\nWhen `ProjectLabel` yields `ProjectById.get({ id })`, the store records that edge—so invalidating `ProjectById` automatically expires `ProjectLabel`. Better yet, if the child returns `no-store`, `no-store` propagates upward; if the child expires in 10 seconds, the parent's freshness clamps to 10 seconds; and if the child's version changes mid-flight, Adeptus detects the skew and retries cleanly.",
         file: "src/queries.ts · optional addition",
         code: `export const ProjectLabel = Query.define("projects/Label", {
   args: { id: Schema.String },
@@ -303,35 +331,32 @@ export const project = Route.define({
       {
         id: "browser-query-endpoint",
         title: "Move the read to a service",
-        body: "For an application with a backend, use `Query.Service` to keep a single contract and supply different implementations. The [HTTP guide](/docs/http) shows how to register a `Query.endpoint` for browser reads and provide the data service directly during server rendering. Keep each result limited to fields the browser may receive.",
+        body: "When your data lives on a backend, switch from `Query.define` to `Query.Service` so the server and browser share one typed contract with different implementations. The [Effect HTTP guide](/docs/http) walks through exposing a `Query.endpoint` for browser navigations while calling your data layer directly during SSR—just make sure the schema only includes fields the browser is allowed to see.",
       },
     ],
   },
   {
     slug: "cache",
     title: "Caching and invalidation",
-    summary: "Choose which reads to reuse, decide how long they stay fresh and refresh just the data a write changes.",
+    summary:
+      "Decide which reads stick around across visits, how stale data behaves, and how a write refreshes only what changed.",
     group: "Data and forms",
     sections: [
       {
         id: "enable-reuse",
         title: "Keep answers in memory",
-        body: "In the project app from [Data loading](/docs/data-loading), concurrent readers of the same key share an in-flight load. Later reads fetch again. Add a cache at the mount to keep results across visits. Open Notes, wait for the note, visit Edit and return within 20 seconds. The notes query can now answer immediately.",
+        body: "Every browser mount shares in-flight reads and keeps eligible answers in its own memory cache. Open **Notes**, wait for the note to appear, click **Edit**, and come back within 20 seconds. The fresh note appears without another fetch. Reloading the document starts a new cache. To share only in-flight reads, pass `cache: Cache.none` from `@adeptus/core/cache` to `start`.",
         file: "src/entry.client.ts",
-        code: `import * as Cache from "@adeptus/core/cache"
-import { start } from "@adeptus/core/web"
+        code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
-const running = await start(app, {
-  root: "#view",
-  cache: Cache.memory,
-})
+const running = await start(app, { root: "#view", hydrate: true })
 if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       },
       {
         id: "set-freshness",
         title: "Choose what to show after expiry",
-        body: 'A query’s `staleTime` controls reuse on the next read. It does not start a timer that polls the server. The default `whenStale: "draw"` allows a usable stale value to appear while the router refreshes it. Set `whenStale: "wait"` when showing an old answer would be misleading. Put the policy on the query when a route loads with `Route.query`.',
+        body: 'Setting `staleTime` controls how long a cached answer counts as fresh on the next read—it never spins up a background polling timer. Once that window passes, the default `whenStale: "draw"` shows the cached value right away while refreshing in the background. If displaying an outdated answer would confuse the user (say, a payment status), set `whenStale: "wait"` so the router holds for a fresh response.',
         file: "src/queries.ts · options inside ProjectById",
         code: `staleTime: "1 minute",
 whenStale: "wait",`,
@@ -340,12 +365,12 @@ whenStale: "wait",`,
         id: "http-freshness",
         subsection: true,
         title: "Use the response’s cache policy",
-        body: 'A query without `staleTime` defaults to HTTP freshness. A custom fetcher should forward the supplied `signal` and `cache` to fetch and call `respond(response)`. With `freshness: "http"`, `max-age=60` and `Age: 20` leave 40 seconds of freshness. Set `staleTime` alongside that mode for a fallback when the response has no timing. A reported `no-store` prevents reuse in cache and history even with a custom duration.',
+        body: 'A plain `load` is fresh for 30 seconds by default. When a query omits `staleTime`, Adeptus defaults to `freshness: "http"`, implementing real RFC 9111 `Cache-Control` and `Age` accounting. Forward the supplied `signal` and `cache` to `fetch` and hand the response to `respond(response)`:\n\n`max-age=60` with `Age: 20` leaves 40 seconds of freshness; `stale-while-revalidate` controls the background refresh window; `must-revalidate` blocks stale draws; `no-cache` marks the entry immediately stale; and `no-store` prevents the answer from ever entering cache or history—even if a custom `staleTime` is set.',
       },
       {
         id: "invalidate-an-entry",
         title: "Invalidate by argument, query or tag",
-        body: "In an Effect with access to the mounted store, yield `ProjectById.invalidate({ id })` to expire one key or `ProjectById.invalidateAll` for all projects. Inside an action, return the affected reads from `invalidates`. Use `Query.tag` for related lists. The router refreshes affected reads on screen and expires the rest for the next visit.",
+        body: "After a mutation, tell Adeptus what went stale instead of wiping the whole cache. Inside an Effect with access to the store, yield `ProjectById.invalidate({ id })` for one record or `ProjectById.invalidateAll` for every project. Inside a route action, return the affected queries or `Query.tag` groups from `invalidates`: anything currently on screen refreshes immediately, and everything else expires for the next visit.",
         file: "src/queries.ts · optional list query",
         code: `export const lists = Query.tag("project-lists")
 export const ProjectList = Query.define("projects/List", {
@@ -362,24 +387,37 @@ export const ProjectList = Query.define("projects/List", {
       {
         id: "choose-storage",
         title: "Choose a lifetime",
-        body: "Keep `Cache.memory` for this example. For other browser apps, `Cache.sessionStorage` can survive reloads in a tab and `Cache.localStorage` shares storage across tabs on the origin. `Cache.storage(layer)` accepts an Effect KeyValueStore layer. On the server, passing `cache: Cache.memory` to `ServerRouter.handler` gives each request its own cache.",
+        body: "Pick whichever cache backend matches how long answers should survive. On the server, passing `cache: Cache.memory` to `ServerRouter.handler` scopes a fresh in-memory cache to each individual request so users never share data.",
+        table: {
+          headers: ["Storage", "Lifetime & Scope"],
+          rows: [
+            ["`Cache.none` (server default)", "Shares in-flight reads only. Later navigations fetch again."],
+            ["`Cache.memory` (browser default)", "Lives for one browser mount or a single SSR request."],
+            ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
+            ["`Cache.localStorage`", "Shared across tabs on the same origin."],
+            ["`Cache.storage(layer)`", "Plugs in any custom Effect `KeyValueStore` layer."],
+          ],
+        },
+        callout: {
+          kind: "warning",
+          body: "Keep tokens, passwords, and private user fields out of query arguments and session identifiers—both can end up in URLs, hydration scripts, or browser storage.",
+        },
       },
       {
         id: "history-and-session",
         subsection: true,
         title: "Restore history for the right session",
-        body: "Set `persist: true` on a route to save eligible query data and resources in its history entry. Reload can show the snapshot while refreshing. A link opened in another tab has its own entry. For a signed-in app, use a public, opaque session identifier that matches the server. Updating the identity rotates the store and drops mismatched snapshots. Keep credentials out of the identifier and query arguments.",
+        body: "Adding `persist: true` to a route saves eligible query snapshots inside the browser's history entry so reloads and Back/Forward jumps paint immediately while refreshing in the background. For apps with signed-in users, pass a public, opaque session ID that matches the server: whenever that ID changes, Adeptus rotates the store and drops snapshots from the previous account.",
         file: "src/entry.client.ts · session-aware variant",
         code: `import { Effect, SubscriptionRef } from "effect"
 import { Session } from "@adeptus/core"
-import * as Cache from "@adeptus/core/cache"
 import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
 const identity = await Effect.runPromise(SubscriptionRef.make(""))
 const running = await start(app, {
   root: "#view",
-  cache: Cache.memory,
+  hydrate: true,
   session: Session.fromRef(identity),
 })
 if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())
@@ -392,13 +430,14 @@ export const changeAccount = (id: string) =>
   {
     slug: "actions",
     title: "Actions and forms",
-    summary: "Rename a project with a typed form, show the change while saving and recover from a refused write.",
+    summary:
+      "Rename a project with a typed form, update the UI optimistically while saving, and roll back cleanly if the server says no.",
     group: "Data and forms",
     sections: [
       {
         id: "define-an-action",
         title: "Describe the form",
-        body: "Continue with the map and queries from [Data loading](/docs/data-loading). Declare the input, result and expected failure once. A blank or whitespace-only title fails validation before the writer runs. The form contract includes a browser transport for server actions. The first version below overrides it so you can try the interaction without a backend. Keep [memory caching](/docs/cache#enable-reuse) enabled to see how the action refreshes the stored project.",
+        body: "Continuing with the queries from [Data loading](/docs/data-loading), define the form contract once: its input schema, success payload, and expected error. Using `Schema.Trimmed.check(Schema.isNonEmpty())` catches blank or whitespace-only titles before the writer ever runs.\n\nA `FormAction` comes with a built-in browser transport for server actions, though in the next step we'll override `run` locally so you can test the whole flow without spinning up a backend. Leave [memory caching](/docs/cache#enable-reuse) turned on so you can watch the action invalidate and refresh the cached project.",
         file: "src/rename.ts",
         code: `import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
@@ -415,10 +454,60 @@ export const renameForm = FormAction.define({
 })`,
       },
       {
+        id: "page-form",
+        title: "Add a server form to a page",
+        body: "With `Page.define`, put the contract in `actions`. Use `page.intent` for the submit button. The name is checked against that page’s actions. Export the page and include it in your app. The server uses the same contract to check input, success and error types.",
+        file: "src/app.ts",
+        code: `import { Page } from "@adeptus/core/web"
+import { renameForm } from "./rename"
+
+export const editor = Page.define({
+  path: "/edit",
+  actions: { rename: renameForm },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("input", { name: "title", "aria-label": "Project title" }),
+      el("button", page.intent("rename"), "Save title"),
+    ),
+})`,
+      },
+      {
+        id: "action-writers",
+        subsection: true,
+        title: "Implement the write on the server",
+        body: "In an app using `adeptus()`, default-export a group from any `src/**/*.actions.server.ts` file. The keys must match the page’s form contracts. Here `write` authenticates the request, checks permission to change the project and returns an Effect with a `Project` or a `Refused` error. Keep database access in a separate server module.\n\nVite discovers the group automatically. The app and Cloudflare starters run `adeptus sync` before TypeScript when you run `npm run typecheck`. For an existing project, include `src/.adeptus/*.ts` in your TypeScript config and run sync before type checking. Ignore the generated directory in Git.",
+        file: "src/editor.actions.server.ts",
+        code: `import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+import { write } from "./projects.server"
+
+export default ServerActions.forPage(editor, {
+  rename: ({ request, input }) => write(request, input.title),
+})`,
+      },
+      {
+        id: "action-services",
+        subsection: true,
+        title: "Provide request services",
+        body: "If `write` requires an Effect service, export a Layer or a function that builds one for each request as `services`. Here `projectsFor` creates an authorized client for the current request. For interchangeable groups of writers, you can instead declare `const writers = ServerActions.service(editor)`, default-export `writers.bindings` from the action module and provide a handler object with `Layer.succeed(writers.Key, { rename })`.\n\nA custom `src/entry.server.ts` takes precedence. To reuse discovered groups there, import `{ actions }` from `./.adeptus/actions.server` and pass it to `createServerEntry`.",
+        file: "src/app.server.ts",
+        code: `import { Layer } from "effect"
+import { Projects, projectsFor } from "./projects.server"
+
+export const services = (request: Request) =>
+  Layer.succeed(Projects, projectsFor(request))`,
+      },
+      {
+        id: "action-timing",
+        subsection: true,
+        title: "Follow one submission",
+        body: "With `@adeptus/devtools` and `@adeptus/ui` installed, set `adeptus({ devtools: { actions: true } })` in Vite and restart the local dev server. Submit the form with JavaScript enabled. In Timeline, select the action marked Server and choose Isolate chain to follow the write through the refresh and DOM update. Inside a handler, wrap a database effect in `ServerActions.measure(\"database\", effect)` to see its duration.\n\nOnly enhanced forms on the private loopback dev server receive phase names and timings. Production, preview and Workers omit them. Keep DevTools on a trusted machine with test data. Other inspector views can show application state.",
+      },
+      {
         id: "attach-an-action",
         subsection: true,
         title: "Update the editor route",
-        body: "Replace `edit` before the tree declaration. The editor now reads the same project as the detail page. While saving, `optimistic` changes the visible title. A failure rolls that change back. Success expires the edited project so readers see the new value. Omitting `invalidates` reloads the whole screen after success.",
+        body: "Replace `edit` in `src/routes.ts` so it loads the same `ProjectById` query as the detail page and attaches the `rename` action. While the 600ms save is in flight, `optimistic` updates the heading immediately—and if the write fails (try submitting `Reserved`), Adeptus rolls it back automatically. On success, `invalidates` refreshes just the edited project; if you omit `invalidates`, the router reloads the whole screen.",
         file: "src/routes.ts · replace edit",
         code: `import { Effect } from "effect"
 import { ProjectById, titles } from "./queries"
@@ -448,7 +537,7 @@ export const edit = Route.define({
       {
         id: "track-the-button",
         title: "Show status for one button",
-        body: "Add a browser ref above the editor view. `tools.submitState` tracks the button that submitted this form, even when another button sends the same intent. The router sets `aria-busy` while the request runs. A failed state includes a message and a `retry` callback. Here the user can correct the title and submit again.",
+        body: "Add a small browser ref above `editor` in `src/views.ts`. Calling `tools.submitState(button, ...)` tracks submissions triggered by *that specific button*, even if another button on the page fires the same intent. Adeptus toggles `aria-busy` automatically while saving, and when a write fails, the `Failed` state gives you both a message and a `retry` callback.",
         file: "src/views.ts · before editor",
         code: `import { Effect } from "effect"
 import { SubmitStatus } from "@adeptus/core/web"
@@ -472,7 +561,7 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
       {
         id: "submit-a-form",
         title: "Send a named intent",
-        body: "Replace the editor view. The input name matches the schema field. The submit button selects the action by its `intent`. Use a unique intent name along the layout and page branch. Visit `/projects/atlas/edit`, save a new title, then try `Reserved`. Watch the heading change and roll back. The local demo resets when the document reloads.",
+        body: "Now replace `editor` in `src/views.ts`. The input's `name` matches the schema field, and the submit button's `name=\"intent\"` selects the action (keep intent names unique along a layout-to-page branch). Visit `/projects/atlas/edit`, save a new title, then try `Reserved` to watch the heading update optimistically and roll back when refused.",
         file: "src/views.ts · replace editor",
         code: `export const editor = Page.template(edit, (page, { el }) =>
   el("section", {},
@@ -493,7 +582,7 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
         id: "call-from-code",
         subsection: true,
         title: "Run the same action from code",
-        body: "Use the handle returned by `start` to run an intent from a command. Pass the route, intent, target URL and raw form fields. Await the result or catch a rejection in the caller. The editor’s submit button tracks only submissions it initiated.",
+        body: "You can also invoke an intent programmatically through the handle returned by `start`—handy for command palettes or keyboard shortcuts. Pass the route, intent name, target URL, and raw form fields; the form's submit button only reflects submissions it initiated itself.",
         file: "src/entry.client.ts · after start",
         code: `import { edit } from "./routes"
 
@@ -503,7 +592,7 @@ export const renameAtlas = (title: string) =>
       {
         id: "bind-native-post",
         title: "Move the write to a server",
-        body: "For a [server-rendered app](/docs/server-rendering), replace the browser map with reads from your backend and remove the local `run` override so the contract posts to the editor URL. Bind the same contract on the server. Pass a writer that checks the request and updates the same source used for reads. Export `handleRequest = handleEdits(yourWriter)` beside `render` in your server entry. If you already handle HTTP routes, dispatch only editor POSTs here.",
+        body: "When you're ready for a real backend in a [server-rendered app](/docs/server-rendering), delete the local `run` override on the route so `renameForm` posts directly to the editor URL. On the server, bind that same `renameForm` contract with `ServerActions.bind` and export `handleRequest = handleEdits(yourWriter)` beside `render` in `src/entry.server.ts`.",
         file: "src/actions.server.ts",
         code: `import { Effect } from "effect"
 import { ServerActions } from "@adeptus/core/server"
@@ -531,7 +620,7 @@ export function handleEdits(write: Write) {
         id: "verify-native-post",
         subsection: true,
         title: "Verify both submission paths",
-        body: "Try the server-rendered form with JavaScript disabled. A successful native POST redirects with HTTP 303. Invalid input returns an editable 422 response showing only the public fields listed in `fields`. With JavaScript enabled, the contract decodes success or a declared error without adding a history entry. A transport failure can surface as `FormRequestError`. See `examples/playground/src/entry.server.ts` for an implementation with request services.",
+        body: "Every `ServerActions.bind` handler enforces CSRF `sameOrigin` checks (`Origin`, `Sec-Fetch-Site`, `Referer`) and runs route guards before decoding input. Test the server-rendered form with JavaScript turned off: a valid native POST redirects with HTTP `303`, while invalid input returns an editable `422` form echoing *only* the public `fields` you explicitly allow-listed (never secrets).\n\nWith JavaScript enabled, optimistic updates are layered over the displayed screen per `RunId` without mutating the underlying store—so if two writes run concurrently and one fails, *only* the failed write rolls back while the other stays intact. For a complete server example with request-scoped services, inspect `examples/playground/src/entry.server.ts`.",
       },
     ],
   },
@@ -539,13 +628,13 @@ export function handleEdits(write: Write) {
     slug: "errors",
     title: "Errors and loading",
     summary:
-      "Show progress where people are waiting. Distinguish a bad link from a missing project or a failed request.",
+      "Show progress right where people are looking, and handle bad URLs, missing records, and failed requests cleanly.",
     group: "Data and forms",
     sections: [
       {
         id: "choose-placement",
         title: "Decide where a failure belongs",
-        body: 'During a `when-ready` navigation that has yet to commit, the default `onLoadError: "origin"` keeps the reader at the source. The project route uses `destination` so a missing project has a shareable error page. Once the destination URL has committed, including on direct visits, the error appears there. You can also choose per failure with a function.',
+        body: 'When a `when-ready` navigation fails before committing, the default `onLoadError: "origin"` leaves the user on the page they clicked from—great for transient network hiccups. For something like a missing project, `onLoadError: "destination"` moves to the target URL so the error page itself is shareable. You can also pass a function to decide per error:',
         file: "src/project.ts · alternative route option",
         code: `onLoadError: (error) =>
   error._tag === "MissingProject" ? "destination" : "origin",`,
@@ -553,7 +642,7 @@ export function handleEdits(write: Write) {
       {
         id: "fallback-screens",
         title: "Handle loading and unknown paths",
-        body: "Add two app-wide screens to the project editor from [Actions and forms](/docs/actions). A loading screen appears when the destination needs data or code and has no usable page yet. An address outside the route tree reaches `notFound` when the app serves that document. An ordinary link outside the tree can trigger a full document request, so configure the host to handle unknown paths too.",
+        body: "Let's add app-wide fallback screens to the project editor from [Actions and forms](/docs/actions). The `loading` screen shows up when a destination needs data or lazy code and has nothing usable to paint yet, while `notFound` catches any URL outside the route tree that reaches your app. (Make sure your host also forwards unknown paths to your app if you want Adeptus to render the 404.)",
         file: "src/screens.ts",
         code: `import { Page, type ErrorViewProps } from "@adeptus/core/web"
 import type { MissingProject } from "./queries"
@@ -573,7 +662,7 @@ export const notFound = Page.screen((_, { el }) =>
         id: "retry",
         subsection: true,
         title: "Offer a retry when it can help",
-        body: "A failed typed read arrives as `LoadFailed`, with the original error in `error.error`. An invalid address fails before loading. Render a link back to a known page in both cases. Use `ui.option` to add a retry button only when the router supplies a callback.",
+        body: "Typed loader errors arrive wrapped in `LoadFailed` (with your original error on `error.error`), while bad URLs fail earlier as `InvalidRouteParams` or `InvalidSearch`. Always give the reader a way back to a known page, and use `ui.option(retry, ...)` to render a retry button whenever the router can safely re-run the failed load.",
         file: "src/screens.ts · append",
         code: `export const error = Page.screen<ErrorViewProps<MissingProject>>(
   ({ error, retry }, ui) => {
@@ -597,7 +686,7 @@ export const notFound = Page.screen((_, { el }) =>
         id: "register-screens",
         subsection: true,
         title: "Connect the screens to the app",
-        body: "Import the screens and replace just the app definition. Keep the existing imports and `Projects` service. A particular page can override `loading` or `error` in its own `views`. A view module that could not load needs the app-wide fallback, since its page code may be unavailable.",
+        body: "Import the three screens in `src/app.ts` and pass them under `screens`. Individual pages can still override `loading` or `error` in their own `views`, though a lazy view module that fails to download always falls back to the app-wide error screen since the page's own code never loaded.",
         file: "src/app.ts · replace app",
         code: `import { loading, notFound, error } from "./screens"
 
@@ -617,7 +706,7 @@ export const app = WebRouter.define({
       {
         id: "exercise-states",
         title: "Check each state independently",
-        body: 'Open `/other` for the unknown-page screen, `/projects/atlas?tab=typo` for invalid search and `/projects/gone` for a missing record. To see the loading screen, add `Effect.delay("1 second")` to the fetch pipeline in `ProjectById` and reload Atlas with an empty cache. A failed secondary read stays in the region’s `ui.stream` error branch. A failed write belongs beside the form.',
+        body: 'Verify every path while the app is running: visit `/other` for `notFound`, `/projects/atlas?tab=typo` for invalid search params, and `/projects/gone` for a missing record. Want to see the loading screen? Add `Effect.delay("1 second")` to `ProjectById` and reload with an empty cache. Keep secondary failures inside their `ui.stream` error branch, and form failures right beside the form.',
       },
     ],
   },

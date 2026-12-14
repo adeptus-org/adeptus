@@ -1,10 +1,14 @@
 import { Option } from "effect"
 import { InvalidDeclaration } from "../errors"
-import type { AnyRoute, MountedRoute as MountedNode } from "./Shapes"
+import type { AnyRoute, IdOf, MountedRoute as MountedNode } from "./Shapes"
 import type { SearchSchema } from "./Schemas"
 
 export type MountRole = "Page" | "Layout"
-type Mount = (path: string, role: MountRole, children: ReadonlyArray<MountedNode>, search: ReadonlyArray<SearchSchema>) => MountedNode
+/** All placement-dependent inputs belong to the tree, including the resolved ID. */
+export type MountPoint = Pick<MountedNode, "id" | "path" | "role" | "children"> & {
+  readonly search: ReadonlyArray<SearchSchema>
+}
+type Mount = (point: MountPoint) => MountedNode
 
 /** The mount always executes the closure created with this descriptor's loaders and schemas. */
 export class RouteDescriptor {
@@ -14,22 +18,23 @@ export class RouteDescriptor {
     this.#mount = mount
   }
 
-  static mountAt(route: RouteDescriptor, path: string, role: MountRole, children: ReadonlyArray<MountedNode>, search: ReadonlyArray<SearchSchema>): MountedNode {
+  static mountAt(route: RouteDescriptor, point: MountPoint): MountedNode {
     if (!(#mount in route)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-route", subject: String(Reflect.get(Object(route), "id")) })
-    return Object.freeze(route.#mount(path, role, Object.freeze(children), search))
+    Object.freeze(point.children)
+    return Object.freeze(route.#mount(point))
   }
 }
 
 interface Placement<R extends AnyRoute>
   extends Pick<MountedNode, "path" | "role" | "dataSchema" | "staleMillis" | "freshness" | "commitWhen" | "persists"> {
   readonly descriptor: R
-  readonly id: R["id"]
+  readonly id: IdOf<R>
   readonly params: R["params"]
   readonly search: R["search"]
   readonly children: ReadonlyArray<MountedRoute>
 }
 
-/** Placement and settings in this tree, discriminated by the descriptor's id. */
+/** Placement and settings in this tree, discriminated by the mounted id. */
 export type MountedRoute<R extends AnyRoute = AnyRoute> = R extends AnyRoute ? Placement<R> : never
 
 type Entry = { readonly node: MountedNode; readonly mount: MountedRoute }
@@ -45,7 +50,7 @@ export class MountedTree {
     const describe = (node: MountedNode): MountedRoute => {
       const { descriptor, path, role, dataSchema, staleMillis, freshness, commitWhen, persists } = node
       const mount = Object.freeze({
-        descriptor, id: descriptor.id, params: descriptor.params, search: descriptor.search,
+        descriptor, id: node.id, params: descriptor.params, search: descriptor.search,
         path, role, dataSchema, staleMillis, freshness, commitWhen, persists,
         children: Object.freeze(node.children.map(describe)),
       })

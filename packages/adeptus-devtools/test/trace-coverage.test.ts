@@ -96,11 +96,11 @@ it("diagnoses bottlenecks and builds the server, hydration and client lanes", ()
 it("collapses raw SUBMIT events into merged spans, readable key chips, rounded ruler ticks, and critical path", () => {
   const key = Store.DataKey.make(`query:demo/ProjectById:{"id":"e5696d41-50d9-4ee1-8dfe-44c16eca044d"}`)
   const events: ReadonlyArray<Journal.RouterEvent> = [
-    { _tag: "ActionRun", seq: 5, at: 1000, run: RunId.make(1), route: "project-edit", intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar", status: "pending" },
+    { _tag: "ActionRun", seq: 5, at: 1000, run: RunId.make(1), route: "project-edit", intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit", status: "pending" },
     { _tag: "OptimisticUpdated", seq: 6, at: 1001, run: RunId.make(1), key, phase: "apply", depth: 1, epoch: 0 },
     { _tag: "OptimisticUpdated", seq: 7, at: 1728, run: RunId.make(1), key, phase: "keep", depth: 1, epoch: 0 },
     { _tag: "KeysExpired", seq: 8, at: 1731, cause: "explicit", keys: [key, "tag:projects"] },
-    { _tag: "ActionRun", seq: 9, at: 1729, run: RunId.make(1), route: "project-edit", intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar", status: "done" },
+    { _tag: "ActionRun", seq: 9, at: 1729, run: RunId.make(1), route: "project-edit", intent: "rename", href: "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit", status: "done" },
     { _tag: "LoaderStarted", seq: 10, at: 1732, route: "project-edit", key },
     { _tag: "LoaderEnded", seq: 11, at: 2691, route: "project-edit", key, outcome: "success", millis: 959 },
   ]
@@ -122,7 +122,7 @@ it("collapses raw SUBMIT events into merged spans, readable key chips, rounded r
   expect(readable.name).toBe("ProjectById")
   expect(readable.chips).toEqual(["id e569…044d"])
 
-  const segs = Trace.formatHrefSegments("/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/editar")
+  const segs = Trace.formatHrefSegments("/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit")
   expect(segs.some((s) => s.isId && s.text === "e5696d41…044d")).toBe(true)
 })
 

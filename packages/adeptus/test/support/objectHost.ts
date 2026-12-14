@@ -72,7 +72,7 @@ export const objectOutlet = <R extends AnyRoute>(
       onNone: () => nothing,
       onSome: (view) => drawn(view, {
         ...tools(screen.href, nothing),
-        dataKey: dataKey(screen), params: screen.params, search: screen.search,
+        routeId: screen.routeId, dataKey: dataKey(screen), params: screen.params, search: screen.search,
         data: screen.data, resources: screen.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
       }),
     })
@@ -82,7 +82,7 @@ export const objectOutlet = <R extends AnyRoute>(
         onNone: () => inside,
         onSome: (view) => drawn(view, {
           ...tools(screen.href, inside),
-          dataKey: dataKey(layout), params: layout.params, search: layout.search,
+          routeId: layout.routeId, dataKey: dataKey(layout), params: layout.params, search: layout.search,
           data: layout.data, resources: layout.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
         }),
       }), page)

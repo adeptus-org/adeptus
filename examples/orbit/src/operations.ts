@@ -14,7 +14,7 @@ const ChannelCard = Page.component(
   ({ channel }: { channel: Channel }, { live }, ui, { link }) => {
     const state = link[channel]
     const paused = state === "paused"
-    const status = { connecting: "Conectando", paused: "En pausa", offline: "Reconectando", online: "Conectado" }
+    const status = { connecting: "Connecting", paused: "Paused", offline: "Reconnecting", online: "Connected" }
     const stat = (label: string, value: string | number) =>
       ui.el("div", {}, ui.el("dt", {}, label), ui.el("dd", { "data-stat": label }, value))
     return ui.el(
@@ -27,7 +27,7 @@ const ChannelCard = Page.component(
           "h2",
           {},
           icon(ui, channel === "sse" ? "signal" : "write"),
-          channel === "sse" ? "Telemetría · SSE" : "Bitácora · WebSocket",
+          channel === "sse" ? "Telemetry · SSE" : "Logbook · WebSocket",
         ),
         ui.el("span", { class: "transport-state" }, ui.el("i", { class: "orb-led" }), status[state]),
       ),
@@ -36,11 +36,11 @@ const ChannelCard = Page.component(
         { class: "stats" },
         ...Bool.match(channel === "sse", {
           onTrue: () => [
-            stat("Secuencia", link.sequence),
-            stat("Recuperadas", link.replayed),
-            stat("Perdidas", link.gaps),
+            stat("Sequence", link.sequence),
+            stat("Replayed", link.replayed),
+            stat("Missed", link.gaps),
           ],
-          onFalse: () => [stat("Consolas", link.peers), stat("Canal", "/orbit/ops"), stat("Flujo", "Dúplex")],
+          onFalse: () => [stat("Consoles", link.peers), stat("Channel", "/orbit/ops"), stat("Flow", "Duplex")],
         }),
       ),
       ui.el(
@@ -50,21 +50,21 @@ const ChannelCard = Page.component(
           "button",
           { class: "orb-btn", on: { click: () => (paused ? live.resume(channel) : live.pause(channel)) } },
           icon(ui, paused ? "play" : "pause", 14),
-          paused ? "Reanudar" : "Pausar",
+          paused ? "Resume" : "Pause",
         ),
         ui.el(
           "button",
           { class: "orb-btn", disabled: state !== "online", on: { click: () => live.drop(channel) } },
           icon(ui, "bolt", 15),
-          "Simular corte",
+          "Simulate disconnect",
         ),
       ),
       ui.el(
         "p",
         {},
         channel === "sse"
-          ? "Un paquete por segundo. Al volver, se recuperan hasta 12 paquetes de la ventana de emisión."
-          : "Abre otra pestaña para probar cambios simultáneos. Un corte fuerza la reconexión y la resincronización.",
+          ? "One packet per second. When you reconnect, the server replays up to 12 missed packets."
+          : "Open another tab to try concurrent edits. A disconnect forces the client to reconnect and sync.",
       ),
     )
   },
@@ -85,13 +85,13 @@ const Note = Page.component(
       ui.el(
         "div",
         { class: "card-header" },
-        ui.el("h2", {}, "Nota de misión"),
+        ui.el("h2", {}, "Mission note"),
         ui.el("code", { "data-version": shared.version }, "v", shared.version),
       ),
-      ui.el("p", { class: "current-note" }, shared.note || "Sin instrucciones para este turno."),
+      ui.el("p", { class: "current-note" }, shared.note || "No instructions for this shift."),
       Option.match(ui.state.value, {
         onNone: () =>
-          ui.el("button", { class: "orb-btn primary", on: { click: start } }, icon(ui, "write"), "Editar nota"),
+          ui.el("button", { class: "orb-btn primary", on: { click: start } }, icon(ui, "write"), "Edit note"),
         onSome: ({ base: initial, original }) => {
           // Acknowledging our own edit advances the version without replacing
           // the native textarea. A different console's edit must not do so.
@@ -110,26 +110,26 @@ const Note = Page.component(
                 },
               },
             },
-            ui.el("label", { for: "mission-note" }, "Edición sobre v", base),
+            ui.el("label", { for: "mission-note" }, "Editing v", base),
             ui.el(
               "textarea",
-              { id: "mission-note", name: "note", maxlength: 180, rows: 3, placeholder: "Escribe una instrucción…" },
+              { id: "mission-note", name: "note", maxlength: 180, rows: 3, placeholder: "Enter an instruction…" },
               original,
             ),
             ui.when(shared.version !== base, () =>
-              ui.el("p", { class: "revision" }, "Hay una nueva versión. Cárgala antes de seguir editando."),
+              ui.el("p", { class: "revision" }, "A newer version is available. Load it before continuing."),
             ),
             ui.el(
               "div",
               { class: "inline-actions" },
-              ui.el("button", { type: "submit", class: "orb-btn primary" }, icon(ui, "send", 14), "Guardar"),
+              ui.el("button", { type: "submit", class: "orb-btn primary" }, icon(ui, "send", 14), "Save"),
               ui.when(shared.version !== base, () =>
-                ui.el("button", { type: "button", class: "orb-btn", on: { click: start } }, "Cargar v", shared.version),
+                ui.el("button", { type: "button", class: "orb-btn", on: { click: start } }, "Load v", shared.version),
               ),
               ui.el(
                 "button",
                 { type: "button", class: "text-btn", on: { click: () => ui.state.set(Option.none()) } },
-                "Cerrar",
+                "Close",
               ),
             ),
           )
@@ -150,8 +150,8 @@ const Log = Page.component(
     ui.el(
       "section",
       { class: "card log" },
-      ui.el("h2", {}, "Actividad compartida"),
-      ui.when(!shared.events.length, () => ui.el("p", {}, "Las ediciones aceptadas aparecerán aquí.")),
+      ui.el("h2", {}, "Shared activity"),
+      ui.when(!shared.events.length, () => ui.el("p", {}, "Saved edits will appear here.")),
       ui.el(
         "ol",
         {},
@@ -161,7 +161,7 @@ const Log = Page.component(
             { key: event.version },
             ui.el("code", {}, "v", event.version),
             ui.el("time", {}, utc(event.at), " UTC"),
-            ui.el("p", {}, event.text || "Nota borrada"),
+            ui.el("p", {}, event.text || "Note deleted"),
           ),
         ),
       ),
@@ -174,8 +174,8 @@ export const operationsView = Page.template(operations, (page, ui) =>
     {},
     heading(
       ui,
-      "Operaciones",
-      "Cada pestaña funciona como una consola. La bitácora se comparte hasta que se reinicie el servidor.",
+      "Operations",
+      "Each tab acts as a console. All consoles share the logbook until the server restarts.",
     ),
     ui.el(
       "div",
@@ -188,7 +188,7 @@ export const operationsView = Page.template(operations, (page, ui) =>
     ui.el(
       "a",
       { class: "new-tab", href: page.href(operations), target: "_blank", rel: "noopener" },
-      "Abrir otra consola",
+      "Open another console",
       icon(ui, "arrow"),
     ),
   ),

@@ -2,9 +2,265 @@
 
 Adeptus is a full-stack TypeScript framework for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
-From the repository root, run `npm ci` and `npm run dev:docs` to serve the [documentation site](http://localhost:5178/). The [quick start](http://localhost:5178/docs/quick-start) includes a standalone app. Install from the local archive until `@adeptus/core` is published.
+Create an app with Node.js 24.22.0 and npm. The starter includes Vite, Effect and a working pair of pages.
 
-## Define a route and its page
+```sh
+npm create adeptus@latest my-app -- --template app
+cd my-app
+npm install
+npm run dev
+```
+
+For an existing Vite 8 project, install `@adeptus/core` and `effect@4.2.0`. This guide describes the source in this checkout. When working from npm, use the README included with your installed version. See the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) for complete applications.
+
+## One Vite plugin
+
+Put the app in `src/app.ts`. A page combines its URL, loader and view. A plain Effect loader needs an explicit public data contract to send its result to the browser. Include only fields the reader is allowed to see.
+
+```ts
+import { Effect, Schema } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+const home = Page.define({
+  path: "/",
+  load: () => Effect.succeed("Trail notes"),
+  ssr: true,
+  dataSchema: Schema.String,
+  head: page => ({ title: page.data }),
+  view: (page, { el }) => el("h1", {}, page.data),
+})
+
+export const app = App.define({ pages: [home] })
+```
+
+For a Vite 8 project with ESM enabled, add this `vite.config.ts`. Vite+ projects can import `defineConfig` from `vite-plus`.
+
+```ts
+import { defineConfig } from "vite"
+import { adeptus } from "@adeptus/core/vite"
+
+export default defineConfig({ plugins: [adeptus()] })
+```
+
+The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. Serve assets from the client directory only. Keep the unrendered `index.html` private.
+
+- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build.
+- For a browser-only app, use `adeptus({ output: "spa" })`.
+- A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
+- For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development.
+
+### Share a layout
+
+Group pages under a common path. Each page keeps its full URL. In the [Trail notes starter](https://github.com/adeptus-org/adeptus/tree/main/packages/create-adeptus/templates/src), replace the final `App.define` with the following code.
+
+```ts
+const shell = App.layout({
+  path: "/",
+  pages: [home, trail],
+  view: (_, { el, outlet }) =>
+    el("section", {}, el("header", {}, "Trail guide"), outlet()),
+})
+
+export const app = App.define({ pages: [shell] })
+```
+
+The page at the layout's own path is its index. The header stays mounted while the outlet switches between child pages. A layout can contain other layouts. Existing links such as `app.href(trail, { name: "Calima" })` still target the page directly.
+
+For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
+
+### Link to filters on the current page
+
+Use `page.hrefSelf` inside a page's own initializer. It avoids the circular inference that `page.href(home, ...)` can cause inside the declaration of `home`.
+
+```ts
+import { Schema } from "effect"
+import { Page } from "@adeptus/core/web"
+
+export const home = Page.define({
+  path: "/",
+  search: {
+    status: Schema.optional(Schema.Literals(["open", "closed"])),
+    q: Schema.optional(Schema.String),
+  },
+  view: (page, ui) => ui.el("nav", {},
+    ui.el("a", { href: page.hrefSelf({ search: { ...page.search, status: "open" } }) }, "Open"),
+    ui.el("a", { href: page.hrefSelf({ search: { q: page.search.q } }) }, "Any status"),
+    ui.el("a", { href: page.hrefSelf() }, "Clear filters")),
+})
+```
+
+`hrefSelf` keeps the active path and fields declared only by other levels of the branch. It replaces this level's search. Spread `page.search` to keep its other fields. Supply every required key. Undeclared query parameters and fragments are dropped.
+
+| Search field | URL without that parameter | Link input |
+| --- | --- | --- |
+| `Schema.String` | Invalid address (400) | Required string |
+| `Schema.optional(Schema.String)` | The key is absent | Omit the key or pass `undefined` |
+| `Schema.optionalKey(Schema.String)` | The key is absent | Omit the key or supply a string |
+| `Schema.UndefinedOr(Schema.String)` | The key is present with value `undefined` | Pass the key, even for `undefined` |
+
+For a filter that can be omitted, start with `Schema.optional`. The router restores required keys that accept `undefined` when decoding a URL. This convention only applies to route search. An empty `?q=` still supplies an empty string, and a value outside a declared set still fails validation.
+
+### Generate a static site from data
+
+In the static starter, adding a name to `trails` adds both the link and the document. To migrate an existing project, remove the fixed `prerender` list in `vite.config.ts` and export the paths after defining `app` in `src/app.ts`.
+
+```ts
+export const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]
+```
+
+An explicit `prerender` list still takes precedence when you want to control which URLs get published.
+
+### Add server services when a page needs them
+
+Export an array named `queries` of explicit `Query.endpoint` declarations from `src/app.ts`. The generated browser entry provides those queries automatically. To add application services, export `const client = { provide: myLayer }`. The layer can use the generated query services during setup. Its own bindings take precedence for the services it implements. All other endpoints remain available after hydration and form submissions.
+
+Keep database connections, credentials and write implementations in `src/entry.server.ts` or modules ending in `.server.ts`.
+
+```ts
+import { createServerEntry } from "@adeptus/core/server"
+import { app, queries } from "./app"
+import { actions, servicesFor } from "./services.server"
+
+export const { render, handleRequest, apiPrefixes } = createServerEntry(app, {
+  queries, actions,
+  requestLayer: request => servicesFor(request),
+  scriptNonce: import.meta.env.PROD,
+})
+```
+
+The entry handles documents, query endpoints and bound form actions. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
+
+For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls its own scripts and styles. Include `<!--router-view-->` in `#view` and `<!--router-tail-->` after it. Point the module script at `/__adeptus/client.js` to keep the generated client.
+
+### Connect a form to a server action
+
+Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists.
+
+```ts
+import { Schema } from "effect"
+import { FormAction } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export const editor = Page.define({
+  path: "/profile",
+  actions: {
+    rename: FormAction.define({
+      input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+      success: Schema.Boolean,
+      error: Schema.String,
+    }),
+  },
+  view: (page, { el }) =>
+    el("form", { method: "post" },
+      el("input", { name: "name", "aria-label": "Display name" }),
+      el("button", page.intent("rename"), "Save"),
+    ),
+})
+
+export const app = App.define({ pages: [editor] })
+```
+
+Create `src/profile.actions.server.ts`. The default export handles every intent on this page. TypeScript infers the input, result and errors from the contracts. Here `saveName` authenticates the request, checks ownership and returns an `Effect<boolean, string>`.
+
+```ts
+import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+import { saveName } from "./profile.server"
+
+export default ServerActions.forPage(editor, {
+  rename: ({ request, input }) => saveName(request, input.name),
+})
+```
+
+With `adeptus()`, Vite finds `src/**/*.actions.server.ts` at startup and build time. Adding or removing a group during development refreshes the server imports. Keep `src/.adeptus/` out of version control. The app and Cloudflare starters run `adeptus sync && tsc --noEmit` in `npm run typecheck`. In an existing app, add that script and include `"src/.adeptus/*.ts"` in `tsconfig.json` so TypeScript checks the generated server entry. Run the type check before deploying. `adeptus sync --check` reports stale generated files without writing them.
+
+### Redirect after saving
+
+The third argument to `ServerActions.forPage` configures each intent. Use a path for a fixed destination or a function of the decoded success value. In a server module that imports the app and the issue pages, a create handler can use the ID assigned by the database.
+
+```ts
+export default ServerActions.forPage(newIssue, {
+  create: ({ input }) => insertIssue(input),
+}, {
+  create: { redirect: created => app.href(issueDetail, { id: created.id }) },
+})
+```
+
+For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
+
+Without an explicit redirect, a native form returns to its URL. An enhanced form stays on the current screen and revalidates its data. To restore a form's initial field values after a successful submission, put `ref: Page.resetOnSuccess()` on its submit button.
+
+```ts
+ui.el("button", { ...page.intent("rename"), ref: Page.resetOnSuccess() }, "Save")
+```
+
+This ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+
+### Observe a form or follow a link
+
+`RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
+
+```ts
+import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
+
+export const Feedback = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, { intent }: { intent: string }) => ({ action: status.action(intent) }),
+}, (_, __, ui, { action }) => {
+  const text = action._tag === "Pending" ? "Saving…"
+    : action._tag === "Failed" ? action.message
+    : action._tag === "Succeeded" ? "Saved" : ""
+  return ui.el("p", { role: "status" }, text)
+})
+
+export const Link = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }, { href }: { href: string; label: string }) =>
+    ({ link: status.link(href), current: status.page }),
+}, ({ href, label }, _, ui, { link, current }) =>
+  ui.el("a", { href, "aria-current": current.href === href ? "page" : undefined },
+    link._tag === "Loading" ? "Opening…" : label))
+
+export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
+  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
+```
+
+Render `Feedback(ui, { intent: "rename" })` inside the form. `status.action("rename")` tracks the latest submission for this pathname and intent. On `Succeeded`, `action.input` contains the submitted strings and `action.result` is the decoded value. A name can occur on several routes, so this value has type `unknown`. Use `status.action(editor, "rename")` to infer the result from the page contract, a boolean in the profile example. Use `tools.submitState(button, listener)` in a ref to distinguish two submitters with the same intent.
+
+For programmatic navigation return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Use plain anchors for destinations that should work without JavaScript.
+
+### Supply services per request
+
+If a handler requires a service, export `services` from `src/app.server.ts`. It accepts an Effect Layer or a function from the current `Request` to a Layer. The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+
+For an interchangeable set of writers, replace the action module above with this version.
+
+```ts
+// src/profile.actions.server.ts
+import { ServerActions } from "@adeptus/core/server"
+import { editor } from "./app"
+
+export const profile = ServerActions.service(editor)
+export default profile.bindings
+```
+
+```ts
+// src/app.server.ts
+import { Layer } from "effect"
+import { profile } from "./profile.actions.server"
+import { saveName } from "./profile.server"
+
+export const services = (request: Request) =>
+  Layer.succeed(profile.Key, {
+    rename: ({ input }) => saveName(request, input.name),
+  })
+```
+
+If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself.
+
+For optimistic updates or a custom client handler, keep the callback form of `actions` and pass the shared form contract explicitly to `ServerActions.bind`.
+
+## Define a route and its page separately
 
 The route loads a string. The route tree assigns it a URL, and the page template renders the loaded value as a heading.
 
@@ -13,14 +269,14 @@ import { Effect, Schema } from "effect"
 import { Route, Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
 
-const home = Route.define({ id: "home", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+const home = Route.define({ ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("Home") })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
 
 export const app = WebRouter.define({
   router: AppRouter,
   pages: {
-    home: {
+    "/": {
       views: {
         ready: Page.template(home, (page, { el }) => el("h1", {}, page.data)),
       },
@@ -28,6 +284,8 @@ export const app = WebRouter.define({
   },
 })
 ```
+
+`Route.tree` derives page IDs from full path patterns, including parent segments. A layout at `/projects/:id` uses `layout:/projects/:id`, its index uses `/projects/:id`, and the `edit` child uses `/projects/:id/edit`. Use those keys in `pages`. Give a route an explicit `id` to keep a stable name when moving it or to disambiguate layouts sharing the same path.
 
 ### How loaders share data
 
@@ -43,7 +301,7 @@ Omit `key` when defining a loader. Adeptus derives the cache entry from the data
 
 An Effect loader can override `key` when the URL and the data vary independently. For example, a page can ignore `?tab=` if the tab only changes presentation. Include every input that changes the data. Routes that share an entry must also share its data contract.
 
-Low-level `Store.read` calls in `@adeptus/core/advanced` take a `DataKey`. For a query, get it with `yield* query.keyOfEffect(args)`. Route definitions need no conversion.
+Low-level `Store.read` calls in `@adeptus/core/advanced` take a `DataKey`. For a query, get it with `yield* query.keyOfEffect(args)`. Use `page.dataKey` for the current load. The standalone `route.cacheKey` helpers require an explicit `id` because a descriptor can belong to multiple trees.
 
 Use `router.subscribe(listener)` to observe commits. A renderer registers synchronous drawing with `router.subscribeRenderer(draw)`. A drawing failure fails the commit. An observer failure is reported separately.
 
@@ -93,13 +351,38 @@ const MapPanel = Page.component({
 })
 ```
 
-Acquisition runs on the client in the element's ref scope. An asynchronous acquisition receives the latest committed draw when ready. Later commits reuse the same object. `use` runs a synchronous command only while the resource is available. It drops early or late commands. Removing the element interrupts pending acquisition and closes the scope. [Órbita's map](../../examples/orbit/src/map.ts) shows a lazy import and keyed component lifetime.
+Acquisition runs on the client in the element's ref scope. An asynchronous acquisition receives the latest committed draw when ready. Later commits reuse the same object. `use` runs a synchronous command only while the resource is available. It drops early or late commands. Removing the element interrupts pending acquisition and closes the scope. [Orbit's map](../../examples/orbit/src/map.ts) shows a lazy import and keyed component lifetime.
 
 ## Server rendering and hydration
 
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
 
 Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+
+### Show a page error and return the right HTTP status
+
+An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. Set `errorStatus` on the page to map a declared failure to a 4xx or 5xx document response. The callback receives the domain error directly. A page's error view receives a wrapper.
+
+```ts
+const detail = Page.define({
+  path: "/issues/:id",
+  params: { id: Schema.String },
+  query: ({ params }) => Route.query(IssueDetail, params),
+  errorStatus: error => error instanceof IssueNotFound ? 404 : undefined,
+  commit: "immediate",
+  screens: {
+    loading: ({ params }, ui) => ui.el("p", {}, "Opening " + params.id),
+    error: ({ error }, ui) => ui.el("h1", {},
+      error._tag === "LoadFailed" && error.error instanceof IssueNotFound
+        ? "Issue not found" : "Unable to open issue"),
+  },
+  view: (page, ui) => ui.el("h1", {}, page.data.title),
+})
+```
+
+Page screens are direct callbacks and take precedence over the matching app fallback in `App.define({ screens: { error: Page.screen(...) } })`. They can use app services. A loading screen appears during an immediate navigation that needs data. With the default `"when-ready"`, set `onLoadError: "destination"` to show a failed navigation at the destination.
+
+In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it. `options.queryStatus` controls the separate query endpoints.
 
 ## Access and route services
 
@@ -116,7 +399,7 @@ const city = Route.define({
 })
 ```
 
-A layout shares its services across children. A page keeps its services while its route, session, parent scopes and decoded parameters match. In [Atmósfera](../../examples/weather/src/routes.ts), changing a forecast tab keeps the selected hour. Changing city creates fresh controls and keeps the shell's temperature unit. The guard runs again even when services are reused. Overlapping navigations to the same branch share the Layer used by their in-flight load. A pending action retains its services until it finishes, even if its page unmounts. A submission to an unmounted route gets its own instance.
+A layout shares its services across children. A page keeps its services while its route, session, parent scopes and decoded parameters match. In [Atmosphere](../../examples/weather/src/routes.ts), changing a forecast tab keeps the selected hour. Changing city creates fresh controls and keeps the shell's temperature unit. The guard runs again even when services are reused. Overlapping navigations to the same branch share the Layer used by their in-flight load. A pending action retains its services until it finishes, even if its page unmounts. A submission to an unmounted route gets its own instance.
 
 The data cache has an independent lifetime. Include every input that changes a query result in its arguments. Recreating a Layer alone does not invalidate cached data.
 
@@ -167,7 +450,11 @@ With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fr
 
 Install `@adeptus/devtools` and its peer `@adeptus/ui` for the browser panel. Import `Devtools` from `@adeptus/devtools`. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `@adeptus/devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
 
-Add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
+With the generated client, `adeptus({ devtools: { actions: true } })` enables local server timings. Select a **Server** action in **Timeline** and use **Isolate chain** to follow its refresh. `ServerActions.measure("database", effect)` adds a nested timer inside a handler. Timings contain only fixed phase names and numbers. Keep Vite on a trusted loopback address and use test data. Other DevTools features can expose application state. See [DevTools](../adeptus-devtools/README.md#follow-a-form-submission) for transport limits and replay.
+
+For headless sessions, use `adeptus({ devtools: { headless: { token } } })` with a server-only token. Keep the token out of client code and variables prefixed with `VITE_`.
+
+For a custom integration, add `devtoolsBridge()` from `@adeptus/devtools/vite` before `routerPlugin()` in Vite. The router plugin only installs SSR and data endpoints. Use `Devtools.layer({ root: "#view", bridge: import.meta.hot })` in development. The Agent tab shows the MCP endpoint. Call `list_tabs` first and pass the returned `tabId` to target a session. A single connected tab is selected automatically. A write returning `dispatched` has been sent. Check `get_snapshot` or the corresponding journal event for its outcome.
 
 In a browser with WebMCP support, enable `Devtools.layer({ webMcp: true })` to offer `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report` directly in that document. These read-only tools query the retained journal on demand. They hide URLs, replace cache keys with session-local aliases and omit event payloads and error details. Route and query names remain visible. Closing the layer removes the tools. Registration is off by default.
 
@@ -187,7 +474,7 @@ If you integrate a custom inspector, replace global `Inspect.enableInspection()`
 
 ## Choose a cache
 
-By default a router keeps nothing: every read loads, one load per key is shared, and an action's invalidations reload what the screen shows. To keep what is read, compose a Layer from `@adeptus/core/cache`. The core entry points never import it.
+Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. Use `Cache.none` to share only in-flight reads. On the server this is the default. Pass a different Layer from `@adeptus/core/cache` to change the lifetime.
 
 ```ts
 import * as Cache from "@adeptus/core/cache"
@@ -222,18 +509,6 @@ In `resources`, the optional third argument sets the delivery policy for one def
 - **`delivery: "client"`** renders the loading branch on the server and skips argument encoding, the read and its reservation. The query service is only required on the client for this binding. A separate loader or resource using the same query can still request it independently.
 
 These policies do not extend freshness. A cacheable result with `max-age=0, must-revalidate` can produce a patch and still require a new read at hydration. In DevTools, `LateEntrySettled.millis` measures the client's wait. `serverMillis` measures the server read. The intervals can overlap. A deliberate `omitted` result with reason `no-store` is expected. An encoding failure or an unanswered reservation at the end of the stream remains visible as an error.
-
-## Build and install the package
-
-From `packages/adeptus`, run `npm run build` to generate the ES modules and TypeScript declarations in `dist/`. The build uses the workspace's `vp pack` command. Run `npm pack` in the same directory to create the installable tarball.
-
-In a separate application, install the tarball alongside Effect. Replace the path with the location of the file you just built.
-
-```sh
-npm install 'effect@^4.2.0' /path/to/adeptus-core-0.1.0.tgz
-```
-
-If you use the `@adeptus/core/vite` entry point, install Vite 8 in that application as well.
 
 ## Script nonces for server-rendered documents
 

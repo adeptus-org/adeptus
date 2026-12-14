@@ -21,7 +21,7 @@ const segmentOf = (value: unknown): Option.Option<string> =>
     Option.flatMap(encodeSegment),
   )
 
-export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>, search: ReadonlyArray<SearchSchema>) => {
+export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>, search: ReadonlyArray<SearchSchema>, inherited?: URLSearchParams) => {
   // Preserve each level's checks and transforms. Shared fields appear only once.
   const encoders = search.map((schema) => ({
     schema, encode: Schema.encodeUnknownEffect(schema, { errors: "all" }),
@@ -49,7 +49,7 @@ export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>,
       Schema.decodeUnknownOption(SearchArgument)(args[searchArgumentAt]),
       (argument) => Option.fromUndefinedOr(argument.search),
     )
-    const query = new URLSearchParams()
+    const query = new URLSearchParams(inherited)
     for (const { schema, encode } of encoders) {
       const values = yield* encode(Option.getOrElse(given, () => ({}))).pipe(
         Effect.mapError((error) => new InvalidSearch({ path, ...addressIssues(error, schema.fields) })),

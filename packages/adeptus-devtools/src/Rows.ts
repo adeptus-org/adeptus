@@ -1,5 +1,6 @@
 import { Boolean as Bool, Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
+import { serverMillis } from "./TraceLabels"
 import {
   actionTone, drawDetails, guardTone, httpDetails, loadTone, navigationTone, optimisticTone,
   phaseTitle, querySource, resourceDetails, resourceKind, resourceTone, screenTitle, streamDetails, transportDetails, Kind, Tone,
@@ -83,7 +84,7 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
         tag: "action",
         title: e.intent,
         badge: e.status,
-        detail: `run ${e.run} · ${e.route}`,
+        detail: [e.server && `Server ${serverMillis(e.server.totalMs)}`, `run ${e.run}`, e.route].filter(Boolean).join(" · "),
         tone: actionTone[e.status],
         millis,
         origin: e.origin,

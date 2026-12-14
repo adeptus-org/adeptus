@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { render, submit } from "../src/entry.server"
+import { entryFor } from "../src/entry.server"
 import { activityApi, type ActivityStats } from "../src/playground/backend/activity"
 import { initialProjects, projectsApi, type Stored } from "../src/playground/backend/projects"
 
@@ -44,16 +44,20 @@ export default {
     const visitor = identity.exec(request.headers.get("cookie") ?? "")?.[1]
     const id = visitor ?? crypto.randomUUID()
     const catalog = env.CATALOGS.getByName(id)
-    const transport = (target: string, init?: RequestInit) => catalog.fetch(new Request(target, init))
+    // A Durable Object has no browser HTTP cache. Forward the request without RequestCache.
+    const transport = (target: string, init?: RequestInit) =>
+      catalog.fetch(new Request(target, {
+        method: init?.method, headers: init?.headers, body: init?.body, signal: init?.signal,
+      }))
     let response: Response
     if (url.pathname.startsWith("/api/")) {
       response = await catalog.fetch(request)
     } else if (!read) {
-      response = await submit(request, transport) ?? new Response(null, { status: 405 })
+      response = await entryFor(transport).handleRequest(request) ?? new Response(null, { status: 405 })
     } else {
       const asset = await env.ASSETS.fetch(new URL("/index.html", url).href)
       if (!asset.ok) return new Response("HTML template unavailable", { status: 500 })
-      response = await render(request, await asset.text(), transport)
+      response = await entryFor(transport).render(request, await asset.text())
     }
     const headers = new Headers(response.headers)
     if (!visitor) headers.append("set-cookie", `${cookieName}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax`)

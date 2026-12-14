@@ -24,81 +24,81 @@ export const policies = {
   public: {
     label: "Public",
     control: "public, max-age=20, no-transform",
-    hint: "Consulta dos veces. Durante 20 s la misma respuesta puede atender nuevas lecturas, incluso si publicas otra versión.",
+    hint: "Send two requests. For 20 seconds, the cache can reuse the same response even if you publish a new version.",
   },
   private: {
     label: "Private",
     control: "private, max-age=20",
-    hint: "Compara dos lecturas en cada destino. El navegador puede reutilizar la muestra durante 20 s. El proxy debe volver al origen.",
+    hint: "Compare two reads on each target. The browser can reuse the sample for 20 seconds. The proxy must contact the origin again.",
   },
   "no-cache": {
     label: "No-cache",
     control: "no-cache",
-    hint: "Repite la consulta para validar el ETag. Si el origen devuelve 304, la caché entrega el cuerpo guardado con estado 200.",
+    hint: "Repeat the request to validate the ETag. If the origin returns 304, the cache serves the stored body with status 200.",
   },
   "no-store": {
     label: "No-store",
     control: "no-store",
-    hint: "Cada lectura requiere una nueva respuesta. El origen tampoco envía validadores para esta muestra.",
+    hint: "Each read needs a new response. The origin sends no validators for this sample.",
   },
   "s-maxage": {
     label: "S-maxage",
     control: "public, max-age=0, s-maxage=30",
-    hint: "El navegador revalida enseguida. El proxy puede servir su copia durante 30 s. Publica un cambio y compara las versiones.",
+    hint: "The browser revalidates immediately. The proxy can serve its copy for 30 seconds. Publish a change and compare versions.",
   },
   "must-revalidate": {
     label: "Must-revalidate",
     control: "max-age=0, must-revalidate",
-    hint: "La muestra vence de inmediato. Simula un fallo y vuelve a consultar para comprobar si la caché exige una validación.",
+    hint: "The sample expires immediately. Simulate a failure and read again to see whether the cache requires validation.",
   },
   "proxy-revalidate": {
     label: "Proxy-revalidate",
     control: "public, max-age=0, proxy-revalidate",
-    hint: "La obligación de validar una copia vencida se aplica al proxy. Prueba el fallo en cada destino.",
+    hint: "The proxy must validate stale copies. Simulate a failure on each target.",
   },
   "stale-while-revalidate": {
     label: "Stale-while-revalidate",
     control: "public, max-age=1, stale-while-revalidate=30",
-    hint: "Consulta, publica un cambio y espera 2 s. El proxy entrega la copia anterior mientras actualiza la siguiente. El soporte del navegador varía.",
+    hint: "Read, publish a change, then wait 2 seconds. The proxy serves its previous copy while refreshing it in the background. Browser support varies.",
   },
   "stale-if-error": {
     label: "Stale-if-error",
     control: "public, max-age=1, stale-if-error=30",
-    hint: "Consulta, espera 2 s y activa el fallo. Si el origen devuelve 503, el proxy puede reutilizar la muestra durante 30 s más.",
+    hint: "Read, wait 2 seconds, then trigger a failure. If the origin returns 503, the proxy can reuse the sample for another 30 seconds.",
   },
   immutable: {
     label: "Immutable",
     control: "public, max-age=60, immutable",
-    hint: "Esta URL fija la captura inicial v1. Una publicación cambia los demás recursos y conserva esta imagen de referencia.",
+    hint: "This URL always returns the original v1 snapshot. Publishing a change updates the other resources and preserves this reference image.",
   },
   vary: {
     label: "Vary",
     control: "public, max-age=30",
-    hint: "Alterna ES y EN. La misma URL mantiene dos representaciones independientes según el encabezado Accept-Language.",
+    hint: "Switch between EN and ES. The same URL stores two independent representations based on the Accept-Language header.",
   },
   modified: {
     label: "Last-Modified",
     control: "no-cache",
-    hint: "Esta lectura usa solo la fecha como validador. Prueba dos lecturas y publica una nueva versión para observar el cambio.",
+    hint: "This sample uses the date as its only validator. Read twice, then publish a new version to see what changes.",
   },
   expires: {
     label: "Expires",
     control: "",
-    hint: "El origen fija una fecha de vencimiento a 15 s. Prueba una lectura antes y otra después de esa fecha.",
+    hint: "The origin sets an expiration date 15 seconds ahead. Try a read before and after it expires.",
   },
   heuristic: {
-    label: "Heurística",
+    label: "Heuristic",
     control: "",
-    hint: "La muestra inicial tiene dos minutos de antigüedad y carece de vencimiento explícito. El proxy deriva 12 s de frescura. Cada navegador decide su propio plazo.",
+    hint: "The initial sample is two minutes old and has no explicit expiration date. The proxy calculates a 12-second freshness window. Each browser sets its own.",
   },
   "must-understand": {
     label: "Must-understand",
     control: "must-understand, no-store",
-    hint: "Solo una caché que entienda las reglas del estado HTTP puede ignorar no-store. El proxy de este laboratorio conserva la restricción.",
+    hint: "Only a cache that understands the rules for this HTTP status can ignore no-store. The lab proxy honors the restriction.",
   },
 } satisfies Record<Policy, { label: string; control: string; hint: string }>
 
-export const Language = Schema.Literals(["es", "en"])
+export const Language = Schema.Literals(["en", "es"])
 export const Target = Schema.Literals(["browser", "proxy"])
 export const Mode = Schema.Literals(["default", "no-cache", "no-store", "reload", "force-cache", "only-if-cached"])
 export const ProxyMode = Schema.Literals([

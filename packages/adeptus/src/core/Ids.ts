@@ -9,13 +9,8 @@ import { Schema } from "effect"
  * plain number as it runs, in the state, in a log, on the wire.
  */
 
-/**
- * A route's id: the name its definition gives it (`Route.define(path, { id })`), the
- * same at every address of the route. The app writes it, so it is not branded: read
- * through a router typed by its routes, it is each route's own literal (`Rt["id"]`),
- * which says more than a brand would, and is the key of what is said by route (the
- * views' table, the pages). Here it is any route's, as the router's schemas hold it.
- */
+/** A mounted route's stable identity across requests and navigations. The
+ * tree derives it from the full pattern and role unless the app names it. */
 export const RouteId = Schema.String
 export type RouteId = typeof RouteId.Type
 

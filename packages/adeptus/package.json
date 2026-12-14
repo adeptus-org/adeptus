@@ -1,13 +1,33 @@
 {
   "name": "@adeptus/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git",
+    "directory": "packages/adeptus"
+  },
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
+  "keywords": [
+    "adeptus",
+    "effect",
+    "typescript",
+    "router",
+    "vite",
+    "ssr"
+  ],
   "publishConfig": {
     "access": "public"
   },
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "type": "module",
   "sideEffects": false,
+  "bin": { "adeptus": "dist/adeptus.js" },
   "files": [
+    "AGENTS.md",
     "dist"
   ],
   "types": "./dist/index.d.ts",
@@ -55,6 +75,14 @@
     "./renderer/template": {
       "types": "./dist/template.d.ts",
       "import": "./dist/template.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",

@@ -1,6 +1,7 @@
 import { Effect } from "effect"
+import { markdown } from "./markdown"
 import { tree } from "./trail"
-import { articles, type Article } from "./articles"
+import { articles } from "./articles"
 import { articleHref } from "./paths"
 
 const pages = [
@@ -14,48 +15,153 @@ const pages = [
   })),
 ]
 
+const MAX_RESULTS = 24
+
+function stripInline(text: string) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function makeSnippet(text: string, words: readonly string[]) {
+  const clean = stripInline(text)
+  if (!clean) return ""
+  if (!words.length) return clean.slice(0, 120)
+  const lower = clean.toLowerCase()
+  let index = -1
+  for (const word of words) {
+    const pos = lower.indexOf(word)
+    if (pos !== -1 && (index === -1 || pos < index)) index = pos
+  }
+  if (index === -1) return clean.slice(0, 120)
+  const start = Math.max(0, index - 36)
+  const end = Math.min(clean.length, start + 132)
+  return (start > 0 ? "…" : "") + clean.slice(start, end).trim() + (end < clean.length ? "…" : "")
+}
+
+function appendHighlighted(target: HTMLElement, text: string, words: readonly string[]) {
+  if (!words.length) {
+    target.textContent = text
+    return
+  }
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  const regex = new RegExp(`(${escaped.join("|")})`, "gi")
+  const parts = text.split(regex)
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (!part) continue
+    if (i % 2 === 1) {
+      const mark = document.createElement("mark")
+      mark.textContent = part
+      target.append(mark)
+    } else {
+      target.append(document.createTextNode(part))
+    }
+  }
+}
+
 function searchResults(query: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word))
   const entries = pages.flatMap((page) => {
-    const main = { title: page.title, href: page.href, context: page.context }
+    const main = {
+      title: page.title,
+      href: page.href,
+      context: page.context,
+      snippet: words.length ? makeSnippet(page.text, words) : "",
+    }
     if (!words.length) return [{ ...main, rank: 0 }]
     const results = []
     if (matches(page.title + " " + page.text)) results.push({ ...main, rank: matches(page.title) ? 0 : 2 })
     for (const section of page.sections) {
-      if (matches([page.title, section.title, section.body, section.note, section.file, section.code].join(" "))) {
+      const tableText = section.table?.rows.map(([a, b]) => `${a} ${b}`).join(" ") ?? ""
+      const listText = section.list?.join(" ") ?? ""
+      const calloutText = section.callout?.body ?? ""
+      const searchable = [
+        page.title,
+        section.title,
+        section.body,
+        section.note,
+        calloutText,
+        listText,
+        tableText,
+        section.file,
+        section.code,
+      ].join(" ")
+      if (matches(searchable)) {
+        const snippetSource = [section.body, calloutText, section.note, listText, tableText].filter(Boolean).join(" ")
         results.push({
           title: section.title,
           href: page.href + "#" + section.id,
-          context: page.title,
+          context: `${page.context} › ${page.title}`,
+          snippet: makeSnippet(snippetSource, words),
           rank: matches(section.title) ? 1 : 3,
         })
       }
     }
     return results
   })
-  return entries.sort((a, b) => a.rank - b.rank)
+  return { entries: entries.sort((a, b) => a.rank - b.rank), words }
+}
+
+function setActiveResult(dialog: HTMLDialogElement, nextIndex: number) {
+  const links = Array.from(dialog.querySelectorAll<HTMLAnchorElement>(".search-results a"))
+  if (!links.length) return
+  const index = ((nextIndex % links.length) + links.length) % links.length
+  links.forEach((link, i) => {
+    if (i === index) {
+      link.dataset.active = "true"
+      link.setAttribute("aria-selected", "true")
+      link.scrollIntoView({ block: "nearest" })
+    } else {
+      delete link.dataset.active
+      link.setAttribute("aria-selected", "false")
+    }
+  })
 }
 
 function showResults(dialog: HTMLDialogElement, query: string) {
   const container = dialog.querySelector<HTMLElement>(".search-results")!
-  const results = searchResults(query)
+  const { entries, words } = searchResults(query)
+  const visible = words.length ? entries.slice(0, MAX_RESULTS) : entries
   container.replaceChildren(
-    ...results.map((result) => {
+    ...visible.map((result, i) => {
       const link = document.createElement("a")
       link.href = result.href
-      link.textContent = result.title
-      const context = document.createElement("small")
-      context.textContent = result.context
-      link.append(context)
+      link.setAttribute("role", "option")
+      if (i === 0) {
+        link.dataset.active = "true"
+        link.setAttribute("aria-selected", "true")
+      } else {
+        link.setAttribute("aria-selected", "false")
+      }
+      const crumb = document.createElement("span")
+      crumb.className = "search-crumb"
+      crumb.textContent = result.context
+      const title = document.createElement("span")
+      title.className = "search-title"
+      appendHighlighted(title, result.title, words)
+      link.append(crumb, title)
+      if (result.snippet) {
+        const snippet = document.createElement("span")
+        snippet.className = "search-snippet"
+        appendHighlighted(snippet, result.snippet, words)
+        link.append(snippet)
+      }
       return link
     }),
   )
   dialog.querySelector<HTMLElement>(".search-status")!.textContent = !query.trim()
     ? "Browse pages"
-    : results.length
-      ? `${results.length} ${results.length === 1 ? "result" : "results"}`
-      : "No matching pages or sections"
+    : entries.length === 0
+      ? "No matching pages or sections"
+      : entries.length > MAX_RESULTS
+        ? `Showing ${MAX_RESULTS} of ${entries.length} results`
+        : `${entries.length} ${entries.length === 1 ? "result" : "results"}`
 }
 
 function openSearch(dialog: HTMLDialogElement) {
@@ -67,27 +173,10 @@ function openSearch(dialog: HTMLDialogElement) {
   input.focus()
 }
 
-function markdown(article: Article) {
-  const absoluteLinks = (text: string) =>
-    text.replace(/\]\((\/[^)\s]+)\)/g, (_, path: string) => "](" + new URL(path, location.origin).href + ")")
-  const url = new URL(articleHref(article.slug), location.origin).href
-  const blocks = ["# " + article.title, url, absoluteLinks(article.summary)]
-  for (const section of article.sections) {
-    blocks.push((section.subsection ? "### " : "## ") + section.title, absoluteLinks(section.body))
-    if (section.code) {
-      if (section.file) blocks.push("**" + section.file + "**")
-      blocks.push("```\n" + section.code + "\n```")
-    }
-    if (section.demo) blocks.push("[Try the route](" + url + "#" + section.id + ")")
-    if (section.note) blocks.push("> " + absoluteLinks(section.note))
-  }
-  return blocks.join("\n\n")
-}
-
 async function copyText(button: HTMLButtonElement) {
   const article = articles.find((item) => item.slug === button.dataset.copyPage)
   const code = button.closest(".code-block")?.querySelector("pre code")
-  const contents = article ? markdown(article) : code?.textContent
+  const contents = article ? markdown(article, location.origin) : code?.textContent
   if (!contents) return
   const label = button.querySelector<HTMLElement>("[aria-live]")!
   try {
@@ -106,7 +195,7 @@ async function copyText(button: HTMLButtonElement) {
     }
   }
   window.setTimeout(() => {
-    label.textContent = article ? "Copy page" : "Copy"
+    label.textContent = article ? "Copy as markdown" : "Copy"
   }, 2000)
 }
 
@@ -237,15 +326,21 @@ export function startInteractions() {
         event.preventDefault()
         openSearch(dialog)
       } else if (dialog.open) {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          dialog.close()
+          return
+        }
         const links = Array.from(dialog.querySelectorAll<HTMLAnchorElement>(".search-results a"))
-        const index = links.findIndex((link) => link === document.activeElement)
+        const activeIndex = links.findIndex((link) => link.dataset.active === "true")
         if (links.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault()
-          const next = event.key === "ArrowDown" ? (index + 1) % links.length : index < 1 ? links.length - 1 : index - 1
-          links[next].focus()
+          const current = activeIndex === -1 ? 0 : activeIndex
+          setActiveResult(dialog, event.key === "ArrowDown" ? current + 1 : current - 1)
         } else if (event.key === "Enter" && document.activeElement?.id === "search-input") {
           event.preventDefault()
-          links[0]?.click()
+          const target = links[activeIndex === -1 ? 0 : activeIndex]
+          target?.click()
         }
       } else if (event.key === "Escape") {
         const menu = document.querySelector<HTMLDetailsElement>(".mobile-nav[open], .toc-mobile[open]")

@@ -7,7 +7,7 @@ type El = Page.TemplateUI["el"]
 export const heading = (el: El, title: string) =>
   el("h1", { class: "view-title", tabindex: -1, "data-router-focus": "" }, title)
 
-export const backLink = (el: El) => el("a", { class: "back-link", href: "/", "data-router-link": "volver" }, "← Todos los proyectos")
+export const backLink = (el: El) => el("a", { class: "back-link", href: "/", "data-router-link": "back" }, "← All projects")
 
 export const projectArt = (el: El, artwork: ProjectCard["artwork"], attrs: Page.TemplateAttributes) =>
   el("span", { class: `project-art art-${artwork}`, "aria-hidden": "true", ...attrs }, el("i", {}), el("i", {}), el("i", {}))
@@ -18,5 +18,5 @@ export const skeleton = (el: El, classes: string, widths: readonly string[]) =>
 export function errorScreen({ el, option }: Page.TemplateUI, title: string, message: string, retry: Option.Option<() => void>) {
   return el("section", {}, backLink(el), el("div", { class: "route-error" }, heading(el, title),
     el("p", { class: "view-description" }, message),
-    option(retry, (again) => el("button", { class: "retry-button", type: "button", on: { click: () => again() } }, "Reintentar"))))
+    option(retry, (again) => el("button", { class: "retry-button", type: "button", on: { click: () => again() } }, "Retry"))))
 }

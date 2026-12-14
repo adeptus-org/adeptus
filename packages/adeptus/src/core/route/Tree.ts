@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Match as Matching, Option } from "effect"
+import type { RouteId } from "../Ids"
 import { InvalidTree } from "../errors"
 import { addressOf } from "./Address"
 import { hrefIn, hrefResultIn, linkIn } from "./Links"
@@ -30,21 +31,21 @@ const patternOf = (path: string): string =>
   path.split("/").map((part) => Option.match(paramName(part), { onNone: () => part, onSome: () => ":" })).join("/")
 
 interface SearchLevel {
-  readonly id: string
+  readonly id: RouteId
   readonly schema: SearchSchema
 }
 
 /** Search is shared by the whole URL. A repeated name must reuse the field
  * codec: different transforms can share the same Type and encode differently. */
-const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute): ReadonlyArray<SearchLevel> => {
+const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute, id: RouteId): ReadonlyArray<SearchLevel> => {
   if (!route.search) return above
   for (const [field, codec] of Object.entries(route.search.fields)) {
     const other = above.find(({ schema }) => Object.hasOwn(schema.fields, field) && schema.fields[field].ast !== codec.ast)
     if (other) throw new InvalidTree({
-      collisions: [], params: [], repeated: [], search: { field, layout: other.id, route: route.id },
+      collisions: [], params: [], repeated: [], search: { field, layout: other.id, route: id },
     })
   }
-  return [...above, { id: route.id, schema: route.search }]
+  return [...above, { id, schema: route.search }]
 }
 
 /** Each descriptor keeps its own search schema for matching. Its link encoder
@@ -52,12 +53,22 @@ const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute): Readonl
 const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string, above: ReadonlyArray<SearchLevel> = []): ReadonlyArray<MountedRoute> =>
   entries.map((entry) => {
     const path = joined(prefix, entry.path)
-    const page = (route: AnyRoute, layouts: ReadonlyArray<SearchLevel>) =>
-      RouteDescriptor.mountAt(route, path, "Page", [], withSearch(layouts, route).map((level) => level.schema))
+    const page = (route: AnyRoute, layouts: ReadonlyArray<SearchLevel>) => {
+      const id = route.id ?? path
+      return RouteDescriptor.mountAt(route, {
+        id, path, role: "Page", children: [],
+        search: withSearch(layouts, route, id).map((level) => level.schema),
+      })
+    }
     if ("route" in entry) return page(entry.route, above)
-    const layouts = withSearch(above, entry.layout)
+    const id = entry.layout.id ?? `layout:${path}`
+    const layouts = withSearch(above, entry.layout, id)
     const index = entry.index == null ? [] : [page(entry.index, layouts)]
-    return RouteDescriptor.mountAt(entry.layout, path, "Layout", [...index, ...mountedIn(entry.children ?? [], path, layouts)], layouts.map((level) => level.schema))
+    return RouteDescriptor.mountAt(entry.layout, {
+      id, path, role: "Layout",
+      children: [...index, ...mountedIn(entry.children ?? [], path, layouts)],
+      search: layouts.map((level) => level.schema),
+    })
   })
 
 /** What is wrong with a tree, if anything: two pages that claim the same URLs, a path
@@ -77,7 +88,13 @@ const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
       onFalse: () => [{ routeId: one.id, path: one.path, pathParams: named, routeParams: schema }],
     })
   })
-  const repeated = Arr.dedupe(placed.map((one) => one.descriptor).filter((route, i, all) => all.indexOf(route) !== i).map((route) => route.id))
+  // Two different placements may refer to the same descriptor even when their IDs differ.
+  const seen = new Set<AnyRoute>()
+  const repeated = Arr.dedupe(placed.flatMap(({ descriptor, id }) => {
+    const duplicate = seen.has(descriptor)
+    seen.add(descriptor)
+    return Bool.match(duplicate, { onTrue: () => [id], onFalse: () => [] })
+  }))
   return { collisions, params, repeated }
 }
 
@@ -98,9 +115,9 @@ const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
  * ```ts
  * const routes = Route.tree([
  *   { path: "/", route: catalog },
- *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "editar", route: projectEdit }] },
+ *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "edit", route: projectEdit }] },
  * ])
- * routes.href(projectEdit, { id })   // /projects/<id>/editar
+ * routes.href(projectEdit, { id })   // /projects/<id>/edit
  * ```
  */
 export function tree<const Entries extends ReadonlyArray<TreeEntry>>(

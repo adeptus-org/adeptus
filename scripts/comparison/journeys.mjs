@@ -120,10 +120,10 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     await page.goto(site + catalog)
     await marks(page, ["hydrated", "catalog"])
     const start = fixture.log.length
-    await page.locator('input[name="q"]').fill("imposible")
-    await page.getByRole("button", { name: "Filtrar" }).click()
+    await page.getByLabel("Filter by symbol").fill("no-match")
+    await page.getByRole("button", { name: "Filter" }).click()
     await page.getByTestId("empty").waitFor()
-    assert.equal(new URL(page.url()).searchParams.get("q"), "imposible")
+    assert.equal(new URL(page.url()).searchParams.get("q"), "no-match")
     await page.evaluate(() => history.back())
     await page.locator(`a[href="${detail}"]`).first().waitFor()
     return { reads: counts(fixture, start) }
@@ -134,7 +134,7 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     await page.getByTestId("route-error").waitFor()
     await page.locator(selected.hydrated).waitFor({ state: "attached" })
     fixture.faults.clear()
-    await page.getByRole("button", { name: "Reintentar", exact: true }).click()
+    await page.getByRole("button", { name: "Retry", exact: true }).click()
     await page.getByTestId("catalog").waitFor()
     return { http: response.status(), recovered: true }
   })
@@ -145,7 +145,7 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     await page.locator('[data-testid=trades][data-state=Failed]').waitFor()
     await page.locator(selected.hydrated).waitFor({ state: "attached" })
     fixture.faults.clear()
-    await page.getByRole("button", { name: "Actualizar cotización" }).click({ noWaitAfter: true })
+    await page.getByRole("button", { name: "Refresh quote" }).click({ noWaitAfter: true })
     // A native POST can be cancelled by the router after its action was claimed.
     // Observe the view directly: the protocol's pending navigation may outlive it.
     await page.waitForFunction((selector) => !!document.querySelector(selector)?.getClientRects().length, selected.trades)
@@ -295,9 +295,9 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     await page.goto(site + live)
     await page.locator('[data-testid=live][data-count="2"]').waitFor()
     assert.equal(await page.locator('[data-trade-id="29"]').count(), 0)
-    await page.getByRole("button", { name: "Detener" }).click()
+    await page.getByRole("button", { name: "Stop" }).click()
     await page.locator('[data-testid=live][data-state=paused]').waitFor()
-    await page.getByRole("button", { name: "Reconectar" }).click()
+    await page.getByRole("button", { name: "Reconnect" }).click()
     await page.locator('[data-testid=live][data-count="2"]').waitFor()
     await page.locator(`a[href="${detail}"]`).first().click({ noWaitAfter: true })
     await page.getByTestId("detail").waitFor()

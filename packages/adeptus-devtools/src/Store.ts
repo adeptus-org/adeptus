@@ -1,5 +1,6 @@
 import { initialConnections, type ConnectionSelection } from "./ConnectionSelection"
 import { accepts, initialPolicy, type Policy } from "./RecordingPolicy"
+import { withoutActionFields } from "./Metadata"
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Match, Option, Schedule, Schema, ScopedRef, String as Str, SubscriptionRef } from "effect"
 import { makeAncestorSelection } from "./AncestorSelection"
 import { constUndefined, constVoid } from "effect/Function"
@@ -498,9 +499,12 @@ export const makeStore = (options: {
     }
     const whenRecording = (publish: Effect.Effect<void>) =>
       Effect.asVoid(Effect.when(publish, Effect.map(SubscriptionRef.get(paused), Bool.not)))
+    // A standalone Panel can receive events or import a journal without Devtools.layer.
+    const forPanel = (current: Policy, batch: ReadonlyArray<Journal.RouterEvent>) =>
+      batch.filter(event => accepts(current, event)).map(withoutActionFields)
     const publishEvents = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
       const current = yield* SubscriptionRef.get(policy)
-      const events = batch.filter(event => accepts(current, event))
+      const events = forPanel(current, batch)
       const rows = events.map(toTimelineEntry)
       yield* Effect.when(Effect.andThen(
         SubscriptionRef.update(rawEvents, prev => append(prev, events)),
@@ -520,7 +524,7 @@ export const makeStore = (options: {
         // with the same id into a different tab.
         const current = yield* SubscriptionRef.get(policy)
         yield* SubscriptionRef.set(policy, { ...current, chain: undefined })
-        const retained = append([], list.filter(event => accepts(current, event)))
+        const retained = append([], forPanel(current, list))
         const built = retained.map(toTimelineEntry)
         yield* SubscriptionRef.set(rawEvents, retained)
         yield* SubscriptionRef.set(entries, built)

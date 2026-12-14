@@ -5,7 +5,7 @@ import { apiOrigin, trade, wireResponse } from "../test/support/coinbase"
 const send: typeof globalThis.fetch = async (input, init) => {
   init?.signal?.throwIfAborted()
   const url = new URL(input instanceof Request ? input.url : input)
-  if (url.origin !== apiOrigin) throw new Error("Origen inesperado en la prueba de mercado")
+  if (url.origin !== apiOrigin) throw new Error("Unexpected origin in the market test")
   if (url.pathname === "/products/ETH-USD/trades") return Response.json([trade(202)])
   const result = wireResponse(url)
   const value = url.pathname.endsWith("/trades") && Array.isArray(result)

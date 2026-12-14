@@ -82,7 +82,7 @@ async function measure(browser, mode) {
       assert.deepEqual(patches, ["attitude", "thermal"])
       assert.deepEqual(reads, ["spectrum"])
     }
-    await page.getByRole("button", { name: mode === "csr" ? "Recargar con CSR" : "Recargar con SSR" }).waitFor()
+    await page.getByRole("button", { name: mode === "csr" ? "Reload with CSR" : "Reload with SSR" }).waitFor()
   } finally {
     await page.close()
     await server.close()

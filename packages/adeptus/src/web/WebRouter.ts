@@ -5,7 +5,7 @@ import * as Navigation from "../core/Navigation"
 import * as Browser from "../navigation/browser/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/browser/BrowserMode"
 import * as Renderer from "../core/Renderer"
-import { none as CacheNone } from "../core/cache/Cache"
+import { memory } from "../cache"
 import type { Cache } from "../core/cache/CachePort"
 import type { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
@@ -77,11 +77,10 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   /** What views' addresses are resolved against. Defaults to the history's own
    * address, read as it moves. */
   readonly base?: URL
-  /** The router's cache: one that keeps nothing by default. Built anew for each
-   * platform, over the loads in flight the platform adds (`Loads`, which a cache may
-   * need). To keep what is read, one of `@adeptus/core/cache` (`Cache.memory`,
-   * `Cache.sessionStorage`, ...). What it fails with and what else it needs are the
-   * platform's. */
+  /** Each platform gets its own in-memory cache, scoped to the current session.
+   * Pass `Cache.none` from `@adeptus/core/cache` to share only in-flight loads,
+   * or provide a different cache Layer. The platform supplies `Loads` and
+   * inherits the Layer's errors and remaining requirements. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
   /** How the browser's history commits: `auto` by default. */
   readonly navigationMode?: NavigationMode
@@ -153,7 +152,8 @@ const platformOver = <H, CE, CR>(
 ): Layer.Layer<Platform | H, NavigationUnsupported | CE, Exclude<CR, Loads>> => {
   // A cache of this platform's own: the defaults are constants, and a graph that
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
-  const store = Layer.fresh(Store.ports(options.cache ?? CacheNone))
+  const cache: Layer.Layer<Cache, CE, CR | Loads> = options.cache ?? memory
+  const store = Layer.fresh(Store.ports(cache))
   return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store, options.views ?? TemplateRenderer.layer).pipe(Layer.provideMerge(history))
 }
 
@@ -163,7 +163,7 @@ const documentOf = (options: Pick<PlatformOptions, "document">): Effect.Effect<D
 
 /**
  * The default platform of a router on the web: the browser's history (or the one
- * given), a cache of its own (the one given, else one that keeps nothing), and the
+ * given), a cache of its own (in memory by default), and the
  * document it draws in. Its history is the document's window's. Provided with
  * `Layer.provideMerge`, what else the app runs (a panel) reads the same cache and
  * history as the router; each `platform` builds a cache of its own. Over the
@@ -310,7 +310,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
 export const WebRouter = {
   /**
    * The default platform of a router on the web: the browser's history (or the one
-   * given), a cache of its own (the one given, else one that keeps nothing), and the
+   * given), a cache of its own (in memory by default), and the
    * document it draws in. Its history is the document's window's. Provided with
    * `Layer.provideMerge`, what else the app runs (a panel) reads the same cache and
    * history as the router; each `platform` builds a cache of its own. Over the

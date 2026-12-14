@@ -68,7 +68,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
     expect(states[2]).toMatchObject({ _tag: "Failed", retry: expect.any(Function) })
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
 
-it("emits Succeeded with input on both submitState and actionState, including repeated runs", () =>
+it("emits Succeeded with input and result on both submitState and actionState, including repeated runs", () =>
   Effect.runPromise(Effect.gen(function*() {
     const firstGate = yield* Deferred.make<void>()
     const secondGate = yield* Deferred.make<void>()
@@ -133,15 +133,15 @@ it("emits Succeeded with input on both submitState and actionState, including re
     expect(submitStates).toEqual([
       { _tag: "Idle" },
       { _tag: "Pending", input: { title: "First" } },
-      { _tag: "Succeeded", input: { title: "First" } },
+      { _tag: "Succeeded", input: { title: "First" }, result: "saved" },
       { _tag: "Pending", input: { title: "Second" } },
-      { _tag: "Succeeded", input: { title: "Second" } },
+      { _tag: "Succeeded", input: { title: "Second" }, result: "saved" },
     ])
     expect(actionStates).toEqual([
       { _tag: "Idle" },
       { _tag: "Pending", input: { title: "First" } },
-      { _tag: "Succeeded", input: { title: "First" } },
+      { _tag: "Succeeded", input: { title: "First" }, result: "saved" },
       { _tag: "Pending", input: { title: "Second" } },
-      { _tag: "Succeeded", input: { title: "Second" } },
+      { _tag: "Succeeded", input: { title: "Second" }, result: "saved" },
     ])
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))

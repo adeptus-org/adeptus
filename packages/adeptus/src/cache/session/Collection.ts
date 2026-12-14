@@ -1,9 +1,8 @@
 import { Boolean as Bool, Effect, HashMap, Layer, Ref, Schedule, Scope } from "effect"
 import { DataKey } from "../../core/Ids"
-import { retainedInputs, visibleReads } from "./Dependencies"
+import { observing, retainedInputs, visibleReads } from "./Dependencies"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
-import { entryOf } from "./State"
 
 // What one session forgets: every idle period, the entries nothing reads, loads, uses,
 // shows or was built from lately, and the touches no read in flight can need.
@@ -33,11 +32,12 @@ const start = Effect.gen(function*() {
       for (const key of live) {
         for (const dep of visibleReads(s, key, active).keys()) live.add(dep)
       }
+      const observed = (_: unknown, key: string) => live.has(key) && observing(s, key, active)
       return {
         ...s,
         entries: HashMap.filter(s.entries, (_, key) => live.has(key)),
-        queryFamilies: HashMap.filter(s.queryFamilies, (_, key) => active.has(key)),
-        builtFrom: HashMap.filter(s.builtFrom, (_, key) => live.has(key) && (!entryOf(s, key).once || active.has(key))),
+        queryFamilies: HashMap.filter(s.queryFamilies, observed),
+        builtFrom: HashMap.filter(s.builtFrom, observed),
         touched: Bool.match(canForgetTouches, {
           onTrue: () => HashMap.filter(s.touched, (touchedAt) => touchedAt > watermark),
           onFalse: () => s.touched,

@@ -1,5 +1,4 @@
 import { Effect } from "effect"
-import * as Cache from "@adeptus/core/cache"
 import { NavigationUnsupported, start } from "@adeptus/core/web"
 import { app } from "./app"
 import { startInteractions, updateReader } from "./interactions"
@@ -9,7 +8,6 @@ startInteractions()
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
-  cache: Cache.memory,
   onScreen() {
     const head = Effect.runSync(headFor(new URL(location.href)))
     document.title = head.title

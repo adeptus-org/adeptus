@@ -38,8 +38,8 @@ export const cache: Layer.Layer<CachePort.Cache, never, Loads.Loads> = Match.val
   Match.exhaustive,
 )
 
-const orbitaId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
-const prismaId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
+const orbitId = Schema.decodeUnknownSync(ProjectId)("732215c3-80d5-42c1-b515-10842e90b860")
+const prismId = Schema.decodeUnknownSync(ProjectId)("62f6c459-e617-40b8-8506-e77225feae2b")
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 
@@ -90,13 +90,13 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   // The commit mode -------------------------------------------------------
   const native = Navigation.hasNativePrecommit()
   const { mode } = yield* BrowserNavigation
-  $("#mode").textContent = mode === "native" ? "nativo" : "emulado"
+  $("#mode").textContent = mode
   $("#mode").className = mode === "native" ? "mode-native" : ""
   $("#mode-explained").textContent = mode === "native"
-    ? "Este navegador tiene NavigationPrecommitController: cada navegación espera sus datos en un precommitHandler, y el navegador muestra su propio indicador de carga."
+    ? "This browser supports NavigationPrecommitController. The precommitHandler waits for data while the browser shows its own loading indicator."
     : native
-    ? "Emulación forzada: el evento navigate se cancela con preventDefault(), se cargan los datos y se navega otra vez con una marca en info."
-    : "Este navegador no tiene precommitHandler: el evento navigate se cancela con preventDefault(), se cargan los datos y se navega otra vez con una marca en info."
+    ? "Emulation is on. The router calls preventDefault() on the navigate event, loads the data and navigates again with a flag in info."
+    : "This browser lacks precommitHandler. The router calls preventDefault() on the navigate event, loads the data and navigates again with a flag in info."
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name="commit"]')) {
     input.checked = input.value === navigationMode
     if (input.value === "native" && !native) input.disabled = true
@@ -125,15 +125,15 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   const told = $("#navigate-result")
   listen($("#via-navigation"), "click", () => {
     // Not the router's API: the browser's own, which the router hears like any other.
-    const move = window.navigation.navigate(AppRouter.tree.href(project, { id: orbitaId }))
+    const move = window.navigation.navigate(AppRouter.tree.href(project, { id: orbitId }))
     move.committed?.catch(() => undefined)
     move.finished?.catch(() => undefined)
   })
   listen($("#via-location"), "click", () => {
-    location.href = AppRouter.tree.href(project, { id: prismaId })
+    location.href = AppRouter.tree.href(project, { id: prismId })
   })
   listen($("#via-router"), "click", () => {
-    told.textContent = "router.navigate(…) en curso"
+    told.textContent = "router.navigate(…) in progress"
     run(
       router.navigate(AppRouter.tree.href(project, { id: atlasId })).pipe(
         Effect.match({
@@ -149,7 +149,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
   // Every project made old from outside the router, in the store it reads: the one on
   // screen is loaded again behind what is shown.
   listen($("#invalidate-projects"), "click", () => {
-    told.textContent = "ProjectById.invalidateAll en el Store de la app"
+    told.textContent = "Called ProjectById.invalidateAll on the app’s Store"
     run(ProjectById.invalidateAll)
   })
 
@@ -161,18 +161,18 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) => Effect
     const screen = state.screen
     $("#current-path").textContent = location.pathname + location.search + location.hash
     $("#source").textContent = {
-      network: "red",
+      network: "network",
       cache: "cache",
-      "stale-cache": "cache vieja, revalidando",
-      placeholder: "datos provisionales, confirmando",
-      stored: `guardados en ${storage === "local" ? "localStorage" : "sessionStorage"}, revalidando`,
-      persisted: "guardados en la entrada, revalidando",
+      "stale-cache": "stale cache, revalidating",
+      placeholder: "placeholder data, checking",
+      stored: `from ${storage === "local" ? "localStorage" : "sessionStorage"}, revalidating`,
+      persisted: "from history entry, revalidating",
     }[state.source]
     $("#pending").textContent = state.pending
-      ? `cargando ${state.pending.href}`
+      ? `loading ${state.pending.href}`
       : screen._tag === "Loading"
-      ? "cargando (commit inmediato)"
-      : "listo"
+      ? "loading (immediate commit)"
+      : "ready"
     if (state.linkFailure || screen.screenId !== shown || state.actions !== actionsSeen) resetScenario()
     shown = screen.screenId
     actionsSeen = state.actions

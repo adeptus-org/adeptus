@@ -2,7 +2,7 @@ import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-test("las promesas de backend.reload se observan si otro listener cancela el reload", async () => {
+test("backend.reload handles promise rejections when another listener cancels the reload", async () => {
   const server=await createServer({cacheDir:"node_modules/.vite-review-promises",server:{port:0,host:"127.0.0.1"},logLevel:"error",plugins:[{name:"review-promise",configureServer(s){
     s.middlewares.use("/review-promise",(_req,res)=>{res.setHeader("content-type","text/html"); res.end('<script type="module" src="/review-backend.js"></script>')})
   },resolveId(id){return id==="/review-backend.js"?id:null},load(id){return id==="/review-backend.js"?`import { Effect } from "effect";

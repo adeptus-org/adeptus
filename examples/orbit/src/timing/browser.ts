@@ -9,7 +9,7 @@ interface RequestSpan {
   readonly end: number
 }
 export interface Sample {
-  readonly kind: "SSR" | "CSR" | "Navegación" | "Inicio"
+  readonly kind: "SSR" | "CSR" | "Navigation" | "Start"
   readonly documentEnd?: number
   readonly origin: "pending" | "missing" | "done"
   readonly reads: readonly TraceRead[]
@@ -17,7 +17,7 @@ export interface Sample {
   readonly dom: Partial<Record<Sensor, number>>
   readonly patches: Partial<Record<Sensor, number>>
 }
-export const empty = (): Sample => ({ kind: "Inicio", origin: "pending", reads: [], network: [], dom: {}, patches: {} })
+export const empty = (): Sample => ({ kind: "Start", origin: "pending", reads: [], network: [], dom: {}, patches: {} })
 
 // Capture completions before Vite's module requests fill the Resource Timing buffer.
 // Only remember sensor names and local monotonic times. Never wrap fetch.
@@ -112,7 +112,7 @@ export const timeRegions = Page.ref<HTMLElement, Capture>()((panel, { show, run 
     const id = initial && document.querySelector<HTMLMetaElement>('meta[name="orbit-trace"]')?.content
     const start = initial ? 0 : intent?.url === location.href ? intent.at : performance.now()
     intent = undefined
-    const kind = initial ? (id ? "SSR" : "CSR") : "Navegación"
+    const kind = initial ? (id ? "SSR" : "CSR") : "Navigation"
     const delta = (n: number) => Math.max(0, Math.round(n - start))
     const host = panel.closest("[data-experiment]")?.querySelector(".packet-row")
     if (!host) return

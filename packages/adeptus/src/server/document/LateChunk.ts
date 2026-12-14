@@ -4,7 +4,7 @@ import * as Store from "../../core/store/Store"
 import { unlessInterrupted } from "../Request"
 import * as Scripts from "./DocumentScripts"
 import { prepareLate, type Pending } from "./LateRead"
-import { disclosedKeys } from "./RenderPayload"
+import { disclosedKeys } from "./PayloadDependencies"
 import type { RouteRegion } from "./RenderScreen"
 
 /** Bind a render's regions to their own readers. A failed region can be

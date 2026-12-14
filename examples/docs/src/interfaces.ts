@@ -4,13 +4,14 @@ export const interfaces: ReadonlyArray<Article> = [
   {
     slug: "components",
     title: "Components and state",
-    summary: "Build a voting board, reverse its rows, and keep each vote with the right project.",
+    summary:
+      "Build a small voting board, flip its row order, and keep every vote attached to the right project.",
     group: "User interface",
     sections: [
       {
         id: "local-state",
         title: "Give each row a counter",
-        body: "Start with the Quick start project. Keep its HTML and client entry. Add this file next to `src/app.ts`. Define the component once at module scope so each draw refers to the same definition. Each mounted copy gets its own count.\n\n`state.value` is a snapshot for this draw. Return an Effect from an event handler and Adeptus runs it. Use `state.update` to work from the latest value, or `state.set` to replace it. Keep the initializer deterministic because the server and browser each run it.",
+        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Event handlers return an Effect that Adeptus runs for you—use `state.update` when the next value depends on the previous one, or `state.set` to replace it outright. Keep the `state` initializer deterministic since both the server and browser execute it.",
         file: "src/vote.ts",
         code: `import { Page } from "@adeptus/core/web"
 
@@ -32,7 +33,7 @@ export const Vote = Page.component(
       {
         id: "keyed-list",
         title: "Keep votes when the order changes",
-        body: "The board owns the sort order. Each `Vote` owns a count. Pass the current template’s `ui` as the first argument when drawing a component. By default Adeptus matches siblings by definition and position. A stable `key` lets a row move within its parent. Use a unique ID among siblings.\n\nThe renderer consumes `key`. Pass the ID separately if the component needs it. Changing a key creates a fresh mount, and removing the row discards its state.",
+        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position—so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so pass the ID separately if the component needs to read it. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
         file: "src/board.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { Vote } from "./vote"
@@ -59,7 +60,7 @@ export const Board = Page.component(
         id: "page-template",
         subsection: true,
         title: "Connect the board to route data",
-        body: "Replace `src/app.ts` with this module. `Page.template` gives the ready view a typed `page.data`. The template and its components return a tree of elements. Use `ui.el(tag, attributes, ...children)` for HTML, `ui.svg` for SVG, and `ui.when(condition, draw)` for conditional children.",
+        body: "Replace `src/app.ts` to feed the route's data into `Board`. Templates and components build their view trees with three small helpers: `ui.el(tag, attrs, ...children)` for HTML, `ui.svg` for SVG, and `ui.when(condition, draw)` for conditional branches.",
         file: "src/app.ts",
         code: `import { Effect } from "effect"
 import { Route, Router } from "@adeptus/core"
@@ -92,12 +93,12 @@ export const app = WebRouter.define({
         id: "verify-state",
         subsection: true,
         title: "Check which state survives",
-        body: "Run `npm run dev`. Vote twice for Atlas, then choose Reverse order. Atlas moves to second place with two votes. Beacon still has zero. Reset Atlas to change only its count.\n\nReloading starts a new board. Use local state for temporary interaction, a route’s search fields for shareable selections, and an action for votes that must reach a server.",
+        body: "Run `npm run dev`. Vote twice for **Atlas**, then click **Reverse order**—Atlas moves to the bottom with both of its votes intact while Beacon stays at zero. Click **Reset Atlas** to clear only that row.\n\nReloading resets the board, which is exactly what you want for ephemeral UI state. Use local component state for temporary interactions, URL search parameters for shareable filters, and actions for writes that need to persist on a server.",
       },
       {
         id: "browser-refs",
         title: "Attach browser behavior with a ref",
-        body: 'For code that needs a real element, declare a `Page.ref` outside the draw function. In `src/board.ts`, import `watchWidth` from `./width` and change the wrapper to `ui.el("div", { ref: watchWidth() }, …)`. Resize the window and inspect the wrapper’s `data-narrow` attribute.\n\nRefs only run in the browser. The element’s scope releases the observer on removal. To restart the behavior when an input changes, use the second type parameter of `Page.ref` to declare a capture and pass that input to the binding.',
+        body: 'When you need a real DOM element—to attach a `ResizeObserver`, measure layout, or wire up a third-party widget—declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel—`WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.',
         file: "src/width.ts",
         code: `import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
@@ -120,20 +121,21 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
   {
     slug: "ui",
     title: "Headless UI",
-    summary: "Use @adeptus/ui to connect a keyboard-accessible switch in a layout to a project list on its child page.",
+    summary:
+      "Connect a keyboard-accessible switch from @adeptus/ui in a parent layout to a filtered list on its child page.",
     group: "User interface",
     sections: [
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz) and place the archive next to your Quick start app’s `package.json`. The package shares the app’s copies of `@adeptus/core` and `effect`. You can import one control from a subpath such as `@adeptus/ui/switch`, or several from `@adeptus/ui`.",
+        body: "[Download Adeptus UI](/downloads/adeptus-ui-0.1.1.tgz) and place it next to your Quick start app's `package.json`. It shares your app's copies of `@adeptus/core` and `effect`. You can pull a single primitive from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
-        code: `npm install ./adeptus-ui-0.1.0.tgz`,
+        code: `npm install ./adeptus-ui-0.1.1.tgz`,
       },
       {
         id: "control-lifetime",
         title: "Create one control per layout",
-        body: "A switch has a handle that connects its parts and manages event listeners. Create it in an Effect layer. The layout will own that layer, so the switch can survive a child navigation and release its resources when the layout closes. Give each control an ID that stays the same across server rendering and hydration.\n\nHere the source of truth is a `SubscriptionRef`. The switch callback writes to it synchronously. The switch and the list both subscribe to the same value.",
+        body: "Every `@adeptus/ui` control exposes a handle that links its parts and manages focus and keyboard listeners. Creating that handle inside an Effect layer lets a layout own its lifetime—so the switch survives child navigations and cleans up automatically when the layout unmounts. Give each control a stable `id` so server rendering and hydration agree on the same attributes.\n\nHere a `SubscriptionRef` is the source of truth: the switch writes to it on toggle, and both the switch and the project list subscribe to it.",
         file: "src/controls.ts",
         code: `import { Context, Effect, Layer, SubscriptionRef } from "effect"
 import { Switch } from "@adeptus/ui/switch"
@@ -159,7 +161,7 @@ export class Filters extends Context.Service<
         id: "follow-changes",
         subsection: true,
         title: "Draw the switch and the list",
-        body: "`uses` names the service to resolve. `follows` selects the refs that trigger a redraw and passes their values to the fourth argument. Wrap all parts of the controlled switch in `toggle.render` so they see the same checked state. The text gives the switch its accessible name.\n\nUse `attrs` for HTML attributes, including classes, and `slotProps` for a part’s own inputs, such as the value of a tab. For a switch that owns its state, use `defaultChecked` and follow `toggle.tick` to redraw after internal changes.",
+        body: "Declare `uses` to request the `Filters` service and `follows` to subscribe to `filters.archived`—Adeptus passes the current value as the fourth argument and re-renders whenever it changes. Wrap every part of a controlled switch inside `toggle.render` so they read the same checked state, and include visible text so screen readers have an accessible name.\n\nPass HTML attributes (like `class`) under `attrs`, and control-specific inputs (like a tab's value) under `slotProps`. If you prefer an uncontrolled switch, pass `defaultChecked` and follow `toggle.tick` instead.",
         file: "src/views.ts",
         code: `import { Switch } from "@adeptus/ui/switch"
 import { Page } from "@adeptus/core/web"
@@ -195,7 +197,7 @@ export const Projects = Page.component(
         id: "provide-controls",
         subsection: true,
         title: "Provide the layer above both consumers",
-        body: "Replace the app module with this code. The layout draws the switch beside its outlet and shares `Filters.layer` with the index page inside it. A page can also own a service. For one instance per project, use `provides: ({ params }) => Editor.layer(params.id)` on a page that declares an `id` parameter. Changing tabs via search fields keeps the editor. Navigating to another project creates a new one. Keep the Quick start browser entry.",
+        body: "Replace `src/app.ts` and keep the Quick start Vite config. Because `shell` provides `Filters.layer`, both the switch in the layout and the project list inside the outlet share the exact same instance. Need one instance per item instead? Put `provides: ({ params }) => Editor.layer(params.id)` on a detail page—switching query tabs keeps the layer alive, while navigating to a different project creates a fresh one.",
         file: "src/app.ts",
         code: `import { Route, Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
@@ -228,7 +230,7 @@ export const app = WebRouter.define({
       {
         id: "style-and-test",
         title: "Style the checked state",
-        body: "Import the base CSS before your styles. Style the control with its ARIA state so the visual indicator and the accessible state stay in sync. Run `npm run dev`, press Tab to focus Show archived, then press Space. The thumb should move, `aria-checked` should become `true`, and Beacon should appear. A second press hides it.",
+        body: "Import `@adeptus/ui/layer.css` at the top of your stylesheet, then drive your styles directly off `aria-checked=\"true\"` so the visual thumb can never drift out of sync with the accessible state. Run `npm run dev`, press **Tab** to focus *Show archived*, and press **Space**—the thumb slides over, `aria-checked` flips to `true`, and Beacon appears.",
         file: "src/filters.css",
         code: `@import "@adeptus/ui/layer.css";
 
@@ -257,40 +259,63 @@ export const app = WebRouter.define({
   transform: translateX(0.8rem);
 }`,
       },
+      {
+        id: "available-primitives",
+        title: "Available primitives",
+        body: "`@adeptus/ui` includes over 50 unstyled, keyboard-accessible controls that work with SSR and clean up through Effect's `Scope`. Import any of them from `@adeptus/ui/<subpath>` so your bundle only includes what you use.",
+        table: {
+          headers: ["Category", "Subpaths"],
+          rows: [
+            ["**Inputs & Forms**", "`button`, `checkbox`, `color-picker`, `date-input`, `date-picker`, `field`, `file-input`, `input`, `label`, `number-input`, `otp-input`, `password-input`, `radio`, `rating`, `segmented-control`, `slider`, `switch`, `time-input`, `toggle`, `token-input`"],
+            ["**Selection & Search**", "`autocomplete`, `combobox`, `command`, `listbox`, `select`"],
+            ["**Overlays & Menus**", "`alert-dialog`, `dialog`, `drawer`, `hover-card`, `menu`, `menubar`, `popover`, `toast`, `tooltip`, `trigger-menu`"],
+            ["**Navigation & Layout**", "`accordion`, `carousel`, `collapsible`, `navigation-menu`, `pagination`, `resizable`, `scroll-area`, `separator`, `tabs`, `toolbar`, `tree`"],
+            ["**Data & Media**", "`avatar`, `calendar`, `image-cropper`, `meter`, `progress`, `timeline`, `waterfall`"],
+          ],
+        },
+        callout: {
+          kind: "tip",
+          body: "Put `@import \"@adeptus/ui/layer.css\";` before your own CSS so base positioning and accessibility rules stay in a lower cascade layer and are effortless to override.",
+        },
+      },
     ],
   },
   {
     slug: "devtools",
     title: "DevTools",
-    summary: "Inspect a component, trace a navigation, and check which tab is connected to the development server.",
+    summary:
+      "Inspect live components, trace slow navigations, and connect external tools or AI agents to your running dev tab.",
     group: "Development",
     sections: [
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.0.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.0.tgz). Place both archives next to the Quick start app’s `package.json`. If your app already uses `@adeptus/ui`, keep it in runtime dependencies and omit its archive from this command.",
+        body: "[Download DevTools](/downloads/adeptus-devtools-0.1.1.tgz) and [download Adeptus UI](/downloads/adeptus-ui-0.1.1.tgz), then place both next to your Quick start app's `package.json`. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the `-D` command below.",
         file: "Terminal",
-        code: `npm install -D ./adeptus-ui-0.1.0.tgz ./adeptus-devtools-0.1.0.tgz`,
+        code: `npm install -D ./adeptus-ui-0.1.1.tgz ./adeptus-devtools-0.1.1.tgz`,
       },
       {
         id: "vite-bridge",
         subsection: true,
         title: "Add the Vite bridge",
-        body: "The browser panel works on its own. Add the plugin for a separate inspector window, remote commands and MCP. This configuration serves a client-only app. For an existing SSR app, keep the other configuration and put `devtoolsBridge()` before `routerPlugin()` in the plugins array. Restart Vite after changing plugins.\n\nKeep the server on a trusted development host. Anyone who can reach the bridge may be able to read the journal, navigate connected tabs or invalidate data.",
+        body: "In the starter, enable `devtools: true` and restart Vite. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
+        callout: {
+          kind: "warning",
+          body: "Only expose the DevTools bridge on a trusted local dev host—anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
+        },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
-import { devtoolsBridge } from "@adeptus/devtools/vite"
+import { adeptus } from "@adeptus/core/vite"
 
 export default defineConfig({
-  optimizeDeps: { exclude: ["@ui-sdk/core"] },
-  plugins: [devtoolsBridge()],
+  plugins: [adeptus({ devtools: true })],
 })`,
       },
       {
         id: "client-layer",
         subsection: true,
         title: "Mount the panel in development",
-        body: "Use the same root selector for the app and inspector. Pass Vite’s hot channel to connect the bridge. Keep any existing `provide`, `cache` or `hydrate` options in the call to `start`. Dispose the mount when Vite replaces this module.",
+        body: "Skip this step if you use the generated browser entry. For a custom entry, pass the same root selector you gave to `start` and forward `import.meta.hot` so the tab connects to the bridge. Wrapping the layer in `import.meta.env.DEV` keeps the panel out of production.",
         file: "src/entry.client.ts",
         code: `/// <reference types="vite/client" />
 import { Devtools } from "@adeptus/devtools"
@@ -299,6 +324,7 @@ import { app } from "./app"
 
 const running = await start(app, {
   root: "#view",
+  hydrate: true,
   devtools: import.meta.env.DEV
     ? Devtools.layer({ root: "#view", bridge: import.meta.hot })
     : undefined,
@@ -309,26 +335,39 @@ import.meta.hot?.dispose(() => running.dispose())`,
       {
         id: "inspect",
         title: "Inspect a running app",
-        body: "Run `npm run dev` and open the launcher in the page. Choose Pick and select a control in the app. Move through its ancestors with the arrow keys and press Enter to inspect one. Open Instances to find the active routes, templates and components.\n\nOn the voting board from Components and state, pick a vote button. The Vote component’s mount identity shows the project key. The state badge indicates private local state. DevTools shows the values of `follows` subscriptions and keeps `ui.state.value` private.",
+        body: "Start `npm run dev` and open the DevTools launcher on the page. Click **Pick** and select any element, then walk up or down its component ancestors with the arrow keys and press **Enter** to inspect one. The **Instances** tab lists every mounted route, template, and component.\n\nTry it on the voting board from [Components and state](/docs/components): pick a vote button and you'll see the `Vote` component's mount key right alongside its state badge. DevTools displays live values for `follows` subscriptions while keeping private `ui.state.value` state encapsulated.",
       },
       {
         id: "timeline",
         subsection: true,
         title: "Trace a slow navigation",
-        body: "Open Timeline and follow a link in a multi-page app. Select an event and choose Isolate chain to follow related operations within the recording. Compare when the destination committed with when the DOM changed. A later streamed resource may arrive after both events.\n\nInspect the source of a read before counting requests. A network event measures a fetcher call, which can still use the browser cache. Hide filters the view. Mute also removes future matches from this panel’s recording and trace export.",
+        body: "Open **Timeline**, click a link, select any event, and hit **Isolate chain** to filter down to the exact sequence of operations triggered by that click. You can compare when the URL committed against when the DOM actually updated, and spot streamed resources arriving later.\n\nCheck where each read came from before assuming it hit the network: a fetcher event measures your query code, which may still have been served from the browser's HTTP cache. **Hide** filters the current view; **Mute** excludes future matches from both the panel and exported traces.",
       },
       {
         id: "bridge-check",
         title: "Connect an external tool",
-        body: "With the app open, use the URL printed by Vite. The tabs endpoint lists connected browser sessions. An empty list means the bridge is running but has no connected tab. Check the development flag and hot channel. A 404 or HTML response usually means the plugin is missing or the request reached another server.",
+        body: "With your app open in a browser tab, hit the bridge's `tabs` endpoint to see every connected session. An empty array means the bridge is up but no tab has attached yet (double-check `import.meta.env.DEV` and `import.meta.hot`). A 404 or HTML page usually means `devtoolsBridge()` isn't registered or you hit the wrong port.",
         file: "Terminal",
         code: `curl http://localhost:5173/__adeptus/devtools/tabs`,
       },
       {
         id: "automation",
         subsection: true,
-        title: "Read a trace from a tool",
-        body: "The Agent tab shows the MCP endpoint, normally `/__adeptus/mcp`. Call `list_tabs` first. If several tabs are open, pass the selected `tabId` to `get_trace`. Use its cursor for the next read and pass a recorded `operationId` and `origin` to `get_chain` for related events.\n\nFor server or test recordings, import `@adeptus/devtools/headless` in the Node process and enable `devtoolsBridge({ headless: { token } })`. The token authorizes ingestion only. Keep it in the server environment. See `examples/weather/vite.config.ts` for the receiver and `scripts/review/devtools.mjs` for a producer that records an SSR request.",
+        title: "MCP server, Chaos Lab, and Replay",
+        body: "Observability isn't an afterthought in Adeptus—the core router emits structured `Journal` events (`operationId` + `origin: \"client\" | \"server\"`) and exposes `Inspector` and `Replay` directly from `@adeptus/core`. The **Agent** tab prints the live MCP endpoint (`/__adeptus/mcp`), letting AI coding tools inspect and stress-test your running browser tab directly:",
+        table: {
+          headers: ["Capability", "What you can do"],
+          rows: [
+            ["**MCP inspection** (`/__adeptus/mcp`)", "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), and `get_hydration_report`."],
+            ["**Chaos Lab** (`RouterChaos` / MCP)", "Inject live delays, failures, or holds on specific routes/queries (`set_chaos_rule`, `release_all_held`) to test `when-ready`, pending states, and race conditions without editing code."],
+            ["**Session Replay** (`Replay.toVitest`)", "Export any recorded `Journal` session directly into runnable Vitest test code."],
+            ["**Headless SSR & test tracing**", "Provide `@adeptus/devtools/headless` with `adeptus({ devtools: { headless: { token } } })` and a server-only token to stream server or Vitest traces into the visual popout RunViewer."],
+          ],
+        },
+        callout: {
+          kind: "tip",
+          body: "See `examples/weather/vite.config.ts` for the bridge receiver and `scripts/review/devtools.mjs` for a producer that records an SSR request end to end.",
+        },
       },
     ],
   },

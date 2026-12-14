@@ -13,6 +13,7 @@ import { measurementFields, measurementScope } from "../Measurements"
 import type { DevtoolsStoreShape, TimelineEntry } from "../Store"
 import { jsonTreeView } from "./JsonTree"
 import { drawDetail } from "./DrawDetail"
+import { serverPhases } from "./ServerPhases"
 import { causeOf, causeView, type CauseViewActions } from "./CauseView"
 import { isInput } from "./DomTargets"
 import { svgIcon } from "./Icons"
@@ -70,7 +71,11 @@ const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined)
 const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
   const raw = Option.liftPredicate(entry.raw, (raw) => "_tag" in raw)
   const event = Option.getOrUndefined(raw)
-  const duration = Bool.match(event?._tag === "LateEntrySettled", { onTrue: () => "client wait", onFalse: () => "took" })
+  const duration = Match.value(event).pipe(
+    Match.when({ _tag: "LateEntrySettled" }, () => "client wait"),
+    Match.when({ _tag: "ActionRun", server: Predicate.isNotUndefined }, () => "client total"),
+    Match.orElse(() => "took"),
+  )
   const pairs: ReadonlyArray<readonly [string, string]> = [
     ["event", event?._tag ?? entry.row.tag],
     ...Arr.fromNullishOr(entry.key).filter(Str.isNonEmpty).map((value) => ["key", value] as const),
@@ -126,6 +131,14 @@ const renderEventDetailBody = (
 ): TemplateElement<never, never> => {
   const base = Bool.match(wide, { onTrue: () => "sec", onFalse: () => "ev-detail" })
   const detail = Match.value(entry.raw).pipe(
+    Match.when({ _tag: "ActionRun" }, ({ server }) => ({
+      className: base,
+      summary: ui.fragment(
+        eventSummary(ui, entry, wide),
+        ui.option(Option.fromUndefinedOr(server), (report) => serverPhases(ui, report)),
+      ),
+      collapseLong: server !== undefined,
+    })),
     Match.when({ _tag: "RenderPhaseRecorded", phase: "dom-patch" }, (event) => ({
       className: `${base} draw-detail`, summary: drawDetail(ui, event), collapseLong: true,
     })),

@@ -185,6 +185,37 @@ it("removes every transitive dependent before acknowledging a write or tag expir
   expect(yield* top.get({})).toBe(3)
 })))
 
+it.each([
+  { scenario: "without a change", invalidate: false, attempts: 1, expected: "1,2" },
+  { scenario: "across an invalidation", invalidate: true, attempts: 2, expected: "3,4" },
+])("reads a no-store child twice $scenario", ({ invalidate, attempts, expected }) => run(Effect.gen(function*() {
+  const store = yield* Store.Store
+  const entered = yield* Deferred.make<void>()
+  const released = yield* Deferred.make<void>()
+  const counts = { child: 0, parent: 0 }
+  const child = Query.define("private", { success: Schema.Number, fetch: (_, { respond }) => Effect.sync(() => {
+    respond(new Headers({ "cache-control": "no-store" }))
+    return ++counts.child
+  }) })
+  const parent = Query.define("pair", { success: Schema.String, staleTime: "1 hour", fetch: () => Effect.gen(function*() {
+    counts.parent++
+    const first = yield* Effect.orDie(child.get({}))
+    yield* Deferred.succeed(entered, undefined)
+    yield* Deferred.await(released)
+    const second = yield* Effect.orDie(child.get({}))
+    return `${first},${second}`
+  }) })
+  const result = yield* Effect.forkChild(parent.get({}))
+  yield* Deferred.await(entered)
+  yield* Effect.when(child.invalidate({}), Effect.succeed(invalidate))
+  yield* Deferred.succeed(released, undefined)
+  const data = yield* Fiber.join(result)
+  expect(counts).toEqual({ child: 2 * attempts, parent: attempts })
+  expect(data).toBe(expected)
+  expect(store.peek(yield* child.keyOfEffect({}))).toEqual(Option.none())
+  expect(store.peek(yield* parent.keyOfEffect({}))).toEqual(Option.none())
+})))
+
 it("checks child revisions before handing over a no-store answer", () => run(Effect.gen(function*() {
   const store = yield* Store.Store
   const child = part("child", 1)
@@ -221,6 +252,22 @@ it("rejects a cold grandparent after a child tag was expired before loading eith
   const key = yield* top.keyOfEffect({})
   expect(yield* cold.read(key, { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) })).toMatchObject({ source: "network", data: 9 })
 }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
+
+it("never restores a projection from disk when its private inputs have no exact revisions", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const warm = yield* Caches.make
+    const family = "concealed"
+    const child = part(family, 1)
+    const key = yield* part("projection", 9).keyOfEffect({})
+    const options = { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }
+    yield* warm.adopt(key, 1, {
+      schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: [Query.tagOf(family)],
+    })
+    expect(yield* warm.read(key, options)).toMatchObject({ source: "cache", data: 1 })
+    const cold = yield* Caches.make
+    yield* cold.expire([yield* child.keyOfEffect({})])
+    expect(yield* cold.read(key, options)).toMatchObject({ source: "network", data: 9 })
+  }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))))
 
 it("keeps in-memory dependency revisions when persistent storage refuses writes", () => Effect.runPromise(Effect.gen(function*() {
   const kvs = yield* KeyValueStore.KeyValueStore

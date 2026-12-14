@@ -73,11 +73,11 @@ const written = (value: Attributes<never, unknown>[string]): Option.Option<strin
     Match.orElse(() => Option.none()),
   )
 
-const attributesOf = (attrs: Attributes<never, unknown>): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
+const attributesOf = (attrs: Attributes<never, unknown>, excludeValue = false): Result.Result<Readonly<Record<string, string>>, InvalidTemplate> =>
   Result.map(
     Result.all(
       Object.entries(attrs)
-        .filter(([name]) => !ownedByRenderer.has(name))
+        .filter(([name]) => !ownedByRenderer.has(name) && !(excludeValue && name === "value"))
         .flatMap(([name, value]) => Option.toArray(Option.map(written(value), (text) => [name, text] as const)))
         .map(([name, text]) => Result.map(decodeAttribute(name), (checked) => [checked, text] as const)),
     ),
@@ -162,8 +162,19 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
       onTrue: (): Within => "component",
       onFalse: (): Within => within,
     })
+    // A textarea's initial value is escaped text. Keep an explicit value separate
+    // from ordinary child text so the DOM can distinguish it from a default.
+    const textareaValue = node.tag === "textarea" && node.ns !== "svg"
+      ? Option.getOrUndefined(written(node.attrs.value))?.replace(/\r\n?/g, "\n")
+      : undefined
     return Result.flatMap(
-      Result.all({ tag: decodeTag(node.tag), attributes: attributesOf(node.attrs), children: visitAll(node.children, inside, before) }),
+      Result.all({
+        tag: decodeTag(node.tag),
+        attributes: attributesOf(node.attrs, textareaValue !== undefined),
+        children: textareaValue === undefined
+          ? visitAll(node.children, inside, before)
+          : Result.succeed<ReadonlyArray<Description>>(textareaValue === "" ? [] : [{ _tag: "Text", text: textareaValue }]),
+      }),
       ({ tag, attributes, children }) =>
         Result.tap(
           Result.liftPredicate(
@@ -171,6 +182,7 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
               _tag: "Element" as const,
               tag,
               ...(node.ns === "svg" ? { ns: "svg" as const } : {}),
+              ...(textareaValue === undefined ? {} : { textareaValue }),
               attributes,
               children,
               ...heardBy(node.attrs),

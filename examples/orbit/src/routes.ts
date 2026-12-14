@@ -56,9 +56,9 @@ export class OrbitRouter extends Router.Service<OrbitRouter>()(
       layout: shell,
       index: monitor,
       children: [
-        { path: "operaciones", route: operations },
+        { path: "operations", route: operations },
         { path: "streaming", route: streaming },
-        { path: "regiones", route: regions },
+        { path: "regions", route: regions },
         { path: "cache", route: cacheLab },
       ],
     },

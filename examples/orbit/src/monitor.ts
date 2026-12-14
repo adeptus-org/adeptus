@@ -25,14 +25,14 @@ const Playback = Page.component(
           "button",
           { class: "orb-btn primary", on: { click: () => live.resume("sse") } },
           icon(ui, "play", 15),
-          "Reanudar señal",
+          "Resume signal",
         ),
       onFalse: () =>
         ui.el(
           "button",
           { class: "orb-btn", on: { click: () => live.pause("sse") } },
           icon(ui, "pause", 15),
-          "Pausar señal",
+          "Pause signal",
         ),
     }),
 )
@@ -77,22 +77,22 @@ export const monitorView = Page.template(monitor, (page, ui) => {
         ui.el(
           "div",
           { class: "card-header" },
-          ui.el("h2", {}, "Próximos pases"),
+          ui.el("h2", {}, "Upcoming passes"),
           ui.el(
             "form",
             { method: "post" },
             ui.el("input", { type: "hidden", name: "intent", value: "refresh" }),
             ui.el(
               "button",
-              { type: "submit", class: "small-btn", title: "Actualizar pases", "aria-label": "Actualizar pases" },
+              { type: "submit", class: "small-btn", title: "Refresh passes", "aria-label": "Refresh passes" },
               icon(ui, "refresh", 16),
             ),
           ),
         ),
         ui.stream(page.resources.passes, {
-          loading: () => ui.el("div", { class: "skeletons", role: "status" }, "Recibiendo ventanas de contacto…"),
+          loading: () => ui.el("div", { class: "skeletons", role: "status" }, "Loading contact windows…"),
           ready: (rows) => schedule(ui, rows),
-          error: () => ui.el("p", { role: "alert" }, "Enlace perdido. Actualiza los pases para reintentar."),
+          error: () => ui.el("p", { role: "alert" }, "Connection lost. Refresh passes to try again."),
         }),
       ),
     ),

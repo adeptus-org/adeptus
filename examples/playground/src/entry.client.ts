@@ -28,7 +28,7 @@ const AppLive = WebRouter.layer(app, {
   },
 }).pipe(
   // In development, the router's devtools: what it does, and what each change redraws.
-  Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : Layer.empty),
+  Layer.provide(import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot, actionTimings: true }) : Layer.empty),
   Layer.provide(ClientServices),
   Layer.provideMerge(Layer.mergeAll(NextScenario.layer, SignedIn.layerAs(firstUser), HoldAlice.layer)),
   // The cache is a Layer of `@adeptus/core/cache`, chosen in the panel; without one
@@ -52,8 +52,8 @@ const rootFiber = Effect.runFork(
     Effect.provide(AppLive),
     Effect.scoped,
     Effect.catchTags({
-      NavigationUnsupported: (error) => Effect.sync(() => showStartupError("Navegador no compatible", error.message)),
-      InvalidPages: (error) => Effect.sync(() => showStartupError("Páginas incompletas", error.message)),
+      NavigationUnsupported: (error) => Effect.sync(() => showStartupError("Unsupported browser", error.message)),
+      InvalidPages: (error) => Effect.sync(() => showStartupError("Invalid page definitions", error.message)),
       RootNotFound: (error) => Effect.logError(error.message),
       NoDocument: (error) => Effect.logError(error.message),
     }),

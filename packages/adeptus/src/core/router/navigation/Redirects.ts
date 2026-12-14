@@ -36,8 +36,8 @@ export const make = Effect.fnUntraced(function*() {
       yield* redirect(request.info, address(to), redirects)
       // A link (the URL has not moved) goes on to the target, leaving no entry of the
       // guarded address; Back, a reload or the first screen (it moved) replace it.
-      const history = Bool.match(request.deferred, { onTrue: () => "push" as const, onFalse: () => "replace" as const })
-      const info = { token: request.info.token, key: Option.getOrNull(request.key), redirects }
+      const history = Bool.match(request.deferred && !request.info.afterAction, { onTrue: () => "push" as const, onFalse: () => "replace" as const })
+      const info = { ...request.info, key: Option.getOrNull(request.key), redirects }
       const redirecting = Effect.suspend(() =>
         Matching.value({ newer: !underway.isNewest(id), fragment: changesFragment(backend.currentUrl(), to) }).pipe(
           Matching.when({ newer: true }, () => abortAttempt(info, address(to))),

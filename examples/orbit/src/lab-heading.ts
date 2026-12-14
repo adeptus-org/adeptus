@@ -2,7 +2,7 @@ import { Boolean as Bool } from "effect"
 import type { Page } from "@adeptus/core/web"
 import { icon } from "./graphics"
 
-export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regiones", other: string, next: string) =>
+export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regions", other: string, next: string) =>
   ui.el(
     "div",
     { class: "orb-heading lab-heading" },
@@ -14,8 +14,8 @@ export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regiones",
         "a",
         { href: other, "data-router-link": "other-lab" },
         Bool.match(title === "Streaming", {
-          onTrue: () => "Probar regiones",
-          onFalse: () => "Medir streaming",
+          onTrue: () => "Test regions",
+          onFalse: () => "Measure streaming",
         }),
         icon(ui, "arrow", 15),
       ),
@@ -27,13 +27,13 @@ export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regiones",
         "button",
         { class: "orb-btn", type: "button", on: { click: () => window.location.reload() } },
         icon(ui, "refresh", 16),
-        import.meta.env.MODE === "csr" ? "Recargar con CSR" : "Recargar con SSR",
+        import.meta.env.MODE === "csr" ? "Reload with CSR" : "Reload with SSR",
       ),
       ui.el(
         "a",
         { class: "orb-btn primary", href: next, "data-router-link": "next-run" },
         icon(ui, "play", 14),
-        "Nueva ejecución",
+        "New run",
       ),
     ),
   )

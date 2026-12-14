@@ -1,0 +1,113 @@
+import { openAsBlob } from "node:fs"
+import { readFile, readdir } from "node:fs/promises"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+import * as Option from "effect/Option"
+import * as Mime from "effect/http/Mime"
+import type { DispatchOptions, ServerEntry } from "../vite/Dispatch"
+import { requestOf, send } from "../vite/Node"
+import { serveRequest } from "../vite/Production"
+
+export type { ServerEntry } from "../vite/Dispatch"
+
+export interface ServeOptions extends DispatchOptions {
+  /** Directory containing the built index.html and public assets. */
+  readonly clientDir: string | URL
+  /** Defaults to PORT or 3000. Use zero for an available port. */
+  readonly port?: number
+  /** Defaults to HOST or 127.0.0.1. */
+  readonly host?: string
+  /** Public origin used by redirects and actions. Set ORIGIN behind a proxy. */
+  readonly origin?: string
+}
+
+/** Only serve regular files found at startup. The URL never becomes a disk path. */
+async function clientAssets(directory: string) {
+  const files = new Map<string, string>()
+  for (const file of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue
+    const path = join(file.parentPath, file.name)
+    const name = relative(directory, path).split(sep).join("/")
+    if (name === "index.html" || /(?:^|\/)\.(?!well-known\/)/.test(name)) continue
+    files.set("/" + name, path)
+  }
+  return async (name: string) => {
+    const file = files.get(name)
+    if (!file) return undefined
+    const type = Option.getOrElse(Mime.getType(file), () => "application/octet-stream")
+    const blob = await openAsBlob(file, { type })
+    return new Response(blob, {
+      headers: { "content-length": String(blob.size), "x-content-type-options": "nosniff" },
+    })
+  }
+}
+
+/** Serve a built Adeptus app without starting Vite. Closing the listener drains
+ * active responses before disposing the server entry's services. */
+export async function serve(entry: ServerEntry, options: ServeOptions): Promise<{ port: number; close: () => Promise<void> }> {
+  const host = options.host ?? process.env.HOST ?? "127.0.0.1"
+  const port = options.port ?? Number(process.env.PORT ?? 3000)
+  const origin = options.origin ?? process.env.ORIGIN
+  const directory = typeof options.clientDir === "string" ? resolve(options.clientDir) : fileURLToPath(options.clientDir)
+  const pending = new Set<Promise<void>>()
+  const server = createServer()
+
+  async function shutdown() {
+    try {
+      if (server.listening) {
+        await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()))
+      }
+      // A disconnected client may still have an interrupted read unwinding.
+      await Promise.allSettled(pending)
+    } finally {
+      await entry.dispose?.()
+    }
+  }
+
+  try {
+    const [shell, asset] = await Promise.all([readFile(join(directory, "index.html"), "utf8"), clientAssets(directory)])
+    const template = async () => shell
+    const hostname = host.includes(":") ? "[" + host + "]" : host
+    const base = new URL(origin ?? "http://" + hostname)
+    if (base.protocol !== "http:" && base.protocol !== "https:") throw new TypeError("ORIGIN must use HTTP or HTTPS")
+    async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
+      try {
+        // Neither Host nor an absolute request target can change the configured origin.
+        const url = URL.parse(incoming.url ?? "/", base.origin)
+        if (!url || url.origin !== base.origin || url.username || url.password) {
+          outgoing.writeHead(400).end()
+          return
+        }
+        const request = requestOf(incoming, outgoing, url)
+        const response = await serveRequest(request, entry, options, template, asset)
+        await send(response, outgoing, request.signal)
+      } catch (error) {
+        if (outgoing.destroyed) return
+        console.error(error)
+        if (outgoing.headersSent) outgoing.destroy()
+        else outgoing.writeHead(500).end("Internal Server Error")
+      }
+    }
+    server.on("request", (incoming, outgoing) => {
+      const task = handle(incoming, outgoing)
+      pending.add(task)
+      void task.finally(() => pending.delete(task))
+    })
+    await new Promise<void>((done, reject) => {
+      server.once("error", reject)
+      server.listen(port, host, () => {
+        server.off("error", reject)
+        done()
+      })
+    })
+    const address = server.address()
+    if (!address || typeof address === "string") throw new Error("Expected a listening TCP server")
+    if (!origin) base.port = String(address.port)
+    let closing: Promise<void> | undefined
+    return { port: address.port, close: () => closing ??= shutdown() }
+  } catch (error) {
+    await shutdown()
+    throw error
+  }
+}

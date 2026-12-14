@@ -9,7 +9,7 @@ before(async () => { ssr = await startSsr(0) })
 after(async () => { await ssr?.close() })
 
 inBrowsers((current) => {
-  it("muestra datos REST reales, recibe dos tickers y cierra el canal al salir", async (t) => {
+  it("displays live REST data, receives two ticker updates and closes the feed on exit", async (t) => {
     const { page, base } = current()
     const rest = []
     page.on("response", (r) => {
@@ -28,7 +28,7 @@ inBrowsers((current) => {
     ended.catch(() => {})
     await page.waitForFunction(() => Number(document.querySelector('[data-testid="live"]')?.dataset.count) >= 2, { }, { timeout: 25000 })
     const ids = await page.locator("[data-trade-id]").evaluateAll((rows) => rows.map((r) => r.dataset.tradeId))
-    assert.ok(new Set(ids).size >= 2, "dos operaciones distintas visibles")
+    assert.ok(new Set(ids).size >= 2, "two different trades are visible")
     await click(page.locator(`a[href="${detail}"]`).first())
     await ended
     for (const path of ["/public-demo/_data/list", "/public-demo/_data/detail", "/public-demo/_data/trades"]) {
@@ -37,7 +37,7 @@ inBrowsers((current) => {
     t.diagnostic(JSON.stringify({ rest, ids: ids.slice(0, 3) }))
   })
 
-  it("SSR directo entrega detalle y operaciones; la hidratación adopta ambos", async (t) => {
+  it("hydrates both the market summary and trades from a direct SSR request", async (t) => {
     const { page } = current()
     const asked = []
     page.on("request", (r) => { if (new URL(r.url()).origin === apiOrigin) asked.push(r.url()) })

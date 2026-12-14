@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Option, Ref, Schema, Stream, SubscriptionRef } 
 import { Activity, ActivityUnavailable } from "../app/activity/domain"
 import { CatalogUnavailable, ChangeRefused, Project, ProjectCard, ProjectFailure } from "../app/projects/domain"
 import type { Artwork, Owner, ProjectId } from "../app/projects/domain"
+import { NextScenario } from "../app/scenario"
+export { NextScenario, Scenario } from "../app/scenario"
 import { ProjectApi } from "../app/api"
 import { SignedIn } from "../app/session"
 import type { DemoUser } from "../app/session"
@@ -10,26 +12,22 @@ import type { DemoUser } from "../app/session"
 // a server that imports them) never bring it along.
 
 const projectNotes: Record<Artwork, ReadonlyArray<string>> = {
-  atlas: ["Seis recorridos trazados a partir de caminatas de campo.", "Edición a dos tintas sobre papel sin estucar."],
-  orbita: ["Tres formatos de cartel comparten una sola retícula.", "El sistema se adapta a los títulos y los créditos de cada película."],
-  prisma: ["Las fotografías se hicieron con luz natural y fondos translúcidos.", "Los cortes diagonales conectan las piezas de la colección."],
+  atlas: ["We mapped six routes on foot.", "Printed in two colors on uncoated paper."],
+  orbita: ["Three poster formats share a single grid.", "The layout adapts to each film’s title and credits."],
+  prisma: ["We used natural light and translucent backdrops for the photos.", "Diagonal cuts tie the collection together."],
 }
 
 const projectMembers: Record<Artwork, ReadonlyArray<string>> = {
-  atlas: ["Lucía Ferrer, edición", "Tomás Rey, cartografía"],
-  orbita: ["Ana Ibarra, dirección", "Martín Soto, tipografía", "Julia Paz, animación"],
-  prisma: ["Carla Núñez, fotografía", "Diego Vela, dirección de arte"],
+  atlas: ["Lucía Ferrer, editor", "Tomás Rey, cartographer"],
+  orbita: ["Ana Ibarra, director", "Martín Soto, typographer", "Julia Paz, animator"],
+  prisma: ["Carla Núñez, photographer", "Diego Vela, art director"],
 }
 
 const projectOwners: Record<Artwork, Owner> = {
-  atlas: { name: "Lucía Ferrer", role: "Edición", email: "lucia@estudio.example" },
-  orbita: { name: "Ana Ibarra", role: "Dirección", email: "ana@estudio.example" },
-  prisma: { name: "Diego Vela", role: "Dirección de arte", email: "diego@estudio.example" },
+  atlas: { name: "Lucía Ferrer", role: "Editor", email: "lucia@studio.example" },
+  orbita: { name: "Ana Ibarra", role: "Director", email: "ana@studio.example" },
+  prisma: { name: "Diego Vela", role: "Art director", email: "diego@studio.example" },
 }
-
-/** What the next request to the server does: the panel's choice. */
-export const Scenario = Schema.Literals(["success", "origin", "destination", "action"])
-export type Scenario = typeof Scenario.Type
 
 /** While true, Alice's inbox answers only once it is let go: to see her late answer
  * arrive after Bob signed in. */
@@ -38,15 +36,9 @@ export class HoldAlice extends Context.Service<HoldAlice, SubscriptionRef.Subscr
 }
 
 const inboxes: Record<DemoUser, ReadonlyArray<string>> = {
-  alice: ["Alice: revisar las pruebas de color de Atlas", "Alice: confirmar la sesión de fotos de Prisma"],
-  bob: ["Bob: enviar los créditos de Órbita", "Bob: cerrar el presupuesto de impresión"],
+  alice: ["Alice: Review the Atlas color proofs", "Alice: Confirm the Prism photo shoot"],
+  bob: ["Bob: Send the Orbit credits", "Bob: Finalize the printing budget"],
 }
-
-/** What the next project load does. The demo's panel sets it; a test sets its own. */
-export class NextScenario extends Context.Service<NextScenario, Ref.Ref<Scenario>>()("demo/NextScenario") {
-  static readonly layer = Layer.effect(NextScenario, Ref.make<Scenario>("success"))
-}
-
 
 /** Where the API is: the page's own origin in the browser (relative addresses), the
  * request's on a server, which has no page to be relative to. */
@@ -71,7 +63,7 @@ const Refusal = Schema.Struct({
   presentation: Schema.optionalKey(Schema.Literals(["origin", "destination"])),
 })
 
-const UNREACHED = "No se pudo contactar con el servidor."
+const UNREACHED = "Couldn’t reach the server."
 
 export type ApiTransport = (url: string, init?: RequestInit) => Promise<Response>
 export const ApiTransport = Context.Reference<ApiTransport>("demo/ApiTransport", { defaultValue: () => (url, init) => fetch(url, init) })
@@ -93,10 +85,10 @@ const decodedAs = <A, E>(schema: Schema.Codec<A, unknown>, onFailure: (refusal: 
 (answer: Answer): Effect.Effect<A, E> => {
   if (!answer.ok) {
     const refusal = Schema.decodeUnknownOption(Refusal)(answer.body)
-    return Effect.fail(onFailure(Option.getOrElse(refusal, () => ({ message: `El servidor respondió ${answer.status}.` }))))
+    return Effect.fail(onFailure(Option.getOrElse(refusal, () => ({ message: `The server returned HTTP ${answer.status}.` }))))
   }
   return Schema.decodeUnknownEffect(schema)(answer.body).pipe(
-    Effect.mapError(() => onFailure({ message: "El servidor respondió algo que no se esperaba." })),
+    Effect.mapError(() => onFailure({ message: "The server returned an unexpected response." })),
   )
 }
 
@@ -163,7 +155,7 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
       members: (artwork) => Effect.as(Effect.sleep("2.4 seconds"), projectMembers[artwork]),
       owner: (artwork) => Effect.as(Effect.sleep("400 millis"), projectOwners[artwork]),
       activity: ({ cache, respond }) => {
-        const unavailable = () => new ActivityUnavailable({ message: "No se pudo cargar la actividad." })
+        const unavailable = () => new ActivityUnavailable({ message: "Couldn’t load activity." })
         return ask("/api/activity", { cache: cache ?? "default" }).pipe(
           Effect.mapError(unavailable),
           // Its headers say how long it is fresh: handed over once it is known good.

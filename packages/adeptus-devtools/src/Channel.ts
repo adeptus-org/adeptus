@@ -5,6 +5,7 @@ import type { BridgeCommand } from "./BridgeProtocol"
 import { ChannelMessage, DEFAULT_CHANNEL_NAME, type PickedElementInfo, type TabSummary } from "./ChannelProtocol"
 import type { HighlightRequest, HighlightStatus } from "./ChannelProtocol"
 import type { InstanceSnapshot } from "./InstanceSnapshot"
+import { withoutActionFields } from "./Metadata"
 
 type RouterEvent = Journal.RouterEvent
 type RouterHandle = Inspector.RouterHandle
@@ -178,7 +179,7 @@ export const attachAppTab = (
       })
 
     const announce: Effect.Effect<void> = Effect.flatMap(options.getSummary(), (tab) => port.send({ _tag: "Hello", tab }))
-    const sendEvent = (event: RouterEvent) => port.send({ _tag: "Event", tabId: options.tabId, event })
+    const sendEvent = (event: RouterEvent) => port.send({ _tag: "Event", tabId: options.tabId, event: withoutActionFields(event) })
     const sendSnapshot = (snapshot: RouterInspectionSnapshot) => port.send({ _tag: "Snapshot", tabId: options.tabId, snapshot })
     const sendPicked = (info: PickedElementInfo) => port.send({ _tag: "ElementPicked", tabId: options.tabId, info })
     const dockBack = Effect.gen(function*() {
@@ -263,7 +264,7 @@ export const attachAppTab = (
               // Events sent while inspection was suspended must also be in
               // the replacement history the receiver is about to install.
               const events = yield* options.getEvents()
-              yield* port.send({ _tag: "History", tabId: options.tabId, events: [...events], snapshot })
+              yield* port.send({ _tag: "History", tabId: options.tabId, events: events.map(withoutActionFields), snapshot })
             })
           },
           InstanceRequest: ({ tabId, popoutId }) =>

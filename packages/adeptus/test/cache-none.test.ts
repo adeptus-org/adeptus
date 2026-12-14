@@ -1,4 +1,4 @@
-// The cache that keeps nothing, a router's default: every read loads, one load per
+// The cache that keeps nothing, the server default: every read loads, one load per
 // key is still shared, and an expiry still reaches what a screen shows.
 import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"

@@ -5,7 +5,6 @@ import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { serveArt } from "./src/server/network.ts"
 import { proxyApi } from "./cloud/proxy.ts"
-import { supplyApiOrigin } from "./cloud/origin.ts"
 
 const root = new URL("./", import.meta.url)
 const contentTypes = {
@@ -141,7 +140,7 @@ export async function startSupply({ port = 5183, production = false, apiOrigin }
 }
 
 if (import.meta.main) {
-  const apiOrigin = process.env.SUPPLY_LOCAL_API === "1" ? undefined : process.env.SUPPLY_API_ORIGIN || supplyApiOrigin
+  const apiOrigin = process.env.SUPPLY_LOCAL_API === "1" ? undefined : process.env.SUPPLY_API_ORIGIN
   const { origin } = await startSupply({
     port: Number(process.env.PORT ?? 5183),
     production: process.argv.includes("--production"),

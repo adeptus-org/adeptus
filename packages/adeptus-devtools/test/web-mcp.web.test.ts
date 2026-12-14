@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Match, Option } from "effect"
-import { Journal, NavigationId, RouteId, ScreenId } from "@adeptus/core"
+import { Journal, NavigationId, RouteId, RunId, ScreenId } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "vitest"
@@ -57,6 +57,31 @@ describe("WebMCP", () => {
       Reflect.deleteProperty(document, "modelContext")
     }
   })
+
+  it("keeps the action timing and its operation alias without parameters or extra span data", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const host = harness()
+      const owner = document.implementation.createHTMLDocument()
+      Object.defineProperty(owner, "modelContext", { value: host })
+      const journal = yield* WebMcp.makeJournal(owner)
+      const action = {
+        _tag: "ActionRun", run: RunId.make(7), href: "/edit?token=private", route: "edit", intent: "save",
+        operationId: "private-operation",
+      } as const
+      const phase = { phase: "database", startMs: 1, durationMs: 2 } as const
+      const server = { totalMs: 4, phases: [{ ...phase, sql: "private-query" }], payload: "private-result" }
+      journal.record({ ...action, seq: 1, at: 1, status: "pending", fields: { password: "private-password" } })
+      journal.record({ ...action, seq: 2, at: 15, status: "done", server })
+      expect((yield* journal.events)[0]).not.toHaveProperty("fields")
+      const trace = yield* Effect.promise(() => host.get("get_trace").execute())
+      const chain = yield* Effect.promise(() => host.get("get_chain").execute({ operationId: "op-1" }))
+      for (const result of [trace, chain]) {
+        expect(result).toMatchObject({
+          events: [{ status: "pending", fieldsRedacted: true }, { status: "done", server: { totalMs: 4, phases: [phase] } }],
+        })
+        expect(JSON.stringify(result)).not.toMatch(/private|password|sql/)
+      }
+    }))))
 
   it("shares page key aliases with reads and retains absent keys in both events and spans", () =>
     Effect.runPromise(Effect.scoped(Effect.gen(function*() {

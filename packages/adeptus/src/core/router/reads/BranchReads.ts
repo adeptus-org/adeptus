@@ -20,7 +20,7 @@ import type { Found, LayoutScreen } from "../screen/State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
-  routeId, key, data: answer.data, keep: answer.keep, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, at: answer.at, builtFrom: answer.builtFrom,
+  routeId, key, data: answer.data, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, at: answer.at,
   inputs: inputsOfRead(answer),
 })
 
@@ -32,6 +32,7 @@ export interface BranchRead {
   readonly formData: Option.Option<FormData>
   readonly keys: Set<string>
   readonly received: (key: string) => void
+  readonly afterAction: boolean
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
   /** What the history entry kept of this screen, drawn stale instead of read. */
@@ -106,7 +107,10 @@ export const make = Effect.fnUntraced(function*() {
                   onNone: () =>
                     Option.match(placeholderFor(at, key, force, formData), {
                       onSome: Effect.succeed,
-                      onNone: () => read(at, url, formData, force),
+                      onNone: () => {
+                        const job = read(at, url, formData, force)
+                        return early.afterAction ? early.afterAction.read(key, job) : job
+                      },
                     }),
                 }),
             }),
@@ -156,6 +160,8 @@ export const make = Effect.fnUntraced(function*() {
 
     const early: Started = {
       prepared: new Map(),
+      // A redirected form cannot join reads that began before the mutation.
+      afterAction: branch.afterAction ? yield* beginRefresh : undefined,
       initialReads: yield* Bool.match(first && hasReservations(), {
         onTrue: () => Effect.asSome(beginRefresh),
         onFalse: () => Effect.succeedNone,

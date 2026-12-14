@@ -116,14 +116,14 @@ export async function updates(browser, site, fixture) {
     held.release()
     held = undefined
     assert.equal(await doc.finished(), null)
-    await settled(page, "101,23")
+    await settled(page, "101.23")
     const ready = await record()
     const secondaryArrived = await compare(page, before, ready)
     assert.deepEqual(secondaryArrived.tradeIds, [[], ["97"]])
 
-    const unchanged = await refresh(ready, "101,23")
+    const unchanged = await refresh(ready, "101.23")
     fixture.price("888.99")
-    const changed = await refresh(unchanged.after, "888,99")
+    const changed = await refresh(unchanged.after, "888.99")
     return { secondaryArrived, refreshUnchanged: unchanged.result, refreshPriceOnly: changed.result }
   } finally {
     held?.release()

@@ -3,6 +3,7 @@ import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/cache/Cache"
 import type { Cache } from "../core/cache/CachePort"
+import { directivesOf } from "../core/cache/Freshness"
 import { NoStoreSeen } from "../core/query/ReadPolicy"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
@@ -10,11 +11,12 @@ import * as Memory from "../navigation/Memory"
 import type { Navigation } from "../core/Navigation"
 import type { Definition } from "../dom/Definition"
 import { DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
-import type { Personal } from "./document/DocumentResponse"
+import type { Personal, Reply } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
 import { RenderIds } from "./document/RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
+import { observer, stage } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
 import type { HandlerOptions } from "./HandlerOptions"
@@ -90,7 +92,7 @@ const headed = (response: Response, headers: Headers) => {
  */
 /** What the handler builds for each request before its `requestLayer`, which may
  * use them: the request's own history and store, and its scope. Never the caller's. */
-type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
+export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope
 
 type Bindings = ReadonlyArray<Binding<unknown>>
 type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
@@ -111,17 +113,34 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
 ) {
+  const routes = requestHandlers(app, { ...options, requestLayer: options.requestLayer ?? (() => Layer.empty) })
+  return (request: Request) => routes.action(request) ?? routes.document(request)
+}
+
+/** Documents, forms and HTTP reads share the request's acquisition, cancellation
+ * and teardown. Only a document needs a shell or has a streaming lifetime. */
+export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, B extends Bindings>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In> },
+) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
   // Validate the tree once, before even a document-only request can run guards.
   const dispatch = dispatcher(app.tree, options.actions ?? [])
-  const actionHandler = options.actions?.length ? dispatch : undefined
-  return Effect.fnUntraced(function*(request: Request) {
-    const action = request.method === "GET" || request.method === "HEAD" ? undefined : actionHandler
-    const nonce = action === undefined ? nonceFor(options.scriptNonce, request) : undefined
+  const run = Effect.fnUntraced(function*<R>(
+    request: Request,
+    document: boolean,
+    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | { readonly _tag: "Direct"; readonly response: Response }, unknown, R>,
+  ) {
+    const nonce = document ? nonceFor(options.scriptNonce, request) : undefined
     const lifecycle = yield* RequestLifecycle.make
     const { scope, routerScope, drain, close } = lifecycle
     const privateRead = MutableRef.make(false)
+    // A reusable document needs its emission time in the payload. Both the
+    // encoder and the final response consult the same per-request headers.
+    const declared = yield* Effect.cached(Effect.sync(() => new Headers(options.headers?.(request, nonce))))
+    const reusable = Effect.map(declared, headers =>
+      !MutableRef.get(privateRead) && !directivesOf(headers.get("cache-control") ?? PRIVATE["cache-control"]).has("no-store"))
     const prepare = Effect.gen(function*() {
       // A child MemoMap can reuse its parent's Store. Private layers need a new root.
       const memo = yield* Layer.makeMemoMap
@@ -134,22 +153,15 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
       const store = Context.get(local, Loads)
       lifecycle.setEndLoads(store.interruptLoads)
-      const reply = Effect.gen(function*() {
-        if (action !== undefined) return { _tag: "Action" as const, response: yield* action(request) }
-        return yield* respond(app, options, request, routerScope, told, nonce)
-      })
-      return yield* Option.match(Option.fromNullishOr(options.requestLayer), {
-        onNone: () => Effect.provide(reply, local),
-        onSome: (layer) => Effect.flatMap(
-          Layer.buildWithMemoMap(layer(request), memo, scope).pipe(
-            Effect.provide(local),
-            // Released after the branch Layers, and after the loads their finalizers
-            // started and did not wait for: those use these services too.
-            Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
-          ),
-          (services) => Effect.provide(reply, Context.merge(services, local)),
-        ),
-      })
+      const reply = respondTo(routerScope, reusable, nonce)
+      const services = yield* stage(request, "services", Effect.suspend(() =>
+        Layer.buildWithMemoMap(options.requestLayer(request), memo, scope))).pipe(
+        Effect.provide(local),
+        // Released after the branch Layers, and after the loads their finalizers
+        // started and did not wait for: those use these services too.
+        Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
+      )
+      return yield* Effect.provide(reply, Context.merge(services, local))
     }).pipe(
       Effect.provideService(NoStoreSeen, Option.some(privateRead)),
       Effect.provideService(Scope.Scope, scope),
@@ -170,10 +182,8 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Effect.exit(Fiber.interrupt(preparation)),
         Effect.exit(drain),
       ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))))
-      // An action has its own HTTP contract. It shares the entire acquisition
-      // and cancellation path, but never the document headers or stream.
-      if (reply._tag === "Action") return yield* Effect.as(close(Exit.void), reply.response)
-      const said = new Headers(options.headers?.(request, nonce))
+      if (reply._tag === "Direct") return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)
+      const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
         said.set("content-security-policy", `script-src 'nonce-${nonce}'`)
       }
@@ -209,12 +219,25 @@ export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         })),
         Match.exhaustive,
       )
-    })).pipe(Effect.onError((cause) => close(Exit.failCause(cause))))
+    })).pipe(Effect.onError((cause) => stage(request, "release", close(Exit.failCause(cause)))))
   }, Effect.catchCause(unlessInterrupted((cause) =>
     Effect.as(
       Effect.logError("The server could not render the page.", cause),
       new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
     ))))
+
+  const direct = <R>(request: Request, response: Effect.Effect<Response, unknown, R>) =>
+    run(request, false, () => Effect.map(response, response => ({ _tag: "Direct" as const, response })))
+  return {
+    direct,
+    action: (request: Request) => {
+      if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
+      observer(request)?.activate()
+      return direct(request, dispatch(request))
+    },
+    document: (request: Request) => run(request, true, (scope, reusable, nonce) =>
+      respond(app, { ...options, reusable }, request, scope, told, nonce)),
+  }
 }
 
 export const ServerRouter = { handler, CurrentRequest, DocumentShell, RenderIds }

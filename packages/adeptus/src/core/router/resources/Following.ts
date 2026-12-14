@@ -93,9 +93,11 @@ export const make = Effect.fnUntraced(function*() {
   const followChange = (key: DataKey) => FiberSet.run(screenFibers, onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
-  const catchUp = (screen: ScreenData) => {
+  const catchUp = (screen: ScreenData, afterAction = false) => {
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
-    const keys = new Set(parts.flatMap((part) => [part.key, ...boundKeys(part)]))
+    // After a POST each resource has its own forced read to deliver. The
+    // previous cached answer must not replace Loading while that read runs.
+    const keys = new Set(parts.flatMap((part) => afterAction ? [part.key] : [part.key, ...boundKeys(part)]))
     return Effect.forEach(keys, followChange, { discard: true })
   }
   const changes = yield* store.changes

@@ -75,10 +75,11 @@ export const make = Effect.fnUntraced(function*() {
       // forces is judged as the wait for the first screen judges it (`Availability`).
       const keeps = !request.deferred && (Option.isSome(restored) || (yield* availability.keepsThroughReload(found, url)))
       const activation = { reloads, keeps, first }
-      const force = availability.forced(found, url, activation) || Option.isSome(request.formData)
+      const afterAction = request.info.afterAction === true
+      const force = afterAction || availability.forced(found, url, activation) || Option.isSome(request.formData)
       const load = (pageForce: boolean) => loadChain({
         layouts, found, url, first, formData: request.formData, keys,
-        received: to.expiries.receive, pageForce, layoutForce: (layout) => availability.forced(layout, url, activation), restored,
+        received: to.expiries.receive, afterAction, pageForce, layoutForce: (layout) => afterAction || availability.forced(layout, url, activation), restored,
       })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.
@@ -118,7 +119,9 @@ export const make = Effect.fnUntraced(function*() {
       commit: commits(request, id, Option.some(found), branch),
       expiries,
       retainInputs: () => store.retainWhile((key) => keys.has(key)),
-      staysAtOrigin: (at, error) => request.deferred && placementOf(at, error) === "origin",
+      // A successful write can have removed the origin. If the new screen
+      // cannot load, show its error at the destination as a native POST would.
+      staysAtOrigin: (at, error) => !request.info.afterAction && request.deferred && placementOf(at, error) === "origin",
       leadsTo: (redirect) => {
         const target = new URL(redirect.href, url)
         return Bool.match(redirects <= MAX_REDIRECTS && address(target) !== href, {

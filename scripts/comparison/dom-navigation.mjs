@@ -54,7 +54,7 @@ export async function navigation(browser, site) {
     assert.equal(await page.locator(".markets li").count(), 3)
     await page.locator("#market-filter").fill("BTC")
     const allMarkets = await capture(page, links)
-    await page.getByRole("button", { name: "Filtrar" }).click({ noWaitAfter: true })
+    await page.getByRole("button", { name: "Filter" }).click({ noWaitAfter: true })
     await page.waitForFunction(() => location.search === "?q=BTC" && document.querySelectorAll(".markets li").length === 1)
     const filter = await compare(page, allMarkets, links)
     const keptMarket = await capture(page, links)

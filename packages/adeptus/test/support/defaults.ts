@@ -5,12 +5,12 @@ import type { Loads } from "../../src/core/loads/Loads"
 import * as Caches from "../../src/cache"
 import * as Store from "../../src/core/store/Store"
 
-/** The suite runs with the router's default cache, one that keeps nothing, unless
+/** The headless suite runs with a cache that keeps nothing unless
  * `ADEPTUS_TEST_CACHE=memory` asks for the memory one: a test that checks what a
  * cache keeps asks for memory itself, and passes in both modes. */
 export const testCacheMode = process.env["ADEPTUS_TEST_CACHE"] === "memory"
 
-/** The cache of a server's request or a web platform, in a test that does not choose one. */
+/** Explicit cache for a test harness exercising both cache modes. */
 export const testCache: Layer.Layer<Cache | Loads> = Bool.match(testCacheMode, {
   onTrue: () => Store.ports(Caches.memory),
   onFalse: () => Store.none,

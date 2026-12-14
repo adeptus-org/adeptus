@@ -5,7 +5,7 @@ import { feed, product, trade } from "../test/support/coinbase.ts"
 import { catalog, click, detail, inBrowsers, live } from "./browser.mjs"
 
 inBrowsers((current) => {
-  it("espera el payload SSR fraccionado e hidrata antes de completar el documento", { timeout: 25000 }, async () => {
+  it("waits for a split SSR payload and hydrates before the document finishes loading", { timeout: 25000 }, async () => {
     const { page, base, fixtures } = current()
     const calls = fixtures()
     const sending = Promise.withResolvers()
@@ -43,7 +43,7 @@ inBrowsers((current) => {
         ready: document.readyState, pairs: Array.from(document.querySelectorAll(".pair"), (a) => a.textContent),
       }))
       assert.deepEqual(result, { ready: "loading", pairs: ["BTC-USD"] })
-      assert.deepEqual(calls, [], "la primera pantalla se adoptó sin consultar Coinbase")
+      assert.deepEqual(calls, [], "the client reused the initial screen without querying Coinbase")
       response.end("</body></html>")
     } finally {
       server.closeAllConnections()
@@ -51,7 +51,7 @@ inBrowsers((current) => {
     }
   })
 
-  it("muestra el fallo crítico en el enlace de origen y reintenta sin duplicar el historial", async () => {
+  it("shows a critical load failure on the originating link and retries without duplicating history", async () => {
     const { page, base, fixtures } = current()
     let failStats = true
     const calls = fixtures((url) => {
@@ -74,7 +74,7 @@ inBrowsers((current) => {
     assert.equal(calls.filter((path) => path.endsWith("/stats")).length, 2)
   })
 
-  it("recibe un recurso tardío de BTC mientras muestra ETH y lo reutiliza al volver", async () => {
+  it("receives deferred BTC data while viewing ETH and reuses it on return", async () => {
     const { page, base, fixtures } = current()
     const release = Promise.withResolvers()
     const btcTrades = "/products/BTC-USD/trades"
@@ -107,7 +107,7 @@ inBrowsers((current) => {
     }
   })
 
-  it("limita el historial a doce precios, detiene el socket y comienza otra sesión", { timeout: 25000 }, async () => {
+  it("keeps the last 12 prices, closes the socket and starts a new session", { timeout: 25000 }, async () => {
     const { page, base } = current()
     let sessions = 0
     const stopped = Promise.withResolvers()
@@ -126,10 +126,10 @@ inBrowsers((current) => {
     await page.locator('[data-testid="live"][data-count="16"]').waitFor()
     assert.deepEqual(await panel.locator("[data-trade-id]").evaluateAll((rows) =>
       rows.map((row) => Number(row.dataset.tradeId))), Array.from({ length: 12 }, (_, i) => 116 - i))
-    await click(panel.getByRole("button", { name: "Detener" }))
+    await click(panel.getByRole("button", { name: "Stop" }))
     await stopped.promise
     assert.equal(await panel.getAttribute("data-state"), "paused")
-    await click(panel.getByRole("button", { name: "Reconectar" }))
+    await click(panel.getByRole("button", { name: "Reconnect" }))
     await page.locator('[data-testid="live"][data-count="1"] [data-trade-id="201"]').waitFor()
     assert.equal(await panel.locator("[data-trade-id]").count(), 1)
     assert.equal(sessions, 2)

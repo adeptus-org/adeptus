@@ -42,9 +42,10 @@ import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentRes
 import type { Pending } from "./LateRead"
 import { lateChunks } from "./LateChunk"
 import type { Reply } from "./DocumentResponse"
-import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializePayload, sharedReads, shipped, SPENT, tellRedacted } from "./RenderPayload"
+import { branchEntry, entryOf, failureOf, onceAnswers, RenderIds, secret, serializeDocument, serializePayload, sharedReads, shipped, SPENT, tellRedacted } from "./RenderPayload"
 import type { Queried } from "./RenderPayload"
-import { datumAt, entryAt } from "./PayloadTiming"
+import { entryAt } from "./PayloadTiming"
+import { disclosedKeys, publicEntry } from "./PayloadDependencies"
 import { loadingResources, writeScreen } from "./RenderScreen"
 import type { DocumentScreen, Drawn, MountedViews, ResourceStates, RouteRegion } from "./RenderScreen"
 import { accessDenied, unlessInterrupted } from "../Request"
@@ -62,7 +63,7 @@ import { Beyond, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
  */
 export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<HandlerOptions<Routes | AsLayout<Layouts>>, "cache" | "actions">,
+  options: Omit<HandlerOptions<Routes | AsLayout<Layouts>>, "cache" | "actions" | "headers"> & { readonly reusable: Effect.Effect<boolean> },
   request: Request,
   routerScope: Scope.Scope,
   told: MutableHashSet.MutableHashSet<string>,
@@ -192,6 +193,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const queries = branch.map(queriedAt)
       const blocked = branch.filter((_, index) => Option.isNone(queries[index]))
       if (blocked.length > 0) {
+        options.onClientOnly?.(blocked.map(at => at.route.id))
         yield* Effect.logDebug("SSR deferred to the client. These routes lack a public data contract.", blocked.map(at => at.route.id))
       }
       const secrets = Arr.getSomes(queries).filter(({ query }) => secret(query))
@@ -258,7 +260,14 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // The state the router keeps, read typed by the routes it was built with.
       const status = Option.getOrElse(
         Option.flatMap(Option.fromNullishOr(options.status), (said) => said(state)),
-        () => statusOf[screen._tag],
+        () => {
+          if (screen._tag !== "Failed" || screen.error._tag !== "LoadFailed") return statusOf[screen._tag]
+          const { routeId, error } = screen.error
+          const route = branch.find(level => level.at.route.id === routeId)?.at.route
+          const status = route?.errorStatus?.(error)
+          return status !== undefined && Number.isInteger(status) && status >= 400 && status <= 599
+            ? status : statusOf.Failed
+        },
       )
 
       // Only the entries this screen reads, each encoded with its own query's JSON codec
@@ -366,20 +375,25 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         pending: late.map(({ key, query }) => ({ key, query: query.source.definition.name })),
         ...(config !== undefined ? { config } : {}),
       }
-      // Each unretained value goes with the first screen that drew it. Keep its
-      // measurement time until the view and all asynchronous encoders have finished.
+      // Private answers and dependencies need the final set of disclosed keys.
       const initialData = yield* onceAnswers(shared, branch, payload)
+      const disclosed = disclosedKeys(payload)
       const serverEvents = yield* Option.match(serverJournal, {
         onNone: () => Effect.succeed(undefined),
         onSome: (kept) => kept.events,
       })
-      const payloadFor = (rendered: boolean) => Effect.map(Clock.currentTimeMillis, (now) => {
-        const entries = payload.entries.map((entry) => entryAt(entry, now))
+      const personal = Option.as(Option.liftPredicate(screenReads, reads => reads.some(read => !read.storable)),
+        { routeId: screen.routeId, reason: "a no-store read" as const })
+      const payloadFor = Effect.fnUntraced(function*(rendered: boolean) {
+        const reusable = yield* Effect.when(options.reusable, Effect.succeed(Option.isNone(personal) && late.length === 0))
+        const now = yield* Clock.currentTimeMillis
+        const entries = payload.entries.map(entry => publicEntry(entryAt(entry, now), disclosed))
         const withJournal = serverEvents !== undefined && serverEvents.length > 0 ? { journal: serverEvents } : {}
-        if (rendered && initialData.length > 0) {
-          return serializePayload({ ...payload, ...withJournal, entries, rendered, initialData: initialData.map((datum) => datumAt(datum, now)) })
-        }
-        return serializePayload({ ...payload, ...withJournal, entries, rendered })
+        return serializeDocument({
+          ...payload, ...withJournal, entries, rendered,
+          ...(Option.contains(reusable, true) && { sentAt: now }),
+          ...(rendered && initialData.length > 0 && { initialData }),
+        })
       })
 
       // Whether the screen can be drawn here, and with which states of its resources.
@@ -437,9 +451,6 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           }
         }),
       })
-      // A screen drawn with a read nobody may keep is nobody's to keep either.
-      const personal = Option.as(Option.liftPredicate(screenReads, (reads) => reads.some((read) => !read.storable)),
-        { routeId: screen.routeId, reason: "a no-store read" as const })
       return yield* Arr.match(late, {
         onEmpty: () => Effect.succeed(complete(written.parts, status, personal)),
         onNonEmpty: (pending) =>

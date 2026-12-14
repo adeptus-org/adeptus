@@ -3,6 +3,13 @@ import { Journal } from "@adeptus/core"
 
 const decode = Schema.decodeUnknownSync(Journal.RouterEvent)
 
+/** Replay can use these values locally. Never retain them in DevTools or on its bridge. */
+export const withoutActionFields = (event: Journal.RouterEvent): Journal.RouterEvent => {
+  if (event._tag !== "ActionRun" || !("fields" in event)) return event
+  const { fields: _, ...safe } = event
+  return { ...safe, fieldsRedacted: true }
+}
+
 // Transport-safe subset. Drop payloads, fields, causes and redirect targets.
 // Opaque labels keep distinct cache keys pairable without publishing their inputs.
 const fields = new Set([
@@ -19,6 +26,7 @@ const fields = new Set([
   "run",
   "status",
   "intent",
+  "fieldsRedacted",
   "millis",
   "simulatedMillis",
   "phase",
@@ -78,11 +86,13 @@ export const makeMetadata = () => {
   const pageKey = (key: string | null) => Option.getOrNull(Option.map(Option.fromNullOr(key), alias))
   const operation = aliasesFor("op")
   return (event: Journal.RouterEvent): Journal.RouterEvent => {
-    const safe = Object.fromEntries(Object.entries(event).filter(([field]) => fields.has(field)))
+    const safe = Object.fromEntries(Object.entries(withoutActionFields(event)).filter(([field]) => fields.has(field)))
     // Keep the event discriminant and required fields. Never project a missing
     // required field by falling back to the original event.
     return decode({
       ...safe,
+      // The journal schema projects only the fixed timing fields and known phase names.
+      ...(event._tag === "ActionRun" && event.server && { server: event.server }),
       ...(event.operationId !== undefined && { operationId: operation(event.operationId) }),
       ...(event.parentIds !== undefined && { parentIds: event.parentIds.map(operation) }),
       ...(event._tag === "KeysExpired" && { cause: event.cause }),

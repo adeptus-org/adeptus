@@ -127,12 +127,12 @@ type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind e
 
 /** Optional spreads cannot guarantee a schema or Layer is present. Once one
  * is inferred, the callbacks and consumers that rely on it require it. */
-type Declared<Fields> = {
+export type Declared<Fields> = {
   readonly [K in keyof Fields as [Fields[K]] extends [undefined] ? never : undefined extends Fields[K] ? never : K]: NonNullable<unknown>
 }
 
 export type RouteOptions<
-  Id extends string,
+  Id extends RouteId | undefined,
   S extends ParamsSchema | undefined,
   SS extends SearchSchema | undefined,
   Data,
@@ -147,10 +147,11 @@ export type RouteOptions<
   Params extends Values = Decoded<S>,
   Search extends Values = DecodedSearch<SS>,
 > = DataSource<Params, Search, Data, E, R, Kind>
-  & Declared<{ params: S; search: SS; provides: P }>
+  & Declared<{ id: Id; params: S; search: SS; provides: P }>
   & {
     readonly ssr?: Kind
-    readonly id: Id
+    /** Override the tree's path-based identity with a stable application name. */
+    readonly id?: Id
     /** Names the path's params, including those of ancestor layouts. */
     readonly params?: S
     /** Only fields declared here appear in decoded search. */
@@ -170,6 +171,9 @@ export type RouteOptions<
     /** Only a `when-ready` navigation whose URL has not moved can show the error
      * at its origin; every other one shows it at the destination. Defaults to `origin`. */
     readonly onLoadError?: ErrorPlacement | ((error: RouteError<E, GE, P>) => ErrorPlacement)
+    /** SSR status for a declared load failure at this level. Return undefined
+     * for the default. The server's status option has precedence. */
+    readonly errorStatus?: (error: NoInfer<RouteError<E, GE, P>>) => number | undefined
   }
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -179,7 +183,7 @@ export interface ErasedSpec {
   readonly dataSchema?: Codec
   readonly ssr?: boolean
   readonly errorSchema?: Codec
-  readonly id: RouteId
+  readonly id?: RouteId
   readonly params?: ParamsSchema
   readonly search?: SearchSchema
   readonly query?: (context: QueryContext) => AnyRouteQuery
@@ -191,6 +195,7 @@ export interface ErasedSpec {
   readonly persist?: Persist
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
+  readonly errorStatus?: (error: unknown) => number | undefined
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
   readonly guard?: MountedGuard

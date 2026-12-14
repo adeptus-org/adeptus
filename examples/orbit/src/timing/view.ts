@@ -4,7 +4,7 @@ import { Sensor } from "./model"
 import { type Sample, empty, timeRegions } from "./browser"
 import { icon } from "../graphics"
 
-const names = { attitude: "Inclinación", thermal: "Temperatura", spectrum: "Frecuencia" }
+const names = { attitude: "Inclination", thermal: "Temperature", spectrum: "Frequency" }
 const ms = (t?: number) => (t === undefined ? "—" : t + " ms")
 const width = (n: number, extent: number) => ((100 * n) / extent).toFixed(2) + "%"
 
@@ -21,11 +21,11 @@ const relativeToHtml = (at: number, end?: number) =>
     Match.when(undefined, () => ""),
     Match.when(
       (n) => at < n,
-      () => ", antes del fin del HTML",
+      () => ", before the HTML stream ended",
     ),
     Match.when(
       (n) => at > n,
-      () => ", después del fin del HTML",
+      () => ", after the HTML stream ended",
     ),
     Match.orElse(() => ""),
   )
@@ -35,9 +35,9 @@ const summary = (sample: Sample) => {
   return Match.value(sample.origin).pipe(
     Match.when(
       "missing",
-      () => "No se pudo recuperar la medición del servidor. Recarga el documento para repetir la prueba.",
+      () => "Couldn’t fetch server timing data. Reload the page to repeat the test.",
     ),
-    Match.when("pending", () => "Midiendo las regiones. El servidor informa de sus lecturas al cerrar el documento."),
+    Match.when("pending", () => "Measuring regions. The server reports its reads when the HTML stream ends."),
     Match.orElse(() =>
       Match.value({
         server: ssr.length > 0,
@@ -49,7 +49,7 @@ const summary = (sample: Sample) => {
         Match.when(
           { server: true, request: true, patched: false },
           () =>
-            "Frecuencia se calculó en SSR. No se observó un parche. El navegador volvió a pedirla a los " +
+            "SSR computed Frequency. No patch was detected. The browser requested it again at " +
             ms(http[0].start) +
             relativeToHtml(http[0].start, sample.documentEnd) +
             ".",
@@ -57,36 +57,36 @@ const summary = (sample: Sample) => {
         Match.when(
           { server: true, request: true, patched: true },
           () =>
-            "Frecuencia recibió un parche a los " + ms(patch) + " y se pidió por HTTP a los " + ms(http[0].start) + ".",
+            "Frequency received a patch at " + ms(patch) + " and the browser requested it over HTTP at " + ms(http[0].start) + ".",
         ),
-        Match.when({ waiting: true }, () => "Esperando a que el DOM reciba Frecuencia…"),
+        Match.when({ waiting: true }, () => "Waiting for Frequency to appear in the DOM…"),
         Match.when(
           { server: true, patched: true },
           () =>
-            "Frecuencia llegó en un parche a los " + ms(patch) + ". No se ha observado otra petición del navegador.",
+            "Frequency arrived in a patch at " + ms(patch) + ". No further browser request was detected.",
         ),
         Match.when(
           { document: true, server: false, request: true },
           () =>
-            "Frecuencia solo se pidió en el navegador, a los " +
+            "Only the browser requested Frequency, at " +
             ms(http[0].start) +
             relativeToHtml(http[0].start, sample.documentEnd) +
             ".",
         ),
         Match.when(
           { server: true },
-          () => "Frecuencia se resolvió en el servidor. No se ha observado otra petición del navegador.",
+          () => "The server resolved Frequency. No further browser request was detected.",
         ),
         Match.when(
           { request: true },
           () =>
-            "El navegador pidió Frecuencia a los " +
+            "The browser requested Frequency at " +
             ms(http[0].start) +
-            " y recibió la respuesta a los " +
+            " and received the response at " +
             ms(http[0].end) +
             ".",
         ),
-        Match.orElse(() => "Frecuencia ya está en el DOM. No se ha observado una petición en esta ejecución."),
+        Match.orElse(() => "Frequency is already in the DOM. No request was detected during this run."),
       ),
     ),
   )
@@ -122,20 +122,20 @@ export const Waterfall = Page.component({ name: "StreamTiming", state: empty }, 
         "h2",
         {},
         icon(ui, "streams"),
-        "Secuencia de entrega",
+        "Delivery timeline",
         ui.el(
           "small",
           {},
           sample.kind,
-          ui.when(sample.documentEnd !== undefined, () => " · Fin del HTML " + ms(sample.documentEnd)),
+          ui.when(sample.documentEnd !== undefined, () => " · End of HTML " + ms(sample.documentEnd)),
         ),
       ),
       ui.el(
         "div",
         { class: "time-key" },
-        legend("ssr", "Ejecución SSR"),
-        legend("http", "Petición HTTP"),
-        legend("patch", "Parche"),
+        legend("ssr", "SSR run"),
+        legend("http", "HTTP request"),
+        legend("patch", "Patch"),
         legend("dom", "DOM"),
       ),
     ),
@@ -144,8 +144,8 @@ export const Waterfall = Page.component({ name: "StreamTiming", state: empty }, 
       { class: "time-row time-header" },
       ui.el("span", {}, "Sensor"),
       ui.el("div", { class: "axis" }, ...[0, 1, 2, 3, 4].map((i) => ui.el("span", {}, ms((i * extent) / 4)))),
-      ui.el("span", {}, "Lecturas"),
-      ui.el("span", {}, "Parche"),
+      ui.el("span", {}, "Reads"),
+      ui.el("span", {}, "Patch"),
       ui.el("span", {}, "DOM"),
     ),
     ...rows.map(({ sensor, ssr, http, dom, patch, count, repeated: extra }) =>
@@ -185,16 +185,16 @@ export const Waterfall = Page.component({ name: "StreamTiming", state: empty }, 
     ui.el(
       "details",
       { class: "measurement-help" },
-      ui.el("summary", {}, "Cómo se mide"),
+      ui.el("summary", {}, "How timing works"),
       ui.el(
         "p",
         {},
-        "Lecturas suma ejecuciones SSR y peticiones HTTP completadas para esta clave, incluidas las revalidaciones mientras la vista siga abierta. El navegador mide desde el inicio del documento o la navegación interna. SSR usa su propio reloj desde que empieza a renderizar. Las barras aproximan la alineación de ambos relojes.",
+        "The Reads column counts completed SSR runs and HTTP requests for this key, including revalidations while the view stays open. Browser timing starts with the document or an in-app navigation. The server uses a separate clock that starts when rendering begins. The bars align the two clocks approximately.",
       ),
       ui.el(
         "p",
         {},
-        "Parche indica cuándo se observó el fragmento HTML recibido. DOM indica la primera aparición del dato o error, sin medir el pintado. Una segunda petición puede ocurrir después. Un guion indica que no se vio el evento.",
+        "Patch marks when the HTML fragment was detected. DOM marks when the result or error first appeared in the document. It doesn’t measure paint. A second request may follow. A dash means the event wasn’t observed.",
       ),
       ...rows.map((r) =>
         ui.el(

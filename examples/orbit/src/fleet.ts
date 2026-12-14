@@ -71,8 +71,8 @@ const SatelliteRow = Page.component(
           type: "button",
           class: "star-btn",
           "aria-pressed": String(saved),
-          title: "Destacar " + sat.name,
-          "aria-label": "Destacar " + sat.name,
+          title: "Highlight " + sat.name,
+          "aria-label": "Highlight " + sat.name,
           on: { click: () => ui.state.update(Bool.not) },
         },
         icon(ui, "star", 16),
@@ -100,17 +100,17 @@ export const Fleet = Page.component(
       ui.el(
         "div",
         { class: "card-header" },
-        ui.el("h2", {}, "Satélites", ui.el("span", { class: "count" }, rows.length)),
+        ui.el("h2", {}, "Satellites", ui.el("span", { class: "count" }, rows.length)),
         ui.el(
           "button",
           {
             class: "text-btn",
-            "aria-label": "Ordenar por señal",
+            "aria-label": "Sort by signal",
             "aria-pressed": String(ui.state.value),
             on: { click: () => ui.state.update(Bool.not) },
           },
           icon(ui, "sort", 15),
-          ui.state.value ? "Señal" : "Ordenar",
+          ui.state.value ? "Signal" : "Sort",
         ),
       ),
       ui.el(

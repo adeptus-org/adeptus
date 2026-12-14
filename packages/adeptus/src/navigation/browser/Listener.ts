@@ -79,11 +79,7 @@ export const listen = (deps: {
         kind,
         deferred: Option.isSome(holdable),
         formData: Option.fromNullOr(event.formData),
-        info: {
-          token: info.token,
-          key: info.key,
-          ...Option.match(Option.fromUndefinedOr(info.redirects), { onNone: () => ({}), onSome: (redirects) => ({ redirects }) }),
-        },
+        info,
         key: Option.orElse(Option.fromNullishOr(info.key), () => sourceKey(event)),
         source: event.sourceElement ?? null,
         entryState: event.destination.getState(),

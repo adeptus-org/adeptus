@@ -6,7 +6,8 @@ import { FormFields, ResourceState, Values } from "../../route/Route"
 import type {
   ActionErrorOf,
   ActionFailureOf,
-  AnyRoute,
+  ActionResultOf,
+  AnyRoute, IdOf,
   DataOf,
   DecodedMatch,
   ErrorOf,
@@ -50,7 +51,7 @@ export type LayoutScreen = typeof LayoutScreen.Type
 /** A layout around the page, typed by its route: narrowing on `routeId` gives its
  * own params, query, data and resources. */
 export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
-    readonly routeId: R["id"]
+    readonly routeId: IdOf<R>
     readonly params: ParamsOf<R>
     readonly search: SearchOf<R>
     readonly data: DataOf<R>
@@ -143,12 +144,12 @@ export const layoutsOf: (screen: typeof Screen.Type) => ReadonlyArray<LayoutScre
 
 type ScreenOf<Rt, All> = Rt extends AnyRoute ?
     | Typed<typeof LoadingScreen.Type, {
-      readonly routeId: Rt["id"]
+      readonly routeId: IdOf<Rt>
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
     }>
     | Typed<typeof ReadyScreen.Type, {
-      readonly routeId: Rt["id"]
+      readonly routeId: IdOf<Rt>
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
       readonly data: DataOf<Rt>
@@ -156,13 +157,13 @@ type ScreenOf<Rt, All> = Rt extends AnyRoute ?
       readonly resources: ResourcesOf<Rt>
     }>
     | Typed<typeof FailedScreen.Type, {
-      readonly routeId: Rt["id"]
+      readonly routeId: IdOf<Rt>
       readonly params: ParamsOf<Rt>
       readonly search: SearchOf<Rt>
       readonly error: (LoadError<ErrorOf<Rt>> & LoadError<ErrorOf<All>>) | ViewUnavailable
       readonly layouts: ReadonlyArray<LayoutEntry<All>>
     }>
-    | Typed<typeof InvalidScreen.Type, { readonly routeId: Rt["id"] }>
+    | Typed<typeof InvalidScreen.Type, { readonly routeId: IdOf<Rt> }>
   : never
 
 /** A screen per route: the schema's type, narrowing on `_tag` and `routeId` to the
@@ -239,19 +240,24 @@ export const ActionRun = Schema.Struct({
   status: ActionRunStatus,
   /** The form's fields, as sent. */
   input: FormFields,
+  /** Only a completed run has a result. It stays local to the router. */
+  result: Schema.optionalKey(Schema.Unknown),
   error: Schema.NullOr(ActionError),
 })
 /** The schema's type, with the action's own error. */
 export type ActionRun<E> = Typed<typeof ActionRun.Type, { readonly error: ActionError<E> | null }>
 
 /** A run of one action of one route, typed by it: narrowing on `routeId` and
- * `intent` gives the error that action fails with. */
+ * `intent` gives the error and result of that action. */
 export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown } ? {
     readonly [K in IntentOf<Rt>]: Typed<typeof ActionRun.Type, {
-      readonly routeId: Rt["id"]
+      readonly routeId: IdOf<Rt>
       readonly intent: K
       readonly error: ActionError<ActionFailureOf<Rt, K>> | null
-    }>
+    }> & (
+      | { readonly status: "done"; readonly result: ActionResultOf<Rt, K> }
+      | { readonly status: "pending" | "error"; readonly result?: never }
+    )
   }[IntentOf<Rt>]
   : Rt extends AnyRoute ? typeof ActionRun.Type : never
 

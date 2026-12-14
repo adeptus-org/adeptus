@@ -42,7 +42,7 @@ async function pageFor(t, path='/', beforeOpen) {
   if(beforeOpen) await beforeOpen(page)
   await page.goto(base+path,{waitUntil:'domcontentloaded'})
   await page.waitForFunction(()=>!!window.navProbe)
-  assert.equal(await page.evaluate(()=>document.querySelector('#mode').textContent),mode==='native'?'nativo':'emulado')
+  assert.equal(await page.evaluate(()=>document.querySelector('#mode').textContent),mode)
   return page
 }
 const state = page => page.evaluate(()=>({path:location.pathname,hash:location.hash,screen:navProbe.state().screen.href,tag:navProbe.state().screen._tag,pending:navProbe.state().pending,link:navProbe.state().linkFailure?.key,results:window.navResults}))
@@ -67,16 +67,16 @@ test('cold initial load cannot replace a later committed screen',async t=>{
 })
 
 test('programmatic fragment navigation returns an outcome',async t=>{
-  const p=await pageFor(t);await waitReady(p);await begin(p,'#catalogo')
-  await p.waitForFunction(()=>location.hash==='#catalogo')
+  const p=await pageFor(t);await waitReady(p);await begin(p,'#catalog')
+  await p.waitForFunction(()=>location.hash==='#catalog')
   await pause(120)
-  assert.ok((await state(p)).results?.['#catalogo'],JSON.stringify(await state(p)))
+  assert.ok((await state(p)).results?.['#catalog'],JSON.stringify(await state(p)))
 })
 
 test('latest click after a fragment jump wins over an older pending project',async t=>{
   const p=await pageFor(t);await waitReady(p);await begin(p,A);await waitPending(p,A)
   await p.evaluate(B=>{
-    location.hash='catalogo';
+    location.hash='catalog';
     navProbe.run(B).then(outcome=>window.navResults[B]=outcome)
   },B)
   await pause(1700)
@@ -104,7 +104,7 @@ test('anchor while waiting preserves the identity of the source link on failure'
   await p.evaluate(()=>document.querySelector('[data-project=prisma] a').click());await waitPending(p,B)
   const key=(await state(p)).pending.key
   assert.ok(key)
-  await p.evaluate(()=>{location.hash='catalogo'})
+  await p.evaluate(()=>{location.hash='catalog'})
   await pause(1600)
   const actual=await state(p)
   assert.equal(actual.link,key,JSON.stringify(actual))
@@ -124,7 +124,7 @@ test('local fragment leaves the in-flight request and original keyed link intact
   await p.evaluate(()=>{location.hash='final'})
   await pause(1500)
   const actual=await state(p)
-  assert.deepEqual({count:requests.length,key:actual.link},{count:1,key:'catalogo-prisma'},JSON.stringify({requests,failed,...actual}))
+  assert.deepEqual({count:requests.length,key:actual.link},{count:1,key:'catalog-prisma'},JSON.stringify({requests,failed,...actual}))
 })
 
 test('Back supersedes an in-flight project even if the traversed entry differs only by a fragment',async t=>{

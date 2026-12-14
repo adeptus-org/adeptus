@@ -59,7 +59,7 @@ export const createOrigin = (id: string, created: number) => {
     const ordinal = report.reads + 1
     const frozen = policy === "immutable"
     const version = frozen ? 1 : report.version
-    const locale = policy === "vary" ? language : "es"
+    const locale = policy === "vary" ? language : "en"
     const headers: Record<string, string> = { date: utc(now) }
     const { control } = policies[policy]
     Bool.match(control.length > 0, {

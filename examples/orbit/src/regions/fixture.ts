@@ -7,19 +7,19 @@ import type { ReadyProps } from "@adeptus/core/web"
 // second router or putting an invalid template in the active navigation.
 const sensor = (name: string, value: string) =>
   Query.define(name, { success: Schema.String, fetch: () => Effect.succeed(value) })
-const data = { mission: "Aura", reading: "18,6 °C" }
+const data = { mission: "Aura", reading: "18.6 °C" }
 const mission = sensor("orbit/probe/mission", data.mission)
 const reading = sensor("orbit/probe/reading", data.reading)
 export const route = Route.define({
   id: "region-probe",
-  load: () => Effect.succeed("Órbita"),
+  load: () => Effect.succeed("Orbit"),
   resources: () => ({ mission: Route.query(mission, {}), reading: Route.query(reading, {}) }),
 })
 
 export const branches = {
-  loading: () => "Esperando…",
+  loading: () => "Waiting…",
   ready: (value: string) => value,
-  error: () => "Sin datos",
+  error: () => "No data",
 }
 export const Phase = Schema.Literals(["Loading", "Ready"])
 export type Phase = typeof Phase.Type
@@ -37,7 +37,7 @@ export const input = (parent: Phase, child: Phase): ServerProps<ReadyProps<typeo
   services: Context.empty(),
   params: {},
   search: {},
-  data: "Órbita",
-  dataKey: route.cacheKey({ params: {}, url }),
+  data: "Orbit",
+  routeId: route.id, dataKey: route.cacheKey({ params: {}, url }),
   resources: { mission: state("mission", parent), reading: state("reading", child) },
 })

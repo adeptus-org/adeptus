@@ -61,11 +61,16 @@ it.each(["max-age=0, must-revalidate", "no-store"])("honors each reader's policy
     page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
   } })
   const response = await Effect.runPromise(served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless)))
-  const shared = decode(payloadText(await response.text())).initialData
+  const { entries, initialData } = decode(payloadText(await response.text()))
   expect(headers).toHaveLength(0)
-  expect(shared).toHaveLength(1)
-  if (policy === "no-store") expect(shared?.[0]?.storable).toBeUndefined()
-  else expect(shared?.[0]?.lifetime).toEqual({ freshFor: 0, usableFor: 0 })
+  if (policy === "no-store") {
+    expect(entries).toEqual([])
+    expect(initialData).toHaveLength(1)
+    expect(initialData?.[0]?.storable).toBeUndefined()
+  } else {
+    expect(initialData).toBeUndefined()
+    expect(entries.map(entry => entry.lifetime)).toEqual([{ freshFor: 0, usableFor: 0 }])
+  }
 })
 
 it("round-trips infinite freshness (and load-free layouts) through JSON without rejecting SSR hydration", async () => {

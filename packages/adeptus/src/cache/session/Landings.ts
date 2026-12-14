@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
 import { cacheOwner, contractMismatch } from "../../core/cache/CacheKey"
+import { revocation } from "../../core/cache/CacheLookup"
 import type { Landed, Landing } from "../../core/cache/CachePort"
 import { spent } from "../../core/cache/CacheContract"
 import type { ReadOptions } from "../../core/cache/CacheContract"
@@ -54,6 +55,13 @@ export const make = Effect.gen(function*() {
       schema: Option.orElse(Option.fromNullishOr(options.schema), () => entry.schema),
     })
     const kept = (held: Held): Option.Option<Landed> => Option.some(answering(name, held))
+    // Only the winning attempt owns these transitive observations. A newer
+    // write that won the race keeps its own dependency graph.
+    const committed = (held: Held): Option.Option<Landed> =>
+      Bool.match(!!observed?.length, {
+        onFalse: () => kept(held),
+        onTrue: () => Option.some({ ...answering(name, held), inputs: observed }),
+      })
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
 
@@ -62,8 +70,8 @@ export const make = Effect.gen(function*() {
     const forThisReadOnly = () =>
       Effect.uninterruptible(Effect.gen(function*() {
         const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
-        const version = yield* revoked(name, reads, [], tags)
-        return Option.some<Landed>({ data, keep: false, storable: false, version, lifetime: spent, at: now(), builtFrom: [...reads.keys()], inputs })
+        const revision = yield* revoked(name, reads, [], tags)
+        return Option.some<Landed>({ data, keep: false, storable: false, ...revocation(revision), lifetime: spent, at: now(), builtFrom: [...reads.keys()], inputs })
       }))
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
@@ -71,7 +79,7 @@ export const make = Effect.gen(function*() {
     // never as fresh.
     const madeOld = () => Bool.match(retries < MAX_RELOADS, {
       onTrue: () => Effect.succeedNone,
-      onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), kept),
+      onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), committed),
     })
     const written = () => {
       // Fresh for as long as the response said, or the read's own time where it said nothing.
@@ -80,7 +88,7 @@ export const make = Effect.gen(function*() {
         onNone: () => Number.POSITIVE_INFINITY,
         onSome: (said) => freshUntil + said.staleFor,
       })
-      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads), kept)
+      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads), committed)
     }
 
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))

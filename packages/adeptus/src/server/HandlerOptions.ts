@@ -9,6 +9,8 @@ import type { Binding } from "./Actions"
 /** The HTTP response settings of a handler. The document it writes in is the
  * `DocumentShell` the server provides. */
 export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads, ActionNeeds = never> {
+  /** Report route IDs that defer the first screen to the browser because a public loader contract is missing. */
+  readonly onClientOnly?: (routes: ReadonlyArray<string>) => void
   /** Response headers. Personalized documents are private and uncached by default.
    * A custom Content-Security-Policy can use the same nonce as the document. */
   readonly headers?: (request: Request, nonce?: string) => HeadersInit

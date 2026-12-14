@@ -20,7 +20,7 @@ mounted.then(
   (error) => {
     const view = document.querySelector("#view") ?? document.body
     view.setAttribute("role", "alert")
-    view.textContent = "No se pudo iniciar el monitor. Recarga la página."
+    view.textContent = "The monitor couldn’t start. Reload the page."
     console.error(error)
   },
 )

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { engines } from "../../examples/market/scripts/engines.mjs"
-import { hydration } from "./dom-hydration.mjs"
+import { hydration, startDuringStream } from "./dom-hydration.mjs"
 import { effectSite, fixture } from "./servers.mjs"
 
 const catalog = "/public-demo/"
@@ -45,19 +45,7 @@ for (const engine of engines) {
       try {
         const response = await page.goto(site.origin + detail, { waitUntil: "commit" })
         assert.match(await response.headerValue("content-security-policy"), /script-src 'nonce-/)
-        if (engine.name() === "webkit") {
-          // WebKit can defer the parser-inserted module until EOF. Schedule the
-          // same module URL early so the test always submits into an open stream.
-          await page.waitForFunction(() => document.getElementById("router-state"), undefined, { polling: 20 })
-          await page.evaluate(() => {
-            const entry = document.querySelector('script[type="module"][src]')
-            const start = document.createElement("script")
-            start.type = "module"
-            start.nonce = entry.nonce
-            start.src = entry.src
-            document.head.append(start)
-          })
-        }
+        await startDuringStream(page)
         await page.waitForFunction(() => document.documentElement.hasAttribute("data-app-ready"), undefined, { polling: 20, timeout: 4000 })
         await held.entered
         assert.equal(await page.getByTestId("trades").getAttribute("data-state"), "Loading")
@@ -70,13 +58,13 @@ for (const engine of engines) {
         provider.price("888.99")
         provider.tradeId(98)
         const refreshed = page.waitForRequest(req => new URL(req.url()).pathname === catalog + "_data/trades", { timeout: 8000 })
-        const button = await page.getByRole("button", { name: "Actualizar cotización" }).boundingBox()
+        const button = await page.getByRole("button", { name: "Refresh quote" }).boundingBox()
         assert.ok(button)
         await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2)
         // The server's first trade response is still held. The browser can now request the post-action value.
         await refreshed
         await page.waitForFunction(() => document.querySelector('[data-trade-id="98"]')?.getClientRects().length, undefined, { timeout: 8000 })
-        assert.match(await page.evaluate(() => document.querySelector('[data-testid="detail"] dd').textContent), /888[,.]99/)
+        assert.equal(await page.evaluate(() => document.querySelector('[data-testid="detail"] dd').textContent), "888.99")
         assert.equal(await original.evaluate(first => first === document), true)
       } finally {
         held.release()
@@ -91,18 +79,18 @@ for (const engine of engines) {
       try {
         await page.goto(url)
         const price = page.locator('[data-testid="detail"] dd').first()
-        assert.match(await price.innerText(), /101[,.]23/)
+        assert.equal(await price.innerText(), "101.23")
         provider.price("888.99")
         const [post, get] = await Promise.all([
           page.waitForResponse(res => res.url() === url && res.request().method() === "POST"),
           page.waitForResponse(res => res.url() === url && res.request().method() === "GET" && res.request().isNavigationRequest()),
-          page.getByRole("button", { name: "Actualizar cotización" }).click(),
+          page.getByRole("button", { name: "Refresh quote" }).click(),
         ])
         assert.equal(post.status(), 303)
         assert.equal(await post.headerValue("location"), url)
         assert.equal(get.status(), 200)
         assert.equal(page.url(), url)
-        assert.match(await price.innerText(), /888[,.]99/)
+        assert.equal(await price.innerText(), "888.99")
       } finally {
         provider.price("101.23")
         await page.close()
@@ -124,7 +112,7 @@ for (const engine of engines) {
         await page.locator('[data-trade-id="97"]').waitFor()
         assert.equal(page.url(), site.origin + detail)
         assert.equal(await page.evaluate(() => document === window.firstDocument), true)
-        assert.match(await page.locator('[data-testid="detail"] dd').first().innerText(), /101[,.]23/)
+        assert.equal(await page.locator('[data-testid="detail"] dd').first().innerText(), "101.23")
         assert.ok(requests.every(url => url.origin !== provider.origin))
         const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
           .map(entry => entry.name).filter(name => new URL(name).pathname.endsWith(".js")))
@@ -153,7 +141,7 @@ for (const engine of engines) {
       try {
         await page.goto(site.origin + detail)
         await page.locator(ready).waitFor({ state: "attached" })
-        const retry = page.getByRole("button", { name: "Reintentar operaciones", exact: true })
+        const retry = page.getByRole("button", { name: "Retry trades", exact: true })
         await retry.waitFor()
         provider.faults.delete("trades")
         const offset = provider.log.length

@@ -1,10 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createServer, preview } from "vite"
+import { createServer, preview, resolveConfig } from "vite"
 import { expect, it, vi } from "vitest"
 import { entryHost } from "../src/vite/EntryHost"
-import { dispatch, routerPlugin, startSsr, type RouterPluginOptions } from "../src/vite"
+import { adeptus, dispatch, routerPlugin, startSsr, type RouterPluginOptions } from "../src/vite"
 
 const fixture = async () => {
   const root = await mkdtemp(join(tmpdir(), "adeptus-http-"))
@@ -94,6 +94,39 @@ it("can leave documents to Vite's SPA fallback while mounting a nested API and p
   } finally {
     await close()
   }
+})
+
+it("serves declared API routes before the generated SPA fallback, even with a wildcard Accept", async ({ onTestFinished }) => {
+  const root = await fixture()
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  await rm(join(root, "index.html"))
+  await writeFile(join(root, "src/entry.client.ts"), "")
+  await writeFile(join(root, "src/entry.server.ts"), `
+    export const apiPrefixes = ["/reports"]
+    export const handleRequest = req => new URL(req.url).pathname.endsWith("missing") ? undefined : Response.json("data")
+    export const render = () => new Response("ssr")
+  `)
+  const vite = await createServer({
+    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus({ spaDev: true })],
+  })
+  try {
+    await vite.listen()
+    const base = vite.resolvedUrls!.local[0]
+    expect(await (await fetch(base + "reports")).json()).toBe("data")
+    expect(await (await fetch(base + "api/data")).json()).toBe("data")
+    expect((await fetch(base + "reports/missing")).status).toBe(404)
+    expect(await (await fetch(base + "profile")).text()).toContain("<!--router-view-->")
+  } finally {
+    await vite.close()
+  }
+})
+
+it("fails a Cloudflare build without the provider instead of shipping an unrendered shell", async () => {
+  expect(() => adeptus({ adapter: "cloudflare", output: "static" })).toThrow(/requires server output/)
+  await expect(resolveConfig({
+    configFile: false, plugins: [adeptus({ adapter: "cloudflare" })],
+  }, "build")).rejects.toThrow(/needs a Worker environment/)
 })
 
 it("can handle a download without an Accept header or an HTML shell", async () => {

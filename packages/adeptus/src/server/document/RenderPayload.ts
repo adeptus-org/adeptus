@@ -1,13 +1,15 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Filter, MutableHashSet, Option, Record, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, MutableHashSet, Option, Record, Schema } from "effect"
 import type { DataKey } from "../../core/Ids"
+import { DocumentPayload } from "../../screen/DocumentPayload"
 import { RenderId } from "../../renderer/Markers"
 import { inScript } from "../../renderer/Html"
-import { queryNameOfKey } from "../../core/query/Key"
+import { inputsOfRead } from "../../core/cache/CacheContract"
+import { disclosedKeys, observations } from "./PayloadDependencies"
 import type { DecodedMatch } from "../../core/route/Route"
 import type { DataContract } from "../../core/router/reads/Queries"
 import type { LevelRead } from "../../core/router/reads/Shapes"
-import { LateEntry, ServerPayload } from "../../core/ServerPayload"
-import { prepareDatum, type PreparedDatum, type PreparedEntry } from "./PayloadTiming"
+import { LateEntry, type ServerPayload } from "../../core/ServerPayload"
+import { sharedTiming, type PreparedEntry } from "./PayloadTiming"
 import type { InitialDatum, ShippedEntry } from "../../core/ServerPayload"
 import * as Store from "../../core/store/Store"
 import { holdsRedacted } from "../../core/redacted"
@@ -19,8 +21,10 @@ export const RenderIds = Context.Reference<{ readonly next: Effect.Effect<Render
 })
 
 /** The payload's JSON, safe in a `<script>`. */
-export const serializePayload = (payload: ServerPayload): string =>
-  inScript(JSON.stringify(Schema.encodeSync(ServerPayload)(withPublicJournal(payload))))
+export const serializeDocument = (payload: DocumentPayload): string =>
+  inScript(JSON.stringify(Schema.encodeSync(DocumentPayload)(withPublicJournal(payload))))
+
+export const serializePayload: (payload: ServerPayload) => string = serializeDocument
 
 /** A late entry's JSON, as safe in a `<script>` as the payload's. */
 export const serializeLate = (entry: LateEntry): string =>
@@ -79,64 +83,59 @@ type EncodedRead = { readonly entry: PreparedEntry; readonly data: unknown }
 
 /** Prepare the encoded value now and keep the read's timing until the document is emitted. */
 export const shipped = (
-  key: DataKey, query: DataContract, answer: Pick<Store.CacheRead, "data" | "lifetime" | "at" | "builtFrom">,
+  key: DataKey, query: DataContract, answer: Store.CacheRead,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
   Effect.map(successOf(query, answer.data), Option.map((result) => ({
-    entry: { ...entryOf(key, query, answer.lifetime, result, answer.builtFrom), at: answer.at },
+    entry: { ...entryOf(key, query, answer.lifetime, result, inputsOfRead(answer)), at: answer.at },
     data: answer.data,
   })))
 
-/** A key can represent several levels only if all drew the same revision
- * and agree on retention. Both delivery paths use this same snapshot. */
+/** A shared key must identify a single revision and value. All readers
+ * contribute their own storage restrictions and remaining lifetime. */
 export const sharedReads = (reads: ReadonlyArray<LevelRead>) => {
   const groups = Arr.groupBy(reads, read => read.key)
   return Record.filter(groups, group => {
     const [first] = group
     return group.every(read =>
-      read.keep === first.keep && read.version === first.version && Object.is(read.data, first.data))
+      read.version === first.version && Object.is(read.data, first.data))
   })
 }
 
 type SharedReads = ReturnType<typeof sharedReads>
 
+/** Each response must permit reuse, independently of what SSR retained. */
+const storable = (readers: Arr.NonEmptyReadonlyArray<LevelRead>) => readers.every(read => read.storable)
+
 export const branchEntry = (reads: SharedReads) =>
   ({ key, query }: { readonly key: DataKey; readonly query: DataContract }) =>
-    Option.match(Option.filter(Record.get(reads, key), ([first]) => first.keep), {
+    Option.match(Option.filter(Record.get(reads, key), storable), {
       onNone: () => Effect.succeedNone,
-      onSome: ([first]) => shipped(key, query, first),
+      onSome: readers => Effect.gen(function*() {
+        const [first] = readers
+        const encoded = yield* successOf(query, first.data)
+        const timing = sharedTiming(readers, yield* Clock.currentTimeMillis)
+        const dependencies = Arr.dedupe(readers.flatMap(read => read.inputs))
+        return Option.map(encoded, result => ({
+          entry: { ...entryOf(key, query, timing.lifetime, result, dependencies), ...timing },
+          data: first.data,
+        }))
+      }),
     })
 
-/** Exact keys known to be in the first payload even if a view cannot be drawn. */
-export const disclosedKeys = (payload: Pick<ServerPayload, "entries" | "pending">) =>
-  new Set<string>([...payload.entries, ...payload.pending].map(({ key }) => key))
-
-/** Only arguments already visible in this document can cross the wire. */
-export const observations = (inputs: ReadonlyArray<string>, disclosed: ReadonlySet<string>): Pick<InitialDatum, "observes"> => {
-  const [keys, hidden] = Arr.partition(inputs, Filter.fromPredicate((key: string) => disclosed.has(key)))
-  const queries = Arr.dedupe(Arr.getSomes(hidden.map(queryNameOfKey)))
-  const observes = Record.filter({ keys, queries }, Arr.isArrayNonEmpty)
-  return Bool.match(Record.isEmptyRecord(observes), {
-    onTrue: () => ({}),
-    onFalse: () => ({ observes }),
-  })
-}
-
-/** Encode unretained answers for the initial draw. Each reader contributes
- * its own invalidation inputs and can shorten the shared reuse window. */
+/** Encode private answers and observations without exposing hidden arguments. */
 export const onceAnswers = Effect.fnUntraced(function*(
   reads: SharedReads, branch: ReadonlyArray<Queried>, payload: Pick<ServerPayload, "entries" | "pending">,
-): Effect.fn.Return<ReadonlyArray<PreparedDatum>> {
+): Effect.fn.Return<ReadonlyArray<InitialDatum>> {
   const cached = new Set(payload.entries.map(entry => entry.key))
-  const candidates = Object.values(reads).filter(([first]) => !first.keep && !cached.has(first.key))
+  const candidates = Object.values(reads).filter(group => !storable(group) && !cached.has(group[0].key))
   const answers = Arr.getSomes(yield* Effect.forEach(candidates, readers => {
     const [first] = readers
     return Option.match(Arr.findFirst(branch, level => level.at.route.id === first.routeId), {
       onNone: () => Effect.succeedNone,
       onSome: ({ query }) => Effect.gen(function*() {
         const encoded = yield* encodedSuccess(query, first.data)
-        const now = yield* Clock.currentTimeMillis
         return Option.map(encoded, value => ({
-          datum: prepareDatum({ key: first.key, query: query.source.definition.name, value }, readers, now),
+          datum: { key: first.key, query: query.source.definition.name, value },
           inputs: Arr.dedupe(readers.flatMap(read => read.inputs)),
         }))
       }),
@@ -144,7 +143,6 @@ export const onceAnswers = Effect.fnUntraced(function*(
   }))
 
   const disclosed = disclosedKeys(payload)
-  for (const entry of payload.entries) for (const key of entry.builtFrom ?? []) disclosed.add(key)
   for (const { datum } of answers) disclosed.add(datum.key)
   return answers.map(({ datum, inputs }) => ({ ...datum, ...observations(inputs, disclosed) }))
 })

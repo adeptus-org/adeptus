@@ -33,7 +33,7 @@ async function direct(browser, site, provider) {
     const visiblePrice = await page.locator(price).first().innerText()
     const evidence = finish()
     assert.equal(response.status(), 200)
-    assert.match(visiblePrice, /101[,.]23/)
+    assert.equal(visiblePrice, "101.23")
     assert.equal(evidence.browserRequests.filter((req) => req.destination === "provider").length, 0)
     return { http: response.status(), visiblePrice, ...evidence }
   } finally { await page.close() }
@@ -102,7 +102,7 @@ async function retryTrades(browser, site, provider) {
   provider.faults.set("trades", 503)
   try {
     await page.goto(site + detail)
-    const retry = page.getByRole("button", { name: "Reintentar operaciones", exact: true })
+    const retry = page.getByRole("button", { name: "Retry trades", exact: true })
     await retry.waitFor()
     await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
     provider.faults.clear()

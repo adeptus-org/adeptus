@@ -1,12 +1,9 @@
 import { defineConfig } from "vite-plus"
-import { routerPlugin } from "@adeptus/core/vite"
-import { devtoolsBridge } from "@adeptus/devtools/vite"
+import { adeptus } from "@adeptus/core/vite"
 import { orbitLivePlugin } from "./src/live/server"
 
-export default defineConfig(({ command, mode }) => ({
-  html: { cspNonce: command === "build" ? "__ROUTER_NONCE__" : undefined },
-  build: { outDir: "dist/client" },
+export default defineConfig(({ mode }) => ({
   optimizeDeps: { exclude: ["@ui-sdk/core"] },
-  plugins: [orbitLivePlugin(), devtoolsBridge(), routerPlugin({ ssr: mode !== "csr", apiPrefixes: ["/lab-api"] })],
+  plugins: [orbitLivePlugin(), adeptus({ devtools: true, spaDev: mode === "csr", apiPrefixes: ["/lab-api"] })],
   test: { include: ["test/**/*.test.ts"] },
 }))

@@ -12,6 +12,8 @@ import type { RouterEvent } from "./Event"
  */
 export interface RouterJournal {
   readonly enabled: boolean
+  /** Explicit local DevTools opt-in for enhanced server form timings. */
+  readonly actionTimings?: boolean
   readonly record: (event: RouterEvent) => void
 }
 

@@ -1,125 +1,112 @@
 # Adeptus
 
-Adeptus is a full-stack TypeScript framework for Effect. Define typed routes, load their data with Effect, render the first page on the server, and continue navigating in the browser.
+[![CI](https://github.com/adeptus-org/adeptus/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/adeptus-org/adeptus/actions/workflows/check.yml)
+[![npm](https://img.shields.io/npm/v/%40adeptus%2Fcore.svg)](https://www.npmjs.com/package/@adeptus/core)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The [quick start](http://localhost:5178/docs/quick-start) includes a standalone two-page app. The framework packages use the `@adeptus` npm scope. Install the downloadable archives until the packages are published.
+Adeptus is a full-stack TypeScript framework for building websites and web apps with [Effect](https://effect.website/) and [Vite](https://vite.dev/).
 
-## Documentation
+Define each page once—its URL, typed data loader, and HTML view. On a direct visit, the server renders HTML immediately. On subsequent clicks, Adeptus keeps the current page interactive until the next one is ready, then updates the URL and view together.
 
-The [English documentation site](examples/docs/) is itself an Adeptus app. Run it from the workspace root with Node.js 24.22.0.
+[Quick start](#quick-start) · [Core guide](packages/adeptus/README.md) · [Packages](#packages) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
+
+## Why Adeptus
+
+- **Typed end to end.** Route params, links (`page.href`), loaders, queries, and actions are type-checked from the same page definition.
+- **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
+- **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
+- **No heavy UI runtime required.** Ships a lightweight template renderer and optional headless controls (`@adeptus/ui`) without requiring React.
+- **Built-in observability.** Trace requests, caching, and navigation transitions across server and browser with `@adeptus/devtools`.
+
+## Quick start
+
+Scaffold a new project:
 
 ```sh
-npm ci
-npm run dev:docs
-```
-
-Open the [documentation](http://localhost:5178/) and [download Trail notes](http://localhost:5178/downloads/trail-notes-0.1.0.tgz). From your downloads directory, run the following commands.
-
-```sh
-mkdir trail-notes
-tar -xzf trail-notes-0.1.0.tgz -C trail-notes --strip-components=1
-cd trail-notes
+npm create adeptus@latest my-app -- --template app
+cd my-app
 npm install
 npm run dev
 ```
 
-Explore [typed routes](http://localhost:5178/docs/routes), [components](http://localhost:5178/docs/components), [queries](http://localhost:5178/docs/data-loading), [forms](http://localhost:5178/docs/actions) and [server rendering](http://localhost:5178/docs/server-rendering). The [API reference](http://localhost:5178/docs/api-reference) includes downloads for `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools`. The [private pilot guide](docs/piloto-adopcion.md) exercises a session-scoped read and a form submission in a separate application.
+> Tested on Node.js 24+ with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
-To preview the static build in `examples/docs/dist`, run `npm run build:docs` followed by `npm run preview:docs` from the workspace root.
+Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled—you still get **Notes for Calima** and a working **All trails** link.
 
-The [package README](packages/adeptus/README.md) lists the public imports for the core, browser and server adapters, templates, and optional Vite development server. The [earlier implementation guide in Spanish](docs/guia-del-router.md) covers the route lifecycle, services, and hydration in depth.
+Open `src/app.ts` in your new project to start editing. The starter already wires up the Vite plugin, browser entry, and server entry.
 
-## Working in the repository
+## Your first page
 
-Use the Node.js version in `.node-version`. This monorepo uses npm workspaces for the three framework packages and the example apps. It pins VoidZero’s Vite+ toolchain. To build and verify a fresh checkout, run the following commands from the root.
+Replace `src/app.ts` with this minimal two-page app:
 
-```sh
-npm ci
-npm exec -- playwright install chromium webkit
-npm run build
-npm run check
-npm run qa:docs
-npm run qa:package
+```ts
+import { Effect, Schema } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  ssr: true,
+  dataSchema: Schema.String,
+  head: page => ({ title: page.data }),
+  view: (page, { el }) =>
+    el("article", {},
+      el("h1", {}, page.data),
+      el("a", { href: "/" }, "All trails"),
+    ),
+})
+
+const home = Page.define({
+  path: "/",
+  view: (page, { el }) =>
+    el("a", { href: page.href(trail, { name: "Calima" }) }, "Calima"),
+})
+
+export const app = App.define({ pages: [home, trail] })
 ```
 
-Installation builds the framework. `npm run build` rebuilds the package and its example apps. `npm run check` runs lint, TypeScript, and Vitest. `npm run qa:docs` checks the built pages, links, downloads and client navigation in Chromium and WebKit. `npm run qa:package` creates a tarball, verifies its public exports in an external consumer, and builds each workspace example in a separate directory against that tarball.
+What this gives you out of the box:
 
-Run Vite+ commands through `npm exec -- vp`. When editing the framework alongside an app, keep the package build running in a second terminal.
+- **Type-safe links:** Change `"Calima"` to `"Dapa"`—TypeScript validates the params passed to `page.href`, and the loader result feeds both the heading and `<title>`.
+- **Safe hydration:** `dataSchema` defines the exact payload the server is allowed to send to the browser.
+- **Per-request server services:** Keep databases, tokens, and write operations in server layers—see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them).
 
-```sh
-npm run dev --workspace @adeptus/core
-```
+## Choose a template
 
-## Example applications
+Pass a template name to `--template`, or run `npm create adeptus@latest` to pick interactively:
 
-| Project | What to try | Command from the workspace root | Local preview |
-| --- | --- | --- | --- |
-| [Playground](examples/playground/) | Typed navigation, nested layouts and actions on your own copy of the catalog | `npm run dev:ssr` | [Project catalog](http://localhost:5174/) |
-| [Market](examples/market/) | Live market data, server rendering, and streamed resources | `npm run dev:ssr --workspace @adeptus-example/market` | [Markets](http://localhost:5176/public-demo/) |
-| [Órbita](examples/orbit/README.md) | Compare SSR and CSR, reorder streamed responses, test HTTP caches and edit shared state over WebSockets alongside SSE telemetry | `npm run dev:orbit` | [Local monitor](http://localhost:5180/) |
-| [Switchyard Supply](examples/supply/README.md) | A catalog and carousel, hydration, and an external API on Cloudflare | `SUPPLY_LOCAL_API=1 npm run dev:supply` | [Product page](http://127.0.0.1:5183/products/survey-compass) |
-| [Documentation](examples/docs/) | Prerendered guides and client-side navigation | `npm run dev:docs` | [Quick start](http://localhost:5178/docs/quick-start) |
+| Template | What you get | After `npm run build` |
+| --- | --- | --- |
+| `app` | Server-rendered pages with client-side navigation | Run `npm start` on Node.js |
+| `static` | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host |
+| `spa` | Browser-only application | Serve `dist/` with an `index.html` fallback |
+| `cloudflare` | Cloudflare Worker with static assets | Check the Worker name and run `npm run deploy` |
 
-Each example has its own package manifest, Vite configuration, and scripts. npm links its `@adeptus/core` dependency to the local package. To try the framework outside the workspace before publication, run `npm pack --workspace @adeptus/core` from the root and install the resulting tarball alongside Effect 4 in the consuming app.
+Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
-To deploy one example to its Cloudflare Workers using a local release, run these commands from the repository root with an authenticated `cf` CLI.
+## Packages
 
-```sh
-npm pack --workspace @adeptus/core
-npm run deploy:demo -- supply ./adeptus-core-0.1.0.tgz
-```
+| Package | Description |
+| --- | --- |
+| [`@adeptus/core`](packages/adeptus) | Core router, typed pages, SSR, streaming, caching, template renderer, and Vite plugin. |
+| [`@adeptus/ui`](packages/adeptus-ui) | Headless, accessible UI controls built for Adeptus templates. |
+| [`@adeptus/devtools`](packages/adeptus-devtools) | Development panel for inspecting navigation, data loading, and server-to-browser traces. |
+| [`create-adeptus`](packages/create-adeptus) | CLI scaffolder for new Adeptus projects. |
 
-Use `docs`, `market`, `playground` or `supply` as the first argument. Check the target Worker names in each Cloudflare configuration before deploying. Renaming a local project does not move an existing Worker or its data. The command installs the archive in an isolated copy of the app, verifies its integrity and runs that app's deployment. Supply deploys its catalog API before the storefront.
+## Examples
 
-### Verify the examples
+| Example | What it demonstrates |
+| --- | --- |
+| [Playground](examples/playground) | Edit a project and preserve draft state while navigating between pages. |
+| [Market](examples/market) | Stream live trades into a page after the initial HTML arrives. |
+| [Supply](examples/supply) | End-to-end storefront request from the browser to a Cloudflare API. |
+| [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. |
+| [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. |
+| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. |
 
-```sh
-npm run e2e
-npm run qa:public
-npm run qa:stream
-npm run qa:orbit
-npm run qa:supply
-```
+## Contributing
 
-`npm run qa:public:live` exercises the live Coinbase services. The [Supply guide](examples/supply/README.md) explains how to test its two Workers.
+Found a bug or a confusing step in the docs? [Open an issue](https://github.com/adeptus-org/adeptus/issues/new) with what you tried and what you expected. See [CONTRIBUTING.md](CONTRIBUTING.md) to run the examples and test suite locally.
 
-## Market demo and Next.js comparison
-
-Both implementations read public Coinbase Exchange data. Open `/public-demo/` for the catalog, `/public-demo/item/BTC-USD` for market statistics and the five latest trades, or `/public-demo/live/BTC-USD` for the WebSocket ticker. The catalog filter uses data already loaded in memory. Refresh buttons fetch the latest public data.
-
-```sh
-npm ci
-npm ci --prefix examples/next-market
-npx playwright install chromium webkit
-```
-
-Run each development server in its own terminal.
-
-```sh
-npm run dev:public                                      # Adeptus at http://localhost:5173/public-demo/
-npm run dev:ssr --workspace @adeptus-example/market # Market SSR at http://localhost:5176/public-demo/
-npm --prefix examples/next-market run dev               # Next.js at http://localhost:3000/public-demo/
-```
-
-```sh
-npm run qa:public          # Browser scenarios with controlled responses and failures
-npm run qa:public:live     # Adeptus REST, ticker, and hydration against Coinbase
-npm run qa:compare         # Shared contracts and paired benchmarks of production builds
-npm run qa:compare:live    # Both production builds against Coinbase in Chromium and WebKit
-```
-
-The comparison starts and stops its own servers. It writes samples and per-scenario observations to `docs/qa/benchmark.json`. Set `QA_PAIRS` to change the number of pairs and `QA_OUTPUT` to change the destination. Live Coinbase runs write to `docs/qa/live.json`. [QA and benchmark report](docs/qa/informe.md) · [Cross-framework test matrix](docs/qa/matriz-portable.md) · [Project test matrix](docs/qa-existing-matrix.md)
-
-The [Next.js comparison notes](docs/qa/lecciones-nextjs-para-adeptus.md) describe the proposed improvements for Adeptus, the cases that motivated them, and how to test each change.
-
-## Remix 3 comparison
-
-The Remix version of the market app uses SSR, a `Frame` for trades that arrive after the initial response, and a subscription to the Coinbase ticker. Run the following commands from the workspace root to serve the [Remix demo on port 3103](http://localhost:3103/public-demo/).
-
-```sh
-npm ci --prefix examples/remix-market
-npm run build --prefix examples/remix-market
-npm start --prefix examples/remix-market
-```
-
-With the Playwright browsers installed, including Firefox, run `QA_FIREFOX=1 npm run qa:compare:remix` for the shared contracts and paired benchmark. Run `QA_FIREFOX=1 npm run qa:compare:remix:live` to test both apps against Coinbase. [Adeptus and Remix 3 results](docs/qa/comparativa-remix3.md) · [Cross-framework test matrix](docs/qa/matriz-portable.md)
+[MIT](LICENSE) © 2026 Felipe Janer

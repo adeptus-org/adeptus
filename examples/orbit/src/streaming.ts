@@ -11,28 +11,28 @@ import { labHeading } from "./lab-heading"
 
 const modes: readonly [Scenario, string][] = [
   ["normal", "Normal"],
-  ["reverse", "Frecuencia rápida"],
-  ["once", "Entrega única"],
-  ["client", "Solo cliente"],
-  ["cacheable", "Con caché"],
-  ["zero", "Vigencia cero"],
-  ["random", "Aleatoria"],
-  ["slow", "Red lenta"],
-  ["fault", "Fallo parcial"],
+  ["reverse", "Fast frequency"],
+  ["once", "Deliver once"],
+  ["client", "Client only"],
+  ["cacheable", "Cached"],
+  ["zero", "Zero freshness"],
+  ["random", "Random"],
+  ["slow", "Slow network"],
+  ["fault", "Partial failure"],
 ]
 
 const hints = {
-  normal: "Compara el tiempo del sensor con su primera aparición en el DOM.",
+  normal: "Compare the sensor’s response time with its first appearance in the DOM.",
   reverse:
-    "SSR descubre no-store al leer Frecuencia. Compara el inicio de la petición del navegador con el fin del HTML.",
-  once: "Con SSR, Frecuencia puede viajar en el HTML de esta visita. La respuesta no-store se vuelve a pedir al regresar.",
+    "SSR discovers no-store when reading Frequency. Compare the start of the browser request with the end of the HTML stream.",
+  once: "SSR can include Frequency in this visit’s HTML. The browser requests the no-store response again when you return.",
   client:
-    "El servidor deja Frecuencia pendiente. La lectura empieza en el navegador, incluso al abrir la página con SSR.",
-  cacheable: "Mismas latencias que Frecuencia rápida. La única diferencia es la vigencia de 8 s.",
-  zero: "Mismas latencias. El resultado puede viajar en un parche y estar vencido al hidratar.",
-  random: "Las latencias cambian con cada nueva ejecución. La misma URL permite repetirlas.",
-  slow: "Cambia de escenario antes de que llegue Frecuencia para probar la cancelación.",
-  fault: "Temperatura falla. Comprueba que las demás regiones se resuelvan por separado.",
+    "The server leaves Frequency pending. The browser starts the read, even on a server-rendered page.",
+  cacheable: "Same delays as Fast frequency, with an 8-second freshness window.",
+  zero: "Same delays. The result may arrive in a patch and already be stale at hydration.",
+  random: "Each run uses different delays. Reopen the same URL to repeat them.",
+  slow: "Switch scenarios before Frequency arrives to test cancellation.",
+  fault: "Temperature fails. Check that the other regions resolve independently.",
 } satisfies Record<Scenario, string>
 
 const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon, policy: string, info: string) => {
@@ -44,7 +44,7 @@ const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon,
         "section",
         { class: "card packet pending", "data-sensor": sensor, "data-packet": "loading" },
         head(),
-        ui.el("div", { class: "skeletons", role: "status" }, "Esperando respuesta…"),
+        ui.el("div", { class: "skeletons", role: "status" }, "Waiting for a response…"),
         tail(),
       ),
     ready: (p: Packet) =>
@@ -61,8 +61,8 @@ const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon,
         "section",
         { class: "card packet error", "data-sensor": sensor, "data-packet": "error" },
         head(),
-        ui.el("strong", {}, "Sin datos"),
-        ui.el("div", { role: "alert" }, icon(ui, "warn", 16), "Fallo del sensor"),
+        ui.el("strong", {}, "No data"),
+        ui.el("div", { role: "alert" }, icon(ui, "warn", 16), "Sensor failure"),
         tail(),
       ),
   }
@@ -96,7 +96,7 @@ export const streamingView = Page.template(streaming, (page, ui) => {
       ui.el(
         "p",
         { class: "mode-hint" },
-        "Ejecución ",
+        "Run ",
         run,
         " · ",
         hints[mode],
@@ -105,8 +105,8 @@ export const streamingView = Page.template(streaming, (page, ui) => {
           "strong",
           {},
           import.meta.env.MODE === "csr"
-            ? "Este servidor usa CSR."
-            : "Al cambiar de escenario, recarga para probar SSR.",
+            ? "This server uses CSR."
+            : "Reload after switching scenarios to test SSR.",
         ),
       ),
     ),
@@ -115,28 +115,28 @@ export const streamingView = Page.template(streaming, (page, ui) => {
       { class: "packet-row" },
       ui.stream(
         page.resources.attitude,
-        packet(ui, "attitude", "Inclinación", "globe", "staleTime · 60 s", inclination + " ms simulados"),
+        packet(ui, "attitude", "Inclination", "globe", "staleTime · 60 s", inclination + " ms simulated"),
       ),
       ui.stream(
         page.resources.thermal,
-        packet(ui, "thermal", "Temperatura", "waves", "max-age=8, must-revalidate", temp + " ms simulados"),
+        packet(ui, "thermal", "Temperature", "waves", "max-age=8, must-revalidate", temp + " ms simulated"),
       ),
       ui.stream(
         page.resources.spectrum,
-        packet(ui, "spectrum", "Frecuencia", "signal", policy, frequency + " ms simulados"),
+        packet(ui, "spectrum", "Frequency", "signal", policy, frequency + " ms simulated"),
       ),
     ),
     Waterfall(ui, { key: mode + "-" + run, run: mode + "-" + run }),
     ui.el(
       "details",
       { class: "card timing-source" },
-      ui.el("summary", {}, "Ver el código de entrega de los recursos", ui.el("code", {}, "timing/resources.ts")),
+      ui.el("summary", {}, "View resource delivery code", ui.el("code", {}, "timing/resources.ts")),
       ui.el("pre", { tabindex: 0 }, ui.el("code", {}, resourceSource.trim())),
     ),
     ui.el(
       "details",
       { class: "card timing-source" },
-      ui.el("summary", {}, "Ver el código de latencias y caché", ui.el("code", {}, "timing/delays.ts")),
+      ui.el("summary", {}, "View timing and cache code", ui.el("code", {}, "timing/delays.ts")),
       ui.el("pre", { tabindex: 0 }, ui.el("code", {}, timingSource.trim())),
     ),
     ui.el(
@@ -145,13 +145,13 @@ export const streamingView = Page.template(streaming, (page, ui) => {
       ui.el(
         "p",
         {},
-        "Para repetir las mismas claves, abre Operaciones y vuelve con Atrás. Nueva ejecución cambia las claves.",
+        "To reuse the same keys, open Operations and go Back. New run creates fresh keys.",
       ),
       ui.when(mode === "fault", () =>
         ui.el(
           "a",
           { class: "orb-btn", href: href("normal", next), "data-router-link": "recover" },
-          "Restablecer sensores",
+          "Reset sensors",
         ),
       ),
     ),

@@ -11,15 +11,15 @@ const choose = (ui: Tools, selection: Partial<Settings>) =>
 const policyList = (ui: Tools, model: Model) =>
   ui.el(
     "aside",
-    { class: "probe-panel probe-catalog", "aria-label": "Política de respuesta" },
-    ui.el("h2", {}, icon(ui, "layers"), "Políticas de respuesta"),
+    { class: "probe-panel probe-catalog", "aria-label": "Response policy" },
+    ui.el("h2", {}, icon(ui, "layers"), "Response policies"),
     select(
       ui,
-      "Política",
+      "Policy",
       Policy,
       model.policy,
       (policy) => choose(ui, { policy }),
-      "Política de respuesta",
+      "Response policy",
       (id) => policies[id].label,
     ),
     ui.el(
@@ -43,11 +43,11 @@ const policyList = (ui: Tools, model: Model) =>
     ),
   )
 
-const targets = { proxy: "Proxy compartido", browser: "Navegador" }
+const targets = { proxy: "Shared proxy", browser: "Browser" }
 const targetPicker = (ui: Tools, model: Model) =>
   ui.el(
     "div",
-    { class: "probe-switch", role: "group", "aria-label": "Destino de la consulta" },
+    { class: "probe-switch", role: "group", "aria-label": "Request target" },
     ...Target.literals.map((target) =>
       ui.el(
         "button",
@@ -69,7 +69,7 @@ const select = <const A extends readonly string[]>(
   values: Schema.Literals<A>,
   selected: A[number],
   change: (next: A[number]) => Effect.Effect<void>,
-  label = "Modo de solicitud",
+  label = "Request mode",
   format: (value: A[number]) => string = (value) => value,
 ) =>
   ui.el(
@@ -131,7 +131,7 @@ const requestOptions = (ui: Tools, model: Model) =>
         on: { click: () => run(ui.state, "once") },
       },
       icon(ui, "play", 15),
-      "Consultar",
+      "Read",
     ),
     ui.el(
       "button",
@@ -140,7 +140,7 @@ const requestOptions = (ui: Tools, model: Model) =>
         "data-cache-run": "twice",
         on: { click: () => run(ui.state, "twice") },
       },
-      "Comparar ×2",
+      "Compare ×2",
     ),
   )
 
@@ -155,7 +155,7 @@ const controls = (ui: Tools, model: Model) => {
     ui.el(
       "div",
       { class: "probe-heading" },
-      ui.el("h2", {}, icon(ui, "streams"), "Solicitud"),
+      ui.el("h2", {}, icon(ui, "streams"), "Request"),
       targetPicker(ui, model),
     ),
     ui.el(
@@ -169,7 +169,7 @@ const controls = (ui: Tools, model: Model) => {
           {},
           policy.control ? "Cache-Control: " : model.policy === "expires" ? "Expires: " : "Last-Modified: ",
         ),
-        policy.control || (model.policy === "expires" ? "+15 s" : "sin vencimiento explícito"),
+        policy.control || (model.policy === "expires" ? "+15 s" : "no explicit expiration"),
         ui.when(model.policy === "vary", () => ui.el("b", {}, " · Vary: Accept-Language")),
         ui.when(model.policy === "modified", () => ui.el("b", {}, " · Last-Modified")),
       ),
@@ -183,9 +183,9 @@ const controls = (ui: Tools, model: Model) => {
         "div",
         { class: "probe-health", "data-failed": String(failed) },
         icon(ui, "db", 16),
-        "Origen v",
+        "Origin v",
         version,
-        ui.el("span", {}, failed ? "Error 503" : "Disponible"),
+        ui.el("span", {}, failed ? "Error 503" : "Available"),
       ),
       ui.el(
         "button",
@@ -196,7 +196,7 @@ const controls = (ui: Tools, model: Model) => {
           on: { click: () => run(ui.state, "publish") },
         },
         icon(ui, "plus", 15),
-        "Publicar v",
+        "Publish v",
         version + 1,
       ),
       ui.el(
@@ -207,7 +207,7 @@ const controls = (ui: Tools, model: Model) => {
           on: { click: () => run(ui.state, action) },
         },
         icon(ui, failed ? "refresh" : "warn", 15),
-        failed ? "Restaurar origen" : "Simular fallo",
+        failed ? "Restore origin" : "Simulate failure",
       ),
     ),
     ui.when(Boolean(model.error), () => ui.el("p", { role: "alert" }, model.error)),
@@ -235,7 +235,7 @@ const row = (ui: Tools, item: Row, selected: boolean) => {
         "button",
         {
           type: "button",
-          "aria-label": "Detalles de lectura " + item.number,
+          "aria-label": "Details for read " + item.number,
           "aria-pressed": String(selected),
           on: { click: focus },
         },
@@ -263,9 +263,9 @@ const row = (ui: Tools, item: Row, selected: boolean) => {
 }
 
 const representation: Record<Row["representation"], string> = {
-  new: "Nueva",
-  reused: "Reutilizada",
-  unobserved: "Sin evidencia suficiente",
+  new: "New",
+  reused: "Reused",
+  unobserved: "Insufficient evidence",
 }
 
 const detail = (ui: Tools, item: Row) =>
@@ -275,7 +275,7 @@ const detail = (ui: Tools, item: Row) =>
     ui.el(
       "h3",
       {},
-      "Lectura #",
+      "Read #",
       item.number,
       ui.when(item.body !== null, () =>
         ui.el("span", {}, item.body?.station ?? "", " · ", item.body?.signal ?? "", " dBm"),
@@ -286,7 +286,7 @@ const detail = (ui: Tools, item: Row) =>
       {},
       ui.el("dt", {}, "GET"),
       ui.el("dd", {}, item.url),
-      ui.el("dt", {}, "Representación"),
+      ui.el("dt", {}, "Representation"),
       ui.el("dd", { "data-cache-representation": item.representation }, representation[item.representation]),
       ui.when(item.policy === "vary", () =>
         ui.fragment(ui.el("dt", {}, "Accept-Language"), ui.el("dd", {}, item.language)),
@@ -302,9 +302,9 @@ const detail = (ui: Tools, item: Row) =>
     ui.el(
       "p",
       {},
-      "Origen muestra la respuesta registrada para este intento. Un guion indica que no se pudo confirmar una petición al origen.",
+      "Origin shows the response recorded for this attempt. A dash means the lab couldn’t confirm a request to the origin.",
       ui.when(item.target === "proxy", () =>
-        ui.text(" El proxy evalúa x-orbit-policy. El navegador recibe no-store para aislar esa medición."),
+        ui.text(" The proxy evaluates x-orbit-policy. The browser receives no-store to isolate that measurement."),
       ),
     ),
   )
@@ -316,13 +316,13 @@ const journal = (ui: Tools, model: Model) =>
     ui.el(
       "div",
       { class: "probe-heading" },
-      ui.el("h2", {}, icon(ui, "waves"), "Registro HTTP"),
+      ui.el("h2", {}, icon(ui, "waves"), "HTTP log"),
       ui.el(
         "span",
         { role: "status" },
         model.busy
-          ? "Consultando…"
-          : (model.history[0]?.number ?? 0) + " consultas · " + (model.report?.reads ?? 0) + " en origen",
+          ? "Reading…"
+          : (model.history[0]?.number ?? 0) + " requests · " + (model.report?.reads ?? 0) + " at origin",
       ),
       ui.el(
         "button",
@@ -342,7 +342,7 @@ const journal = (ui: Tools, model: Model) =>
           },
         },
         icon(ui, "refresh", 15),
-        "Reiniciar",
+        "Reset",
       ),
     ),
     ui.when(model.history.length === 0, () =>
@@ -350,7 +350,7 @@ const journal = (ui: Tools, model: Model) =>
         "div",
         { class: "probe-empty" },
         icon(ui, "streams", 26),
-        ui.el("p", {}, "Pulsa «Comparar ×2» para contrastar dos lecturas de la misma URL."),
+        ui.el("p", {}, "Choose Compare ×2 to compare two reads of the same URL."),
       ),
     ),
     ui.when(model.history.length > 0, () =>
@@ -359,14 +359,14 @@ const journal = (ui: Tools, model: Model) =>
         { class: "probe-table-scroll" },
         ui.el(
           "table",
-          { "aria-label": "Últimas 30 consultas" },
+          { "aria-label": "Last 30 requests" },
           ui.el(
             "thead",
             {},
             ui.el(
               "tr",
               {},
-              ...["ID", "Política", "Origen", "Cliente", "Versión", "Resultado", "Tiempo"].map((label) =>
+              ...["ID", "Policy", "Origin", "Client", "Version", "Result", "Time"].map((label) =>
                 ui.el("th", {}, label),
               ),
             ),
@@ -388,7 +388,7 @@ export const CacheLab = Page.component({ name: "CacheLab", state: initial }, (_p
       class: "cache-lab",
       disabled: model.busy,
       "aria-busy": String(model.busy),
-      "aria-label": "Pruebas de caché HTTP",
+      "aria-label": "HTTP cache experiments",
     },
     policyList(ui, model),
     ui.el("div", { class: "probe-main" }, controls(ui, model), journal(ui, model)),

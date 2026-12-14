@@ -1,6 +1,6 @@
 import type { Effect, Option } from "effect"
 import type { ViewUnavailable } from "../../core/errors"
-import type { AnyRoute, ErrorOf } from "../../core/route/Route"
+import type { AnyRoute, IdOf, ErrorOf } from "../../core/route/Route"
 import type { AnyFrameProps, AnyReadyProps, DescribedView, DomView, Draw, ErrorViewProps, FrameProps, ReadyProps, ServerProps, View, ViewTools } from "../../renderer/view/View"
 import type { AnyHeadSpec } from "../page/Head"
 import type { Motion, MotionInput } from "../page/Motion"
@@ -92,7 +92,7 @@ export interface RouteViews<R extends AnyRoute, T extends ViewTools = ViewTools>
 }
 
 /** One entry per route of the tree, layouts included, by the route's id. */
-export type ViewsTable<Rt extends AnyRoute, T extends ViewTools = ViewTools> = { readonly [R in Rt as R["id"]]: RouteViews<R, T> }
+export type ViewsTable<Rt extends AnyRoute, T extends ViewTools = ViewTools> = { readonly [R in Rt as IdOf<R>]: RouteViews<R, T> }
 
 /** Loaded slots share the lifetime of one mounted table. */
 export interface DrawnSlots<Ready, Frame, Failure> {

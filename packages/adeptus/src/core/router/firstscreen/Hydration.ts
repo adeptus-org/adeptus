@@ -1,9 +1,10 @@
-import { Array as Arr, Clock, Effect, Match as Matching, MutableRef, Option, Scope, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Filter, Match as Matching, MutableRef, Option, Scope, Stream } from "effect"
 import * as Query from "../../query/Query"
 import type { Chain } from "../../route/Route"
 import { isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
+import { tagOf } from "../../query/Key"
 import { SessionIdentity } from "../../Session"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
@@ -13,6 +14,22 @@ import type { Found } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { Lifetimes } from "../session/Generations"
 import { lateDelivery, ShippedAnswers } from "./Shipped"
+
+/** The sender may have kept nothing. A lifetime still gives the receiving
+ * cache the same choice as for any other successful read. Hidden inputs
+ * cross the wire as query names and invalidate by family until a local read. */
+const forClient = (payload: Hydrate): Hydrate => {
+  const [reusable, once] = Arr.partition(payload.initialData ?? [], Filter.fromPredicate((datum: InitialDatum) => datum.storable === true))
+  const entries = reusable.map((datum): ShippedEntry => ({
+    key: datum.key,
+    query: datum.query,
+    lifetime: datum.lifetime,
+    ...(datum.becameStale && { becameStale: true }),
+    builtFrom: [...(datum.observes?.keys ?? []), ...(datum.observes?.queries ?? []).map(tagOf)],
+    result: { _tag: "Success", value: datum.value },
+  }))
+  return { ...payload, entries: [...payload.entries, ...entries], initialData: once }
+}
 
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
@@ -130,7 +147,7 @@ export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>,
 
   // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
   for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === MutableRef.get(identity)))) {
-    yield* Effect.when(adoptFirst(shipped), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
+    yield* Effect.when(adoptFirst(forClient(shipped)), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
     for (const delivery of Option.toArray(lateDelivery(shipped))) yield* reserveLate(shipped, delivery)
   }
 })

@@ -5,7 +5,7 @@ export const Group = (ui: Page.TemplateUI, first: Page.TemplateNode, second: Pag
   ui.el(
     "article",
     { class: "orbit-group" },
-    ui.el("span", { role: "status" }, "Esperando ambas lecturas…"),
+    ui.el("span", { role: "status" }, "Waiting for both readings…"),
     first,
     second,
   )

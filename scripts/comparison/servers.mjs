@@ -76,7 +76,10 @@ export async function effectSite(upstream) {
     const define = upstream ? { "import.meta.env.VITE_MARKET_REST_ORIGIN": JSON.stringify(upstream) } : {}
     const client = join(out, "client")
     const dist = join(out, "server")
-    await build({ root, define, logLevel: "warn", build: { outDir: client, emptyOutDir: true } })
+    await build({
+      root, configFile: false, define, logLevel: "warn", html: { cspNonce: "__ROUTER_NONCE__" },
+      build: { outDir: client, emptyOutDir: true },
+    })
     await build({
       root, configFile: false, define, logLevel: "warn",
       build: { ssr: join(root, "src/entry.server.ts"), outDir: dist, emptyOutDir: true,

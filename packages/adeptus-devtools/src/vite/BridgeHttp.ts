@@ -71,6 +71,7 @@ export const serveTab = (
     Match.when("GET /test", () => {
       res.statusCode = 200
       res.setHeader("content-type", "text/plain; charset=utf-8")
+      res.setHeader("cache-control", "no-store")
       res.end(Replay.toVitest(store.getRecording()))
     }),
     Match.when("POST /command", () =>

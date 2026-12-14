@@ -30,7 +30,7 @@ export function observeMarket(running: App<RoutesOfApp<typeof app>>, root: HTMLE
   const payload = readPayload(document.getElementById("router-state")?.textContent)
   const entry = payload.pending.find(({ query }) => query === MarketTrades.definition.name)
   if (!entry || !payload.rendered || payload.routeId !== detail.id ||
-    payload.href !== location.pathname + location.search) throw new Error("El estado del servidor no corresponde a esta ficha.")
+    payload.href !== location.pathname + location.search) throw new Error("The server state does not match this market.")
   const snapshot = () => {
     const screen = running.snapshot().screen
     const resource = screen._tag === "Ready" && screen.routeId === detail.id ? screen.resources.trades : undefined

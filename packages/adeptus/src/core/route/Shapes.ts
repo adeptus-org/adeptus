@@ -27,7 +27,7 @@ export type CacheKeyError = InvalidQueryArgs | AsyncQueryKey | QueryKeyDefect
  * address loads, with no address of its own. The app's tree (`Route.tree`) gives it its
  * path and its place. */
 export interface AnyRoute extends RouteDescriptor {
-  readonly id: RouteId
+  readonly id: RouteId | undefined
   readonly params: ParamsSchema | undefined
   readonly search: SearchSchema | undefined
   readonly [routeResources]: MountedRoute["resourcesOf"]
@@ -52,6 +52,7 @@ export interface MountedRoute {
   /** Whether its data and resources are kept in the history entry (`persist: true`). */
   readonly persists: boolean
   readonly placementOf: (error: unknown) => ErrorPlacement
+  readonly errorStatus?: (error: unknown) => number | undefined
   readonly keyOf: (params: Values, url: URL, search: Values) => DataKey
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: ActionsFor<Values, unknown, Values>
@@ -75,9 +76,14 @@ type External<R> = Exclude<R, Cache | Loads | Scope.Scope>
 type LevelNeeds<GR, P extends Layer.Any> = External<GR | Layer.Services<P>>
 type Needs<R, GR, P extends Layer.Any> = External<Exclude<R, Provided<P>>> | LevelNeeds<GR, P>
 
-export interface DefinedRoute<
+/** The literal name a tree gives a descriptor. A descriptor can be mounted
+ * at different paths in different trees, so only a placement knows that name. */
+export type IdOf<R> = R extends { readonly id: infer Id extends RouteId } ? Id
+  : R extends { readonly "~mountedId"?: infer Id extends RouteId } ? Id : RouteId
+
+export type DefinedRoute<
   S extends ParamsSchema | undefined,
-  Id extends string,
+  Id extends RouteId | undefined,
   Data,
   E,
   R,
@@ -88,22 +94,12 @@ export interface DefinedRoute<
   GR = never,
   P extends Layer.Any = never,
   Server extends boolean = true,
-> extends AnyRoute {
+> = AnyRoute & {
   readonly id: Id
   readonly params: S
   readonly search: SS
   /** Runs the route's loader or query fetcher directly, outside the router's store. */
   readonly load: (context: DirectLoad<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<Data, E, R>
-  /** The key for this route's data, for synchronous codecs: its query's entry, its own
-   * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
-   * AsyncQueryKey if the query arguments require asynchronous encoding,
-   * InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. A view's
-   * own is `props.dataKey`, which is also right for a layout with no key. */
-  readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
-  /** The same as a Result, for code that is not an Effect and will not throw. */
-  readonly cacheKeyResult: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Result.Result<CacheKey<Data>, CacheKeyError>
-  /** The canonical key for store reads and writes, including asynchronous codecs. */
-  readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
   /** Types only. */
   readonly "~types": {
     readonly params: Decoded<S>
@@ -120,7 +116,18 @@ export interface DefinedRoute<
     readonly actions: Acts
     readonly resources: ResourceStates<Res>
   }
-}
+} & (Id extends RouteId ? {
+  /** The key for this route's data, for synchronous codecs: its query's entry, its own
+   * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
+   * AsyncQueryKey if the query arguments require asynchronous encoding,
+   * InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. A view's
+   * own is `props.dataKey`, which is also right for a layout with no key. */
+  readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
+  /** The same as a Result, for code that is not an Effect and will not throw. */
+  readonly cacheKeyResult: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Result.Result<CacheKey<Data>, CacheKeyError>
+  /** The canonical key for store reads and writes, including asynchronous codecs. */
+  readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
+} : {})
 
 export type ParamsOf<Rt> = Rt extends { readonly "~types": { readonly params: infer P extends Values } } ? P : Values
 export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: infer S extends Values } } ? S : Values

@@ -17,7 +17,7 @@ const lab = async () => {
     return api(base + path, "GET", { [attemptHeader]: latest, ...headers })
   }
   const read = (policy: Policy, headers: Record<string, string> = {}) => probe("/browser/" + policy, headers)
-  const proxy = (policy: Policy, language = "es", directive = "") =>
+  const proxy = (policy: Policy, language = "en", directive = "") =>
     probe("/proxy/" + policy, { "accept-language": language, "cache-control": directive })
   const observe = async (token: string) =>
     Schema.decodeUnknownSync(Report)(await (await api(base, "GET", { [attemptHeader]: token })).json())
@@ -100,23 +100,23 @@ it("evaluates request directives and refuses stale reuse when validation is mand
   vi.useFakeTimers({ toFake: ["Date"] })
   const { proxy, report, command, dispose } = await lab()
   onTestFinished(dispose)
-  expect((await proxy("public", "es", "only-if-cached")).status).toBe(504)
+  expect((await proxy("public", "en", "only-if-cached")).status).toBe(504)
   expect((await report()).reads).toBe(0)
-  expect(outcome(await proxy("public", "es", "no-store"))).toBe("BYPASS")
+  expect(outcome(await proxy("public", "en", "no-store"))).toBe("BYPASS")
   expect(outcome(await proxy("public"))).toBe("MISS")
-  expect(outcome(await proxy("public", "es", "only-if-cached"))).toBe("HIT")
-  expect(outcome(await proxy("public", "es", "min-fresh=30"))).toBe("REVALIDATED")
-  expect(outcome(await proxy("public", "es", "no-cache"))).toBe("REVALIDATED")
+  expect(outcome(await proxy("public", "en", "only-if-cached"))).toBe("HIT")
+  expect(outcome(await proxy("public", "en", "min-fresh=30"))).toBe("REVALIDATED")
+  expect(outcome(await proxy("public", "en", "no-cache"))).toBe("REVALIDATED")
   await command("fail")
-  expect((await proxy("public", "es", "no-cache")).status).toBe(503)
+  expect((await proxy("public", "en", "no-cache")).status).toBe(503)
   await command("recover")
   expect(outcome(await proxy("heuristic"))).toBe("MISS")
   expect(outcome(await proxy("heuristic"))).toBe("HIT")
   expect(outcome(await proxy("must-understand"))).toBe("BYPASS")
   await proxy("proxy-revalidate")
   vi.setSystemTime(Date.now() + 22_000)
-  expect(outcome(await proxy("public", "es", "max-stale=60"))).toBe("STALE")
-  expect(outcome(await proxy("proxy-revalidate", "es", "max-stale=60"))).toBe("REVALIDATED")
+  expect(outcome(await proxy("public", "en", "max-stale=60"))).toBe("STALE")
+  expect(outcome(await proxy("proxy-revalidate", "en", "max-stale=60"))).toBe("REVALIDATED")
   expect(outcome(await proxy("heuristic"))).toBe("REVALIDATED")
 })
 
@@ -132,7 +132,7 @@ it("limits stale-while-revalidate and stale-if-error to their actual windows", a
   expect(outcome(stale)).toBe("STALE")
   expect((await sample(stale)).version).toBe(1)
   expect(
-    evidence({ target: "proxy", policy: "stale-while-revalidate", language: "es" }, initial, await report(), stale),
+    evidence({ target: "proxy", policy: "stale-while-revalidate", language: "en" }, initial, await report(), stale),
   ).toMatchObject({ origin: { status: 200 }, representation: "reused" })
   expect((await sample(await proxy("stale-while-revalidate"))).version).toBe(2)
   await command("fail")
@@ -140,7 +140,7 @@ it("limits stale-while-revalidate and stale-if-error to their actual windows", a
   expect(outcome(fallback)).toBe("STALE-IF-ERROR")
   expect((await sample(fallback)).version).toBe(1)
   expect(
-    evidence({ target: "proxy", policy: "stale-if-error", language: "es" }, initial, await report(), fallback),
+    evidence({ target: "proxy", policy: "stale-if-error", language: "en" }, initial, await report(), fallback),
   ).toMatchObject({ origin: { status: 503 }, representation: "reused" })
   vi.setSystemTime(Date.now() + 32_000)
   expect((await proxy("stale-if-error")).status).toBe(503)
@@ -183,7 +183,7 @@ it("separates the visible 200, cached body and matching 304 from missing origin 
   const validated = await read("no-cache", { "if-none-match": String(cached.headers.get("etag")) })
   expect(validated.status).toBe(304)
   expect(validated.headers.get(issuedHeader)).toBeNull()
-  const selection = { target: "browser", policy: "no-cache", language: "es" } as const
+  const selection = { target: "browser", policy: "no-cache", language: "en" } as const
   expect(evidence(selection, before, await report(), cached)).toMatchObject({
     origin: { status: 304 },
     representation: "reused",

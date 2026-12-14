@@ -7,7 +7,7 @@ import * as Cache from "@adeptus/core/cache"
 
 async function mountClient() {
   const root = document.querySelector<HTMLElement>("#view")
-  if (!root) throw new Error("Falta el contenedor de la página.")
+  if (!root) throw new Error("Missing page container.")
   const mounted = Promise.withResolvers<void>()
   const renderer = clientRenderer(mounted.resolve, mounted.reject)
   const [running] = await Promise.all([

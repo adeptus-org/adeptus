@@ -1,7 +1,7 @@
 // Package the same public build the site uses, even when the docs are installed
 // outside the workspace. Never run a package's lifecycle scripts while packing.
 import { execFileSync } from "node:child_process"
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -25,8 +25,8 @@ function pack(cwd) {
 try {
   await mkdir(downloads, { recursive: true })
   const archive = pack(installed("@adeptus/core"))
-  pack(installed("@adeptus/ui"))
-  pack(installed("@adeptus/devtools"))
+  const ui = pack(installed("@adeptus/ui"))
+  const tools = pack(installed("@adeptus/devtools"))
   const starter = join(temporary, "starter")
   await cp(join(docs, "starter"), starter, {
     recursive: true,
@@ -35,7 +35,14 @@ try {
   const manifest = JSON.parse(await readFile(join(starter, "package.json"), "utf8"))
   if (manifest.dependencies["@adeptus/core"] !== "file:./" + archive) throw new Error("Update the starter to use " + archive)
   await cp(join(downloads, archive), join(starter, archive))
-  console.log("Generated", archive, "and", pack(starter))
+  const project = pack(starter)
+  const current = new Set([archive, ui, tools, project])
+  for (const file of await readdir(downloads)) {
+    if (/^(adeptus-(core|ui|devtools)|trail-notes)-\d+\.\d+\.\d+\.tgz$/.test(file) && !current.has(file)) {
+      await rm(join(downloads, file))
+    }
+  }
+  console.log("Generated", archive, "and", project)
 } finally {
   await rm(temporary, { recursive: true, force: true })
 }

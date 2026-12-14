@@ -54,17 +54,19 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  * level it is drawn in but that.
  *
  * An optional `name` identifies this component in the inspector and redraw overlay.
- * With `follows`, it names the refs of its services whose values it draws, and is
- * handed what each holds. When one changes, the component is drawn again by itself:
+ * With `follows(services, props)`, it selects the refs to draw using the same props
+ * as the draw, without the renderer's key. A change of props selects the new refs.
+ * When a ref changes, the component is drawn again by itself:
  * its own element and what is under it, nothing else of its page. Nothing is followed
  * that it does not name, and nothing is derived: what it draws is a function of its
  * props, its services and those values.
  *
  * ```ts
- * const CompareCount = Page.component({
- *   uses: { compare: Compare },
- *   follows: ({ compare }) => ({ items: compare.items }),
- * }, (_props: {}, _services, ui, { items }) => ui.el("b", {}, items.length))
+ * const Link = Page.component({
+ *   uses: { status: RouterStatus },
+ *   follows: ({ status }, { href }: { href: string }) => ({ link: status.link(href) }),
+ * }, ({ href }, _services, ui, { link }) =>
+ *   ui.el("a", { href }, link._tag === "Loading" ? "Loading…" : href))
  * ```
  *
  * `state` initializes private state per mount. The draw sees a snapshot at
@@ -76,11 +78,11 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  * (`ui.stream`), which a page's own template does.
  */
 export function component<S, const U extends Uses = {}, F extends Follows<F> = {}, P = {}, N = never, CN = never>(
-  spec: { readonly name?: string; readonly uses?: U; readonly state: () => S; readonly follows?: (services: Resolved<U>) => F },
+  spec: { readonly name?: string; readonly uses?: U; readonly state: () => S; readonly follows?: (services: Resolved<U>, props: P) => F },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI & { readonly state: LocalState<S> }, now: Now<F>) => TemplateRoot<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => Component<N | UsesOf<U>, CN>
 export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never, CN = never>(
-  spec: { readonly name?: string; readonly uses: U; readonly follows: (services: Resolved<U>) => F },
+  spec: { readonly name?: string; readonly uses: U; readonly follows: (services: Resolved<U>, props: P) => F },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateElement<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => TemplateElement<N | UsesOf<U>, CN>
 export function component<const U extends Uses, P = {}, N = never, CN = never>(
@@ -88,11 +90,11 @@ export function component<const U extends Uses, P = {}, N = never, CN = never>(
   draw: (props: P, services: Resolved<U>, ui: TemplateUI) => TemplateElement<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => TemplateElement<N | UsesOf<U>, CN>
 export function component<const U extends Uses, F extends Follows<F> = {}, P = {}, N = never, CN = never>(
-  spec: { readonly name?: string; readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
+  spec: { readonly name?: string; readonly uses: U; readonly follows?: (services: Resolved<U>, props: P) => F },
   draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => TemplateRoot<N | UsesOf<U>, CN>
 export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
-  spec: { readonly name?: string; readonly uses?: U; readonly state?: () => S; readonly follows?: (services: Resolved<U>) => F },
+  spec: { readonly name?: string; readonly uses?: U; readonly state?: () => S; readonly follows?: (services: Resolved<U>, props: P) => F },
   draw: ((props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN>)
     | ((props: P, services: Resolved<U>, ui: TemplateUI & { readonly state: LocalState<S> }, now: Now<F>) => TemplateRoot<N, CN>),
 ) {
@@ -105,10 +107,14 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
   return (ui: TemplateUI, given: ComponentInput<P>): TemplateRoot<N | UsesOf<U>, CN> => {
     const { services: level, inspecting } = ui[levelOf]
     const services = resolveUses(spec.uses, level)
-    const refs = spec.follows?.(services)
-    const names = Object.keys(refs ?? {}).filter((key): key is Extract<keyof F, string> => refs !== undefined && key in refs)
     const props = withoutKey<P>(given)
     const value = inspecting ? inspectedValue(props) : undefined
+    const select = (input: P) => {
+      const refs = spec.follows?.(services, input)
+      const names = Object.keys(refs ?? {}).filter((key): key is Extract<keyof F, string> => refs !== undefined && key in refs)
+      return { input, refs, names }
+    }
+    let selected = select(props)
     // The enclosing component's local state is private even when ui is passed on.
     const tools = Bool.match("state" in ui, {
       onFalse: () => ui,
@@ -128,7 +134,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       local?: Following,
       boundary?: Component<N, CN>,
     ): TemplateRoot<N, CN> => {
-      const reactive = refs !== undefined || local !== undefined
+      const reactive = selected.refs !== undefined || local !== undefined
       const inner: TemplateUI = reactive ? {
         ...tools,
         // A page may project regions into a component but the component cannot own them.
@@ -144,6 +150,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
         // A transparent wrapper can draw a live child as its own root.
         const nested = liveNodes.get(drawn)
         if (reactive || nested) {
+          const { refs, names } = selected
           const follows = refs ? names.map(name => following<HeldBy<F[typeof name]>>(refs[name], now[name])) : []
           if (local) follows.push(local)
           if (nested) follows.push(...nested.follows)
@@ -158,8 +165,9 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
             hasPropOverride: value.active,
             setProps: value.set,
             resetProps: value.reset,
-            getFollows: () => refs ? heldNow(refs) : {},
+            getFollows: () => heldNow(selected.refs),
             setFollow: (name, next) => {
+              const { refs, names } = selected
               const key = names.find(key => key === name)
               const ref: unknown = key === undefined ? undefined : refs?.[key]
               return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
@@ -170,8 +178,10 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
         return root
       }
       const rooted = (): TemplateRoot<N, CN> => {
-        const now = heldNow(refs)
-        const next = paint(value ? value.current() : props, inner, now)
+        // An inspector can replace the props without calling the component again.
+        if (value && !Object.is(value.current(), selected.input)) selected = select(value.current())
+        const now = heldNow(selected.refs)
+        const next = paint(selected.input, inner, now)
         if (next._tag === "Element") return bind(next, now)
         return {
           _tag: "Component",

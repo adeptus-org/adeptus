@@ -22,8 +22,8 @@ export const ShippedEntry = Schema.Struct({
   /** A positive freshness window ran out during rendering. Without this
    * marker a zero lifetime with unbounded reuse also describes no-cache. */
   becameStale: Schema.optionalKey(Schema.Literal(true)),
-  /** The entries it was built from (a query whose fetcher `get`s others), so the
-   * client's store makes it old when one of them changes there. */
+  /** Dependencies for client invalidation. Query arguments already disclosed
+   * by this document use exact keys. Hidden arguments use the query tag. */
   builtFrom: Schema.optional(Schema.Array(Schema.String)),
   result: Schema.Union([
     Schema.TaggedStruct("Success", { value: Schema.Unknown }),
@@ -45,9 +45,8 @@ const Observes = Schema.optionalKey(Schema.Struct({
 }))
 const datum = { key: DataKey, query: Schema.String, value: Schema.Unknown, observes: Observes }
 
-/** A first-screen answer the server did not keep. Only an explicitly storable
- * answer carries a remaining lifetime for history. A no-store answer is drawn
- * once, without writing to history or the store. */
+/** Initial data with an explicit lifetime follows the receiving cache's policy.
+ * A no-store answer is drawn once, without writing to history or the store. */
 export const InitialDatum = Schema.Union([
   Schema.Struct({
     ...datum,

@@ -1,5 +1,6 @@
+import { queryNameOfTag } from "../../core/query/Key"
 import { carryOperation } from "../../core/journal/OperationEnvelope"
-import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { expiryNames, SessionStorage } from "../Persistence"
 import type * as Durable from "../Persistence"
@@ -33,9 +34,9 @@ export const make = Effect.gen(function*() {
   /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
    * so no snapshot or copy taken before it is current any more. */
   const revoked = Effect.fnUntraced(function*(name: string, reads = noReads, queries: ReadonlyArray<string> = [], tags: ReadonlyArray<string> = []) {
-    const token = yield* nextVersion(name)
+    const revision = yield* nextVersion(name)
     yield* Effect.uninterruptible(Effect.gen(function*() {
-      yield* setVersion(name, token)
+      yield* setVersion(name, revision.token)
       yield* unstore(name)
       yield* Ref.update(state, (s) => {
         // A navigation/visible screen owns these edges until it leaves. Neither
@@ -45,7 +46,7 @@ export const make = Effect.gen(function*() {
       })
       yield* tell(name)
     }))
-    return token
+    return revision
   })
 
   /** Writes a key's value: its version, memory and the storage, as one step. Gives
@@ -58,10 +59,13 @@ export const make = Effect.gen(function*() {
     used(name)
     const entry = update(yield* entryNow(name))
     const stamps = yield* epochsOf(expiryNames(name, entry.tags))
-    const token = yield* nextVersion(name)
+    const { token } = yield* nextVersion(name)
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.
-    const encoded = yield* Option.match(Option.filter(entry.schema, () => entry.storesValue), {
+    // A query tag has no exact revision to check on a cold read. Keep the
+    // projection in this session until a local load observes the actual keys.
+    const families = Arr.getSomes(Array.from(reads.keys(), queryNameOfTag))
+    const encoded = yield* Option.match(Option.filter(entry.schema, () => entry.storesValue && families.length === 0), {
       onNone: () => Effect.succeedNone,
       onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(data)),
     })
@@ -74,7 +78,7 @@ export const make = Effect.gen(function*() {
       const shown = yield* Ref.modify(state, (s) => {
         const live = update(entryOf(s, name))
         const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
-        return [held, touching(withEntry(withReads(s, name, reads), name, () => holding(live, held)), [name])] as const
+        return [held, touching(withEntry(withReads(s, name, reads, families), name, () => holding(live, held)), [name])] as const
       })
       for (const value of Option.toArray(encoded)) {
         yield* durable.save(name, { value, freshUntil, usableUntil, version: token, epochs: stamps, tags: [...entry.tags],

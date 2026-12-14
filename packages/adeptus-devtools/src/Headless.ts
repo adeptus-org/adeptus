@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Effect, Layer, Option, Schema } from "ef
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Journal } from "@adeptus/core"
-import { makeMetadata } from "./Metadata"
+import { makeMetadata, withoutActionFields } from "./Metadata"
 import { batchSize, RunBatch } from "./RunProtocol"
 
 export interface HeadlessOptions {
@@ -104,7 +104,7 @@ export const layer = (options: HeadlessOptions): Layer.Layer<never> =>
       return {
         enabled: true,
         record: (event: Journal.RouterEvent) => {
-          pending.push(event)
+          pending.push(withoutActionFields(event))
           Bool.match(pending.length > batchSize, {
             onTrue: () => {
               pending.shift()

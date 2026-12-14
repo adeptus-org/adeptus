@@ -157,10 +157,10 @@ export class HrefEncoderError extends Schema.TaggedError<HrefEncoderError>()("Hr
 
 /** A link asked for a route the app's tree does not mount: one of another app, or none. */
 export class RouteNotMounted extends Schema.TaggedError<RouteNotMounted>()("RouteNotMounted", {
-  routeId: Schema.String,
+  routeId: Schema.UndefinedOr(RouteId),
 }) {
   override get message() {
-    return `Route ${this.routeId} is not in this app's tree: it has no address.`
+    return `Route ${this.routeId ?? "(unnamed)"} is not in this app's tree: it has no address.`
   }
 }
 
@@ -357,22 +357,30 @@ export const ActionError = Schema.Union([ActionFailed, InvalidActionInput, Actio
 export type ActionError<E> = ActionFailed<E> | Exclude<typeof ActionError.Type, ActionFailed<unknown>>
 
 /**
- * A declaration the types allowed but the framework cannot take: said where the app
- * declares it (`Route.tree`, `Query.endpoint`, `FormAction.define`,
- * `ServerActions.handler`), which run once as a module loads and are synchronous, so
- * it is thrown there, as a tagged value that can be matched, never as a bare `Error`.
+ * A declaration TypeScript accepted but the framework cannot use. Declaration
+ * APIs run synchronously and throw this tagged error where the app declares it.
  */
 export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()("InvalidDeclaration", {
   /** What was declared: the API that refused it. */
-  api: Schema.Literals(["Route.tree", "Query.endpoint", "FormAction.define", "ServerActions.handler"]),
+  api: Schema.Literals([
+    "Route.tree", "App.layout", "Query.endpoint", "FormAction.define",
+    "ServerActions.bind", "ServerActions.forPage", "ServerActions.service", "ServerActions.handler",
+  ]),
   /** What is wrong with it. */
   reason: Schema.Literals([
     "not-a-route",
     "not-a-tree",
+    "outside-layout",
+    "empty-child-path",
+    "incompatible-param",
+    "empty-layout",
     "path-not-same-origin",
     "path-not-static",
     "redacted-schema",
     "not-a-binding",
+    "no-forms",
+    "unknown-intent",
+    "missing-handler",
     "contract-mismatch",
     "duplicate-binding",
   ]),
@@ -383,10 +391,17 @@ export class InvalidDeclaration extends Schema.TaggedError<InvalidDeclaration>()
     const said = {
       "not-a-route": "is not the descriptor Route.define returns",
       "not-a-tree": "is not a tree made with Route.tree",
+      "outside-layout": "must use the layout path or a path below it",
+      "empty-child-path": "adds an empty segment. Use the exact layout path for its index",
+      "incompatible-param": "must reuse the layout's parameter schema",
+      "empty-layout": "must contain at least one page",
       "path-not-same-origin": "needs an absolute same-origin path",
       "path-not-static": "needs a static path without route parameters or wildcards",
       "redacted-schema": "cannot send a Redacted schema",
       "not-a-binding": "is not a binding made with ServerActions.bind",
+      "no-forms": "needs form contracts declared in the page's actions object",
+      "unknown-intent": "is not a form declared on this page",
+      "missing-handler": "needs a server handler",
       "contract-mismatch": "does not match the contract its route declares",
       "duplicate-binding": "has more than one binding",
     }[this.reason]

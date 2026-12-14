@@ -20,16 +20,16 @@ export const app = WebRouter.define({
   pages: {
     "weather-shell": {
       views: { ready: shellView },
-      head: Page.head(shell, () => ({ title: "Atmósfera · Adeptus + UI SDK" })),
+      head: Page.head(shell, () => ({ title: "Atmosphere · Adeptus + UI SDK" })),
     },
     "weather-overview": {
       views: { ready: overviewView },
-      head: Page.head(overview, () => ({ title: "Radar Global · Atmósfera" })),
+      head: Page.head(overview, () => ({ title: "Global radar · Atmosphere" })),
       transitions: overviewMotion,
     },
     "weather-city": {
       views: { ready: cityView },
-      head: Page.head(city, (page) => ({ title: `${page.data.name} · Atmósfera` })),
+      head: Page.head(city, (page) => ({ title: `${page.data.name} · Atmosphere` })),
       transitions: cityMotion,
     },
   },

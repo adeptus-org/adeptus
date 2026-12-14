@@ -21,7 +21,7 @@ it("keeps sibling regions addressable even when the second value arrives first",
     expect(probe(composition, "Loading", "Ready")).toMatchObject({
       ok: true,
       regions: ["mission", "reading"],
-      html: expect.stringContaining("18,6 °C"),
+      html: expect.stringContaining("18.6 °C"),
     })
     expect(probe(composition, "Ready", "Loading")).toMatchObject({
       ok: true,
@@ -41,7 +41,7 @@ it("distinguishes local component ownership from projection by the page", () => 
     })
     expect(probe("projected", "Ready", reading)).toMatchObject({ ok: true, regions: ["reading"] })
   }
-  expect(patch("projected", "Loading")).toEqual({ ok: true, regions: ["reading"], html: "18,6 °C" })
+  expect(patch("projected", "Loading")).toEqual({ ok: true, regions: ["reading"], html: "18.6 °C" })
 })
 
 it("exposes the executed templates as source for the lab", () => {
@@ -95,12 +95,12 @@ it("preserves the projected element and local state on both sides of its arrival
   button?.click()
   const count = () => host.querySelector("[data-count]")?.textContent
   await expect.poll(count).toBe("1")
-  expect(region?.textContent).toBe("Esperando…")
+  expect(region?.textContent).toBe("Waiting…")
   update({ ...props, resources: input("Loading", "Ready").resources })
-  expect(region?.textContent).toBe("18,6 °C")
+  expect(region?.textContent).toBe("18.6 °C")
   expect(count()).toBe("1")
   button?.click()
   await expect.poll(count).toBe("2")
   expect(host.querySelector("[data-router-region]")).toBe(region)
-  expect(region?.textContent).toBe("18,6 °C")
+  expect(region?.textContent).toBe("18.6 °C")
 })

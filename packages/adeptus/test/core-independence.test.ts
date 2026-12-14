@@ -1,8 +1,6 @@
-// The core (`@adeptus/core`, `/web`, `/server`, and every other entry) never imports
-// the retaining cache (`@adeptus/core/cache`): a router that keeps nothing ships none
-// of it. Checked on the sources, with the toolchain's parser (oxc) reading each module: every
-// import (static, side-effect, dynamic, a re-export, whatever its quotes) outside
-// `src/cache` resolves outside it, by path or by the package's name.
+// Only the web platform chooses a retaining cache. The router core, server and all
+// other components remain independent of it. Check every import, including dynamic
+// imports and re-exports, by path or by the package's name.
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -50,9 +48,12 @@ it("reads imports however they are written", () => {
   expect(importsIn(sample, written).map((specifier) => isCache(sample, specifier))).toEqual([true, true, true, true])
 })
 
-it("no module outside @adeptus/core/cache imports it", () => {
+it("only the web platform imports the public cache module to select its default", () => {
   const offending = filesIn(src)
     .filter((file) => !file.startsWith(cache + "/"))
-    .flatMap((file) => importsOf(file).filter((specifier) => isCache(file, specifier)).map((specifier) => `${relative(src, file)} -> ${specifier}`))
+    .flatMap((file) => importsOf(file)
+      .filter((specifier) => isCache(file, specifier))
+      .filter((specifier) => file !== join(src, "web/WebRouter.ts") || resolve(dirname(file), specifier) !== cache)
+      .map((specifier) => `${relative(src, file)} -> ${specifier}`))
   expect(offending).toEqual([])
 })

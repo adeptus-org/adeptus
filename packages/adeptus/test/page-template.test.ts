@@ -28,7 +28,7 @@ const fixture = (resources: Props["resources"]) => {
   const url = new URL("https://fixture.test/")
   const props: Props = {
     data: "title", resources, params: {}, search: {}, document, url, signal: controller.signal,
-    dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
+    routeId: route.id, dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
     href: () => "/", onUpdate: (run) => { update = run },
     linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(), actionState: () => {}, submitState: () => {}, onPage: () => {}, beforePage: () => undefined,
     retryResource: () => undefined, run: (effect) => void Effect.runFork(effect, { signal: controller.signal }), follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },

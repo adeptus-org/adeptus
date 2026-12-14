@@ -1,7 +1,9 @@
 import { Context, Effect, Match, MutableRef, Option, Record, Result, Schema } from "effect"
 import type { Scope } from "effect"
-import type { AnyRoute, Resources, ResourceState } from "../../core/route/Route"
-import { routeResources } from "../../core/route/Route"
+import type { AnyRoute, IntentOf, Resources, ResourceState } from "../../core/route/Route"
+import { CurrentTree, routeResources } from "../../core/route/Route"
+import type { SearchOption } from "../../core/route/Href"
+import { selfLinks } from "../../core/route/Links"
 import { isRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf } from "../../core/query/PublishedResource"
 import { LoadFailed } from "../../core/errors"
@@ -11,7 +13,8 @@ import { RendererFamily, viewFamily } from "../view/View"
 export { ServiceNotProvided } from "../view/ViewServices"
 export type { Follows, Now, Resolved, Uses, UsesOf } from "../view/ViewServices"
 import { writeView } from "./TemplateHtml"
-import type { ViewScope } from "../Markers"
+import type { VoidTag } from "../Html"
+import { slotAttributes, type ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
 import { levelOf } from "./Component"
@@ -92,7 +95,13 @@ type TemplateResources<R extends AnyRoute> = R extends AnyRoute
 
 export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"> & {
   readonly resources: TemplateResources<R>
+  /** Replace this level's search while retaining the path and other levels' declared fields. */
+  readonly hrefSelf: (...args: SearchOption<ReadyProps<R>["search"]>) => string
+  /** Native submitter attributes for an action declared on this route. */
+  readonly intent: <K extends IntentOf<R>>(value: K) => { readonly name: "intent"; readonly value: K }
 }
+
+const intent = <K extends string>(value: K) => ({ name: "intent", value } as const)
 
 const nothing: Fragment = { _tag: "Fragment", children: [] }
 
@@ -100,6 +109,9 @@ const nothing: Fragment = { _tag: "Fragment", children: [] }
 type RefNeeds<CN> = [unknown] extends [CN] ? never : CN
 
 const draws = {
+  /** The element where a layout renders its active child. */
+  outlet: (tag: Exclude<keyof HTMLElementTagNameMap, VoidTag> = "div"): TemplateElement =>
+    draws.el(tag, { [slotAttributes.outlet]: "" }),
   /** An element, its attributes, and its children: it needs what they need. */
   el: <
     T extends keyof HTMLElementTagNameMap,
@@ -216,9 +228,14 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
       },
     })
   })))
+  let links: ReturnType<typeof selfLinks> | undefined
+  const hrefSelf = (options?: unknown) => {
+    links ??= selfLinks(Context.get(props.services, CurrentTree), route, props.url)
+    return links(options)
+  }
   // Record.map preserves every key, but its return type describes a homogeneous record.
   // Each key keeps its own state and the success/error codecs of that state's bound query.
-  const page: TemplatePage<R> = Object.freeze({ ...props, resources: refs as TemplatePage<R>["resources"] })
+  const page: TemplatePage<R> = Object.freeze({ ...props, hrefSelf, intent, resources: refs as TemplatePage<R>["resources"] })
   const issued = Object.values<ResourceRef<unknown, unknown>>(refs)
   return { page, issued }
 }
@@ -251,7 +268,7 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
       }
       if (data) {
         templateTemplateMeta.set(root, {
-          routeId: String(route.id),
+          routeId: props.routeId,
           getData: data.current,
           getOriginalData: data.original,
           hasDataOverride: data.active,

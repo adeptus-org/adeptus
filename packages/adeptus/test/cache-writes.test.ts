@@ -19,7 +19,7 @@ const recording = (asked: Array<Asked>): Storage => {
   const version = (name: string) => Effect.sync(() => versions.get(name) ?? "")
   return {
     version,
-    nextVersion: (name) => Effect.map(version(name), (previous) => `${(Number.parseInt(previous, 10) || 0) + 1}.t`),
+    nextVersion: (name) => Effect.map(version(name), (previous) => ({ previous, token: `${(Number.parseInt(previous, 10) || 0) + 1}.t` })),
     setVersion: (name, token) => Effect.sync(() => { versions.set(name, token); asked.push(["setVersion", name, token]) }),
     versionIs: (name, expected) => Effect.map(version(name), (current) => Option.match(expected, { onNone: () => true, onSome: (v) => v === current })),
     epochsOf: () => Effect.succeed({}),
@@ -90,10 +90,10 @@ it("marks a no-store answer: a new version, nothing held, nothing stored", async
     const { write, revoked } = yield* Writes.SessionWrites
     const { state } = yield* Entries.SessionEntries
     yield* write("k", "old", 10_000, 20_000)
-    const token = yield* revoked("k")
-    return { token, entry: entryOf(yield* Ref.get(state), "k") }
+    const revision = yield* revoked("k")
+    return { revision, entry: entryOf(yield* Ref.get(state), "k") }
   }))
-  expect(result.token).toBe("2.t")
+  expect(result.revision).toEqual({ previous: "1.t", token: "2.t" })
   expect(result.entry.once).toBe(true)
   expect(Option.isNone(result.entry.held)).toBe(true)
   expect(asked).toEqual([["setVersion", "k", "1.t"], ["setVersion", "k", "2.t"], ["unstore", "k"]])

@@ -88,7 +88,7 @@ async function view(page) {
     path: location.pathname, sameDocument: window.sameDocumentProbe === true, heading: document.querySelector("h1")?.textContent,
     alert: [...document.querySelectorAll('[role="alert"]')].find((el) => el.getClientRects().length)?.textContent.trim() ?? null,
     catalog: !!document.querySelector('[data-testid="catalog"]'),
-    retry: [...document.querySelectorAll("button")].some((el) => el.getClientRects().length && el.textContent === "Reintentar"),
+    retry: [...document.querySelectorAll("button")].some((el) => el.getClientRects().length && el.textContent === "Retry"),
   }))
 }
 
@@ -112,12 +112,12 @@ async function probe503(origin, variant) {
     assert.ok(failed.sameDocument)
     assert.equal(failed.retry, variant)
     assert.equal(failed.catalog, !variant)
-    if (variant) assert.match(failed.alert, /Mercado no disponible/)
+    if (variant) assert.match(failed.alert, /Market unavailable/)
     else assert.equal(failed.alert, null)
 
     upstream.faults.clear()
     const recoveryStart = upstream.log.length
-    if (variant) await page.getByRole("button", { name: "Reintentar", exact: true }).click()
+    if (variant) await page.getByRole("button", { name: "Retry", exact: true }).click()
     else await page.reload()
     await page.locator(readyTrades).first().waitFor()
     const recovered = await view(page)

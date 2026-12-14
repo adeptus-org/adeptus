@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="es" data-market-client="off">
+<html lang="en" data-market-client="off">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#111b1d">
-  <title>Mercado por streaming · Adeptus</title>
+  <title>Streaming market data · Adeptus</title>
   <style>
     :root {
       color-scheme: dark;
@@ -93,45 +93,45 @@
 <body>
   <header class="masthead"><div class="wrap">
     <span class="brand"><i aria-hidden="true"><span></span><span></span><span></span></i>Adeptus</span>
-    <span class="source">Datos de prueba</span>
+    <span class="source">Sample data</span>
   </div></header>
   <main class="wrap">
     <div id="view">
       <!--router-view-->
     </div>
     <aside class="controls" aria-labelledby="stream-title">
-      <h2 id="stream-title">Probar el streaming</h2>
-      <p>El servidor usa Page.template y el cliente usa <strong>__CLIENT_LABEL__</strong>. Libera las operaciones primero para ver la tabla del servidor. Después arranca el cliente para comparar sus nodos.</p>
+      <h2 id="stream-title">Test streaming</h2>
+      <p>The server uses Page.template and the client uses <strong>__CLIENT_LABEL__</strong>. Release the trades first to see the server-rendered table. Then start the client to see which DOM nodes it keeps.</p>
       <form id="probe-form" method="post" action="/release/__RUN_ID__">
-        <label for="market-note">Tu nota</label>
-        <input id="market-note" type="text" placeholder="Escribe mientras llegan los datos" autocomplete="off">
+        <label for="market-note">Your note</label>
+        <input id="market-note" type="text" placeholder="Type while the data loads" autocomplete="off">
         <div class="buttons">
-          <button type="button" id="start-client">Arrancar cliente</button>
-          <button type="submit" id="release-market">Liberar operaciones</button>
-          <a id="repeat-market" href="__REPEAT_URL__">Repetir prueba</a>
+          <button type="button" id="start-client">Start client</button>
+          <button type="submit" id="release-market">Release trades</button>
+          <a id="repeat-market" href="__REPEAT_URL__">Run again</a>
           <a href="__COMPARE_URL__">__COMPARE_LABEL__</a>
         </div>
       </form>
       <section class="verification" aria-labelledby="check-title">
-        <h3 id="check-title">Qué ocurrió</h3>
-        <p id="market-status" role="status" data-state="waiting">Esperando las operaciones.</p>
+        <h3 id="check-title">What happened</h3>
+        <p id="market-status" role="status" data-state="waiting">Waiting for trades.</p>
         <ol class="events" id="market-events" aria-live="polite" aria-relevant="additions"></ol>
       </section>
       <section class="verification" aria-labelledby="diagnostics-title">
-        <h3 id="diagnostics-title">Comprobaciones</h3>
+        <h3 id="diagnostics-title">Checks</h3>
         <dl class="checks" id="market-checks">
-          <div><dt>Cliente</dt><dd id="check-client">Sin arrancar</dd></div>
-          <div><dt>Operaciones en el Store</dt><dd id="check-adoption">Pendiente</dd></div>
-          <div><dt>Lecturas en el servidor</dt><dd id="check-reads">Pendiente</dd></div>
-          <div><dt>Consultas de trades desde el cliente</dt><dd id="check-client-reads">0</dd></div>
-          <div><dt>Tabla del servidor</dt><dd id="check-server-table">Pendiente</dd></div>
-          <div><dt>Filas del servidor</dt><dd id="check-server-rows">Pendiente</dd></div>
-          <div><dt>Inserciones de la tabla</dt><dd id="check-tables">0</dd></div>
-          <div><dt>Remontajes de la ficha</dt><dd id="check-remounts">0</dd></div>
-          <div><dt>Nodos iniciales de la página</dt><dd id="check-identity">Pendiente</dd></div>
-          <div><dt>Texto</dt><dd id="check-value">Pendiente</dd></div>
-          <div><dt>Foco</dt><dd id="check-focus">Pendiente</dd></div>
-          <div><dt>Selección</dt><dd id="check-selection">Pendiente</dd></div>
+          <div><dt>Client</dt><dd id="check-client">Not started</dd></div>
+          <div><dt>Trades in the Store</dt><dd id="check-adoption">Pending</dd></div>
+          <div><dt>Server reads</dt><dd id="check-reads">Pending</dd></div>
+          <div><dt>Trade requests from the browser</dt><dd id="check-client-reads">0</dd></div>
+          <div><dt>Server-rendered table</dt><dd id="check-server-table">Pending</dd></div>
+          <div><dt>Server-rendered rows</dt><dd id="check-server-rows">Pending</dd></div>
+          <div><dt>Table insertions</dt><dd id="check-tables">0</dd></div>
+          <div><dt>Detail page remounts</dt><dd id="check-remounts">0</dd></div>
+          <div><dt>Original page elements</dt><dd id="check-identity">Pending</dd></div>
+          <div><dt>Text</dt><dd id="check-value">Pending</dd></div>
+          <div><dt>Focus</dt><dd id="check-focus">Pending</dd></div>
+          <div><dt>Selection</dt><dd id="check-selection">Pending</dd></div>
         </dl>
       </section>
     </aside>
@@ -173,18 +173,18 @@
         const current = view.querySelector('[data-testid="trades"] table')
         if (!serverTable) {
           if (!current) return
-          byId("check-server-table").textContent = "Creada en el cliente"
-          byId("check-server-rows").textContent = "Creadas en el cliente"
+          byId("check-server-table").textContent = "Created on the client"
+          byId("check-server-rows").textContent = "Created on the client"
           return
         }
         if (html.dataset.marketClient !== "mounted") {
-          byId("check-server-table").textContent = "Visible antes del montaje"
+          byId("check-server-table").textContent = "Visible before mount"
           byId("check-server-rows").textContent = String(serverRows.length)
           return
         }
         const rows = Array.from(current?.tBodies[0]?.rows ?? [])
-        byId("check-server-table").textContent = current === serverTable ? "Se conserva" : "Reemplazada"
-        byId("check-server-rows").textContent = rows.filter(row => serverRows.includes(row)).length + " de " + serverRows.length + " conservadas"
+        byId("check-server-table").textContent = current === serverTable ? "Preserved" : "Replaced"
+        byId("check-server-rows").textContent = rows.filter(row => serverRows.includes(row)).length + " of " + serverRows.length + " preserved"
       }
 
       function reportClientReads() {
@@ -223,7 +223,7 @@
         for (const key of keys) {
           const kept = results.every(measurement => measurement[key])
           checks.dataset[key] = String(kept)
-          byId("check-" + key).textContent = kept ? "Se conserva" : "Cambió"
+          byId("check-" + key).textContent = kept ? "Preserved" : "Changed"
         }
         return result
       }
@@ -263,7 +263,7 @@
       publishCounts()
       const observer = new MutationObserver(countChanges)
       observer.observe(view, { childList: true, subtree: true })
-      record("initial", "La ficha llegó con las operaciones pendientes.")
+      record("initial", "The market summary arrived while the trades were still loading.")
 
       function keepInputFocus(event) {
         if (event.button === 0 && document.activeElement === originalNote &&
@@ -277,9 +277,9 @@
         if (byId("check-client").dataset.phase === "error") return
         byId("check-client").dataset.phase = "error"
         byId("check-client").textContent = "Error"
-        byId("check-adoption").textContent = "Sin verificar"
+        byId("check-adoption").textContent = "Unchecked"
         byId("market-checks").dataset.adoption = "false"
-        record("error", error?.message || "El cliente no pudo completar el arranque o la adopción.")
+        record("error", error?.message || "The client could not start or reuse the server data.")
       }
       form.addEventListener("click", (event) => {
         if (!event.target.closest("#start-client")) return
@@ -288,8 +288,8 @@
         capture("start")
         start.setAttribute("aria-disabled", "true")
         html.dataset.marketClient = "starting"
-        byId("check-client").textContent = "Arrancando…"
-        record("starting", "Se pidió el arranque del cliente.")
+        byId("check-client").textContent = "Starting…"
+        record("starting", "The client started loading.")
         import("__CLIENT_MODULE__").then(module => module.startClient()).catch(clientFailed)
       }, true)
 
@@ -300,20 +300,20 @@
         if (release.getAttribute("aria-disabled") === "true") return
         capture("release")
         release.setAttribute("aria-disabled", "true")
-        record("releasing", "Se liberaron las operaciones.")
-        setStatus("releasing", "Esperando las operaciones…")
+        record("releasing", "The server released the trades.")
+        setStatus("releasing", "Waiting for trades…")
         try {
           const response = await fetch(event.target.action, { method: "POST" })
           if (response.ok) byId("check-reads").textContent = response.headers.get("x-market-reads")
           if (response.status === 404 && !patched) {
-            setStatus("error", "La conexión ya se cerró. Usa «Repetir prueba» para abrir otra.")
+            setStatus("error", "The connection closed. Select “Run again” to open a new one.")
             return
           }
           if (!response.ok) throw new Error("release")
         } catch {
           if (patched) return
           release.removeAttribute("aria-disabled")
-          setStatus("error", "No se pudo liberar la tabla. Vuelve a intentarlo.")
+          setStatus("error", "Could not release the trades. Try again.")
         }
       }, true)
 
@@ -321,20 +321,20 @@
         const phase = event.detail.phase
         if (phase === "error") return clientFailed(event.detail)
         if (phase === "mounted") {
-          byId("check-client").textContent = "__CLIENT_LABEL__ montado"
-          byId("check-adoption").textContent = "Esperando los datos"
-          record(phase, "El cliente montó el Outlet.")
+          byId("check-client").textContent = "__CLIENT_LABEL__ mounted"
+          byId("check-adoption").textContent = "Waiting for data"
+          record(phase, "The client mounted the Outlet.")
           verify(phase, actions.get("start"))
           reportTable()
         } else if (phase === "adopted") {
           const total = (html.dataset.marketStoreIds || "").split(",").filter(Boolean).length
-          byId("check-adoption").textContent = total + " de " + total + " coinciden"
+          byId("check-adoption").textContent = total + " of " + total + " match"
           byId("market-checks").dataset.adoption = "true"
-          record(phase, "El Store adoptó las operaciones y el Outlet verificó las filas.")
+          record(phase, "The Store accepted the trades and the Outlet verified the rows.")
           verify(phase, [...actions.values()].at(-1))
           reportTable()
           reportClientReads()
-          setStatus("ready", total + " operaciones recibidas.")
+          setStatus("ready", total + " trades received.")
         }
       })
 
@@ -350,8 +350,8 @@
         const result = verify("patched", baseline)
         window.marketPatchResult = result
         byId("release-market").setAttribute("aria-disabled", "true")
-        setStatus("ready", result.rows + " operaciones recibidas.")
-        record("patched", "El HTML tardío insertó la tabla.")
+        setStatus("ready", result.rows + " trades received.")
+        record("patched", "The HTML patch inserted the table.")
         reportTable()
       }).observe(body, { childList: true, subtree: true })
     })()

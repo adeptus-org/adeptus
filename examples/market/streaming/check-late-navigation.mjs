@@ -35,10 +35,10 @@ async function focusedControl(browser, origin) {
       element === document.activeElement && element === document.querySelector(selector), submit)
     assert.ok(await stillFocused())
     await start(page)
-    assert.ok(await stillFocused(), "El Outlet debe conservar el botón enfocado al montar la ficha")
+    assert.ok(await stillFocused(), "The Outlet must keep the focused button when mounting the market summary")
     await release(page)
     await page.locator('html[data-market-adopted="true"]').waitFor({ state: "attached" })
-    assert.ok(await stillFocused(), "El botón enfocado debe sobrevivir a las operaciones tardías")
+    assert.ok(await stillFocused(), "The button must keep focus when trades arrive")
   } finally {
     await page.close()
   }
@@ -64,7 +64,7 @@ async function leavePendingMarket(browser, origin) {
     })
     await start(page)
     const initialDocument = await page.evaluateHandle(() => document)
-    await page.locator('[data-testid=detail] a[data-router-link="mercados"]').evaluate(link => link.click())
+    await page.locator('[data-testid=detail] a[data-router-link="markets"]').evaluate(link => link.click())
     await page.locator(`a.pair[href="${eth}"]`).evaluate(link => link.click())
     await page.waitForFunction(() => document.querySelector("[data-testid=detail] h1")?.textContent === "ETH-USD")
     assert.equal(new URL(page.url()).pathname, eth)
@@ -85,7 +85,7 @@ async function leavePendingMarket(browser, origin) {
 
     await release(page)
     await page.waitForLoadState("load")
-    assert.match(await response.text(), /<template data-router-patch=/, "BTC envió su HTML al mismo documento")
+    assert.match(await response.text(), /<template data-router-patch=/, "The BTC patch arrived in the same document")
     assert.equal(await page.locator(region).getAttribute("data-state"), "Loading")
     assert.equal(await page.locator(`${region} tr[data-trade-id]`).count(), 0)
     ethPending.resolve()
@@ -106,5 +106,5 @@ async function leavePendingMarket(browser, origin) {
 export async function checkLateNavigation(browser, origin) {
   await focusedControl(browser, origin)
   await leavePendingMarket(browser, origin)
-  console.log(browser.browserType().name(), "· foco del formulario conservado; el HTML tardío de BTC no alcanzó la ficha de ETH")
+  console.log(browser.browserType().name(), "· the form kept focus and the late BTC patch left the ETH page unchanged")
 }

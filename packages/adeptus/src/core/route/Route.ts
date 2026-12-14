@@ -26,7 +26,7 @@ export type { LoadContext, Persist, QueryContext, Resource, ResourceStates, Reso
 export { routeResources } from "./Shapes"
 export { runLoader } from "./Loader"
 export type {
-  AnyRoute, CacheKeyError, DataOf, DefinedRoute, ErrorOf, GivesOf, LevelServicesOf, MountedRoute, ParamsOf, ReadServicesOf,
+  AnyRoute, CacheKeyError, DataOf, DefinedRoute, ErrorOf, GivesOf, IdOf, LevelServicesOf, MountedRoute, ParamsOf, ReadServicesOf,
   ResourcesOf, SearchOf, ServicesOf,
 } from "./Shapes"
 export type { HrefArgs, HrefBuilder, HrefError, HrefInput } from "./Href"

@@ -1,6 +1,6 @@
 import { Boolean as Bool, Cause, Effect, type Layer, Match, Schema } from "effect"
 import { HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { read } from "../../core/query/Query"
+import { read, type Source } from "../../core/query/Query"
 import type { Endpoint } from "../../core/query/QueryEndpoint"
 import type { Ports } from "../../core/store/Store"
 import { withRequest } from "../Request"
@@ -14,13 +14,13 @@ const clientAbort = Effect.failCauseSync(() => Cause.annotate(Cause.interrupt(),
 
 type RequestNeeds<R> = HttpRouter.Request.From<"Requires", Exclude<R, Ports | HttpRouter.Provided>>
 
-/** Register a read with Effect's HttpRouter. The route requires its query
- * services in the request context. Each invocation runs with a private Store. */
-export function queryRoute<Args, A, E, Acquire, Run>(
-  endpoint: Endpoint<Args, A, E, Acquire, Run>,
-  options: { readonly status?: (error: NoInfer<E>) => number } = {},
-): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run>> {
-  const { query } = endpoint
+const methodNotAllowed = () => problem(405, "Method not allowed", { allow: "GET, HEAD" })
+
+/** Both adapters use the same argument validation, fetch and HTTP representation. */
+function queryResponse<Args, A, E, Acquire, Run>(
+  query: Source<Args, A, E, Acquire, Run>,
+  status?: (error: E) => number,
+) {
   const params = HttpServerRequest.schemaSearchParams(Schema.Struct({
     args: Schema.fromJsonString(Schema.toCodecJson(query.args)),
   }))
@@ -34,7 +34,7 @@ export function queryRoute<Args, A, E, Acquire, Run>(
       Effect.matchEffect({
         onFailure: error => Effect.gen(function*() {
           const checked = yield* checkError(error)
-          return queryFailure(yield* encodeError(checked), options.status?.(checked))
+          return queryFailure(yield* encodeError(checked), status?.(checked))
         }),
         onSuccess: result => Effect.gen(function*() {
           const body = yield* encodeValue(result.data)
@@ -44,13 +44,37 @@ export function queryRoute<Args, A, E, Acquire, Run>(
     )
   })
 
+  return (request: Request) => Effect.matchEffect(params, {
+    onFailure: () => Effect.succeed(problem(400, "Invalid query arguments")),
+    onSuccess: ({ args }) => serve(request, args),
+  })
+}
+
+/** A server entry has already built the request's private store and scope. */
+export function queryHandler<Args, A, E, R>(query: Source<Args, A, E, R, R>, status?: (error: E) => number) {
+  const respond = queryResponse(query, status)
+  return (request: Request) => {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return Effect.succeed(HttpServerResponse.toWeb(methodNotAllowed()))
+    }
+    return respond(request).pipe(
+      Effect.provideService(HttpServerRequest.ParsedSearchParams, HttpServerRequest.searchParamsFromURL(new URL(request.url))),
+      Effect.map(response => HttpServerResponse.toWeb(response, { withoutBody: request.method === "HEAD" })),
+    )
+  }
+}
+
+/** Register a read with Effect's HttpRouter. The route requires its query
+ * services in the request context. Each invocation runs with a private Store. */
+export function queryRoute<Args, A, E, Acquire, Run>(
+  endpoint: Endpoint<Args, A, E, Acquire, Run>,
+  options: { readonly status?: (error: NoInfer<E>) => number } = {},
+): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run>> {
+  const respond = queryResponse(endpoint.query, options.status)
   const handle = Effect.fnUntraced(function*(incoming: HttpServerRequest.HttpServerRequest) {
     const request = yield* HttpServerRequest.toWeb(incoming)
     yield* Effect.when(clientAbort, Effect.succeed(request.signal.aborted))
-    return yield* withRequest(request, Effect.matchEffect(params, {
-      onFailure: () => Effect.succeed(problem(400, "Invalid query arguments")),
-      onSuccess: ({ args }) => serve(request, args),
-    }))
+    return yield* withRequest(request, respond(request))
   }, Effect.orDie, Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {
     onTrue: () => Effect.failCause(cause),
     onFalse: () => Effect.as(Effect.logError(cause), problem(500, "Query failed")),
@@ -58,6 +82,6 @@ export function queryRoute<Args, A, E, Acquire, Run>(
 
   return HttpRouter.add("*", endpoint.path, incoming => Match.value(incoming.method).pipe(
     Match.whenOr("GET", "HEAD", () => handle(incoming)),
-    Match.orElse(() => Effect.succeed(problem(405, "Method not allowed", { allow: "GET, HEAD" }))),
+    Match.orElse(() => Effect.succeed(methodNotAllowed())),
   ))
 }

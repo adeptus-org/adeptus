@@ -256,7 +256,7 @@ it("a component that follows refs draws no resource's region: said as an invalid
   const url = new URL("https://app.test/regions")
   const root = view.describe({
     url, href: () => "/regions", services, params: {}, search: {}, data: "data",
-    dataKey: route.cacheKey({ params: {}, url }), resources: { words: { _tag: "Loading" } },
+    routeId: route.id, dataKey: route.cacheKey({ params: {}, url }), resources: { words: { _tag: "Loading" } },
     under: { routeId: route.id, href: "/regions", params: {} },
   })
   const described = describeTemplate(root, { render: Option.none(), prefix: "", cache: Option.none() })
@@ -298,7 +298,7 @@ it("a page can project ui.stream into a component that follows refs without losi
       params: {},
       search: {},
       data: "data",
-      dataKey: route.cacheKey({ params: {}, url }),
+      routeId: route.id, dataKey: route.cacheKey({ params: {}, url }),
       resources: { words: state },
       under: { routeId: route.id, href: "/projected", params: {} },
     })

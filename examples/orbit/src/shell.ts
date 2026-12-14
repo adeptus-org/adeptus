@@ -25,13 +25,13 @@ const LiveIndicator = Page.component(
         href: props.href,
         "data-router-link": "connections",
         "data-state": link.sse,
-        title: "Ver conexiones SSE y WebSocket",
+        title: "View SSE and WebSocket connections",
       },
       ui.el("span", { class: "orb-led" }),
       ui.el(
         "span",
         {},
-        { online: "En vivo", paused: "En pausa", connecting: "Conectando", offline: "Sin señal" }[link.sse],
+        { online: "Live", paused: "Paused", connecting: "Connecting", offline: "Offline" }[link.sse],
       ),
       ui.el(
         "time",
@@ -70,15 +70,15 @@ export const shellView = Page.template(shell, (page, ui) => {
           "a",
           { class: "logotype", href: home, "data-router-link": "home" },
           ui.el("img", { src: "/orbit.svg", alt: "", width: 38, height: 38 }),
-          "Órbita",
+          "Orbit",
         ),
         ui.el(
           "nav",
-          { "aria-label": "Principal" },
+          { "aria-label": "Main" },
           tab(monitor.id, home, "monitor", "Monitor"),
-          tab(operations.id, ops, "waves", "Operaciones"),
+          tab(operations.id, ops, "waves", "Operations"),
           tab(streaming.id, page.href(streaming), "streams", "Streaming"),
-          tab(cacheLab.id, page.href(cacheLab), "db", "Caché HTTP"),
+          tab(cacheLab.id, page.href(cacheLab), "db", "HTTP cache"),
         ),
         LiveIndicator(ui, { href: ops }),
       ),
@@ -87,8 +87,8 @@ export const shellView = Page.template(shell, (page, ui) => {
     ui.el(
       "footer",
       { class: "wrap orbit-foot" },
-      ui.el("span", {}, "Órbita · Simulador de misión"),
-      ui.el("a", { href: ops, "data-router-link": "diagnostics" }, "Estado de los enlaces ", icon(ui, "arrow", 14)),
+      ui.el("span", {}, "Orbit · Mission simulator"),
+      ui.el("a", { href: ops, "data-router-link": "diagnostics" }, "Connection status ", icon(ui, "arrow", 14)),
     ),
   )
 })

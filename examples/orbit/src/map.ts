@@ -58,7 +58,7 @@ export const mapPanel = (controlId: string) =>
         "section",
         {
           class: Bool.match(expanded, { onTrue: () => "card planet expanded", onFalse: () => "card planet" }),
-          "aria-label": "Globo interactivo",
+          "aria-label": "Interactive globe",
           on: {
             keydown: (e) =>
               Effect.when(
@@ -69,7 +69,7 @@ export const mapPanel = (controlId: string) =>
         },
         ui.el("canvas", {
           "aria-label":
-            "Trayectorias simuladas de seis satélites. Arrastra para rotar o selecciona un satélite en la lista.",
+            "Simulated paths of six satellites. Drag to rotate the globe or select a satellite from the list.",
           "data-sat": props.id,
           "data-motion": flag(!paused),
           "data-paths": flag(paths),
@@ -82,7 +82,7 @@ export const mapPanel = (controlId: string) =>
         ui.el(
           "div",
           { class: "map-label" },
-          ui.el("span", { class: "map-code" }, "ÓRBITA #", props.orbit),
+          ui.el("span", { class: "map-code" }, "ORBIT #", props.orbit),
           ui.el("h2", { class: "map-name" }, platform.name),
           ui.el("p", {}, platform.agency, " · LEO"),
         ),
@@ -90,23 +90,23 @@ export const mapPanel = (controlId: string) =>
           "div",
           { class: "map-upper" },
           Bool.match(expanded, {
-            onTrue: () => button("Cerrar mapa", "close", toggle),
-            onFalse: () => button("Ampliar mapa", "expand", toggle),
+            onTrue: () => button("Close map", "close", toggle),
+            onFalse: () => button("Expand map", "expand", toggle),
           }),
         ),
         ui.el(
           "div",
           { class: "map-toolbox" },
-          button("Acercar", "plus", () => scene.use((globe) => globe.zoom(1.18))),
-          button("Alejar", "minus", () => scene.use((globe) => globe.zoom(1 / 1.18))),
-          button("Centrar Tierra", "center", () => scene.use((globe) => globe.reset())),
+          button("Zoom in", "plus", () => scene.use((globe) => globe.zoom(1.18))),
+          button("Zoom out", "minus", () => scene.use((globe) => globe.zoom(1 / 1.18))),
+          button("Center Earth", "center", () => scene.use((globe) => globe.reset())),
         ),
         ui.el(
           "dl",
           { class: "orbit-facts" },
-          field("Altitud", platform.altitude + " km"),
-          field("Velocidad", platform.speed.toFixed(2) + " km/s"),
-          field("Inclinación", platform.inclination + "°"),
+          field("Altitude", platform.altitude + " km"),
+          field("Speed", platform.speed.toFixed(2) + " km/s"),
+          field("Inclination", platform.inclination + "°"),
         ),
         ui.el(
           "div",
@@ -120,14 +120,14 @@ export const mapPanel = (controlId: string) =>
               Switch.Root(
                 ui,
                 tracks,
-                { attrs: { class: "tracks", "aria-label": "Trayectorias" } },
+                { attrs: { class: "tracks", "aria-label": "Orbit paths" } },
                 Switch.Thumb(ui, tracks, { attrs: { class: "tracks-knob" } }),
               ),
           ),
-          ui.el("span", {}, "Trayectorias"),
+          ui.el("span", {}, "Orbit paths"),
           Bool.match(paused, {
-            onTrue: () => button("Animar órbitas", "play", playback),
-            onFalse: () => button("Detener órbitas", "pause", playback),
+            onTrue: () => button("Animate orbits", "play", playback),
+            onFalse: () => button("Pause orbits", "pause", playback),
           }),
         ),
       )
