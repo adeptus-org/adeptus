@@ -262,15 +262,31 @@ export const Progress = Page.component({
     "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined }))
 ```
 
-Render `Feedback(ui, {})` inside the form. When the page and its component refer to each other, annotate the page view so TypeScript can infer the action contract.
+A component drawn by the very page it observes cannot name that page: `status.action(editor, "rename")` inside a component of `editor`'s view makes each type refer to the other. Declare the contract once and follow it with `status.form(rename)` instead. It is typed by the contract alone and follows the latest run, on the page shown, of the action declared with it, whatever the intent:
 
 ```ts
-view: (page, ui): Page.TemplateRoot<RouterStatus> =>
-  ui.el("form", { method: "post" },
-    ui.el("input", { name: "name", "aria-label": "Display name" }),
-    ui.el("button", page.intent("rename"), "Save"),
-    Feedback(ui, {}),
-  ),
+export const rename = FormAction.define({
+  input: Schema.Struct({ name: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+  success: Schema.Boolean,
+  error: Schema.String,
+})
+
+const Saved = Page.component({
+  uses: { status: RouterStatus },
+  follows: ({ status }) => ({ action: status.form(rename) }),
+}, (_props: {}, _services, ui, { action }) =>
+  ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""))
+
+export const editor = Page.define({
+  path: "/profile",
+  actions: { rename },
+  view: (page, ui) =>
+    ui.el("form", { method: "post" },
+      ui.el("input", { name: "name", "aria-label": "Display name" }),
+      ui.el("button", page.intent("rename"), "Save"),
+      Saved(ui, {}),
+    ),
+})
 ```
 
 `status.action(editor, "rename")` tracks the latest submission on the current path for that route and intent. On success, `input` contains the submitted strings and `result` contains the decoded value. To build a schema with a typed matcher, use `ActionStatus(Schema.Boolean)` from `@adeptus/core`.

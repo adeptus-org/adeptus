@@ -1,26 +1,45 @@
-import { Boolean as Bool, Effect, Equivalence, MutableHashMap, MutableRef, Option, Record as Rec, SubscriptionRef } from "effect"
-import type { ActionStatus, AnyRoute, IntentOf } from "../../core/route/Route"
-import type { MountedTree } from "../../core/route/Mount"
+import { Array as Arr, Boolean as Bool, Effect, Equivalence, MutableHashMap, MutableRef, Option, Order, Record as Rec, type Schema, SubscriptionRef } from "effect"
+import { contractOf, type ActionStatus, type AnyRoute, type FormContract, type IntentOf } from "../../core/route/Route"
+import { rootsOf, type MountedTree } from "../../core/route/Mount"
+import type { MountedRoute as MountedNode } from "../../core/route/Shapes"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { ActionRunData, RouterState } from "../../core/router/screen/State"
-import type { ActionRef } from "../../renderer/view/NavigationServices"
+import type { ActionRef, DeclaredForm } from "../../renderer/view/NavigationServices"
 import { actionStatus } from "./ViewStatus"
 
 type State = typeof RouterState.Type
 type Selection = { readonly intent: string; readonly routeId: string }
+/** Which run of the state a ref shows, if any. */
+type Select = (state: State, base: URL) => Option.Option<ActionRunData>
 const sameRun = Option.makeEquivalence(Equivalence.strictEqual<ActionRunData>())
+const byRun = Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
 
 /** The same intent can belong to different routes on the same path. */
-const selected = (state: State, base: URL, { intent, routeId }: Selection) =>
+const selected = ({ intent, routeId }: Selection): Select => (state, base) =>
   Rec.get(state.actions, actionKeyOf(new URL(state.screen.href, base), intent)).pipe(
     Option.filter(run => run.routeId === routeId),
   )
 
-const watch = (selection: Selection) => {
+/** The routes of a tree by id, for the runs that name theirs by it. */
+const nodesById = (nodes: ReadonlyArray<MountedNode>): ReadonlyMap<string, MountedNode> => {
+  const all = (level: ReadonlyArray<MountedNode>): ReadonlyArray<MountedNode> => level.flatMap(node => [node, ...all(node.children)])
+  return new Map(all(nodes).map(node => [node.id, node]))
+}
+
+/** The latest run on the shown path of an action declared with this contract, whatever
+ * its route and intent. */
+const declaredWith = (nodes: ReadonlyMap<string, MountedNode>, contract: FormContract): Select => (state, base) => {
+  const url = new URL(state.screen.href, base)
+  const runs = Rec.toEntries(state.actions).filter(([key, run]) =>
+    key === actionKeyOf(url, run.intent) && nodes.get(run.routeId)?.actionsOf[run.intent]?.[contractOf] === contract)
+  return Arr.match(runs, { onEmpty: Option.none, onNonEmpty: (found) => Option.some(Arr.max(Arr.map(found, ([, run]) => run), byRun)) })
+}
+
+const watch = (select: Select) => {
   const last = MutableRef.make(Option.none<ActionRunData>())
   const ref = Effect.runSync(SubscriptionRef.make(actionStatus(Option.none())))
   return (state: State, base: URL) => {
-    const next = selected(state, base, selection)
+    const next = select(state, base)
     const previous = MutableRef.getAndSet(last, next)
     // Runs are immutable. Unrelated publications keep the same run object.
     return Bool.match(sameRun(previous, next), {
@@ -34,10 +53,19 @@ const watch = (selection: Selection) => {
  * read results from another tree, even when the route IDs coincide. */
 export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () => URL) => {
   const entries = MutableHashMap.empty<Selection, ReturnType<typeof watch>>()
+  // A contract is the same object wherever it is declared: kept by its identity.
+  const forms = new Map<FormContract, ReturnType<typeof watch>>()
+  const nodes = nodesById(rootsOf(tree))
   const watcher = (key: Selection) =>
     Option.getOrElse(MutableHashMap.get(entries, key), () => {
-      const entry = watch(key)
+      const entry = watch(selected(key))
       MutableHashMap.set(entries, key, entry)
+      return entry
+    })
+  const formWatcher = (contract: FormContract) =>
+    Option.getOrElse(Option.fromUndefinedOr(forms.get(contract)), () => {
+      const entry = watch(declaredWith(nodes, contract))
+      forms.set(contract, entry)
       return entry
     })
 
@@ -50,9 +78,14 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
       onSome: ({ id }) => Effect.runSync(watcher({ intent, routeId: id })(snapshot(), base())),
     })
   }
+  function observeForm<S extends Schema.Top>(form: DeclaredForm<S>): SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"]>>
+  function observeForm(form: DeclaredForm<Schema.Top>) {
+    return Effect.runSync(formWatcher(form[contractOf])(snapshot(), base()))
+  }
   const sync = (state: State) => {
     const url = base()
-    Effect.runSync(Effect.forEach(MutableHashMap.values(entries), update => update(state, url), { discard: true }))
+    const updates = [...MutableHashMap.values(entries), ...forms.values()]
+    Effect.runSync(Effect.forEach(updates, update => update(state, url), { discard: true }))
   }
-  return { observe, sync }
+  return { observe, observeForm, sync }
 }

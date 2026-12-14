@@ -115,6 +115,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     page: pageRef,
     navigation: navigationRef,
     action: actions.observe,
+    form: actions.observeForm,
     link: (href: string, options?: LinkStateOptions): SubscriptionRef.SubscriptionRef<LinkStatus> => {
       const cacheKey = `${options?.key ?? ""}\0${href}`
       const found = links.get(cacheKey)
