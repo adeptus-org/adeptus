@@ -1,9 +1,11 @@
 // Install both archives outside the workspace. Use each project's own Vite.
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
+import { readdirSync, readFileSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
 import { packRelease, releaseArchives } from "./pack-release.mjs"
@@ -11,9 +13,14 @@ import { packRelease, releaseArchives } from "./pack-release.mjs"
 const sandbox = await mkdtemp(join(tmpdir(), "adeptus-starters-"))
 const browser = await chromium.launch()
 const install = ["install", "--prefer-offline", "--no-fund", "--no-audit"]
-const npm = (cwd, ...args) => execFileSync("npm", args, { cwd, stdio: "inherit" })
+// A dev server started in this process sets NODE_ENV=development. Run each npm
+// script with the environment a user's shell would give it.
+const shell = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_ENV"))
+const npm = (cwd, ...args) => execFileSync("npm", args, { cwd, stdio: "inherit", env: shell() })
 const text = file => readFile(file, "utf8")
 const deep = "/trails/Calima"
+// Gzipped JavaScript of the app template's client build. Raise it deliberately.
+const clientBudget = 152_000
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
@@ -34,13 +41,13 @@ async function exercise(project, template, mode) {
     assert.equal(doc.status(), 200)
     if (template !== "spa") {
       const html = await doc.text()
-      assert.match(html, /<h1>Notes for Calima<\/h1>/)
+      assert.match(html, /<h1[^>]*>Notes for Calima<\/h1>/)
       assert.match(html, /<title>Notes for Calima<\/title>/)
       if (site && mode === "preview") assert.doesNotMatch(html, /<script\b|router-state/)
       if (!site && mode === "preview") {
         const csp = doc.headers()["content-security-policy"]
         const nonce = /'nonce-([^']+)'/.exec(csp)?.[1]
-        assert.ok(nonce && html.includes('nonce="' + nonce + '"'))
+        assert.ok(nonce && html.includes('nonce="' + nonce + '"'), "Expected the nonce of " + csp + " in the document")
         const head = await page.request.head(origin + deep)
         assert.equal(head.status(), 200)
         assert.notEqual(head.headers()["content-security-policy"], csp)
@@ -56,7 +63,11 @@ async function exercise(project, template, mode) {
     await page.getByRole("link", { name: "Dapa" }).click()
     await page.getByRole("heading", { name: "Notes for Dapa" }).waitFor()
     assert.equal(await page.title(), "Notes for Dapa")
-    if (!site) assert.ok(await page.evaluate(() => window.currentDocument === document))
+    if (!site) {
+      assert.ok(await page.evaluate(() => window.currentDocument === document))
+      assert.ok(await page.evaluate(() => document.activeElement?.hasAttribute("data-router-focus")))
+    }
+    if (!site && mode === "dev") await checkMcp(page, origin)
     if (template === "app" && mode === "dev") {
       const file = join(project, "src/app.ts")
       const source = await text(file)
@@ -72,8 +83,35 @@ async function exercise(project, template, mode) {
   }
 }
 
+// The starter registers this endpoint in .mcp.json. The open tab must answer through it.
+async function checkMcp(page, origin) {
+  const call = async (name, args = {}) => {
+    const response = await page.request.post(origin + "/__adeptus/mcp", {
+      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    })
+    assert.equal(response.status(), 200)
+    const { result } = await response.json()
+    return JSON.parse(result.content[0].text)
+  }
+  for (let attempt = 0; (await call("list_tabs")).tabs.length === 0; attempt++) {
+    assert.ok(attempt < 50, "No tab connected to the DevTools MCP")
+    await page.waitForTimeout(100)
+  }
+  const { snapshot } = await call("get_snapshot")
+  assert.deepEqual([snapshot.href, snapshot.screen], ["/trails/Dapa", "Ready"])
+}
+
+function checkClientBudget(project) {
+  const assets = join(project, "dist/client/assets")
+  const files = readdirSync(assets).filter(file => file.endsWith(".js"))
+  const size = files.reduce((total, file) => total + gzipSync(readFileSync(join(assets, file))).length, 0)
+  console.log("Client JavaScript", size, "bytes gzipped")
+  assert.ok(size <= clientBudget, "The app client grew to " + size + " gzipped bytes")
+  for (const file of files) assert.doesNotMatch(readFileSync(join(assets, file), "utf8"), /__adeptus\/mcp|adeptus-devtools/)
+}
+
 function rejectBuild(project, expected) {
-  const result = spawnSync("npm", ["run", "build"], { cwd: project, encoding: "utf8" })
+  const result = spawnSync("npm", ["run", "build"], { cwd: project, encoding: "utf8", env: shell() })
   assert.notEqual(result.status, 0)
   assert.match(result.stdout + result.stderr, expected)
 }
@@ -95,7 +133,7 @@ async function checkStaticPages(project, hydrate) {
     const html = await text(join(project, "dist", path, "index.html"))
     assert.match(html, /<title>[^<]+<\/title>/)
     assert.match(html, /href="\/assets\/[^"]+\.css"/)
-    if (path === "trails/La Cumbre") assert.match(html, /<h1>Notes for La Cumbre<\/h1>/)
+    if (path === "trails/La Cumbre") assert.match(html, /<h1[^>]*>Notes for La Cumbre<\/h1>/)
     if (hydrate) assert.match(html, /id="router-state"/)
     else assert.doesNotMatch(html, /<script\b|router-state/)
   }
@@ -159,12 +197,15 @@ async function verifyClientBoundary(project) {
 
 async function verifyFetch(project) {
   const config = join(project, "vite.config.ts")
-  await writeFile(config, (await text(config)).replace("adeptus()", 'adeptus({ adapter: "fetch" })'))
+  const source = await text(config)
+  const fetchConfig = source.replace("adeptus({ devtools: true })", 'adeptus({ devtools: true, adapter: "fetch" })')
+  assert.notEqual(fetchConfig, source)
+  await writeFile(config, fetchConfig)
   npm(project, "run", "build")
   const host = await import(pathToFileURL(join(project, "dist/server/fetch.mjs")))
   const response = await host.fetch(new Request("https://example.org" + deep))
   assert.equal(response.status, 200)
-  assert.match(await response.text(), /<h1>Notes for Calima<\/h1>/)
+  assert.match(await response.text(), /<h1[^>]*>Notes for Calima<\/h1>/)
   assert.equal((await host.fetch(new Request("https://example.org/", { method: "HEAD" }))).body, null)
 }
 
@@ -232,15 +273,32 @@ try {
     assert.match(guide, /npm run typecheck/)
     assert.equal(guide.includes("npm run deploy"), template === "cloudflare")
     assert.equal(guide.includes("npm start"), template === "app")
+    const agents = await text(join(project, "AGENTS.md"))
+    assert.match(agents, /node_modules\/@adeptus\/core\/AGENTS\.md/)
+    assert.match(agents, /skills\/adeptus-core\/SKILL\.md/)
+    for (const command of ["npm run dev", "npm run typecheck", "npm test", "npm run build"]) assert.ok(agents.includes(command))
+    assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
+    const manifest = JSON.parse(await text(join(project, "package.json")))
+    assert.match(manifest.engines.node, /^\^22\./)
+    const inspected = template === "app" || template === "spa"
+    assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)
+    assert.equal(readdirSync(project).includes(".mcp.json"), inspected)
+    if (inspected) {
+      const mcp = JSON.parse(await text(join(project, ".mcp.json")))
+      assert.equal(mcp.mcpServers.adeptus.url, "http://localhost:5173/__adeptus/mcp")
+    }
+    assert.equal(readdirSync(join(project, "src")).includes("app.server.ts"), template === "app" || template === "cloudflare")
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
     npm(project, "run", "typecheck")
+    npm(project, "test")
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")
     if (template !== "cloudflare") await exercise(project, template, "preview")
     if (template === "static") await verifyStatic(project)
     if (template === "spa") await verifyClientBoundary(project)
+    if (template === "app") checkClientBudget(project)
     if (template === "app") await verifyFetch(project)
     if (template === "cloudflare") {
       const worker = join(project, ".cloudflare/output/v1/workers/default")
