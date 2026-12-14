@@ -104,6 +104,8 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   const actionTimings = typeof options.devtools === "object" && options.devtools?.actions === true
   const remoteBridge = typeof options.devtools === "object" && options.devtools?.remoteBridge === true
   let unitTest = false
+  // Only the dev server's own host answers a form with its timings, and only its loopback requests ask.
+  const serverTimings = () => actionTimings && development && output === "server" && !worker && !options.customHost
   const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
   const server: RouterPluginOptions = {
     actionTimings,
@@ -192,13 +194,14 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       if (id === index) return generatedHtml
       if (id === root + clientPath) return clientModule(!spa, development && !!options.devtools, actionTimings && !worker && !spa && !staticSite && !options.customHost)
       // A server answers native forms: one of a page with no binding would answer 404.
-      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender, output === "server")
+      if (id === root + serverPath) return serverModule(nonce && !development, staticSite && !development, staticSite && !options.prerender, output === "server", serverTimings())
     },
     transform(source, id) {
       // The command decides the nonce, as the build marks the shell's scripts for one: never
       // NODE_ENV or the mode, which a build run with NODE_ENV=development would turn off.
       if (id === root + generatedEntry && this.environment.name !== "client") {
         return source.replace("scriptNonce: import.meta.env.PROD", "scriptNonce: " + String(nonce && !development))
+          .replace("actionTimings: false", "actionTimings: " + String(serverTimings()))
       }
       if (this.environment.name !== "client" || unitTest) return
       const path = id.split("?")[0]

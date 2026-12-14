@@ -13,10 +13,9 @@ import type { Definition } from "../dom/Definition"
 import { DEFAULT_FIRST_SCREEN_TIMEOUT, DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal, Reply } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
-import { RenderIds } from "./document/RenderPayload"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
 import * as RequestLifecycle from "./RequestLifecycle"
-import { observer, stage } from "./ActionTiming"
+import { asksTimings, stage, timed } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
 import type * as Shell from "./document/Shell"
 import type { ViewRenderer } from "../dom/DomView"
@@ -183,7 +182,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       const store = Context.get(local, Loads)
       lifecycle.setEndLoads(store.interruptLoads)
       const reply = respondTo(routerScope, reusable, nonce)
-      const services = yield* stage(request, "services", Effect.suspend(() =>
+      const services = yield* stage("services", Effect.suspend(() =>
         Layer.buildWithMemoMap(options.requestLayer(request), memo, scope))).pipe(
         Effect.provide(local),
         // Released after the branch Layers, and after the loads their finalizers
@@ -228,7 +227,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
       const reply = outcome.value
       if (reply._tag === "Direct") {
         yield* appHeaders.writeTo(reply.response.headers)
-        return yield* Effect.as(stage(request, "release", close(Exit.void)), reply.response)
+        return yield* Effect.as(stage("release", close(Exit.void)), reply.response)
       }
       const said = yield* declared
       if (nonce !== undefined && !said.has("content-security-policy")) {
@@ -273,7 +272,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
         })),
         Match.exhaustive,
       )
-    })).pipe(Effect.onError((cause) => stage(request, "release", close(Exit.failCause(cause)))))
+    })).pipe(Effect.onError((cause) => stage("release", close(Exit.failCause(cause)))))
   }, Effect.catchCause(unlessInterrupted((cause) =>
     Effect.as(
       Effect.logError("The server could not render the page.", cause),
@@ -290,8 +289,7 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
      * (`RouterStatus.action`), or with its form page when there is no shell. */
     action: <SR>(request: Request, shell: Effect.Effect<Option.Option<Shell.Shell>, never, SR>) => {
       if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
-      observer(request)?.activate()
-      return run(request, false, (scope, _reusable, nonce) => Effect.flatMap(dispatch(request), Answer.$match({
+      const answered = run(request, false, (scope, _reusable, nonce) => Effect.flatMap(dispatch(request), Answer.$match({
         Answered: ({ response }) => Effect.succeed(asDirect(response)),
         Rejected: (rejected) => Effect.flatMap(shell, Option.match({
           onNone: () => Effect.succeed(asDirect(rejected.fallback)),
@@ -300,6 +298,8 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
           ),
         })),
       }))).pipe(served("action", request))
+      // Its stages' timings, read from their spans, only for an entry built to tell them.
+      return options.actionTimings === true && asksTimings(request) ? timed(answered) : answered
     },
     document: (request: Request) => Option.match(canonicalOf(options.trailingSlash ?? "ignore", new URL(request.url)), {
       // An address the trailing-slash policy moves is answered before anything runs.
@@ -310,4 +310,3 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
   }
 }
 
-export const ServerRouter = { handler, CurrentRequest, DocumentShell, RenderIds }

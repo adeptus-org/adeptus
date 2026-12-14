@@ -1,5 +1,5 @@
 import { define } from "./Define"
-import { redirect } from "./Redirect"
+import { redirect, redirectWith } from "./Redirect"
 import { tree } from "./Tree"
 import { query } from "../query/RouteQuery"
 
@@ -8,7 +8,7 @@ import { query } from "../query/RouteQuery"
 
 export { ActionFields, ActionStatus, FieldValue, FormFields, actionFields, contractOf, formContractOf, formFields, prepareFormAction } from "./Actions"
 export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, ActionResultOf, ActionSpec, Actions, ActionsOf, BuiltAction, FormContract, IntentOf } from "./Actions"
-export { CurrentTree, Redirect } from "./Redirect"
+export { CurrentTree, Redirect, RedirectStatus } from "./Redirect"
 export { openRequestBranch } from "./Branch"
 export { addressChain, isDecoded, match, matchChain } from "./Address"
 export type { Chain, DecodedAddress, DecodedMatch, InvalidMatch, Match } from "./Address"
@@ -33,4 +33,4 @@ export type { HrefArgs, HrefBuilder, HrefError, HrefInput } from "./Href"
 export { ResourceState } from "../ResourceState"
 export { FreshnessMode } from "../cache/Freshness"
 
-export const Route = { define, tree, query, redirect }
+export const Route = { define, tree, query, redirect, redirectWith }

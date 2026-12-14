@@ -500,9 +500,25 @@ Acquisition runs on the client in the element's ref scope. An asynchronous acqui
 
 A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
 
-Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302 without running the destination.
+Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302, or the status of `Route.redirectWith`, without running the destination.
 
 A document is sent `private, no-store` unless `headers(request)` says otherwise: return a `cache-control` there, by path, to let a CDN keep a public page (`public, s-maxage=60, stale-while-revalidate=600`); a document drawn from a `no-store` read or one that sets a cookie stays private whatever it says. To hold addresses to one spelling, set `trailingSlash: "never"` (or `"always"`) in the handler options (`options` in `src/app.server.ts`): the other spelling answers a 308 to it before anything runs.
+
+### Keep public pages and revalidate them on demand
+
+With no CDN in front (`node dist/server/start.mjs`), the server can keep those public pages itself: set `keepDocuments: { entries: 500 }` in `options`. A document whose final headers say `public` with `s-maxage` (or `max-age`), and nothing that makes it one reader's (a cookie it sets, a `no-store` read, a late entry, a `Vary` beyond encodings), is kept by its path and query. While fresh it is served from memory with an `Age`; within its `stale-while-revalidate` it is served stale while it is drawn again behind it, once per address. Forget pages at once when their data changes: from an action, `yield* KeptDocuments` (from `@adeptus/core/server`) and call `revalidate(["/posts/" + id])`; from outside, the `revalidate(paths)` of the server entry or of what `serve` returns (a deploy or CMS hook). A path forgets every query of it.
+
+```ts
+// src/app.server.ts
+export const options = {
+  keepDocuments: { entries: 500 },
+  headers: (request: Request) => new URL(request.url).pathname.startsWith("/blog/")
+    ? { "cache-control": "public, s-maxage=60, stale-while-revalidate=600" }
+    : {},
+}
+```
+
+On Cloudflare Workers each isolate keeps its own memory, so leave `keepDocuments` off there: send the same `cache-control` and let the CDN keep the page (a Cache Rule that caches HTML, or the Cache API), and purge it with Cloudflare's purge-by-URL API where an action would call `revalidate`. A script nonce (`scriptNonce`) is part of a kept page, as it is of one a CDN keeps.
 
 ### Show a page error and return the right HTTP status
 
@@ -533,7 +549,7 @@ A loader that dies shows only "Something went wrong loading this page." on the s
 
 ## Access and route services
 
-`guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
+`guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect: a server answers it with 302, or with the status of `Route.redirectWith(301)(href)` (301, 302, 303, 307 or 308) for an address that has moved for good. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.
 
 A page, index or layout can declare `provides` with one Layer or a factory that receives the decoded path parameters. Compose independent services with `Layer.mergeAll`. Use `Layer.provideMerge` to expose both a service and the dependency you supply to it.
 
@@ -562,7 +578,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
 | `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
 | `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
-| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter. `mount` connects a Web handler to a path prefix, `mounts` combines several |
+| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several |
 | `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
 | `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
@@ -587,6 +603,25 @@ export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRoute
 
 Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
+For live updates, `eventRoute(path, ({ request, lastEventId }) => stream)` answers a `GET` with `text/event-stream`: the events of an Effect `Stream` (`{ data, id?, event? }`) as they come, a comment every 15 seconds while it is idle, and the end when the client leaves or the handler is disposed. Mount it like any route, on Node or a Worker: `mount("/live", HttpRouter.toWebHandler(eventRoute("/live/feed", feed)))`. Readers of one source share it through `Stream.share` or a `PubSub` in a Layer given with `HttpRouter.provideRequest`; resume after `lastEventId` when a browser reconnects.
+
+To serve the whole app from your own Effect HTTP server, with its middleware, take its documents, forms and query endpoints as routes: `ServerRouter.routes(app, { queries, actions, requestLayer })` registers each query at its path and every other address as the app's (a document for GET and HEAD, a form otherwise); routes of your own take the addresses they name. Each request needs a `DocumentShell`, a session and the view renderer, besides what the app reads:
+
+```ts
+import { Layer } from "effect"
+import { HttpRouter } from "effect/http"
+import { Session } from "@adeptus/core"
+import { layer as templates } from "@adeptus/core/renderer/template"
+import { DocumentShell, ServerRouter } from "@adeptus/core/server"
+
+const site = ServerRouter.routes(app, { queries, actions, requestLayer: () => Layer.empty }).pipe(
+  HttpRouter.provideRequest(Layer.mergeAll(DocumentShell.layer(html), Session.anonymous, templates, reads)),
+)
+export const { handler, dispose } = HttpRouter.toWebHandler(Layer.mergeAll(site, api, HttpRouter.cors()))
+```
+
+`createServerEntry` dispatches to the same handlers without a router, as the plugin's hosts have already told documents from endpoints.
+
 A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
 
 When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
@@ -599,7 +634,7 @@ With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fr
 
 Install `@adeptus/devtools` and its peer `@adeptus/ui` for the browser panel. Import `Devtools` from `@adeptus/devtools`. Integrations that previously imported transport schemas through `Inspector` can use `BridgeProtocol` and `ChannelProtocol` from `@adeptus/devtools`. Each mount can use its own layer, even when two routers share route IDs. Closing a panel scope releases its inspection handles.
 
-With the generated client, `adeptus({ devtools: { actions: true } })` enables local server timings. Select a **Server** action in **Timeline** and use **Isolate chain** to follow its refresh. `ServerActions.measure("database", effect)` adds a nested timer inside a handler. Timings contain only fixed phase names and numbers. Keep Vite on a trusted loopback address and use test data. Other DevTools features can expose application state. See [DevTools](../adeptus-devtools/README.md#follow-a-form-submission) for transport limits and replay.
+With the generated client, `adeptus({ devtools: { actions: true } })` enables local server timings. Select a **Server** action in **Timeline** and use **Isolate chain** to follow its refresh. `ServerActions.measure("database", effect)` adds a nested timer inside a handler. The timings are read from the spans of the action's stages, which an app's own tracer receives as well. A `src/entry.server.ts` of your own passes `actionTimings: import.meta.env.DEV` to `createServerEntry`. Timings contain only fixed phase names and numbers. Keep Vite on a trusted loopback address and use test data. Other DevTools features can expose application state. See [DevTools](../adeptus-devtools/README.md#follow-a-form-submission) for transport limits and replay.
 
 For headless sessions, use `adeptus({ devtools: { headless: { token } } })` with a server-only token. Keep the token out of client code and variables prefixed with `VITE_`.
 

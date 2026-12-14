@@ -1,6 +1,5 @@
 import type { IncomingMessage } from "node:http"
-import { header, limit, stages, timingFrom, type ServerTiming } from "../core/journal/ActionTiming"
-import { timingKey, type Observer } from "../server/ActionTiming"
+import { header } from "../core/journal/ActionTiming"
 import { actionMediaType } from "../core/route/FormAction"
 
 export function localHost(host: string | boolean | undefined) {
@@ -48,41 +47,9 @@ export function eligible(request: Request, incoming: { readonly socket: Socket }
     headers.get("accept") === actionMediaType && direct(url, incoming.socket, headers.keys())
 }
 
-const round = (time: number) => Math.round(time * 1000) / 1000
-
-/** One response carries its own bounded measurements. There is no server-side
- * history endpoint, global event stream, shared cookie or correlation key. */
-export function observe(request: Request) {
-  const start = performance.now()
-  const slots: Array<ServerTiming["phases"][number] | undefined> = []
-  let active = false
-  let nested = 0
-  const recorder: Observer = {
-    activate: () => { active = true },
-    begin: phase => {
-      if (!active || slots.length >= limit) return () => {}
-      // Reserve room for the built-in stages even with many nested operations.
-      if ((phase === "service" || phase === "external" || phase === "database") && nested++ >= limit - stages.length) return () => {}
-      // Reserve in start order. Parallel operations may end in another order.
-      const index = slots.push(undefined) - 1
-      const at = performance.now()
-      return () => {
-        slots[index] = { phase, startMs: round(at - start), durationMs: round(performance.now() - at) }
-      }
-    },
-  }
-  Object.defineProperty(request, timingKey, { value: recorder, configurable: true })
-  return (response?: Response) => {
-    Reflect.deleteProperty(request, timingKey)
-    if (!active || !response || !slots.length) return
-    active = false
-    const phases = slots.filter(phase => phase !== undefined)
-    const value = JSON.stringify({ totalMs: round(performance.now() - start), phases })
-    if (!timingFrom(value)) return
-    // Keep instrumentation best effort for a host returning immutable headers.
-    try {
-      response.headers.set("cache-control", "private, no-store")
-      response.headers.set(header, value)
-    } catch { /* preserve the application response */ }
-  }
+/** The request as the entry sees it: asking for its timings only when it may, on this
+ * machine's own loopback listener with timings on. The entry reads them from its spans. */
+export function unlessEligible(request: Request, incoming: { readonly socket: Socket }, timings: boolean) {
+  if (!timings || !eligible(request, incoming)) request.headers.delete(header)
+  return request
 }

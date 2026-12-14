@@ -1,24 +1,34 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { DateTime, Effect, Schema, SubscriptionRef } from "effect"
+import { HttpRouter } from "effect/http"
 import { expect, it, onTestFinished } from "vite-plus/test"
 import { WebSocket } from "ws"
-import { catchUp } from "../src/live/feed"
+import { requestOf, send } from "@adeptus/core/node"
+import { mount } from "@adeptus/core/server/http"
+import { catchUp, telemetryRoute } from "../src/live/feed"
 import { OrbitLive } from "../src/live"
 import { eventsPath, Frame, socketPath, Update } from "../src/live/protocol"
 import { attachOrbitLive } from "../src/live/server"
 import { appendFrame, frameAt, historyAt } from "../src/live/telemetry"
 
+// The telemetry as the server entry mounts it, on a plain Node server, beside the
+// operations sockets.
 const open = async () => {
-  const http = createServer((req, res) => {
-    if (!live.handle(req, res)) res.writeHead(404).end()
+  const feed = mount(eventsPath, HttpRouter.toWebHandler(telemetryRoute, { disableLogger: true }))
+  const http = createServer(async (req, res) => {
+    const request = requestOf(req, res, new URL(req.url ?? "/", "http://" + req.headers.host))
+    const response = feed.handleRequest(request)
+    if (response === undefined) return void res.writeHead(404).end()
+    await send(await response, res, request.signal)
   })
   const live = attachOrbitLive(http)
   http.listen(0, "127.0.0.1")
   await once(http, "listening")
   onTestFinished(async () => {
     live.close()
-    await new Promise<void>((resolve) => http.close(() => resolve()))
+    http.closeAllConnections()
+    await Promise.all([feed.dispose(), new Promise<void>((resolve) => http.close(() => resolve()))])
   })
   const address = http.address()
   if (!address || typeof address === "string") throw new Error("Expected a TCP listener")

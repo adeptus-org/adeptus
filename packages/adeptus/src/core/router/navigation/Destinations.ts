@@ -135,7 +135,7 @@ export const make = Effect.fnUntraced(function*() {
       leadsTo: (redirect) => {
         const target = new URL(redirect.href, url)
         return Bool.match(redirects <= MAX_REDIRECTS && address(target) !== href, {
-          onTrue: () => Result.succeed(target),
+          onTrue: () => Result.succeed({ to: target, status: redirect.status }),
           onFalse: () => Result.fail(new RedirectLoop({ href, redirects })),
         })
       },

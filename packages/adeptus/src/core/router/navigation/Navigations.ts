@@ -60,7 +60,7 @@ export interface Navigations {
   /** Decides the address on display again, as a reload would, and draws it, in `owner`. */
   readonly redecide: (owner: Scope.Scope) => Effect.Effect<void>
   /** Where a guard or loader led the document's first screen instead, if one did. */
-  readonly firstRedirect: () => Option.Option<string>
+  readonly firstRedirect: () => Option.Option<Redirects.FirstRedirect>
   readonly navigateBackend: HistoryMoves["Service"]["navigateBackend"]
   readonly navigateFragment: HistoryMoves["Service"]["navigateFragment"]
 }

@@ -4,6 +4,7 @@ import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
 import type { RedirectLoop, ViewUnavailable } from "../../errors"
 import type { Redirect } from "../../route/Redirect"
+import type { Led } from "./Redirects"
 import { redirectIn } from "../screen/Failures"
 import { redirectedAnew } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
@@ -57,10 +58,10 @@ export interface Destination {
    * and its route draws that error at its origin. */
   readonly staysAtOrigin: (at: Found, error: OriginErrorData) => boolean
   /** Where a redirect leads from here: an address, or that its redirects go round. */
-  readonly leadsTo: (redirect: Pick<Redirect, "href">) => Result.Result<URL, RedirectLoop>
+  readonly leadsTo: (redirect: Pick<Redirect, "href" | "status">) => Result.Result<Led, RedirectLoop>
   /** The navigation on to where a redirect leads, in place of this one. `moved`: the
    * URL is at this address already (an immediate commit), so that one takes its entry. */
-  readonly follow: (target: URL, moved: boolean) => Effect.Effect<Decision>
+  readonly follow: (target: Led, moved: boolean) => Effect.Effect<Decision>
 }
 
 /** Reads the destination's branch: its page forced or not. */
@@ -108,7 +109,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** What a level's failure is to the navigation: where its load led (`Route.redirect`
    * in a load of its own), or the failure to draw: its own, or that its redirects go round. */
-  const ledBy = (to: Destination, at: Found, error: OriginErrorData): Result.Result<URL, OriginErrorData> =>
+  const ledBy = (to: Destination, at: Found, error: OriginErrorData): Result.Result<Led, OriginErrorData> =>
     Option.match(redirectIn(error), {
       onNone: () => Result.fail(error),
       onSome: (redirect) =>

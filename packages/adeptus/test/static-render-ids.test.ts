@@ -28,8 +28,8 @@ it("writes the same document for the same page in two builds", async () => {
 })
 
 it("gives the static entry the plugin generates its ids by address", () => {
-  const entry = serverModule(false, true, true, false)
+  const entry = serverModule(false, true, true, false, false)
   expect(() => parseAst(entry)).not.toThrow()
   expect(entry).toContain("appLayer: Layer.succeed(RenderIds, addressRenderIds)")
-  expect(serverModule(true, false, false, true)).not.toContain("appLayer")
+  expect(serverModule(true, false, false, true, false)).not.toContain("appLayer")
 })

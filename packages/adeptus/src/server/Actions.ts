@@ -251,7 +251,7 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
         status: code,
         fallback: formPage(at.request, intent, values, fields, said, code),
       })
-      const decoded = yield* Effect.result(stage(at.request, "validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(actionFields(at.formData))))
+      const decoded = yield* Effect.result(stage("validation", Schema.decodeUnknownEffect(form.input, { errors: "all" })(actionFields(at.formData))))
       if (Result.isFailure(decoded)) {
         if (enhanced) return answered(problem("Invalid form fields", 422))
         const issues = validationIssues(decoded.failure.issue)
@@ -272,9 +272,9 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
           Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => answered(json("Failure", value, status)))),
         )
       }
-      const outcome = yield* Effect.result(stage(request, "handler", Effect.suspend(() =>
+      const outcome = yield* Effect.result(stage("handler", Effect.suspend(() =>
         Effect.provide(run({ params, search, request, formData, input: decoded.success }), context))))
-      return yield* stage(request, "encode", Effect.suspend(() => Result.match(outcome, {
+      return yield* stage("encode", Effect.suspend(() => Result.match(outcome, {
         onFailure: refusal,
         onSuccess: result => Effect.map(afterSave(request, enhanced, options, result, form.success), answered),
       })))
@@ -332,11 +332,11 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (request.method !== "POST") return answered(new Response(null, { status: 405, headers: { allow: "POST" } }))
     if (!sameOrigin(request)) return answered(crossOrigin(request))
     const url = new URL(request.url)
-    const chain = yield* stage(request, "match", addressChain(rootsOf(tree), url))
+    const chain = yield* stage("match", addressChain(rootsOf(tree), url))
     if (Option.isNone(chain)) return answered(problem("Unknown route", 404))
     const { layouts, page } = chain.value
     if (!isDecoded(page)) return answered(problem("Invalid address", 400))
-    const body = yield* Effect.result(stage(request, "body", readForm(request, limits.maxFormBytes)))
+    const body = yield* Effect.result(stage("body", readForm(request, limits.maxFormBytes)))
     if (Result.isFailure(body)) {
       return answered(Match.valueTags(body.failure, {
         FormTooLarge: ({ limit }) => problem(`Form submission larger than ${limit} bytes`, 413),
@@ -355,7 +355,7 @@ export function dispatcher<Routes extends AnyRoute, Services, Reads, R>(tree: Ro
     if (binding === undefined) return answered(problem("Unknown action", 404))
     const context = yield* Effect.context<LevelServicesOf<Routes> | R | Scope.Scope | Ports>()
     // A layout action inherits the same guards and services as its enhanced submission.
-    const { outcome } = yield* stage(request, "guard", openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context))
+    const { outcome } = yield* stage("guard", openRequestBranch(branch.slice(0, branch.indexOf(at) + 1), url, context))
     const enhanced = listed(Accept, request.headers.get("accept")).includes(actionMediaType)
     return yield* Match.valueTags(outcome, {
       Redirect: ({ href }) => Effect.succeed(answered(Bool.match(enhanced, { onTrue: () => problem("Authorization required", 403), onFalse: () => redirect(locationOf(href, request)) }))),

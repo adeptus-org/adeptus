@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer, type Connect, type Plugin, type PluginOption } from "vite"
 import { checkPages, dispatch, fileLike, respond, targetFor, type DispatchOptions } from "../host/Dispatch"
-import { eligible, localHost, observe } from "./ActionTimings"
+import { localHost, unlessEligible } from "./ActionTimings"
 import { entryHost } from "./EntryHost"
 import { requestOf, send } from "../host/Node"
 import { applicationPlugins, type AdeptusOptions } from "./Application"
@@ -37,7 +37,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
       try {
         if (error !== undefined) throw error
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
-        const request = requestOf(incoming, outgoing, url)
+        const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, false)
         await host.use(async entry => {
           checkPages(entry, options)
           if (request.signal.aborted) return
@@ -136,15 +136,9 @@ const middleware = (
       checkPages(entry, options)
       const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
       if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
-      const request = requestOf(incoming, outgoing, url)
+      const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, actionTimings)
       if (request.signal.aborted) return
-      const finish = actionTimings && eligible(request, incoming) ? observe(request) : undefined
-      const response = await respond(request, entry, () => template(url), resolved).catch(error => {
-        finish?.()
-        throw error
-      })
-      finish?.(response)
-      await send(response, outgoing, request.signal)
+      await send(await respond(request, entry, () => template(url), resolved), outgoing, request.signal)
     })
   } catch (error) {
     if (!outgoing.destroyed) next(error)

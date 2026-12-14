@@ -53,12 +53,13 @@ export const serverCheck: ServerCheck<typeof target, typeof queries, typeof acti
 
 const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
+  actionTimings: false,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
   ) : undefined,
   ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
-export const { render, handleRequest, apiPrefixes, pages } = entry
+export const { render, handleRequest, apiPrefixes, pages, revalidate } = entry
 ${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
 export const dispose = () => entry.dispose().finally(release)` : "export const dispose = entry.dispose"}
 `

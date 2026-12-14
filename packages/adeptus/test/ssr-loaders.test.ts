@@ -120,6 +120,22 @@ it("returns a loader redirect without entering a client-only destination", async
   expect(reads).toBe(0)
 })
 
+it("answers a redirect with the status it was given, from a loader or a guard", async () => {
+  const moved = Route.define({ id: "moved", ssr: true, dataSchema: Schema.Never, load: () => Route.redirectWith(301)("/new") })
+  const gone = Route.define({ id: "gone", guard: () => Route.redirectWith(308)("/new?from=guard") })
+  const target = Route.define({ id: "target", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("new") })
+  const app = WebRouter.define({ router: routerOf([{ path: "/", route: moved }, { path: "/gone", route: gone }, { path: "/new", route: target }]), pages: {
+    moved: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+    gone: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+    target: { views: { ready: ({ document, data }) => document.createTextNode(data) } },
+  } })
+  const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
+  const fromLoader = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
+  expect([fromLoader.status, fromLoader.headers.get("location")]).toEqual([301, "https://app.test/new"])
+  const fromGuard = await Effect.runPromise(handle(new Request("https://app.test/gone")).pipe(Effect.provide(headless)))
+  expect([fromGuard.status, fromGuard.headers.get("location")]).toEqual([308, "https://app.test/new?from=guard"])
+})
+
 it("hydrates a declared tagged failure without repeating the loader", async () => {
   class Missing extends Schema.TaggedError<Missing>()("Missing", { id: Schema.BigInt }) {}
   let reads = 0
