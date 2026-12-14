@@ -39,7 +39,7 @@ const home = Page.define({
 export const app = App.define({ pages: [home, trail] })
 ```
 
-- Identity goes in path `params`, shareable controls in `search`. Decode both with Schema. Build links with `page.href`, `page.hrefSelf` or `app.href`, never by string concatenation.
+- Identity goes in path `params`, shareable controls in `search`. Decode both with Schema. Build links with `page.href`, `page.hrefSelf` or `app.href`, never by string concatenation. A search field declared as a list (`Schema.Array(Schema.String)`) reads every value of its name (`?label=a&label=b`), and links repeat the name for each value; any other field reads the first.
 - `ssr: true` with `dataSchema` renders a plain `load` on the server. Every field the schema encodes reaches the browser. A `query: ({ params }) => Route.query(MyQuery, params)` already has a public contract.
 - Mark the heading that should take focus after a navigation with `data-router-focus` and `tabindex: -1`.
 - Use `App.layout({ path, pages, view })` with `ui.outlet()` for a shell that stays mounted.

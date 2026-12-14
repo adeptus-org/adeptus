@@ -4,6 +4,7 @@ import { encoder } from "./Encoder"
 import type { HrefError } from "./Href"
 import { nodeOf, rootsOf } from "./Mount"
 import type { MountedTree } from "./Mount"
+import { repeatedFields } from "./Search"
 import { selectRoute } from "./Selection"
 import type { AnyRoute } from "./Shapes"
 
@@ -26,16 +27,18 @@ export const hrefIn = (tree: MountedTree, route: AnyRoute, ...args: ReadonlyArra
   Result.getOrThrow(hrefResultIn(tree, route, ...args))
 
 /** Only the current level's search changes. Keep the already encoded path
- * and the first value of each field owned exclusively by other active levels. */
+ * and the value of each field owned exclusively by other active levels: the first,
+ * or every one of a list. */
 export const selfLinks = (tree: Option.Option<MountedTree>, route: AnyRoute, url: URL) => {
   const own = route.search?.fields ?? {}
   const branch = Option.flatMap(tree, mounted => selectRoute(rootsOf(mounted), url.pathname))
-  const names = Option.toArray(branch)
+  const others = Option.toArray(branch)
     .flatMap(({ layouts, page }) => [...layouts, page])
-    .flatMap(({ route }) => Rec.keys(route.descriptor.search?.fields ?? {}))
-    .filter(name => !Rec.has(own, name))
-  const inherited = Arr.getSomes(Arr.dedupe(names).map(name =>
-    Option.map(Option.fromNullOr(url.searchParams.get(name)), value => Tuple.make(name, value))))
+    .flatMap(({ route }) => Option.toArray(Option.fromUndefinedOr(route.descriptor.search)))
+  const repeated = repeatedFields(others)
+  const names = others.flatMap((schema) => Rec.keys(schema.fields)).filter(name => !Rec.has(own, name))
+  const inherited = Arr.dedupe(names).flatMap(name =>
+    url.searchParams.getAll(name).slice(0, repeated.has(name) ? undefined : 1).map(value => Tuple.make(name, value)))
   const search = Option.toArray(Option.fromUndefinedOr(route.search))
   const address = encoder(url.pathname, Option.none(), search, new URLSearchParams(inherited))
   return (options?: unknown) => Result.getOrThrow(address.hrefResult(options))
