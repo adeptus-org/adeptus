@@ -66,7 +66,7 @@ export const app = App.define({ pages: [shell] })
 
 The page at the layout's own path is its index. The header stays mounted while the outlet switches between child pages. A layout can contain other layouts. Existing links such as `app.href(trail, { name: "Calima" })` still target the page directly.
 
-For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
+For a dynamic layout like `/teams/:team`, reuse the same parameter schema in the layout and its pages. Use `app.href` for links that need query fields declared only on a layout. It knows the whole tree. Inside a view, `page.href` sees the target page’s own fields. It cannot see which pages the app mounts: the app is declared from its pages, so a page's view naming the app's type would make that type refer to itself. A `page.href` to a page left out of `App.define` therefore compiles, and throws `RouteNotMounted` when the view is drawn, on the server or in the browser. `app.href` refuses it at compile time, and a test that draws each page catches it in a view. To keep a required language in those links, share `const search = { lang: Schema.String }` between the layout and its pages and pass `{ search: page.search }` to `page.href`.
 
 ### Load a page's view with its data
 
