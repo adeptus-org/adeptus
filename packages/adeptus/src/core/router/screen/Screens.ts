@@ -96,23 +96,28 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
    * besides. Read and written apart, two changes at once could each write over the
    * other's. */
   const update = Effect.fnUntraced(function*<A>(change: (state: State) => readonly [A, Option.Option<State>], afterDraw: Option.Option<(result: A) => Effect.Effect<void>>) {
-    const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
-      const [said, next] = change(state)
-      // Another screen: its own owner, in the same step that makes it the state.
-      const retired = Option.map(
-        Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
-        () => MutableRef.getAndSet(owner, screenOwner()),
+    // The change and the closing of the owner it retires are one step: an interruption
+    // between them would leave that owner, and what runs in it, open for good.
+    const [said, changed] = yield* Effect.uninterruptible(Effect.gen(function*() {
+      const [said, changed, retired] = yield* SubscriptionRef.modifySome(ref, (state) => {
+        const [said, next] = change(state)
+        // Another screen: its own owner, in the same step that makes it the state.
+        const retired = Option.map(
+          Option.filter(next, (next) => next.screen.screenId !== state.screen.screenId),
+          () => MutableRef.getAndSet(owner, screenOwner()),
+        )
+        return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => publishState(publication, state))] as const
+      })
+      // What was run for the screen before ends with it, told at once (its interruption
+      // is started here, not awaited); only its owner is closed. One updated in place
+      // keeps it.
+      yield* Effect.forEach(
+        Option.toArray(retired),
+        (retired) => Effect.forkIn(Scope.close(retired, Exit.void), scope, { startImmediately: true }),
+        { discard: true },
       )
-      return [[said, Option.isSome(next), retired] as const, Option.map(next, (publication) => publishState(publication, state))] as const
-    })
-    // What was run for the screen before ends with it, told at once (its interruption
-    // is started here, not awaited); only its owner is closed. One updated in place
-    // keeps it.
-    yield* Effect.forEach(
-      Option.toArray(retired),
-      (retired) => Effect.forkIn(Scope.close(retired, Exit.void), scope, { startImmediately: true }),
-      { discard: true },
-    )
+      return [said, changed] as const
+    }))
     const drawn = yield* Bool.match(changed, { onTrue: () => drawNow, onFalse: () => Effect.succeed(nothingDrawn) })
     // A renderer failure does not roll back the published state: its resource
     // bindings must still start their deliveries before we propagate that failure.
