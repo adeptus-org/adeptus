@@ -186,7 +186,7 @@ async function checkpoint(before, { table, client, open = false }) {
   } else {
     assert.ok(state.router)
     assert.equal(state.router.source, "Outlet")
-    assert.equal(state.router.routeId, "market-detail")
+    assert.equal(state.router.routeId, "/public-demo/item/:id")
     assert.equal(state.router.screen, "Ready")
     assert.equal(state.router.resource, table ? "Ready" : "Loading")
     assert.equal(state.router.store, table ? "ready" : "empty")

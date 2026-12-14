@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
-import { search } from "../routes"
+import type { Catalog } from "../domain/data"
 
 const searchInputRef = Page.ref<HTMLInputElement>()((input, tools, signal) =>
   Effect.sync(() => {
@@ -20,7 +20,10 @@ const searchInputRef = Page.ref<HTMLInputElement>()((input, tools, signal) =>
   }),
 )
 
-export const searchView = Page.template(search, (page, ui) => {
+export const searchView = (
+  page: { readonly data: Catalog; readonly search: { readonly q?: string | undefined } },
+  ui: Page.TemplateUI,
+) => {
   const { el } = ui
   const query = page.search.q ?? ""
   return el(
@@ -90,4 +93,4 @@ export const searchView = Page.template(search, (page, ui) => {
       el("p", {}, "No products match this search. ", el("a", { href: "/search" }, "Show all products")),
     ),
   )
-})
+}

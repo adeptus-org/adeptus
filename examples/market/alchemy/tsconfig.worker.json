@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["vite/client", "node", "@cloudflare/workers-types"]
   },
-  "include": ["alchemy-spike/worker.ts", "alchemy.run.ts", "native.alchemy.run.ts"]
+  "include": ["alchemy/worker.ts", "alchemy.run.ts", "native.alchemy.run.ts"]
 }

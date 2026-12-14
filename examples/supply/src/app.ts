@@ -1,24 +1,16 @@
-import { Motion, Page, WebRouter } from "@adeptus/core/web"
-import { shellHead, shellView } from "./components/shell"
-import {
-  about,
-  bag,
-  category,
-  checkout,
-  collection,
-  faq,
-  home,
-  product,
-  search,
-  stickers,
-  SupplyRouter,
-  terms,
-} from "./routes"
-import { cartPage } from "./views/cart.view"
+import { Effect, Layer, Option, Schema } from "effect"
+import { Route, type QueryContext } from "@adeptus/core"
+import { App, Motion, Page } from "@adeptus/core/web"
+import { cartForm } from "./actions/cart"
+import { shellView } from "./components/shell"
+import { bagQuery, catalogAt, productQuery } from "./queries"
+import { BagDrawer, CatalogLayout, GalleryArtwork, Theme } from "./services"
+import { FloorMemory } from "./services/floor-memory"
+import { cartView } from "./views/cart.view"
 import { catalogHead, catalogPage } from "./views/catalog.view"
-import { checkoutPage } from "./views/checkout.view"
+import { checkoutView } from "./views/checkout.view"
 import { infoPage } from "./views/info.view"
-import { productPage, productScenePage } from "./views/product.view"
+import { productSceneView, productView } from "./views/product.view"
 import { errorScreen, loadingScreen, notFoundScreen } from "./views/screens"
 import { searchView } from "./views/search.view"
 import { pageTitle } from "./views/shared"
@@ -33,74 +25,130 @@ const sheetMotion = {
   exit: Motion.fadeOut({ duration: 180 }),
 }
 
-export const app = WebRouter.define({
-  router: SupplyRouter,
-  pages: {
-    shop: {
-      views: { ready: shellView },
-      head: shellHead,
-    },
-    home: {
-      views: { ready: catalogPage(home) },
-      head: Page.head(home, () => ({ title: pageTitle("Supply floor") })),
-      transitions: surfaceMotion,
-    },
-    collection: {
-      views: { ready: catalogPage(collection) },
-      head: catalogHead(collection, "collections"),
-      transitions: surfaceMotion,
-    },
-    category: {
-      views: { ready: catalogPage(category) },
-      head: catalogHead(category, "categories"),
-      transitions: surfaceMotion,
-    },
-    stickers: {
-      views: { ready: stickerPage },
-      head: Page.head(stickers, () => ({ title: pageTitle("Stickers") })),
-      transitions: surfaceMotion,
-    },
-    "product-scene": {
-      views: { ready: productScenePage },
-    },
-    product: {
-      views: { ready: productPage },
-      head: Page.head(product, (page) => ({ title: pageTitle(page.data.name) })),
-    },
-    search: {
-      views: { ready: searchView },
-      head: Page.head(search, () => ({ title: pageTitle("Search") })),
-      transitions: sheetMotion,
-    },
-    checkout: {
-      views: { ready: checkoutPage },
-      head: Page.head(checkout, () => ({ title: pageTitle("Checkout") })),
-      transitions: sheetMotion,
-    },
-    bag: {
-      views: { ready: cartPage },
-      head: Page.head(bag, () => ({ title: pageTitle("Shopping bag") })),
-      transitions: sheetMotion,
-    },
-    about: {
-      views: { ready: infoPage(about) },
-      head: Page.head(about, () => ({ title: pageTitle("About") })),
-      transitions: sheetMotion,
-    },
-    faq: {
-      views: { ready: infoPage(faq) },
-      head: Page.head(faq, () => ({ title: pageTitle("FAQs") })),
-      transitions: sheetMotion,
-    },
-    "terms-of-service": {
-      views: { ready: infoPage(terms) },
-      head: Page.head(terms, () => ({ title: pageTitle("Terms of service") })),
-      transitions: sheetMotion,
-    },
+const optional = Schema.optional(Schema.String)
+const priceBound = Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,12}(?:\.\d{1,4})?$/)))
+const filters = { "filter.v.price.gte": priceBound, "filter.v.price.lte": priceBound }
+const slug = { slug: Schema.String }
+
+export const home = Page.define({
+  path: "/",
+  search: filters,
+  query: () => catalogAt(),
+  head: () => ({ title: pageTitle("Supply floor") }),
+  transitions: surfaceMotion,
+  view: catalogPage,
+})
+export const collection = Page.define({
+  path: "/collections/:slug",
+  params: slug,
+  search: filters,
+  query: ({ params }) => catalogAt(["collection", params.slug]),
+  head: catalogHead("collections"),
+  transitions: surfaceMotion,
+  view: catalogPage,
+})
+export const category = Page.define({
+  path: "/categories/:slug",
+  params: slug,
+  search: filters,
+  query: ({ params }) => catalogAt(["category", params.slug]),
+  head: catalogHead("categories"),
+  transitions: surfaceMotion,
+  view: catalogPage,
+})
+export const stickers = Page.define({
+  path: "/stickers",
+  query: () => catalogAt(),
+  head: () => ({ title: pageTitle("Stickers") }),
+  transitions: surfaceMotion,
+  view: stickerPage,
+})
+
+export const product = Page.define({
+  path: "/products/:slug",
+  params: slug,
+  search: { Size: optional, Color: optional, Finish: optional, Value: optional, variant: optional },
+  // A gift card always says which amount it shows: one without one opens at $15.
+  guard: ({ params, search, url }) => {
+    if (params.slug !== "digital-gift-card" || search.Value !== undefined || search.variant !== undefined) {
+      return Effect.void
+    }
+    const canonical = new URL(url)
+    canonical.searchParams.set("Value", "$15")
+    return Route.redirect(canonical.pathname + canonical.search + canonical.hash)
   },
-  screens: {
-    error: errorScreen,
-    notFound: notFoundScreen,
-    loading: loadingScreen,
-  },
+  commit: "when-ready",
+  query: ({ params }) => Route.query(productQuery, params),
+  head: (page) => ({ title: pageTitle(page.data.name) }),
+  view: (page, ui) => productView(page.data, page.url, ui),
+})
+
+/** The floor and carousel behind every product sheet. */
+export const productScene = App.layout({
+  path: "/products",
+  query: () => catalogAt(),
+  provides: GalleryArtwork.layer,
+  view: (page, ui) =>
+    productSceneView(
+      page.data,
+      Option.getOrUndefined(Option.map(Page.paramsOf(page.under, product), (params) => params.slug)),
+      ui,
+    ),
+  pages: [product],
+})
+
+export const checkout = Page.define({
+  path: "/checkout",
+  query: () => Route.query(bagQuery, {}),
+  head: () => ({ title: pageTitle("Checkout") }),
+  transitions: sheetMotion,
+  view: (page, ui) => checkoutView(page.data, ui),
+})
+export const bag = Page.define({
+  path: "/cart",
+  query: () => Route.query(bagQuery, {}),
+  head: () => ({ title: pageTitle("Shopping bag") }),
+  transitions: sheetMotion,
+  view: (page, ui) => cartView(page.data, ui),
+})
+export const search = Page.define({
+  path: "/search",
+  search: { q: optional },
+  query: ({ search }: QueryContext<{}, { readonly q?: string | undefined }>) =>
+    catalogAt(search.q ? ["q", search.q] : undefined),
+  head: () => ({ title: pageTitle("Search") }),
+  transitions: sheetMotion,
+  view: searchView,
+})
+
+const info = <const Path extends `/${string}`>(path: Path, title: string) =>
+  Page.define({
+    path,
+    query: () => catalogAt(),
+    head: () => ({ title: pageTitle(title) }),
+    transitions: sheetMotion,
+    view: infoPage(path.slice(1)),
+  })
+export const about = info("/about", "About")
+export const faq = info("/faq", "FAQs")
+export const terms = info("/terms-of-service", "Terms of service")
+
+/** The shop: its bag, the cart writes every page can submit, and what its screens share. */
+export const shop = App.layout({
+  path: "/",
+  query: () => Route.query(bagQuery, {}),
+  // What the shop's screens share besides its data: held by its level, for every page under it.
+  provides: Layer.mergeAll(BagDrawer.layer, Theme.layer, CatalogLayout.layer, FloorMemory.layer),
+  actions: ({ action }) => ({
+    add: action({ ...cartForm, invalidates: () => [bagQuery] }),
+    update: action({ ...cartForm, invalidates: () => [bagQuery] }),
+  }),
+  head: () => ({ title: "Switchyard Supply" }),
+  view: shellView,
+  pages: [home, collection, category, stickers, productScene, checkout, search, bag, about, faq, terms],
+})
+
+export const app = App.define({
+  pages: [shop],
+  screens: { error: errorScreen, notFound: notFoundScreen, loading: loadingScreen },
 })

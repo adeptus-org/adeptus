@@ -91,7 +91,7 @@ async function checkOrder(page, url, htmlFirst) {
   const visible = await page.locator(table + " " + rows).evaluateAll(nodes => nodes.map(node => node.dataset.tradeId))
   const state = await page.evaluate(() => window.marketSnapshot())
   assert.equal(state.screen, "Ready")
-  assert.equal(state.routeId, "market-detail")
+  assert.equal(state.routeId, "/public-demo/item/:id")
   assert.equal(state.resource, "Ready")
   assert.equal(state.store, "ready")
   assert.deepEqual(state.storedIds, ids)

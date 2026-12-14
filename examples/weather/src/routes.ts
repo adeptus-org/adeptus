@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Route, Router } from "@adeptus/core"
 import { AirQualityQuery, CitiesOverview, CityWeatherQuery, ExtendedForecastQuery } from "./data"
-import { CitySlug, ForecastTab } from "./domain"
+import { CitySlug, ForecastTab, WeatherError, weatherStatus } from "./domain"
 import { CityControls, ShellControls } from "./controls"
 
 const cityParams = Schema.Struct({ slug: CitySlug })
@@ -32,6 +32,8 @@ export const city = Route.define({
   }),
   persist: true,
   commit: "when-ready",
+  // An unknown city is a 404, as the city's data endpoint answers it.
+  errorStatus: (error) => error instanceof WeatherError ? weatherStatus(error) : undefined,
   actions: ({ action }) => ({
     refresh: action({
       run: ({ params }) =>

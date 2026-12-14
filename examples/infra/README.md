@@ -16,6 +16,17 @@ npm run deploy -- --stage staging
 
 Choose a unique stage for a new environment. Keep the same stage and local `.alchemy/` directory for subsequent deployments. Rebuild the framework after library edits and run `npm run build:docs` from the root after documentation changes. The three applications build directly from their own Vite configurations. The regular Cloudflare CLI deployment commands use separate Worker names.
 
+## Publish the public demos
+
+The documentation site, Market and Supply are meant to run as public demos. This repository does not deploy them on its own: someone with access to the Cloudflare account runs the stack. After `npm run plan` shows the expected resources, run these steps from the repository root:
+
+1. Authenticate Alchemy for the Cloudflare account that will own the demos.
+2. Deploy a long-lived stage: `npm run build:docs && cd examples/infra && npm run deploy -- --stage demo`. Keep `examples/infra/.alchemy/` for later deployments. The stack prints the `docs`, `market`, `playground`, `api` and `storefront` URLs.
+3. Run the checks in [Check a deployment](#check-a-deployment) against those URLs.
+4. Link the URLs: add a **Live demo** column to the Examples table in the [repository README](../../README.md#examples), a `Live demo` line at the top of the [Market](../market/README.md) and [Supply](../supply/README.md) READMEs, and the public URLs in the documentation site's examples page (`examples/docs/src/examples.ts`, which lists local URLs today).
+
+To deploy without Alchemy, each app also has a `cloudflare.config.ts` for the Cloudflare CLI: `npx cf auth login`, then `npm run deploy` in `examples/docs`, `examples/market` and `examples/playground`. Supply needs its API first: in `examples/supply`, run `npm run deploy:api`, export `SUPPLY_API_ORIGIN` with the API URL, then run `npm run deploy:storefront`. These Workers use other names than the stack (`adeptus-docs`, `adeptus-market`, `adeptus-playground`, `adeptus-supply` and `adeptus-supply-api`), and the CLI version of Market reads its catalog from Coinbase instead of D1.
+
 ## Check a deployment
 
 Install Playwright Chromium at the repository root. From this directory, substitute the URLs printed by Alchemy for the variables below. The browser checks create an isolated test catalog and cart.

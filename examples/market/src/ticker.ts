@@ -45,10 +45,3 @@ export const MarketFeed = (id: string) => Stream.callback<Tick, MarketError>(Eff
     orElse: () => Stream.fail(failure("timeout", "No trades arrived for this market in the last 20 seconds.")),
   }),
 )
-
-export function runMarketFeed(id: string, signal: AbortSignal, onTick: (tick: Tick) => void, onError: (error: MarketError) => void) {
-  return Effect.runFork(MarketFeed(id).pipe(
-    Stream.runForEach((tick) => Effect.sync(() => { if (!signal.aborted) onTick(tick) })),
-    Effect.catch((error) => Effect.sync(() => { if (!signal.aborted) onError(error) })),
-  ), { signal })
-}

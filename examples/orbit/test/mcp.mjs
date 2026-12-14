@@ -151,7 +151,7 @@ async function verifyTransportTrace(trace, network, { before, replayed, missing 
         ["closed", 2],
       ],
     )
-    assert.ok(result.trace.spans.some((span) => recorded(span.raw, transport).length > 0))
+    assert.ok(result.spans.some((span) => recorded(span.events.map((index) => result.events[index]), transport).length > 0))
     const containsPayload = /"(?:data|payload|samples|shared|note|text|url|body|headers)":|\/orbit\//i
     assert.ok(!containsPayload.test(JSON.stringify(events)), "Transport events must contain metadata only")
     const activity = events.filter((e) => e.phase === "activity")
@@ -248,7 +248,7 @@ try {
     ({ tabs }) => tabs.some((tab) => tab.tabId === tabId),
   )
 
-  const trace = (cursor) => call("get_trace", { tabId, cursor, limit: 2000 })
+  const trace = (cursor) => call("get_trace", { tabId, cursor, limit: 500 })
   const terra = await until(
     initial,
     () => trace(0),

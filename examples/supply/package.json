@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node server.mjs",
+    "dev": "vp dev",
     "build": "vp build",
-    "start": "node server.mjs --production",
-    "typecheck": "tsc --noEmit && tsc -p cloud/api/tsconfig.json",
+    "start": "node dist/server/start.mjs",
+    "typecheck": "adeptus sync && tsc --noEmit && tsc -p cloud/api/tsconfig.json",
     "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
     "deploy:api": "cd cloud/api && cf deploy",

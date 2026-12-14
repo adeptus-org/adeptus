@@ -6,7 +6,7 @@ export default defineConfig({
     name: "adeptus-supply",
     entrypoint: "./cloud/storefront/worker.ts",
     compatibilityDate: "2026-12-03",
-    compatibilityFlags: ["global_fetch_strictly_public"],
+    compatibilityFlags: ["global_fetch_strictly_public", "nodejs_compat"],
     workersDev: true,
     env: {
       API_ORIGIN: bindings.text(requiredOrigin("SUPPLY_API_ORIGIN")),

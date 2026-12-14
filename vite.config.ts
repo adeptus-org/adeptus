@@ -5,10 +5,10 @@ export default defineConfig({
   check: { fmt: false },
   lint: {
     options: { typeAware: true, typeCheck: true },
-    ignorePatterns: ["examples/market/alchemy-spike/**"],
+    ignorePatterns: ["examples/market/alchemy/**"],
   },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit}/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit,tasks}/test/**/*.test.ts"],
     environment: "node",
   },
 })
