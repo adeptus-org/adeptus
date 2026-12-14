@@ -625,7 +625,7 @@ export const AgentTab = Page.component(
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields redacted automatically (email, token, password, secret)`),
+          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.length} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email)`),
           ui.el(
             "div",
             { class: "ev-actions" },
