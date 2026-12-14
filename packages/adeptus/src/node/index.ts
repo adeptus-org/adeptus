@@ -23,6 +23,9 @@ export interface ServeOptions extends DispatchOptions {
    * `localhost`, `127.0.0.1` and `[::1]` are the same origin. Set ORIGIN behind a
    * proxy, or forms submitted from the public address are refused with a 403. */
   readonly origin?: string
+  /** Milliseconds `close` waits for open responses before it cuts them (10 seconds by
+   * default). Their requests are aborted, so their scopes close before `dispose`. */
+  readonly shutdownTimeout?: number
 }
 
 export interface Served {
@@ -59,6 +62,7 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
   const port = options.port ?? Number(process.env.PORT ?? 3000)
   const origin = options.origin ?? process.env.ORIGIN
+  const shutdownTimeout = options.shutdownTimeout ?? 10_000
   const directory = typeof options.clientDir === "string" ? resolve(options.clientDir) : fileURLToPath(options.clientDir)
   const pending = new Set<Promise<void>>()
   const server = createServer()
@@ -66,7 +70,16 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
   async function shutdown() {
     try {
       if (server.listening) {
-        await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()))
+        const closed = new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()))
+        server.closeIdleConnections()
+        // Past the deadline, every response still open is cut: its request is aborted,
+        // and its loads and request services are interrupted and released.
+        const deadline = setTimeout(() => server.closeAllConnections(), shutdownTimeout)
+        try {
+          await closed
+        } finally {
+          clearTimeout(deadline)
+        }
       }
       // A disconnected client may still have an interrupted read unwinding.
       await Promise.allSettled(pending)

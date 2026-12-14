@@ -60,6 +60,33 @@ it("serves only built files, keeps the shell private and uses the public origin 
   expect(dispose).toHaveBeenCalledTimes(1)
 })
 
+it("cuts responses still open at the shutdown deadline, then disposes", { timeout: 5_000 }, async ({ onTestFinished }) => {
+  const clientDir = await mkdtemp(join(tmpdir(), "adeptus-drain-"))
+  onTestFinished(() => rm(clientDir, { recursive: true, force: true }))
+  await writeFile(join(clientDir, "index.html"), shell)
+  const aborted = vi.fn()
+  const dispose = vi.fn()
+  const started = Promise.withResolvers<void>()
+  // A document that never ends until its request is aborted.
+  const stuck: ServerEntry = {
+    render: (request) => new Promise<Response>((_, reject) => {
+      started.resolve()
+      request.signal.addEventListener("abort", () => {
+        aborted()
+        reject(new Error("aborted"))
+      })
+    }),
+    dispose,
+  }
+  const server = await serve(stuck, { clientDir, port: 0, host: "127.0.0.1", shutdownTimeout: 50 })
+  const pending = fetch("http://127.0.0.1:" + server.port + "/slow").catch(() => undefined)
+  await started.promise
+  await server.close()
+  expect(aborted).toHaveBeenCalledOnce()
+  expect(dispose).toHaveBeenCalledOnce()
+  await pending
+})
+
 it("releases services on failed startup", async ({ onTestFinished }) => {
   const clientDir = await mkdtemp(join(tmpdir(), "adeptus-empty-"))
   onTestFinished(() => rm(clientDir, { recursive: true, force: true }))
