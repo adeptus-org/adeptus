@@ -20,6 +20,14 @@ import { PendingChanges } from "../actions/PendingChanges"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeysShown } from "./KeysShown"
 
+/** The screen following what its keys hold. */
+export interface Following {
+  /** Tells a screen just committed of what its keys hold now: its data, its layouts'
+   * and its resources'. A key that did not change since it was read changes nothing.
+   * After an action, only the parts' own keys: each resource has a forced read of its own. */
+  readonly catchUp: (screen: ScreenData, afterAction: boolean) => Effect.Effect<void>
+}
+
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
 export const make = Effect.fnUntraced(function*() {
@@ -93,7 +101,7 @@ export const make = Effect.fnUntraced(function*() {
   const followChange = (key: DataKey) => behindScreen(onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
-  const catchUp = (screen: ScreenData, afterAction = false) => {
+  const catchUp = (screen: ScreenData, afterAction: boolean) => {
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
     // After a POST each resource has its own forced read to deliver. The
     // previous cached answer must not replace Loading while that read runs.
@@ -105,10 +113,8 @@ export const make = Effect.fnUntraced(function*() {
   yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(changed, (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
   yield* store.retainWhile(visibleKey)
 
-  return { catchUp }
+  return ScreenFollowing.of({ catchUp })
 })
-
-export type Following = Effect.Success<ReturnType<typeof make>>
 
 /** The screen following what its keys hold: every change reaches what shows it, and a
  * screen just committed catches up with what changed since it was read. */

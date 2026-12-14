@@ -15,6 +15,15 @@ import { NavigationOperations } from "./Operations"
 /** How many redirects in a row a navigation follows before it is a failure. */
 export const MAX_REDIRECTS = 5
 
+/** How a guard's or a load's redirect leads elsewhere. */
+export interface Redirects {
+  /** The decision that leads a navigation on to `to`, its `redirects`-th redirect in a
+   * row (this one counted). */
+  readonly follow: (request: NavigationRequest, id: NavigationId, redirects: number, to: URL) => Effect.Effect<Decision>
+  /** Where a guard or loader led the document's first screen instead, if one did. */
+  readonly firstRedirect: () => Option.Option<string>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { claims, server: render } = yield* EngineConfig
   /** Where a guard or loader led the document's first screen instead, if one did. */
@@ -61,10 +70,8 @@ export const make = Effect.fnUntraced(function*() {
         again: server ? Effect.void : Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
       }
     })
-  return { follow, firstRedirect }
+  return Redirecting.of({ follow, firstRedirect: () => MutableRef.get(firstRedirect) })
 })
-
-export type Redirects = Effect.Success<ReturnType<typeof make>>
 
 /** How a guard's redirect leads elsewhere. */
 export class Redirecting extends Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}

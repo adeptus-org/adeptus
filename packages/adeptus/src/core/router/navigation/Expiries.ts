@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Layer, MutableRef, Option, PubSub } from "effect"
+import { Boolean as Bool, Context, Effect, Layer, MutableRef, Option, PubSub, Scope } from "effect"
 import type { Expiration } from "../../journal/Operations"
 import { ExpiriesHeard } from "../resources/ExpiredKeys"
 import type { ExpiredBefore } from "../resources/ExpiredKeys"
@@ -10,12 +10,23 @@ import type { Found } from "../screen/State"
 // read received at the turn it was received, and those made old after that and not yet
 // shown, loaded again past HTTP caches once it shows them.
 
+/** What of one destination's levels was made old while it was decided. */
+export interface Expiries {
+  /** A read of the destination received now. */
+  readonly receive: (key: string) => void
+  /** Listens while the scope lasts. Each batch is judged against the screen as it was
+   * when it was heard. */
+  readonly listen: () => Effect.Effect<void, never, Scope.Scope>
+  /** Once the destination shows: what was made old meanwhile is loaded again behind it. */
+  readonly catchExpired: Effect.Effect<void>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const heard = yield* ExpiriesHeard
   const { refreshBehind } = yield* Refreshing
   const { generation } = yield* Lifetimes
   /** What of a destination's levels was made old while it was decided. */
-  return (branch: ReadonlyArray<Found>) => {
+  return (branch: ReadonlyArray<Found>): Expiries => {
   const received = new Map<string, number>()
   const expired = new Set<string>()
   const causes: Array<Expiration> = []
@@ -49,7 +60,9 @@ export const make = Effect.fnUntraced(function*() {
   const listen = () =>
     Effect.flatMap(heard.listenBeforeCommit, (expiries) =>
       Effect.acquireRelease(
-        Effect.sync(() => MutableRef.set(listening, Option.some(expiries))),
+        Effect.sync(() => {
+          MutableRef.set(listening, Option.some(expiries))
+        }),
         () => Effect.andThen(drain(expiries), Effect.sync(() => MutableRef.set(listening, Option.none()))),
       ))
 
@@ -71,9 +84,10 @@ export const make = Effect.fnUntraced(function*() {
   }
 })
 
-export type Expiries = ReturnType<Effect.Success<ReturnType<typeof make>>>
-
 /** What of each destination was made old while it was being decided. */
-export class DestinationExpiries extends Context.Service<DestinationExpiries, { readonly forBranch: Effect.Success<ReturnType<typeof make>> }>()("adeptus/router/DestinationExpiries") {}
+export class DestinationExpiries extends Context.Service<DestinationExpiries, {
+  /** What of a destination's levels was made old while it was decided. */
+  readonly forBranch: (branch: ReadonlyArray<Found>) => Expiries
+}>()("adeptus/router/DestinationExpiries") {}
 
 export const layer = Layer.effect(DestinationExpiries, Effect.map(make(), (forBranch) => ({ forBranch })))

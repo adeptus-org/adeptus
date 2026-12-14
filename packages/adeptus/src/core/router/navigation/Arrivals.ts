@@ -75,6 +75,15 @@ export const sharedLayouts = (screen: ScreenData, to: Pick<Destination, "layouts
       params: layout.params,
     })).map(([shown]) => shown)
 
+/** How a destination arrives: drawn at once, or once its reads are in. */
+export interface Arrivals {
+  /** An immediate commit moves the URL now and loads in place. */
+  readonly immediate: (to: Destination, load: Load) => Effect.Effect<Decision>
+  /** A navigation that waits for its data before it moves the URL (a deferred
+   * commit), or that already moved it and waits to draw (Back, a reload). */
+  readonly waited: (to: Destination, load: Load, force: boolean, restored: Option.Option<Restored>) => Effect.Effect<Decision>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { server } = yield* EngineConfig
   const { now, publish, publishScreen, publishFailure, behindScreen, lastShown } = yield* ScreenState
@@ -334,10 +343,8 @@ export const make = Effect.fnUntraced(function*() {
       }
     })
 
-  return { immediate, waited }
+  return ScreenArrivals.of({ immediate, waited })
 })
-
-export type Arrivals = Effect.Success<ReturnType<typeof make>>
 
 /** How a destination arrives: drawn at once, or once its reads are in. */
 export class ScreenArrivals extends Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}

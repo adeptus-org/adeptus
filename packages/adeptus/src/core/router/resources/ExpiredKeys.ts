@@ -19,6 +19,14 @@ export interface ExpiredBefore extends Expiration {
   readonly shown: ReadonlyArray<Shown>
 }
 
+/** The keys made old, as the navigations still being decided hear them. */
+export interface Expired {
+  /** The keys made old from now on, for as long as the scope lasts. */
+  readonly listenBeforeCommit: Effect.Effect<PubSub.Subscription<ExpiredBefore>, never, Scope.Scope>
+  /** The turn now: what a navigation stamps a read it received with. */
+  readonly turn: () => number
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
@@ -71,10 +79,10 @@ export const make = Effect.fnUntraced(function*() {
   }).pipe(Effect.catchCause(reportBackground("A key made old could not be loaded again")))
   yield* Effect.forkIn(detached(Effect.forever(refreshBatch)), scope)
 
-  return { listenBeforeCommit, turn }
+  return ExpiriesHeard.of({ listenBeforeCommit, turn })
 })
 
 /** The keys made old, as the navigations still being decided hear them. */
-export class ExpiriesHeard extends Context.Service<ExpiriesHeard, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/ExpiriesHeard") {}
+export class ExpiriesHeard extends Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
 
 export const layer = Layer.effect(ExpiriesHeard, make())

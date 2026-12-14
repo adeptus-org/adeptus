@@ -10,8 +10,46 @@ import type { LoadErrorData } from "../screen/State"
 import type { Adoption } from "./Adoption"
 import { staleByDesign, type Received } from "./Arrival"
 
+/** A `no-store` answer the render drew the first screen with, as the first decision
+ * takes it: its value, how long it was good for, and whether the cache could keep it. */
+export interface OnceAnswer {
+  readonly _tag: "Once"
+  readonly value: unknown
+  readonly lifetime: Lifetime
+  readonly at: number
+  readonly staleOnArrival: boolean
+  readonly storable: boolean
+}
+
+/** What the render answered the first screen with, as its first decision reads it. */
+export interface FirstAnswers {
+  /** A defect the render told for a key: its first answer stays. */
+  readonly defect: (key: string, asked: DataContract) => void
+  /** The render's own answer, while its committed version still supplies the read. */
+  readonly wasShipped: (key: string, asked: DataContract) => boolean
+  /** Whether a value is the render's answer to the first read of a key, still good. */
+  readonly answersFirstRead: (key: string, asked: DataContract, value: unknown) => boolean
+  /** The failure the render answered a key with, as the level's load error. */
+  readonly failureOf: (key: string, asked: DataContract, routeId: RouteId) => Option.Option<LoadErrorData>
+  /** The render's `no-store` answer of a key, while it is good. */
+  readonly onceOf: (key: string, asked: DataContract) => Option.Option<OnceAnswer>
+  /** Forgets every answer: the first decision is over, or the session changed. */
+  readonly end: () => void
+}
+
+/** The answers a render shipped with its document, decided once for every reader. */
+export interface InitialAnswers {
+  /** An entry of the first screen: put in the cache, or taken as the render's one answer. */
+  readonly accept: (key: string, asked: DataContract, received: Received, raw: unknown) => Effect.Effect<Option.Option<unknown>>
+  /** A `no-store` answer the render drew the first screen with. */
+  readonly acceptOnce: (key: string, asked: DataContract, datum: InitialDatum, at: number, active: Effect.Effect<boolean>) => Effect.Effect<Option.Option<unknown>>
+  /** A failure the render answered a key with. */
+  readonly acceptFailure: (key: string, asked: DataContract, raw: unknown) => Effect.Effect<Option.Option<unknown>>
+  readonly first: FirstAnswers
+}
+
 /** Decisions shared by layouts and page until the first navigation finishes. */
-export const make = Effect.fnUntraced(function*(store: StoreShape, adoption: Adoption) {
+export const make = Effect.fnUntraced(function*(store: StoreShape, adoption: Adoption): Effect.fn.Return<InitialAnswers> {
   const clock = yield* Clock.Clock
   // What was decided of each key a render shipped: the first to ask decides (put it,
   // record its failure, take its `no-store` value, or refuse it), and every other
@@ -90,7 +128,7 @@ export const make = Effect.fnUntraced(function*(store: StoreShape, adoption: Ado
       _tag: "Once", value, storable, lifetime: timing.lifetime ?? spent, at, staleOnArrival: staleByDesign(timing),
     } })
   }
-  const first = {
+  const first: FirstAnswers = {
     defect: (key: string, asked: DataContract) => {
       // The first answer stays: a defect told after it changes nothing.
       answers.set(key, answers.get(key) ?? { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })

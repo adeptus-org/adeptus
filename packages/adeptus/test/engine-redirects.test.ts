@@ -3,7 +3,7 @@
 // router, no routes, no renderer: what it decides is all that is looked at. It decides
 // where the navigation leads; a history carries that out, here by the way every
 // history has (`again`: the navigation there, made anew).
-import { Effect, Layer, MutableRef, Option, Queue, Result } from "effect"
+import { Effect, Layer, Option, Queue, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../src/core/errors"
 import { layerMemory } from "../src/navigation/Memory"
@@ -75,7 +75,7 @@ it("remembers where a guard led the document's first screen", () =>
     const decided = yield* redirect(request("/account", true), nextNavigation(), 1, new URL("/app/login", initialUrl))
     // It says where, and carries nothing out by itself.
     expect(decided).toMatchObject({ _tag: "Redirect", to: new URL("/app/login", initialUrl), info: { redirects: 1 } })
-    expect(MutableRef.get(firstRedirect)).toEqual(Option.some("/app/login"))
+    expect(firstRedirect()).toEqual(Option.some("/app/login"))
   })))
 
 it("does not take a later redirect for the first screen's", () =>
@@ -83,7 +83,7 @@ it("does not take a later redirect for the first screen's", () =>
     const { follow: redirect, firstRedirect } = yield* Redirecting
     const { nextNavigation } = yield* NavigationsUnderway
     yield* redirect(request("/account"), nextNavigation(), 1, new URL("/app/login", initialUrl))
-    expect(MutableRef.get(firstRedirect)).toEqual(Option.none())
+    expect(firstRedirect()).toEqual(Option.none())
   })))
 
 it("tells a redirect away from the router's addresses as a document load", () =>

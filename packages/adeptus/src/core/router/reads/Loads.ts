@@ -4,6 +4,7 @@ import * as Query from "../../query/Query"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
 import type { CacheRead } from "../../store/Store"
+import type { VersionedRead } from "../../cache/CacheLookup"
 import { runLoader } from "../../route/Route"
 import { dataKeyOf } from "./Addresses"
 import { asLoadError } from "../screen/Failures"
@@ -18,6 +19,16 @@ import { RecordedAnswers } from "../../replay/Answers"
 import type { Found, LoadErrorData } from "../screen/State"
 
 // How a route's address and a resource's key are read through the store: the one cache.
+
+/** How the engine reads a key or an address through the store. */
+export interface Loads {
+  /** Reads a key through the store, with the loader's services and an abort signal for
+   * it, and its failures as the route's typed load errors. */
+  readonly readKey: (read: KeyRead, force: boolean) => Effect.Effect<VersionedRead, LoadErrorData>
+  /** Reads a match's own data at an address (with a form's fields, for an action's
+   * reload), forced past what the store holds or not. */
+  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+}
 
 /** Reads a route's data and its resources' keys through the store, each load with its
  * level's services and the scopes it borrows held until it ends. */
@@ -171,10 +182,8 @@ export const make = Effect.gen(function*() {
       Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
     )
   }
-  return { readKey, read }
+  return KeyReads.of({ readKey, read })
 })
-
-export type Loads = Effect.Success<typeof make>
 
 /** How the engine reads a key or an address through the store: the one piece that runs
  * the app's loaders, with their services, built for this router only. */

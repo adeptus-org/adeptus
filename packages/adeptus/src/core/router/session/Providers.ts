@@ -30,7 +30,21 @@ export interface Lease {
   readonly local: Context.Context<never>
 }
 
-const make = Effect.gen(function*() {
+/** Where the services of the branches' levels live, shared by every attempt, display,
+ * action and load that holds them. */
+export interface Registry {
+  /** The level's services, built once for its parent and params: joined by whoever
+   * asks while it is held. */
+  readonly acquire: (key: ProviderKey) => Effect.Effect<Lease, Stopped, Scope.Scope>
+  /** Holds an instance a display still has, for as long as the scope lasts; interrupted
+   * if it was released meanwhile. */
+  readonly retain: (lease: Lease) => Effect.Effect<void, never, Scope.Scope>
+  /** Holds the very instances leased, never one built for the same params after them:
+   * interrupted if any of them was released or replaced. */
+  readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
+}
+
+const make: Effect.Effect<Registry, never, Scope.Scope> = Effect.gen(function*() {
   // RcMap owns the scope. A fresh symbol distinguishes two instances even
   // while their empty scopes are structurally equal.
   const retained = yield* RcMap.make({ lookup: (_id: symbol) => Effect.scope })
@@ -63,7 +77,6 @@ const make = Effect.gen(function*() {
   return { acquire, retain, borrow }
 })
 
-type Registry = Effect.Success<typeof make>
 export class Providers extends Context.Service<Providers, Registry>()("adeptus/router/Providers") {}
 
 /** Built before the router's generations so it closes after their requests. */

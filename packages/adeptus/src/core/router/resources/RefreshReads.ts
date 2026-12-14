@@ -8,12 +8,24 @@ import type { LoadErrorData } from "../screen/State"
 
 type Read = Effect.Effect<CacheRead, LoadErrorData>
 
+/** One refresh's reads: each key read once, whoever of the screen reads it. */
+export interface RefreshRead {
+  /** The refresh's one read of a key: the first to ask starts it, the rest share it. */
+  readonly read: (key: DataKey, load: Read) => Read
+  /** Runs a read as part of this refresh's journal operation. */
+  readonly during: (key: DataKey) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  /** Whether a newer refresh has not taken this key's answers from this one. */
+  readonly current: (key: DataKey) => boolean
+  /** Hands the keys it includes to a newer refresh: this one's answers for them are no
+   * longer drawn. */
+  readonly supersede: (includes: (key: DataKey) => boolean) => void
+}
 /** The page, layouts and resource bindings of one refresh share the same read of a key.
  * Discard the answers with this refresh, including when its screen is replaced. */
 export const make = Effect.gen(function*() {
   const loads = yield* Loads
   const { operations } = yield* JournalWriter
-  return Effect.fnUntraced(function*(batch: Batch) {
+  return Effect.fnUntraced(function*(batch: Batch): Effect.fn.Return<RefreshRead> {
     const before = Option.some(loads.current().pending())
     const during = yield* operations.refresh(batch)
     const answers = MutableHashMap.empty<DataKey, Read>()
@@ -38,5 +50,3 @@ export const make = Effect.gen(function*() {
     }
   })
 })
-
-export type RefreshRead = Effect.Success<ReturnType<Effect.Success<typeof make>>>
