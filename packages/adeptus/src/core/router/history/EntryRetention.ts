@@ -32,6 +32,16 @@ export interface Restored {
   readonly resources: ReadonlyMap<string, unknown>
 }
 
+/** What a route that persists keeps of its screen in its history entry. */
+export interface EntryRetention {
+  /** Keeps a page's data in its entry, while that page of this screen shows the key. */
+  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) => Effect.Effect<void>
+  /** Keeps a resource's answer in the entry of the screen it was drawn on. */
+  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
+  /** What the entry kept for this address, for this session, if it decodes. */
+  readonly fromEntry: (found: Found, url: URL, entryState: unknown) => Effect.Effect<Option.Option<Restored>>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   // The session the router draws data of now, the state, and how a resource is read.
@@ -200,10 +210,8 @@ export const make = Effect.fnUntraced(function*() {
     )
   }
 
-  return { persistData, persistResource, fromEntry }
+  return EntryHistory.of({ persistData, persistResource, fromEntry })
 })
-
-export type EntryRetention = Effect.Success<ReturnType<typeof make>>
 
 /** What a route that persists keeps of its screen in its history entry. */
 export class EntryHistory extends Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}

@@ -21,7 +21,7 @@ import { JournalWriter } from "../../journal/Writer"
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
 
-interface Publication {
+export interface Publication {
   readonly patch: Pick<State, "screen"> & Partial<Pick<State, "source">>
   readonly after: Effect.Effect<unknown>
   readonly reason: ScreenReason
@@ -47,7 +47,7 @@ export const make = Effect.fnUntraced(function*() {
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
    * levels of it that load. */
-  return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => {
+  return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>): Committing => {
     const href = address(request.url)
     /** Another navigation has the screen: this one lets go, and says it was stopped. */
     const superseded = Effect.andThen(
@@ -138,11 +138,13 @@ export const make = Effect.fnUntraced(function*() {
   }
 })
 
-/** How one navigation commits a screen and the work that follows it. */
-export type Committing = ReturnType<Commits>
+/** How one navigation commits a screen and the work that follows it: given what
+ * prepares its publication, the commit the history renders. */
+export type Committing = (prepare: Effect.Effect<Publication>) => Commit
 
-/** How each navigation commits. */
-export type Commits = Effect.Success<ReturnType<typeof make>>
+/** How each navigation commits: `page` is the route the address leads to, if it leads
+ * to one, and `branch` the levels of it that load. */
+export type Commits = (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => Committing
 
 /** How each navigation commits, for the decisions that end in one. */
 export class CommitSteps extends Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}

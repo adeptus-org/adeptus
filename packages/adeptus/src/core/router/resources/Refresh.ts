@@ -22,6 +22,12 @@ type Refresh = Data.TaggedEnum<{
 export const Refresh = Data.taggedEnum<Refresh>()
 
 /** What is on screen, loaded again behind what it shows. */
+export interface Refreshes {
+  /** Loads again what the request names, in a fiber of its own that nobody waits
+   * for: its failure is logged. */
+  readonly refreshBehind: (request: Refresh) => Effect.Effect<void>
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
@@ -72,10 +78,10 @@ export const make = Effect.fnUntraced(function*() {
     Effect.scoped,
     Effect.catchCause(reportBackground("The screen could not be loaded again")),
   )
-  return { refreshBehind }
+  return Refreshing.of({ refreshBehind })
 })
 
 /** Loading again what is on screen, behind it: after a change, a save or a session. */
-export class Refreshing extends Context.Service<Refreshing, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/Refreshing") {}
+export class Refreshing extends Context.Service<Refreshing, Refreshes>()("adeptus/router/Refreshing") {}
 
 export const layer = Layer.effect(Refreshing, make())

@@ -26,6 +26,16 @@ import { ScreenNames } from "../screen/ScreenNames"
 
 const cancel: Decision = { _tag: "Cancel" }
 
+/** Decides a navigation to a route whose address decoded: its guards, outermost to
+ * the page, then its data and its views. */
+export type Destinations = (
+  request: NavigationRequest,
+  id: NavigationId,
+  attempt: Scope.Scope,
+  layouts: ReadonlyArray<Found>,
+  found: Found,
+) => Effect.Effect<Decision>
+
 export const make = Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const { publishFailure } = yield* ScreenState
@@ -91,7 +101,7 @@ export const make = Effect.fnUntraced(function*() {
       })
     })
 
-  return Effect.fnUntraced(function*(
+  return DestinationDecisions.of(Effect.fnUntraced(function*(
     request: NavigationRequest,
     id: NavigationId,
     attempt: Scope.Scope,
@@ -147,10 +157,8 @@ export const make = Effect.fnUntraced(function*() {
           onFailure: (loop) => refusedAt(to, found, Cause.die(loop)),
         }),
     })
-  })
+  }))
 })
-
-export type Destinations = Effect.Success<ReturnType<typeof make>>
 
 /** How a destination a route leads to is decided: guarded, read and drawn. */
 export class DestinationDecisions extends Context.Service<DestinationDecisions, Destinations>()("adeptus/router/DestinationDecisions") {}

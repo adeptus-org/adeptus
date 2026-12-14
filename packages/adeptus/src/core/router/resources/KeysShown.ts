@@ -13,6 +13,16 @@ export interface Shown {
   readonly keys: ReadonlySet<string>
 }
 
+/** The keys the screen shows now. */
+export interface Keys {
+  /** What each part on screen shows now. */
+  readonly shownNow: () => ReadonlyArray<Shown>
+  /** Every key the screen shows now. */
+  readonly visibleKeys: () => ReadonlyArray<string>
+  /** Whether the screen shows a key now. */
+  readonly visibleKey: (key: string) => boolean
+}
+
 export const make = Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { boundKeys } = yield* Owners
@@ -27,10 +37,10 @@ export const make = Effect.fnUntraced(function*() {
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */
   const visibleKey = (key: string) => parts().some((part) => keysOf(part).some(visible => visible === key))
-  return { shownNow, visibleKeys, visibleKey }
+  return KeysShown.of({ shownNow, visibleKeys, visibleKey })
 })
 
 /** The keys the screen shows now. */
-export class KeysShown extends Context.Service<KeysShown, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/KeysShown") {}
+export class KeysShown extends Context.Service<KeysShown, Keys>()("adeptus/router/KeysShown") {}
 
 export const layer = Layer.effect(KeysShown, make())

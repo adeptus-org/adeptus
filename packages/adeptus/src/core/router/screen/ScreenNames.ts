@@ -8,7 +8,19 @@ import type { Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData } fr
 // What each screen is called: a number of its own, the later the greater, and the
 // screens the router draws by itself (loading, not found, invalid, failed).
 
-export const make = Effect.sync(() => {
+/** How the router names the screens it draws, and the screens it draws by itself. */
+export interface Names {
+  /** A new screen's id: the later the greater. */
+  readonly nextScreen: () => ScreenId
+  /** A route's screen while its data loads, with the layouts of the screen before that
+   * it keeps (see `LoadingScreen`). */
+  readonly loading: (url: URL, found: Found, layouts: ReadonlyArray<LayoutScreen>) => LoadingData
+  readonly notFound: (url: URL) => ScreenData
+  readonly invalid: (url: URL, found: InvalidMatch) => ScreenData
+  readonly failed: (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>) => ScreenData
+}
+
+export const make = Effect.sync((): Names => {
   const screens = MutableRef.make(0)
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
@@ -28,6 +40,6 @@ export const make = Effect.sync(() => {
 })
 
 /** How the router names the screens it draws: one numbering per router. */
-export class ScreenNames extends Context.Service<ScreenNames, Effect.Success<typeof make>>()("adeptus/router/ScreenNames") {}
+export class ScreenNames extends Context.Service<ScreenNames, Names>()("adeptus/router/ScreenNames") {}
 
 export const layer = Layer.effect(ScreenNames, make)

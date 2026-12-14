@@ -16,7 +16,7 @@ import type { BranchAnswer, LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
 import type { Started } from "../resources/Resources"
 import type { Restored } from "../history/EntryRetention"
-import type { Found, LayoutScreen } from "../screen/State"
+import type { Found, LayoutScreen, LoadErrorData, Source } from "../screen/State"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
@@ -37,6 +37,40 @@ export interface BranchRead {
   readonly layoutForce: (layout: Found) => boolean
   /** What the history entry kept of this screen, drawn stale instead of read. */
   readonly restored: Option.Option<Restored>
+}
+
+/** A layout of a branch read and held, with what starts once it shows. */
+export interface LayoutLevel {
+  readonly screen: LayoutScreen
+  readonly jobs: ReadonlyArray<Effect.Effect<void>>
+  readonly layout: Found
+  readonly source: Source
+}
+
+/** The level whose read failed, outermost first, and what it failed with. */
+export interface LevelFailure {
+  readonly at: Found
+  readonly error: LoadErrorData
+}
+
+/** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
+export interface ChainLoaded {
+  /** The read each layout drawn was drawn with. */
+  readonly reads: ReadonlyArray<LevelRead>
+  readonly held: ReadonlyArray<LayoutScreen>
+  /** Confirmation starts only once a failure can be drawn at this level. */
+  readonly recheck: ReadonlyArray<LayoutLevel>
+  readonly startLayouts: Effect.Effect<void>
+  readonly early: Started
+  /** Whether a layout under the page's own key found it in the store. */
+  readonly storedByLayout: boolean
+  /** The page's data, or the first level that failed, outermost first. */
+  readonly outcome: Result.Result<BranchAnswer, LevelFailure>
+}
+
+/** A destination's branch read: its page and layouts at once, each bound to its match. */
+export interface Chains {
+  readonly loadChain: (branch: BranchRead) => Effect.Effect<ChainLoaded>
 }
 
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
@@ -205,13 +239,10 @@ export const make = Effect.fnUntraced(function*() {
       }),
     }
   })
-  return { loadChain }
+  return ChainReads.of({ loadChain })
 })
 
 /** A destination's branch read: its page and layouts at once, each bound to its match. */
-export class ChainReads extends Context.Service<ChainReads, Effect.Success<ReturnType<typeof make>>>()("adeptus/router/ChainReads") {}
+export class ChainReads extends Context.Service<ChainReads, Chains>()("adeptus/router/ChainReads") {}
 
 export const layer = Layer.effect(ChainReads, make())
-
-/** What a branch's read comes to: its layouts held, its page's outcome, and what starts once it shows. */
-export type ChainLoaded = Effect.Success<ReturnType<ChainReads["Service"]["loadChain"]>>

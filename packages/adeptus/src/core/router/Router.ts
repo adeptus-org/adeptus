@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, MutableRef, Option, Result, Scope, Stream } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, Option, Result, Scope, Stream } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -299,7 +299,7 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     }),
     store,
     firstScreen: Deferred.await(firstDrawn),
-    redirected: () => Option.getOrNull(MutableRef.get(firstRedirect)),
+    redirected: () => Option.getOrNull(firstRedirect()),
     forScreen: screens.forScreen,
     stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
   }, links.startup)

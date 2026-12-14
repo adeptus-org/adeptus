@@ -39,6 +39,10 @@ export const lateDelivery = ({ render, pending, late }: Hydrate) =>
   })
 export type LateDelivery = Option.Option.Value<ReturnType<typeof lateDelivery>>
 
+/** What a server's render shipped, as the engine asks it: the first screen's answers,
+ * and the entries reserved until they come. */
+export interface Shipped extends InitialAnswers.InitialAnswers, Reservations.Reservations {}
+
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
 export const make = Effect.fnUntraced(function*() {
@@ -68,16 +72,14 @@ export const make = Effect.fnUntraced(function*() {
       })),
     })
   }
-  return {
+  return ShippedAnswers.of({
     ...initial,
     ...Reservations.make(store, take, info => Option.match(journal, {
       onNone: () => Effect.void,
       onSome: writer => writer.write({ _tag: "LateEntrySettled", ...info }),
     })),
-  }
+  })
 })
-
-export type Shipped = Effect.Success<ReturnType<typeof make>>
 
 /** What a server's render shipped, as the engine asks it. */
 export class ShippedAnswers extends Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
