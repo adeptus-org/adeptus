@@ -1,4 +1,4 @@
-import { Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Result, Tuple } from "effect"
 import { RouteNotMounted } from "../errors"
 import { encoder } from "./Encoder"
 import type { HrefError } from "./Href"
@@ -28,17 +28,15 @@ export const hrefIn = (tree: MountedTree, route: AnyRoute, ...args: ReadonlyArra
 /** Only the current level's search changes. Keep the already encoded path
  * and the first value of each field owned exclusively by other active levels. */
 export const selfLinks = (tree: Option.Option<MountedTree>, route: AnyRoute, url: URL) => {
-  const inherited = new URLSearchParams()
+  const own = route.search?.fields ?? {}
   const branch = Option.flatMap(tree, mounted => selectRoute(rootsOf(mounted), url.pathname))
-  for (const { layouts, page } of Option.toArray(branch)) {
-    for (const level of [...layouts, page]) {
-      for (const name of Object.keys(level.route.search?.fields ?? {})) {
-        if (route.search && Object.hasOwn(route.search.fields, name)) continue
-        const value = url.searchParams.get(name)
-        if (value !== null) inherited.set(name, value)
-      }
-    }
-  }
-  const address = encoder(url.pathname, Option.none(), route.search ? [route.search] : [], inherited)
+  const names = Option.toArray(branch)
+    .flatMap(({ layouts, page }) => [...layouts, page])
+    .flatMap(({ route }) => Rec.keys(route.descriptor.search?.fields ?? {}))
+    .filter(name => !Rec.has(own, name))
+  const inherited = Arr.getSomes(Arr.dedupe(names).map(name =>
+    Option.map(Option.fromNullOr(url.searchParams.get(name)), value => Tuple.make(name, value))))
+  const search = Option.toArray(Option.fromUndefinedOr(route.search))
+  const address = encoder(url.pathname, Option.none(), search, new URLSearchParams(inherited))
   return (options?: unknown) => Result.getOrThrow(address.hrefResult(options))
 }

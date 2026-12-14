@@ -86,3 +86,20 @@ it("round trips undefined search values without filling optional keys or bypassi
   }
   expect(await match("/?status=bogus")).toMatchObject({ _tag: "Invalid", error: { fields: ["status"] } })
 })
+
+it("lets the codec interpret an omitted required value, even for nested unions", async () => {
+  const filter = Schema.Union([Schema.Literal("closed"), Schema.UndefinedOr(Schema.Literal("open"))])
+  const list = Route.define({
+    id: "issues",
+    search: Schema.Struct({
+      status: filter,
+      q: Schema.String,
+      lang: Schema.UndefinedOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed("en"))),
+    }),
+  })
+  const tree = Route.tree([{ path: "/", route: list }])
+  const match = (path: string) => Effect.runPromise(tree.match(new URL(path, "https://app.test")))
+  const found = await match("/?q=&q=second")
+  expect(found._tag === "Matched" && found.search).toStrictEqual({ status: undefined, q: "", lang: "en" })
+  expect(await match("/?status=open")).toMatchObject({ _tag: "Invalid", error: { fields: ["q"] } })
+})
