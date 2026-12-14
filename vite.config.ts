@@ -8,7 +8,7 @@ export default defineConfig({
     ignorePatterns: ["examples/market/alchemy-spike/**"],
   },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit}/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit,tasks}/test/**/*.test.ts"],
     environment: "node",
   },
 })
