@@ -34,7 +34,26 @@ interface Options {
 /** One key has two lifetimes. Arrival settles the transport exactly once.
  * Decoding starts with the first compatible reader and is shared by all of
  * its siblings, including readers that start after a synchronous decode. */
-export const make = Effect.fnUntraced(function*({ key, query, store, mine, current, release, take, onSettled }: Options) {
+/** One entry a render is still sending, reserved for whoever reads its key. */
+export interface Reservation {
+  readonly query: string
+  /** The store's version of the key as it was reserved: an answer commits against it. */
+  readonly version: string
+  /** What a reader of the key is answered with, once the entry comes, ends or is given up. */
+  readonly bind: (asked: AnyRouteQuery, bound: () => boolean) => Effect.Effect<LateDecision>
+  /** The entry, as it came. */
+  readonly arrive: (received: Received) => Effect.Effect<void>
+  /** Keys made old: says whether this reservation's key was one of them. */
+  readonly expire: (keys: ReadonlyArray<string>) => Effect.Effect<boolean>
+  /** Gives the reservation up if nobody read it. */
+  readonly releaseUnused: Effect.Effect<void>
+  /** The render's stream ended without the entry. */
+  readonly close: Effect.Effect<void>
+  /** The session changed: the reservation is given up. */
+  readonly cancel: Effect.Effect<void>
+}
+
+export const make = Effect.fnUntraced(function*({ key, query, store, mine, current, release, take, onSettled }: Options): Effect.fn.Return<Reservation> {
   const version = yield* store.version(key)
   const start = yield* Clock.currentTimeMillis
   const inputs = Inputs.make(key, query)
@@ -132,4 +151,3 @@ export const make = Effect.fnUntraced(function*({ key, query, store, mine, curre
   return { query, version, bind, arrive, expire, releaseUnused, close: settle(Option.none(), "released"), cancel: cancel(missing, "released") }
 })
 
-export type Reservation = Effect.Success<ReturnType<typeof make>>

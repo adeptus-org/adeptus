@@ -15,6 +15,26 @@ import type { MountedProvider } from "../../route/BranchSpec"
 import type { Found } from "../screen/State"
 import { ProviderKey, Providers, type Lease } from "./Providers"
 
+/** Where a level's services live, as the navigations, the loads and the actions use them. */
+export interface Branches<Services> {
+  /** Whether the level passed its guard and has its services. */
+  readonly isOpen: (at: BranchMatch) => boolean
+  /** The services a level's load, view or action runs with: its own and its parents'. */
+  readonly servicesFor: (at: Found) => Context.Context<Services>
+  /** A shared load, with its own abort signal and scope, borrowing its branch. */
+  readonly runLoad: (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) => Effect.Effect<unknown, unknown>
+  /** The leases a level holds, outermost first. */
+  readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+  /** Holds the very instances leased while the scope lasts. */
+  readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
+  /** Guards and provides a navigation's branch, outermost first. */
+  readonly openBranch: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) => Effect.Effect<BranchOutcome<Services>>
+  /** Guards and provides an action's branch, borrowing the displayed levels it shares. */
+  readonly openAction: (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope) => Effect.Effect<BranchOutcome<Services>>
+  /** Holds the drawn navigation's levels in place of the display before. */
+  readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
+}
+
 /** Where a level's services live: one scope per level, under its parents',
  * held by every attempt, display, action and load that uses it. */
 export const make = Effect.fnUntraced(function*<Services>(
@@ -167,10 +187,9 @@ export const make = Effect.fnUntraced(function*<Services>(
     })
   }))
 
-  return { isOpen, servicesFor, runLoad, branchesOf, borrow, openBranch, openAction, mountBranches }
+  const branches: Branches<Services> = { isOpen, servicesFor, runLoad, branchesOf, borrow, openBranch, openAction, mountBranches }
+  return branches
 })
-
-export type Branches<Services> = Effect.Success<ReturnType<typeof make<Services>>>
 
 /** Branch access as the navigations see it, apart from the app's services: whether
  * it opens, where it leads instead or why it is refused, and the levels it mounts. Each
