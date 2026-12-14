@@ -104,7 +104,8 @@ try {
     const { result, error } = await mcp({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } })
     assert.ok(!error, JSON.stringify(error))
     assert.equal(Boolean(result.isError), expectError, result.content[0].text.slice(0, 220))
-    return JSON.parse(result.content[0].text)
+    // A refused call says why in plain text.
+    return expectError ? result.content[0].text : JSON.parse(result.content[0].text)
   }
   browser = await engine.launch(nativeWebMcp
     ? { channel: "chrome", args: ["--enable-experimental-web-platform-features"] }
@@ -178,7 +179,7 @@ try {
     "session-queue", "session-sync", "inspector-attach", "hydration-check"]) {
     assert.ok(phases.some(e => e.phase === phase && e.fiberId != null && e.spanId && e.traceId), phase)
   }
-  assert.ok(reloaded.trace.gaps.every(gap => gap.durationMs > 0 && gap.startMs >= 0))
+  assert.ok(reloaded.gaps.every(gap => gap.durationMs > 0 && gap.startMs >= 0))
   const commit = events.findIndex(e => e._tag === "NavigationEnded" && e.outcome === "committed")
   const decision = events.findIndex(e => e._tag === "HydrationDecided" && e.adopted)
   assert.ok(commit >= 0 && commit < decision && decision < events.findIndex(e => e.plan === "adopt"))
@@ -252,7 +253,8 @@ try {
     if (path.endsWith("air")) await delay(300)
     await route.fulfill({ response })
   })
-  assert.equal((await rpc("navigate", { tabId, href: "/city/madrid" })).status, "dispatched")
+  // navigate waits for the navigation it starts and says how it ended.
+  assert.equal((await rpc("navigate", { tabId, href: "/city/madrid" })).outcome, "committed")
   await p.waitForURL("**/city/madrid")
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
   const page = await until(() => trace({ tabId, cursor: before.cursor }),
