@@ -1,4 +1,6 @@
-import { Array as Arr, MutableRef, Option } from "effect"
+import { Array as Arr, Effect, FiberSet, MutableRef, Option } from "effect"
+import type { Scope } from "effect"
+import { detached } from "../../core/effect/services"
 import { isElement } from "../../renderer/Nodes"
 
 /** The address a press of a link takes this document to: none for a press another
@@ -34,19 +36,21 @@ export interface Departures {
   readonly taken: () => boolean
 }
 
-/** How long a navigation the page started may take to tell its first event, in ms. */
-const FORGOTTEN_AFTER = 1000
+/** How long a navigation the page started may take to tell its first event. */
+const FORGOTTEN_AFTER = "1 second"
 
-export const make = (): Departures => {
+/** Each start is forgotten on the app's clock, by a fiber of the scope it is made in. */
+export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const starting = MutableRef.make(false)
+  const later = yield* detached(FiberSet.makeRuntime<never>())
   return {
     start: () => {
       MutableRef.set(starting, true)
       // A navigation the browser did not go on with (a link a handler cancelled after
       // this) tells no event: forgotten all the same.
-      setTimeout(() => MutableRef.set(starting, false), FORGOTTEN_AFTER)
+      later(Effect.delay(Effect.sync(() => MutableRef.set(starting, false)), FORGOTTEN_AFTER))
     },
     settle: () => MutableRef.set(starting, false),
     taken: () => MutableRef.getAndSet(starting, false),
   }
-}
+})

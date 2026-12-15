@@ -1,6 +1,6 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Duration, Effect, Layer, Match, Option, PubSub, Stream, String as Str, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
-import { constUndefined, constVoid } from "effect/Function"
+import { constUndefined } from "effect/Function"
 import type { Journal } from "@adeptus/core"
 import { ScrollArea, Slider, Toolbar } from "@adeptus/ui"
 import type { ScrollAreaHandle, SliderHandle, ToolbarHandle } from "@adeptus/ui"
@@ -175,16 +175,15 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     max: 100,
     step: 1,
     defaultValue: 100,
-    onValueChange: val => Arr.match(sequences(SubscriptionRef.getUnsafe(entries)), {
-      onEmpty: constVoid,
-      onNonEmpty: seqs => {
-        const last = seqs.length - 1
-        const index = Math.min(last, Math.max(0, Math.round((val / 100) * last)))
-        for (const seq of Option.toArray(Arr.get(seqs, index))) {
-          Effect.runSync(travelTo(Bool.match(index === last, { onTrue: constUndefined, onFalse: () => seq })))
-        }
-      },
-    }),
+    onValueChange: val => {
+      const seqs = sequences(SubscriptionRef.getUnsafe(entries))
+      const last = seqs.length - 1
+      const index = Math.min(last, Math.max(0, Math.round((val / 100) * last)))
+      const seq = Arr.get(seqs, index)
+      if (Option.isSome(seq)) {
+        Effect.runSync(travelTo(Bool.match(index === last, { onTrue: constUndefined, onFalse: () => seq.value })))
+      }
+    },
   })
   const timelineScroll = yield* ScrollArea.make({ id: "devtools-timeline-scroll" })
 

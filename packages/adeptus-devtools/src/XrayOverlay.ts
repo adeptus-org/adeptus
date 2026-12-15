@@ -1,5 +1,4 @@
-import { Boolean as Bool, Effect, Match, Option } from "effect"
-import { constVoid } from "effect/Function"
+import { Boolean as Bool, Effect, Match } from "effect"
 import type { Scope } from "effect"
 import type { Inspect } from "@adeptus/core/renderer/template"
 
@@ -121,27 +120,24 @@ export const start = (options: {
       shadow.append(style, layer, legend, bar)
       document.body.append(host)
 
-      const paintBox = (rect: DOMRect, color: string, cls: string, label: string, countText?: string) =>
-        Bool.match(rect.width >= 4 && rect.height >= 4, {
-          onFalse: constVoid,
-          onTrue: () => {
-            const el = document.createElement("div")
-            el.className = cls
-            el.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;--c:${color}`
-            const append = (className: string, text = "") => Bool.match(text.length > 0, {
-              onFalse: constVoid,
-              onTrue: () => {
-                const tag = document.createElement("span")
-                tag.className = className
-                tag.textContent = text
-                el.append(tag)
-              },
-            })
-            append("tag", label)
-            append("cnt", countText)
-            layer.append(el)
-          },
-        })
+      const paintBox = (rect: DOMRect, color: string, cls: string, label: string, countText?: string) => {
+        if (rect.width >= 4 && rect.height >= 4) {
+          const el = document.createElement("div")
+          el.className = cls
+          el.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;--c:${color}`
+          const append = (className: string, text = "") => {
+            if (text.length > 0) {
+              const tag = document.createElement("span")
+              tag.className = className
+              tag.textContent = text
+              el.append(tag)
+            }
+          }
+          append("tag", label)
+          append("cnt", countText)
+          layer.append(el)
+        }
+      }
 
       const paintTemplates = (inspection: Inspection) => {
         for (const tpl of inspection.listMountedTemplates()) {
@@ -162,34 +158,31 @@ export const start = (options: {
       const paintRedraws = (inspection: Inspection) => {
         for (const cmp of inspection.listMountedComponents()) {
           const stats = inspection.getComponentRedrawStats(cmp.element)
-          Bool.match(stats.total > 0, {
-            onFalse: constVoid,
-            onTrue: () => {
-              const follows = Object.keys(cmp.getFollows())
-              const heat = heatColor(stats.perSecond)
-              const refs = Bool.match(follows.length > 0, {
-                onTrue: () => `follows: ${follows.slice(0, 2).join(", ")}`, onFalse: () => "",
-              })
-              const label = [cmp.name, refs].filter(Boolean).join(" · ")
-              const badge = Bool.match(stats.perSecond >= 2, {
-                onTrue: () => `×${stats.perSecond}/s`, onFalse: () => `×${stats.total}`,
-              })
-              paintBox(cmp.element.getBoundingClientRect(), heat.color, heat.cls, label, badge)
-            },
-          })
+          if (stats.total > 0) {
+            const follows = Object.keys(cmp.getFollows())
+            const heat = heatColor(stats.perSecond)
+            const refs = Bool.match(follows.length > 0, {
+              onTrue: () => `follows: ${follows.slice(0, 2).join(", ")}`, onFalse: () => "",
+            })
+            const label = [cmp.name, refs].filter(Boolean).join(" · ")
+            const badge = Bool.match(stats.perSecond >= 2, {
+              onTrue: () => `×${stats.perSecond}/s`, onFalse: () => `×${stats.total}`,
+            })
+            paintBox(cmp.element.getBoundingClientRect(), heat.color, heat.cls, label, badge)
+          }
         }
       }
 
       let raf = 0
       const render = (inspection: Inspection) => {
         layer.replaceChildren()
-        Bool.match(showLayers, { onTrue: () => paintTemplates(inspection), onFalse: constVoid })
-        Bool.match(showStreams, { onTrue: () => paintStreams(inspection), onFalse: constVoid })
-        Bool.match(showRedraws, { onTrue: () => paintRedraws(inspection), onFalse: constVoid })
+        if (showLayers) paintTemplates(inspection)
+        if (showStreams) paintStreams(inspection)
+        if (showRedraws) paintRedraws(inspection)
         raf = view?.requestAnimationFrame(() => render(inspection)) ?? 0
       }
 
-      Option.match(Option.fromUndefinedOr(options.inspection), { onSome: render, onNone: constVoid })
+      if (options.inspection !== undefined) render(options.inspection)
       return { host, stop: () => view?.cancelAnimationFrame(raf) }
     }),
     ({ host, stop }) =>

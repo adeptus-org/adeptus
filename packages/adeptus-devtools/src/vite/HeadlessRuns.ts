@@ -31,10 +31,8 @@ export const createRuns = (token: string, maxEvents?: number) => {
         run.dropped += dropped
         runs.delete(runId)
         runs.set(runId, run)
-        for (const oldest of Option.toArray(
-          Option.filter(Option.fromUndefinedOr(runs.keys().next().value), () => runs.size > 16),
-        ))
-          runs.delete(oldest)
+        const oldest = runs.keys().next().value
+        if (oldest !== undefined && runs.size > 16) runs.delete(oldest)
         return true
       },
     })

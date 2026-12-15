@@ -79,7 +79,7 @@ export const connectionView = (entries: ReadonlyArray<TimelineEntry>, selection:
     const route = `${c.origin}:${c.route}`
     const first = firstMount.get(route) ?? c.mountKey
     firstMount.set(route, first)
-    Bool.match(first !== c.mountKey, { onTrue: () => laterMounts.add(c.mountKey), onFalse: () => undefined })
+    if (first !== c.mountKey) laterMounts.add(c.mountKey)
   }
   const visible = model.channels
     .filter(c => channelVisible(c, selection.status) && (!selection.channel || c.key === selection.channel))

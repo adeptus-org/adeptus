@@ -170,7 +170,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, p
     for (let next = nextDrawer(called); Option.isSome(next); next = nextDrawer(called)) {
       const [drawer, renders] = next.value
       called.add(drawer)
-      for (const error of Option.toArray(Result.getFailure(drawer(state)))) failures.push({ renders, error })
+      const error = Result.getFailure(drawer(state))
+      if (Option.isSome(error)) failures.push({ renders, error: error.value })
     }
     return {
       render: Option.map(Arr.findFirst(failures, (failure) => failure.renders), (failure) => Cause.die(failure.error)),

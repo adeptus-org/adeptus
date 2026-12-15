@@ -64,7 +64,8 @@ export const timelineModel = (groups: ReadonlyArray<VisibleGroup>, options: Time
   const toggleAll = (current: ReadonlySet<string>): ReadonlySet<string> => {
     const next = new Set(current)
     for (const { key, compact } of headers) {
-      Bool.match(fold !== compact, { onTrue: () => next.add(key), onFalse: () => next.delete(key) })
+      if (fold !== compact) next.add(key)
+      else next.delete(key)
     }
     return next
   }

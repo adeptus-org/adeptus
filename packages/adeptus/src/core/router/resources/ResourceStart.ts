@@ -60,7 +60,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         const load = Option.match(into.afterAction, { onNone: () => job, onSome: (shared) => shared.read(read.key, job) })
         const fiber = yield* Effect.forkIn(Effect.tap(load, () => into.received(read.key)), scope)
         into.loads.set(read.key, fiber)
-        for (const render of Option.toArray(server)) render.onResourceStarted(read.key, fiber)
+        if (Option.isSome(server)) server.value.onResourceStarted(read.key, fiber)
       }), Effect.succeed(!answered(read)))
     const prepareEarly = prepareResources(delivers, (found, url, name, query, keys) =>
       Effect.tap(retainedRead(found, url, name, query, keys), (read) => start(name, read)))

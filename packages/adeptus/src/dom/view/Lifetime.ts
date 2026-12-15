@@ -1,5 +1,4 @@
-import { Boolean as Bool, Effect } from "effect"
-import { constVoid } from "effect/Function"
+import { Effect } from "effect"
 import { aborted } from "../../core/effect/signals"
 
 /**
@@ -26,7 +25,7 @@ export const lifetime = (view: AbortSignal, shorter: ReadonlyArray<AbortSignal>)
   const lasts = () => all.every((one) => !one.aborted)
   return {
     lasts,
-    while: (act) => Bool.match(lasts(), { onTrue: act, onFalse: constVoid }),
+    while: (act) => { if (lasts()) act() },
     onEnd: (stop) => {
       // Dropped with the view: a signal that outlives it keeps no listener of its.
       for (const one of all.slice(1)) one.addEventListener("abort", stop, { once: true, signal: view })

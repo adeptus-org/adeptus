@@ -93,14 +93,12 @@ export const listen = (deps: {
         source: event.sourceElement ?? null,
         entryState: event.destination.getState(),
       }
-      Option.match(holdable, {
-        onNone: () => moved(event, request),
-        onSome: (kind) => {
-          // The browser's own navigation cannot change its kind: it is made again as a replace.
-          const held = Bool.match(replaces, { onTrue: () => emulated.replayed, onFalse: () => hold[deps.mode] })
-          held({ event, url, request, kind, info, resumed })
-        },
-      })
+      if (Option.isNone(holdable)) moved(event, request)
+      else {
+        // The browser's own navigation cannot change its kind: it is made again as a replace.
+        const held = Bool.match(replaces, { onTrue: () => emulated.replayed, onFalse: () => hold[deps.mode] })
+        held({ event, url, request, kind: holdable.value, info, resumed })
+      }
     }
 
     const onNavigate = (event: NavigateEvent) => {
@@ -141,15 +139,15 @@ export const listen = (deps: {
       attempts.replaced()
       // Not the router's: left to the browser, and nothing of the router's goes on.
       if (!interceptable || !handler.claims(url)) {
-        for (const attempt of Option.toArray(resumed)) attempts.discard(attempt)
+        if (Option.isSome(resumed)) attempts.discard(resumed.value)
         return void runner.cancel()
       }
-      Option.match(Option.filter(emulated.takeCommit(envelope), (commit) => commit.href === url.href), {
-        // Emulated: the second half of a navigation that is decided already.
-        onSome: ({ decided, drawing }) =>
-          event.intercept({ focusReset: "manual", scroll: "manual", handler: commitHandler(Option.some(decided), event, drawing) }),
-        onNone: () => taken(event, url, envelope.adeptus, resumed),
-      })
+      const commit = Option.filter(emulated.takeCommit(envelope), (commit) => commit.href === url.href)
+      // Emulated: the second half of a navigation that is decided already.
+      if (Option.isSome(commit)) {
+        const { decided, drawing } = commit.value
+        event.intercept({ focusReset: "manual", scroll: "manual", handler: commitHandler(Option.some(decided), event, drawing) })
+      } else taken(event, url, envelope.adeptus, resumed)
     }
 
     /** A form posted to a route with an action of its intent is no navigation: the

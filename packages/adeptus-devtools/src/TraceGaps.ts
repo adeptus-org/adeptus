@@ -71,8 +71,8 @@ export const uncovered = (events: ReadonlyArray<RouterEvent>, start: number): Re
     for (const interval of windows) {
       covered = Math.max(covered, interval.from)
       while (index < spans.length) {
-        const span = spans[index]!
-        if (span.from >= interval.to) break
+        const span = spans[index]
+        if (span === undefined || span.from >= interval.to) break
         advance(span.from)
         covered = Math.max(covered, span.to)
         index++

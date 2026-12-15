@@ -104,8 +104,9 @@ export const makeMemory = (
      * if it is listening. */
     const moved = (kind: "traverse" | "reload", info: RouterInfo) => {
       const { url, state } = at()
-      for (const { runner } of Option.toArray(MutableRef.get(listener))) {
-        go(runner, { url, kind, deferred: false, formData: Option.none(), info, key: Option.none(), entryState: state }, () => undefined)
+      const listening = MutableRef.get(listener)
+      if (Option.isSome(listening)) {
+        go(listening.value.runner, { url, kind, deferred: false, formData: Option.none(), info, key: Option.none(), entryState: state }, () => undefined)
       }
     }
 
@@ -152,7 +153,7 @@ export const makeMemory = (
         const listening = MutableRef.get(listener)
         return Option.match(Option.filter(listening, ({ handler }) => handler.claims(url)), {
           onNone: () => {
-            for (const { runner } of Option.toArray(listening)) runner.cancel()
+            if (Option.isSome(listening)) listening.value.runner.cancel()
             return now(commit)
           },
           onSome: ({ runner }) =>
@@ -160,14 +161,18 @@ export const makeMemory = (
         })
       },
       traverse: (delta) => {
-        for (const next of Option.toArray(traversed(MutableRef.get(history), delta))) {
-          const from = at().url
-          if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", {})) return
-          MutableRef.set(history, next)
-          // Another fragment of the same address is the history's own, as the browser's:
-          // the page on display stays, and what was being decided is left behind.
-          if (!changesFragment(from, next.at.url)) moved("traverse", {})
-          else for (const { runner } of Option.toArray(MutableRef.get(listener))) runner.cancel()
+        const found = traversed(MutableRef.get(history), delta)
+        if (Option.isNone(found)) return
+        const next = found.value
+        const from = at().url
+        if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", {})) return
+        MutableRef.set(history, next)
+        // Another fragment of the same address is the history's own, as the browser's:
+        // the page on display stays, and what was being decided is left behind.
+        if (!changesFragment(from, next.at.url)) moved("traverse", {})
+        else {
+          const listening = MutableRef.get(listener)
+          if (Option.isSome(listening)) listening.value.runner.cancel()
         }
       },
       reload: (info) => {

@@ -120,8 +120,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
    * its layouts that loaded, and its page if it did. */
   const tellReads = (to: Destination, screenId: ScreenId, chain: ChainLoaded, answer: Option.Option<BranchAnswer>) =>
     Effect.sync(() => {
-      for (const render of Option.toArray(server)) {
-        render.onScreenReads(screenId, [
+      if (Option.isSome(server)) {
+        server.value.onScreenReads(screenId, [
           ...chain.reads,
           ...Option.toArray(Option.map(answer, (answer) => levelRead(to.found.route.id, to.pageKey, answer))),
         ])

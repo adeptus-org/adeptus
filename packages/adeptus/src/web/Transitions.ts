@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"
 import { detached } from "../core/effect/services"
@@ -50,7 +50,7 @@ const sharesLayout = (from: typeof Screen.Type, to: typeof Screen.Type): boolean
 /** Whether the document can move a screen now. Read each time a screen is shown: a
  * tab is hidden and a preference for less motion changes while the app runs. */
 const canMove = (document: Document): boolean =>
-  Predicate.isFunction(document.startViewTransition) && !document.hidden &&
+  "startViewTransition" in document && !document.hidden &&
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
 /** What moves: the outlet alone under a layout that stays, or the whole root. */
@@ -90,7 +90,8 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         return element
       })
     const focus = () => {
-      for (const target of Option.toArray(Option.orElse(Option.fromNullishOr(focusTarget()), outlet))) target.focus({ preventScroll: true })
+      const target = Option.orElse(Option.fromNullishOr(focusTarget()), outlet)
+      if (Option.isSome(target)) target.value.focus({ preventScroll: true })
     }
     /** The loading view went, and the focus it held with it: it moves to the page.
      * A focus the reader put elsewhere meanwhile stays. */
@@ -149,13 +150,13 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         root.dataset.routerScope = scope
         // What was pressed travels into the new screen: it carries its name in the
         // old picture, and the new screen gives the same name to where it lands.
-        for (const { element, name } of Option.toArray(flight)) element.style.viewTransitionName = name
+        if (Option.isSome(flight)) flight.value.element.style.viewTransitionName = flight.value.name
         const transition = document.startViewTransition({
           types: motions.map((motion) => motion.name),
           update: () => {
             // Left in the new screen (inside a layout that stays), it would carry
             // the name twice, and the browser would skip the transition.
-            for (const { element } of Option.toArray(flight)) element.style.viewTransitionName = ""
+            if (Option.isSome(flight)) flight.value.element.style.viewTransitionName = ""
             return promise(apply)
           },
         })

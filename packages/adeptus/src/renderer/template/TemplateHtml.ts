@@ -10,7 +10,8 @@ import { InvalidTemplate } from "./errors"
 const write = (root: Description, slots: Slots) => {
   const remaining = new Map<keyof Slots, string>()
   for (const slot of ["outlet", "frame"] as const) {
-    for (const html of Option.toArray(slots[slot])) remaining.set(slot, html)
+    const html = slots[slot]
+    if (Option.isSome(html)) remaining.set(slot, html.value)
   }
   const visit = (node: Description): string => {
     if (node._tag === "Text") return escapeText(node.text)

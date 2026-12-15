@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schema, Predicate } from "effect"
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
@@ -61,9 +61,11 @@ it("installs Effect UI through a layer, hydrates its own HTML and updates the sa
           const root = yield* mounted
           yield* Effect.addFinalizer(() => Effect.sync(disposed))
           const tools: Partial<ReadyProps<typeof route>> = props
-          for (const onUpdate of Option.toArray(Option.fromNullishOr(tools.onUpdate))) {
+          const onUpdate = tools.onUpdate
+          if (Predicate.isNotNullish(onUpdate)) {
             onUpdate((next) => {
-              for (const update of Option.toArray(views.get(view, { ...props, ...next }))) root.setProps(update.props)
+              const update = views.get(view, { ...props, ...next })
+              if (Option.isSome(update)) root.setProps(update.value.props)
             })
           }
           yield* root.adopted

@@ -44,7 +44,8 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   /** One reader more, or one less, of a key: counted while its read lasts. */
   const reading = (key: string, by: 1 | -1) => Effect.sync(() => {
     const count = (readers.get(key) ?? 0) + by
-    Bool.match(count > 0, { onTrue: () => readers.set(key, count), onFalse: () => readers.delete(key) })
+    if (count > 0) readers.set(key, count)
+    else readers.delete(key)
   })
 
   const locks = yield* KeyedLock.make

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
 import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame, BridgeQuery, type BridgeReply } from "./BridgeProtocol"
@@ -54,7 +54,7 @@ export const attach = (
     }))
   })
   const send = (name: string, encode: () => unknown) => {
-    Bool.match(disposed, { onTrue: constVoid, onFalse: () => post(name, encode) })
+    if (!disposed) post(name, encode)
   }
   const sendSnapshot = (snapshot: RouterInspectionSnapshot) => send(BRIDGE_EVENTS.snapshot, () => encodeSnapshot(snapshot))
   const refresh = session?.refresh ?? ((handle: RouterHandle) => Option.match(Option.fromUndefinedOr(handle.inspect), {
@@ -87,7 +87,7 @@ export const attach = (
         Option.filter((frame) => frame.tabId === tabId),
         Option.flatMap((frame) => decodeQuery(frame.payload)),
       )
-      for (const asked of Option.toArray(query)) send(BRIDGE_EVENTS.reply, () => answer(document)(asked))
+      if (Option.isSome(query)) send(BRIDGE_EVENTS.reply, () => answer(document)(query.value))
     },
   })
   const uncapture = Option.match(Option.flatMap(active, ({ document }) => Option.fromNullOr(document.defaultView)), {
@@ -97,10 +97,11 @@ export const attach = (
 
   const run = (command: BridgeCommand) =>
     ask((handle) => Effect.andThen(Commands.run(handle, tools)(command), refresh(handle)))
-  const onCommand = (raw: unknown) => Bool.match(disposed, {
-    onTrue: constVoid,
-    onFalse: () => Option.match(parse(raw), { onNone: constVoid, onSome: run }),
-  })
+  const onCommand = (raw: unknown) => {
+    if (disposed) return
+    const command = parse(raw)
+    if (Option.isSome(command)) run(command.value)
+  }
 
   hot.on(BRIDGE_EVENTS.command, onCommand)
   hot.on(BRIDGE_EVENTS.query, onQuery)

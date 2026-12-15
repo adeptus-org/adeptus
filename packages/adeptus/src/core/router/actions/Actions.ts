@@ -248,8 +248,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
         Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
       )
       const optimistic = Option.fromNullishOr(prepared.optimistic)
-      for (const change of Option.toArray(optimistic)) {
-        yield* optimism.apply(id, key, change)
+      if (Option.isSome(optimistic)) {
+        yield* optimism.apply(id, key, optimistic.value)
       }
       return { prepared, optimistic }
     })
