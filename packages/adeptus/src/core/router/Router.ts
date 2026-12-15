@@ -600,6 +600,12 @@ export const Service =
  */
 export const Router = { make, Service }
 
+// The namespace's types under other names: one that read `Types.Faces` there is
+// written as `Faces` in the bundled declarations, which is then the namespace's own.
+type RouterFaces<Self> = Faces<Self>
+type RouterDrawingOf<Self> = DrawingOf<Self>
+type RouterFirstScreenOf<Self> = FirstScreenOf<Self>
+
 export declare namespace Router {
   /** What a router's Layer provides: its `Navigator` under its own class (`Self`), its
    * `Drawing` and its `FirstScreenHost` under the keys it carries.
@@ -607,17 +613,17 @@ export declare namespace Router {
    * @since 0.1.0
    * @category Navigation
    */
-  export type Faces<Self> = Types.Faces<Self>
+  export type Faces<Self> = RouterFaces<Self>
   /** The identity in the graph of the router `Self`'s renderer face: `Self.Drawing`.
    *
    * @since 0.1.0
    * @category Navigation
    */
-  export type DrawingOf<Self> = Types.DrawingOf<Self>
+  export type DrawingOf<Self> = RouterDrawingOf<Self>
   /** The identity in the graph of the router `Self`'s host face: `Self.FirstScreen`.
    *
    * @since 0.1.0
    * @category Navigation
    */
-  export type FirstScreenOf<Self> = Types.FirstScreenOf<Self>
+  export type FirstScreenOf<Self> = RouterFirstScreenOf<Self>
 }
