@@ -106,8 +106,14 @@ export const listen = (deps: {
       const fragment = event.hashChange && event.destination.sameDocument
       const interceptable = event.canIntercept && event.downloadRequest === null && !event.defaultPrevented
       // A fragment of the same document is the browser's, its scroll too: the page stays.
-      // Pressed, what was waiting goes on; Back or Forward to it leaves it behind.
-      if (interceptable && fragment) return event.navigationType === "traverse" ? attempts.replaced() : attempts.resumeWaiting()
+      // Pressed, what was waiting goes on; Back or Forward to it leaves it behind, the
+      // decision under way too (emulated, its event was cancelled: no navigation of the
+      // browser's is under way for the traversal to stop).
+      if (interceptable && fragment) {
+        if (event.navigationType !== "traverse") return attempts.resumeWaiting()
+        attempts.replaced()
+        return void runner.cancel()
+      }
       // A form the router runs as an action: the URL and the history stay as they are.
       const acted = interceptable && event.formData !== null && event.cancelable && handler.claims(url) &&
         handler.acts?.(url, event.formData, sourceKey(event), event.sourceElement ?? null) === true
