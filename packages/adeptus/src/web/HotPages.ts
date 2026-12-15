@@ -52,7 +52,7 @@ export type Replaced =
 
 /** The pages a mounted app draws with: replaced by another load of the same app's
  * (`App.define` run again once its code changed), in development. */
-export class HotPages extends Context.Service<HotPages, {
+export class HotPages extends /*#__PURE__*/ Context.Service<HotPages, {
   /** Draws the screen on display with `next`'s pages, when its routes keep the same
    * contract (`contractOf`); says `reload` otherwise, or when they cannot be drawn. */
   readonly replace: (next: unknown) => Effect.Effect<Replaced>
