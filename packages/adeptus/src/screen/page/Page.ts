@@ -18,8 +18,9 @@ export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput }
  * come from its route, written inline there or apart (`Page.View<typeof project>`).
  *
  * ```ts
+ * // AppRouter: the app's `Router.Service`, over a `Route.tree` holding catalog and project.
  * export const app = WebRouter.define({
- *   routes: [catalog, project],
+ *   router: AppRouter,
  *   pages: {
  *     catalog: { views: { ready: catalogView } },
  *     project: {
