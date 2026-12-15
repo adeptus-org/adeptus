@@ -40,13 +40,10 @@ const register = (context: ModelContext, tool: Tool, signal: AbortSignal) => {
     onFalse: () => signal.addEventListener("abort", remove, { once: true }),
   })
   const attempt = Option.liftThrowable(() => context.registerTool(tool, { signal }))
-  Option.match(attempt(), {
-    onNone: constVoid,
-    onSome: (pending) => Option.match(Option.fromUndefinedOr(pending), {
-      onNone: registered,
-      onSome: (done) => { void Promise.resolve(done).then(registered, constVoid) },
-    }),
-  })
+  const pending = attempt()
+  if (Option.isNone(pending)) return
+  if (pending.value === undefined) registered()
+  else void Promise.resolve(pending.value).then(registered, constVoid)
 }
 
 /** Create a bounded journal with read-only WebMCP queries scoped to its document.

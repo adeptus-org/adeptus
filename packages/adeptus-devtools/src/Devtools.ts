@@ -75,8 +75,10 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     const tabId = Option.getOrElse(sessionTabId(), createTabId)
 
     const attached = MutableRef.make(Option.none<Inspector.RouterHandle>())
-    const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) =>
-      Option.match(MutableRef.get(attached), { onNone: () => {}, onSome: (handle) => void run(use(handle)) })
+    const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) => {
+      const handle = MutableRef.get(attached)
+      if (Option.isSome(handle)) void run(use(handle.value))
+    }
     const painter = MutableRef.make(Option.none<Inspector.RouterPainter>())
     const shown = yield* FiberHandle.make<never>()
     const travelLock = yield* Semaphore.make(1)
@@ -86,18 +88,15 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     }
     const travel = (seq: number) => {
       panel.setTravelling(seq)
-      Option.match(MutableRef.get(painter), {
-        onNone: () => {},
-        onSome: (p) =>
-          void run(
-            travelLock.withPermits(1)(
-              Effect.andThen(
-                FiberHandle.clear(shown),
-                FiberHandle.run(shown, Effect.scoped(Effect.andThen(p.paint(seq), Effect.never))),
-              ),
-            ),
+      const p = MutableRef.get(painter)
+      if (Option.isSome(p)) void run(
+        travelLock.withPermits(1)(
+          Effect.andThen(
+            FiberHandle.clear(shown),
+            FiberHandle.run(shown, Effect.scoped(Effect.andThen(p.value.paint(seq), Effect.never))),
           ),
-      })
+        ),
+      )
     }
 
     // The one bounded copy of the journal this tab keeps: the picker, the pop-out's
@@ -366,9 +365,9 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       panel.setClaimed(active)
     })
 
-    for (const channelName of Option.toArray(channel)) {
-      const portOpt = yield* Channel.openBroadcast(channelName, view ?? undefined)
-      for (const port of Option.toArray(portOpt)) {
+    if (Option.isSome(channel)) {
+      const portOpt = yield* Channel.openBroadcast(channel.value, view ?? undefined)
+      if (Option.isSome(portOpt)) {
         const getSummary = (): Effect.Effect<ChannelProtocol.TabSummary> =>
           Effect.gen(function*() {
             const now = yield* Clock.currentTimeMillis
@@ -388,7 +387,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
               redact: toRules(options.redact ?? []),
             }
           })
-        const tab = yield* Channel.attachAppTab(port, {
+        const tab = yield* Channel.attachAppTab(portOpt.value, {
           tabId,
           getSummary,
           getEvents: () => kept.events,
@@ -401,21 +400,21 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           onClaimedChange: (active) => void run(changeClaim(active)),
         })
         yield* Ref.set(appTab, Option.some(tab))
-        for (const window of Option.toArray(Option.fromNullOr(view))) {
+        if (view !== null) {
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               const announce = () => { void run(tab.announce) }
-              const onHide = () => { void run(port.send({ _tag: "Bye", tabId })) }
-              window.addEventListener("focus", announce)
-              window.addEventListener("blur", announce)
-              window.addEventListener("pagehide", onHide)
+              const onHide = () => { void run(portOpt.value.send({ _tag: "Bye", tabId })) }
+              view.addEventListener("focus", announce)
+              view.addEventListener("blur", announce)
+              view.addEventListener("pagehide", onHide)
               return { announce, onHide }
             }),
             ({ announce, onHide }) =>
               Effect.sync(() => {
-                window.removeEventListener("focus", announce)
-                window.removeEventListener("blur", announce)
-                window.removeEventListener("pagehide", onHide)
+                view.removeEventListener("focus", announce)
+                view.removeEventListener("blur", announce)
+                view.removeEventListener("pagehide", onHide)
               }),
           )
         }

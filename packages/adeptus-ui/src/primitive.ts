@@ -22,7 +22,7 @@ type ElementEvents<E extends HTMLElement = HTMLElement> = NonNullable<Attributes
 type Activation = PrimitiveParts<Primitive>[typeof activation]
 const bindPartRef = Page.ref<HTMLElement, { readonly part: Part; readonly active: Activation }>()(
   Effect.fnUntraced(function*(element, { part, active }) {
-    for (const start of Option.toArray(active)) yield* start
+    if (Option.isSome(active)) yield* active.value
     // A part is one element. Two on the page at once share its state and focus,
     // as repeated parts do when nothing, such as an id or a value, tells them apart.
     if (part.el !== undefined && part.el !== element && part.el.isConnected) {

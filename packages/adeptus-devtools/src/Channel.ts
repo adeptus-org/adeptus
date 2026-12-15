@@ -1,5 +1,4 @@
-import { Boolean as Bool, Clock, Effect, Match, MutableRef, Option, PubSub, Ref, Result, Schema, Scope, Stream } from "effect"
-import { constVoid } from "effect/Function"
+import { Clock, Effect, Match, MutableRef, Option, PubSub, Ref, Result, Schema, Scope, Stream } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
 import * as Commands from "./Commands"
@@ -51,10 +50,8 @@ export const openBroadcast = (
         Effect.sync(() => {
           const bc = new Ctor(name)
           const onMessage = (event: { readonly data: unknown }) => {
-            Option.match(decodeMessage(event.data), {
-              onNone: constVoid,
-              onSome: (message) => PubSub.publishUnsafe(pubsub, message),
-            })
+            const message = decodeMessage(event.data)
+            if (Option.isSome(message)) PubSub.publishUnsafe(pubsub, message.value)
           }
           bc.addEventListener("message", onMessage)
           return { bc, onMessage }
@@ -72,10 +69,7 @@ export const openBroadcast = (
               channel.bc.postMessage(encodeMessage(message))
             } catch (error) {
               // Only ignore InvalidStateError when channel is already closed during unload.
-              Bool.match(error instanceof DOMException && error.name === "InvalidStateError", {
-                onTrue: constVoid,
-                onFalse: () => console.warn("[adeptus-devtools] Failed to post BroadcastChannel message:", message._tag, error),
-              })
+              if (!(error instanceof DOMException && error.name === "InvalidStateError")) console.warn("[adeptus-devtools] Failed to post BroadcastChannel message:", message._tag, error)
             }
           }),
         subscribe: Effect.map(PubSub.subscribe(pubsub), Stream.fromSubscription),
@@ -146,10 +140,7 @@ export const attachAppTab = (
     const releaseHighlight = (popoutId: string) => {
       const active = owner() === popoutId
       targets.delete(popoutId)
-      Bool.match(active, {
-        onTrue: () => options.highlightAncestor?.(Array.from(targets.values()).at(-1) ?? { _tag: "Clear" }),
-        onFalse: constVoid,
-      })
+      if (active) options.highlightAncestor?.(Array.from(targets.values()).at(-1) ?? { _tag: "Clear" })
     }
     const highlight = (popoutId: string, request: HighlightRequest) => Match.valueTags(request, {
       Show: target => {
@@ -157,9 +148,7 @@ export const attachAppTab = (
         targets.set(popoutId, target)
         options.highlightAncestor?.(target)
       },
-      ScrollIntoView: target => Bool.match(owner() === popoutId, {
-        onTrue: () => options.highlightAncestor?.(target), onFalse: constVoid,
-      }),
+      ScrollIntoView: target => { if (owner() === popoutId) options.highlightAncestor?.(target) },
       Clear: () => releaseHighlight(popoutId),
     })
     const sendVisibility = (handleId: string, status: HighlightStatus) =>

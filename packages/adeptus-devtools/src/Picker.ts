@@ -1,5 +1,4 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, type Scope } from "effect"
-import { constVoid } from "effect/Function"
 import type { Inspector, Journal } from "@adeptus/core"
 import { Inspect } from "@adeptus/core/renderer/template"
 import { parseReadableKey } from "./TraceLabels"
@@ -318,7 +317,7 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
             return Option.map(Option.fromNullOr(info), info => showTip(info, rect))
           },
         })
-        Bool.match(Option.isNone(preview), { onTrue: () => { tip.style.display = "none" }, onFalse: constVoid })
+        if (Option.isNone(preview)) tip.style.display = "none"
       }
 
       const onClick = (e: MouseEvent) => {
@@ -326,32 +325,26 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
         // A previous pointermove may refer to a completely different node.
         const target = Option.liftPredicate(e.target, (node): node is Element =>
           node !== null && "nodeType" in node && node.nodeType === 1)
-        Bool.match(Option.exists(target, node => !!node.closest("[data-adeptus-devtools]")), {
-          onTrue: constVoid,
-          onFalse: () => {
-            e.preventDefault()
-            e.stopPropagation()
-            const picked = Option.gen(function*() {
-              const element = yield* Option.filter(target, node => root.contains(node))
-              const { snapshot, events } = read()
-              const info = yield* Option.fromNullOr(resolveElement(root, element, snapshot, events, options.inspection))
-              return { info, element }
-            })
-            Option.match(picked, {
-              onSome: ({ info, element }) => options.onPick(info, element),
-              onNone: options.onCancel,
-            })
-          },
-        })
+        if (!Option.exists(target, node => !!node.closest("[data-adeptus-devtools]"))) {
+          e.preventDefault()
+          e.stopPropagation()
+          const picked = Option.gen(function*() {
+            const element = yield* Option.filter(target, node => root.contains(node))
+            const { snapshot, events } = read()
+            const info = yield* Option.fromNullOr(resolveElement(root, element, snapshot, events, options.inspection))
+            return { info, element }
+          })
+          if (Option.isSome(picked)) options.onPick(picked.value.info, picked.value.element)
+          else options.onCancel()
+        }
       }
 
-      const onKey = (e: KeyboardEvent) => Bool.match(e.key === "Escape", {
-        onFalse: constVoid,
-        onTrue: () => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
           e.preventDefault()
           options.onCancel()
-        },
-      })
+        }
+      }
 
       document.addEventListener("pointermove", onMove, true)
       document.addEventListener("click", onClick, true)

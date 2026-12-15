@@ -128,39 +128,37 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
           const fields = { kind: "action" as const, label: e.intent, route: e.route }
           const terminal = Arr.findFirst(events, (other): other is typeof Journal.ActionRun.Type => other._tag === "ActionRun" &&
             sameOrigin(other, e) && other.run === e.run && other.status !== "pending")
-          Option.match(terminal, {
-            onNone: () => add(id, { ...fields, chips: [chip("action"), { text: "pending", tone: "warn" }] }),
-            onSome: end => {
-              actions.add(runKey(e))
-              const durationMs = Math.max(0, end.at - e.at)
-              add(id, {
-                ...fields, startMs: relMs, durationMs,
-                chips: [chip(end.server ? `Server ${serverMillis(end.server.totalMs)}` : "action"), chip(`run ${e.run}`)],
-                barLabel: formatMs(durationMs), tone: actionTone[end.status], raw: [e, end], seq: end.seq,
-              })
-            },
-          })
+          if (Option.isNone(terminal)) add(id, { ...fields, chips: [chip("action"), { text: "pending", tone: "warn" }] })
+          else {
+            const end = terminal.value
+            actions.add(runKey(e))
+            const durationMs = Math.max(0, end.at - e.at)
+            add(id, {
+              ...fields, startMs: relMs, durationMs,
+              chips: [chip(end.server ? `Server ${serverMillis(end.server.totalMs)}` : "action"), chip(`run ${e.run}`)],
+              barLabel: formatMs(durationMs), tone: actionTone[end.status], raw: [e, end], seq: end.seq,
+            })
+          }
         },
       }),
-      OptimisticUpdated: e => Bool.match(e.phase === "apply", {
-        onFalse: constVoid,
-        onTrue: () => {
+      OptimisticUpdated: e => {
+        if (e.phase === "apply") {
           const parsed = parseReadableKey(e.key)
           const id = `opt-${e.run}-${e.seq}`
           const fields = { kind: "optimistic" as const, label: parsed.name, key: e.key, indented: actions.has(runKey(e)) }
           const chips = (text: string) => [...parsed.chips.map(chip), { text, tone: "opt" as const }]
           const terminal = Arr.findFirst(events, (other): other is typeof Journal.OptimisticUpdated.Type => other._tag === "OptimisticUpdated" &&
             sameOrigin(other, e) && other.run === e.run && other.key === e.key && other.phase !== "apply")
-          Option.match(terminal, {
-            onNone: () => add(id, { ...fields, chips: chips("apply"), barLabel: `apply ${offset}` }),
-            onSome: end => add(id, {
+          add(id, Option.match(terminal, {
+            onNone: () => ({ ...fields, chips: chips("apply"), barLabel: `apply ${offset}` }),
+            onSome: end => ({
               ...fields, chips: chips("optimistic"), barLabel: `apply → ${end.phase}`,
               startMs: relMs, durationMs: Math.max(0, end.at - e.at), tone: optimisticTone[end.phase],
               raw: [e, end], seq: end.seq,
             }),
-          })
-        },
-      }),
+          }))
+        }
+      },
       KeysExpired: e => {
         const key = e.keys[0] ?? "cache"
         const parsed = parseReadableKey(key)
@@ -174,16 +172,15 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
         const id = `load-${e.seq}`
         const terminal = Arr.findFirst(events, (other): other is typeof Journal.LoaderEnded.Type => other._tag === "LoaderEnded" && sameOrigin(e, other) &&
           e.route === other.route && e.key === other.key && other.seq > e.seq && !consumed.has(other))
-        Option.match(terminal, {
-          onNone: () => add(id, {
+        if (Option.isNone(terminal)) {
+          add(id, {
             kind: "load", label: e.route, key: e.key, route: e.route, barLabel: `started ${offset}`,
             chips: [chip("loader"), { text: "in flight", tone: "warn" }],
-          }),
-          onSome: end => {
-            consumed.add(end)
-            add(id, loadFields(end, relMs, e))
-          },
-        })
+          })
+        } else {
+          consumed.add(terminal.value)
+          add(id, loadFields(terminal.value, relMs, e))
+        }
       },
       LoaderEnded: e => add(`load-${e.seq}`, loadFields(e, relMs)),
       CacheHit: e => add(`hit-${e.seq}`, {
@@ -265,7 +262,7 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
       }),
     })
   }
-  for (const event of events) Bool.match(consumed.has(event), { onTrue: constVoid, onFalse: () => visit(event) })
+  for (const event of events) if (!consumed.has(event)) visit(event)
   return spans
 }
 

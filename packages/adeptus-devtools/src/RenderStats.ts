@@ -1,5 +1,5 @@
 import { Array as Arr, Number as Num, Option, Predicate } from "effect"
-import { constUndefined, constVoid } from "effect/Function"
+import { constUndefined } from "effect/Function"
 import type { Journal } from "@adeptus/core"
 
 type PhaseEvent = typeof Journal.RenderPhaseRecorded.Type
@@ -32,13 +32,10 @@ const phaseTimes = (samples: ReadonlyArray<PhaseEvent>, start: number) => {
   for (const edge of edges.sort((a, b) => a.at - b.at)) {
     const elapsed = edge.at - previous
     const owner = Arr.findFirst(phases, (phase) => elapsed > 0 && (active.get(phase) ?? 0) > 0)
-    Option.match(owner, {
-      onSome: (phase) => {
-        totals.set(phase, (totals.get(phase) ?? 0) + elapsed)
-        totalMs += elapsed
-      },
-      onNone: constVoid,
-    })
+    if (Option.isSome(owner)) {
+      totals.set(owner.value, (totals.get(owner.value) ?? 0) + elapsed)
+      totalMs += elapsed
+    }
     active.set(edge.phase, (active.get(edge.phase) ?? 0) + edge.delta)
     previous = edge.at
   }

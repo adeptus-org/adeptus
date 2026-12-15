@@ -72,10 +72,8 @@ const aliasesFor = (prefix: string) => {
   return (value: string) =>
     Option.getOrElse(Option.fromUndefinedOr(aliases.get(value)), () => {
       const name = `${prefix}-${++next}`
-      for (const key of Option.toArray(
-        Option.filter(Option.fromUndefinedOr(aliases.keys().next().value), () => aliases.size >= 4096),
-      ))
-        aliases.delete(key)
+      const oldest = aliases.keys().next().value
+      if (oldest !== undefined && aliases.size >= 4096) aliases.delete(oldest)
       aliases.set(value, name)
       return name
     })
