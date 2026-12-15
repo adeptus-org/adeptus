@@ -7,12 +7,12 @@ import { SessionContracts } from "./Contracts"
 import { fits, readHeld } from "./Held"
 import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
-import { entryOf, heldOf, holding, touchedSince, withEntry, withReads } from "./State"
+import { entryOf, expiredEntry, heldOf, holding, noReads, touchedSince, withEntry, withReads } from "./State"
 import type { Held } from "./State"
 
 // What a read finds before it loads: memory, or what the storage kept, put in memory.
 
-type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "fromStore">
+type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "currentEpochs" | "fromStore">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -20,6 +20,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { checkReader } = yield* SessionContracts
   const { state, now, used, serially, peekEntry, entryNow, answering, builtFromOf } = entries
   const { versionIs, fromStore } = durable
+
+  /** Whether what the storage kept is still what it says now: no write of the key, no
+   * expiry of a name or tag that makes it old, and nothing it was built from changed. */
+  const stillCurrent = (name: string, saved: Durable.Timed, tags: Iterable<string>) =>
+    Effect.gen(function* () {
+      return (
+        (yield* durable.currentEpochs(name, tags, saved.epochs ?? {})) &&
+        (yield* versionIs(name, Option.fromUndefinedOr(saved.version))) &&
+        (yield* durable.storedReadsCurrent(saved.reads ?? []))
+      )
+    })
 
   /** What the storage kept, put in memory: only if memory still holds nothing and
    * nothing touched the key while the storage answered. A value written meanwhile
@@ -31,13 +42,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       !!saved.reads?.length,
     )(
       Effect.gen(function* () {
-        // Recheck under the commit lock: a writer may have run after the disk read.
-        if (
-          !(yield* versionIs(name, Option.fromUndefinedOr(saved.version))) ||
-          !(yield* durable.storedReadsCurrent(saved.reads ?? []))
-        )
-          return Option.none<Held>()
-        return yield* Ref.modify(state, (s) => {
+        // Recheck under the commit lock: a writer may have run after the disk read, this
+        // session's or another over the same storage (another tab, another instance).
+        if (!(yield* stillCurrent(name, saved, tags))) return Option.none<Held>()
+        const installed = yield* Ref.modify(state, (s) => {
           const entry = entryOf(s, name)
           const matches = entry.owner === undefined || entry.owner === (options[cacheOwner] ?? schema.ast)
           const free =
@@ -57,6 +65,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               ] as const,
           })
         })
+        if (Option.isNone(installed) || (yield* stillCurrent(name, saved, tags))) return installed
+        // Another writer over the same storage takes none of this session's locks: an
+        // expiry it finished while the check above read is only seen now. What memory
+        // took of the record leaves it again, unless something replaced it meanwhile.
+        yield* Ref.update(state, (s) =>
+          Bool.match(Option.getOrUndefined(entryOf(s, name).held) === installed.value, {
+            onTrue: () => withEntry(withReads(s, name, noReads), name, expiredEntry),
+            onFalse: () => s,
+          }),
+        )
+        return Option.none<Held>()
       }),
     )
   }

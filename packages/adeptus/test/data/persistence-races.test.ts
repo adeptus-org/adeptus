@@ -103,3 +103,83 @@ it("interrupting a write cannot leave updated memory and an accepted obsolete sn
       expect(data === "v2" && acceptsOld).toBe(false)
     }),
   ))
+
+// The reader looks at the key's version as it opens the stored record (the first look),
+// and again under the key's lock before memory takes it (the second): another cache
+// over the same storage expires the record's tag before either, or while one waits.
+it.each([
+  { pausedAt: 0, when: "before the read" },
+  { pausedAt: 1, when: "while the read opens the record" },
+  { pausedAt: 2, when: "while the read checks the record under the key's lock" },
+])("a tag another cache expired over the same storage keeps out what was stored before ($when)", ({ pausedAt }) =>
+  run(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore
+      const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
+      const first = yield* Caches.make
+      yield* first.read(key.name, { ...tagged, load: Effect.succeed("old") })
+      const other = yield* Caches.make
+      const paused = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const concurrent = pausedAt > 0
+      let looks = 0
+      // The reader's look at the key's version numbered `pausedAt` waits until the test lets it.
+      const slow = KeyValueStore.KeyValueStore.of({
+        ...kv,
+        get: (name) =>
+          Effect.gen(function* () {
+            if (name === "adeptus:version:lesson" && ++looks === pausedAt) {
+              yield* Deferred.succeed(paused, undefined)
+              yield* Deferred.await(resume)
+            }
+            return yield* kv.get(name)
+          }),
+      })
+      const reader = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
+      if (!concurrent) yield* other.expire(["catalog"])
+      const read = yield* Effect.forkChild(reader.read(key.name, { ...tagged, load: Effect.succeed("new") }))
+      if (concurrent) {
+        yield* Deferred.await(paused)
+        yield* other.expire(["catalog"])
+        yield* Deferred.succeed(resume, undefined)
+      }
+      const result = yield* Fiber.join(read)
+      const later = yield* reader.read(key.name, { ...tagged, load: Effect.succeed("new") })
+      expect([result.data, later.data]).toEqual(["new", "new"])
+    }),
+  ),
+)
+
+it("a tag the reading cache itself expired while it opens the stored record keeps that record out", () =>
+  run(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore
+      const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
+      const first = yield* Caches.make
+      yield* first.read(key.name, { ...tagged, load: Effect.succeed("old") })
+      const paused = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      let armed = true
+      // The reader's first look at the key's version waits, once, until the test lets it.
+      const slow = KeyValueStore.KeyValueStore.of({
+        ...kv,
+        get: (name) =>
+          Effect.gen(function* () {
+            if (armed && name === "adeptus:version:lesson") {
+              armed = false
+              yield* Deferred.succeed(paused, undefined)
+              yield* Deferred.await(resume)
+            }
+            return yield* kv.get(name)
+          }),
+      })
+      const reader = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
+      const read = yield* Effect.forkChild(reader.read(key.name, { ...tagged, load: Effect.succeed("new") }))
+      yield* Deferred.await(paused)
+      yield* reader.expire(["catalog"])
+      yield* Deferred.succeed(resume, undefined)
+      const result = yield* Fiber.join(read)
+      const later = yield* reader.read(key.name, { ...tagged, load: Effect.succeed("new") })
+      expect([result.data, later.data]).toEqual(["new", "new"])
+    }),
+  ))
