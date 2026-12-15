@@ -15,6 +15,9 @@ const specs = resolve(import.meta.dirname, "../specs")
 const expected = {
   "ActionRuns.cfg": "pass",
   "ActionRuns_before.cfg": "violation",
+  "ActionRuns_before_redirect.cfg": "violation",
+  "CommitLock.cfg": "pass",
+  "CommitLock_before_inherit.cfg": "violation",
   "DataCache.cfg": "pass",
   "DataCache_before.cfg": "violation",
   "DataCache_before_expire.cfg": "violation",
@@ -26,6 +29,8 @@ const expected = {
   // Links and router.navigate alone did not break the promises before the fixes.
   "Navigations_before_pushes.cfg": "pass",
   "Navigations_history_redirects.cfg": "pass",
+  "SharedStorage.cfg": "pass",
+  "SharedStorage_before_install.cfg": "violation",
 }
 
 const outcome = (status) => (status === 0 ? "pass" : status === 12 || status === 13 ? "violation" : "error")
@@ -48,6 +53,8 @@ const checker =
           "-metadir",
           metadir,
           "-cleanup",
+          // A broken promise is printed; no trace module is left beside the models.
+          "-noGenerateSpecTE",
           module,
         ],
       ]
