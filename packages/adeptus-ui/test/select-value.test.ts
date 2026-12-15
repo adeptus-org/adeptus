@@ -28,7 +28,7 @@ it("draws the author's children instead of the text", async () => {
 // A select owned by one component draws its value the same way.
 it("draws a local select's value", () => {
   const select = Select.local({ id: "select-local" })
-  const drawn = select.render({ value: "" }, () =>
+  const drawn = select.render({ value: null }, () =>
     Select.Value(recorder, select, { placeholder: "Pick a fruit" }) as unknown as Drawn)
   expect(drawn.children).toEqual(["Pick a fruit"])
   expect(drawn.attrs["data-placeholder"]).toBe("")
