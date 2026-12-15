@@ -1,14 +1,4 @@
-import {
-  Array as Arr,
-  Boolean as Bool,
-  Context,
-  Effect,
-  Layer,
-  Match as Matching,
-  Option,
-  Result,
-  Schema,
-} from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Match as Matching, Option, Result, Schema } from "effect"
 import * as FetchStatus from "../../inspector/FetchStatus"
 import { checkedFailure } from "../../query/Read"
 import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
@@ -29,6 +19,7 @@ import * as Json from "../../journal/Json"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { RecordedAnswers } from "../../replay/Answers"
 import type { Found, LoadErrorData } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 // How a route's address and a resource's key are read through the store: the one cache.
 
@@ -222,7 +213,11 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         ),
       ),
       journal.operations.load(key),
-      Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
+      Effect.withSpan(
+        "Router.load",
+        { attributes: { route: found.route.id, key, force } },
+        { captureStackTrace: false },
+      ),
     )
   }
   return KeyReads.of({ readKey, read })
@@ -233,4 +228,4 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 export class KeyReads extends /*#__PURE__*/ Context.Service<KeyReads, Loads>()("adeptus/router/KeyReads") {}
 
 /** Every read through this router's store, with the services of its branch. */
-export const layer = /*#__PURE__*/ Layer.effect(KeyReads, make)
+export const piece = /*#__PURE__*/ Wiring.piece(KeyReads, make)

@@ -1,10 +1,11 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect } from "effect"
 import { NavigationAborted } from "../../errors"
 import { Navigation, RouterInfo } from "../../Navigation"
 import type { Started } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import type { Committed } from "../screen/State"
 import { NavigationOperations } from "./Operations"
+import * as Wiring from "../../effect/Wiring"
 
 // What the router asks the history to move to: a navigation it will decide, or a
 // fragment of the screen on display, which it never decides.
@@ -48,4 +49,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 /** What the router asks the history to move to. */
 export class HistoryMoves extends /*#__PURE__*/ Context.Service<HistoryMoves, Moves>()("adeptus/router/HistoryMoves") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(HistoryMoves, make())
+export const piece = /*#__PURE__*/ Wiring.piece(HistoryMoves, make())
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

@@ -1,5 +1,6 @@
-import { Context, Effect, HashMap, Layer, Option, Ref } from "effect"
+import { Context, Effect, HashMap, Option, Ref } from "effect"
 import type { DataKey, RunId } from "../../Ids"
+import * as Wiring from "../../effect/Wiring"
 
 // The optimistic changes of the actions in flight, shown over the data on screen, as
 // `useOptimistic` does: the store never holds them. What a part shows while changes
@@ -84,7 +85,7 @@ export class PendingChanges
     }
   >()("adeptus/router/PendingChanges") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   PendingChanges,
   /*#__PURE__*/ Effect.map(overlays, (state) => ({
     state,

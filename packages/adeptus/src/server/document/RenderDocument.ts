@@ -130,7 +130,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const noPage = pageInfoOf({ href: url.pathname + url.search, routeId: null })
     const initialBuiltins = Context.merge(
       Context.make(Navigator, inertNavigator),
-      Context.make(RouterStatus, staticRouterStatus(noPage)),
+      Context.make(RouterStatus, yield* staticRouterStatus(noPage)),
     )
     // The app's services, as the router keeps them: what a view of no level is drawn with.
     const tools: Pick<ViewTools, "url" | "href" | "services"> = {
@@ -144,15 +144,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         screen._tag === "Ready"
           ? pageInfoOf({ routeId: screen.routeId, href: url.pathname + url.search, params: screen.params })
           : noPage
-      return Context.merge(
-        Context.make(Navigator, inertNavigator),
-        Context.make(
-          RouterStatus,
-          staticRouterStatus(
-            page,
-            Option.map(rejected, (posted) => posted.submitted),
-          ),
+      return Effect.map(
+        staticRouterStatus(
+          page,
+          Option.map(rejected, (posted) => posted.submitted),
         ),
+        (status) => Context.merge(Context.make(Navigator, inertNavigator), Context.make(RouterStatus, status)),
       )
     }
     const drawViews = (screen: AppScreen, mounted: Option.Option<MountedViews>) =>
@@ -581,7 +578,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Failed: () => Option.some(new Map()),
         Resources: ({ states }) => Option.some(states),
       })
-      const screenBuiltins = builtinsFor(screen)
+      const screenBuiltins = yield* builtinsFor(screen)
       const servicesFor = (part: { readonly matchId: MatchId }) =>
         Context.merge(
           screenBuiltins,

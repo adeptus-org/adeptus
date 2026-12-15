@@ -1,4 +1,5 @@
-import { Context, Deferred, Effect, Fiber, Layer, MutableRef, Option, Ref, Scope } from "effect"
+import { Context, Deferred, Effect, Fiber, MutableRef, Option, Ref, Scope } from "effect"
+import * as Wiring from "../../effect/Wiring"
 
 /** The work done for one session: what a change of session ends at once. */
 export interface Generation {
@@ -53,4 +54,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
 /** The router's generations: the work of the session on display, and a new one for the next. */
 export class Lifetimes extends /*#__PURE__*/ Context.Service<Lifetimes, Generations>()("adeptus/router/Lifetimes") {}
 
-export const layer = (initialIdentity: string) => Layer.effect(Lifetimes, make(initialIdentity))
+export const piece = (initialIdentity: string) => Wiring.piece(Lifetimes, make(initialIdentity))
+
+/** The piece made alone, as a Layer. */
+export const layer = (initialIdentity: string) => Wiring.layer(piece(initialIdentity))

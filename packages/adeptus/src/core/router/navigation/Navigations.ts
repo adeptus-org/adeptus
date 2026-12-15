@@ -1,15 +1,5 @@
-import {
-  Boolean as Bool,
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Match as Matching,
-  Option,
-  Scope,
-} from "effect"
+import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Match as Matching, Option, pipe, Scope } from "effect"
+import * as Wiring from "../../effect/Wiring"
 import type { NavigationId } from "../../Ids"
 import { isLed, Navigation, RouterInfo } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
@@ -218,7 +208,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       "router.by": by,
     }
     return decideIn(request, id, by, attributes, resolve).pipe(
-      Effect.withSpan("Router.decide", { attributes }),
+      Effect.withSpan("Router.decide", { attributes }, { captureStackTrace: false }),
       journal.operations.start,
     )
   }
@@ -263,7 +253,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
               ...commit,
               render: owned(owner.scope, commit.render).pipe(
                 Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit))),
-                Effect.withSpan("Router.render", { attributes }),
+                Effect.withSpan("Router.render", { attributes }, { captureStackTrace: false }),
                 resume,
               ),
               // The browser never committed it: the URL may be left without its screen.
@@ -281,7 +271,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** An address no route matches draws Not Found; one whose params do not decode, its
    * route's error view; any other is a destination to decide. */
-  const decideAttempt = Effect.fn("Router.decideAttempt")(function* (
+  const decideAttempt = Effect.fn("Router.decideAttempt", { captureStackTrace: false })(function* (
     request: NavigationRequest,
     id: NavigationId,
     attempt: Scope.Scope,
@@ -345,22 +335,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class RouterNavigations
   extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
 
-/** What the navigations use, each made once, after what it reads, and one at a time:
- * a server makes a router for each request, and its pieces need no fibers to be made. */
-const capabilities = /*#__PURE__*/ Destinations.layer.pipe(
-  /*#__PURE__*/ Layer.provideMerge(Commits.layer),
-  /*#__PURE__*/ Layer.provideMerge(Redirects.layer),
-  /*#__PURE__*/ Layer.provideMerge(Arrivals.layer),
-  /*#__PURE__*/ Layer.provideMerge(BranchReads.layer),
-  /*#__PURE__*/ Layer.provideMerge(Drawing.layer),
-  /*#__PURE__*/ Layer.provideMerge(Moves.layer),
-  /*#__PURE__*/ Layer.provideMerge(Expiries.layer),
-  /*#__PURE__*/ Layer.provideMerge(Underway.layer),
-)
+const navigations = /*#__PURE__*/ Wiring.piece(RouterNavigations, /*#__PURE__*/ make())
 
-/** The navigations, with every capability they use: built for this router only, each
- * capability once, none seen outside. */
-export const layer = /*#__PURE__*/ Preloads.layer.pipe(
-  /*#__PURE__*/ Layer.provideMerge(/*#__PURE__*/ Layer.effect(RouterNavigations, make())),
-  /*#__PURE__*/ Layer.provide(capabilities),
-)
+/** The navigations, after every capability they use: built for this router only,
+ * each capability once, after what it reads. */
+export const wire = <A, E, R>(self: Wiring.Wiring<A, E, R>) =>
+  pipe(
+    self,
+    Wiring.add(Underway.piece),
+    Wiring.add(Expiries.piece),
+    Wiring.add(Moves.piece),
+    Wiring.add(Drawing.piece),
+    Wiring.add(BranchReads.piece),
+    Wiring.add(Arrivals.piece),
+    Wiring.add(Redirects.piece),
+    Wiring.add(Commits.piece),
+    Wiring.add(Destinations.piece),
+    Wiring.add(navigations),
+    Wiring.add(Preloads.piece),
+  )

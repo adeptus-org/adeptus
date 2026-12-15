@@ -1,9 +1,10 @@
-import { Context, Effect, Layer, MutableRef } from "effect"
+import { Context, Effect, MutableRef } from "effect"
 import { RouteNotFound } from "../../errors"
 import { ScreenId } from "../../Ids"
 import type { InvalidMatch, Match } from "../../route/Route"
 import { address } from "../reads/Addresses"
 import type { Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData } from "./State"
+import * as Wiring from "../../effect/Wiring"
 
 // What each screen is called: a number of its own, the later the greater, and the
 // screens the router draws by itself (loading, not found, invalid, failed).
@@ -62,4 +63,7 @@ export const make = /*#__PURE__*/ Effect.sync((): Names => {
 /** How the router names the screens it draws: one numbering per router. */
 export class ScreenNames extends /*#__PURE__*/ Context.Service<ScreenNames, Names>()("adeptus/router/ScreenNames") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScreenNames, make)
+export const piece = /*#__PURE__*/ Wiring.piece(ScreenNames, make)
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

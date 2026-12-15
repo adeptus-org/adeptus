@@ -1,7 +1,8 @@
-import { Array as Arr, Context, Effect, Layer, Option, Scope } from "effect"
+import { Array as Arr, Context, Effect, Option, Scope } from "effect"
 import type { RefreshRead } from "./RefreshReads"
 import { matchOf, type Mounted } from "../screen/Matches"
 import type { MatchId } from "../../Ids"
+import * as Wiring from "../../effect/Wiring"
 
 // The refreshes under way: cache notifications and direct reads can both rebind a
 // resource while its page is being refreshed, and those jobs belong to the same
@@ -43,4 +44,4 @@ export const make = (): Refreshes => {
 export class RefreshesUnderway
   extends /*#__PURE__*/ Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
 
-export const layer = /*#__PURE__*/ Layer.sync(RefreshesUnderway, make)
+export const piece = /*#__PURE__*/ Wiring.piece(RefreshesUnderway, /*#__PURE__*/ Effect.sync(make))

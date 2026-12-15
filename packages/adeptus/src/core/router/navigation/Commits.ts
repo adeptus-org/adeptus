@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Layer, Option, Result } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -17,6 +17,7 @@ import { pendingRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
 import { ScreenNames } from "../screen/ScreenNames"
 import { JournalWriter } from "../../journal/Writer"
+import * as Wiring from "../../effect/Wiring"
 
 // How a navigation's decision commits: what draws its screen, what settles once it is
 // drawn, and what it is told if another took the screen or the browser never committed it.
@@ -191,4 +192,7 @@ export type Commits = (
 /** How each navigation commits, for the decisions that end in one. */
 export class CommitSteps extends /*#__PURE__*/ Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(CommitSteps, make())
+export const piece = /*#__PURE__*/ Wiring.piece(CommitSteps, make())
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

@@ -1,4 +1,5 @@
-import { Context, Effect, Layer, MutableRef, Option, Scope } from "effect"
+import { Context, Effect, MutableRef, Option, Scope } from "effect"
+import * as Wiring from "../../effect/Wiring"
 import type { MatchId } from "../../Ids"
 import { matchOf, type Mounted } from "../screen/Matches"
 import { shownMatches } from "../screen/Parts"
@@ -73,7 +74,10 @@ export const make = (shown: () => ReadonlySet<MatchId>): Holding => {
 /** How long what the router keeps for a match lasts: one record of holds per router. */
 export class MatchHolds extends /*#__PURE__*/ Context.Service<MatchHolds, Holding>()("adeptus/router/MatchHolds") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   MatchHolds,
   /*#__PURE__*/ Effect.map(ScreenState, ({ now }) => make(() => shownMatches(now().screen))),
 )
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

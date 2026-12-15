@@ -1,4 +1,4 @@
-import { Context, Data, Layer } from "effect"
+import { Context, Data, Effect, Layer } from "effect"
 import type { Fiber, Option } from "effect"
 import type { DataKey, ScreenId } from "../Ids"
 import type { Hydrate } from "./firstscreen/Shipped"
@@ -35,4 +35,7 @@ export class EngineConfig
     }
   >()("adeptus/router/EngineConfig") {}
 
+export const piece = (config: EngineConfig["Service"]) => Effect.succeed(Context.make(EngineConfig, config))
+
+/** The piece made alone, as a Layer. */
 export const layer = (config: EngineConfig["Service"]) => Layer.succeed(EngineConfig, config)

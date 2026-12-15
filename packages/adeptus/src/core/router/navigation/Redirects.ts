@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Layer, Match as Matching, MutableRef, Option, Result } from "effect"
+import { Boolean as Bool, Context, Effect, Match as Matching, MutableRef, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import { changesFragment, Navigation } from "../../Navigation"
 import type { Decision, NavigationRequest, RouterInfo } from "../../Navigation"
@@ -8,6 +8,7 @@ import { HistoryMoves } from "./Moves"
 import type { RedirectStatus } from "../../route/Redirect"
 import { NavigationsUnderway } from "./Underway"
 import { NavigationOperations } from "./Operations"
+import * as Wiring from "../../effect/Wiring"
 
 // A guard, or a load, led elsewhere: the router says where, and the history carries it
 // out. What the router gives it is the way every history has: the navigation there,
@@ -118,4 +119,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class Redirecting
   extends /*#__PURE__*/ Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(Redirecting, make())
+export const piece = /*#__PURE__*/ Wiring.piece(Redirecting, make())
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

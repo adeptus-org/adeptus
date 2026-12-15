@@ -1,4 +1,4 @@
-import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, Layer, Option, Ref } from "effect"
+import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, Option, Ref } from "effect"
 import type { Tracer } from "effect"
 import type { RouteId } from "../Ids"
 import type { Codec } from "../cache/CacheContract"
@@ -7,6 +7,7 @@ import { summarizeCause } from "./CauseSummary"
 import type { EventBody, LoaderStarted, Outcome, ReadDetails, RenderPhase, RouterEvent, SimulatedWait } from "./Event"
 import { RouterJournal } from "./Journal"
 import { operations, type Operations } from "./Operations"
+import * as Wiring from "../effect/Wiring"
 
 type LoaderIdentity = Pick<typeof LoaderStarted.Type, "route" | "key">
 
@@ -164,9 +165,12 @@ const make = (journal: RouterJournal) =>
     })
   })
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   JournalWriter,
   /*#__PURE__*/ Effect.gen(function* () {
     return yield* make(yield* RouterJournal)
   }),
 )
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

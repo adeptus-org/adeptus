@@ -23,7 +23,7 @@ import { NoStoreSeen } from "../core/query/ReadPolicy"
 import { Loads, layer as LoadsLayer } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "../navigation/Memory"
-import type { Navigation } from "../core/Navigation"
+import { Navigation } from "../core/Navigation"
 import type { Definition } from "../dom/Definition"
 import { DEFAULT_FIRST_SCREEN_TIMEOUT, DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal, Reply } from "./document/DocumentResponse"
@@ -64,10 +64,15 @@ const DOCUMENT = { "x-content-type-options": "nosniff", "referrer-policy": "stri
  * query or body, which may hold what only its reader may see. What it loads and runs
  * are spans under it, for a tracer the app provides. */
 const served = (kind: "document" | "action" | "query", request: Request) =>
-  Effect.withSpan("Adeptus." + kind, {
-    kind: "server",
-    attributes: { "http.request.method": request.method, "url.path": new URL(request.url).pathname },
-  })
+  Effect.withSpan(
+    "Adeptus." + kind,
+    {
+      kind: "server",
+      attributes: { "http.request.method": request.method, "url.path": new URL(request.url).pathname },
+    },
+    // Served once a request: where each starts is always here.
+    { captureStackTrace: false },
+  )
 
 /** The headers the app said, and ours for each name it said nothing of. */
 const withDefaults = (said: Headers, ours: Readonly<Record<string, string>>) =>
@@ -262,12 +267,12 @@ export function requestHandlers<
       // A reusable document needs its emission time in the payload. Both the
       // encoder and the final response consult the same per-request headers.
       const declared = yield* Effect.cached(Effect.sync(() => new Headers(options.headers?.(request, nonce))))
-      const reusable = Effect.map(
-        declared,
-        (headers) =>
-          !MutableRef.get(privateRead) &&
-          !directivesOf(headers.get("cache-control") ?? PRIVATE["cache-control"]).has("no-store"),
-      )
+      // Without a `cache-control` of the app's, the document goes `private, no-store`:
+      // nothing to parse.
+      const reusable = Effect.map(declared, (headers) => {
+        const control = headers.get("cache-control")
+        return !MutableRef.get(privateRead) && control !== null && !directivesOf(control).has("no-store")
+      })
       const prepare = Effect.gen(function* () {
         // A child of the application's MemoMap: a request reuses what the application
         // built once, and what it builds itself is its own. Its cache and loads are
@@ -276,14 +281,16 @@ export function requestHandlers<
         const memo = Layer.forkMemoMapUnsafe(appMemoMap, { fresh: [requestCache, LoadsLayer] })
         // The request's cache: one that keeps nothing unless the handler says otherwise,
         // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
-        const cache = Store.ports(requestCache)
-        const privateLayers = Layer.mergeAll(
-          Memory.layerMemory(request.url),
-          Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)),
+        const ports = yield* Layer.buildWithMemoMap(Store.ports(requestCache), memo, scope)
+        // The request's own store and history, made first, in its scope, and with no
+        // Layer: nothing else can share them. What its `requestLayer` is built over, and
+        // so released last, after the services it gave.
+        const { backend } = yield* Memory.makeMemory(request.url)
+        const local = Context.add(
+          Context.add(ports, Navigation, backend),
+          Store.Store,
+          yield* Effect.provide(Store.fromPorts, ports),
         )
-        // The request's own store and history, built first: what its `requestLayer` is
-        // built over, and so released last, after the services it gave.
-        const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
         const store = Context.get(local, Loads)
         lifecycle.setEndLoads(store.interruptLoads)
         const reply = respondTo(routerScope, reusable, nonce)

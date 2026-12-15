@@ -62,8 +62,8 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
         ),
     })
   })
-  const load = Effect.fn("Store.load")((name: DataKey, options: ReadOptions, from: number) =>
-    attempt(name, options, from, 0),
+  const load = Effect.fn("Store.load", { captureStackTrace: false })(
+    (name: DataKey, options: ReadOptions, from: number) => attempt(name, options, from, 0),
   )
 
   /** A read, from the network: the load of its key, joined or started. A forced read
@@ -114,7 +114,7 @@ export const reader = (cache: CacheSession, loads: LoadSession) => {
     })
   })
 
-  const go = Effect.fn("Store.read")(function* (
+  const go = Effect.fn("Store.read", { captureStackTrace: false })(function* (
     name: DataKey,
     options: ReadOptions,
   ): Effect.fn.Return<VersionedRead, unknown> {

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Context, Effect, Layer, Fiber, Match, Option, Result, Scope } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Fiber, Match, Option, Result, Scope } from "effect"
 import { constFalse, constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
@@ -32,6 +32,7 @@ import { RefreshesUnderway } from "./Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
+import * as Wiring from "../../effect/Wiring"
 
 // A screen's resources bound to the match that mounts them: what each shows, the loads
 // that deliver to the part of the screen that still shows them, and binding them again
@@ -225,7 +226,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     }
   })
 
-  const readyScreen = Effect.fn("Router.readyScreen")(function* (found: Found, url: URL, given: ReadyInput) {
+  const readyScreen = Effect.fn("Router.readyScreen", { captureStackTrace: false })(function* (
+    found: Found,
+    url: URL,
+    given: ReadyInput,
+  ) {
     const { data: loaded, layouts, storable, lifetime, at, screenId, early } = given
     const key = dataKeyOf(found, url)
     const href = address(url)
@@ -523,4 +528,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ScreenResources
   extends /*#__PURE__*/ Context.Service<ScreenResources, Resources>()("adeptus/router/ScreenResources") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScreenResources, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ScreenResources, make())

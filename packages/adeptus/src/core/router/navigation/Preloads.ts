@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Exit, Layer, Match as Matching, Option, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Match as Matching, Option, Scope } from "effect"
 import { matchChain } from "../../route/Route"
 import { MatchIds } from "../screen/Matches"
 import type { FoundChain } from "../screen/State"
@@ -8,6 +8,7 @@ import { ScreenDrawing } from "../screen/Drawing"
 import { BranchAccess } from "../session/Branches"
 import { Lifetimes, owned } from "../session/Generations"
 import type { Found } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 // What warms an address before anyone navigates there: its guards, its data read
 // through the store, and its views' code, without a screen or the history moving.
@@ -87,4 +88,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 })
 
 /** Preloads for this router: built with the navigations, whose capabilities it shares. */
-export const layer = /*#__PURE__*/ Layer.effect(Preloads, make())
+export const piece = /*#__PURE__*/ Wiring.piece(Preloads, make())

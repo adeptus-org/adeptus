@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Match, Option } from "effect"
 import type { Stream } from "effect"
 import { JournalWriter } from "../../journal/Writer"
 import type { InitialDatum, ReceivedLate, ServerPayload, ShippedAction, ShippedEntry } from "../../ServerPayload"
@@ -7,6 +7,7 @@ import * as Adoption from "./Adoption"
 import { firstRead, missing, type LateDecision } from "./Arrival"
 import * as InitialAnswers from "./InitialAnswers"
 import * as Reservations from "./ShippedReservations"
+import * as Wiring from "../../effect/Wiring"
 
 /** What a server's render shipped for the page (`ServerPayload`), as the router is given it. */
 export interface Hydrate {
@@ -109,4 +110,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ShippedAnswers
   extends /*#__PURE__*/ Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ShippedAnswers, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ShippedAnswers, make())

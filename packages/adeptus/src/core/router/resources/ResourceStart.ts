@@ -1,4 +1,4 @@
-import { Context, Effect, Fiber, Layer, Option, Scope } from "effect"
+import { Context, Effect, Fiber, Option, Scope } from "effect"
 import type { DataKey } from "../../Ids"
 import { fromPorts } from "../../store/Store"
 import type { CacheRead } from "../../store/Store"
@@ -9,6 +9,7 @@ import { prepareResources, type ResourcePlan } from "./ResourcePlan"
 import type { ResourceRead } from "./ResourceReads"
 import { ResourceReading } from "./ResourceReads"
 import { ResourceSources } from "./ResourceSources"
+import * as Wiring from "../../effect/Wiring"
 
 // A destination's resources, started as soon as its data is here: before its
 // navigation commits, beside whatever else the commit waits for.
@@ -91,4 +92,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ResourceStart
   extends /*#__PURE__*/ Context.Service<ResourceStart, ResourceStarts>()("adeptus/router/ResourceStart") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ResourceStart, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ResourceStart, make())

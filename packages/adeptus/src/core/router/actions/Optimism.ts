@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Match, Option, Ref, Semaphore } from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, RunId, ScreenId } from "../../Ids"
 import { pageOf } from "../screen/Parts"
@@ -217,8 +217,6 @@ export class PendingCatchUp
   extends /*#__PURE__*/ Context.Service<PendingCatchUp, Pick<Optimism, "catchUp">>()("adeptus/router/PendingCatchUp") {}
 
 /** Both views of one set of overlays, under one lock: made once. */
-export const layer = /*#__PURE__*/ Layer.effectContext(
-  /*#__PURE__*/ Effect.map(make(), ({ apply, settle, catchUp }) =>
-    Context.make(OptimisticChanges, { apply, settle }).pipe(Context.add(PendingCatchUp, { catchUp })),
-  ),
+export const piece = /*#__PURE__*/ Effect.map(make(), ({ apply, settle, catchUp }) =>
+  Context.make(OptimisticChanges, { apply, settle }).pipe(Context.add(PendingCatchUp, { catchUp })),
 )

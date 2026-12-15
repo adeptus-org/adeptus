@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Layer, Option, Result } from "effect"
+import { Cause, Context, Effect, Option, Result } from "effect"
 import { entryKey } from "../../query/Key"
 import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
 import { LoadDefect, ResourceNotAQuery } from "../../errors"
@@ -11,6 +11,7 @@ import { dataKeyOf, resourceKeyOf } from "../reads/Addresses"
 import { queryTags } from "../reads/Queries"
 import { ReadContract, type KeyRead } from "../reads/Shapes"
 import type { Found } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 /** What a resource is read with: a key's read, of the query it is. */
 export interface ResourceRead extends KeyRead {
@@ -86,4 +87,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ResourceReading
   extends /*#__PURE__*/ Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ResourceReading, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ResourceReading, make())

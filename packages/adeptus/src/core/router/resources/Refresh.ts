@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Data, Effect, Layer, Option } from "effect"
+import { Array as Arr, Context, Data, Effect, Option } from "effect"
 import type { Batch } from "../../journal/Operations"
 import { Navigation } from "../../Navigation"
 import { keepShown, reportBackground } from "../Background"
@@ -15,6 +15,7 @@ import { ScreenResources } from "./Resources"
 import { ResourceRevalidation } from "./ResourceRevalidation"
 import { RefreshesUnderway } from "./Refreshes"
 import { PendingChanges } from "../actions/PendingChanges"
+import * as Wiring from "../../effect/Wiring"
 
 /** A save without named invalidations reloads the whole screen, except for the
  * keys already being refreshed. Expiration events target only the keys named. */
@@ -107,4 +108,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 /** Loading again what is on screen, behind it: after a change, a save or a session. */
 export class Refreshing extends /*#__PURE__*/ Context.Service<Refreshing, Refreshes>()("adeptus/router/Refreshing") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(Refreshing, make())
+export const piece = /*#__PURE__*/ Wiring.piece(Refreshing, make())

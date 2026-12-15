@@ -1,15 +1,4 @@
-import {
-  Array as Arr,
-  Boolean as Bool,
-  Clock,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Record as Rec,
-  Struct,
-} from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Option, Predicate, Record as Rec, Struct } from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
@@ -25,6 +14,7 @@ import type { ResourceRead } from "../resources/ResourceReads"
 import { ScreenState } from "../screen/Screens"
 import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 // What a route that persists (`persist: true`) keeps of its screen in its history
 // entry, for the session that wrote it, and what a return to that entry draws from
@@ -155,7 +145,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   })
 
   /** The page's data, kept if its route persists and the screen still shows it. */
-  const persistData = Effect.fn("Router.persistData")(function* (
+  const persistData = Effect.fn("Router.persistData", { captureStackTrace: false })(function* (
     found: Found,
     url: URL,
     screenId: ScreenId,
@@ -221,7 +211,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** What the entry kept for this address, for this session, if it decodes: drawn as
    * stale, and loaded again behind it. Its resources come with it. */
-  const fromEntry = Effect.fn("Router.fromEntry")(function* (found: Found, url: URL, entryState: unknown) {
+  const fromEntry = Effect.fn("Router.fromEntry", { captureStackTrace: false })(function* (
+    found: Found,
+    url: URL,
+    entryState: unknown,
+  ) {
     const own = ownState(entryState)
     const key = dataKeyOf(found, url)
     const byHttp =
@@ -299,7 +293,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class EntryHistory
   extends /*#__PURE__*/ Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(EntryHistory, make())
+export const piece = /*#__PURE__*/ Wiring.piece(EntryHistory, make())
 
 /** An answer drawn, and written to the history entry after it: but a copy nobody may
  * keep (`no-store`) is taken away from the entry before its answer is drawn. */
