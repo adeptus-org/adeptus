@@ -53,6 +53,8 @@ const keysOf = (identity: string) => {
     value: (name: string) => DataKey.make(`${partition}:${name}`),
     version: (name: string) => DataKey.make(`${versions}${name}`),
     expiry: (name: string) => DataKey.make(`${partition}:expiry:${name}`),
+    /** What changes with every expiry, of any name, by any writer. */
+    expiries: DataKey.make(`${partition}:expiries`),
     /** Whether a storage key is the version of one of this session's names. */
     isVersion: (key: string) => key.startsWith(versions),
     /** The name a version key of this session is the version of. */
@@ -195,6 +197,14 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
   const nextEpoch = (name: string) => Effect.map(epoch(name), nextToken)
   const setEpoch = (name: string, revision: string) =>
     storage.set(keys.expiry(name), revision).pipe(unkept("A key's expiry could not be written to the storage"))
+  /** A token another one replaces with every expiry any writer of the storage made:
+   * while it is the one a held value's epochs were checked at, they still are current.
+   * Written after the epochs it follows, so one who reads it unchanged and then finds
+   * an epoch moved checks again next time, never the other way round. */
+  const expiries = tokenAt(keys.expiries)
+  const expired = Effect.flatMap(expiries, (previous) =>
+    storage.set(keys.expiries, nextToken(previous)).pipe(unkept("An expiry could not be written to the storage")),
+  )
   // The value is JSON already (the read's schema encoded it), so the record always
   // encodes: what can still go wrong is the storage's.
   const save = (name: string, value: Timed) =>
@@ -227,6 +237,8 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     forget,
     nextEpoch,
     setEpoch,
+    expiries,
+    expired,
     save,
     changedElsewhere,
   }

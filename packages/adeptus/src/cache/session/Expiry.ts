@@ -12,7 +12,10 @@ import type { State } from "./State"
 // What makes a key old: an expiry the app asks for, and what follows from a write,
 // whatever was built from what changed.
 
-type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch">
+type Storage = Pick<
+  Durable.Storage,
+  "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch" | "expired"
+>
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -45,6 +48,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         yield* Effect.forEach(markers, ([name, revision]) => durable.setEpoch(name, revision), { discard: true })
+        // What other sessions over the storage hold of these names checks its epochs again.
+        if (markers.length > 0) yield* durable.expired
         yield* Effect.forEach(
           revisions,
           ([name, revision]) => Effect.andThen(setVersion(name, revision), unstore(name)),
