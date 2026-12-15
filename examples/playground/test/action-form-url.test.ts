@@ -115,7 +115,16 @@ for (const engine of [chromium, webkit]) {
         expect(await editable.inputValue()).toBe(" ")
         expect(await page.getByRole("alert").isVisible()).toBe(true)
         await editable.fill("Corrected title")
+        // The field and the URL read the same before the form is answered as after: wait
+        // for the answer and for the page it redirects to. A click waits for the navigation
+        // it starts only when the browser has scheduled it by the time the click returns,
+        // which WebKit on a busy machine had not.
+        const answered = page.waitForResponse((res) => res.request().method() === "POST")
+        const redirected = page.waitForResponse((res) => res.request().method() === "GET" && res.url() === href)
         await page.getByRole("button", { name: "Submit" }).click()
+        await answered
+        await redirected
+        await page.waitForLoadState()
         expect(await page.locator('input[name="title"]').inputValue()).toBe("Corrected title")
         expect(page.url()).toBe(href)
         expect(posts).toEqual([422, 303])
