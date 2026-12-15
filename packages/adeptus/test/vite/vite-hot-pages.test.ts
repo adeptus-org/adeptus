@@ -77,6 +77,28 @@ export const app = App.define({ pages: [note] })
       plugins: [adeptus()], server: { host: "127.0.0.1", port: 0 },
     })
     await server.listen()
+    // Saves a file and waits until the dev server's watcher tells it, saving again if it
+    // does not: a watcher drops a change that follows another of the same file within
+    // a few milliseconds (Linux tells each write more than once), which no editor does.
+    const save = async (file, text) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const heard = new Promise((resolve) => {
+          const told = (path) => {
+            if (path !== file) return
+            server.watcher.off("change", told)
+            resolve(true)
+          }
+          server.watcher.on("change", told)
+          setTimeout(() => {
+            server.watcher.off("change", told)
+            resolve(false)
+          }, 250)
+        })
+        await writeFile(file, text)
+        if (await heard) return
+      }
+      throw new Error("The watcher never told the change of " + file)
+    }
     const browser = await chromium.launch()
     const out = {}
     try {
@@ -95,7 +117,7 @@ export const app = App.define({ pages: [note] })
       await page.click("button")
       await page.evaluate(() => { scrollTo(0, 900); window.__kept = document.querySelector("input") })
       await page.waitForFunction(() => scrollY === 900)
-      await writeFile(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "note"))})
+      await save(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "note"))})
       await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second note 7", null, { timeout: 60000 })
       out.view = await page.evaluate(() => ({
         sameInput: document.querySelector("input") === window.__kept,
@@ -103,7 +125,7 @@ export const app = App.define({ pages: [note] })
         count: document.querySelector("button").textContent,
         scroll: scrollY,
       }))
-      await writeFile(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "changed"))})
+      await save(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "changed"))})
       await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second changed 7", null, { timeout: 60000 })
       out.data = await page.evaluate(() => ({ kept: window.__kept !== undefined, value: document.querySelector("input").value }))
     } catch (error) {
