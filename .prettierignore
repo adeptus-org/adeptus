@@ -6,3 +6,4 @@ scripts/api-docs-baseline.json
 docs/qa/*.json
 docs/comparison/*.json
 prototypes/**/results/
+/skills/

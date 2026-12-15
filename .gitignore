@@ -24,3 +24,6 @@ test-results/
 
 /examples/docs/public/downloads/
 /examples/docs/src/generated/
+
+# Skills a local agent environment writes at the root; the packages ship their own under packages/*/skills.
+/skills/
