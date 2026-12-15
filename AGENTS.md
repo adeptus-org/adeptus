@@ -42,4 +42,5 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 - Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if` (`scripts/lint/conditionals.mjs` fails the lint on both, and on a match whose value is dropped). Keep `Bool.match` and `Option.match` for when both branches give a value that is used.
 - No `any`, `@ts-ignore` or lint disables. An `as` cast or `!` needs a comment saying why it holds.
 - Every fix gets a regression test that fails without it; type changes get a `*.types.ts` test.
+- A change to what a published package ships adds a change file to `.changes/` (format in `.changes/README.md`); the release pull request turns them into the version and `CHANGELOG.md`.
 - Commit messages describe the behaviour change in the imperative, like the existing history.

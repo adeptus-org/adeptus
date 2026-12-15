@@ -1,0 +1,102 @@
+name: Release pull request
+# On every push to main:
+#
+# - With change files in .changes/, it applies them on the release/next branch (version
+#   of every package and example, CHANGELOG.md, lockfile) and opens or updates the
+#   "Release vX.Y.Z" pull request. Merging that pull request is the decision to release.
+# - When the push changed the version (the release pull request was merged) and that
+#   version has no tag yet, it pushes the tag vX.Y.Z, which starts publish.yml.
+#
+# It acts as the release GitHub App: what GITHUB_TOKEN pushes or opens starts no
+# workflow, so the release pull request would get no checks and the tag no publication.
+# The App's client ID is the RELEASE_APP_CLIENT_ID variable and its private key the
+# RELEASE_APP_PRIVATE_KEY secret of the "release" environment, which only main can use.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pull-request
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Prepare the release
+    if: github.repository == 'adeptus-org/adeptus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # The tags, and the commit before the push to compare versions with.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - id: status
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          status=$(node scripts/changes.mjs status)
+          echo "$status"
+          for field in version tagged bumped pending; do
+            echo "$field=$(node -p "JSON.parse(process.argv[1]).$field" "$status")" >> "$GITHUB_OUTPUT"
+          done
+      - id: app
+        if: steps.status.outputs.pending != '0' || (steps.status.outputs.bumped == 'true' && steps.status.outputs.tagged == 'false')
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Commit as the App
+        if: steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          id=$(gh api "/users/$SLUG%5Bbot%5D" --jq .id)
+          git config user.name "$SLUG[bot]"
+          git config user.email "$id+$SLUG[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+
+      - name: Open or update the release pull request
+        if: steps.status.outputs.pending != '0'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          git switch -C release/next
+          node scripts/changes.mjs version > "$RUNNER_TEMP/section.md"
+          version=$(node -p 'require("./package.json").version')
+          git add -A
+          git commit -m "Release v$version"
+          git push --force origin release/next
+          {
+            echo "Merging this pull request releases **v$version**: on merge, the release workflow tags it and [Publish to npm](https://github.com/$GITHUB_REPOSITORY/actions/workflows/publish.yml) verifies and publishes the packages."
+            echo
+            echo "Later pull requests with change files update this one. Edit the entries in \`CHANGELOG.md\` here if they need it."
+            echo
+            cat "$RUNNER_TEMP/section.md"
+          } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "Release v$version" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head release/next --base main --title "Release v$version" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+      - name: Tag the release
+        if: steps.status.outputs.pending == '0' && steps.status.outputs.bumped == 'true' && steps.status.outputs.tagged == 'false'
+        env:
+          VERSION: ${{ steps.status.outputs.version }}
+        run: |
+          git tag "v$VERSION" "$GITHUB_SHA"
+          git push origin "v$VERSION"
