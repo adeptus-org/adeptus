@@ -26,6 +26,9 @@ const rejection = (cause: Cause.Cause<NavigationCancelled>): unknown =>
  * handler tells the browser to cancel. A defect rejects with the defect itself, so
  * the browser reports it as it is. Nothing else in the router rejects to speak to
  * the browser.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>, options?: Effect.RunOptions) => Fiber.Fiber<A, E>) =>
 (effect: Effect.Effect<void, NavigationCancelled>, signal: AbortSignal = unaborted) =>

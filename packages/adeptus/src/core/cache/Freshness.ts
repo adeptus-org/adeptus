@@ -15,6 +15,9 @@ import { Array as Arr, Boolean as Bool, Match, Option, Schema, SchemaGetter } fr
  *
  * Nothing on the server has to know about the router: these are the headers any
  * API or CDN sends. Without them, the route's `staleTime` applies as before.
+ *
+ * @since 0.1.0
+ * @category Cache
  */
 export const Freshness = /*#__PURE__*/ Schema.Struct({
   /** Milliseconds it is fresh from now; null when the response does not say, and the
@@ -32,7 +35,11 @@ export type Freshness = typeof Freshness.Type
 const GREATEST_DELTA = 2147483648
 
 /** `delta-seconds`: one or more decimal digits, and nothing else (no sign, no point,
- * no exponent: `1e3` is not a number of seconds). */
+ * no exponent: `1e3` is not a number of seconds).
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const Seconds = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^[0-9]+$/)).pipe(
   /*#__PURE__*/ Schema.decodeTo(Schema.Number, {
     decode: /*#__PURE__*/ SchemaGetter.transform((digits) => Math.min(Number(digits), GREATEST_DELTA)),
@@ -51,7 +58,11 @@ const NoCache = /*#__PURE__*/ Schema.Union([Flag, Schema.String]).pipe(
   }),
 )
 
-/** The directives of `Cache-Control` the router reads, decoded from the header. */
+/** The directives of `Cache-Control` the router reads, decoded from the header.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const CacheControl = /*#__PURE__*/ Schema.Struct({
   "max-age": /*#__PURE__*/ Schema.optionalKey(Seconds),
   "stale-while-revalidate": /*#__PURE__*/ Schema.optionalKey(Seconds),
@@ -90,6 +101,9 @@ const directiveIn = (text: string): Option.Option<readonly [string, string | tru
  * comma inside a quoted string is part of its value. A directive that does not fit
  * the grammar is skipped up to the next comma; the first of two with one name wins.
  * A directive with no value is `true`; a value is its text, unquoted.
+ *
+ * @since 0.1.0
+ * @category Cache
  */
 export const directivesOf = (header: string): ReadonlyMap<string, string | true> =>
   new Map(
@@ -144,7 +158,11 @@ const windows = (control: CacheControl, age: number, staleFor: (seconds: number)
   })
 }
 
-/** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing. */
+/** Reads `Cache-Control` and `Age`. None when the response says nothing of its timing.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
   Option.fromNullishOr(headers.get("cache-control")).pipe(
     Option.filter((header) => header !== ""),
@@ -164,7 +182,12 @@ export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
     }),
   )
 
-/** The same, of whatever a loader hands over: a response, or its headers alone. */
+/** Reads `Cache-Control` and `Age` of whatever a loader hands to `respond`: a response,
+ * or its headers alone. None when it says nothing of its timing.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const fromResponse = (response: Response | Headers): Option.Option<Freshness> =>
   fromHeaders(Match.value(response).pipe(
     Match.when(isResponse, (whole) => whole.headers),
@@ -175,7 +198,11 @@ const isResponse = (given: Response | Headers): given is Response => given insta
 
 /** The stricter of two timings: fresh, and drawn stale, for as long as both allow, and
  * kept only if both may be. A timing that does not say how long it is fresh leaves it
- * to the other. */
+ * to the other.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const shortest = (a: Freshness, b: Freshness): Freshness => {
   const said = Arr.getSomes([Option.fromNullishOr(a.freshFor), Option.fromNullishOr(b.freshFor)])
   return {
@@ -185,7 +212,11 @@ export const shortest = (a: Freshness, b: Freshness): Freshness => {
   }
 }
 
-/** Both timings, the stricter of each, when there are two; the one there is, else. */
+/** Both timings, the stricter of each, when there are two; the one there is, else.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const combined = (a: Option.Option<Freshness>, b: Option.Option<Freshness>): Option.Option<Freshness> =>
   Option.match(Option.all([a, b]), {
     onSome: ([one, other]) => Option.some(shortest(one, other)),
@@ -193,6 +224,10 @@ export const combined = (a: Option.Option<Freshness>, b: Option.Option<Freshness
   })
 
 /** How long a route's data is fresh: its `staleTime`, or what its response's
- * `Cache-Control` says. */
+ * `Cache-Control` says.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const FreshnessMode = /*#__PURE__*/ Schema.Literals(["staleTime", "http"])
 export type FreshnessMode = typeof FreshnessMode.Type

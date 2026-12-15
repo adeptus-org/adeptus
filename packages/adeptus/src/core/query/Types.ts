@@ -11,7 +11,11 @@ import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
 import type { QueryTag } from "./Tag"
 
-/** What a fetch is handed besides its arguments, as a route's loader is. */
+/** What a fetch is handed besides its arguments, as a route's loader is.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Fetch {
   /** Aborted when nobody waits for the load any more and the router stops. */
   readonly signal: AbortSignal
@@ -23,20 +27,36 @@ export interface Fetch {
   readonly respond: (response: Response | Headers) => void
 }
 
-/** A query's fetcher: what its Layer provides. */
+/** A query's fetcher: what its Layer provides.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type Fetcher<Args, A, E, R = never> = (args: Args, fetch: Fetch) => Effect.Effect<A, E, R>
 
 /** A schema whose JSON encoding needs no services: what a query's arguments, value
- * and error are, so an entry can be keyed, kept and shipped from a server. */
+ * and error are, so an entry can be keyed, kept and shipped from a server.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type NoServices = Schema.Codec<unknown, unknown, never, never>
 
 
-/** The arguments schema of an `args` option: the schema, or the struct of its fields. */
+/** The arguments schema of an `args` option: the schema, or the struct of its fields.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type ArgsSchema<Args> = Args extends Schema.Top ? Args
   : Args extends Schema.Struct.Fields ? Schema.Struct<Args>
   : never
 
-/** What the router reads of any query: its definition, the types erased. */
+/** What the router reads of any query: its definition, the types erased.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Metadata<A = unknown, E = unknown> {
   readonly name: string
   readonly args: Schema.Codec<unknown, unknown>
@@ -48,19 +68,31 @@ export interface Metadata<A = unknown, E = unknown> {
   readonly whenStale: "draw" | "wait"
 }
 
-/** Synchronous, typed read of another query's currently cached value in memory. */
+/** Synchronous, typed read of another query's currently cached value in memory.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type PlaceholderPeek = <OtherArgs, OtherA, OtherE, Acquire, Run>(
   query: Source<OtherArgs, OtherA, OtherE, Acquire, Run>,
   args: NoInfer<OtherArgs>,
 ) => Option.Option<OtherA>
 
-/** Projects provisional client-only data from already-cached entries while the real fetch runs. */
+/** Projects provisional client-only data from already-cached entries while the real fetch runs.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type Placeholder<Args, A> = (context: {
   readonly args: Args
   readonly peek: PlaceholderPeek
 }) => Option.Option<A>
 
-/** A query's public definition retains the input type shared by its codec and tags. */
+/** A query's definition, with the type of its arguments that its codec and tags share.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Definition<Args = unknown, A = unknown, E = unknown> extends Metadata<A, E> {
   readonly args: Schema.Codec<Args, unknown>
   readonly tags: (args: Args) => ReadonlyArray<QueryTag>
@@ -72,6 +104,9 @@ export interface Definition<Args = unknown, A = unknown, E = unknown> extends Me
  * fetcher, the services to acquire it, and those needed to run it. A route reads one with
  * `Route.query`; other code with `get`. `define` makes one whose fetch is its own, its
  * services read from where it is read; `Service` one whose fetcher a Layer provides.
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export interface Source<in out Args, in out A, in out E, out Acquire, out Run = Acquire> {
   readonly definition: Definition<Args, A, E>
@@ -94,12 +129,20 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
   keyOfEffect(args: Args): Effect.Effect<DataKey, InvalidQueryArgs>
 }
 
-/** A query made with `define`: its fetch its own, `R` what that fetch reads. */
+/** A query made with `define`: its fetch its own, `R` what that fetch reads.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Defined<in out Name extends string, in out Args, in out A, in out E, out R> extends Source<Args, A, E, never, R> {
   readonly name: Name
 }
 
-/** The type of a query class, as `Service` makes it. */
+/** The type of a query class, as `Service` makes it.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
   extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Cache | Loads | Scope.Scope>>, Source<Args, A, E, Self, Cache | Loads | Scope.Scope>
 {
@@ -112,7 +155,12 @@ export interface Query<in out Self, in out Name extends string, in out Args, in 
   ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<Exclude<R, Cache | Loads>, Scope.Scope>>
 }
 
-/** An unbound query may expose its metadata. Supplying arguments needs the concrete source. */
+/** Any query, its arguments' type erased: its metadata can be read, but reading it
+ * with arguments needs the query itself.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type Any = Omit<Source<never, unknown, unknown, unknown>, "args" | "definition"> & {
   readonly args: NoServices
   readonly definition: Metadata & { readonly tags: (args: never) => ReadonlyArray<QueryTag> }

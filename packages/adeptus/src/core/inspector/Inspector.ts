@@ -7,11 +7,19 @@ import type { ChaosController } from "./Chaos"
 import type { Timing } from "./RouterTiming"
 import type { inspection as Inspection } from "./Inspection"
 
-/** Preview modes shared by the template renderer and custom inspectors. */
+/** Preview modes shared by the template renderer and custom inspectors.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RegionOverrideMode = /*#__PURE__*/ Schema.Literals(["live", "loading", "error"])
 export type RegionOverrideMode = typeof RegionOverrideMode.Type
 
-/** Snapshot of one entry in the router's cache, with its dependency graph edges. */
+/** Snapshot of one entry in the router's cache, with its dependency graph edges.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const CacheEntryInfo = /*#__PURE__*/ Schema.Struct({
   key: Schema.String,
   stale: Schema.Boolean,
@@ -25,7 +33,11 @@ export const CacheEntryInfo = /*#__PURE__*/ Schema.Struct({
 })
 export type CacheEntryInfo = typeof CacheEntryInfo.Type
 
-/** Snapshot of one active optimistic overlay stack on a cache key. */
+/** Snapshot of one active optimistic overlay stack on a cache key.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const OptimisticOverlayInfo = /*#__PURE__*/ Schema.Struct({
   key: Schema.String,
   epoch: Schema.Int,
@@ -36,7 +48,11 @@ export const OptimisticOverlayInfo = /*#__PURE__*/ Schema.Struct({
 })
 export type OptimisticOverlayInfo = typeof OptimisticOverlayInfo.Type
 
-/** Snapshot of one active level (layout or page) in the current route branch. */
+/** Snapshot of one active level (layout or page) in the current route branch.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouteLevelInfo = /*#__PURE__*/ Schema.Struct({
   routeId: Schema.String,
   kind: /*#__PURE__*/ Schema.Literals(["layout", "page"]),
@@ -47,7 +63,11 @@ export const RouteLevelInfo = /*#__PURE__*/ Schema.Struct({
 })
 export type RouteLevelInfo = typeof RouteLevelInfo.Type
 
-/** Summary of one route registered in the router tree (for Lab rule picker). */
+/** Summary of one route registered in the router tree (for Lab rule picker).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouteEntryInfo = /*#__PURE__*/ Schema.Struct({
   id: Schema.String,
   path: Schema.String,
@@ -55,7 +75,11 @@ export const RouteEntryInfo = /*#__PURE__*/ Schema.Struct({
 export type RouteEntryInfo = typeof RouteEntryInfo.Type
 
 /** The navigation under way that the screen has not taken yet: its data is loading
- * and the URL has not moved. */
+ * and the URL has not moved.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export const PendingNavigationInfo = /*#__PURE__*/ Schema.Struct({
   id: NavigationId,
   href: Schema.String,
@@ -64,7 +88,11 @@ export const PendingNavigationInfo = /*#__PURE__*/ Schema.Struct({
 export type PendingNavigationInfo = typeof PendingNavigationInfo.Type
 
 /** The navigation under way as seen from where it started, by its phase, with why it
- * failed there (the error's tag and message) when it did. */
+ * failed there (the error's tag and message) when it did.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export const OriginInfo = /*#__PURE__*/ Schema.Struct({
   id: NavigationId,
   phase: OriginPhase,
@@ -74,7 +102,11 @@ export const OriginInfo = /*#__PURE__*/ Schema.Struct({
 })
 export type OriginInfo = typeof OriginInfo.Type
 
-/** Point-in-time inspection snapshot of a live router: routes, cache graph, optimistic overlays, and chaos state. */
+/** Point-in-time inspection snapshot of a live router: routes, cache graph, optimistic overlays, and chaos state.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterInspectionSnapshot = /*#__PURE__*/ Schema.Struct({
   href: Schema.String,
   screen: Schema.String,
@@ -91,7 +123,11 @@ export const RouterInspectionSnapshot = /*#__PURE__*/ Schema.Struct({
 })
 export type RouterInspectionSnapshot = typeof RouterInspectionSnapshot.Type
 
-/** One field difference between two router states (used by time-travel diffing). */
+/** One field difference between two router states (used by time-travel diffing).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const StateDiffEntry = /*#__PURE__*/ Schema.Struct({
   path: Schema.String,
   before: /*#__PURE__*/ Schema.optionalKey(Schema.Json),
@@ -107,6 +143,9 @@ export type StateDiffEntry = typeof StateDiffEntry.Type
  *
  * The handle is the router's own operations, no new ones: a tool asks what the app
  * could, so what it asks shows in the journal as the app's own would.
+ *
+ * @since 0.1.0
+ * @category Inspection
  */
 export interface RouterHandle {
   /** Makes these keys old, as a query's `invalidate` does: what the screen shows of
@@ -131,12 +170,22 @@ export interface RouterHandle {
  * What draws a router's screen as it was: given by whatever draws it (the web's
  * outlet), not by the router, which draws nothing. Painting is a scope: the screen as
  * it was is shown until it closes, and the live one again after.
+ *
+ * @since 0.1.0
+ * @category Inspection
  */
 export interface RouterPainter {
   /** Shows the screen as it was once the journal's event `seq` was written. */
   readonly paint: (seq: number) => Effect.Effect<void, never, Scope.Scope>
 }
 
+/** What watches the routers made under it (devtools): whether it is on, the clocks
+ * and the inspection it lends them, and how it takes each router's handle and what
+ * draws its past screens.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface RouterInspector {
   readonly enabled: boolean
   /** The optional DevTools layer supplies the clocks and recording adapters. */
@@ -150,8 +199,19 @@ export interface RouterInspector {
   readonly attachPainter: (painter: RouterPainter) => Effect.Effect<void, never, Scope.Scope>
 }
 
+/** The inspector that watches nothing: off, and attaches nothing.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const noop: RouterInspector = { enabled: false, attach: () => Effect.void, attachPainter: () => Effect.void }
 
+/** The inspector the routers made under it hand themselves to: `noop` unless a Layer
+ * provides another.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterInspector = /*#__PURE__*/ Context.Reference<RouterInspector>("adeptus/RouterInspector", {
   defaultValue: () => noop,
 })

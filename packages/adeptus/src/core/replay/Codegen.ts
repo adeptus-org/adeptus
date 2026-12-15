@@ -1,6 +1,12 @@
 import { Schema } from "effect"
 import { Recording } from "./Recording"
 
+/** How `toVitest` writes its test: its title, where the app is imported from and
+ * under what name, the route tree, the origin, and how long the end may settle.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export interface VitestCodegenOptions {
   /** Test title inside `it(...)`. */
   readonly name?: string | undefined
@@ -22,6 +28,22 @@ const encodeRecording = /*#__PURE__*/ Schema.encodeSync(/*#__PURE__*/ Schema.toC
  * Turns a recorded browser session into a standalone, deterministic Vitest regression test
  * using `TestClock`, `Navigation.makeMemory`, `Replay.answers`, and `Replay.drive`. By
  * default it replays against the `app` exported by `src/app.ts`, from a test in `test/`.
+ *
+ * @example
+ * ```ts
+ * import { Replay } from "@adeptus/core"
+ * import { Schema } from "effect"
+ * import { readFileSync } from "node:fs"
+ *
+ * // A session the devtools exported, written out as a test.
+ * const recording = Schema.decodeUnknownSync(Schema.fromJsonString(Replay.Recording))(
+ *   readFileSync("recording.json", "utf8"),
+ * )
+ * export const source = Replay.toVitest(recording, { name: "replays the checkout" })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Testing
  */
 export const toVitest = (recording: Recording, options: VitestCodegenOptions = {}): string => {
   const name = options.name ?? `replays recorded session from ${recording.start}`

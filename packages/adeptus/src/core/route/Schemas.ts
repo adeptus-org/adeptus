@@ -4,7 +4,11 @@ import { validationIssues } from "../errors"
 // The schemas a route is declared with: where its errors show, when its URL moves,
 // how a link to it is doing, and what its params and query decode to.
 
-/** Values by name: what params and a query decode to before a route types them. */
+/** Values by name: what params and a query decode to before a route types them.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export const Values = /*#__PURE__*/ Schema.Record(Schema.String, Schema.Unknown)
 export type Values = typeof Values.Type
 
@@ -21,18 +25,30 @@ export const addressIssues = (error: Schema.SchemaError, fields: Readonly<Record
 }
 
 /** Where a failed load is shown: on the link that started it (`origin`), which
- * keeps the user where they are, or on the page it leads to (`destination`). */
+ * keeps the user where they are, or on the page it leads to (`destination`).
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export const ErrorPlacement = /*#__PURE__*/ Schema.Literals(["origin", "destination"])
 export type ErrorPlacement = typeof ErrorPlacement.Type
 
 /** When the URL moves. `when-ready` waits for the loader (the deferred commit);
  * `immediate` moves it at once and shows the route's loading screen meanwhile.
  * Back, Forward and reload cannot be held, and always wait for the data before
- * they draw, so the scroll position is put back on the page as it will be. */
+ * they draw, so the scroll position is put back on the page as it will be.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export const CommitWhen = /*#__PURE__*/ Schema.Literals(["when-ready", "immediate"])
 export type CommitWhen = typeof CommitWhen.Type
 
-/** How a link to an address is doing, for the view that shows it. */
+/** How a link to an address is doing, for the view that shows it.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const LinkStatus = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
   /*#__PURE__*/ Schema.TaggedStruct("Loading", {}),

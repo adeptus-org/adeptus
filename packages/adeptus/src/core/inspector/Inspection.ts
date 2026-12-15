@@ -91,7 +91,11 @@ const snapshot = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Fou
 
 /** What a router hands an inspector: its recorded states, and the handle a tool asks
  * it through. The implementation travels with the devtools layer
- * (`RouterInspector.inspection`), so an app built without one leaves it out. */
+ * (`RouterInspector.inspection`), so an app built without one leaves it out.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const inspection = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
   const inspector = yield* RouterInspector
   const { stateAt, diffAt } = yield* record

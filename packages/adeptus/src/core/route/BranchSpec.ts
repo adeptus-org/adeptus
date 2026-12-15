@@ -2,7 +2,11 @@ import type { Effect, Layer, Scope, Tracer } from "effect"
 import type { Redirect } from "./Redirect"
 import type { Values } from "./Schemas"
 
-/** A guard and a query both receive the decoded address. */
+/** A guard and a query both receive the decoded address.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface QueryContext<Params extends Values = Values, Search extends Values = Values> {
   readonly params: Params
   /** The query, decoded with the route's `search` schema: `{}` without one. */

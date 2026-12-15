@@ -1,7 +1,11 @@
 import { Clock, Context, Deferred, Effect, Layer, Ref, Schema } from "effect"
 import type { SimulatedWait } from "../journal/Event"
 
-/** What a chaos rule intercepts: a route's loader or an action's run. */
+/** What a chaos rule intercepts: a route's loader or an action's run.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ChaosTarget = /*#__PURE__*/ Schema.Literals(["loader", "action"])
 export type ChaosTarget = typeof ChaosTarget.Type
 
@@ -9,6 +13,9 @@ export type ChaosTarget = typeof ChaosTarget.Type
  * A rule that perturbs matching loaders or actions in development or tests: delays them
  * by `delayMillis`, freezes them in flight (`hold`) until released, or forces a failure
  * (`fail`). `match` matches a route id, cache key, or action intent (or `"*"` for all).
+ *
+ * @since 0.1.0
+ * @category Inspection
  */
 export const ChaosRule = /*#__PURE__*/ Schema.Struct({
   id: Schema.String,
@@ -21,7 +28,11 @@ export const ChaosRule = /*#__PURE__*/ Schema.Struct({
 })
 export type ChaosRule = typeof ChaosRule.Type
 
-/** An in-flight loader or action currently frozen by a `hold` chaos rule. */
+/** An in-flight loader or action currently frozen by a `hold` chaos rule.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const HeldCall = /*#__PURE__*/ Schema.Struct({
   id: Schema.String,
   target: ChaosTarget,
@@ -31,7 +42,11 @@ export const HeldCall = /*#__PURE__*/ Schema.Struct({
 })
 export type HeldCall = typeof HeldCall.Type
 
-/** Synthetic failure injected by a `fail` chaos rule. */
+/** Synthetic failure injected by a `fail` chaos rule.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export class ChaosError extends /*#__PURE__*/ Schema.TaggedError<ChaosError>()("ChaosError", {
   target: ChaosTarget,
   match: Schema.String,
@@ -42,6 +57,13 @@ export class ChaosError extends /*#__PURE__*/ Schema.TaggedError<ChaosError>()("
   }
 }
 
+/** What drives the chaos rules of the routers made under it: add, remove and clear
+ * rules, list and release the calls a `hold` froze, and wrap a loader or an action's
+ * run in the rules that match it (`intercept`).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface ChaosController {
   readonly enabled: boolean
   readonly rules: Effect.Effect<ReadonlyArray<ChaosRule>>
@@ -59,6 +81,11 @@ export interface ChaosController {
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | ChaosError, R>
 }
 
+/** The controller with no rules, which keeps none: every call goes through untouched.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const noop: ChaosController = {
   enabled: false,
   rules: /*#__PURE__*/ Effect.succeed([]),
@@ -71,6 +98,12 @@ export const noop: ChaosController = {
   intercept: () => (effect) => effect,
 }
 
+/** The chaos controller the routers made under it read: `noop` unless a Layer provides
+ * another (`chaosLayer`).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterChaos = /*#__PURE__*/ Context.Reference<ChaosController>("adeptus/RouterChaos", {
   defaultValue: () => noop,
 })
@@ -89,6 +122,11 @@ interface HeldEntry {
   readonly gate: Deferred.Deferred<void>
 }
 
+/** A controller whose rules start empty and are kept in memory.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const make: Effect.Effect<ChaosController> = /*#__PURE__*/ Effect.gen(function*() {
   const rulesRef = yield* Ref.make<ReadonlyArray<ChaosRule>>([])
   const heldRef = yield* Ref.make<ReadonlyMap<string, HeldEntry>>(new Map())
@@ -179,4 +217,9 @@ export const make: Effect.Effect<ChaosController> = /*#__PURE__*/ Effect.gen(fun
   }
 })
 
+/** A controller of its own (`make`) for every router made under the Layer.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const layer: Layer.Layer<never> = /*#__PURE__*/ Layer.effect(RouterChaos, make)

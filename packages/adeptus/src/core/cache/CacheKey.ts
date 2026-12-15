@@ -12,7 +12,7 @@ export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
  * A value a cache was asked to hold that does not fit its key: another owner's name, or a value its schema does not decode.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
   key: Schema.String,
@@ -27,7 +27,7 @@ export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidC
  * A cache entry's runtime evidence stays with its key all the way to a typed mutation.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export class CacheKey<in out A> {
   private constructor(
@@ -57,6 +57,12 @@ export class CacheKey<in out A> {
   toString(): string { return this.name }
 }
 
+/** A key for a value of the app's own in the store: named `name`, its value decoded
+ * and checked by `schema`. What `store.set` and `store.update` take.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const key = <S extends Schema.Codec<unknown, unknown>>(name: string, schema: S): CacheKey<S["Type"]> =>
   CacheKey.fromSchema(name, schema)
 export const routeKey = (name: DataKey, descriptor: object): CacheKey<unknown> => CacheKey.fromRoute(name, descriptor)
@@ -71,7 +77,7 @@ export const contractMismatch = (name: string) =>
  * has one (a route's own data has none).
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; readonly schema: Codec | undefined } =>
   ({ owner: key[cacheOwner], schema: key.schema })
@@ -80,7 +86,7 @@ export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; reado
  * The owner a read claims for its key: its reader's, else its schema's.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export const ownerOfRead = (options: ReadOptions): object | undefined => options[cacheOwner] ?? options.schema?.ast
 
@@ -90,7 +96,7 @@ export const ownerOfRead = (options: ReadOptions): object | undefined => options
  * (`InvalidCacheWrite`): what `set` and `update` of a cache take as their input.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export const decodeWith = <A>(key: CacheKey<A>, owner: object | undefined, value: unknown): Effect.Effect<A> =>
   key[decodeBase](owner, value)

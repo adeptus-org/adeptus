@@ -20,31 +20,51 @@ import type { Screen } from "./router/screen/State"
 
 /** Why a screen is shown. `first`: the first screen the router draws, which nothing
  * moved to. `navigation`: a navigation committed. `arrived`: the data of an
- * `immediate` commit came, and replaces its loading screen in place. */
+ * `immediate` commit came, and replaces its loading screen in place.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const Cause = /*#__PURE__*/ Schema.Literals(["first", "navigation", "arrived"])
 export type Cause = typeof Cause.Type
 
 /** What a change of screen is, besides the screens: why. What a platform knows of
  * the navigation behind it (on the web, what was pressed) its renderer reads from
- * the platform's own services, never from the core. */
+ * the platform's own services, never from the core.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const ChangeInfo = /*#__PURE__*/ Schema.Struct({
   cause: Cause,
 })
 export type ChangeInfo = typeof ChangeInfo.Type
 
 /** A change of screen: its info, and the screens it goes from and to, as the
- * router's schema has them (a renderer of any routes reads their ids and tags). */
+ * router's schema has them (a renderer of any routes reads their ids and tags).
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export interface Change extends ChangeInfo {
   readonly from: typeof Screen.Type
   readonly to: typeof Screen.Type
 }
 
-/** The state the page of a screen about to be drawn is in. */
+/** The state the page of a screen about to be drawn is in.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const TargetState = /*#__PURE__*/ Schema.Literals(["ready", "loading", "error"])
 export type TargetState = typeof TargetState.Type
 
 /** What a screen about to be drawn needs: its routes, the layouts outermost first and
- * the page last, and the state the page is drawn in. */
+ * the page last, and the state the page is drawn in.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const Target = /*#__PURE__*/ Schema.Struct({
   routeIds: /*#__PURE__*/ Schema.Array(RouteId),
   state: TargetState,
@@ -56,6 +76,9 @@ export type Target = typeof Target.Type
  * its screens says so in the graph, and a router with nothing drawing it provides
  * `headless`. The service declares what a renderer does (Effects from the router's
  * changes, so a schema describes none of it), and `RendererShape` is derived from it.
+ *
+ * @since 0.1.0
+ * @category Ports
  */
 export class Renderer extends /*#__PURE__*/ Context.Service<Renderer, {
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
@@ -72,16 +95,32 @@ export class Renderer extends /*#__PURE__*/ Context.Service<Renderer, {
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
 }>()("adeptus/Renderer") {}
 
-/** What a renderer does: the service's own shape, derived from its tag. */
+/** What a renderer does: the service's own shape, derived from its tag.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export type RendererShape = Renderer["Service"]
 
 /** What nothing draws: publishes at once, has nothing to get ready, and does nothing
  * else. What a router with no document needs (a test, a process, a server's render
- * before it draws). */
+ * before it draws).
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const immediate: RendererShape = { show: (_, apply) => apply, prepare: () => Effect.void }
 
-/** The renderer given, as the router's. */
+/** The renderer given, as the router's.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const layer = (renderer: RendererShape): Layer.Layer<Renderer> => Layer.succeed(Renderer, renderer)
 
-/** `immediate`, as the router's renderer: a router nothing draws. */
+/** `immediate`, as the router's renderer: a router nothing draws.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export const headless: Layer.Layer<Renderer> = layer(immediate)

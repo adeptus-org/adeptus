@@ -34,7 +34,11 @@ interface Placement<R extends AnyRoute>
   readonly children: ReadonlyArray<MountedRoute>
 }
 
-/** Placement and settings in this tree, discriminated by the mounted id. */
+/** Placement and settings in this tree, discriminated by the mounted id.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type MountedRoute<R extends AnyRoute = AnyRoute> = R extends AnyRoute ? Placement<R> : never
 
 type Entry = { readonly node: MountedNode; readonly mount: MountedRoute }
