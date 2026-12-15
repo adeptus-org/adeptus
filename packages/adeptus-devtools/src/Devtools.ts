@@ -1,3 +1,11 @@
+/**
+ * The DevTools layer of a browser app: the docked panel, the picker, the pop-out
+ * channel and the Vite bridge, around the journal and inspector the router reads.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Clock, Context, Effect, FiberHandle, FiberSet, Layer, Match, MutableRef, Option, Predicate, Ref, Semaphore, Stream, String as Str } from "effect"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
@@ -25,14 +33,26 @@ import { toRules } from "./ReproPack"
  * that starts shows as pending there before it ends. */
 const mirrored: ReadonlySet<string> = new Set(["NavigationStarted", "NavigationEnded", "LoaderEnded", "ActionRun"])
 
+/**
+ * How `layer` sets up DevTools in a tab, beside the options of its panel.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface DevtoolsOptions extends Panel.PanelOptions {
+  /** A selector for the app's root: picks resolve under it and its redraws are shown.
+   * Without one, picks resolve under the document's body. */
   readonly root?: string | undefined
+  /** Another journal that receives every event this layer records. */
   readonly also?: Journal.RouterJournal | undefined
+  /** Vite's `import.meta.hot`: connects the tab to the dev server's bridge and MCP. */
   readonly bridge?: Bridge.ViteHotLike | undefined
   /** Expose read-only, redacted trace queries to browser agents for this layer's lifetime. */
   readonly webMcp?: boolean | undefined
   /** Request reduced timing data only for enhanced forms on the local Vite server. */
   readonly actionTimings?: boolean
+  /** The `BroadcastChannel` name pop-out windows use, `ChannelProtocol.DEFAULT_CHANNEL_NAME`
+   * by default; `false` turns pop-outs off. */
   readonly channel?: string | false | undefined
 }
 
@@ -51,6 +71,25 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
 /**
  * Effect-native DevTools layer built declaratively with `@adeptus/core/renderer/template` and
  * `@adeptus/ui`. Provides `RouterJournal`, `RouterInspector`, and `RouterChaos`.
+ *
+ * It also provides `Transport.layer`, so `Transport.observe` records channels. The panel,
+ * the picker, the pop-out channel and the bridge live as long as the layer's scope.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ * @example
+ * ```ts
+ * import { Devtools } from "@adeptus/devtools"
+ * import { start } from "@adeptus/core/web"
+ * import { app } from "./app"
+ *
+ * const mounted = start(app, {
+ *   root: "#view",
+ *   devtools: import.meta.env.DEV
+ *     ? Devtools.layer({ root: "#view", bridge: import.meta.hot })
+ *     : undefined,
+ * })
+ * ```
  */
 export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, Dom> =>
   Layer.effectContext(Effect.gen(function*() {

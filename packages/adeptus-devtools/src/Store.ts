@@ -48,6 +48,9 @@ export interface PopoutTabsState {
  * layout around the views. The recording (`Timeline`), what is picked on the page
  * (`Selection`) and the lab (`Lab`) are services of their own, and preferences and
  * the command palette are their own modules.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export interface DevtoolsStoreShape extends PrefsStore, PaletteStore {
   readonly mode: "docked" | "popout"
@@ -194,6 +197,13 @@ const make = Effect.fnUntraced(function*(options: StoreOptions) {
   })
 })
 
+/**
+ * The panel's shell as a service: the window, the inspected tab and the layout of a
+ * mounted panel. Its layer builds it once for the panel's lifetime.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export class DevtoolsStore extends Context.Service<DevtoolsStore, DevtoolsStoreShape>()("adeptus-devtools/Store") {
   static readonly layer = (options: StoreOptions): Layer.Layer<DevtoolsStore> => Layer.effect(DevtoolsStore, make(options))
 }
