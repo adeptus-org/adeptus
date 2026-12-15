@@ -1,6 +1,7 @@
 import { Boolean as Bool, Context, Effect, Exit, Fiber, Layer, Match, MutableRef, Option, Result } from "effect"
 import type { Attempt, Held, Waiting } from "./Attempts"
 import { drawingOf } from "../DrawingNavigation"
+import type { Drawing } from "../DrawingNavigation"
 import { NavigationCancelled } from "../../core/Navigation"
 import type { Commit, NavigationRequest, Redirect } from "../../core/Navigation"
 import { leadsHere, requestTo } from "./Leads"
@@ -18,10 +19,25 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const attempts = yield* HeldAttempts
   const { keepPosition } = yield* ScrollPositions
   const { commitHandler } = yield* CommitDrawing
-  return ({ event, request, kind, resumed }: Held): void => {
+  return (held: Held): void => {
+    const { event, kind } = held
+    // What the event's handlers work with, each taken once and let go of as soon as its
+    // handling ends: drawn, refused or aborted. The browser may keep a navigate event and
+    // its handlers long after the navigation (Chromium does, for one cancelled or
+    // interrupted), and they must not keep the request, the element that started it, the
+    // decision or the screen it draws. So no handler below reads `held`: only these refs,
+    // which are emptied.
+    const asked = MutableRef.make(Option.some({ request: held.request, resumed: held.resumed }))
     const decided = MutableRef.make(Option.none<Commit>())
     const owner = MutableRef.make(Option.none<Waiting>())
-    const drawing = MutableRef.make(drawingOf(event))
+    const drawing = MutableRef.make(Option.none<Drawing>())
+    const release = () => {
+      MutableRef.set(asked, Option.none())
+      MutableRef.set(decided, Option.none())
+      MutableRef.set(owner, Option.none())
+      MutableRef.set(drawing, Option.none())
+    }
+    event.signal.addEventListener("abort", release, { once: true })
 
     /** Takes the navigation held on to where a redirect leads, if the browser lets it:
      * the precommit controller's own `redirect`, which another origin, or a browser
@@ -60,11 +76,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                   onTrue: () =>
                     Effect.suspend(() => {
                       own.detach()
-                      const asked = requestTo(attempt.request, redirect)
+                      const next = requestTo(attempt.request, redirect)
                       return decidedThrough(controller, {
-                        request: asked,
+                        request: next,
                         kind: attempt.kind,
-                        fiber: runner.start(asked),
+                        fiber: runner.start(next),
                         drawing: attempt.drawing,
                       })
                     }),
@@ -87,22 +103,28 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         handle(
           Effect.gen(function* () {
             claims.claim(event)
+            const taken = MutableRef.getAndSet(asked, Option.none())
+            if (Option.isNone(taken)) return yield* new NavigationCancelled()
+            const { request, resumed } = taken.value
             const attempt = Option.getOrElse(resumed, (): Attempt => ({
               request,
               kind,
               fiber: runner.start(request),
               drawing: drawingOf(event),
             }))
-            MutableRef.set(drawing, attempt.drawing)
+            MutableRef.set(drawing, Option.some(attempt.drawing))
             MutableRef.set(decided, Option.some(yield* decidedThrough(controller, attempt)))
             keepPosition()
-          }),
+          }).pipe(Effect.onError(() => Effect.sync(release))),
           event.signal,
         )(),
       handler: () => {
         const own = MutableRef.get(owner)
         if (Option.isSome(own)) own.value.detach()
-        return commitHandler(MutableRef.get(decided), event, MutableRef.get(drawing))()
+        const commit = MutableRef.get(decided)
+        const drawn = Option.getOrElse(MutableRef.get(drawing), () => drawingOf(event))
+        release()
+        return commitHandler(commit, event, drawn)()
       },
     })
   }

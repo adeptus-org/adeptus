@@ -95,6 +95,7 @@ Adeptus is pre-1.0. Until 1.0:
 - Template listeners receive `currentTarget` typed as their element.
 - Every `@adeptus/ui` slot draws with its element, every control's `make` requires an `id`, each subpath resolves under default conditions, and `layer.css` survives tree shaking.
 - A head's structured data survives normalization of its tags.
+- With the native commit mode, a navigation's handlers let go of its request, the element that started it and its decision once it is drawn, refused or aborted, and a cancelled navigation's error no longer keeps them through its stack. Chromium keeps some navigate events with their handlers (see Known issues), and with them kept everything the router had for the navigation.
 
 ### Security
 
@@ -110,6 +111,10 @@ Adeptus is pre-1.0. Until 1.0:
 - The unused `basePath` option of the DevTools bridge.
 - The DevTools panel internals from `@adeptus/devtools`'s public entry (`Panel`, `DevtoolsStore`, `Timeline`, `Selection`, `Lab`, `Overhead`, `Commands`, `Controls`, `Channel`, `Bridge`, `Picker`, `Rows`, `Trace`, `Diagnostics`, `WebMcp`). The entry keeps `Devtools`, `Http`, `Transport`, `noopTransport`, `BridgeProtocol`, `ChannelProtocol`, `Popout` and `RunViewer`.
 - An unrelated workflow skill that was published in the repository's `skills/` folder.
+
+### Known issues
+
+- Chromium (seen in 153) keeps the `NavigateEvent` of an intercepted navigation whose `precommitHandler` rejects, or that a later navigation interrupts, after it has ended, through later navigations and garbage collections, and with it its `sourceElement`: the link or submit button, even once it has left the page. When the precommit handler rejects it also keeps the handlers given to `intercept()`. The router rejects the precommit handler to cancel a navigation (a load that fails at its origin, a redirect made anew), and a navigation started while another is still deciding interrupts it, so in Chromium each of these leaves its event and source element in memory, released at the latest with the document. This is the browser's behaviour: the router's own objects for the navigation are let go of. Navigations that commit are not affected.
 
 ## [0.1.3] - 2026-12-14
 
