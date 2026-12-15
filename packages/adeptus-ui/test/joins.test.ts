@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { Page } from "@adeptus/core/web"
 import { expect, it } from "vitest"
-import { Checkbox, CheckboxGroup, Menu, Menubar, Toggle, ToggleGroup } from "../src/index"
+import { Checkbox, CheckboxGroup, Menu, Menubar, RadioGroup, Toggle, ToggleGroup, Toolbar } from "../src/index"
 
 type Drawn = { readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
 const recorder = {
@@ -37,4 +37,35 @@ it("makes a menu's trigger an item of its menubar", () =>
     const file = yield* Menu.make({ id: "file", menubar: bar })
     const alone = yield* Menu.make({ id: "alone" })
     expect([file, alone].map(menu => drawn(Menu.Trigger(recorder, menu)).attrs.role)).toEqual(["menuitem", undefined])
+  }))))
+
+it("makes a submenu's trigger an item of its parent menu", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const file = yield* Menu.make({ id: "file" })
+    const recent = yield* Menu.make({ id: "recent", parent: file })
+    const alone = yield* Menu.make({ id: "alone" })
+    expect([recent, alone].map(menu => drawn(Menu.Trigger(recorder, menu)).attrs.role)).toEqual(["menuitem", undefined])
+    expect(recent.instance.api.parentMenu()).toBe(file.instance.api)
+  }))))
+
+it("gives a toolbar's toggles, toggle groups and radio groups its one tab stop", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const bar = yield* Toolbar.make({ id: "format" })
+    const bold = yield* Toggle.make({ id: "bold", toolbar: bar })
+    const italic = yield* Toggle.make({ id: "italic", toolbar: bar })
+    const alone = yield* Toggle.make({ id: "alone" })
+    expect([bold, italic, alone].map(toggle => drawn(Toggle.Root(recorder, toggle)).attrs.tabindex)).toEqual(["0", "-1", undefined])
+    const align = yield* ToggleGroup.make({ id: "align", toolbar: bar })
+    const left = yield* Toggle.make({ id: "left", value: "left", group: align })
+    expect(drawn(Toggle.Root(recorder, left)).attrs.tabindex).toBe("-1")
+    const size = yield* RadioGroup.make({ id: "size", toolbar: bar })
+    const own = yield* RadioGroup.make({ id: "own" })
+    expect([size, own].map(group => drawn(RadioGroup.Root(recorder, group, { slotProps: { value: "s" } })).attrs.tabindex)).toEqual(["-1", "0"])
+  }))))
+
+it("disables a toggle with its toolbar", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const bar = yield* Toolbar.make({ id: "off", disabled: true })
+    const bold = yield* Toggle.make({ id: "bold", toolbar: bar })
+    expect(drawn(Toggle.Root(recorder, bold)).attrs["aria-disabled"]).toBe("true")
   }))))

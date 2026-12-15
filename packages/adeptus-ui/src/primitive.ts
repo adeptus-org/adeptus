@@ -1,4 +1,5 @@
 import type { Attrs, Part, Primitive, PropsOf, SlotName, StateOf, TypesOf } from "@ui-sdk/core"
+import type { Feature } from "@ui-sdk/core/renderer"
 import {
   attrs as partAttrs,
   commit as commitPart,
@@ -12,8 +13,9 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
+import { slotSchema } from "./callbacks"
 import { activation, drawn, handoff, type PrimitiveParts, runs, waits } from "./handle"
-import { awaiting, gives, type Heir, inheritances, passDown, type Props, withInherited } from "./inherit"
+import { awaiting, gives, type Heir, type Inheritance, inheritances, passDown, type Props, withInherited } from "./inherit"
 export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
@@ -154,9 +156,28 @@ type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
   TypesOf<P>["state"], TypesOf<P>["api"], PropsOf<P, S>
 >
 
-const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
+/**
+ * How a slot is drawn, worked out once for each slot of a control: its props schema, which
+ * names the callbacks among its props, the SDK feature that adds it, if any, the props it
+ * takes from the parts around it and whether it gives props to the parts inside it.
+ */
+interface SlotPlan {
+  readonly schema: unknown
+  readonly feature: Feature | undefined
+  readonly inherits: ReadonlyArray<Inheritance>
+  readonly gives: boolean
+}
+
+const planOf = (slots: object | undefined, slot: string, feature: Feature | undefined): SlotPlan => ({
+  schema: slotSchema(slots, slot),
+  feature,
+  inherits: inheritances(slots, slot),
+  gives: gives(slots, slot),
+})
+
+const resolve = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknown, slotProps: unknown) => {
   const publish = handle[handoff]
-  const props = handle[runs](slot, slotProps ?? {})
+  const props = handle[runs](schema, slotProps ?? {})
   const part = handle.instance.part(slot, props, publish !== undefined)
   const commit = publish && (() => {
     commitPart(part, props)
@@ -167,9 +188,9 @@ const resolve = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unk
 }
 
 // Drawing a part, unlike reading it, tells the control it was drawn again.
-const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: unknown) => {
+const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknown, slotProps: unknown) => {
   handle[drawn]()
-  return resolve(handle, slot, slotProps)
+  return resolve(handle, slot, schema, slotProps)
 }
 
 type Pass = <const C extends Children>(children: C) => C
@@ -185,38 +206,43 @@ interface SlotDrawing<R> {
  * Draws a part and hands its props down to the parts inside it that inherit them, such as an
  * accordion item's `value` to its trigger. Children are drawn before the part they sit in, so
  * a part that lacks an inherited prop is marked, and the part around it draws it again with
- * the prop. Inside `render`, it waits unresolved, since a part resolved without the prop would
- * keep those first props until it mounts, and `render` draws whatever still waits once its
- * draw returns. `last` draws it with what it has.
+ * the prop. Inside `render`, a part that lacks a prop of its own control waits unresolved,
+ * since a part resolved without the prop would keep those first props until it mounts, and
+ * `render` draws whatever still waits once its draw returns. `last` draws it with what its
+ * own control gives. A prop another control gives, such as whether a select sits in a field,
+ * names nothing, so the part is drawn without it and drawn again if that control is around.
+ * A part of a slot an SDK feature adds registers the feature first.
  */
 const drawSlot = <R extends TemplateNode<unknown, unknown>>(
   handle: PrimitiveParts<Primitive>,
   slot: string,
+  plan: SlotPlan,
   given: object | undefined,
   inherited: Props,
   last: boolean,
   drawing: SlotDrawing<R>,
 ): R => {
-  const { slots } = handle.primitive
+  if (plan.feature !== undefined) handle.instance.use(plan.feature)
   const props = withInherited(given, inherited)
   const owner = handle.instance
-  const needs = last ? [] : inheritances(slots, slot).filter(({ prop }) => props[prop] === undefined)
+  const needs = plan.inherits.filter(need => props[need.prop] === undefined && !(last && need._tag === "Slot"))
   const waiting: Heir = {
     owner,
     needs,
-    redraw: (more, settles) => drawSlot(handle, slot, given, { ...inherited, ...more }, settles, drawing),
+    redraw: (more, settles) => drawSlot(handle, slot, plan, given, { ...inherited, ...more }, last || settles, drawing),
   }
-  if (needs.length > 0 && handle[waits]()) return awaiting(drawing.pending(), waiting)
-  const pass: Pass = gives(slots, slot) ? children => passDown({ owner, slot, props }, children) : children => children
-  const node = drawing.draw(drawPart(handle, slot, props), pass)
+  if (needs.some(need => need._tag === "Slot") && handle[waits]()) return awaiting(drawing.pending(), waiting)
+  const giver = { owner, control: handle.primitive.name, slot, props }
+  const pass: Pass = plan.gives ? children => passDown(giver, children) : children => children
+  const node = drawing.draw(drawPart(handle, slot, plan.schema, props), pass)
   return needs.length === 0 ? node : awaiting(node, waiting)
 }
 
 /**
  * Resolves a slot `Part` and checks presence.
  *
- * For an optional SDK feature, call `handle.instance.use(feature)` before resolving its slots,
- * as the built-in Tabs wrapper does for the indicator.
+ * For a slot an optional SDK feature adds, call `handle.instance.use(feature)` before resolving
+ * it, as the parts `createParts` makes with a slot spec's `feature` do.
  *
  * @since 0.1.0
  * @category Parts
@@ -225,7 +251,8 @@ export const resolvePart = <P extends Primitive, S extends SlotName<P>>(
   handle: PrimitiveParts<P>,
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
-): { readonly part: SlotPart<P, S>; readonly present: boolean } => resolve(handle, slot, args[0])
+): { readonly part: SlotPart<P, S>; readonly present: boolean } =>
+  resolve(handle, slot, slotSchema(handle.primitive.slots, slot), args[0])
 
 /**
  * Reads the state that the primitive declares for this slot, such as the weeks of a calendar's
@@ -241,7 +268,7 @@ export const readPartState = <P extends Primitive, S extends SlotName<P>>(
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
 ): StateOf<P, S> => {
-  const { part, props } = resolve(handle, slot, args[0])
+  const { part, props } = resolve(handle, slot, slotSchema(handle.primitive.slots, slot), args[0])
   return partState(part, props)
 }
 
@@ -269,7 +296,7 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  return drawSlot(handle, slot, config.slotProps, {}, false, {
+  return drawSlot(handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
     draw: (slotPart, pass) => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children)),
     pending: () => ui.el(config.tag, {}),
   })
@@ -307,7 +334,7 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  return drawSlot(handle, slot, config.slotProps, {}, false, {
+  return drawSlot(handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
     draw: (slotPart, pass) =>
       ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children))),
     pending: () => ui.when(false, () => ui.el(config.tag, {})),
@@ -329,7 +356,10 @@ export type HtmlTag = keyof HTMLElementTagNameMap
  *
  * `optional` draws the part only while the primitive says it is present, `defaultAttrs` are
  * attributes the author's `attrs` override, `as` lists other elements a call may choose, and
- * `unlinked` is drawn instead of `tag` while the part has no `href`.
+ * `unlinked` is drawn instead of `tag` while the part has no `href`. `feature` is the feature
+ * from `@ui-sdk/core/renderer` that adds the slot, such as `toastProgress` for a toast's
+ * `progress`: the part registers it with the control before it is drawn, as the SDK's
+ * adapters do, and takes the props it declares from the parts around it.
  *
  * @since 0.1.0
  * @category Parts
@@ -344,6 +374,8 @@ export type SlotSpec =
     readonly as?: ReadonlyArray<HtmlTag>
     readonly optional?: boolean
     readonly defaultAttrs?: Record<string, Attr>
+    /** The SDK feature that adds the slot, which the part registers before it is drawn. */
+    readonly feature?: Feature
   }
 
 const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
@@ -479,18 +511,30 @@ export function createParts<
   P extends Primitive,
   const S extends Readonly<Record<string, SlotSpec>>,
 >(
-  _primitive: P,
+  primitive: P,
   // Every slot of the primitive gets a part: a slot left out is a part people cannot draw.
   slots: S & Record<Exclude<keyof S, SlotName<P>>, never> & Record<SlotName<P>, SlotSpec>,
 ): PartsMap<P, S> {
   const parts: Record<string, unknown> = {}
+  const specs = Object.entries(slots)
+  const featureOf = (spec: SlotSpec) => typeof spec === "string" ? undefined : spec.feature
+  // The control's slots and those its features add, which slots inherit props from.
+  const schema: object = Object.assign(
+    {},
+    primitive.slots,
+    ...specs.flatMap(([, spec]) => {
+      const feature = featureOf(spec)
+      return feature === undefined ? [] : [feature.slots]
+    }),
+  )
 
-  for (const [slotName, spec] of Object.entries(slots)) {
+  for (const [slotName, spec] of specs) {
     const fixed = typeof spec === "string" ? spec : spec.tag
     const alternates = typeof spec === "string" ? [] : spec.as ?? []
     const unlinked = typeof spec === "string" ? undefined : spec.unlinked
     const optional = typeof spec === "object" && spec.optional === true
     const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
+    const plan = planOf(schema, slotName, featureOf(spec))
 
     const fn = (
       ui: Page.TemplateUI,
@@ -502,13 +546,11 @@ export function createParts<
       const attrs = defaultAttrs
         ? { ...defaultAttrs, ...options?.attrs }
         : options?.attrs
-      const config = { tag, slotProps: options?.slotProps, attrs }
-      if (unlinked === undefined) {
-        return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
-      }
-      return drawSlot(handle, slotName, config.slotProps, {}, false, {
+      return drawSlot(handle, slotName, plan, options?.slotProps, {}, false, {
         draw: (slotPart, pass) => {
-          const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
+          const draw = () => unlinked === undefined
+            ? ui.el(tag, mergeAttributes(slotPart, attrs), ...pass(children))
+            : drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
           return optional ? ui.when(slotPart.present, draw) : draw()
         },
         pending: () => optional ? ui.when(false, () => ui.el(tag, {})) : ui.el(tag, {}),

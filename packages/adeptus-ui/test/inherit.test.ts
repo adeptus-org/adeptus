@@ -1,7 +1,7 @@
 import { Effect, Predicate, type Scope } from "effect"
 import type { Page } from "@adeptus/core/web"
 import { describe, expect, it } from "vitest"
-import { Accordion, Toast, Tree } from "../src/index"
+import { Accordion, Field, Menu, Select, Toast, Tree } from "../src/index"
 
 type Drawn = {
   readonly _tag: string
@@ -103,6 +103,41 @@ describe("props a part takes from the part it sits in", () => {
         Accordion.Item(recorder, faq, { slotProps: { value: "shipping" } },
           Accordion.Trigger(recorder, faq, { slotProps: { value: "returns" } }, "Returns")))
       expect(markup(slotted(drawn, "accordion-trigger")[0])?.attrs["aria-expanded"]).toBe("true")
+    }))))
+
+  it("gives the parts an SDK feature adds what they take from the parts around them", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const sort = (explicit: boolean) => settled(Menu.make({ id: "sort", defaultOpen: true }), menu =>
+        menu.render({}, () =>
+          Menu.Content(recorder, menu, {},
+            Menu.RadioGroup(recorder, menu, { slotProps: { name: "by", value: "date" } },
+              ...["name", "date"].map(value =>
+                Menu.RadioItem(recorder, menu, { slotProps: explicit ? { value, group: "by" } : { value } }, value))))))
+      const inherited = yield* sort(false)
+      const given = yield* sort(true)
+      expect(slotted(inherited, "menu-radio-item").map(markup)).toEqual(slotted(given, "menu-radio-item").map(markup))
+      expect(slotted(inherited, "menu-radio-item").map(item => item.attrs?.role)).toEqual(["menuitemradio", "menuitemradio"])
+
+      const list = yield* settled(Select.make({ id: "country", defaultValue: "fr", defaultOpen: true }), country =>
+        country.render({}, () =>
+          Select.Content(recorder, country, {},
+            ...["fr", "de"].map(value =>
+              Select.Item(recorder, country, { slotProps: { value } }, value, Select.ItemIndicator(recorder, country, {}, "✓"))))))
+      expect(slotted(list, "select-item-indicator")).toHaveLength(1)
+    }))))
+
+  it("tells a select's trigger that the field around it names it", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const field = yield* Field.make({ id: "country-field" })
+      const country = yield* Select.make({ id: "country" })
+      const trigger = (named?: boolean) => country.render({}, () =>
+        Select.Trigger(recorder, country, named === undefined ? {} : { slotProps: { named } }, "Country"))
+      const inField = (named?: boolean) => field.render({}, () =>
+        Field.Root(recorder, field, {}, Field.Label(recorder, field, {}, "Country"), trigger(named)))
+      const labelledBy = (drawn: unknown) => slotted(drawn, "select-trigger").map(node => node.attrs?.["aria-labelledby"])
+      expect(labelledBy(inField())).toEqual([undefined])
+      expect(labelledBy(trigger())).toEqual(["country-label"])
+      expect(labelledBy(inField(false))).toEqual(["country-label"])
     }))))
 
   it("draws a part no part around it gives a prop to with the props it has", () =>

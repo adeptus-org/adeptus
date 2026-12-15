@@ -6,7 +6,8 @@ import {
 } from "@ui-sdk/core/toggle"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 import type { PrimitiveParts } from "../handle"
-import { apiOf } from "../joins"
+import type { toolbar } from "@ui-sdk/core/toolbar"
+import { apiOf, scopeOf } from "../joins"
 
 /**
  * The handle `Toggle.make` returns. Parts take it, or a `Toggle.local` handle, as their second
@@ -27,8 +28,8 @@ const toggleParts = createParts(toggle, {
  *
  * Follows the WAI-ARIA button pattern for toggle buttons from `@ui-sdk/core`: `Root` is a
  * button with `aria-pressed`, and `Icon` is hidden from assistive technology. Pass a
- * `ToggleGroup` handle as `group` to make it one of that group's buttons. It has no form input
- * of its own.
+ * `ToggleGroup` handle as `group` to make it one of that group's buttons, or a `Toolbar` handle
+ * as `toolbar` to make it one of that toolbar's items. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -67,7 +68,7 @@ export const Toggle = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: ToggleInit) => makePrimitive(toggle, inGroup(options)),
+  make: (options: ToggleInit) => makePrimitive(toggle, joined(options)),
   /**
    * Creates a toggle owned by one `Page.component`: allocate it in the component's `state` and
    * draw its parts inside `handle.render(snapshot, draw)`.
@@ -79,7 +80,7 @@ export const Toggle = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: ToggleInit) => localPrimitive(toggle, inGroup(options)),
+  local: (options: ToggleInit) => localPrimitive(toggle, joined(options)),
   ...toggleParts,
 } as const
 
@@ -101,7 +102,8 @@ const toggleGroupParts = createParts(toggleGroup, {
  *
  * `Group` has `role="group"`. Each button is a `Toggle` made with the group's handle as its
  * `group` and its own `value`: the group's value says which are pressed, and pressing one
- * changes it. It has no form input of its own.
+ * changes it. Pass a `Toolbar` handle as `toolbar` to make its buttons items of that toolbar.
+ * It has no form input of its own.
  *
  * @example
  * ```ts
@@ -151,7 +153,7 @@ export const ToggleGroup = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<ToggleGroupOptions>) => makePrimitive(toggleGroup, options),
+  make: (options: ToggleGroupInit) => makePrimitive(toggleGroup, inToolbar(options)),
   /**
    * Creates a toggle group owned by one `Page.component`: allocate it in the component's
    * `state` and draw its parts inside `handle.render(snapshot, draw)`.
@@ -163,7 +165,7 @@ export const ToggleGroup = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<ToggleGroupOptions>) => localPrimitive(toggleGroup, options),
+  local: (options: ToggleGroupInit) => localPrimitive(toggleGroup, inToolbar(options)),
   ...toggleGroupParts,
 } as const
 
@@ -192,8 +194,8 @@ export type ToggleOptions = SdkToggleOptions
 export type ToggleGroupOptions<T extends string = string> = SdkToggleGroupOptions<T>
 
 /**
- * What `Toggle.make` and `Toggle.local` take: the toggle's options and `id`, and the group it
- * belongs to.
+ * What `Toggle.make` and `Toggle.local` take: the toggle's options and `id`, and the group or
+ * the toolbar it belongs to.
  *
  * @since 0.2.0
  * @category Controls
@@ -204,7 +206,34 @@ export type ToggleInit = PrimitiveInit<ToggleOptions> & {
    * `value`, pressing it changes that value, and it takes the group's `disabled`.
    */
   readonly group?: PrimitiveParts<typeof toggleGroup>
+  /**
+   * The `Toolbar` it sits in, outside a group. It then takes part in the toolbar's single tab
+   * stop and arrow keys, and takes the toolbar's `disabled`. A toggle in a group leaves this to
+   * the group.
+   */
+  readonly toolbar?: PrimitiveParts<typeof toolbar>
 }
 
-const inGroup = ({ group, ...options }: ToggleInit) =>
-  group === undefined ? options : { ...options, group: apiOf(group) }
+/**
+ * What `ToggleGroup.make` and `ToggleGroup.local` take: the group's options and `id`, and the
+ * toolbar it sits in.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type ToggleGroupInit = PrimitiveInit<ToggleGroupOptions> & {
+  /**
+   * The `Toolbar` it sits in. Its toggles then take part in the toolbar's single tab stop and
+   * arrow keys, and take the toolbar's `disabled`.
+   */
+  readonly toolbar?: PrimitiveParts<typeof toolbar>
+}
+
+const joined = ({ group, toolbar, ...options }: ToggleInit) => ({
+  ...options,
+  ...(group === undefined ? {} : { group: apiOf(group) }),
+  ...(toolbar === undefined ? {} : { toolbar: scopeOf(toolbar) }),
+})
+
+const inToolbar = ({ toolbar, ...options }: ToggleGroupInit) =>
+  toolbar === undefined ? options : { ...options, toolbar: scopeOf(toolbar) }

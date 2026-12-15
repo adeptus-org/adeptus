@@ -85,11 +85,17 @@ A checked switch submits `newsletter=on`, and an unchecked one submits nothing, 
 
 ## Join a control to its group
 
-A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, and a `Menu` with a `Menubar` as its `menubar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar.
+A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, a `Menu` with a `Menubar` as its `menubar` or with another `Menu` as its `parent`, and a `Toggle`, `ToggleGroup` or `RadioGroup` with a `Toolbar` as its `toolbar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar, or of the parent menu when it is drawn inside the parent's `Content`: the arrow keys open the submenu and come back from it, and its items' values go to the outermost menu's `onAction`. A toolbar's toggles and groups share its single tab stop and its arrow keys.
 
 ```ts
 const toppings = CheckboxGroup.local({ id: "toppings", name: "toppings" })
 const cheese = Checkbox.local({ id: "topping-cheese", value: "cheese", group: toppings })
+
+const actions = Menu.local({ id: "row-actions" })
+const move = Menu.local({ id: "row-move", parent: actions })
+
+const format = Toolbar.local({ id: "format" })
+const bold = Toggle.local({ id: "bold", toolbar: format })
 ```
 
 ## Choose a local or a scoped control
@@ -108,11 +114,11 @@ Draw a scoped control in a `Page.component` that follows its tick, such as `foll
 
 ## Choose a part's element
 
-Each part draws a fixed element that matches its role, listed below. A part with other elements of the same meaning lets a call pick one with `as`: titles and headings take any level, as in `Dialog.Title(ui, dialog, { as: "h1" }, "Invite")`, and a nested `NavigationMenu.Root` can be a `div` instead of a `nav`. Build your own primitive's parts with `createParts`, `partEl`, `whenPart`, `resolvePart` and `readPartState` from `@adeptus/ui/primitive`. A slot spec's `as` lists the elements a call may choose, and `heading("h2")` makes a heading part.
+Each part draws a fixed element that matches its role, listed below. A part with other elements of the same meaning lets a call pick one with `as`: titles and headings take any level, as in `Dialog.Title(ui, dialog, { as: "h1" }, "Invite")`, and a nested `NavigationMenu.Root` can be a `div` instead of a `nav`. Build your own primitive's parts with `createParts`, `partEl`, `whenPart`, `resolvePart` and `readPartState` from `@adeptus/ui/primitive`. A slot spec's `as` lists the elements a call may choose, `heading("h2")` makes a heading part, and `feature` names the feature from `@ui-sdk/core/renderer` that adds the slot, such as `toastProgress`, which the part registers before it is drawn.
 
 ## Every control and its parts
 
-Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so. A part inside another part of the same control takes the props it shares with it from that part, as the SDK's adapters do: an accordion's header, trigger and panel take the `value` of the item they sit in, a toast's title and close button take the toast's id, and a tree item takes the item around it as its `parent`. A prop given in `slotProps` wins.
+Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so. A part inside another part of the same control takes the props it shares with it from that part, as the SDK's adapters do: an accordion's header, trigger and panel take the `value` of the item they sit in, a toast's title, close button and progress bar take the toast's id, a tree item takes the item around it as its `parent`, a menu's radio item takes its radio group's `name`, and a select's or a combobox's item indicator takes its item's `value`. A part inside another control takes what the SDK says that control gives: a select's trigger inside a `Field`'s root leaves naming itself to the field's label. A prop given in `slotProps` wins. The SDK also keys each of a field's descriptions and errors by a value its adapters make for each one; give each of several `Field.Description` or `Field.Error` parts its own `value` in `slotProps`, since a key made from where a part is drawn would pass to another error once one before it is drawn or not.
 
 | Control | Parts |
 | --- | --- |
@@ -127,7 +133,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `CheckboxGroup` | Group `div`, GroupInput `input` |
 | `Collapsible` | Panel `div`, Root `div`, Trigger `button` |
 | `ColorPicker` | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div` |
-| `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create `div`, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
+| `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
 | `Command` | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div` |
 | `DateInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `DatePicker` | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
@@ -143,7 +149,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `InputGroup` | Clear `button`, Group `div` |
 | `Label` | Root `label` |
 | `Listbox` | FormInput `input`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `div`, Root `div`, Separator `hr`, ValueInput `input` |
-| `Menu` | Arrow `span`, CheckboxItem `div`, Content, ContextTrigger `div`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `span`, RadioGroup `div`, RadioItem `div`, Separator `hr`, Shortcut `span`, Trigger `button`, Viewport |
+| `Menu` | Arrow `span`, CheckboxItem `div`, Content, ContextTrigger `div`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator, RadioGroup `div`, RadioItem `div`, Separator `hr`, Shortcut `span`, Trigger `button`, Viewport |
 | `Menubar` | Root `div` |
 | `Meter` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
 | `NavigationMenu` | Content, Indicator `span`, Item `li`, Link `a`, LinkIcon `span`, List `ul`, Root `nav`, Trigger `button`, Viewport `div` |
@@ -158,7 +164,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `Resizable` | Handle `div`, Panel `div`, Root `div` |
 | `ScrollArea` | Content `div`, Corner `div`, Root `div`, ScrollToEnd `button`, Scrollbar `div`, Thumb `span`, Viewport `div` |
 | `SegmentedControl` | Indicator `span`, Input `input`, Item `button`, Root `div` |
-| `Select` | Arrow `span`, Clear `button`, Content, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, ScrollDownArrow `div`, ScrollUpArrow `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `div`, ValueIcon `span`, ValueInput `input`, Viewport |
+| `Select` | Arrow `span`, Clear `button`, Content, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, ScrollDownArrow `div`, ScrollUpArrow `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `div`, ValueIcon `span`, ValueInput `input`, Viewport |
 | `Separator` | Root `div` |
 | `Slider` | Control `div`, Indicator `div`, Input `input`, Root `div`, Thumb `div`, ThumbInput `input`, Track `div`, Value `output` |
 | `Switch` | Input `input`, Root `button`, Thumb `span` |
@@ -166,7 +172,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `Textarea` | Root `textarea` |
 | `TimeInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `Timeline` | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3` |
-| `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress `div`, Region `div`, Root `div`, Title `h3` |
+| `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress, Region `div`, Root `div`, Title `h3` |
 | `Toggle` | Icon `span`, Root `button` |
 | `ToggleGroup` | Group `div` |
 | `TokenInput` | Editor `div`, FormInput `input`, Root `div`, Token `div`, TokenRemove `button` |
