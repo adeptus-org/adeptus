@@ -1,14 +1,13 @@
 // Drives the demo in real browsers, in both commit modes: `npm run e2e`.
-// Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium webkit).
+// Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium firefox webkit).
 import { chromium, firefox, webkit } from "playwright"
 import { createServer } from "vite"
 import { startSsr } from "../server.mjs"
 
 // Ports of its own, unless E2E_PORT says others (another checkout running its e2e at once).
 const engineName = process.env.E2E_ENGINE
-const engines = engineName === undefined
-  ? [chromium, webkit]
-  : [chromium, firefox, webkit].filter((engine) => engine.name() === engineName)
+const allEngines = [chromium, firefox, webkit]
+const engines = engineName === undefined ? allEngines : allEngines.filter((engine) => engine.name() === engineName)
 if (engines.length === 0) throw new Error("E2E_ENGINE must be chromium, firefox or webkit")
 const PORT = Number(process.env.E2E_PORT ?? 5199)
 const server = await createServer({ cacheDir: "node_modules/.vite-demo-e2e", server: { port: PORT, strictPort: true }, logLevel: "error" })

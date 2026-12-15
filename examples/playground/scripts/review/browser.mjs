@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { createServer } from "vite"
-import { chromium, webkit } from "playwright"
+import { chromium, firefox, webkit } from "playwright"
 
 let server
 let browser
@@ -12,7 +12,7 @@ before(async () => {
   server = await createServer({cacheDir:"node_modules/.vite-review-browser",server:{host:"127.0.0.1",port:0},logLevel:"error"})
   await server.listen()
   base = "http://127.0.0.1:" + server.httpServer.address().port
-  browser = await ({chromium,webkit})[engine].launch(engine==="chromium" ? {ignoreDefaultArgs:["--disable-back-forward-cache"]} : {})
+  browser = await ({chromium,firefox,webkit})[engine].launch(engine==="chromium" ? {ignoreDefaultArgs:["--disable-back-forward-cache"]} : {})
 })
 after(async () => { await browser?.close(); await server?.close() })
 async function atHome(t, init) {

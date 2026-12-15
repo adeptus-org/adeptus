@@ -1,4 +1,4 @@
-import { chromium, webkit } from "playwright"
+import { chromium, firefox, webkit } from "playwright"
 import { createServer } from "vite"
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -13,7 +13,7 @@ test("backend.reload handles promise rejections when another listener cancels th
     navigation.addEventListener("navigate",e=>{if(e.navigationType==="reload")e.preventDefault()});
     window.tryReload=()=>backend.reload({});`:null}}]})
   await server.listen()
-  const browser=await ({chromium,webkit})[process.env.ENGINE??"chromium"].launch()
+  const browser=await ({chromium,firefox,webkit})[process.env.ENGINE??"chromium"].launch()
   try {
     const page=await browser.newPage()
     await page.goto("http://127.0.0.1:"+server.httpServer.address().port+"/review-promise")
