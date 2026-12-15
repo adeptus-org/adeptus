@@ -569,7 +569,19 @@ html:not([data-enhanced]) .enhanced {
 }
 .ref-table td:first-child {
   width: 34%;
+}
+/* A name in the first column stays whole; prose there wraps like any other cell. The
+   other columns keep room to be read: on a narrow screen, past that, the table scrolls
+   in its own box instead of squeezing them. */
+.ref-table td {
+  min-width: 7rem;
+}
+.ref-table td + td {
+  min-width: 11rem;
+}
+.ref-table td:first-child code {
   white-space: nowrap;
+  overflow-wrap: normal;
 }
 .ref-table td:last-child,
 .ref-table th:last-child {
@@ -1156,10 +1168,6 @@ pre code,
   }
   .ref-table td:first-child {
     width: auto;
-    white-space: nowrap;
-  }
-  .ref-table td:first-child code {
-    overflow-wrap: normal;
   }
   pre {
     padding: 14px;
