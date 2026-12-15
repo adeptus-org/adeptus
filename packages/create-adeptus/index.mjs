@@ -249,8 +249,7 @@ function manifest(name, template, sources) {
     dependencies: { "@adeptus/core": range.core, effect: "4.2.1" },
     devDependencies,
     // One Vite and one Vitest in the whole tree: @effect/vitest imports "vitest" itself,
-    // and a second copy (npm can install one under vite-plus, as on Windows) would take
-    // the tests it declares where `vp test` never looks.
+    // and a second copy would take the tests it declares where `vp test` never looks.
     overrides: { vite: "$vite", vitest: "$vitest" },
   }
 }

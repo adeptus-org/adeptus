@@ -1,7 +1,7 @@
 // Install both archives outside the workspace. Use each project's own Vite.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, realpathSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,7 +11,10 @@ import { chromium } from "playwright"
 import { npmSpawn, npmSync } from "./npm.mjs"
 import { packRelease, releaseArchives } from "./pack-release.mjs"
 
-const sandbox = await mkdtemp(join(tmpdir(), "adeptus-starters-"))
+// The real path: on Windows the temporary folder can be an 8.3 short name (GitHub's
+// runners give C:\Users\RUNNER~1\...), and Vitest, reached by both spellings of the
+// same folder, loads itself twice; tests then register where `vp test` never looks.
+const sandbox = realpathSync.native(await mkdtemp(join(tmpdir(), "adeptus-starters-")))
 const browser = await chromium.launch()
 const install = ["install", "--prefer-offline", "--no-fund", "--no-audit"]
 
