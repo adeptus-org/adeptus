@@ -185,7 +185,7 @@ exports[`part catalog > draws every part of DateInput 1`] = `
 [
   "HiddenInput: <input>",
   "Root: <div> role=group",
-  "Segment: <div> aria-hidden=true",
+  "Segment: needs its slot props",
 ]
 `;
 
@@ -575,7 +575,7 @@ exports[`part catalog > draws every part of TimeInput 1`] = `
 [
   "HiddenInput: <input>",
   "Root: <div> role=group",
-  "Segment: <div> aria-hidden=true",
+  "Segment: needs its slot props",
 ]
 `;
 
