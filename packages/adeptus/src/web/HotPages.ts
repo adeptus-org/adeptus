@@ -50,6 +50,8 @@ export type Replaced =
   | "redrawn"
   /** Their routes are not the ones running: only loading the document again shows them. */
   | "reload"
+  /** Another load's pages, asked for after them, are drawn instead: these never are. */
+  | "superseded"
 
 /** The pages a mounted app draws with: replaced by another load of the same app's
  * (`App.define` run again once its code changed), in development. */
