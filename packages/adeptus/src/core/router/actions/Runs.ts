@@ -27,7 +27,7 @@ export const pendingRuns = (state: State): State["runs"] => state.runs.filter(is
 const intentPatch = (actions: State["actions"], actionKey: string, run: Option.Option<ActionRunData>): Option.Option<State["actions"]> =>
   Option.match(run, {
     onSome: (run) => Option.some({ ...actions, [actionKey]: run }),
-    onNone: () => Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), ({ [actionKey]: _, ...rest }) => rest),
+    onNone: () => Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), (actions) => Rec.remove(actions, actionKey)),
   })
 
 /** A run as the page's summary of its intent tells it: without what sent it. */

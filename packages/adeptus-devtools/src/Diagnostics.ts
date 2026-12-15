@@ -209,8 +209,7 @@ export const buildSsrWaterfall = (events: ReadonlyArray<RouterEvent>): SsrWaterf
   let clientMs = 0
 
   // Collect client events until the first user-initiated navigation
-  for (let i = Math.max(0, clientStartIdx); i < events.length; i++) {
-    const e = events[i]!
+  for (const e of events.slice(Math.max(0, clientStartIdx))) {
     if (e.origin === "server") continue
     if (e._tag === "NavigationStarted" && e.by === "user") break
     if (e._tag === "LoaderEnded") {

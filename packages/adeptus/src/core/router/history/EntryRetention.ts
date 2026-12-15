@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Predicate } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Predicate, Record as Rec, Struct } from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
@@ -65,7 +65,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         // Another session's part of the entry is not this one's to build on.
         () => patch(Option.getOrElse(Option.liftPredicate(own, mine), (): OwnState => ({}))),
       )
-      const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObjectOrArray), () => ({}))
+      const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObject), () => ({}))
       if (Option.isSome(next)) {
         // One the entry cannot keep (its limit, a value it cannot clone) takes the
         // router's part away instead: an older copy is never drawn in its place.
@@ -123,7 +123,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       yield* retain(href, "data", screenId, schema.value, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
-          onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), ({ data: _, ...rest }) => rest),
+          onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), (own) => Struct.omit(own, ["data"])),
         }))
     }
   })
@@ -140,7 +140,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
           onNone: () =>
             Option.map(
               Option.filter(Option.fromUndefinedOr(own.resources), (resources) => Object.hasOwn(resources, name)),
-              ({ [name]: _, ...resources }) => ({ ...own, resources }),
+              (resources) => ({ ...own, resources: Rec.remove(resources, name) }),
             ),
         }))
     }

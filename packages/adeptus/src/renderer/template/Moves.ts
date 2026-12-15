@@ -22,7 +22,7 @@ export const staying = (was: ReadonlyArray<number>, pinned: number): ReadonlySet
 const longestIncreasing = (was: ReadonlyArray<number>, from: number, to: number, above: number, below: number): ReadonlyArray<number> => {
   /** `tails[k]`: the position whose place ends the best run of length `k + 1`. */
   const tails: Array<number> = []
-  const before: Array<number> = new Array(to - from)
+  const before: Array<number> = Array.from({ length: to - from }, () => -1)
   for (let i = from; i < to; i++) {
     const place = was[i]
     if (place === undefined || place <= above || place >= below) continue
@@ -36,7 +36,7 @@ const longestIncreasing = (was: ReadonlyArray<number>, from: number, to: number,
     before[i - from] = low > 0 ? tails[low - 1] ?? -1 : -1
     tails[low] = i
   }
-  const run: Array<number> = new Array(tails.length)
+  const run: Array<number> = Array.from({ length: tails.length }, () => -1)
   let at = tails.length === 0 ? -1 : tails[tails.length - 1] ?? -1
   for (let k = tails.length - 1; k >= 0; k--) {
     run[k] = at
