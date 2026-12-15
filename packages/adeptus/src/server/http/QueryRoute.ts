@@ -56,6 +56,9 @@ function queryResponse<Args, A, E, Acquire, Run>(
  * runs. An endpoint has no route, so no route guard runs for it: this is its guard.
  * A typed failure refuses the read with 403, as a guard's refusal does; a defect is
  * a 500. It can use the request's services (`CurrentRequest`, a session).
+ *
+ * @since 0.2.0
+ * @category HTTP
  */
 export type Authorize<R> = (request: Request) => Effect.Effect<void, unknown, R>
 
@@ -83,7 +86,11 @@ export function queryHandler<Args, A, E, R, AR = never>(query: Source<Args, A, E
 }
 
 /** Register a read with Effect's HttpRouter. The route requires its query
- * services in the request context. Each invocation runs with a private Store. */
+ * services in the request context. Each invocation runs with a private Store.
+ *
+ * @since 0.1.0
+ * @category HTTP
+ */
 export function queryRoute<Args, A, E, Acquire, Run, AR = never>(
   endpoint: Endpoint<Args, A, E, Acquire, Run>,
   options: {

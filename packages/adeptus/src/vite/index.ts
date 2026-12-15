@@ -14,18 +14,43 @@ export type { DispatchOptions, ServerEntry } from "../host/Dispatch"
 export type { AdeptusOptions }
 export type { ClientCheck } from "./ClientCheck"
 
-/** Application defaults for development, build and preview. */
+/** Application defaults for development, build and preview: the Vite plugins that
+ * generate an app's HTML shell, browser entry and server entry from `src/app.ts`, and
+ * serve it in `vite dev` and `vite preview`.
+ *
+ * @example
+ * ```ts
+ * import { adeptus } from "@adeptus/core/vite"
+ * import { defineConfig } from "vite-plus"
+ *
+ * export default defineConfig({
+ *   plugins: [adeptus({ adapter: "node" })],
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export function adeptus(options: AdeptusOptions = {}): Array<PluginOption> {
   return applicationPlugins(options, routerPlugin)
 }
 
+/** Where `startSsr` serves: the Vite project's root and the port.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface SsrOptions extends DispatchOptions {
   /** The Vite project containing index.html and src/entry.server.ts. */
   readonly root: string
   readonly port: number
 }
 
-/** Serve Vite middleware and render document navigations using the project's server entry. */
+/** Serve Vite middleware and render document navigations using the project's server entry.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export async function startSsr(options: SsrOptions): Promise<{ port: number; close: () => Promise<void> }> {
   const { root, port } = options
   const host = entryHost((): Promise<unknown> => vite.ssrLoadModule("/src/entry.server.ts"), console.error)
@@ -88,6 +113,12 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
   return { port: address.port, close }
 }
 
+/** Where `routerPlugin` finds the server entry and the HTML shell in development and
+ * in `vite preview`, and whether it answers with action timings.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface RouterPluginOptions extends DispatchOptions {
   /** Request timings only on Vite's local development server. */
   readonly actionTimings?: boolean
@@ -144,7 +175,11 @@ const middleware = (
   }
 }
 
-/** Vite plugin for SSR and HTTP endpoints in both `vite dev` and `vite preview`. */
+/** Vite plugin for SSR and HTTP endpoints in both `vite dev` and `vite preview`.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
   let dev: ReturnType<typeof entryHost> | undefined
   let preview: ReturnType<typeof entryHost> | undefined

@@ -5,7 +5,7 @@ import type { CacheRead, ReadOptions, VersionToken } from "./CacheContract"
  * A read's answer with the version it was given at.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export type VersionedRead = CacheRead & { readonly version: string }
 
@@ -22,7 +22,7 @@ export const revokes = (read: VersionedRead, version: VersionToken) =>
  * (with these options), or that the network must answer it.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export type Lookup = Data.TaggedEnum<{
   Answered: { readonly read: VersionedRead }

@@ -8,7 +8,11 @@ import type { Binding } from "./Actions"
 import type { TrailingSlash } from "./TrailingSlash"
 
 /** The HTTP response settings of a handler. The document it writes in is the
- * `DocumentShell` the server provides. */
+ * `DocumentShell` the server provides.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, CacheNeeds = Loads, ActionNeeds = never> {
   /** Report route IDs that defer the first screen to the browser because a public loader contract is missing. */
   readonly onClientOnly?: (routes: ReadonlyArray<string>) => void

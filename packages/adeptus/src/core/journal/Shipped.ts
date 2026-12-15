@@ -11,6 +11,10 @@ const decodeEvent = /*#__PURE__*/ Schema.decodeUnknownOption(RouterEvent)
 /** The events, as a page carries them. */
 export const encodeShipped = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<unknown> => events.map((event) => encodeEvent(event))
 
-/** The events a page carried, each decoded: one that does not decode is left out. */
+/** The events a page carried, each decoded: one that does not decode is left out.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export const decodeShipped = (encoded: ReadonlyArray<unknown>): ReadonlyArray<RouterEvent> =>
   Arr.getSomes(encoded.map((event) => decodeEvent(event)))

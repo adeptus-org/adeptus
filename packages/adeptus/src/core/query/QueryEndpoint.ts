@@ -5,6 +5,12 @@ import { holdsRedacted } from "../redacted"
 import type { Fetcher, Source } from "./Types"
 import { restrictLifetime } from "./RemoteLifetime"
 
+/** A query served over HTTP at `path`: the browser's `fetch` for it, and the query a
+ * server answers it with (`queryRoute`). What `Query.endpoint` returns.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface Endpoint<Args, A, E, Acquire, Run> {
   readonly path: `/${string}`
   readonly query: Source<Args, A, E, Acquire, Run>
@@ -26,7 +32,13 @@ export interface ClientEndpoint<R> {
   readonly query: { readonly definition: { readonly name: string } }
 }
 
-/** Provide the browser fetchers for a list of Query.Service endpoints. */
+/** Provides the browser's fetchers for a list of `Query.Service` endpoints, each
+ * reading its query from its path. Throws `InvalidDeclaration` for an endpoint of a
+ * `Query.define` query, which has no Layer to provide.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export function client<const Q extends ReadonlyArray<ClientEndpoint<never>>>(
   endpoints: Q,
 ): Layer.Layer<Layer.Success<ReturnType<Q[number][typeof clientLayer]>>>
@@ -48,7 +60,11 @@ export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
 /** The endpoint could not be reached, or what it answered could not be read: what an
  * endpoint fails with when it names no `onTransportError`. A query whose `error`
  * includes it (`error: Schema.Union([NotFound, Query.TransportError])`, or `error:
- * Query.TransportError` alone) can be an endpoint with only its `path`. */
+ * Query.TransportError` alone) can be an endpoint with only its `path`.
+ *
+ * @since 0.2.0
+ * @category Data
+ */
 export class TransportError extends /*#__PURE__*/ Schema.TaggedError<TransportError>()("QueryTransportError", {
   path: Schema.String,
   message: Schema.String,
@@ -70,9 +86,33 @@ type OptionsFor<E> = [TransportError] extends [E] ? PathOnly | Options<E> : Opti
 
 type ToLayer<Args, A, E, Acquire> = (fetch: Fetcher<Args, A, E>) => Layer.Layer<Acquire>
 
-/** Mount the returned fetcher in the browser and expose its query with
- * queryRoute on the server. Both sides use the same argument and result codecs.
- * The endpoint path is an absolute path on the app's own origin. */
+/** A query served at `path`: mount the returned `fetch` in the browser, and expose the
+ * query with `queryRoute` on the server. Both sides use the same argument and result
+ * codecs. The path is absolute, on the app's own origin.
+ *
+ * @example
+ * ```ts
+ * import { Query } from "@adeptus/core"
+ * import { queryRoute } from "@adeptus/core/server/http"
+ * import { Effect, Schema } from "effect"
+ *
+ * export class Title extends Query.Service<Title>()("app/Title", {
+ *   success: Schema.String,
+ *   error: Schema.String,
+ * }) {}
+ *
+ * export const endpoint = Query.endpoint(Title, {
+ *   path: "/_data/title",
+ *   onTransportError: () => "Title unavailable",
+ * })
+ * export const server = Title.toLayer(() => Effect.succeed("Home"))
+ * export const client = Title.toLayer(endpoint.fetch)
+ * export const http = queryRoute(endpoint)
+ * ```
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export function endpoint<Args, A, E, Acquire, Run>(
   query: Source<Args, A, E, Acquire, Run> & { readonly toLayer: ToLayer<Args, A, E, Acquire> },
   options: OptionsFor<E>,

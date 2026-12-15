@@ -61,13 +61,47 @@ export type { Drawing, FirstScreenHost, NavigateHistory, Navigator, RouterOf, Ro
 import type * as Types from "./RouterTypes"
 import type { RouterOf, RouterOptions } from "./RouterTypes"
 
-/** A router: its three faces (`RouterTypes`). */
+/** A router: its three faces, `Navigator` for app code, `Drawing` for a renderer and
+ * `FirstScreenHost` for a server.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> extends Types.Router<Rt, Tree> {}
 
 type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Scope.Scope
 
-/** A client may run any route operation. A server render only acquires read services. */
-export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+/**
+ * Builds a router over `options.routes`, open for as long as the scope: it moves the
+ * history of `Navigation`, reads its data through `Cache` and `Loads`, follows the
+ * session's `SessionIdentity`, and draws through the `Renderer`. Fails with
+ * `InvalidRoutes` when two routes of one branch declare the same intent, or two routes
+ * share an id.
+ *
+ * @example
+ * ```ts
+ * import { Route, Router, Session } from "@adeptus/core"
+ * import { Renderer, Store } from "@adeptus/core/advanced"
+ * import { layerMemory } from "@adeptus/core/navigation"
+ * import { Effect, Layer } from "effect"
+ *
+ * const home = Route.define({ load: () => Effect.succeed("Home") })
+ * const routes = Route.tree([{ path: "/", route: home }])
+ *
+ * export const firstHref = Effect.gen(function*() {
+ *   const router = yield* Router.make({ routes })
+ *   yield* router.firstScreen
+ *   return (yield* router.state).screen.href
+ * }).pipe(
+ *   Effect.scoped,
+ *   Effect.provide(Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)),
+ * )
+ * ```
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
+export const make =<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
 ): Effect.Effect<RouterOf<Rt, Services, Reads, Layouts>, InvalidRoutes, Platform | Services> =>
   Effect.map(makeEngine(options.routes, Effect.context<Services>(),
@@ -364,12 +398,8 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
  * nothing drawing it (a test, a process with no document); on the web,
  * `WebRouter.define({ router: Shop, pages })` mounts it with its views.
  *
- * ```ts
- * class Shop extends Router.Service<Shop>()("app/Shop", Route.tree([
- *   { path: "/", route: catalog },
- *   { path: "/products/:id", route: product },
- * ])) {}
- * ```
+ * @since 0.1.0
+ * @category Navigation
  */
 export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>
   extends Context.ServiceClass<Self, Id, RouterOf<Rt, Services, Reads, Layouts>>
@@ -380,6 +410,28 @@ export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Serv
   readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Cache | InFlight | SessionIdentity | Renderer | Services>
 }
 
+/**
+ * Declares a router as a service class of its own, named `id` and typed by its tree:
+ * the `ServiceClass` whoever needs the router asks for, with its `tree` and a `layer`
+ * that builds it on its own.
+ *
+ * @example
+ * ```ts
+ * import { Route, Router } from "@adeptus/core"
+ * import { Effect, Schema } from "effect"
+ *
+ * const catalog = Route.define({ load: () => Effect.succeed(["Atlas", "Calima"]) })
+ * const product = Route.define({ params: Schema.Struct({ id: Schema.String }) })
+ *
+ * export class Shop extends Router.Service<Shop>()("app/Shop", Route.tree([
+ *   { path: "/", route: catalog },
+ *   { path: "/products/:id", route: product },
+ * ])) {}
+ * ```
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const Service = <Self>() =>
 <const Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   id: Id,
@@ -392,4 +444,11 @@ export const Service = <Self>() =>
   }
 }
 
+/**
+ * The router, which decides each navigation of an app's routes: `make` builds one in
+ * an Effect, and `Service` gives one an identity of its own in the graph.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const Router = { make, Service }

@@ -213,7 +213,14 @@ type Run<Rt extends AnyRoute, F extends FormContract, R> = (at: {
 type SingleIntent<K, Form> = true extends Types.IsUnion<K> | Types.IsUnion<Form>
   ? { readonly "narrow the intent to a single form before binding": K } : unknown
 
-/** Infer all three codecs from one form declared on the page. */
+/** Binds the server's handler of one form of a page, by its intent: its codecs inferred
+ * from the form the page declares in `actions`, or given as the `FormAction` contract
+ * of an action built with the callback. The handler runs with the services it reads,
+ * less what the page's Layer provides.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export function bind<Rt extends AnyRoute & WithForms<Definitions>, K extends keyof Rt[typeof pageForms] & string, R>(
   route: Rt, intent: K & SingleIntent<K, Rt[typeof pageForms][K]>,
   run: Run<Rt, Rt[typeof pageForms][K], R>,
@@ -405,7 +412,11 @@ export function requireEveryForm(tree: { readonly mounted: ReadonlyArray<Placed>
 
 /** Standalone form handler. Only this entry point needs a fresh default store.
  * The integrated handler supplies its request's configured store instead.
- * Submissions over `maxFormBytes` (1 MiB by default) are answered with 413. */
+ * Submissions over `maxFormBytes` (1 MiB by default) are answered with 413.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export const handler = <Routes extends AnyRoute, Services, Reads, const B extends ReadonlyArray<Binding<unknown>>>(
   tree: RouteTree<Routes, Services, Reads>, bindings: B, limits: FormLimits = { maxFormBytes: DEFAULT_MAX_FORM_BYTES },
 ) => {
@@ -464,7 +475,36 @@ function writer(api: GroupApi, handlers: Writers<FormPage, unknown>, name: strin
 }
 
 /** Implement every form on a page. Each writer can require its own Effect services.
- * Use `bind` to expose only a subset, or for actions built with a callback. */
+ * Use `bind` to expose only a subset, or for actions built with a callback. Throws
+ * `InvalidDeclaration` for a page that declares no forms, or a writer missing or
+ * named for no form.
+ *
+ * @example
+ * ```ts
+ * import { FormAction } from "@adeptus/core"
+ * import { ServerActions } from "@adeptus/core/server"
+ * import { Page } from "@adeptus/core/web"
+ * import { Effect, Schema } from "effect"
+ *
+ * const rename = FormAction.define({
+ *   input: Schema.Struct({ title: Schema.String }),
+ *   success: Schema.String,
+ *   error: Schema.String,
+ * })
+ * const editor = Page.define({
+ *   path: "/",
+ *   actions: { rename },
+ *   view: (page, { el }) => el("form", { method: "post" }, el("button", page.intent("rename"), "Rename")),
+ * })
+ *
+ * export default ServerActions.forPage(editor, {
+ *   rename: ({ input }) => Effect.succeed(input.title),
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, unknown>>(
   page: P & Groupable<P>,
   handlers: H & Record<Exclude<keyof H, Names<P>>, never>,
@@ -494,7 +534,11 @@ function keyFor(page: FormPage) {
 }
 
 /** Register `bindings` once. Supply the page's writers with `Layer.succeed(Key, ...)`
- * or build them from per-request services in `Layer.effect`. */
+ * or build them from per-request services in `Layer.effect`.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export function service<P extends FormPage>(
   page: P & Groupable<P>, settings?: Settings<NoInfer<P>>,
 ): {
@@ -511,4 +555,12 @@ export function service(page: FormPage, settings: Settings<FormPage> = {}): unkn
   return { Key, bindings }
 }
 
+/**
+ * A page's forms on the server: `bind` one form, `forPage` every form of a page,
+ * `service` a page's writers given by a Layer, `handler` a standalone handler of the
+ * bindings, and `measure` to time a step of an action.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export const ServerActions = { bind, forPage, service, handler, measure }

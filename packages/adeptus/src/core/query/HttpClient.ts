@@ -13,7 +13,7 @@ import { lifetimeHeader, restrictLifetime } from "./RemoteLifetime"
  * including custom transports. Workers need the default cache option omitted.
  *
  * @since 0.2.0
- * @category http
+ * @category Data
  */
 export const withFetchOptions = <A, E, R>(ctx: Pick<Fetch, "signal" | "cache">, call: Effect.Effect<A, E, R>) =>
   Effect.contextWith((services: Context.Context<never>) => {
@@ -37,7 +37,7 @@ export const withFetchOptions = <A, E, R>(ctx: Pick<Fetch, "signal" | "cache">, 
  * remaining lifetime of their dependencies independently of HTTP revalidation.
  *
  * @since 0.2.0
- * @category http
+ * @category Data
  */
 export const fromHttpApi = /*#__PURE__*/ Effect.fnUntraced(function*<A, E, R>(
   ctx: Fetch,

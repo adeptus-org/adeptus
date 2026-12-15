@@ -18,7 +18,13 @@ const Entry = /*#__PURE__*/ Schema.Struct({
   pages: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 
-/** A server entry may export a disposer for its application-scoped services. */
+/** What a host serves: the module of a build's server entry, with its `render`, and
+ * the `handleRequest`, `dispose`, `revalidate`, API prefixes and page patterns it may
+ * export. `dispose` releases its application-scoped services.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export type ServerEntry = typeof Entry.Type
 export const serverModule = /*#__PURE__*/ Schema.decodeUnknownSync(Entry)
 
@@ -26,7 +32,7 @@ export const serverModule = /*#__PURE__*/ Schema.decodeUnknownSync(Entry)
  * How a host splits its requests between the app's endpoints and its documents.
  *
  * @since 0.2.0
- * @category node
+ * @category Hosting
  */
 export interface DispatchOptions {
   /** Endpoint mounts, checked before asset extensions and Accept. Replaces ["/api", "/_data"]. */
@@ -101,7 +107,7 @@ export const respond = async (request: Request, entry: ServerEntry, template: ()
  * Dispatch application endpoints first. Load the HTML shell only if the response needs it.
  *
  * @since 0.2.0
- * @category node
+ * @category Hosting
  */
 export function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>, options: DispatchOptions = {}): Promise<Response> {
   return respond(request, entry, template, targetFor(new URL(request.url), request.method, request.headers.get("accept"), options, entry))

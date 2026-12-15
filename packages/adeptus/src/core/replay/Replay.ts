@@ -9,6 +9,9 @@ import type { Input, Recording } from "./Recording"
  * and its inputs sent at the times they were. Whatever runs the router (a test, with
  * memory navigation and a test clock) provides `answers` and drives `inputs`: what it
  * journals then is what the router does with the same session today.
+ *
+ * @since 0.1.0
+ * @category Testing
  */
 export const answers = (recording: Recording): Layer.Layer<never> =>
   Layer.sync(RecordedAnswers, () => {
@@ -24,7 +27,11 @@ export const answers = (recording: Recording): Layer.Layer<never> =>
     }
   })
 
-/** What a replay asks of the router it drives: a router's own operations. */
+/** What a replay asks of the router it drives: a router's own operations.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export interface Driven {
   readonly navigate: (href: string, history: "push" | "replace") => Effect.Effect<unknown, unknown>
   readonly traverse: (href: string) => Effect.Effect<unknown, unknown>
@@ -32,7 +39,11 @@ export interface Driven {
 }
 
 /** Sends each input of the recording at its time, counted from the recording's start
- * and from now, and waits `settle` after the last for what it started. */
+ * and from now, and waits `settle` after the last for what it started.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export const drive = (recording: Recording, router: Driven, settle = 1_000): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function*() {
     const origin = recording.events[0]?.at ?? 0

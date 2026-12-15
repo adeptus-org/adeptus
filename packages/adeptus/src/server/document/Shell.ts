@@ -30,7 +30,11 @@ export const DocumentParts = /*#__PURE__*/ Schema.Struct({
 })
 export type DocumentParts = typeof DocumentParts.Type
 
-/** A shell whose marks are not one `<!--router-view-->` followed by one `<!--router-tail-->`. */
+/** A shell whose marks are not one `<!--router-view-->` followed by one `<!--router-tail-->`.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export class InvalidShell extends /*#__PURE__*/ Schema.TaggedError<InvalidShell>()("InvalidShell", {
   reason: /*#__PURE__*/ Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
 }) {
@@ -51,7 +55,11 @@ export const Marked = /*#__PURE__*/ Schema.TaggedStruct("Marked", {
 export type Marked = typeof Marked.Type
 
 /** A document a server parses, for imperative views: what an adapter (happy-dom,
- * linkedom) gives for the template's HTML. */
+ * linkedom) gives for the template's HTML.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export interface ServerDom {
   readonly document: Document
 }
@@ -65,6 +73,12 @@ export interface Parsed {
   readonly root: string
 }
 
+/** The document a server's render goes in: HTML cut at its marks, where views are
+ * written as HTML, or a document parsed for each request, where views draw with a DOM.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export type Shell = Marked | Parsed
 
 /** Fill only the app's template, before the renderer inserts route HTML or streamed data. */
@@ -84,7 +98,11 @@ export const withNonce = (shell: Shell, nonce: string): Shell => Match.valueTags
   }),
 })
 
-/** Where a server's render writes the documents it sends. */
+/** Where a server's render writes the documents it sends.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export class DocumentShell extends /*#__PURE__*/ Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell") {
   /** The app's HTML with `<!--router-view-->` inside the outlet's element and
    * `<!--router-tail-->` before the end of the body. */

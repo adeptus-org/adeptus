@@ -13,13 +13,21 @@ export type SearchOption<Search> = [keyof Search] extends [never] ? []
   : [options: { readonly search: Search }]
 
 /** What a link takes after the route. A mounted route carries the search
- * fields required by its layouts in addition to its own. */
+ * fields required by its layouts in addition to its own.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type HrefArgs<Rt> = Rt extends unknown ? [keyof ParamsOf<Rt>] extends [never] ? SearchOption<AddressSearch<Rt>>
     : [params: ParamsOf<Rt>, ...SearchOption<AddressSearch<Rt>>]
   : never
 
 /** A complete address for one known descriptor, distributed over a union of routes.
- * A generic helper can forward its own `HrefInput<R>` with `tree.href<R>(...input)`. */
+ * A generic helper can forward its own `HrefInput<R>` with `tree.href<R>(...input)`.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type HrefInput<R extends AnyRoute> = R extends { readonly "~types": unknown } ? readonly [route: R, ...args: HrefArgs<R>] : never
 
 type Inherited<Routes> = Routes extends unknown ? "~layoutSearch" extends keyof Routes ? Routes : never : never
@@ -53,5 +61,9 @@ export interface HrefBuilder<Routes extends AnyRoute, Out> {
 }
 
 /** Why an address could not be built: a param or a query field the route's schema
- * would not encode, one that makes no path segment, or a route the tree does not mount. */
+ * would not encode, one that makes no path segment, or a route the tree does not mount.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type HrefError = InvalidRouteParams | InvalidSearch | HrefEncoderError | RouteNotMounted

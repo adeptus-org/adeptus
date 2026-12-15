@@ -8,6 +8,9 @@ import type { RecordedAnswer } from "./Answers"
  * at and its journal. Its inputs are what the reader did (`user` navigations, actions
  * sent); its answers, what each loader answered. A Schema: it is saved as JSON (the
  * devtools' export) and read back in a test.
+ *
+ * @since 0.1.0
+ * @category Testing
  */
 export const Recording = /*#__PURE__*/ Schema.Struct({
   start: Schema.String,
@@ -15,14 +18,22 @@ export const Recording = /*#__PURE__*/ Schema.Struct({
 })
 export type Recording = typeof Recording.Type
 
-/** What the reader did, in order, at the time it did it. */
+/** What the reader did, in order, at the time it did it.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export type Input =
   | { readonly _tag: "Navigate"; readonly at: number; readonly href: string; readonly history: "push" | "replace" }
   | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
   | { readonly _tag: "Submit"; readonly at: number; readonly href: string; readonly intent: string; readonly fields: Readonly<Record<string, string>> }
 
 /** Skip submissions whose inputs DevTools removed. Older recordings may omit
- * fields for an empty form without marking it redacted. */
+ * fields for an empty form without marking it redacted.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
   Arr.flatMap(recording.events, (event): ReadonlyArray<Input> =>
     Match.value(event).pipe(
@@ -38,7 +49,11 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
       Match.orElse((): ReadonlyArray<Input> => []),
     ))
 
-/** What each loader answered, by key, in the order it answered. */
+/** What each loader answered, by key, in the order it answered.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArray<RecordedAnswer>> => {
   const byKey = new Map<DataKey, Array<RecordedAnswer>>()
   for (const event of recording.events) {
@@ -54,6 +69,9 @@ export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArr
  * A journal read for what it says happened, not when: each event in a line, without
  * its number, its time or its data. Two runs that did the same read the same: what a
  * replay's test compares.
+ *
+ * @since 0.1.0
+ * @category Testing
  */
 export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<string> =>
   events.map((event) =>

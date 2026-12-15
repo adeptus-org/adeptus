@@ -10,6 +10,9 @@ import type { ArgsSchema, NoServices } from "./Types"
  * mixed up with tags in `Query.define({ tags })`, `Route.define({ tags })`, or an
  * action's `invalidates`, and prefixed with `tag:` so it never collides with cache keys
  * or per-query tags (`query:…`).
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export const QueryTag = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("QueryTag"))
 export type QueryTag = typeof QueryTag.Type
@@ -18,6 +21,9 @@ export type QueryTag = typeof QueryTag.Type
  * A parameterized tag factory created by `Query.tag(name, argsSchema)`: produces
  * canonically encoded `QueryTag` values for a group of arguments (e.g.
  * `projectTag({ id })`), plus `.all` for every entry tagged with any of them.
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export interface ParameterizedTag<Args> {
   /** Builds a canonical `QueryTag` synchronously (throws `InvalidQueryArgs` if encoding fails). */
@@ -59,6 +65,9 @@ export const withGroups = <T>(declared: (args: T) => ReadonlyArray<string>) => (
  * // projectTag({ id }) -> QueryTag ("tag:project#{\"id\":\"...\"}")
  * // projectTag.all     -> QueryTag ("tag:project"): every entry tagged projectTag(…)
  * ```
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export function tag(name: string): QueryTag
 export function tag<const Args extends NoServices | Readonly<Record<PropertyKey, NoServices>>>(

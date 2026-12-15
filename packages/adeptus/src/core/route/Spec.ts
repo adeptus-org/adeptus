@@ -15,7 +15,11 @@ import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, 
 
 export type { QueryContext } from "./BranchSpec"
 
-/** The execution context a loader receives when the router reads its data. */
+/** The execution context a loader receives when the router reads its data.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface LoadContext<Params extends Values = Values, Search extends Values = Values> extends QueryContext<Params, Search> {
   /** The load's own: aborted when the load ends, and when it is interrupted (the
    * router stops, the session changes). A load is shared by every navigation that
