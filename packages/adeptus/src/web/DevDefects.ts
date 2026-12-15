@@ -1,3 +1,11 @@
+/**
+ * In development, the loader defects the app shows, sent to the dev server over Vite's
+ * HMR channel so the terminal and the error overlay show them too.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
+
 import { Cause, Schema } from "effect"
 import { LoadDefect } from "../core/errors"
 import type { AnyRoute } from "../core/route/Route"

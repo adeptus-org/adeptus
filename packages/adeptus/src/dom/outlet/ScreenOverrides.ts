@@ -1,3 +1,11 @@
+/**
+ * The inspector's screen overrides: a route's loading or error screen shown on purpose
+ * in each outlet, for DevTools.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
+
 import { Boolean as Bool, Cause, Context, Match } from "effect"
 import { ScreenId } from "../../core/Ids"
 import { layoutsOf } from "../../core/router/screen/State"

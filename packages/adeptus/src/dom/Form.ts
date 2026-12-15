@@ -1,3 +1,12 @@
+/**
+ * Helpers for a form's controls: what its last submission says of each field
+ * (`field`), and a submit button that restores the form's defaults once it saved
+ * (`resetOnSuccess`).
+ *
+ * @since 0.1.0
+ * @category Forms
+ */
+
 import { Effect, MutableRef, Option } from "effect"
 import { issuesOf, type FieldIssue, type FormFields } from "../core/route/Actions"
 import { ref } from "../renderer/template/Template"

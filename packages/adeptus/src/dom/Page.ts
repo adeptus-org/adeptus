@@ -1,9 +1,17 @@
+/**
+ * Pages drawn in a document: `Page.define` declares one with its address, data,
+ * actions and view, and the rest of the namespace writes its views (`template`,
+ * `component`, `ref`, `screen`), its `head` and its `transitions`. `screen/page/Page`'s,
+ * its views typed by the DOM host.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
+
 import type { AnyRoute } from "../core/route/Route"
 import type * as Base from "../screen/page/Page"
 import type { ViewTools } from "./DomView"
 
-/** A page drawn in a document: `screen/page/Page`'s, its views typed by the DOM host.
- * What the web exports as `Page`. */
 export { DocumentHead, ForeignViews, head, HeadAttr, HeadTag, InvalidPages, lazy, State, Transitions } from "../screen/page/Page"
 export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput, Lazy } from "../screen/page/Page"
 export { component, ref, screen, ServiceNotProvided, template, uiIn as ui } from "../renderer/template/Template"
