@@ -16,7 +16,7 @@
     "@adeptus/core": "0.2.0",
     "@adeptus/devtools": "0.2.0",
     "@adeptus/ui": "0.2.0",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

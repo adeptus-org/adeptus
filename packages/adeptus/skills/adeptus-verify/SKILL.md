@@ -12,11 +12,11 @@ Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed vers
 `Testing.router(app, { url, services })` from `@adeptus/core/testing` runs the router without a document: a history in memory at `url` (`/` by default), a store that keeps nothing, an anonymous session and nothing drawing the screens. `services` is a Layer of what the pages read. It returns once the first screen is decided, and the router closes with the test's scope. Fork navigations, move the `TestClock` and read `router.state`.
 
 ```ts
-import { Context, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect"
+import { Context, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { expect, test } from "vitest"
+import { expect, it } from "@effect/vitest"
 
 class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
   get message() {
@@ -44,36 +44,32 @@ const trail = Page.define({
   view: (page, { el }) => el("h1", {}, page.data),
 })
 const app = App.define({ pages: [home, trail] })
-const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(TestClock.layer())))
+// it.effect gives each test a Scope and a TestClock, and interrupts it when Vitest cancels it.
+it.effect("a failed load stays at its origin", () =>
+  Effect.gen(function* () {
+    const router = yield* Testing.router(app, { services: trails })
+    const task = yield* Effect.forkChild(router.navigate("/trails/Dapa"))
+    yield* TestClock.adjust("1 second")
+    expect(Exit.isFailure(yield* Fiber.await(task))).toBe(true)
+    const state = yield* router.state
+    expect(state.screen.href).toBe("/")
+    expect(state.origin?.phase).toBe("failed")
+  }),
+)
 
-test("a failed load stays at its origin", () =>
-  run(
-    Effect.gen(function* () {
-      const router = yield* Testing.router(app, { services: trails })
-      const task = yield* Effect.forkChild(router.navigate("/trails/Dapa"))
-      yield* TestClock.adjust("1 second")
-      expect(Exit.isFailure(yield* Fiber.await(task))).toBe(true)
-      const state = yield* router.state
-      expect(state.screen.href).toBe("/")
-      expect(state.origin?.phase).toBe("failed")
-    }),
-  ))
-
-test("only the latest navigation publishes", () =>
-  run(
-    Effect.gen(function* () {
-      const router = yield* Testing.router(app, { services: trails })
-      yield* Effect.forkChild(router.navigate("/trails/Pance"))
-      const latest = yield* Effect.forkChild(router.navigate("/trails/Calima"))
-      yield* TestClock.adjust("1 second")
-      yield* Fiber.join(latest)
-      expect((yield* router.state).screen.href).toBe("/trails/Calima")
-    }),
-  ))
+it.effect("only the latest navigation publishes", () =>
+  Effect.gen(function* () {
+    const router = yield* Testing.router(app, { services: trails })
+    yield* Effect.forkChild(router.navigate("/trails/Pance"))
+    const latest = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+    yield* TestClock.adjust("1 second")
+    yield* Fiber.join(latest)
+    expect((yield* router.state).screen.href).toBe("/trails/Calima")
+  }),
+)
 ```
 
-- With `@effect/vitest`, `it.effect` provides the scope and the `TestClock`: write the same tests without `run`.
+- `it.effect` runs against the `TestClock`; use `it.live` for a test that needs real time. `it.layer(layer)` builds a service once for every test of a block.
 - The first screen waits for its loader too. To watch it load, fork `Testing.router(app, { url })` itself and move the clock before joining it.
 - `services` replaces what the router stands on: add `Store.ports(Cache.memory)`, with `import * as Cache from "@adeptus/core/cache"` and `Store` from `@adeptus/core/advanced`, to test cache reuse and `staleTime`, or a `Session.fixed(id)` for a signed-in reader.
 - Test invalid params and search, `NotFound`, and a typed failure separately.
@@ -89,7 +85,7 @@ import { FormAction } from "@adeptus/core"
 import { ServerActions } from "@adeptus/core/server"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { expect, test } from "vitest"
+import { expect, it } from "@effect/vitest"
 
 class Titles extends Context.Service<
   Titles,
@@ -130,7 +126,7 @@ const actions = ServerActions.forPage(editor, {
     ),
 })
 
-test("a saved title is in the next document", () =>
+it.effect("a saved title is in the next document", () =>
   Effect.gen(function* () {
     const server = yield* Testing.server(app, { services: titles, actions })
     const saved = yield* server.submit("/edit", "rename", { title: " Calima " })
@@ -140,7 +136,8 @@ test("a saved title is in the next document", () =>
     yield* Effect.promise(async () => refused.body?.cancel())
     const document = yield* server.fetch("/edit")
     expect(yield* Effect.promise(() => document.text())).toContain("Calima")
-  }).pipe(Effect.scoped, Effect.runPromise))
+  }),
+)
 ```
 
 Read each body, or cancel it: a streamed document keeps its request open until then.

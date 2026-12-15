@@ -179,7 +179,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
         body: "You don't need a browser, or even `happy-dom`, to run an Adeptus router. `makeMemory` and `layerMemory` from `@adeptus/core/navigation` implement the exact same `Navigation` service entirely in memory.\n\nIt mints unique `EntryId`s on push and replace, clones entry state with `structuredClone` (catching non-serializable bugs in tests just like a real browser), runs the same `FiberHandle` superseding interruption when a second navigation overtakes the first, and exposes `entries()`, `index()`, `url()`, `state()`, and `setState()` for direct assertions.",
         file: "test/navigation.test.ts",
         code: `import { Effect, Layer, Schema } from "effect"
-import { expect, test } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "@adeptus/core"
 import { layerMemory } from "@adeptus/core/navigation"
 import { Renderer, Store } from "@adeptus/core/advanced"
@@ -195,25 +195,19 @@ class Projects extends Router.Service<Projects>()(
   Route.tree([{ path: "/projects/:id", route: project }]),
 ) {}
 
-test("navigates in memory", async () => {
-  const program = Effect.gen(function* () {
+const memory = Projects.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)),
+)
+
+it.effect("navigates in memory", () =>
+  Effect.gen(function* () {
     const router = yield* Projects
     yield* router.navigate("/projects/atlas?tab=notes")
     const current = (yield* router.state).screen
     expect(current._tag).toBe("Ready")
     expect(current.href).toBe("/projects/atlas?tab=notes")
-  })
-
-  await Effect.runPromise(
-    program.pipe(
-      Effect.provide(
-        Projects.layer.pipe(
-          Layer.provide(Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)),
-        ),
-      ),
-    ),
-  )
-})`,
+  }).pipe(Effect.provide(memory)),
+)`,
         callout: {
           kind: "tip",
           body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds, with zero flaky timers.\n\nFor an app made with `App.define` or `WebRouter.define`, `Testing.router(app)` from `@adeptus/core/testing` sets all of this up: the history in memory, the store, the session and the renderer. See [Testing](/docs/testing#test-navigation).",

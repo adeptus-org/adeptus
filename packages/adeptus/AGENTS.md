@@ -149,7 +149,7 @@ import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { expect, test } from "vitest"
+import { expect, it } from "@effect/vitest"
 
 const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
 const trail = Page.define({
@@ -160,22 +160,22 @@ const trail = Page.define({
 })
 const app = App.define({ pages: [home, trail] })
 
-test("keeps the trail list until the notes arrive", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Testing.router(app)
-      const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
-      yield* TestClock.adjust("500 millis")
-      expect((yield* router.state).screen.href).toBe("/")
-      expect((yield* router.state).origin?.phase).toBe("pending")
-      yield* TestClock.adjust("500 millis")
-      yield* Fiber.join(task)
-      expect((yield* router.state).screen.href).toBe("/trails/Calima")
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
-  ))
+// it.effect gives each test a Scope and a TestClock, and interrupts it when Vitest cancels it.
+it.effect("keeps the trail list until the notes arrive", () =>
+  Effect.gen(function* () {
+    const router = yield* Testing.router(app)
+    const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+    yield* TestClock.adjust("500 millis")
+    expect((yield* router.state).screen.href).toBe("/")
+    expect((yield* router.state).origin?.phase).toBe("pending")
+    yield* TestClock.adjust("500 millis")
+    yield* Fiber.join(task)
+    expect((yield* router.state).screen.href).toBe("/trails/Calima")
+  }),
+)
 ```
 
-`Testing.server(app, { services, actions })` answers requests in process as the built server entry does: `server.fetch(path)` for a document or a query endpoint (`queries`), `server.submit(path, intent, fields)` for a native form post (303 when it saves, 422 when it does not). `services` are built once, so a document reads what an action wrote; `requestLayer` is built for each request, like the `services` of `src/app.server.ts`. Both are scoped Effects: `it.effect` of `@effect/vitest` runs them as they are.
+`Testing.server(app, { services, actions })` answers requests in process as the built server entry does: `server.fetch(path)` for a document or a query endpoint (`queries`), `server.submit(path, intent, fields)` for a native form post (303 when it saves, 422 when it does not). `services` are built once, so a document reads what an action wrote; `requestLayer` is built for each request, like the `services` of `src/app.server.ts`. Both are scoped Effects: `it.effect` of `@effect/vitest` runs them as they are, and `it.layer(layer)` builds a service shared by every test of a block once.
 
 ## Trace requests in production
 
