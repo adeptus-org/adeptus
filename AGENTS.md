@@ -29,9 +29,9 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 
 ## Commands
 
-- `npm run check`: lint, typecheck, agent guide examples and the whole test suite. Run it before finishing a change.
+- `npm run check`: formatting, lint, typecheck, agent guide examples and the whole test suite. Run it before finishing a change.
 - `npx vp test run <path>`: tests of one package or file. `npm run test:memory` runs them over the memory cache.
-- `npm run typecheck`, `npm run lint`, `npm run check:agents` on their own.
+- `npm run typecheck`, `npm run lint`, `npm run check:agents` on their own; `npm run fmt` applies the formatting.
 - `npm run qa:starters`, `npm run qa:package`, `npm run qa:docs`: generated projects, published archives and the docs site (see `CONTRIBUTING.md`).
 
 ## Writing code here

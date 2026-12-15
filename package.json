@@ -1,20 +1,15 @@
 {
   "name": "adeptus-workspace",
   "version": "0.1.3",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/adeptus-org/adeptus.git"
-  },
+  "private": true,
   "homepage": "https://github.com/adeptus-org/adeptus#readme",
   "bugs": {
     "url": "https://github.com/adeptus-org/adeptus/issues"
   },
-  "private": true,
-  "type": "module",
-  "packageManager": "npm@11.12.1",
-  "engines": {
-    "node": "^24.22.0 || ^26.12.0"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adeptus-org/adeptus.git"
   },
   "workspaces": [
     "packages/*",
@@ -27,6 +22,7 @@
     "examples/orbit",
     "examples/tasks"
   ],
+  "type": "module",
   "scripts": {
     "prepare": "vp run build:framework",
     "build:framework": "vp -C packages/adeptus pack && vp -C packages/adeptus-ui pack && vp -C packages/adeptus-devtools pack",
@@ -35,7 +31,7 @@
     "test:memory": "ADEPTUS_TEST_CACHE=memory vp test run",
     "typecheck": "tsc --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
     "check:agents": "node scripts/check-agent-recipes.mjs",
-    "check": "vp run lint && vp run typecheck && vp run check:agents && vp run check:docs && vp run check:api && vp test run",
+    "check": "vp fmt --check && vp run lint && vp run typecheck && vp run check:agents && vp run check:docs && vp run check:api && vp test run",
     "lint": "vp run lint:packages && vp lint vite.config.ts scripts/lint packages examples/docs examples/orbit examples/playground examples/market examples/supply examples/tasks scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs scripts/api-docs.mjs scripts/check-docs-snippets.mjs scripts/check-models.mjs scripts/npm.mjs",
     "lint:packages": "vp lint --deny-warnings packages/adeptus/src packages/adeptus-ui/src packages/adeptus-devtools/src packages/create-adeptus",
     "fmt": "vp fmt",
@@ -83,9 +79,9 @@
     "check:docs": "node scripts/check-docs-snippets.mjs"
   },
   "devDependencies": {
+    "@adeptus/core": "0.1.3",
     "@types/node": "^24.12.0",
     "effect": "4.2.0",
-    "@adeptus/core": "0.1.3",
     "happy-dom": "^21.0.4",
     "playwright": "^1.63.0",
     "typescript": "~7.0.2",
@@ -96,5 +92,9 @@
   "overrides": {
     "vite": "$vite",
     "vitest": "$vitest"
-  }
+  },
+  "engines": {
+    "node": "^24.22.0 || ^26.12.0"
+  },
+  "packageManager": "npm@11.12.1"
 }
