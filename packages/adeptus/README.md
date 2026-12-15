@@ -18,7 +18,7 @@ npm install @adeptus/core effect@^4.2
 npm install -D @adeptus/devtools @adeptus/ui
 ```
 
-This README matches the version it ships with. The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists what changed between versions, and the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) are complete applications.
+This README matches the version it ships with. The guides and the API reference are at [adeptus.run](https://adeptus.run), with [llms.txt](https://adeptus.run/llms.txt) for agents. The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists what changed between versions, and the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) are complete applications.
 
 ## One Vite plugin
 
