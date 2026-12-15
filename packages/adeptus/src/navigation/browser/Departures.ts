@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, FiberSet, MutableRef, Option } from "effect"
+import { Array as Arr, Effect, FiberHandle, MutableRef, Option } from "effect"
 import type { Scope } from "effect"
 import { detached } from "../../core/effect/services"
 import { isElement } from "../../renderer/Nodes"
@@ -47,15 +47,18 @@ export interface Departures {
 /** How long a navigation the page started may take to tell its first event. */
 const FORGOTTEN_AFTER = "1 second"
 
-/** Each start is forgotten on the app's clock, by a fiber of the scope it is made in. */
+/** Each start is forgotten on the app's clock, by a fiber of the scope it is made in.
+ * Only the latest start has one: a start replaces the fiber of the one before, so an
+ * earlier start's second never forgets a later start. */
 export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
   const starting = MutableRef.make(false)
-  const later = yield* detached(FiberSet.makeRuntime<never>())
+  const later = yield* detached(FiberHandle.makeRuntime<never>())
   return {
     start: () => {
       MutableRef.set(starting, true)
       // A navigation the browser did not go on with (a link a handler cancelled after
-      // this) tells no event: forgotten all the same.
+      // this) tells no event: forgotten all the same. Running it interrupts the
+      // previous start's fiber.
       later(
         Effect.delay(
           Effect.sync(() => MutableRef.set(starting, false)),
