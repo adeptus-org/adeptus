@@ -9,7 +9,7 @@
  * error), the schema holds `unknown` and the type is typed by the routes.
  */
 export * from "./core/errors"
-export { NavigationId, RouteId, RunId, ScreenId } from "./core/Ids"
+export { MatchId, NavigationId, RouteId, RunId, ScreenId } from "./core/Ids"
 export {
   ActionFields,
   ActionStatus,

@@ -235,6 +235,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const screen: ReadyData = {
       _tag: "Ready",
       screenId,
+      matchId: found.matchId,
       key,
       href,
       routeId: found.route.id,

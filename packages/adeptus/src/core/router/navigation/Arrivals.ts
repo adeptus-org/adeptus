@@ -30,6 +30,7 @@ import type { Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
+import { MatchHolds } from "../session/MatchHolds"
 import { isScreen, loadedAgain, partAt, sameLayout } from "../screen/Parts"
 import { dataKeyOf } from "../reads/Addresses"
 import * as ScreenViews from "../screen/ScreenViews"
@@ -116,6 +117,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
   const { readyScreen } = yield* ScreenResources
+  const { hold } = yield* MatchHolds
   const { revalidate } = yield* ResourceRevalidation
   const { fromRender } = yield* LevelAvailability
   const timing = yield* RouterTiming.make
@@ -295,7 +297,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       return to.commit(
         Effect.sync(() => {
           const screen = loading(url, found, sharedLayouts(now().screen, to))
-          const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
+          // The arrival keeps its matches (their owners, their levels' services) until
+          // it ends: the attempt that held them ends with the loading screen.
+          const held = Effect.flatMap(Effect.scope, (arrival) =>
+            Effect.forEach([...to.layouts, found], (at) => hold(at, arrival), { discard: true }),
+          )
+          const work = Effect.andThen(
+            held,
+            Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId))),
+          )
           return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
         }),
       )

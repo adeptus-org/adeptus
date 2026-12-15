@@ -4,6 +4,7 @@ import { RouteNotMounted } from "../../errors"
 import { key as schemaKey, routeKey, type CacheKey } from "../../cache/CacheKey"
 import { bindingOf } from "../../route/Queries"
 import { dataCodecOf } from "./Queries"
+import type { DecodedMatch } from "../../route/Route"
 import type { Found, Part } from "../screen/State"
 
 // How the router names what it keeps: an address, its data's key, a resource's key, an intent's runs.
@@ -13,7 +14,7 @@ export const address = (url: URL) => url.pathname + url.search + url.hash
 /** An address without its fragment, as screens are told apart. */
 export const pathOf = (href: string) => Arr.headNonEmpty(Str.split(href, "#"))
 
-export const dataKeyOf = (found: Found, url: URL) =>
+export const dataKeyOf = (found: DecodedMatch, url: URL) =>
   Option.match(bindingOf(found.prepared), {
     onSome: ({ key }) => key,
     onNone: () => found.route.keyOf(found.params, url, found.search),
@@ -26,7 +27,7 @@ export const resourceKeyOf = (dataKey: DataKey, name: string) => DataKey.make(`$
  * page's path. Said here once, for the router that writes it and whoever reads it. */
 export const actionKeyOf = (url: URL, intent: string): string => `${url.pathname}#${intent}`
 
-export type ViewPart = Pick<Part, "routeId" | "key" | "params">
+export type ViewPart = Pick<Part, "routeId" | "key" | "matchId">
 export type ViewKey = (part: ViewPart) => CacheKey<unknown>
 
 /** Recover the exact contract the owner resolved. A redraw never calls the

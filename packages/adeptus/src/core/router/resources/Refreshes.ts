@@ -1,6 +1,7 @@
 import { Array as Arr, Context, Effect, Layer, Option, Scope } from "effect"
 import type { RefreshRead } from "./RefreshReads"
-import { matchOf, type MatchToken, type Mounted } from "../screen/Matches"
+import { matchOf, type Mounted } from "../screen/Matches"
+import type { MatchId } from "../../Ids"
 
 // The refreshes under way: cache notifications and direct reads can both rebind a
 // resource while its page is being refreshed, and those jobs belong to the same
@@ -8,7 +9,7 @@ import { matchOf, type MatchToken, type Mounted } from "../screen/Matches"
 
 export interface Refresh {
   /** The parts of the screen the refresh is for, by the match each was mounted for. */
-  readonly parts: ReadonlySet<MatchToken>
+  readonly parts: ReadonlySet<MatchId>
   readonly read: RefreshRead
   readonly force: boolean
 }

@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
-import type { BranchMatch, BranchOutcome, Stopped } from "../../route/Branch"
+import type { BranchOutcome, Stopped } from "../../route/Branch"
 import * as BranchRecording from "./BranchRecording"
 import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
@@ -14,11 +14,12 @@ import { sameAddress } from "../screen/Matches"
 import type { MountedProvider } from "../../route/BranchSpec"
 import type { Found } from "../screen/State"
 import { ProviderKey, Providers, type Lease } from "./Providers"
+import { MatchHolds } from "./MatchHolds"
 
 /** Where a level's services live, as the navigations, the loads and the actions use them. */
 export interface Branches<Services> {
   /** Whether the level passed its guard and has its services. */
-  readonly isOpen: (at: BranchMatch) => boolean
+  readonly isOpen: (at: Found) => boolean
   /** The services a level's load, view or action runs with: its own and its parents'. */
   readonly servicesFor: (at: Found) => Context.Context<Services>
   /** A shared load, with its own abort signal and scope, borrowing its branch. */
@@ -27,7 +28,7 @@ export interface Branches<Services> {
     load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>,
   ) => Effect.Effect<unknown, unknown>
   /** The leases a level holds, outermost first. */
-  readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+  readonly branchesOf: (at: Found) => ReadonlyArray<Lease>
   /** Holds the very instances leased while the scope lasts. */
   readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
   /** Guards and provides a navigation's branch, outermost first. */
@@ -60,6 +61,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
   const { now, lastShown } = yield* ScreenState
   const { generation } = yield* Lifetimes
   const { liveOwner } = yield* Owners
+  const { hold, byMatch } = yield* MatchHolds
   const recording = yield* BranchRecording.make
   // Only levels that passed are visible to loads and commits. RcMap owns the
   // leases. This index only relates each match to what its Layer supplied.
@@ -67,10 +69,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
     readonly context: Context.Context<Services>
     readonly leases: ReadonlyArray<Lease>
   }
-  const levels = new WeakMap<BranchMatch, Level>()
-  const servicesFor = (at: Found) => levels.get(at)?.context ?? services
-  const branchesOf = (at: BranchMatch) => levels.get(at)?.leases ?? []
-  const isOpen = (at: BranchMatch) => levels.has(at)
+  // By the match's id: let go once nothing keeps the match (no attempt holds it, and
+  // the screen does not show it).
+  const levels = byMatch<Level>()
+  const servicesFor = (at: Found) =>
+    Option.match(levels.get(at), { onNone: () => services, onSome: (level) => level.context })
+  const branchesOf = (at: Found) =>
+    Option.match(levels.get(at), { onNone: (): ReadonlyArray<Lease> => [], onSome: (level) => level.leases })
+  const isOpen = (at: Found) => Option.isSome(levels.get(at))
   /** A shared load owns its own abort signal and scope, and borrows its branch. */
   const runLoad = (at: Found, load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>) =>
     Effect.scoped(runAtLevel(servicesFor(at), Effect.flatMap(Effect.abortSignal, load)))
@@ -85,7 +91,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
         // An action matches its address anew: the level displayed for the same address
         // is its own, whichever visit mounted it.
         Option.filter((owner) => owner.found.route === at.route && sameAddress(part, at)),
-        Option.flatMap((owner) => Option.fromUndefinedOr(levels.get(owner.found))),
+        Option.flatMap((owner) => levels.get(owner.found)),
         Option.filter(
           ({ leases }) =>
             leases.length === parents.length + 1 && parents.every((parent, index) => parent === leases[index]),
@@ -173,7 +179,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
             })
           }),
       })
-      return Effect.tap(next, (level) => Effect.sync(() => levels.set(at, level)))
+      // The attempt keeps the match until it ends; the screen, once it shows it.
+      return Effect.andThen(
+        hold(at, attempt),
+        Effect.tap(next, (level) => Effect.sync(() => levels.set(at, level))),
+      )
     }
     return yield* Effect.reduce(branch, (): Level => ({ context: services, leases: [] }), step).pipe(
       Effect.match({
@@ -244,8 +254,8 @@ export class BranchAccess
         attempt: Scope.Scope,
         initial: boolean,
       ) => Effect.Effect<BranchOutcome>
-      readonly isOpen: (at: BranchMatch) => boolean
-      readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+      readonly isOpen: (at: Found) => boolean
+      readonly branchesOf: (at: Found) => ReadonlyArray<Lease>
       readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
     }
   >()("adeptus/router/BranchAccess") {}
@@ -260,7 +270,7 @@ export class BranchServices
         at: Found,
         load: (signal: AbortSignal) => Effect.Effect<unknown, unknown, unknown>,
       ) => Effect.Effect<unknown, unknown>
-      readonly branchesOf: (at: BranchMatch) => ReadonlyArray<Lease>
+      readonly branchesOf: (at: Found) => ReadonlyArray<Lease>
       readonly borrow: (leases: ReadonlyArray<Lease>) => Effect.Effect<void, never, Scope.Scope>
     }
   >()("adeptus/router/BranchServices") {}

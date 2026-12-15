@@ -2,10 +2,10 @@ import { Match, Option, Schema } from "effect"
 import { tagOf } from "../../query/Key"
 import { bindingOf } from "../../route/Queries"
 import { isDecoded } from "../../route/Route"
-import type { Chain } from "../../route/Route"
+import type { DecodedMatch } from "../../route/Route"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { Codec } from "../../store/Store"
-import type { Found } from "../screen/State"
+import type { Found, FoundChain } from "../screen/State"
 
 // What a route's address reads: its query, the query's tags, the contracts its value is
 // kept with, and the levels of a chain that load. Pure: no service, no store.
@@ -30,7 +30,7 @@ export const answerTags = (asked: DataContract, value: unknown): ReadonlyArray<s
 export type DataContract = Pick<AnyRouteQuery, "source"> &
   (Pick<AnyRouteQuery, "tags"> | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> })
 
-export const contractAt = (found: Found): Option.Option<DataContract> => {
+export const contractAt = (found: DecodedMatch): Option.Option<DataContract> => {
   const { route, params, search } = found
   return Option.match(Option.fromUndefinedOr(route.transport), {
     onNone: () => queryAt(found),
@@ -52,7 +52,7 @@ export const contractAt = (found: Found): Option.Option<DataContract> => {
 }
 
 /** The query an address of a route reads, if the route reads one. */
-export const queryAt = (found: Found) => Option.map(bindingOf(found.prepared), ({ query }) => query)
+export const queryAt = (found: DecodedMatch) => Option.map(bindingOf(found.prepared), ({ query }) => query)
 /** The contract for the value, including ordinary routes that opt into sharing a memory key. */
 export const dataCodecOf = (found: Found): Option.Option<Codec> =>
   Option.orElse(
@@ -67,5 +67,5 @@ export const persistedCodecOf = (found: Found): Option.Option<Codec> =>
   Option.filter(storageCodecOf(found), () => found.route.persists)
 
 /** The levels of a chain that load, outermost first: none if its page's address does not decode. */
-export const branchOf = (chain: Chain): Option.Option<ReadonlyArray<Found>> =>
+export const branchOf = (chain: FoundChain): Option.Option<ReadonlyArray<Found>> =>
   Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])

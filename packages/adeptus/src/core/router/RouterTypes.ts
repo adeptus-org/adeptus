@@ -5,6 +5,7 @@
  */
 import type { Context, Effect, Fiber, Option, Result, Scope, Stream } from "effect"
 import type { Blocker } from "../Navigation"
+import type { MatchId } from "../Ids"
 import type { StoreShape } from "../store/Store"
 import type { dataKeyOfMatch } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
@@ -147,7 +148,7 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly retryResource: (key: string) => Effect.Effect<void>
   /** A mounted layout or page sees application services and the Layers from
    * its ancestors through its own level. A past screen has no live context. */
-  readonly servicesOf: (part: { readonly params: object }) => Option.Option<Context.Context<never>>
+  readonly servicesOf: (part: { readonly matchId: MatchId }) => Option.Option<Context.Context<never>>
   /** The app's own services: what a view of a state with no level is drawn with (a
    * route still loading, one that failed, an address no route has). */
   readonly services: Context.Context<never>

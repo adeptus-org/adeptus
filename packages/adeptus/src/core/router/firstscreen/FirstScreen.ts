@@ -2,7 +2,8 @@ import { Boolean as Bool, Deferred, Effect, Option, Scope } from "effect"
 import { Navigation } from "../../Navigation"
 import type { NavigationId } from "../../Ids"
 import type { Timing } from "../../inspector/RouterTiming"
-import { isDecoded, type Chain } from "../../route/Route"
+import { isDecoded } from "../../route/Route"
+import type { FoundChain } from "../screen/State"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
 import { rendering } from "../navigation/Navigations"
@@ -16,7 +17,7 @@ import { LevelAvailability } from "../reads/Availability"
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   /** Numbered before the history was listened to: whatever came after it is newer. */
   firstId: NavigationId,
-  chain: Option.Option<Chain>,
+  chain: Option.Option<FoundChain>,
   timing: Timing,
 ) {
   const backend = yield* Navigation

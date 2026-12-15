@@ -17,7 +17,6 @@ import {
   Scope,
   SubscriptionRef,
 } from "effect"
-import type { Chain } from "../../route/Route"
 import type { NavigationId, ScreenId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
 import * as RouterTiming from "../../inspector/RouterTiming"
@@ -25,7 +24,7 @@ import { RouterJournal } from "../../journal/Journal"
 import { carryOperation } from "../../journal/OperationEnvelope"
 import { freezeState } from "./Freeze"
 import { ScreenNames } from "./ScreenNames"
-import type { FailedNavigationState, ScreenData, State } from "./State"
+import type { FailedNavigationState, FoundChain, ScreenData, State } from "./State"
 
 /** A change worked out from the state it changes: what it says besides, and its patch
  * (None: no change). */
@@ -104,7 +103,7 @@ interface Drawing {
  * drawers called synchronously on each change. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   initialUrl: URL,
-  prepared: Option.Option<Chain>,
+  prepared: Option.Option<FoundChain>,
 ): Effect.fn.Return<Screens, never, Scope.Scope | ScreenNames> {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
@@ -337,5 +336,5 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
  * `Router.make` builds it, nothing outside the package provides it. */
 export class ScreenState extends /*#__PURE__*/ Context.Service<ScreenState, Screens>()("adeptus/router/ScreenState") {}
 
-export const layer = (initialUrl: URL, prepared: Option.Option<Chain>) =>
+export const layer = (initialUrl: URL, prepared: Option.Option<FoundChain>) =>
   Layer.effect(ScreenState, make(initialUrl, prepared))

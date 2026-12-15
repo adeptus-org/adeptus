@@ -1,6 +1,7 @@
 import { Context, Deferred, Effect, Exit, Layer, Match as Matching, Option, Scope } from "effect"
 import { matchChain } from "../../route/Route"
-import type { Chain } from "../../route/Route"
+import { MatchIds } from "../screen/Matches"
+import type { FoundChain } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { KeyReads } from "../reads/Loads"
 import { ScreenDrawing } from "../screen/Drawing"
@@ -35,6 +36,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { read } = yield* KeyReads
   const { prepare } = yield* ScreenDrawing
   const { generation } = yield* Lifetimes
+  const { identify } = yield* MatchIds
 
   /** The levels of a branch whose guards let it open: their data and their views. */
   const warm = (url: URL, layouts: ReadonlyArray<Found>, page: Found) =>
@@ -62,7 +64,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       yield* owned(owner.scope, warmed).pipe(Effect.ensuring(Scope.close(attempt, Exit.void)))
     })
 
-  const ofChain = (url: URL, chain: Chain) =>
+  const ofChain = (url: URL, chain: FoundChain) =>
     Matching.valueTags(chain.page, {
       Invalid: () => Effect.void,
       Decoded: (page) => warm(url, chain.layouts, page),
@@ -73,7 +75,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       // A server renders the address it was asked for, and nothing more.
       if (Option.isSome(server) || !claims(url)) return Effect.void
       return Effect.flatMap(
-        matchChain(routes, url),
+        Effect.map(matchChain(routes, url), Option.map(identify)),
         Option.match({
           onNone: () => Effect.void,
           onSome: (chain) => ofChain(url, chain),

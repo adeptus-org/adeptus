@@ -38,6 +38,17 @@ export type DataKey = typeof DataKey.Type
 export const ScreenId = /*#__PURE__*/ Schema.Number.pipe(/*#__PURE__*/ Schema.brand("ScreenId"))
 export type ScreenId = typeof ScreenId.Type
 
+/**
+ * A match the router mounts: another for each time an address is matched to a route
+ * (each visit, even of the same address), and the same for every part of the screen,
+ * owner and branch made for that match. What tells which match a part was drawn for.
+ *
+ * @since 0.2.0
+ * @category Models
+ */
+export const MatchId = /*#__PURE__*/ Schema.Number.pipe(/*#__PURE__*/ Schema.brand("MatchId"))
+export type MatchId = typeof MatchId.Type
+
 /** A navigation the router decides: each has its own, the later the greater. What
  * `origin.id` is, so an element knows the navigation it started from another's.
  *

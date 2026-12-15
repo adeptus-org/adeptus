@@ -4,6 +4,7 @@ import { Route, Router } from "../../src"
 import type { ActionFailureOf, ActionResultOf, AnyRoute, ErrorOf, RouteTree, TreeEntry } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { matchChain, rootsOf } from "../../src/core/route/Route"
+import * as Matches from "../../src/core/router/screen/Matches"
 import { LoadFailed } from "../../src/core/errors"
 import * as Operations from "../../src/core/router/navigation/Operations"
 import * as Screens from "../../src/core/router/screen/Screens"
@@ -203,7 +204,8 @@ it("settles each waiting navigation with its own publication after a newer failu
   Effect.runPromise(
     Effect.gen(function* () {
       const url = new URL("https://app.test/")
-      const screens = yield* Screens.make(url, yield* matchChain(rootsOf(tree), url)).pipe(
+      const { identify } = yield* Matches.make
+      const screens = yield* Screens.make(url, Option.map(yield* matchChain(rootsOf(tree), url), identify)).pipe(
         Effect.provide(ScreenNames.layer),
       )
       const operations = yield* Operations.make()

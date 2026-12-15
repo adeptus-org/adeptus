@@ -11,7 +11,7 @@ import {
   Option,
   Scope,
 } from "effect"
-import type { DataKey, RouteId, ScreenId } from "../../core/Ids"
+import type { DataKey, MatchId, RouteId, ScreenId } from "../../core/Ids"
 import { CurrentTree, hrefIn, matchChain, rootsOf, openRequestBranch } from "../../core/route/Route"
 import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
 import { readsOnServer } from "../../core/query/RouteQuery"
@@ -165,7 +165,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       )
     const headOf = (
       screen: AppScreen,
-      servicesOf: (part: { readonly params: object }) => Context.Context<never>,
+      servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>,
     ): Effect.Effect<DocumentHead | undefined> => {
       // A failed page has no head of its own: its layouts' heads, and the failure's title.
       if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.succeed(undefined)
@@ -582,7 +582,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Resources: ({ states }) => Option.some(states),
       })
       const screenBuiltins = builtinsFor(screen)
-      const servicesFor = (part: { readonly params: object }) =>
+      const servicesFor = (part: { readonly matchId: MatchId }) =>
         Context.merge(
           screenBuiltins,
           Option.getOrElse(router.servicesOf(part), () => Context.empty()),

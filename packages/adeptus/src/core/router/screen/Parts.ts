@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Option } from "effect"
-import type { ScreenId } from "../../Ids"
+import type { MatchId, ScreenId } from "../../Ids"
 import { layoutsOf, Screen } from "./State"
-import { sameAddress, sameMatch } from "./Matches"
+import { matchOf, sameAddress, sameMatch } from "./Matches"
 import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, Source } from "./State"
 
 // The parts of a screen that hold data of their own (its page, its layouts), found and changed.
@@ -22,6 +22,10 @@ export const pageOf = (screen: ScreenData): Option.Option<ReadyData> =>
 /** The screens that have layouts: those whose layouts loaded, and a loading one with
  * those it kept (see `layoutsOf`). */
 export const hasLayouts = Screen.isAnyOf(["Ready", "Failed", "Loading"])
+
+/** The matches a screen shows: its layouts', and its page's once it has its data. */
+export const shownMatches = (screen: ScreenData): ReadonlySet<MatchId> =>
+  new Set([...layoutsOf(screen), ...Option.toArray(pageOf(screen))].map(matchOf))
 
 export const isScreen = (screenId: ScreenId) => (screen: ScreenData) => screen.screenId === screenId
 

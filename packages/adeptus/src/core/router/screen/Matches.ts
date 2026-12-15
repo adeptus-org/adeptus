@@ -1,27 +1,50 @@
-import { Equal } from "effect"
+import { Context, Effect, Equal, Layer, Match as Matching, MutableRef } from "effect"
+import { MatchId } from "../../Ids"
+import type { Chain, DecodedMatch } from "../../route/Route"
+import type { Found, FoundChain } from "./State"
 
 // Which match a part of the screen was mounted for, told apart one way everywhere.
 //
-// The router decodes a match's params once, as it matches an address, and every part
-// of a screen, owner, binding and refresh made for that match holds that very value:
-// its decoded params are the match's identity. Two visits to the same address are two
-// matches, with params equal but not the same. Read only through `matchOf` and
-// `sameMatch`: nothing else in the router compares a mounted match.
+// The router gives each match it makes an id of its own (`MatchId`), as it matches an
+// address, and every part of a screen, owner, binding, refresh and branch made for that
+// match carries that id: two visits to the same address are two matches, with params
+// equal but ids not. Read only through `matchOf` and `sameMatch`: nothing else in the
+// router compares a mounted match.
 
 /** Anything made for one match: the match itself, a part of the screen drawn for it. */
 export interface Mounted {
-  readonly params: object
+  readonly matchId: MatchId
 }
 
-/** What tells the match a part was mounted for from any other: a key for a map. */
-export type MatchToken = object
-
 /** The match a part, an owner or a binding was made for. */
-export const matchOf = (mounted: Mounted): MatchToken => mounted.params
+export const matchOf = (mounted: Mounted): MatchId => mounted.matchId
 
 /** Whether both were made for the same match: the same visit, not only the same address. */
 export const sameMatch = (one: Mounted, other: Mounted): boolean => matchOf(one) === matchOf(other)
 
 /** Whether both are for the same address of a level: params equal, whichever visit.
  * What decides whether a level keeps its services (`Providers`), not which match it is. */
-export const sameAddress = (one: Mounted, other: Mounted): boolean => Equal.equals(one.params, other.params)
+export const sameAddress = (one: { readonly params: object }, other: { readonly params: object }): boolean =>
+  Equal.equals(one.params, other.params)
+
+/** How the router names the matches it makes: one numbering per router. */
+export interface Numbering {
+  /** The chain an address leads to, each decoded route of it a match with an id of its own. */
+  readonly identify: (chain: Chain) => FoundChain
+}
+
+/** Numbers the matches of one router: the later the greater. */
+export const make = /*#__PURE__*/ Effect.sync((): Numbering => {
+  const made = MutableRef.make(0)
+  const found = (match: DecodedMatch): Found => ({ ...match, matchId: MatchId.make(MutableRef.incrementAndGet(made)) })
+  const identify = ({ layouts, page }: Chain): FoundChain => ({
+    layouts: layouts.map(found),
+    page: Matching.valueTags(page, { Decoded: found, Invalid: (invalid) => invalid }),
+  })
+  return { identify }
+})
+
+/** How the router names the matches it makes. */
+export class MatchIds extends /*#__PURE__*/ Context.Service<MatchIds, Numbering>()("adeptus/router/MatchIds") {}
+
+export const layer = (numbering: Numbering) => Layer.succeed(MatchIds, numbering)
