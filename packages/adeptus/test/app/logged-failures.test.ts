@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// Failures nobody
-// waited for were dropped without a word. effect 4 does not log the failure of a fiber
-// nobody observes, and `Effect.ignore` says nothing unless asked: each is logged now.
+// Failures nobody waited for were dropped without a word. effect 4 does not log the
+// failure of a fiber nobody observes, and `Effect.ignore` says nothing unless asked:
+// each is logged now.
 import { Deferred, Effect, Exit, Layer, Logger, Schema, Scope, Stream, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"

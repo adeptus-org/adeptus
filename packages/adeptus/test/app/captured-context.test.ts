@@ -1,6 +1,6 @@
-// The context the
-// router captures as it is made holds that fiber's Scope and parent span. Provided to
-// a load, a guard or an action as captured, they took the place of the running fiber's.
+// The context the router captures as it is made holds that fiber's Scope and parent
+// span. Provided to a load, a guard or an action as captured, they took the place of
+// the running fiber's.
 import { Effect, Layer, Option, Schema, Scope, Tracer } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../../src"

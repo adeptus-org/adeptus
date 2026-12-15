@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-// Time, logs and state changes
-// go through Effect, so a test owns them.
+// Time, logs and state changes go through Effect, so a test owns them.
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } from "effect"
 import { parseHTML } from "../support/html"
 import { TestClock } from "effect/testing"
