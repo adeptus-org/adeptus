@@ -38,7 +38,7 @@ it("no-store holds over an explicit staleTime: not in memory, the history entry 
       const history = yield* Navigation.makeMemory(url)
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
         Effect.provideService(Navigation.Navigation, history.backend),
-        Effect.provide(Store.ports(Caches.layer)),
+        Effect.provide(Store.ports(Caches.over(Caches.keyValueStorage))),
       )
       yield* router.firstScreen
       const kv = yield* KeyValueStore.KeyValueStore

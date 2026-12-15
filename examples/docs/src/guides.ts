@@ -801,7 +801,7 @@ export const extending: Article = {
           ],
           [
             "`Cache` (`@adeptus/core/cache`)",
-            "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`.",
+            "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, `Cache.storage(kvLayer)` over any Effect `KeyValueStore`, or `Cache.over(storage)` over a `CacheStorage` of your own.",
           ],
           [
             "`Store`, `Loads` (`@adeptus/core/advanced`)",
@@ -825,7 +825,7 @@ export const extending: Article = {
     {
       id: "storage",
       title: "Keep the cache in another store",
-      body: "`Cache.storage(layer)` takes an Effect `KeyValueStore` Layer, so IndexedDB or a native host's storage only needs a `KeyValueStore` implementation. Pass it as `cache` to `start` or `WebRouter.platform`, or to `ServerRouter.handler` on the server. Persisted answers are partitioned by session identity and versioned per query.",
+      body: "A storage adapter implements `CacheStorage` from `@adeptus/core/cache`: `get`, `set` and `remove` of text by `DataKey`, each an Effect that may fail with `CacheStorageError`, and `changes`, a `Stream` of the keys another writer changed (another tab, another process), or `Stream.empty` when nobody else writes it. Versions, locks, read contracts, expiry and what a read may reuse stay the framework's, so every storage keeps answers the same way. `Cache.over(storageLayer)` puts the cache on it; `Cache.storage(layer)` does so over an Effect `KeyValueStore` Layer, so IndexedDB or a native host's storage only needs a `KeyValueStore` implementation. Pass the result as `cache` to `start` or `WebRouter.platform`, or to `ServerRouter.handler` on the server. Persisted answers are partitioned by session identity and versioned per query.",
     },
     {
       id: "renderer",

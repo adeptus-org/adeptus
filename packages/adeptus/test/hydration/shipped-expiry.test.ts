@@ -5,6 +5,7 @@ import { Query, Route, Router } from "../../src"
 import { testCache } from "../support/defaults"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
+import type { CacheShape } from "../../src/core/cache/CachePort"
 import * as Navigation from "../../src/navigation"
 import type { LateEntry } from "../../src/internal"
 import { headless } from "../support/headless"
@@ -195,7 +196,7 @@ it.each([
           })
         const adapter = Layer.effect(
           Cache.Cache,
-          Effect.map(Cache.Cache, (base): Cache.CacheShape => ({
+          Effect.map(Cache.Cache, (base): CacheShape => ({
             ...base,
             claim: (...args) => Effect.andThen(slow("claim"), base.claim(...args)),
             adopt: (...args) =>

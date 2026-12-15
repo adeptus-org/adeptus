@@ -1,11 +1,11 @@
 // One piece of a session's cache on its own: `Writes`, over the real entries in memory
 // and a storage that only records what it is asked. Every piece reads what it needs
 // from its requirements, so a test gives it another storage without opening a session.
-import { Clock, Effect, Layer, Option, PubSub, Ref, Schema } from "effect"
+import { Clock, Effect, Layer, Option, PubSub, Ref, Schema, Stream } from "effect"
 import { expect, it } from "vitest"
 import type { ExpiryBatch } from "../../src/core/cache/CacheContract"
-import { SessionStorage } from "../../src/cache/Persistence"
-import type { Storage } from "../../src/cache/Persistence"
+import { SessionStorage } from "../../src/cache/session/Durable"
+import type { Storage } from "../../src/cache/session/Durable"
 import * as Entries from "../../src/cache/session/Entries"
 import { SessionInputs } from "../../src/cache/session/Inputs"
 import { entryOf } from "../../src/cache/session/State"
@@ -48,6 +48,7 @@ const recording = (asked: Array<Asked>): Storage => {
       Effect.sync(() => {
         asked.push(["save", name, value.value])
       }),
+    changedElsewhere: Stream.empty,
   }
 }
 

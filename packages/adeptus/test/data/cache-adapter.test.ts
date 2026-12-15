@@ -1,13 +1,16 @@
-// A cache of the app's own, written against the public API alone: `@adeptus/core`,
-// `@adeptus/core/advanced` and the port in `@adeptus/core/cache`. It keeps what is set
-// or updated by key, typed by the key and checked against the contract its reader
-// claimed, over the cache that keeps nothing for everything else.
-import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
+// A storage of the app's own, written against the public API alone: `@adeptus/core`,
+// `@adeptus/core/advanced` and the port in `@adeptus/core/cache`. It keeps text by key
+// and hears what another writer changed; versions, contracts and expiry stay the
+// framework's, over it.
+import { Cause, Context, Effect, Exit, HashMap, Layer, Option, PubSub, Ref, Schedule, Schema, Stream } from "effect"
+import type { Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
+import { Cache as CacheService } from "../../src/core/cache/CachePort"
+import type { CacheSession, Landed, Landing } from "../../src/core/cache/CachePort"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
 import { ServerPayload } from "../../src/internal"
@@ -17,38 +20,39 @@ import { payloadText } from "../support/html"
 import { routerOf } from "../support/router"
 import { headless } from "../support/headless"
 
-/** The adapter: what keys were set to, by name, as the types their keys promise. */
-const keeping = (kept: Map<string, unknown>): Layer.Layer<Cache.Cache, never, never> =>
-  Layer.effect(
-    Cache.Cache,
-    Effect.gen(function* () {
-      const base = yield* Cache.Cache
-      const owners = new Map<string, object>()
-      const ownerOf = <A>(key: Cache.CacheKey<A>) => owners.get(key.name) ?? Cache.contractOf(key).owner
-      const set = <A>(key: Cache.CacheKey<A>, data: A) =>
-        Effect.map(Cache.decodeWith(key, ownerOf(key), data), (value) => {
-          kept.set(key.name, value)
-        })
-      const adapter: Cache.CacheShape = {
-        ...base,
-        claim: (name, owner, schema) =>
-          Effect.andThen(
-            base.claim(name, owner, schema),
-            Effect.sync(() => {
-              if (!owners.has(name)) owners.set(name, owner)
-            }),
-          ),
-        set,
-        update: (key, change) =>
-          Option.match(Option.fromUndefinedOr(kept.get(key.name)), {
-            onNone: () => Effect.void,
-            onSome: (held) =>
-              Effect.flatMap(Cache.decodeWith(key, ownerOf(key), held), (value) => set(key, change(value))),
-          }),
-      }
-      return adapter
-    }),
-  ).pipe(Layer.provide(Cache.none))
+/** One storage, as several writers reach it (tabs over one `localStorage`): what it
+ * keeps by key, and which writer changed which key. */
+interface Shared {
+  readonly kept: Ref.Ref<HashMap.HashMap<Store.DataKey, string>>
+  readonly written: PubSub.PubSub<{ readonly by: object; readonly key: string }>
+}
+
+const shared: Effect.Effect<Shared> = Effect.all({
+  kept: Ref.make(HashMap.empty<Store.DataKey, string>()),
+  written: PubSub.unbounded<{ readonly by: object; readonly key: string }>(),
+})
+
+/** The adapter: one writer of the shared storage, hearing what the others write. */
+const writer = ({ kept, written }: Shared): Layer.Layer<Cache.CacheStorage> =>
+  Layer.sync(Cache.CacheStorage, () => {
+    const me = {}
+    return Cache.CacheStorage.of({
+      get: (key) => Effect.map(Ref.get(kept), HashMap.get(key)),
+      set: (key, value) =>
+        Effect.andThen(Ref.update(kept, HashMap.set(key, value)), PubSub.publish(written, { by: me, key })),
+      remove: (key) => Effect.andThen(Ref.update(kept, HashMap.remove(key)), PubSub.publish(written, { by: me, key })),
+      changes: Stream.fromPubSub(written).pipe(
+        Stream.filter((change) => change.by !== me),
+        Stream.map((change) => Store.DataKey.make(change.key)),
+      ),
+    })
+  })
+
+/** A store over the framework's cache, over one writer of the shared storage. */
+const storeOver = (storage: Shared): Effect.Effect<Store.StoreShape, never, Scope.Scope> =>
+  Effect.map(Layer.build(Store.layer.pipe(Layer.provide(Store.ports(Cache.over(writer(storage)))))), (context) =>
+    Context.get(context, Store.Store),
+  )
 
 const counter = Route.define({
   id: "counter",
@@ -58,32 +62,65 @@ const counter = Route.define({
 })
 const url = new URL("https://app.test/")
 
-it("sets and updates by key, typed by it", () =>
+it("sets and updates by key, typed by it, over the app's storage", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const kept = new Map<string, unknown>()
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: counter }]) }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Store.layer.pipe(Layer.provideMerge(Store.ports(keeping(kept)))),
-            Navigation.layerMemory(url.href),
-          ),
+      const storage = yield* shared
+      // Its services last as long as the test, not only while the router is made.
+      const services = yield* Layer.build(
+        Layer.mergeAll(
+          Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.over(writer(storage))))),
+          Navigation.layerMemory(url.href),
         ),
+      )
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: counter }]) }).pipe(
+        Effect.provide(services),
       )
       yield* router.firstScreen
       const key = yield* counter.cacheKeyEffect({ params: {}, url })
       yield* router.store.set(key, 5)
       yield* router.store.update(key, (n) => n + 1)
-      expect(kept.get(key.name)).toBe(6)
+      expect(Option.getOrNull(router.store.peek(key.name))?.data).toBe(6)
       // Another contract under the same name is refused: a defect, nothing written.
       const other = Store.key(key.name, Schema.String)
       const exit = yield* Effect.exit(router.store.set(other, "six"))
       expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("InvalidCacheWrite")
-      expect(kept.get(key.name)).toBe(6)
+      // Its versions are the framework's, kept in the app's storage.
+      expect(HashMap.size(yield* Ref.get(storage.kept))).toBeGreaterThan(0)
     }).pipe(Effect.scoped, Effect.provide(headless)),
   ))
 
-const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }: Cache.Landed): Cache.Landed => ({
+it("draws what another writer kept, and lets go of what it changed, and only that", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const storage = yield* shared
+      const key = Store.key("lesson", Schema.String)
+      const here = yield* storeOver(storage)
+      const there = yield* storeOver(storage)
+      // Both listen before anything is written.
+      yield* Effect.sleep("1 millis")
+      const lesson = (value: string, force: boolean) => ({
+        staleMillis: 60_000,
+        force,
+        schema: Schema.String,
+        load: Effect.succeed(value),
+      })
+      yield* here.read(key.name, lesson("here", false))
+      yield* there.read(key.name, lesson("there", true))
+      // `here` holds a value whose version moved in the storage: it lets go of it.
+      const held = yield* Effect.sync(() => here.peek(key.name)).pipe(
+        Effect.repeat({ until: Option.isNone, schedule: Schedule.recurs(100) }),
+      )
+      expect(Option.isNone(held)).toBe(true)
+      // What `there` wrote itself it does not hear back: it still holds it.
+      expect(Option.getOrNull(there.peek(key.name))?.data).toBe("there")
+      // The next read finds what `there` wrote, in the storage.
+      const read = yield* here.read(key.name, lesson("network", false))
+      expect({ data: read.data, source: read.source }).toEqual({ data: "there", source: "stored" })
+    }).pipe(Effect.scoped, Effect.provide(headless)),
+  ))
+
+const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }: Landed): Landed => ({
   data,
   keep,
   storable,
@@ -93,16 +130,18 @@ const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }
   builtFrom,
 })
 
-const adapter = (resultOf: (answer: Cache.Landed, landing: Cache.Landing) => Cache.Landed) =>
+// A `Cache` whose sessions change what a commit answers: the SSR boundary ships what
+// the answer says the read observed.
+const adapter = (resultOf: (answer: Landed, landing: Landing) => Landed) =>
   Layer.effect(
-    Cache.Cache,
-    Effect.map(Cache.Cache, (base) => ({
+    CacheService,
+    Effect.map(CacheService, (base) => ({
       ...base,
       current: () => {
         const current = base.current()
         return {
           ...current,
-          commit: (...args: Parameters<Cache.CacheSession["commit"]>) =>
+          commit: (...args: Parameters<CacheSession["commit"]>) =>
             Effect.map(
               current.commit(...args),
               Option.map((answer) => resultOf(answer, args[2])),
@@ -113,9 +152,9 @@ const adapter = (resultOf: (answer: Cache.Landed, landing: Cache.Landing) => Cac
   ).pipe(Layer.provide(Cache.none))
 
 it.each([
-  { name: "direct dependencies from the adapter", cache: adapter(publicResult), queries: ["source"] },
+  { name: "direct dependencies from the answer", cache: adapter(publicResult), queries: ["source"] },
   {
-    name: "transitive observations from a public adapter",
+    name: "transitive observations the answer tells",
     cache: adapter((answer, landing) => ({
       ...publicResult(answer),
       inputs: landing.inputs ?? [...landing.reads.keys()],

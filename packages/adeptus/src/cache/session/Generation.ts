@@ -1,7 +1,7 @@
 import { Context, Effect, HashMap, Layer, Option, PubSub, Ref } from "effect"
 import type { Scope } from "effect"
 import type { Clock, Random } from "effect"
-import type { KeyValueStore, Persistence } from "effect/persistence"
+import type { CacheStorageShape } from "../../core/cache/CacheStorage"
 import type { CacheEntrySnapshot, CacheSession, CacheShape } from "../../core/cache/CachePort"
 import type { LoadSession } from "../../core/loads/Loads"
 import type { Codec, ExpiryBatch } from "../../core/cache/CacheContract"
@@ -10,26 +10,28 @@ import * as Contracts from "./Contracts"
 import { dependentsOf, retainedInputs } from "./Dependencies"
 import * as Entries from "./Entries"
 import * as Expiry from "./Expiry"
+import * as Heard from "./Heard"
 import { ending, fits, fitting, remaining } from "./Held"
 import * as Landings from "./Landings"
 import * as Lookups from "./Lookups"
 import * as Mutations from "./Mutations"
-import * as Durable from "../Persistence"
+import * as Durable from "./Durable"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
 import { transferOperation } from "../../core/journal/OperationEnvelope"
 import { SessionInputs, type Retention } from "./Inputs"
 
-// One session's cache, put together: its entries in memory (`Entries`) and what forgets
-// them (`Collection`), their contracts (`Contracts`), reads (`Lookups`), load answers
-// (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a
+// One session's cache, put together over its part of the storage port (`Durable`): its
+// entries in memory (`Entries`) and what forgets them (`Collection`, and `Heard` for
+// what another writer changed), their contracts (`Contracts`), reads (`Lookups`), load
+// answers (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a
 // service of the session, read from its requirements and built by its layer here and
 // only here: one can be taken out or replaced without touching the ones that use it.
 
 interface Services {
   readonly clock: Clock.Clock
-  readonly kvs: KeyValueStore.KeyValueStore
-  readonly persistence: Persistence.Persistence["Service"]
+  /** The storage port the session keeps what outlives memory in. */
+  readonly storage: CacheStorageShape
   readonly random: Random.Random
   readonly consumers: ReadonlySet<(key: string) => boolean>
   readonly changed: PubSub.PubSub<string>
@@ -51,16 +53,16 @@ export type Generation = CacheSession &
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
 export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   identity: string,
-  { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services,
+  { clock, storage, random, consumers, changed, batches, loads, retention }: Services,
 ): Effect.fn.Return<Generation, never, Scope.Scope> {
   const session = yield* Layer.build(
-    Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
+    Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
       Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
       Layer.provideMerge(Entries.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads, retention }),
-          Durable.layer(identity, kvs, persistence, random),
+          Durable.layer(identity, storage, clock, random),
         ),
       ),
     ),

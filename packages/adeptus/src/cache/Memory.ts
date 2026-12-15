@@ -1,6 +1,6 @@
 import { Clock, Effect, Exit, MutableRef, Option, PubSub, Random, Scope, Semaphore } from "effect"
-import { KeyValueStore, Persistence } from "effect/persistence"
 import type { CacheShape } from "../core/cache/CachePort"
+import { CacheStorage } from "../core/cache/CacheStorage"
 import type { LoadSession } from "../core/loads/Loads"
 import * as Generation from "./session/Generation"
 import type { Retention } from "./session/Inputs"
@@ -19,9 +19,10 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> =>
   Option.fromUndefinedOr(inspections.get(cache))
 
 /**
- * The `Cache` that keeps what it holds in memory, and behind memory in the
- * `KeyValueStore` the Layer chooses (memory, or a storage of the platform, as
- * `web/WebStore` gives), with the times each response allowed.
+ * The framework's `Cache`: what it holds in memory, and behind memory in the
+ * `CacheStorage` the Layer chooses (memory, a storage of the platform, or the app's
+ * own), with the times each response allowed. Versions, locks, contracts and expiry
+ * are its own, over that port.
  *
  * - What is held lives in one `Ref`, changed atomically. Every write, expiry and
  *   invalidation moves its clock; a load's answer is written only if neither its key
@@ -39,16 +40,15 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> =>
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   loads: () => Pick<LoadSession, "loading" | "size">,
   retention: Retention,
-): Effect.fn.Return<CacheShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> {
+): Effect.fn.Return<CacheShape, never, Scope.Scope | CacheStorage> {
   const clock = yield* Clock.Clock
   const scope = yield* Scope.Scope
-  const kvs = yield* KeyValueStore.KeyValueStore
-  const persistence = yield* Persistence.Persistence
+  const storage = yield* CacheStorage
   const random = yield* Random.Random
   const consumers = new Set<(key: string) => boolean>()
   const changed = yield* PubSub.unbounded<string>()
   const batches = yield* PubSub.unbounded<ExpiryBatch>()
-  const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }
+  const shared = { clock, storage, random, consumers, changed, batches, loads, retention }
   const acquire = Effect.fnUntraced(function* (id: string) {
     const child = yield* Scope.fork(scope)
     const service = yield* Generation.open(id, shared).pipe(
