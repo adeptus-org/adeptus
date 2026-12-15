@@ -32,6 +32,7 @@ describe("part tags", () => {
     ["NumberInput", "Control", "input"],
     ["OtpInput", "Control", "input"],
     ["PasswordInput", "Control", "input"],
+    ["Field", "Control", "input"],
   ] as const)("%s.%s renders <%s>", async (name, part, tag) => {
     const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
     expect(drawn?.tag).toBe(tag)
