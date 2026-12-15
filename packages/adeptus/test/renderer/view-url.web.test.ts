@@ -7,7 +7,7 @@ import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
 import type { ViewTools } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -70,7 +70,7 @@ it("in a screen updated in place, its template and its tools read the address it
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       const heading = () => root.querySelector("h1")
       yield* Effect.promise(() => expect.poll(() => heading()?.textContent).toBe("none"))
       const element = heading()
@@ -150,7 +150,7 @@ it("a layout that stays reads the address of the page now under it, and hears th
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       const layout = () => root.querySelector<HTMLElement>("[data-at]")
       yield* Effect.promise(() => expect.poll(() => layout()?.dataset.at).toBe("/one"))
       const element = layout()

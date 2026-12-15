@@ -65,7 +65,7 @@ class Cart extends Context.Service<
       const shop = yield* Shop
       return {
         linkTo: (sku: string) => shop.tree.href(product, { sku }),
-        showing: Effect.sync(() => shop.snapshot().screen.routeId),
+        showing: Effect.map(shop.state, (state) => state.screen.routeId),
       }
     }),
   )
@@ -143,7 +143,7 @@ it("mounts two routers of one tree and a third in one graph, each over its own h
       yield* shop.navigate("/")
       yield* shows(roots.shop, "shop home")
       expect(yield* cart.showing).toBe("home")
-      expect(mirror.snapshot().screen.routeId).toBe("product")
+      expect(Context.get(context, Mirror.Drawing).snapshot().screen.routeId).toBe("product")
 
       // Closed, every mount empties its root and what its loaders held is let go.
       expect(released).toEqual([])
@@ -163,13 +163,16 @@ it("in the core too: two routers of one tree, one graph, each over its own histo
       ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, headless)))
       const scope = yield* Scope.make()
       const context = yield* Layer.buildWithScope(graph, scope)
-      const shop = Context.get(context, Shop)
       const mirror = Context.get(context, Mirror)
-      yield* shop.firstScreen
-      yield* mirror.firstScreen
-      expect([shop.snapshot().screen.routeId, mirror.snapshot().screen.routeId]).toEqual(["product", "home"])
+      yield* Context.get(context, Shop.FirstScreen).firstScreen
+      yield* Context.get(context, Mirror.FirstScreen).firstScreen
+      const shown = () => [
+        Context.get(context, Shop.Drawing).snapshot().screen.routeId,
+        Context.get(context, Mirror.Drawing).snapshot().screen.routeId,
+      ]
+      expect(shown()).toEqual(["product", "home"])
       yield* mirror.navigate("/products/bcd")
-      expect([shop.snapshot().screen.routeId, mirror.snapshot().screen.routeId]).toEqual(["product", "product"])
+      expect(shown()).toEqual(["product", "product"])
       const bought: string = yield* mirror.act(product, "buy", "/products/bcd")
       expect(bought).toBe("bought bcd")
       yield* Scope.close(scope, Exit.void)
@@ -194,15 +197,87 @@ it("takes only its own tree's actions, and asks for what its loaders need", () =
   // Each router's Layer asks for what its loaders need, besides its history, store and session.
   expectTypeOf(Shop.layer).toExtend<
     Layer.Layer<
-      Shop,
+      Router.Faces<Shop>,
       unknown,
       Price | Navigation.Navigation | Store.Ports | Session.SessionIdentity | Renderer.Renderer
     >
   >()
   expectTypeOf(Admin.layer).toExtend<
-    Layer.Layer<Admin, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity | Renderer.Renderer>
+    Layer.Layer<
+      Router.Faces<Admin>,
+      unknown,
+      Navigation.Navigation | Store.Ports | Session.SessionIdentity | Renderer.Renderer
+    >
   >()
   // @ts-expect-error Without Price the shop is not whole.
   const whole: Layer.Layer<Shop, unknown, Navigation.Navigation | Store.Ports | Session.SessionIdentity> = Shop.layer
   expect(whole).toBe(Shop.layer)
+})
+
+it("gives app code its Navigator alone, and its renderer's and host's faces under keys of their own", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const context = yield* Layer.buildWithScope(
+        Shop.layer.pipe(
+          Layer.provide(Navigation.layerMemory("https://shop.test/products/a")),
+          Layer.provide(Price.held([])),
+          Layer.provide(Layer.merge(layerMemory, headless)),
+        ),
+        scope,
+      )
+      const shop = Context.get(context, Shop)
+      // What `yield* Shop` gives reads and moves the router, and nothing a renderer or a host uses.
+      expect(Object.keys(shop).sort()).toEqual(
+        [
+          "act",
+          "back",
+          "block",
+          "changes",
+          "forward",
+          "navigate",
+          "preload",
+          "reload",
+          "state",
+          "store",
+          "submit",
+          "tree",
+          "urlAt",
+        ].sort(),
+      )
+      expect(shop).not.toHaveProperty("snapshot")
+      expect(shop).not.toHaveProperty("firstScreen")
+      expect([Shop.Drawing.key, Shop.FirstScreen.key]).toEqual([
+        "test/identity/Shop/Drawing",
+        "test/identity/Shop/FirstScreen",
+      ])
+      // The other two, each under its own key, are of the same router.
+      yield* Context.get(context, Shop.FirstScreen).firstScreen
+      expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("product")
+      yield* shop.navigate("/")
+      expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("home")
+      expect((yield* shop.state).screen.routeId).toBe("home")
+      // A router's faces are its own: the mirror's keys are not the shop's.
+      expect(Context.getOption(context, Mirror.Drawing)._tag).toBe("None")
+      yield* Scope.close(scope, Exit.void)
+    }),
+  ))
+
+it("types each face by the key that gives it", () => {
+  const appCode = Effect.gen(function* () {
+    const shop = yield* Shop
+    // @ts-expect-error The Navigator has no snapshot: it is the renderer's.
+    shop.snapshot
+    // @ts-expect-error Nor the first screen: it is the host's.
+    shop.firstScreen
+    return yield* shop.state
+  })
+  expectTypeOf(appCode).toExtend<Effect.Effect<unknown, never, Shop>>()
+  const renderer = Effect.map(Shop.Drawing, (drawing) => drawing.snapshot().screen.routeId)
+  expectTypeOf(renderer).toExtend<Effect.Effect<"home" | "product" | null, never, Router.DrawingOf<Shop>>>()
+  const host = Effect.flatMap(Shop.FirstScreen, (firstScreen) => firstScreen.firstScreen)
+  expectTypeOf(host).toExtend<Effect.Effect<void, never, Router.FirstScreenOf<Shop>>>()
+  // @ts-expect-error The shop's Drawing is not the admin's.
+  const crossed: Effect.Effect<unknown, never, Router.DrawingOf<Admin>> = renderer
+  expect(crossed).toBe(renderer)
 })

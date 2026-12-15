@@ -57,9 +57,20 @@ import type { Committed, DocumentLoad, LoadErrorData, OriginError, RouterState, 
 import type { AnyRoute, ErrorOf, AsLayout, RouteTree } from "../route/Route"
 
 export type { LevelRead }
-export type { Drawing, FirstScreenHost, NavigateHistory, Navigator, RouterOf, RouterOptions } from "./RouterTypes"
+export type {
+  Drawing,
+  DrawingOf,
+  FirstScreenHost,
+  Faces,
+  FirstScreenOf,
+  NavigateHistory,
+  Navigator,
+  NavigatorOf,
+  RouterOf,
+  RouterOptions,
+} from "./RouterTypes"
 import type * as Types from "./RouterTypes"
-import type { RouterOf, RouterOptions } from "./RouterTypes"
+import type { DrawingOf, Faces, FirstScreenOf, NavigatorOf, RouterOf, RouterOptions } from "./RouterTypes"
 
 /** A router: its three faces, `Navigator` for app code, `Drawing` for a renderer and
  * `FirstScreenHost` for a server.
@@ -462,9 +473,12 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
 
 /**
  * A router with an identity of its own in the graph: a service class, typed by its
- * tree, that whoever needs it asks for (`yield* Shop`) without its pages. Two routers
- * of one graph have two ids, of one tree or of two. `layer` builds it on its own, with
- * nothing drawing it (a test, a process with no document); on the web,
+ * tree, that whoever needs it asks for (`yield* Shop`) without its pages, and that
+ * gives its `Navigator` alone. What a renderer draws it through (`Shop.Drawing`) and
+ * what a host waits on for its first screen (`Shop.FirstScreen`) are keys of their
+ * own, provided beside it by the same Layer. Two routers of one graph have two ids,
+ * of one tree or of two. `layer` builds it on its own, with nothing drawing it (a
+ * test, a process with no document); on the web,
  * `WebRouter.define({ router: Shop, pages })` mounts it with its views.
  *
  * @since 0.1.0
@@ -477,20 +491,63 @@ export interface ServiceClass<
   Services,
   Reads,
   Layouts extends AnyRoute,
-> extends Context.ServiceClass<Self, Id, RouterOf<Rt, Services, Reads, Layouts>> {
+> extends Context.ServiceClass<Self, Id, NavigatorOf<Rt, Services, Reads, Layouts>> {
   /** Its routes, each at its path. */
   readonly tree: RouteTree<Rt, Services, Reads, Layouts>
-  /** The router on its own, closed with the Layer's scope. */
+  /** Its renderer's face (`Drawing`): the state inside a commit, what a link and a
+   * resource show, and fibers as long as the screen. Keyed `<id>/Drawing`. */
+  readonly Drawing: Context.Service<DrawingOf<Self>, Types.Drawing<Rt | AsLayout<Layouts>>>
+  /** Its server's face (`FirstScreenHost`): its first screen, and where it was led
+   * instead. Keyed `<id>/FirstScreen`. */
+  readonly FirstScreen: Context.Service<FirstScreenOf<Self>, Types.FirstScreenHost>
+  /** The router on its own, closed with the Layer's scope: its three faces. */
   readonly layer: Layer.Layer<
-    Self,
+    Faces<Self>,
     InvalidRoutes,
     Navigation | Cache | InFlight | SessionIdentity | Renderer | Services
   >
 }
 
+/** The keys of a router's faces besides its own class: the two it carries. */
+type OtherFaces<Self, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> = Pick<
+  ServiceClass<Self, string, Rt, Services, Reads, Layouts>,
+  "Drawing" | "FirstScreen"
+>
+
+/** App code's face of a router, and nothing else of it. */
+const appFaceOf = <Rt extends AnyRoute, Tree extends RouteTree<Rt>>(
+  router: Types.Router<Rt, Tree>,
+): Types.Navigator<Rt, Tree> => ({
+  tree: router.tree,
+  state: router.state,
+  changes: router.changes,
+  navigate: router.navigate,
+  preload: router.preload,
+  back: router.back,
+  forward: router.forward,
+  urlAt: router.urlAt,
+  reload: router.reload,
+  block: router.block,
+  submit: router.submit,
+  act: router.act,
+  store: router.store,
+})
+
+/** A router's three faces, each under its key: what its Layer, or a host's, provides. */
+export const facesOf = <Self, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+  service: Context.Key<Self, NavigatorOf<Rt, Services, Reads, Layouts>>,
+  keys: OtherFaces<Self, Rt, Services, Reads, Layouts>,
+  router: RouterOf<Rt, Services, Reads, Layouts>,
+): Context.Context<Faces<Self>> =>
+  Context.make(service, appFaceOf(router)).pipe(
+    Context.add(keys.Drawing, router),
+    Context.add(keys.FirstScreen, router),
+  )
+
 /**
  * Declares a router as a service class of its own, named `id` and typed by its tree:
- * the `ServiceClass` whoever needs the router asks for, with its `tree` and a `layer`
+ * the `ServiceClass` whoever needs the router asks for, with its `tree`, the keys of
+ * its renderer's face (`Drawing`) and its server's (`FirstScreen`), and a `layer`
  * that builds it on its own.
  *
  * @example
@@ -516,10 +573,16 @@ export const Service =
     id: Id,
     tree: RouteTree<Rt, Services, Reads, Layouts>,
   ): ServiceClass<Self, Id, Rt, Services, Reads, Layouts> => {
-    const Base = Context.Service<Self, RouterOf<Rt, Services, Reads, Layouts>>()(id)
+    const Base = Context.Service<Self, NavigatorOf<Rt, Services, Reads, Layouts>>()(id)
+    const Drawing = Context.Service<DrawingOf<Self>, Types.Drawing<Rt | AsLayout<Layouts>>>(`${id}/Drawing`)
+    const FirstScreen = Context.Service<FirstScreenOf<Self>, Types.FirstScreenHost>(`${id}/FirstScreen`)
     return class extends Base {
       static readonly tree = tree
-      static readonly layer = /*#__PURE__*/ Layer.effect(Base, make({ routes: tree }))
+      static readonly Drawing = Drawing
+      static readonly FirstScreen = FirstScreen
+      static readonly layer = /*#__PURE__*/ Layer.effectContext(
+        Effect.map(make({ routes: tree }), (router) => facesOf(Base, { Drawing, FirstScreen }, router)),
+      )
     }
   }
 
@@ -531,3 +594,25 @@ export const Service =
  * @category Navigation
  */
 export const Router = { make, Service }
+
+export declare namespace Router {
+  /** What a router's Layer provides: its `Navigator` under its own class (`Self`), its
+   * `Drawing` and its `FirstScreenHost` under the keys it carries.
+   *
+   * @since 0.1.0
+   * @category Navigation
+   */
+  export type Faces<Self> = Types.Faces<Self>
+  /** The identity in the graph of the router `Self`'s renderer face: `Self.Drawing`.
+   *
+   * @since 0.1.0
+   * @category Navigation
+   */
+  export type DrawingOf<Self> = Types.DrawingOf<Self>
+  /** The identity in the graph of the router `Self`'s host face: `Self.FirstScreen`.
+   *
+   * @since 0.1.0
+   * @category Navigation
+   */
+  export type FirstScreenOf<Self> = Types.FirstScreenOf<Self>
+}

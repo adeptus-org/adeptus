@@ -14,7 +14,7 @@ import * as KeyedLock from "../../src/core/loads/KeyedLock"
 import { ServerRouter } from "../../src/server"
 import { WebRouter } from "../../src/web"
 import { valueQuery } from "../support/value-query"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 import { layerMemory, testCache } from "../support/defaults"
 import * as Caches from "../../src/cache"
@@ -66,7 +66,7 @@ it("an element says it is pending after `pendingAfter` on the app's clock, not t
           ),
           scope,
         )
-        const router = yield* site.router.pipe(Effect.provide(built))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(built))
         yield* drain
         const going = yield* Effect.forkChild(router.navigate("/slow"))
         yield* drain
@@ -339,7 +339,7 @@ it("a view is told of its action when that changes, and not of changes elsewhere
           ),
           scope,
         )
-        const router = yield* site.router.pipe(Effect.provide(built))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(built))
         yield* drain
         while (router.snapshot().screen._tag !== "Ready") yield* Effect.yieldNow
         yield* drain

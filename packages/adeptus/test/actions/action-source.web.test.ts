@@ -6,7 +6,7 @@ import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { WebRouter } from "../../src/web"
 import type { SubmitStatus } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"
@@ -62,7 +62,7 @@ it("marks the button that sent an action, and only it, while it runs and when it
           ),
         ),
       )
-      const router = yield* Effect.provide(site.router, context)
+      const router = yield* Effect.provide(wholeRouter(site.router), context)
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       const data = new FormData()
       data.set("intent", "favorite")
@@ -133,7 +133,7 @@ it("emits Succeeded with input and result on both submitState and actionState, i
           ),
         ),
       )
-      const router = yield* Effect.provide(site.router, context)
+      const router = yield* Effect.provide(wholeRouter(site.router), context)
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
 
       // First run

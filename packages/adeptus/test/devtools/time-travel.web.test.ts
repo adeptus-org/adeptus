@@ -11,7 +11,7 @@ import * as ScreenOverrides from "../../src/dom/outlet/ScreenOverrides"
 import { scopedInspection } from "../../src/dom/Inspection"
 import { Page, WebRouter } from "../../src/web"
 import * as PastScreen from "../../src/web/PastScreen"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 
 it("does not recreate a custom root or expose private fields and active elements in the past", () =>
   Effect.runPromise(
@@ -96,7 +96,7 @@ it("replays the earlier DOM without a second render, live refs, duplicate IDs or
             Layer.provide(Layer.merge(Session.anonymous, inspector)),
           ),
         )
-        const router = Context.get(runtime, app.router)
+        const router = routerIn(runtime, app.router)
         yield* router.firstScreen
         const initial = events.find((event) => event._tag === "NavigationEnded")!
         yield* router.navigate("/?tab=daily")

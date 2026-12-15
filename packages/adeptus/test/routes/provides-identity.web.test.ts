@@ -6,7 +6,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Session } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { drawsNothing, headless } from "../support/headless"
 
@@ -84,7 +84,7 @@ it.each([
             headless,
           ),
         )
-        const router = yield* site.router.pipe(Effect.provide(mounted.context))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
         yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
         yield* Effect.exit(router.navigate("/shop/item?tab=b"))
         yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(drawings))
@@ -168,7 +168,7 @@ it("a page Layer follows decoded params even when the data query stays the same"
     ),
   )
   try {
-    const router = Context.get(mounted.context, site.router)
+    const router = routerIn(mounted.context, site.router)
     await Effect.runPromise(router.firstScreen)
     expect(root.textContent).toBe("1")
     const original = root.querySelector("span")

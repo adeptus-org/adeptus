@@ -830,7 +830,7 @@ export const extending: Article = {
     {
       id: "renderer",
       title: "Draw with another renderer",
-      body: "A `ViewRenderer` mounts the views of a screen into the outlet. It registers synchronous drawing with `router.subscribeRenderer(draw)`: its result says whether it drew, and a failure it returns fails the commit as a defect of that navigation. `router.forScreen(effect)` runs work that lives as long as the screen, `router.retryResource(key)` re-reads one resource, and `router.urlAt(delta)` reads the history around the current entry. A custom history adapter awaits `commit.render` to decide scrolling: preserve it on `reused`, apply the destination's policy on `replaced`, and leave it to the winner on `superseded`.",
+      body: "A `ViewRenderer` mounts the views of a screen into the outlet. It draws from the router's `Drawing`, a key of its own beside the router's service (`yield* AppRouter.Drawing`), which app code never needs. It registers synchronous drawing with `drawing.subscribeRenderer(draw)`: its result says whether it drew, and a failure it returns fails the commit as a defect of that navigation. `drawing.forScreen(effect)` runs work that lives as long as the screen, `drawing.retryResource(key)` re-reads one resource, and `router.urlAt(delta)` reads the history around the current entry. A custom history adapter awaits `commit.render` to decide scrolling: preserve it on `reused`, apply the destination's policy on `replaced`, and leave it to the winner on `superseded`.",
     },
     {
       id: "reference",

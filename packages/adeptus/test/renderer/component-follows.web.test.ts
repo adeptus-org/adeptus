@@ -9,7 +9,7 @@ import { describe as describeTemplate, type Child } from "../../src/renderer/tem
 import { mountDescription } from "../../src/renderer/template/TemplateDom"
 import { ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
@@ -171,7 +171,7 @@ it("saved: the action sends the draft and takes it away, and nothing shows the l
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => itemsOf(root)).toEqual(["a", "b", "c"]))
       root.querySelector<HTMLButtonElement>("[data-rotate]")!.click()
       yield* Effect.promise(() => expect.poll(() => summaryOf(root)).toBe("b c a"))
@@ -249,7 +249,7 @@ it("a component inside another, both following one ref: each is drawn once for a
       const mounted = yield* built(
         Layer.provide(WebRouter.layer(site, { root }).pipe(Layer.provide(platformAt("https://app.test/c"))), headless),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-outer]")?.textContent).toBe("count 0: 0"))
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") throw new Error("expected a ready screen")
@@ -320,7 +320,7 @@ it("in a region's kept branch, a component keeps what its refs hold now when its
       const mounted = yield* built(
         Layer.provide(WebRouter.layer(site, { root }).pipe(Layer.provide(platformAt("https://app.test/p"))), headless),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-count]")?.textContent).toBe("0"))
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") throw new Error("expected a ready screen")

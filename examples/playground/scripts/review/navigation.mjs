@@ -29,10 +29,11 @@ before(async () => {
             code.replace(
               "const router = yield* AppRouter",
               `const router = yield* AppRouter
+        const probeDrawing = yield* AppRouter.Drawing
         window.navProbe = {
-          state: () => router.snapshot(),
-          subscribe: router.subscribe,
-          subscribeRenderer: draw => router.subscribeRenderer(state => ProbeResult.try(() => draw(state))),
+          state: () => probeDrawing.snapshot(),
+          subscribe: probeDrawing.subscribe,
+          subscribeRenderer: draw => probeDrawing.subscribeRenderer(state => ProbeResult.try(() => draw(state))),
           run: url => Effect.runPromise(router.navigate(url).pipe(Effect.match({
              onFailure: e => ({ outcome: e._tag, reason: e.reason }), onSuccess: v => ({ outcome: v._tag, href: v.href })
           }))),

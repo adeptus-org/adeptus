@@ -5,7 +5,7 @@ import { expect, it } from "vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -59,7 +59,7 @@ it("a page kept across another search redraws its frame with it, and stays as it
           ),
           scope,
         )
-        const router = yield* site.router.pipe(Effect.provide(built))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(built))
         yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
         expect(host.querySelector(".frame h1")?.textContent).toBe("tab a")
         const input = inputs[0]!

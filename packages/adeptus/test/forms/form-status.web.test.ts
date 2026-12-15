@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 // A component follows a form by its FormAction contract: the latest run, on the page
 // shown, of the action a page or layout declares with it.
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import * as Caches from "../../src/cache"
 import { Page, RouterStatus, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 import { headless } from "../support/headless"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
@@ -61,7 +61,7 @@ it("follows the run of the action declared with a contract, whatever its intent"
     return data
   }
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     expect(shown()).toBe("Idle")
     const submission = Effect.runFork(router.submit("/", send("retitle")))

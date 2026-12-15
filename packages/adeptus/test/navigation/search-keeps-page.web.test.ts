@@ -6,7 +6,7 @@ import { expect, it } from "vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -48,7 +48,7 @@ it("keeps the page, its field and its focus when only the query its data reads c
       const mounted = yield* built(
         Layer.provide(WebRouter.layer(site, { root }).pipe(Layer.provide(navigation())), headless),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => root.querySelector("p")?.textContent).toBe("results for x"))
       const field = root.querySelector("input")!
       field.value = "keep me"
@@ -90,7 +90,7 @@ it("tells a page kept across a new query the store key of its new data", () =>
       const mounted = yield* built(
         Layer.provide(WebRouter.layer(site, { root }).pipe(Layer.provide(navigation())), headless),
       )
-      const app = yield* site.router.pipe(Effect.provide(mounted.context))
+      const app = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => drawn.length).toBe(1))
       yield* app.navigate("/search?q=a")
       const key = search.cacheKey({ params: {}, search: { q: "a" }, url: new URL("https://app.test/search?q=a") })

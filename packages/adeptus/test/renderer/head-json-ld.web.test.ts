@@ -108,7 +108,7 @@ it("adopts the server's scripts and keeps them the screen's as the browser navig
   const adopted = document.head.querySelector('script[type="application/ld+json"]')
   const running = await start(site, { root: "#host", hydrate: true, navigation: Navigation.layerMemory(url) })
   try {
-    await Effect.runPromise(running.router.firstScreen)
+    await running.firstScreen()
     expect(structured(document.head)).toHaveLength(2)
     expect(document.head.querySelector('script[type="application/ld+json"]')).toBe(adopted)
     await running.navigate("/p/desk")

@@ -986,7 +986,7 @@ export const tree = Route.tree([
     {
       id: "register-views",
       title: "Draw each route",
-      body: "`Router.Service` names the tree as an Effect service. `WebRouter.define` takes it and one entry in `pages` for every route ID in the tree—including layouts and redirect routes—with its `views` and optional `head`. App-wide `screens` sit beside `pages`. The generated entries accept the result as they accept `App.define`'s.",
+      body: "`Router.Service` names the tree as an Effect service: `yield* Projects` gives app code the router's `Navigator` (its state, `navigate`, `act`, `block` and store), and its renderer's and host's faces are keys of their own, `Projects.Drawing` and `Projects.FirstScreen`. `WebRouter.define` takes it and one entry in `pages` for every route ID in the tree—including layouts and redirect routes—with its `views` and optional `head`. App-wide `screens` sit beside `pages`. The generated entries accept the result as they accept `App.define`'s.",
       file: "src/app.ts",
       code: `import { Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"

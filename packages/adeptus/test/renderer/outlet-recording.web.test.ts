@@ -13,7 +13,7 @@ import { recording } from "../../src/dom/outlet/OutletRecording"
 import { ScreenInspection } from "../../src/dom/outlet/ScreenInspection"
 import { Page, WebRouter } from "../../src/web"
 import { testCache } from "../support/defaults"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 
 type Draw = Extract<RouterEvent, { readonly _tag: "RenderPhaseRecorded" }>
 
@@ -92,7 +92,7 @@ it("names the page and layout resources that arrived and counts only template bi
             Layer.provide(Layer.merge(Session.anonymous, inspector)),
           ),
         )
-        const router = Context.get(runtime, app.router)
+        const router = routerIn(runtime, app.router)
         yield* router.firstScreen
         const button = root.querySelector("button")
         expect(button).not.toBeNull()
@@ -263,7 +263,7 @@ it("connects a submit to the published draw through the exact expiration and ref
             Layer.provide(Layer.merge(Session.anonymous, inspection)),
           ),
         )
-        const router = Context.get(runtime, app.router)
+        const router = routerIn(runtime, app.router)
         yield* router.firstScreen
         expect(root.textContent).toBe("0")
         const form = new FormData()

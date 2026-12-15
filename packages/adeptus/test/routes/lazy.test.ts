@@ -6,7 +6,7 @@ import type { AnyRoute, RouterService } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
 import type { Definition, Draw } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -44,7 +44,7 @@ const mount = <Routes extends AnyRoute, Services, Reads, Layouts extends AnyRout
       ),
       scope,
     )
-    const router: RouterService<AnyRoute> = yield* Effect.provide(app.router, context)
+    const router: RouterService<AnyRoute> = yield* Effect.provide(wholeRouter(app.router), context)
     yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
     return { host, memory, router, close: Scope.close(scope, Exit.void) }
   })

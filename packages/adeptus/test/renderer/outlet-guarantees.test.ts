@@ -10,7 +10,7 @@ import { renderer as templateRenderer } from "../../src/renderer/template"
 import { Motion, WebRouter } from "../../src/web"
 import type { ViewProps, ViewTools } from "../../src/web"
 import { install } from "../../src/web/MotionSheet"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -115,7 +115,7 @@ it("tells a page of its content only when that changed, as a layout is", () =>
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(app.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(app.context))
       yield* Effect.promise(() => expect.poll(() => tools.length).toBe(1))
       // An action runs and ends: the router's state changes, the page's content does not.
       yield* router.act(route, "save", "/p")
@@ -165,7 +165,7 @@ it("leaves a page whose onUpdate failed without retrying the same content during
         const context = yield* Layer.build(
           WebRouter.layer(site, { root }).pipe(Layer.provide(platform), Layer.provide(headless)),
         )
-        const router = yield* site.router.pipe(Effect.provide(context))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(context))
         yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("first"))
         const key = origin.cacheKey({ params: {}, url })
         yield* router.store.update(key, () => "broken")
@@ -217,7 +217,7 @@ it("ends what a page subscribed to when its view throws while it is mounted", ()
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(app.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(app.context))
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       // Another reader of the same state, called after the outlet: by then the view
       // that failed is not on screen, and nothing of it listens.
@@ -271,7 +271,7 @@ it("ends what a page subscribed to when its frame throws around it", () =>
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(app.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(app.context))
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       const seen: Array<boolean | undefined> = []
       router.subscribe((state) => {
@@ -406,7 +406,7 @@ it("moves a screen in the document the outlet draws in", () =>
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(app.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(app.context))
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       yield* router.navigate("/next")
       expect(types).toEqual([["fade-in-77"]])

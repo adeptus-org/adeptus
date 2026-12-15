@@ -12,7 +12,7 @@ async function mountClient() {
   if (!root || !served) throw new Error("Missing server-rendered market summary.")
 
   const running = await start(app, { root, hydrate: true, cache: Cache.memory, provide: marketClient })
-  await Effect.runPromise(running.router.firstScreen)
+  await running.firstScreen()
   if (root.firstElementChild !== served || root.dataset.route !== detail.id) {
     throw new Error("The Outlet did not mount the server-rendered market summary.")
   }

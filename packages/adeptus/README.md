@@ -521,7 +521,7 @@ An Effect loader can override `key` when the URL and the data vary independently
 
 Low-level `Store.read` calls in `@adeptus/core/advanced` take a `DataKey`. For a query, get it with `yield* query.keyOfEffect(args)`. Use `page.dataKey` for the current load. The standalone `route.cacheKey` helpers require an explicit `id` because a descriptor can belong to multiple trees.
 
-Use `router.subscribe(listener)` to observe commits. A renderer registers synchronous drawing with `router.subscribeRenderer(draw)`. A drawing failure fails the commit. An observer failure is reported separately.
+`yield* AppRouter` gives app code the router's `Navigator`: its `state` and `changes`, `navigate`, `preload`, `back`, `forward`, `block`, `submit`, `act` and `store`. A renderer reads what it draws from `yield* AppRouter.Drawing`, and a host waits for the first screen with `yield* AppRouter.FirstScreen`. `WebRouter.layer` and `AppRouter.layer` provide all three. Observe commits with `router.changes`, or `drawing.subscribe(listener)` from the `Drawing`. A renderer registers synchronous drawing with `drawing.subscribeRenderer(draw)`. A drawing failure fails the commit. An observer failure is reported separately.
 
 ## Local component state
 

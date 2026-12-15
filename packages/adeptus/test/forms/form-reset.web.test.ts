@@ -38,7 +38,7 @@ async function mount() {
     await app.dispose()
     root.remove()
   })
-  await Effect.runPromise(app.router.firstScreen)
+  await app.firstScreen()
   const submit = (source: Element, wait = "no") => {
     const form = new FormData()
     form.set("intent", "save")

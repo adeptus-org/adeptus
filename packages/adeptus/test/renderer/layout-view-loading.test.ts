@@ -6,7 +6,7 @@ import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
 import type { Draw } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -50,7 +50,7 @@ it("draws a layout's view on a reload once its module loads, though route and ke
           ),
           scope,
         )
-        const router = yield* Effect.provide(site.router, context)
+        const router = yield* Effect.provide(wholeRouter(site.router), context)
         yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
         expect(host.querySelector(".team")).toBeNull()
         works = true
@@ -94,7 +94,7 @@ it("a first screen waits for its page's view though a layout's import failed fir
           ),
           scope,
         )
-        const router = yield* Effect.provide(site.router, context)
+        const router = yield* Effect.provide(wholeRouter(site.router), context)
         yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
         // Ready means the page's view is here: drawn, the layout standing aside.
         expect(host.textContent).toBe("page members")

@@ -12,7 +12,7 @@ import { ownDocumentHead } from "../../src/dom/outlet/HeadOwnership"
 import { Page, start, WebRouter } from "../../src/web"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn, wholeRouter } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
 class Theme extends Context.Service<
@@ -170,7 +170,7 @@ it("updates title, meta, htmlAttributes on navigation and reacts to followed ser
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
 
       // Home inherits layout head
       yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
@@ -239,10 +239,10 @@ it.each([true, false])(
         ),
       )
     const first = await mount("/p/a")
-    const a = Context.get(first.context, site.router)
+    const a = routerIn(first.context, site.router)
     await Effect.runPromise(a.firstScreen)
     const second = await mount("/p/b")
-    const b = Context.get(second.context, site.router)
+    const b = routerIn(second.context, site.router)
     try {
       await Effect.runPromise(b.firstScreen)
       const secondMeta = document.head.querySelector('meta[content="Summary for b"]')
@@ -323,7 +323,7 @@ it("time travel neither evaluates a head nor owns any of the live document's met
     ),
   )
   try {
-    await Effect.runPromise(Context.get(mounted.context, app.router).firstScreen)
+    await Effect.runPromise(routerIn(mounted.context, app.router).firstScreen)
     const live = document.head.querySelector('meta[name="live"]')
     const count = calls
     await Effect.runPromise(
@@ -362,7 +362,7 @@ it("hydrates the server's head nodes in place and releases them on unmount", asy
   expect(before).toBeTruthy()
   const running = await start(site, { root: "#host", hydrate: true, navigation: Navigation.layerMemory(url) })
   try {
-    await Effect.runPromise(running.router.firstScreen)
+    await running.firstScreen()
     expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
     expect(document.head.querySelector('link[rel="canonical"]')).toBe(before)
     await running.navigate("/")
