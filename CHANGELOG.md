@@ -84,6 +84,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- `send` from `@adeptus/core/node` settles when the reader leaves while a body streams: it cancels the body and resolves. It stayed pending for good, holding the response's stream, and on Node 24 left an unhandled `ERR_STREAM_PREMATURE_CLOSE` rejection that ends the process. It still rejects when the body itself fails.
 - Opening the DevTools pop-out again while its window is open ends the pop-out that window showed before mounting the new one: the old one no longer keeps its keyboard shortcuts, its claim on the tab and its time-travel commands running unseen beside it.
 - Starting the DevTools picker again while it is on gives the page its own cursor back when it ends: the new picker no longer saves the old one's crosshair as the page's cursor, and the old one no longer puts the page's cursor back while the new one runs. The x-ray overlay is replaced the same way.
 - Two edits saved in quick succession during development draw the later one's views: an older hot page replacement whose lazy views took longer to import no longer installs them over the newer one's. `replace` resolves `superseded` for the older.
