@@ -1,5 +1,5 @@
 /**
- * DevTools styles using the exact design tokens from design/devtools.pen.
+ * DevTools styles, on the panel's design tokens.
  * Isolated inside a ShadowRoot (docked) or dedicated pop-out document.
  */
 export const css = `

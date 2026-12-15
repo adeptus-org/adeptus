@@ -5,7 +5,7 @@ import actions from "./detail.actions.server"
 
 // The entry the plugin would generate from app.ts, app.server.ts and the action
 // modules, written out so that hosts without the Adeptus plugin can build the same
-// server: the framework comparison in scripts/comparison and the Alchemy Worker.
+// server: the adoption checks in scripts/adoption and the Alchemy Worker.
 export const { render, handleRequest, apiPrefixes, pages, dispose } = createServerEntry(app, {
   ...options,
   appLayer,

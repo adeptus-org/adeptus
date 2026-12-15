@@ -197,8 +197,9 @@ export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
         Bool.match(control["must-revalidate"] === true, { onTrue: () => 0, onFalse: () => seconds })
       return Match.value(control).pipe(
         Match.when({ "no-store": true }, () => Option.some<Freshness>({ freshFor: 0, staleFor: 0, keep: false })),
-        // no-cache: stale at once, and drawn while it is asked again behind it (a
-        // decision of the app's, NOTES.md: frescura por HTTP).
+        // no-cache: stale at once, and drawn while it is asked again behind it (with
+        // If-None-Match: a 304 keeps it, a 200 replaces it). A query that must never be
+        // seen old (prices, permissions) says whenStale: "wait" instead.
         Match.when({ "no-cache": true }, () =>
           Option.some<Freshness>({ freshFor: 0, staleFor: staleFor(Number.POSITIVE_INFINITY), keep: true }),
         ),

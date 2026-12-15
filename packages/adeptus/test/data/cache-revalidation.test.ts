@@ -126,8 +126,8 @@ it("an expired must-revalidate value cannot be returned as stored in a fresh doc
     }),
   ))
 
-// Changed by a decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is
-// validated, whatever stale-while-revalidate says; a query that must not be seen old waits.
+// no-cache is drawn while it is validated, whatever stale-while-revalidate says; a query
+// that must not be seen old waits (whenStale: "wait").
 it("no-cache is drawn while it is validated, whatever stale-while-revalidate says", () => {
   const headers = new Headers({ "cache-control": "no-cache, stale-while-revalidate=60" })
   expect(Option.map(Freshness.fromHeaders(headers), (said) => said.staleFor)).toEqual(

@@ -667,8 +667,7 @@ await page.getByRole("status").getByText("Saved").waitFor()`,
 export const comparison: Article = {
   slug: "comparison",
   title: "Comparison",
-  summary:
-    "How Adeptus differs from React Router, Next.js and TanStack Router, what it does not have yet, and how the published measurements were taken.",
+  summary: "How Adeptus differs from React Router, Next.js and TanStack Router, and what it does not have yet.",
   group: "Reference",
   sections: [
     {
@@ -714,38 +713,6 @@ export const comparison: Article = {
         "A small runtime: the baseline is about 145 KB gzipped (see [Performance](/docs/performance)).",
       ],
       body: "Choose another framework if any of these is essential today.",
-    },
-    {
-      id: "methodology",
-      title: "How the measurements were taken",
-      body: "The repository builds the same market app in Adeptus, Next.js App Router and Remix 3 for production, serves each pair from one machine against the same local data provider with fixed delays, and drives them with Playwright: a direct visit to a detail page and a catalog → detail → Back journey, 15 alternating pairs after a warm-up pair. It records first byte, first visible price, mount signal, first streamed row and the return to the catalog, the provider reads of each journey and the JavaScript loaded. Before measuring, it runs 12 behaviour scenarios (failures and retries, no JavaScript, no Navigation API, no CORS) in WebKit and Chromium. Each framework keeps its defaults: Next.js prefetches links, and no app overrides its framework's caching. [COMPARISON.md](https://github.com/adeptus-org/adeptus/blob/main/COMPARISON.md) lists the configuration, the method, every number and how to run it again; the scripts live in `scripts/comparison`.",
-      table: {
-        headers: ["Median, ms", "Adeptus · Next.js"],
-        rows: [
-          ["Direct visit, price visible", "117.5 · 112.0"],
-          ["Direct visit, first streamed trade", "290.4 · 419.3"],
-          ["Click from the catalog, price visible", "112.4 · 102.9"],
-          ["Back, catalog visible", "5.2 · 1.9"],
-          ["External JavaScript on the detail page", "443.7 KiB · 457.0 KiB"],
-        ],
-      },
-    },
-    {
-      id: "remix-results",
-      subsection: true,
-      title: "Adeptus and Remix",
-      body: "The same journeys in a separate run against Remix 3.4.0, whose app keeps its defaults too.",
-      table: {
-        headers: ["Median, ms", "Adeptus · Remix"],
-        rows: [
-          ["Direct visit, price visible", "119.2 · 114.5"],
-          ["Direct visit, first streamed trade", "290.5 · 287.9"],
-          ["Click from the catalog, price visible", "111.6 · 103.4"],
-          ["Back, catalog visible", "4.5 · 32.7"],
-          ["External JavaScript on the detail page", "443.7 KiB · 114.6 KiB"],
-        ],
-      },
-      note: "Next.js and Remix showed the price 5 to 10 ms sooner and mounted 28 to 48 ms sooner. Adeptus showed the first streamed trade about 130 ms before Next.js, and at the same time as Remix on a direct visit. Adeptus and Next.js returned to the catalog from memory in the browser; Remix requested it again. These numbers describe these three apps on one machine, not the frameworks in general.",
     },
   ],
 }
