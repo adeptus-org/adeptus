@@ -23,8 +23,8 @@ export interface RenderedView<E = ViewRenderFailed> {
 }
 
 /** A renderer could not write a view: what it failed with, kept as its cause. */
-export class ViewRenderFailed extends Schema.TaggedError<ViewRenderFailed>()("ViewRenderFailed", {
-  cause: Schema.Defect(),
+export class ViewRenderFailed extends /*#__PURE__*/ Schema.TaggedError<ViewRenderFailed>()("ViewRenderFailed", {
+  cause: /*#__PURE__*/ Schema.Defect(),
 }) {}
 
 /** A renderer keeps the specific reason for failure in the cause. */

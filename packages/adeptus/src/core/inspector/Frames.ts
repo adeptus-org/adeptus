@@ -8,7 +8,7 @@ const capacity = 500
 
 /** One scoped observer per inspected router. Keep only published states, paired
  * with the last journal event written when each state reached the screen. */
-export const record = Effect.gen(function*() {
+export const record = /*#__PURE__*/ Effect.gen(function*() {
   const { now, subscribeDrawer } = yield* ScreenState
   const writer = yield* JournalWriter
   const frames: Array<{ readonly seq: number; readonly state: State }> = []

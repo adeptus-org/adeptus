@@ -167,7 +167,7 @@ describe("devtools architecture suite", () => {
     const chaos = Effect.runSync(Inspector.makeChaos)
     let handle: Inspector.RouterHandle | undefined
     const inspector: Inspector.RouterInspector = {
-      enabled: true,
+      enabled: true, inspection: Inspector.inspection,
       attach: (h) => Effect.sync(() => { handle = h }),
       attachPainter: () => Effect.void,
     }
@@ -235,7 +235,7 @@ describe("devtools architecture suite", () => {
     const chaos = Effect.runSync(Inspector.makeChaos)
     let handle: Inspector.RouterHandle | undefined
     const inspector: Inspector.RouterInspector = {
-      enabled: true,
+      enabled: true, inspection: Inspector.inspection,
       attach: (h) => Effect.sync(() => { handle = h }),
       attachPainter: () => Effect.void,
     }

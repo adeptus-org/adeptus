@@ -19,7 +19,7 @@ export interface SignedSessionOptions {
 }
 
 /** A secret too short to sign a session with. */
-export class WeakSessionSecret extends Schema.TaggedError<WeakSessionSecret>()("WeakSessionSecret", {
+export class WeakSessionSecret extends /*#__PURE__*/ Schema.TaggedError<WeakSessionSecret>()("WeakSessionSecret", {
   name: Schema.String,
 }) {
   override get message() {
@@ -32,7 +32,7 @@ export class WeakSessionSecret extends Schema.TaggedError<WeakSessionSecret>()("
  * that. `signIn` and `signOut` set the cookie on the action's response through
  * `ResponseHeaders`. The identity the request arrived with is its `SessionIdentity`.
  */
-export class SignedSession extends Context.Service<SignedSession, {
+export class SignedSession extends /*#__PURE__*/ Context.Service<SignedSession, {
   /** Whom a valid, unexpired cookie names. None without one. */
   readonly identity: Option.Option<Identity>
   readonly signIn: (identity: Identity) => Effect.Effect<void, InvalidCookie>
@@ -41,9 +41,9 @@ export class SignedSession extends Context.Service<SignedSession, {
 
 const text = new TextEncoder()
 // The cookie's value: its expiry and the identity, then their signature.
-const Payload = Schema.Struct({ expires: Schema.Finite, identity: Schema.String })
-const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(Payload))
-const encodePayload = Schema.encodeSync(Schema.fromJsonString(Payload))
+const Payload = /*#__PURE__*/ Schema.Struct({ expires: Schema.Finite, identity: Schema.String })
+const decodePayload = /*#__PURE__*/ Schema.decodeUnknownOption(/*#__PURE__*/ Schema.fromJsonString(Payload))
+const encodePayload = /*#__PURE__*/ Schema.encodeSync(/*#__PURE__*/ Schema.fromJsonString(Payload))
 
 const bytesOf = (value: string) => Result.getOrUndefined(Base64Url.decode(value))
 

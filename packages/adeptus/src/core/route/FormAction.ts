@@ -18,23 +18,23 @@ export const formDestination = (href: string, from: URL): Option.Option<URL> =>
 
 /** The destination belongs to this submission. The action still returns its
  * decoded success to the caller and its invalidation callback. */
-export const ReceiveRedirect = Context.Reference<(to: URL) => void>(
+export const ReceiveRedirect = /*#__PURE__*/ Context.Reference<(to: URL) => void>(
   "adeptus/ReceiveFormRedirect", { defaultValue: () => constVoid },
 )
 
 /** A transport or HTTP error, separate from the domain error declared by the form.
  * `status` is 0 when no response came; `cause` says what went wrong underneath. */
-export class FormRequestError extends Schema.TaggedError<FormRequestError>()("FormRequestError", {
+export class FormRequestError extends /*#__PURE__*/ Schema.TaggedError<FormRequestError>()("FormRequestError", {
   status: Schema.Number,
   message: Schema.String,
-  cause: Schema.Defect(),
+  cause: /*#__PURE__*/ Schema.Defect(),
 }) {}
 
 /**
  * The `fetch` a form posts with: the global one unless a Layer says otherwise (a
  * test's, or one that adds a header for every submission). Read when the form is sent.
  */
-export const FormFetch = Context.Reference<(input: URL, init: RequestInit) => Promise<Response>>(
+export const FormFetch = /*#__PURE__*/ Context.Reference<(input: URL, init: RequestInit) => Promise<Response>>(
   "adeptus/FormAction/Fetch", { defaultValue: () => (input, init) => fetch(input, init) },
 )
 
@@ -68,9 +68,9 @@ export type ClientActions<F extends Definitions> = {
   readonly [K in keyof F]: BuiltAction<unknown, unknown, unknown, F[K]["success"]["Type"], F[K]["error"]["Type"] | FormRequestError, never>
 }
 
-const replyBody = Schema.fromJsonString(Schema.Union([
-  Schema.TaggedStruct("Success", { value: Schema.Unknown }),
-  Schema.TaggedStruct("Failure", { value: Schema.Unknown }),
+const replyBody = /*#__PURE__*/ Schema.fromJsonString(/*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Success", { value: Schema.Unknown }),
+  /*#__PURE__*/ Schema.TaggedStruct("Failure", { value: Schema.Unknown }),
 ]))
 
 /** The browser and the server share codecs. Only the server binds the operation that writes. */

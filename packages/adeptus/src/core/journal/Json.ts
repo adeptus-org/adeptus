@@ -6,7 +6,7 @@ import type { Codec } from "../cache/CacheContract"
  * date stays a date), else as it is if it is JSON already. What a journal keeps and a
  * replay answers with.
  */
-const isJson = Schema.is(Schema.Json)
+const isJson = /*#__PURE__*/ Schema.is(Schema.Json)
 
 export const encode = (codec: Option.Option<Codec>, value: unknown): Option.Option<Schema.Json> =>
   Option.match(codec, {

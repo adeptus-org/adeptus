@@ -67,6 +67,6 @@ export const make = (generation: () => Generation): Owning => {
 }
 
 /** The owners of the parts of the screen. */
-export class Owners extends Context.Service<Owners, Owning>()("adeptus/router/Owners") {}
+export class Owners extends /*#__PURE__*/ Context.Service<Owners, Owning>()("adeptus/router/Owners") {}
 
-export const layer = Layer.effect(Owners, Effect.map(Lifetimes, ({ generation }) => make(generation)))
+export const layer = /*#__PURE__*/ Layer.effect(Owners, /*#__PURE__*/ Effect.map(Lifetimes, ({ generation }) => make(generation)))

@@ -54,7 +54,7 @@ const canMove = (document: Document): boolean =>
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
 /** What moves: the outlet alone under a layout that stays, or the whole root. */
-export const MovementScope = Schema.Literals(["outlet", "root"])
+export const MovementScope = /*#__PURE__*/ Schema.Literals(["outlet", "root"])
 export type MovementScope = typeof MovementScope.Type
 
 /** A screen that moves in: the motions it comes and goes with, and what travels (an

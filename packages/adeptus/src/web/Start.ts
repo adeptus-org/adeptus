@@ -94,7 +94,7 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
 }
 
 /** The app was disposed: its router is gone, and what was asked of it is not done. */
-export class AppDisposed extends Schema.TaggedError<AppDisposed>()("AppDisposed", {}) {
+export class AppDisposed extends /*#__PURE__*/ Schema.TaggedError<AppDisposed>()("AppDisposed", {}) {
   override get message() {
     return "The app is disposed: its router no longer answers."
   }

@@ -18,7 +18,7 @@ import { defectsOf } from "./DevDefects"
 import type { RouterState } from "../core/router/screen/State"
 import { RouterInspector } from "../core/inspector/Inspector"
 import * as RouterTiming from "../core/inspector/RouterTiming"
-import { RouterJournal } from "../core/journal/Journal"
+import { recordShipped, RouterJournal } from "../core/journal/Journal"
 import { operationOf, resumeStartup } from "../core/journal/OperationEnvelope"
 import * as PastScreen from "./PastScreen"
 import * as defaults from "../dom/defaults"
@@ -46,11 +46,11 @@ import { hydration, initialPayload, payloadId } from "./DocumentHydration"
 
 /** How a navigation is held until its data is ready: the browser's own precommit
  * where it has one (`auto`, the default), or one of the two forced. */
-export const NavigationMode = Schema.Literals(["auto", "native", "emulated"])
+export const NavigationMode = /*#__PURE__*/ Schema.Literals(["auto", "native", "emulated"])
 export type NavigationMode = typeof NavigationMode.Type
 
 /** The element given as `root` is not in the document. */
-export class RootNotFound extends Schema.TaggedError<RootNotFound>()("RootNotFound", {
+export class RootNotFound extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>()("RootNotFound", {
   selector: Schema.String,
 }) {
   override get message() {
@@ -108,22 +108,22 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
 }
 
 /** There is no document to draw in: none given, and the page has none (a server). */
-export class NoDocument extends Schema.TaggedError<NoDocument>()("NoDocument", {}) {
+export class NoDocument extends /*#__PURE__*/ Schema.TaggedError<NoDocument>()("NoDocument", {}) {
   override get message() {
     return "There is no document to draw in: give the router one (`document`)."
   }
 }
 
 /** What mounting the router on its platform can fail with. */
-export const MountError = Schema.Union([Page.InvalidPages, InvalidRoutes, RootNotFound])
+export const MountError = /*#__PURE__*/ Schema.Union([Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type MountError = typeof MountError.Type
 
 /** What building the default platform can fail with. */
-export const PlatformError = Schema.Union([NavigationUnsupported, NoDocument])
+export const PlatformError = /*#__PURE__*/ Schema.Union([NavigationUnsupported, NoDocument])
 export type PlatformError = typeof PlatformError.Type
 
 /** What `start` can fail with, before any screen is drawn: the mount's and the platform's. */
-export const StartError = Schema.Union([NavigationUnsupported, NoDocument, Page.InvalidPages, InvalidRoutes, RootNotFound])
+export const StartError = /*#__PURE__*/ Schema.Union([NavigationUnsupported, NoDocument, Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type StartError = typeof StartError.Type
 
 /** What the open mount asks the app's graph for besides the routes' services. */
@@ -272,12 +272,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const session = yield* SessionIdentity
       const identity = yield* session.current
       const clientJournal = yield* RouterJournal
-      if (clientJournal.enabled && Option.isSome(payload)) {
-        const shipped = payload.value
-        for (const event of shipped.journal ?? []) {
-          clientJournal.record({ ...event, origin: "server" })
-        }
-      }
+      if (clientJournal.enabled && Option.isSome(payload)) recordShipped(clientJournal, payload.value.journal ?? [])
       // A server's render: the entries it shipped go in the store before the first screen is decided.
       const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload, identity)) }).pipe(
         Effect.provideService(Renderer.Renderer, renderer),

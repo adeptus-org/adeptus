@@ -26,7 +26,7 @@ import type { ErasedSpec, Resources, RouteOptions, SourceKind } from "./Spec"
 
 export type NoLoad<T> = Omit<T, "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: never; readonly query?: never }
 
-const DEFAULT_STALE = Duration.seconds(30)
+const DEFAULT_STALE = /*#__PURE__*/ Duration.seconds(30)
 
 /** Built-in SSR-ready no-op query used when a route declares no data source. */
 const EmptyRouteData = Query.define("router/EmptyRouteData", {

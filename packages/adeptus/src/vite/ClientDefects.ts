@@ -2,7 +2,7 @@ import type { ErrorPayload } from "vite"
 import { Option, Schema } from "effect"
 import { ClientDefect, event } from "../web/DevDefects"
 
-const decode = Schema.decodeUnknownOption(ClientDefect)
+const decode = /*#__PURE__*/ Schema.decodeUnknownOption(ClientDefect)
 
 /** What of Vite's dev server the listener uses. */
 export interface DefectChannel {

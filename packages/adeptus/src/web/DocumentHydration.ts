@@ -5,21 +5,21 @@ import type { ReceivedLate } from "../core/ServerPayload"
 import { LATE_QUEUE, PAYLOAD_ID } from "../screen/Transport"
 
 /** A late entry's text, and when it arrived (`performance.now()`). */
-const Arrived = Schema.Struct({ text: Schema.String, at: Schema.Number })
+const Arrived = /*#__PURE__*/ Schema.Struct({ text: Schema.String, at: Schema.Number })
 type Arrived = typeof Arrived.Type
 
 /** The queue a streamed page's first script made (`lateQueueScript`): the late
  * entries as they arrived, whether the response has ended, and who listens. The
  * script's own object on `window`, which it goes on writing: checked as it is, with
  * `Schema.is`, never decoded into a copy. */
-const LateQueue = Schema.Struct({
-  items: Schema.mutable(Schema.Array(Arrived)),
+const LateQueue = /*#__PURE__*/ Schema.Struct({
+  items: /*#__PURE__*/ Schema.mutable(/*#__PURE__*/ Schema.Array(Arrived)),
   ended: Schema.Boolean,
-  listeners: Schema.mutable(Schema.Array(
-    Schema.declare((u): u is (arrived: Arrived | null) => void => Predicate.isFunction(u)),
+  listeners: /*#__PURE__*/ Schema.mutable(/*#__PURE__*/ Schema.Array(
+    /*#__PURE__*/ Schema.declare((u): u is (arrived: Arrived | null) => void => Predicate.isFunction(u)),
   )),
 })
-const isLateQueue = Schema.is(LateQueue)
+const isLateQueue = /*#__PURE__*/ Schema.is(LateQueue)
 
 /** The queue of the document's own window, if a streamed page left one there. */
 const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =>
@@ -83,17 +83,17 @@ const responseStarted = (document: Document): Option.Option<number> =>
 
 /** A cache hit may precede responseStart by the document's entire residence
  * time. Both timestamps include the wait to hydrate, so never add them. */
-const earliest = Option.makeReducer(Num.ReducerMin)
+const earliest = /*#__PURE__*/ Option.makeReducer(Num.ReducerMin)
 const lifetimeStart = (document: Document, payload: DocumentPayload) =>
   Effect.map(arrivedAt(document, responseStarted(document)), arrival =>
     earliest.combine(arrival, Option.fromUndefinedOr(payload.sentAt)))
 
 /** The script a server's render left its payload in, if the app says there was one:
  * `true` is the default id. */
-export const payloadId: (hydrate: boolean | string | undefined) => Option.Option<string> = Match.type<boolean | string | undefined>().pipe(
-  Match.when(true, () => Option.some(PAYLOAD_ID)),
-  Match.when(Match.string, (id) => Option.some(id)),
-  Match.orElse(() => Option.none()),
+export const payloadId: (hydrate: boolean | string | undefined) => Option.Option<string> = /*#__PURE__*/ Match.type<boolean | string | undefined>().pipe(
+  /*#__PURE__*/ Match.when(true, () => Option.some(PAYLOAD_ID)),
+  /*#__PURE__*/ Match.when(Match.string, (id) => Option.some(id)),
+  /*#__PURE__*/ Match.orElse(() => Option.none()),
 )
 
 /** The payload a server's render left in the document, if it decodes and is of this address. */
@@ -173,6 +173,7 @@ export const hydration = (document: Document, payload: Option.Option<DocumentPay
           hydrate: {
             identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late,
             ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
+            ...(shipped.action !== undefined && { action: shipped.action }),
           },
         }
       }),

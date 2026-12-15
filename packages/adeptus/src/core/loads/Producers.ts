@@ -13,7 +13,7 @@ export interface Producer extends LentLoad {
 
 /** The load a reader joined was ended because the read that lent it its services
  * left with nobody waiting for it: the reader reads its key again. Never leaves the store. */
-export class LoadAbandoned extends Schema.TaggedError<LoadAbandoned>()("LoadAbandoned", { key: DataKey }) {
+export class LoadAbandoned extends /*#__PURE__*/ Schema.TaggedError<LoadAbandoned>()("LoadAbandoned", { key: DataKey }) {
   override get message() {
     return `The load of ${this.key} ended when the read that started it left.`
   }

@@ -8,7 +8,7 @@ import { errorStatus } from "./ErrorStatus"
 
 const json = { "content-type": "application/json; charset=utf-8", vary: "Cookie, Authorization" }
 const noStore = { ...json, "cache-control": "private, no-store" }
-const encodeLifetime = Schema.encodeEffect(lifetimeJson)
+const encodeLifetime = /*#__PURE__*/ Schema.encodeEffect(lifetimeJson)
 
 export const queryFailure = (body: string, status: number | undefined) =>
   HttpServerResponse.text(body, { headers: noStore, status: Option.getOrElse(errorStatus(status), () => 422) })

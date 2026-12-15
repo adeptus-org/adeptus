@@ -8,11 +8,11 @@ import { directivesOf } from "../core/cache/Freshness"
 import { serverModule } from "../host/Dispatch"
 import { robotsOf, sitemapOf } from "./Sitemap"
 
-const pageState = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+const pageState = /*#__PURE__*/ Schema.decodeUnknownSync(/*#__PURE__*/ Schema.fromJsonString(/*#__PURE__*/ Schema.Struct({
   identity: Schema.String,
   rendered: Schema.Boolean,
   screen: Schema.String,
-  pending: Schema.Array(Schema.Unknown),
+  pending: /*#__PURE__*/ Schema.Array(Schema.Unknown),
 })))
 const payload = /<script type="application\/json" id="router-state"[^>]*>([^<]*)<\/script>/
 const origin = "http://prerender.local"

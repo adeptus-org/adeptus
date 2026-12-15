@@ -14,7 +14,7 @@ import type { Held } from "./State"
 
 type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "fromStore">
 
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
   const { checkReader } = yield* SessionContracts
@@ -111,6 +111,6 @@ export const make = Effect.gen(function*() {
 
 export type Lookups = Effect.Success<typeof make>
 
-export class SessionLookups extends Context.Service<SessionLookups, Lookups>()("adeptus/cache/SessionLookups") {}
+export class SessionLookups extends /*#__PURE__*/ Context.Service<SessionLookups, Lookups>()("adeptus/cache/SessionLookups") {}
 
-export const layer = Layer.effect(SessionLookups, make)
+export const layer = /*#__PURE__*/ Layer.effect(SessionLookups, make)

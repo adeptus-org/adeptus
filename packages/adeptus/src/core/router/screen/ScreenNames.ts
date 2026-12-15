@@ -20,7 +20,7 @@ export interface Names {
   readonly failed: (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>) => ScreenData
 }
 
-export const make = Effect.sync((): Names => {
+export const make = /*#__PURE__*/ Effect.sync((): Names => {
   const screens = MutableRef.make(0)
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
@@ -40,6 +40,6 @@ export const make = Effect.sync((): Names => {
 })
 
 /** How the router names the screens it draws: one numbering per router. */
-export class ScreenNames extends Context.Service<ScreenNames, Names>()("adeptus/router/ScreenNames") {}
+export class ScreenNames extends /*#__PURE__*/ Context.Service<ScreenNames, Names>()("adeptus/router/ScreenNames") {}
 
-export const layer = Layer.effect(ScreenNames, make)
+export const layer = /*#__PURE__*/ Layer.effect(ScreenNames, make)

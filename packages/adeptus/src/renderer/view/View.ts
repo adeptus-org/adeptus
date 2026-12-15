@@ -135,8 +135,8 @@ export interface ViewTools<out H extends Host = Host> {
 }
 
 /** Which page is drawn under a layout. */
-export const PageInfo = Schema.Struct({
-  routeId: Schema.NullOr(RouteId),
+export const PageInfo = /*#__PURE__*/ Schema.Struct({
+  routeId: /*#__PURE__*/ Schema.NullOr(RouteId),
   href: Schema.String,
   /** Its params, decoded with its route's schema: none, for an address no route has
    * or one whose params do not decode. */
@@ -165,7 +165,7 @@ export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonl
   Option.filter(Option.liftPredicate(under.params, Schema.is(route.params)), () => under.routeId === route.id)
 
 /** Sends a form again as it was sent. A function, which a schema can only tell is one. */
-const Retry = Schema.declare((value): value is () => void => Predicate.isFunction(value))
+const Retry = /*#__PURE__*/ Schema.declare((value): value is () => void => Predicate.isFunction(value))
 
 // A DOM submitter can send actions from different contracts.
 const submitted = ActionStatus(Schema.Unknown, Schema.Unknown)
@@ -176,14 +176,14 @@ const submitted = ActionStatus(Schema.Unknown, Schema.Unknown)
  * service does) or it failed (`Failed`), `retry`, which sends the form again with the
  * same button. An `Invalid` one would only be refused again: its fields must change.
  */
-export const SubmitStatus = Schema.Union([
+export const SubmitStatus = /*#__PURE__*/ Schema.Union([
   submitted.cases.Idle,
   submitted.cases.Pending,
   submitted.cases.Succeeded,
   submitted.cases.Invalid,
-  Schema.TaggedStruct("Refused", { ...submitted.cases.Refused.fields, retry: Retry }),
-  Schema.TaggedStruct("Failed", { ...submitted.cases.Failed.fields, retry: Retry }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+  /*#__PURE__*/ Schema.TaggedStruct("Refused", { ...submitted.cases.Refused.fields, retry: Retry }),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", { ...submitted.cases.Failed.fields, retry: Retry }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type SubmitStatus = typeof SubmitStatus.Type
 
 /** The host a view's props are for, and so the node it returns: none said, nothing known. */
@@ -252,7 +252,7 @@ export type ErrorViewProps<E, T extends ViewTools = ViewTools> = T & ErrorData<E
 export type Draw<Props> = (props: Props) => NodeOf<Props>
 
 /** Which renderer describes a view: the family's own name (`@adeptus/core/template`). */
-export const RendererFamily = Schema.NonEmptyString.pipe(Schema.brand("RendererFamily"))
+export const RendererFamily = /*#__PURE__*/ Schema.NonEmptyString.pipe(/*#__PURE__*/ Schema.brand("RendererFamily"))
 export type RendererFamily = typeof RendererFamily.Type
 
 /** A view whose own code draws its DOM. */
@@ -325,9 +325,9 @@ const Fn = <F>() => Schema.declare((value): value is F => Predicate.isFunction(v
 /** What every view drawn before a document exists is given. */
 const common = {
   url: Schema.URL,
-  href: Fn<ViewTools["href"]>(),
+  href: /*#__PURE__*/ Fn<ViewTools["href"]>(),
   /** The app's services; a ready view's are its level's. */
-  services: Schema.declare((value): value is Context.Context<never> => Context.isContext(value)),
+  services: /*#__PURE__*/ Schema.declare((value): value is Context.Context<never> => Context.isContext(value)),
 }
 
 /**
@@ -335,8 +335,8 @@ const common = {
  * page or layout, a frame or a loading view, an error view, or the app's not-found
  * view. Each page gives these fields its route's types; here they are any route's.
  */
-export const ServerViewInput = Schema.Union([
-  Schema.TaggedStruct("Ready", {
+export const ServerViewInput = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Ready", {
     ...common,
     params: Schema.Unknown,
     search: Schema.Unknown,
@@ -346,23 +346,23 @@ export const ServerViewInput = Schema.Union([
     resources: Schema.Unknown,
     under: PageInfo,
   }),
-  Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
-  Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: Schema.Option(Fn<() => void>()) }),
-  Schema.TaggedStruct("NotFound", { ...common, error: Schema.Unknown }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+  /*#__PURE__*/ Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: /*#__PURE__*/ Schema.Option(Fn<() => void>()) }),
+  /*#__PURE__*/ Schema.TaggedStruct("NotFound", { ...common, error: Schema.Unknown }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type ServerViewInput = typeof ServerViewInput.Type
 
 /** Every field some kind of server input carries: what a renderer's description may read. */
 export type ServerViewField = ServerViewInput extends infer Input ? Input extends unknown ? keyof Input : never : never
 
 /** Where a view is written in a server's render. */
-export const ServerViewTarget = Schema.Struct({
+export const ServerViewTarget = /*#__PURE__*/ Schema.Struct({
   /** This HTTP render. */
   render: RenderId,
   /** This layout, frame, or page within the render. */
   scope: ViewScope,
   /** Already written HTML for the outlet or the frame's slot, if the view holds one. */
-  slots: Schema.Struct({ outlet: Schema.Option(Schema.String), frame: Schema.Option(Schema.String) }),
+  slots: /*#__PURE__*/ Schema.Struct({ outlet: /*#__PURE__*/ Schema.Option(Schema.String), frame: /*#__PURE__*/ Schema.Option(Schema.String) }),
 })
 export type ServerViewTarget = typeof ServerViewTarget.Type
 

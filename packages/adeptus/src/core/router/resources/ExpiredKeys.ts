@@ -27,7 +27,7 @@ export interface Expired {
   readonly turn: () => number
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
   const { releaseExpired: expired } = yield* ShippedAnswers
@@ -83,6 +83,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** The keys made old, as the navigations still being decided hear them. */
-export class ExpiriesHeard extends Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
+export class ExpiriesHeard extends /*#__PURE__*/ Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
 
-export const layer = Layer.effect(ExpiriesHeard, make())
+export const layer = /*#__PURE__*/ Layer.effect(ExpiriesHeard, make())

@@ -17,7 +17,7 @@ export type Revalidation = Data.TaggedEnum<{
   Refresh: {}
   Confirm: { readonly fail: (error: LoadErrorData) => Effect.Effect<void> }
 }>
-export const Revalidation = Data.taggedEnum<Revalidation>()
+export const Revalidation = /*#__PURE__*/ Data.taggedEnum<Revalidation>()
 
 /** A query carries both schemas. A loader can share its value schema, but
  * only its own route can interpret an unchecked failure. */
@@ -25,7 +25,7 @@ export type ReadContract = Data.TaggedEnum<{
   Query: { readonly definition: Query.Metadata }
   Loader: { readonly schema: Option.Option<Codec> }
 }>
-export const ReadContract = Data.taggedEnum<ReadContract>()
+export const ReadContract = /*#__PURE__*/ Data.taggedEnum<ReadContract>()
 
 /** What a key is read with: its load, its timing, its schema and its tags. */
 export interface KeyRead {

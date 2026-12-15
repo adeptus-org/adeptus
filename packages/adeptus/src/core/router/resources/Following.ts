@@ -31,7 +31,7 @@ export interface Following {
 
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now, modify, behindScreen } = yield* ScreenState
   const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
@@ -119,6 +119,6 @@ export const make = Effect.fnUntraced(function*() {
 
 /** The screen following what its keys hold: every change reaches what shows it, and a
  * screen just committed catches up with what changed since it was read. */
-export class ScreenFollowing extends Context.Service<ScreenFollowing, Following>()("adeptus/router/ScreenFollowing") {}
+export class ScreenFollowing extends /*#__PURE__*/ Context.Service<ScreenFollowing, Following>()("adeptus/router/ScreenFollowing") {}
 
-export const layer = Layer.effect(ScreenFollowing, make())
+export const layer = /*#__PURE__*/ Layer.effect(ScreenFollowing, make())

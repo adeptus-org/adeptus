@@ -12,7 +12,7 @@ export interface FollowersShape {
   readonly hold: <A>(ref: SubscriptionRef.SubscriptionRef<A>, until: AbortSignal) => void
 }
 
-export const Followers = Context.Reference<FollowersShape>("adeptus/Followers", {
+export const Followers = /*#__PURE__*/ Context.Reference<FollowersShape>("adeptus/Followers", {
   defaultValue: () => ({ hold: () => undefined }),
 })
 

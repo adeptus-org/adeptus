@@ -21,7 +21,7 @@ export interface Starting {
 }
 
 /** A refresh can only share work that began after the change it is refreshing. */
-export const BeforeRefresh = Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
+export const BeforeRefresh = /*#__PURE__*/ Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
   "adeptus/BeforeRefresh", { defaultValue: () => Option.none() },
 )
 
@@ -44,7 +44,7 @@ export interface LoadSession {
 }
 
 /** The loads of one session, for as long as the scope lasts: closing it ends them. */
-export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.gen(function*() {
+export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const scope = yield* Scope.Scope
   // Every load still running, also one another load of its key replaced, which the
   // map no longer names but may still be running its finalizers. The set lets go of
@@ -111,13 +111,13 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = Effect.ge
  * another session (`rotate`) ends every load of the one before, whose answer, however
  * late, is never anybody's.
  */
-export class Loads extends Context.Service<Loads, {
+export class Loads extends /*#__PURE__*/ Context.Service<Loads, {
   readonly current: () => LoadSession
   readonly rotate: Effect.Effect<void>
   readonly interruptLoads: Effect.Effect<void>
 }>()("adeptus/Loads") {}
 
-export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = Effect.gen(function*() {
+export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const scope = yield* Scope.Scope
   const open = Effect.gen(function*() {
     const child = yield* Scope.fork(scope)
@@ -136,4 +136,4 @@ export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = Effect.
   }
 })
 
-export const layer: Layer.Layer<Loads> = Layer.effect(Loads, make)
+export const layer: Layer.Layer<Loads> = /*#__PURE__*/ Layer.effect(Loads, make)

@@ -57,7 +57,7 @@ export default [
 
 - The optimistic data is drawn over the screen and never written to the store. A refused write withdraws only its own change.
 - `invalidates` names what the write made stale: a query, a query with arguments, a tag or a key. Without it the router reloads the whole screen.
-- `fields` lists the inputs the bare 422 form page may echo back to a native form, when the page itself cannot be drawn on the server. Leave secrets out.
+- `fields` lists the inputs a native form the action did not save may be given back: in the status of the page drawn again, in the payload the browser hydrates with, and on the bare 422 form page. Leave secrets out.
 - `Page.define` cannot infer `data` for the callback while the loader's `params` are untyped, so annotate the loader's parameter as above. `Route.define` infers it without the annotation.
 
 ## Show the action's progress
@@ -82,6 +82,6 @@ export const Feedback = Page.component({
   })))
 ```
 
-An action that did not save is `Invalid` (the input schema refused its fields: `issues`, each with its `path` and `message`), `Refused` (the action failed with its declared `error`, typed by the contract) or `Failed` (the request did not come back, a guard refused it, or a defect: only a `message`). `Form.field(action, { name, id })` gives an input `aria-invalid` and `aria-describedby` from an `Invalid` status. Without JavaScript, the server draws the page the form was posted from again, in the app's shell, with a 422 and the same status, so the same component shows the issues; `input` holds the fields as they were sent. Only when the page cannot be drawn on the server does it answer with a bare form page that echoes the inputs listed in `fields`.
+An action that did not save is `Invalid` (the input schema refused its fields: `issues`, each with its `path` and `message`), `Refused` (the action failed with its declared `error`, typed by the contract) or `Failed` (the request did not come back, a guard refused it, or a defect: only a `message`). `Form.field(action, { name, id })` gives an input `aria-invalid` and `aria-describedby` from an `Invalid` status. Without JavaScript, the server draws the page the form was posted from again, in the app's shell, with a 422 and the same status, so the same component shows the issues, and keeps showing them once the page hydrates; `input` holds only the fields listed in `fields`. Only when the page cannot be drawn on the server does it answer with a bare form page that echoes the inputs listed in `fields`.
 
 The submit button also carries `aria-busy="true"` and `data-router-action="pending"` while its run is pending, and `data-router-action="failed"` after a failure.

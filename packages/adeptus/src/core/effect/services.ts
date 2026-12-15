@@ -6,7 +6,7 @@ import { Context, Effect, Scope, Tracer } from "effect"
  * place of those of the fiber that runs the work: its finalizers would wait for the
  * capturer's scope to close, and its spans would hang from a span that has ended.
  */
-export const appServices = Context.omit(Scope.Scope, Tracer.ParentSpan)
+export const appServices = /*#__PURE__*/ Context.omit(Scope.Scope, Tracer.ParentSpan)
 
 /**
  * Runs an Effect with no parent span: for what outlives the span it is started under

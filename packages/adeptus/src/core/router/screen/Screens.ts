@@ -64,7 +64,7 @@ export interface Screens {
 }
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
-export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>): Effect.fn.Return<Screens, never, Scope.Scope | ScreenNames> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>): Effect.fn.Return<Screens, never, Scope.Scope | ScreenNames> {
   // Called synchronously on each change: a renderer that draws inside the commit
   // must find the screen drawn when it returns, which a Stream's subscriber, a
   // fiber, cannot do.
@@ -244,6 +244,6 @@ export const make = Effect.fnUntraced(function*(initialUrl: URL, prepared: Optio
 
 /** The router's state, as the pieces of its engine read and change it. One per router:
  * `Router.make` builds it, nothing outside the package provides it. */
-export class ScreenState extends Context.Service<ScreenState, Screens>()("adeptus/router/ScreenState") {}
+export class ScreenState extends /*#__PURE__*/ Context.Service<ScreenState, Screens>()("adeptus/router/ScreenState") {}
 
 export const layer = (initialUrl: URL, prepared: Option.Option<Chain>) => Layer.effect(ScreenState, make(initialUrl, prepared))

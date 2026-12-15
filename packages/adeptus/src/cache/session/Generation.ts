@@ -51,7 +51,7 @@ export type Generation =
   }
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
+export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
   const session = yield* Layer.build(Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
     Layer.provideMerge(Entries.layer),

@@ -8,17 +8,17 @@ import type { RouteTree } from "./TreeTypes"
 /** The HTTP status a server answers a redirect with: 302 or 307 for one that may change,
  * 301 or 308 for an address that has moved for good (a cache may keep it), 303 to a GET.
  * The browser's router follows each the same way. */
-export const RedirectStatus = Schema.Literals([301, 302, 303, 307, 308])
+export const RedirectStatus = /*#__PURE__*/ Schema.Literals([301, 302, 303, 307, 308])
 export type RedirectStatus = typeof RedirectStatus.Type
 
 /** A guard's way out to another address: `Route.redirect("/login")`. A load of its own
  * may take it too, once it has read what decides it. Not an error of the route's: the
  * router follows it, never shows it. */
-export class Redirect extends Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String, status: RedirectStatus }) {}
+export class Redirect extends /*#__PURE__*/ Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String, status: RedirectStatus }) {}
 
 /** The tree the router runs with, as its guards see it: what a redirect to a route
  * finds its address in. Given by the router; none outside one. */
-export const CurrentTree = Context.Reference<Option.Option<RouteTree>>("adeptus/CurrentTree", {
+export const CurrentTree = /*#__PURE__*/ Context.Reference<Option.Option<RouteTree>>("adeptus/CurrentTree", {
   defaultValue: () => Option.none(),
 })
 

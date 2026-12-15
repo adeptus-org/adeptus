@@ -16,8 +16,8 @@ export interface Timing {
   readonly scheduled: <A, E, R>(work: Effect.Effect<A, E, R>, queue: QueuePhase, phase: RouterPhase, navigation?: NavigationId, label?: string) => Effect.Effect<A, E, R>
 }
 
-export const disabled: Timing = { screen: Option.none(), measure: (work) => work, scheduled: (work) => work }
+export const disabled: Timing = { screen: /*#__PURE__*/ Option.none(), measure: (work) => work, scheduled: (work) => work }
 
 /** The instrumentation implementation travels with the devtools layer. */
-export const make = Effect.flatMap(RouterInspector, (inspector) =>
+export const make = /*#__PURE__*/ Effect.flatMap(RouterInspector, (inspector) =>
   inspector.enabled && inspector.measurements ? inspector.measurements : Effect.succeed(disabled))

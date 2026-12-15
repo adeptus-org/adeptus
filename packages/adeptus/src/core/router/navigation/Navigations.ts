@@ -65,7 +65,7 @@ export interface Navigations {
   readonly navigateFragment: HistoryMoves["Service"]["navigateFragment"]
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
   const { routes, claims } = yield* EngineConfig
@@ -245,24 +245,24 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** The one authority over navigations, as the router and its sessions use it. */
-export class RouterNavigations extends Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
+export class RouterNavigations extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
 
 /** What the navigations use, each made once, after what it reads, and one at a time:
  * a server makes a router for each request, and its pieces need no fibers to be made. */
-const capabilities = Destinations.layer.pipe(
-  Layer.provideMerge(Commits.layer),
-  Layer.provideMerge(Redirects.layer),
-  Layer.provideMerge(Arrivals.layer),
-  Layer.provideMerge(BranchReads.layer),
-  Layer.provideMerge(Drawing.layer),
-  Layer.provideMerge(Moves.layer),
-  Layer.provideMerge(Expiries.layer),
-  Layer.provideMerge(Underway.layer),
+const capabilities = /*#__PURE__*/ Destinations.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Commits.layer),
+  /*#__PURE__*/ Layer.provideMerge(Redirects.layer),
+  /*#__PURE__*/ Layer.provideMerge(Arrivals.layer),
+  /*#__PURE__*/ Layer.provideMerge(BranchReads.layer),
+  /*#__PURE__*/ Layer.provideMerge(Drawing.layer),
+  /*#__PURE__*/ Layer.provideMerge(Moves.layer),
+  /*#__PURE__*/ Layer.provideMerge(Expiries.layer),
+  /*#__PURE__*/ Layer.provideMerge(Underway.layer),
 )
 
 /** The navigations, with every capability they use: built for this router only, each
  * capability once, none seen outside. */
-export const layer = Preloads.layer.pipe(
-  Layer.provideMerge(Layer.effect(RouterNavigations, make())),
-  Layer.provide(capabilities),
+export const layer = /*#__PURE__*/ Preloads.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(/*#__PURE__*/ Layer.effect(RouterNavigations, make())),
+  /*#__PURE__*/ Layer.provide(capabilities),
 )

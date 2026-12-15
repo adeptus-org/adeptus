@@ -18,4 +18,4 @@ export const reportBackground = (message: string) => (cause: Cause.Cause<unknown
     onFalse: () => Effect.logError(message, cause),
   })
 /** A load behind a screen that fails leaves the screen as it is: said in the log. */
-export const keepShown = Effect.ignore({ log: "Warn", message: "A screen's data could not be loaded again behind it" })
+export const keepShown = /*#__PURE__*/ Effect.ignore({ log: "Warn", message: "A screen's data could not be loaded again behind it" })

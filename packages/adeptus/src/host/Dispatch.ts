@@ -6,21 +6,21 @@ const callable = <F extends (...args: Array<never>) => unknown>() =>
   Schema.declare<F>((value): value is F => Predicate.isFunction(value))
 
 /** Validate the module from Vite or a dynamic import at the server boundary. */
-const Entry = Schema.Struct({
-  apiPrefixes: Schema.optional(Schema.Array(Schema.String)),
+const Entry = /*#__PURE__*/ Schema.Struct({
+  apiPrefixes: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(Schema.String)),
   render: callable<(request: Request, template: string) => Response | Promise<Response>>(),
-  handleRequest: Schema.optional(callable<(request: Request, template: () => Promise<string>) =>
+  handleRequest: /*#__PURE__*/ Schema.optional(callable<(request: Request, template: () => Promise<string>) =>
     Response | undefined | Promise<Response | undefined>>()),
-  dispose: Schema.optional(callable<() => void | Promise<void>>()),
+  dispose: /*#__PURE__*/ Schema.optional(callable<() => void | Promise<void>>()),
   /** Forgets the documents it keeps of these paths. */
-  revalidate: Schema.optional(callable<(paths: ReadonlyArray<string>) => void | Promise<void>>()),
+  revalidate: /*#__PURE__*/ Schema.optional(callable<(paths: ReadonlyArray<string>) => void | Promise<void>>()),
   /** The path patterns of the app's pages, to keep them out of the endpoint prefixes. */
-  pages: Schema.optional(Schema.Array(Schema.String)),
+  pages: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 
 /** A server entry may export a disposer for its application-scoped services. */
 export type ServerEntry = typeof Entry.Type
-export const serverModule = Schema.decodeUnknownSync(Entry)
+export const serverModule = /*#__PURE__*/ Schema.decodeUnknownSync(Entry)
 
 export interface DispatchOptions {
   /** Endpoint mounts, checked before asset extensions and Accept. Replaces ["/api", "/_data"]. */
@@ -30,7 +30,7 @@ export interface DispatchOptions {
 const defaultPrefixes = ["/api", "/_data"]
 
 /** A page whose path an endpoint prefix owns: its documents would answer 404. */
-export class PageUnderEndpoint extends Schema.TaggedError<PageUnderEndpoint>()("PageUnderEndpoint", {
+export class PageUnderEndpoint extends /*#__PURE__*/ Schema.TaggedError<PageUnderEndpoint>()("PageUnderEndpoint", {
   page: Schema.String,
   prefix: Schema.String,
 }) {
