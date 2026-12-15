@@ -16,19 +16,19 @@ import type { Runner } from "./Runner"
 type Holdable = "push" | "replace"
 
 /** One entry of the history in memory. Its state is written as the browser's is. */
-export const MemoryEntry = Schema.Struct({
+export const MemoryEntry = /*#__PURE__*/ Schema.Struct({
   id: EntryId,
-  url: Schema.instanceOf(URL),
-  state: Schema.mutableKey(Schema.Unknown),
+  url: /*#__PURE__*/ Schema.instanceOf(URL),
+  state: /*#__PURE__*/ Schema.mutableKey(Schema.Unknown),
 })
 export type MemoryEntry = typeof MemoryEntry.Type
 
 /** The history in memory: the entry it is at, those before it and those after it.
  * There is always one it is at. */
-const MemoryHistory = Schema.Struct({
-  back: Schema.Array(MemoryEntry),
+const MemoryHistory = /*#__PURE__*/ Schema.Struct({
+  back: /*#__PURE__*/ Schema.Array(MemoryEntry),
   at: MemoryEntry,
-  forward: Schema.Array(MemoryEntry),
+  forward: /*#__PURE__*/ Schema.Array(MemoryEntry),
 })
 type MemoryHistory = typeof MemoryHistory.Type
 
@@ -49,7 +49,7 @@ const traversed = (history: MemoryHistory, delta: number): Option.Option<MemoryH
 }
 
 // structuredClone throws a DataCloneError for a value it cannot copy: an Option.
-const cloneState = Option.liftThrowable((state: unknown): unknown => structuredClone(state))
+const cloneState = /*#__PURE__*/ Option.liftThrowable((state: unknown): unknown => structuredClone(state))
 
 /** Entries in an array, for tests. A navigation to an address the router does not
  * claim is pushed as it is, as a document load would be. */

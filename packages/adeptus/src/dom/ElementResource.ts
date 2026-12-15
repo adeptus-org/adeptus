@@ -15,7 +15,7 @@ export interface ElementResource<E extends Element, A, C = never> {
   readonly use: (command: (value: A) => void) => Effect.Effect<void>
 }
 
-class ElementResourceInUse extends Schema.TaggedError<ElementResourceInUse>()("ElementResourceInUse", {}) {
+class ElementResourceInUse extends /*#__PURE__*/ Schema.TaggedError<ElementResourceInUse>()("ElementResourceInUse", {}) {
   override get message() {
     return "An element resource is already mounted. Create one handle per element in Page.component state."
   }

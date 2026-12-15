@@ -65,7 +65,7 @@ const observation = (got: VersionedRead, previous: Option.Option<Read>): Read =>
 
 /** The reader observes only answers it will actually use. In particular,
  * get() skips a stale candidate while it awaits a replacement. */
-export const readEntry = Effect.fnUntraced(function*<Args, A, E, R>(
+export const readEntry = /*#__PURE__*/ Effect.fnUntraced(function*<Args, A, E, R>(
   definition: Definition<Args, A, E>,
   args: NoInfer<Args>,
   fetcher: Fetcher<NoInfer<Args>, NoInfer<A>, NoInfer<E>, R>,
@@ -123,9 +123,9 @@ export const read = <Args, A, E, R>(
 ) => readEntry(definition, args, fetcher, { ...request, owner: fromReader, accepts: constTrue })
 
 /** A shared cache entry has a different contract than the query that read it. */
-export class QueryContractMismatch extends Schema.TaggedError<QueryContractMismatch>()("QueryContractMismatch", {
+export class QueryContractMismatch extends /*#__PURE__*/ Schema.TaggedError<QueryContractMismatch>()("QueryContractMismatch", {
   query: Schema.String,
-  channel: Schema.Literals(["success", "error"]),
+  channel: /*#__PURE__*/ Schema.Literals(["success", "error"]),
   issue: Schema.String,
 }) {}
 

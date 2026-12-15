@@ -20,4 +20,4 @@ export type Lookup = Data.TaggedEnum<{
   Again: { readonly options: ReadOptions }
   Network: {}
 }>
-export const Lookup = Data.taggedEnum<Lookup>()
+export const Lookup = /*#__PURE__*/ Data.taggedEnum<Lookup>()

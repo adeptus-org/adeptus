@@ -49,7 +49,7 @@ export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
  * endpoint fails with when it names no `onTransportError`. A query whose `error`
  * includes it (`error: Schema.Union([NotFound, Query.TransportError])`, or `error:
  * Query.TransportError` alone) can be an endpoint with only its `path`. */
-export class TransportError extends Schema.TaggedError<TransportError>()("QueryTransportError", {
+export class TransportError extends /*#__PURE__*/ Schema.TaggedError<TransportError>()("QueryTransportError", {
   path: Schema.String,
   message: Schema.String,
 }) {}

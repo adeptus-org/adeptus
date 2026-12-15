@@ -30,11 +30,11 @@ export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput }
  * })
  * ```
  */
-export const Transitions = Schema.Struct({
+export const Transitions = /*#__PURE__*/ Schema.Struct({
   /** How its screen comes in: a `Motion`, or a View Transition type of the app's own. */
-  enter: Schema.optional(MotionInput),
+  enter: /*#__PURE__*/ Schema.optional(MotionInput),
   /** How it goes out, together with the enter of the screen that takes its place. */
-  exit: Schema.optional(MotionInput),
+  exit: /*#__PURE__*/ Schema.optional(MotionInput),
 })
 export type Transitions = typeof Transitions.Type
 
@@ -57,7 +57,7 @@ export const lazy: <V>(load: () => Promise<V>) => LazyOf<V> = lazyView
 export type Lazy<V> = LazyOf<V>
 
 /** The states a page draws. */
-export const State = Schema.Literals(["ready", "loading", "error", "frame"])
+export const State = /*#__PURE__*/ Schema.Literals(["ready", "loading", "error", "frame"])
 export type State = typeof State.Type
 
 /** What a page's view of that state is given, for a view written apart. */
@@ -75,13 +75,13 @@ export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewT
 
 /** The pages given are not one for each route of the tree: what the types say already,
  * said of what they cannot see (pages written in JavaScript, or typed too wide). */
-export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPages", {
+export class InvalidPages extends /*#__PURE__*/ Schema.TaggedError<InvalidPages>()("InvalidPages", {
   /** Routes of the tree with no page. */
-  missing: Schema.Array(Schema.String),
+  missing: /*#__PURE__*/ Schema.Array(Schema.String),
   /** Pages under an id no route of the tree has. */
-  extra: Schema.Array(Schema.String),
+  extra: /*#__PURE__*/ Schema.Array(Schema.String),
   /** Ids that more than one route of the tree has: an id names one route only. */
-  shared: Schema.Array(Schema.String),
+  shared: /*#__PURE__*/ Schema.Array(Schema.String),
 }) {
   override get message() {
     // Each thing that is wrong, said only if some route has it.
@@ -96,7 +96,7 @@ export class InvalidPages extends Schema.TaggedError<InvalidPages>()("InvalidPag
 
 /** A views table made for another route tree than the router's: the outlet draws a
  * route by the table of the tree it is mounted in, never by one of another tree. */
-export class ForeignViews extends Schema.TaggedError<ForeignViews>()("ForeignViews", {}) {
+export class ForeignViews extends /*#__PURE__*/ Schema.TaggedError<ForeignViews>()("ForeignViews", {}) {
   override get message() {
     return "The views table belongs to another route tree than the router's."
   }

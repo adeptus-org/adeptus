@@ -33,9 +33,9 @@ export interface Overlays {
   readonly epochs: Ref.Ref<HashMap.HashMap<DataKey, number>>
 }
 
-export const overlays: Effect.Effect<Overlays> = Effect.all({
-  overlays: Ref.make(HashMap.empty<DataKey, Overlay>()),
-  epochs: Ref.make(HashMap.empty<DataKey, number>()),
+export const overlays: Effect.Effect<Overlays> = /*#__PURE__*/ Effect.all({
+  overlays: /*#__PURE__*/ Ref.make(/*#__PURE__*/ HashMap.empty<DataKey, Overlay>()),
+  epochs: /*#__PURE__*/ Ref.make(/*#__PURE__*/ HashMap.empty<DataKey, number>()),
 })
 
 export const epochIn = (epochs: HashMap.HashMap<DataKey, number>, key: DataKey) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
@@ -62,13 +62,13 @@ export const shownOver = (state: Overlays) => (key: DataKey, data: unknown): Eff
     ))
 
 /** The optimistic changes shown over the screen's data, as the screen's reads consult them. */
-export class PendingChanges extends Context.Service<PendingChanges, {
+export class PendingChanges extends /*#__PURE__*/ Context.Service<PendingChanges, {
   readonly state: Overlays
   readonly shownOver: (key: DataKey, data: unknown) => Effect.Effect<unknown>
   readonly arrived: (key: DataKey) => Effect.Effect<void>
   readonly reset: Effect.Effect<void>
 }>()("adeptus/router/PendingChanges") {}
 
-export const layer = Layer.effect(PendingChanges, Effect.map(overlays, (state) => ({
+export const layer = /*#__PURE__*/ Layer.effect(PendingChanges, /*#__PURE__*/ Effect.map(overlays, (state) => ({
   state, shownOver: shownOver(state), arrived: arrived(state), reset: reset(state),
 })))

@@ -25,7 +25,7 @@ export interface Keys {
   readonly visibleKey: (key: string) => boolean
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { boundKeys } = yield* Owners
   const parts = (): ReadonlyArray<Part> => {
@@ -43,6 +43,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** The keys the screen shows now. */
-export class KeysShown extends Context.Service<KeysShown, Keys>()("adeptus/router/KeysShown") {}
+export class KeysShown extends /*#__PURE__*/ Context.Service<KeysShown, Keys>()("adeptus/router/KeysShown") {}
 
-export const layer = Layer.effect(KeysShown, make())
+export const layer = /*#__PURE__*/ Layer.effect(KeysShown, make())

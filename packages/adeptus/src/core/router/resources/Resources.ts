@@ -100,7 +100,7 @@ export interface Resources {
 
 /** A screen's resources: bound to the match that mounts them, delivered to the part
  * of the screen that still shows them, and bound again when that data changes. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
   const store = yield* fromPorts
@@ -384,6 +384,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** A screen's resources, for every piece that binds, loads or draws them again. */
-export class ScreenResources extends Context.Service<ScreenResources, Resources>()("adeptus/router/ScreenResources") {}
+export class ScreenResources extends /*#__PURE__*/ Context.Service<ScreenResources, Resources>()("adeptus/router/ScreenResources") {}
 
-export const layer = Layer.effect(ScreenResources, make())
+export const layer = /*#__PURE__*/ Layer.effect(ScreenResources, make())

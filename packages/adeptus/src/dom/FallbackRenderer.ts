@@ -24,9 +24,9 @@ export const notFound = notices.view<NotFoundProps>(() => ({
 // can carry what only the server should see (a URL with its key, a query), so the
 // router's screen never shows its message: an app that wants to say why gives its
 // own `error` view, which gets the typed error.
-const failureMessage = Match.type<ErrorViewProps<unknown>["error"]>().pipe(
-  Match.tag("LoadFailed", () => "Something went wrong. Try again in a moment."),
-  Match.orElse((error) => error.message),
+const failureMessage = /*#__PURE__*/ Match.type<ErrorViewProps<unknown>["error"]>().pipe(
+  /*#__PURE__*/ Match.tag("LoadFailed", () => "Something went wrong. Try again in a moment."),
+  /*#__PURE__*/ Match.orElse((error) => error.message),
 )
 export const errorView = notices.view<ErrorViewProps<unknown>>(({ error, retry }) => ({
   title: "This page could not be opened", role: "alert", message: failureMessage(error), retry,

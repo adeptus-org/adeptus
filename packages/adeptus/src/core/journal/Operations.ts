@@ -20,10 +20,10 @@ export interface Operations {
   readonly refresh: (batch: Batch) => Effect.Effect<During>
 }
 
-const untracked = Effect.succeed<During>(() => identity)
+const untracked = /*#__PURE__*/ Effect.succeed<During>(() => identity)
 const disabled: Operations = {
   startup: undefined,
-  current: Effect.succeed(undefined),
+  current: /*#__PURE__*/ Effect.succeed(undefined),
   start: identity,
   load: () => identity,
   resume: () => identity,
@@ -33,7 +33,7 @@ const disabled: Operations = {
 
 /** A recording may contain several routers. Allocate a namespace once per
  * writer, independently of any random seed used by the application. */
-const make = Effect.fnUntraced(function*(): Effect.fn.Return<Operations> {
+const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Return<Operations> {
   const crypto = yield* WebCrypto
   const prefix = encode(crypto.getRandomValues(new Uint8Array(12)))
   const sequence = yield* Ref.make(0)

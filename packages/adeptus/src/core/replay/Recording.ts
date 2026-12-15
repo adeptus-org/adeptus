@@ -9,9 +9,9 @@ import type { RecordedAnswer } from "./Answers"
  * sent); its answers, what each loader answered. A Schema: it is saved as JSON (the
  * devtools' export) and read back in a test.
  */
-export const Recording = Schema.Struct({
+export const Recording = /*#__PURE__*/ Schema.Struct({
   start: Schema.String,
-  events: Schema.Array(RouterEvent),
+  events: /*#__PURE__*/ Schema.Array(RouterEvent),
 })
 export type Recording = typeof Recording.Type
 

@@ -5,3 +5,4 @@
 export * from "./Journal"
 export * from "./Event"
 export { causalChain } from "./CausalChain"
+export { decodeShipped } from "./Shipped"

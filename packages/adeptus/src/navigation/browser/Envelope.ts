@@ -5,10 +5,10 @@ import { RouterInfo } from "../../core/Navigation"
 
 /** The router's own info, and the emulation's marker. Read back from a `navigate`
  * event, where any code may have put anything, it is decoded. */
-export const InfoEnvelope = Schema.Struct({
+export const InfoEnvelope = /*#__PURE__*/ Schema.Struct({
   adeptus: RouterInfo,
   /** Emulated mode: the second half of a navigation whose data is already loaded. */
-  commit: Schema.optional(Schema.String),
+  commit: /*#__PURE__*/ Schema.optional(Schema.String),
 })
 export type InfoEnvelope = typeof InfoEnvelope.Type
 

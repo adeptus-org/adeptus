@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src"
 import { Navigation } from "../src/advanced"
 import { RouterInspector, type RouterPainter } from "../src/core/inspector/Inspector"
+import { inspection as readRouter } from "../src/core/inspector/Inspection"
 import { RouterJournal } from "../src/core/journal/Journal"
 import type { RouterEvent } from "../src/core/journal/Event"
 import * as ScreenOverrides from "../src/dom/outlet/ScreenOverrides"
@@ -56,7 +57,7 @@ it("replays the earlier DOM without a second render, live refs, duplicate IDs or
       ScreenOverrides.context(inspection).pipe(
         Context.add(RouterJournal, { enabled: true, record: (event) => { events.push(event) } }),
         Context.add(RouterInspector, {
-          enabled: true,
+          enabled: true, inspection: readRouter,
           attach: () => Effect.void,
           attachPainter: (painter) => Effect.sync(() => { painters.push(painter) }),
         }),

@@ -9,9 +9,9 @@ import { paramName } from "./Selection"
 // the query encoded with its search schema.
 
 /** The `{ search }` an address is asked with, as it comes to the implementation. */
-const SearchArgument = Schema.Struct({ search: Schema.optional(Values) })
+const SearchArgument = /*#__PURE__*/ Schema.Struct({ search: /*#__PURE__*/ Schema.optional(Values) })
 
-const encodeSegment = Option.liftThrowable(encodeURIComponent)
+const encodeSegment = /*#__PURE__*/ Option.liftThrowable(encodeURIComponent)
 
 /** A param's value as one segment of a path. None for what cannot be one: nothing,
  * or a segment the browser would resolve away (`.`, `..`). */

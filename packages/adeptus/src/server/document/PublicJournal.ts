@@ -1,13 +1,20 @@
 import { Match, Option } from "effect"
 import { DataKey } from "../../core/Ids"
 import type { RouterEvent } from "../../core/journal/Event"
-import type { ServerPayload } from "../../core/ServerPayload"
+import type { DocumentPayload } from "../../screen/DocumentPayload"
+import { encodeShipped } from "../../core/journal/Shipped"
+
+/** A page's payload as the server builds it: its journal's events as they were
+ * written, before what the page may see of them is chosen. */
+export type BuiltPayload = Omit<DocumentPayload, "journal"> & { readonly journal?: ReadonlyArray<RouterEvent> }
 
 /** The server keeps its full diagnostics. Only timing, route and outcome metadata
- * enter the document. A payload's public codecs are the sole path for values
- * and errors. Unknown and client-only events are excluded by default. */
-export const withPublicJournal = (payload: ServerPayload): ServerPayload => {
-  if (!payload.journal?.length) return payload
+ * enter the document, each event encoded (`ServerPayload.journal`). A payload's
+ * public codecs are the sole path for values and errors. Unknown and client-only
+ * events are excluded by default. */
+export const withPublicJournal = (payload: BuiltPayload): DocumentPayload => {
+  const { journal, ...rest } = payload
+  if (journal === undefined || journal.length === 0) return rest
   const visible = new Map<string, DataKey>(
     [...payload.entries, ...payload.pending, ...(payload.initialData ?? [])].map(({ key }) => [key, key]),
   )
@@ -54,5 +61,5 @@ export const withPublicJournal = (payload: ServerPayload): ServerPayload => {
       Match.orElse(() => []),
     )
   }
-  return { ...payload, journal: payload.journal.flatMap(project) }
+  return { ...rest, journal: encodeShipped(journal.flatMap(project)) }
 }

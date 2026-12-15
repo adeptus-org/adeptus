@@ -15,6 +15,7 @@ import { measure, stage } from "./ActionTiming"
 import { DEFAULT_MAX_FORM_BYTES, readForm } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 import type { Submitted } from "../renderer/view/NavigationServices"
+import type { ShippedAction } from "../core/ServerPayload"
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
 interface GuardedAddress {
@@ -185,9 +186,16 @@ function formPage(request: Request, intent: string, values: FormFields, names: R
  */
 export type Answer = Data.TaggedEnum<{
   Answered: { readonly response: Response }
-  Rejected: { readonly submitted: Submitted; readonly status: number; readonly fallback: Response }
+  Rejected: {
+    readonly submitted: Submitted
+    /** The same status as the page's payload carries it to the client, which takes it on
+     * hydration: its error encoded with the contract's codec. */
+    readonly shipped: ShippedAction
+    readonly status: number
+    readonly fallback: Response
+  }
 }>
-export const Answer = Data.taggedEnum<Answer>()
+export const Answer = /*#__PURE__*/ Data.taggedEnum<Answer>()
 export type Rejected = Data.TaggedEnum.Value<Answer, "Rejected">
 const answered = (response: Response): Answer => Answer.Answered({ response })
 /** The response an answer is when no page is drawn for it: a rejected form's form page. */
@@ -244,10 +252,14 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       if (!ownedBy(at, route)) return answered(problem("Form bound to a different route", 500))
       const values = formFields(at.formData)
       const fields = options.fields ?? []
+      // Of what was sent, only the fields the binding lets be echoed go back to the page,
+      // drawn or shipped: any other may hold a secret.
+      const echoed = Rec.filter(values, (_, name) => fields.includes(name))
       // A native form the action did not save: the page it came from, drawn again with
       // what became of it, or the form page.
-      const rejected = (status: ActionStatus<unknown, unknown>, said: Said, code: number) => Answer.Rejected({
+      const rejected = (status: ActionStatus<unknown, unknown>, outcome: ShippedAction["outcome"], said: Said, code: number) => Answer.Rejected({
         submitted: { route, intent, contract: definition[contractOf], status },
+        shipped: { routeId: at.match.route.id, intent, input: echoed, outcome },
         status: code,
         fallback: formPage(at.request, intent, values, fields, said, code),
       })
@@ -255,21 +267,23 @@ function bindForm<Rt extends AnyRoute, I extends Schema.Codec<unknown, ActionFie
       if (Result.isFailure(decoded)) {
         if (enhanced) return answered(problem("Invalid form fields", 422))
         const issues = validationIssues(decoded.failure.issue)
-        return rejected({ _tag: "Invalid", input: values, issues }, { _tag: "Invalid", issues }, 422)
+        return rejected({ _tag: "Invalid", input: echoed, issues }, { _tag: "Invalid", issues }, { _tag: "Invalid", issues }, 422)
       }
       const { match: { params, search }, request, formData } = at
       const context: Context.Context<GivesOf<Rt>> = at.context
       // The action's own error, as the answer a refused submission gets.
       const refusal = (error: E["Type"]): Effect.Effect<Answer> => {
         const status = options.errorStatus?.(error) ?? 422
+        const encoded = Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie)
         return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced }).pipe(
           Match.when({ valid: false }, () => Effect.succeed(answered(problem("Invalid action error status", 500)))),
-          Match.when({ enhanced: false }, () => Effect.succeed(rejected(
-            { _tag: "Refused", input: values, error },
+          Match.when({ enhanced: false }, () => Effect.map(encoded, (value) => rejected(
+            { _tag: "Refused", input: echoed, error },
+            { _tag: "Refused", error: value },
             { _tag: "Refused", message: new ActionFailed({ intent, error }).message },
             status,
           ))),
-          Match.orElse(() => Effect.map(Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie), (value) => answered(json("Failure", value, status)))),
+          Match.orElse(() => Effect.map(encoded, (value) => answered(json("Failure", value, status)))),
         )
       }
       const outcome = yield* Effect.result(stage("handler", Effect.suspend(() =>

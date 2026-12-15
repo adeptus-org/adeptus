@@ -13,7 +13,7 @@ import { ShippedAnswers } from "./Shipped"
 import { LevelAvailability } from "../reads/Availability"
 
 /** Decides the document's first screen, and says when it is drawn. */
-export const make = Effect.fnUntraced(function*(
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
   /** Numbered before the history was listened to: whatever came after it is newer. */
   firstId: NavigationId,
   chain: Option.Option<Chain>,

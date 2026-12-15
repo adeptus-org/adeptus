@@ -21,7 +21,7 @@ interface Save {
 
 /** A save either refreshes the current screen or opens a fresh destination.
  * A late redirect can expire data in its session but cannot navigate. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   const navigations = yield* RouterNavigations
   const { visibleKeys } = yield* KeysShown

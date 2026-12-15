@@ -45,7 +45,7 @@ interface Replay {
   readonly envelope: object
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { navigation, claims } = yield* ListenerInputs
   const { runner } = yield* HistoryRunner
   const waiting = MutableRef.make(Option.none<Waiting>())
@@ -135,6 +135,6 @@ export const make = Effect.fnUntraced(function*() {
 export type Attempts = Effect.Success<ReturnType<typeof make>>
 
 /** The decisions the router started and still waits for, and their replays. */
-export class HeldAttempts extends Context.Service<HeldAttempts, Attempts>()("adeptus/navigation/browser/HeldAttempts") {}
+export class HeldAttempts extends /*#__PURE__*/ Context.Service<HeldAttempts, Attempts>()("adeptus/navigation/browser/HeldAttempts") {}
 
-export const layer = Layer.effect(HeldAttempts, make())
+export const layer = /*#__PURE__*/ Layer.effect(HeldAttempts, make())

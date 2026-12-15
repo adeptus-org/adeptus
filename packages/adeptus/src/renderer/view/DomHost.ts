@@ -44,4 +44,4 @@ export type AnyFrameProps = Renderer.AnyFrameProps<ViewTools>
 /** What draws views in a document and writes them on a server. */
 export type ViewRendererShape = Rendering.ViewRendererShape<ViewTools>
 
-export class ViewRenderer extends Context.Service<ViewRenderer, ViewRendererShape>()("adeptus/ViewRenderer") {}
+export class ViewRenderer extends /*#__PURE__*/ Context.Service<ViewRenderer, ViewRendererShape>()("adeptus/ViewRenderer") {}

@@ -34,7 +34,7 @@ it("keeps each router's frames only for its scope", () =>
   Effect.runPromise(Effect.scoped(Effect.gen(function*() {
     const handles: Array<Inspector.RouterHandle> = []
     const inspector = {
-      ...Inspector.noop, enabled: true,
+      ...Inspector.noop, enabled: true, inspection: Inspector.inspection,
       attach: (handle: Inspector.RouterHandle) => Effect.sync(() => { handles.push(handle) }),
     }
     const main = yield* mount(inspector, "/")
