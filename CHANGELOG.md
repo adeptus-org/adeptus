@@ -93,6 +93,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 - The `@adeptus/core/http` entry: its helpers are `Query.fromHttpApi` and `Query.withFetchOptions`.
 - The unused `basePath` option of the DevTools bridge.
+- The DevTools panel internals from `@adeptus/devtools`'s public entry (`Panel`, `DevtoolsStore`, `Timeline`, `Selection`, `Lab`, `Overhead`, `Commands`, `Controls`, `Channel`, `Bridge`, `Picker`, `Rows`, `Trace`, `Diagnostics`, `WebMcp`). The entry keeps `Devtools`, `Http`, `Transport`, `noopTransport`, `BridgeProtocol`, `ChannelProtocol`, `Popout` and `RunViewer`.
 - An unrelated workflow skill that was published in the repository's `skills/` folder.
 
 ## [0.1.3] - 2026-12-14

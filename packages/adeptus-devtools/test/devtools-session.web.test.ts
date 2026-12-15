@@ -8,7 +8,7 @@ import { Dom } from "@adeptus/core/web"
 import * as Activity from "../src/Activity"
 import * as Channel from "../src/Channel"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
-import { Devtools } from "../src"
+import * as Devtools from "../src/Devtools"
 
 const navigation = NavigationId.make(1)
 const events: ReadonlyArray<Journal.RouterEvent> = [

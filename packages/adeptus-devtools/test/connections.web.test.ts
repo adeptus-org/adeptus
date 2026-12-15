@@ -2,7 +2,8 @@
 import { type Journal, NavigationId } from "@adeptus/core"
 import { Effect } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import { Panel, type DevtoolsControls } from "../src"
+import * as Panel from "../src/Panel"
+import type { DevtoolsControls } from "../src/Store"
 import * as Controls from "../src/Controls"
 
 type Sample = typeof Journal.TransportRecorded.Type

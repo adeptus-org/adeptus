@@ -3,7 +3,7 @@ import { Effect, Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import { NavigationId, RouteId, type Inspector } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
-import { Panel } from "../src"
+import * as Panel from "../src/Panel"
 import * as Controls from "../src/Controls"
 
 const panelRoot = () => Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
