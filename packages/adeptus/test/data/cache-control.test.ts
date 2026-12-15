@@ -31,8 +31,8 @@ const reading = (control: string) => {
   return { options, loads: () => loads }
 }
 
-// A decision (NOTES.md, frescura por HTTP): a no-cache answer is stale at once, and
-// drawn while its reader asks again behind it; waiting is the query's choice.
+// A no-cache answer is stale at once, and drawn while its reader asks again behind it;
+// waiting is the query's choice (whenStale: "wait").
 it("draws a no-cache answer stale at once, in the same millisecond too, for its reader to ask again", () =>
   run(
     Effect.gen(function* () {

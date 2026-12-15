@@ -3,7 +3,13 @@
 .claude/
 # Written by scripts: formatting them by hand would only fight the next run.
 scripts/api-docs-baseline.json
-docs/qa/*.json
-docs/comparison/*.json
-prototypes/**/results/
+# Kept locally and out of the repository (see .gitignore).
 /skills/
+/design/
+/docs/
+/prototypes/
+/NOTES.md
+/COMPARISON.md
+/examples/next-market/
+/examples/remix-market/
+/examples/shared-market/

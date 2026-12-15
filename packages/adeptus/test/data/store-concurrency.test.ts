@@ -299,7 +299,7 @@ it("the adopted route entry can be expired by query name before a network read",
     ),
   ))
 
-// A decision (NOTES.md, frescura por HTTP): no-cache is drawn while it is validated.
+// A no-cache answer is drawn while it is validated.
 it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () =>
   run(
     Effect.provide(

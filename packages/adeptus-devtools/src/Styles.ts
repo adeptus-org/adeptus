@@ -19,7 +19,7 @@ export const devtoolsCss = `${Styles.css}
   color: var(--text);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
-  /* Design tokens from design/tokens.css (screens 13–24) */
+  /* The panel's design tokens */
   --k-decode: #C9A3FF;
   --k-describe: #6FD6E8;
   --k-template: #7FD3A0;
@@ -378,7 +378,7 @@ export const devtoolsCss = `${Styles.css}
   overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
 }
 
-/* ── Interaction states & motion (design/motion.css) ───────────────────────── */
+/* ── Interaction states & motion ─────────────────────────────────────────── */
 :host, [data-adeptus-devtools] {
   --dur-instant: 60ms;
   --dur-fast: 120ms;

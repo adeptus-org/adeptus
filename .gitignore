@@ -27,3 +27,14 @@ test-results/
 
 # Skills a local agent environment writes at the root; the packages ship their own under packages/*/skills.
 /skills/
+
+# Kept locally, out of the repository: design sources, internal notes and
+# experiments, and the apps of a past benchmark against other frameworks.
+/design/
+/docs/
+/prototypes/
+/NOTES.md
+/COMPARISON.md
+/examples/next-market/
+/examples/remix-market/
+/examples/shared-market/
