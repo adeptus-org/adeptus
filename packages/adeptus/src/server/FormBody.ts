@@ -47,7 +47,8 @@ export const readForm = /*#__PURE__*/ Effect.fnUntraced(function*(request: Reque
     return offset + chunk.byteLength
   }, 0)
   const headers = new Headers()
-  for (const type of Option.toArray(Option.fromNullOr(request.headers.get("content-type")))) headers.set("content-type", type)
+  const type = request.headers.get("content-type")
+  if (type !== null) headers.set("content-type", type)
   return yield* Effect.tryPromise({
     try: () => new Response(bytes, { headers }).formData(),
     catch: () => new UnreadableForm(),

@@ -1,5 +1,4 @@
-import { Boolean as Bool, Context, Effect, Equal, Match, MutableRef, Option, Predicate, Result, Schema } from "effect"
-import { constVoid } from "effect/Function"
+import { Context, Effect, Equal, Match, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import { inspecting } from "./MountInspection"
 import { viewSwaps, type View } from "../view/View"
 import type { AnyReadyProps, ViewTools } from "../view/DomHost"
@@ -47,16 +46,15 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
   const inputs = MutableRef.make(props)
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
   /** Describes it again with what it holds now, while it is on screen. */
-  const again = (changedInputs: boolean) =>
-    Bool.match(props.signal.aborted, {
-      onTrue: constVoid,
-      onFalse: () => {
-        // The services stay the mount's, which hold what it keeps of the drawing before.
-        const now = { ...MutableRef.get(inputs), services: props.services }
-        mounted.update(atEdge(describe(MutableRef.get(drawing).describe(now), writing, mounted.prior())).node, changedInputs)
-      },
-    })
-  for (const register of Option.toArray(Option.fromNullishOr(props[viewSwaps]))) {
+  const again = (changedInputs: boolean) => {
+    if (!props.signal.aborted) {
+      // The services stay the mount's, which hold what it keeps of the drawing before.
+      const now = { ...MutableRef.get(inputs), services: props.services }
+      mounted.update(atEdge(describe(MutableRef.get(drawing).describe(now), writing, mounted.prior())).node, changedInputs)
+    }
+  }
+  const register = props[viewSwaps]
+  if (Predicate.isNotNullish(register)) {
     register((next) => {
       if (props.signal.aborted || next._tag !== "DescribedView" || !isTemplate(next)) return false
       // The outlet hands a mount its own slot's view, of the same route: the props it
@@ -67,7 +65,8 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
       return true
     })
   }
-  for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
+  if (follows(props)) {
+    const ready = props
     /** What the template was last described with, of what changes while it is mounted. */
     const shown = MutableRef.make({ data: ready.data, dataKey: ready.dataKey, resources: ready.resources, search: ready.search, under: ready.under, url: ready.url })
     const told = (next: Partial<typeof shown.current>, changedInputs: boolean) => {
@@ -83,11 +82,10 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
       told(next, changed)
     })
     // Told now too, with the page it was just described with: only another is drawn.
-    ready.onPage((under) => Bool.match(Equal.equals(MutableRef.get(shown).under, under), {
-      onTrue: constVoid,
+    ready.onPage((under) => {
       // The address of the screen is its page's.
-      onFalse: () => told({ under, url: new URL(under.href, ready.url) }, false),
-    }))
+      if (!Equal.equals(MutableRef.get(shown).under, under)) told({ under, url: new URL(under.href, ready.url) }, false)
+    })
   }
   return mounted.root
 }

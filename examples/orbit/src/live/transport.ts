@@ -1,6 +1,5 @@
 import type { Transport } from "@adeptus/devtools"
 import { Boolean as Bool, Effect, Match, MutableRef, Option, Queue, Schema, Stream, SubscriptionRef } from "effect"
-import { constVoid } from "effect/Function"
 import { eventsPath, Frame, socketPath, Update, type Channel, type Link } from "./protocol"
 
 export type Observers = Readonly<Record<Channel, Transport.Observer>>
@@ -31,10 +30,9 @@ export const events = (
       const state = (sse: Link["sse"]) => SubscriptionRef.update(link, (was) => ({ ...was, sse }))
       feed.onopen = () => Queue.offerUnsafe(queue, Effect.sync(observer.open).pipe(Effect.andThen(state("online"))))
       // A duplicate yields None. Some(0) is an accepted, contiguous frame.
-      const apply = (frame: Frame) => Effect.map(onFrame(frame), Option.match({
-        onNone: constVoid,
-        onSome: (missing: number) => observer.sequenced({ sequence: frame.sequence, replayed: frame.replay, missing }),
-      }))
+      const apply = (frame: Frame) => Effect.map(onFrame(frame), (missing) => {
+        if (Option.isSome(missing)) observer.sequenced({ sequence: frame.sequence, replayed: frame.replay, missing: missing.value })
+      })
       feed.onmessage = (event) =>
         Option.match(decodeFrame(event.data), {
           onSome: (frame) => Queue.offerUnsafe(queue, apply(frame)),
@@ -43,13 +41,11 @@ export const events = (
       feed.onerror = () => {
         // A transient error lets EventSource reconnect with Last-Event-ID.
         Queue.offerUnsafe(queue, state("offline"))
-        Bool.match(feed.readyState === EventSource.CLOSED, {
-          onTrue: () => Queue.endUnsafe(queue),
-          onFalse: () => Queue.offerUnsafe(queue, Effect.sync(() => {
-            observer.closed()
-            observer.connecting()
-          })),
-        })
+        if (feed.readyState === EventSource.CLOSED) Queue.endUnsafe(queue)
+        else Queue.offerUnsafe(queue, Effect.sync(() => {
+          observer.closed()
+          observer.connecting()
+        }))
       }
     }),
     { bufferSize: 32, strategy: "sliding" },

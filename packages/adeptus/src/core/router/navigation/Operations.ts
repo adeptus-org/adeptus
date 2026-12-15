@@ -85,8 +85,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
    * to `href`, and this one speaks for it no more. */
   const redirect = (info: RouterInfo, href: string, attempt: number) =>
     Effect.sync(() => {
-      for (const operation of Option.toArray(operationOf(info))) {
-        MutableHashMap.set(tokens, operation.token, { ...operation, attempt, href })
+      const operation = operationOf(info)
+      if (Option.isSome(operation)) {
+        MutableHashMap.set(tokens, operation.value.token, { ...operation.value, attempt, href })
       }
     })
   const settle = Effect.fn("Router.settle")(function*(

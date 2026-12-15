@@ -290,7 +290,8 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
       // changed, so a component among them that has since drawn itself again stays as it is.
       onSome: (cached) => Result.succeed(cached),
       onNone: () => Result.tap(branch(node.current()), (drawn) => {
-        for (const cache of Option.toArray(writing.cache)) cache.keepBranch(id, { state, children: drawn })
+        const cache = writing.cache
+        if (Option.isSome(cache)) cache.value.keepBranch(id, { state, children: drawn })
       }),
     })
     return Result.flatMap(
@@ -381,7 +382,8 @@ export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing,
 
   return Result.map(element(root, "page", previous, index), (node) => {
     // A region, a component or an element no longer drawn takes what was kept of it along.
-    for (const cache of Option.toArray(writing.cache)) cache.settle(used)
+    const cache = writing.cache
+    if (Option.isSome(cache)) cache.value.settle(used)
     return { node, regions }
   })
 }

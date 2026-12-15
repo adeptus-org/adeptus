@@ -20,7 +20,12 @@ const svgData = /^data:image\/svg\+xml[;,]/i
 
 /** The address as the URL parser reads it: tabs and newlines dropped anywhere, controls
  * and spaces dropped in front. */
-const parsed = (value: string): string => value.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+/, "")
+const parsed = (value: string): string => {
+  const kept = value.replace(/[\t\n\r]/g, "")
+  let start = 0
+  while (start < kept.length && kept.charCodeAt(start) <= 0x20) start++
+  return kept.slice(start)
+}
 
 const runsScript = (tag: string, value: string): boolean => {
   const address = parsed(value)

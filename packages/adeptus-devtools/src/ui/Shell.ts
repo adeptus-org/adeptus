@@ -60,7 +60,7 @@ const measureDrawer = (inset: SubscriptionRef.SubscriptionRef<number>): RefBindi
         Effect.runSync(SubscriptionRef.set(inset, covered))
       }
       const resize = Option.map(Option.fromNullOr(view), (window) => new window.ResizeObserver(measure))
-      for (const observer of Option.toArray(resize)) observer.observe(sheet)
+      if (Option.isSome(resize)) resize.value.observe(sheet)
       sheet.addEventListener("animationend", measure)
       sheet.addEventListener("transitionend", measure)
       view?.addEventListener("resize", measure)
@@ -69,7 +69,7 @@ const measureDrawer = (inset: SubscriptionRef.SubscriptionRef<number>): RefBindi
     }),
     ({ view, resize, measure }) => Effect.andThen(
       Effect.sync(() => {
-        for (const observer of Option.toArray(resize)) observer.disconnect()
+        if (Option.isSome(resize)) resize.value.disconnect()
         sheet.removeEventListener("animationend", measure)
         sheet.removeEventListener("transitionend", measure)
         view?.removeEventListener("resize", measure)
@@ -340,7 +340,7 @@ const PopoutTopBar = Page.component(
                 Option.map((input) => input.value.trim()),
                 Option.filter(Str.isNonEmpty),
               )
-              for (const href of Option.toArray(destination)) store.controls.command({ _tag: "Navigate", href })
+              if (Option.isSome(destination)) store.controls.command({ _tag: "Navigate", href: destination.value })
             },
           },
         }),
@@ -746,7 +746,8 @@ export const DevtoolsShell = Page.component(
                   const sheet = yield* Option.fromUndefinedOr(htmlElement(handleEl.closest(".sheet")))
                   return { handleEl, sheet }
                 })
-                for (const { handleEl, sheet } of Option.toArray(target)) {
+                if (Option.isSome(target)) {
+                  const { handleEl, sheet } = target.value
                   const win = handleEl.ownerDocument.defaultView ?? window
                   let lastH = Math.round(sheet.getBoundingClientRect().height)
                   handleEl.setAttribute("data-dragging", "")

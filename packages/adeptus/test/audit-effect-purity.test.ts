@@ -4,7 +4,10 @@
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Option } from "effect"
 import { parseHTML } from "./support/html"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
+import { initialPayload } from "../src/web/DocumentHydration"
+import { scopedInspection } from "../src/dom/Inspection"
+import * as Departures from "../src/navigation/browser/Departures"
 import { Query, Route, Router } from "../src"
 import { Navigation, Store } from "../src/advanced"
 import * as KeyedLock from "../src/core/loads/KeyedLock"
@@ -257,3 +260,47 @@ it("a view is told of its action when that changes, and not of changes elsewhere
       yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.provide(TestClock.layer())), headless),
   ))
+
+it("a server payload that does not decode warns through the app's Logger, not the console", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const logged: Array<string> = []
+    const capture = Logger.make(({ message, logLevel }) => {
+      logged.push(`${logLevel}: ${Array.isArray(message) ? message.join(" ") : String(message)}`)
+    })
+    const page = document.implementation.createHTMLDocument("payload")
+    const script = page.createElement("script")
+    script.id = "router-payload"
+    script.textContent = "{ not json"
+    page.body.append(script)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const payload = yield* initialPayload(page, () => new URL("https://app.test/"), "router-payload", page.body).pipe(
+      Effect.provide(Logger.layer([capture])),
+    )
+    expect(Option.isNone(payload)).toBe(true)
+    expect(logged.some((line) => line.startsWith("Warn") && line.includes("Ignored invalid SSR payload in #router-payload"))).toBe(true)
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })))
+
+it("a navigation the page started is forgotten after a second of the app's clock", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const departures = yield* Departures.make
+    departures.start()
+    yield* TestClock.adjust("999 millis")
+    expect(departures.taken()).toBe(true)
+    departures.start()
+    yield* TestClock.adjust("1 second")
+    expect(departures.taken()).toBe(false)
+  })).pipe(Effect.provide(TestClock.layer()))))
+
+it("an inspection times a component's redraws on the app's clock", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const inspection = yield* scopedInspection
+    const element = document.createElement("section")
+    yield* TestClock.adjust("5 seconds")
+    inspection.recordComponentRedraw(element)
+    inspection.recordComponentRedraw(element)
+    expect(inspection.getComponentRedrawStats(element)).toEqual({ total: 2, perSecond: 2, lastAt: 5000 })
+    yield* TestClock.adjust("2 seconds")
+    expect(inspection.getComponentRedrawStats(element)).toEqual({ total: 2, perSecond: 0, lastAt: 5000 })
+  })).pipe(Effect.provide(TestClock.layer()))))

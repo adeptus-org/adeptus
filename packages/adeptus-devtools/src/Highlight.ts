@@ -1,5 +1,4 @@
 import { Boolean as Bool, Effect, Match, Option, Stream } from "effect"
-import { constVoid } from "effect/Function"
 import type { HighlightStatus, PickedAncestor } from "./ChannelProtocol"
 
 const css = `
@@ -123,39 +122,30 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   const draw = (element: Element, height: number): HighlightStatus => {
     const rect = element.getBoundingClientRect()
     const { status, top, left, right, bottom } = bounds(view, element, rect, height)
-    Bool.match(status === "visible", {
-      onFalse: constVoid,
-      onTrue: () => {
-        box.style.cssText = `left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px`
-        size.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`
-        const y = Bool.match(top >= 50, { onTrue: () => top - 42, onFalse: () => bottom + 8 })
-        tip.style.cssText = `--x:${left}px;top:${Math.max(0, Math.min(height - 42, y))}px`
-      },
-    })
+    if (status === "visible") {
+      box.style.cssText = `left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px`
+      size.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`
+      const y = Bool.match(top >= 50, { onTrue: () => top - 42, onFalse: () => bottom + 8 })
+      tip.style.cssText = `--x:${left}px;top:${Math.max(0, Math.min(height - 42, y))}px`
+    }
     return status
   }
   const update = () => {
     const current = target()
     const next = Option.getOrUndefined(current)
-    Bool.match(observed !== next, {
-      onFalse: constVoid,
-      onTrue: () => {
-        for (const el of Option.toArray(Option.fromUndefinedOr(observed))) resize.unobserve(el)
-        observed = next
-        for (const el of Option.toArray(current)) resize.observe(el)
-      },
-    })
+    if (observed !== next) {
+      if (observed !== undefined) resize.unobserve(observed)
+      observed = next
+      if (Option.isSome(current)) resize.observe(current.value)
+    }
     const height = availableHeight()
     const status = Option.match(current, { onSome: (el) => draw(el, height), onNone: () => "unavailable" as const })
     tip.hidden = status !== "visible" || height < 34
-    Bool.match(status !== last, {
-      onFalse: constVoid,
-      onTrue: () => {
-        last = status
-        box.hidden = status !== "visible"
-        report(handleId, status)
-      },
-    })
+    if (status !== last) {
+      last = status
+      box.hidden = status !== "visible"
+      report(handleId, status)
+    }
   }
 
   // Resolve the handle afresh once per dirty frame. A redraw can replace its
@@ -168,12 +158,9 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
   }
   const resize = new view.ResizeObserver(schedule)
   resize.observe(document.documentElement)
-  const mutations = new view.MutationObserver((records) =>
-    Bool.match(
-      records.some((record) => record.target !== host),
-      { onTrue: schedule, onFalse: constVoid },
-    ),
-  )
+  const mutations = new view.MutationObserver((records) => {
+    if (records.some((record) => record.target !== host)) schedule()
+  })
   mutations.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
   const events = ["scroll", "resize", "load", "transitionend", "animationend"] as const
   for (const type of events) view.addEventListener(type, schedule, true)
@@ -208,17 +195,15 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
       update()
     },
     scrollIntoView: () => {
-      for (const el of Option.toArray(target())) {
-        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+      const el = target()
+      if (Option.isSome(el)) {
+        el.value.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
         // Native centering includes the area behind the fixed bottom drawer.
         const height = availableHeight()
-        Bool.match(height < view.innerHeight, {
-          onFalse: constVoid,
-          onTrue: () => {
-            const rect = el.getBoundingClientRect()
-            view.scrollBy({ top: rect.top + (rect.height - height) / 2, behavior: "instant" })
-          },
-        })
+        if (height < view.innerHeight) {
+          const rect = el.value.getBoundingClientRect()
+          view.scrollBy({ top: rect.top + (rect.height - height) / 2, behavior: "instant" })
+        }
       }
       schedule()
     },
@@ -226,7 +211,7 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
       mutations.disconnect()
       resize.disconnect()
       for (const type of events) view.removeEventListener(type, schedule, true)
-      for (const id of Option.toArray(Option.fromUndefinedOr(frame))) view.cancelAnimationFrame(id)
+      if (frame !== undefined) view.cancelAnimationFrame(frame)
       host.remove()
     },
   }

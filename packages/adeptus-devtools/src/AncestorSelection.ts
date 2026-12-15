@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, Option, Predicate, Stream, SubscriptionRef } from "effect"
+import { Effect, Option, Predicate, Stream, SubscriptionRef } from "effect"
 import { constVoid } from "effect/Function"
 import { Tree } from "@adeptus/ui"
 import type { HighlightRequest, HighlightStatus, PickedElementInfo } from "./ChannelProtocol"
@@ -37,21 +37,17 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
     activation: "manual",
     expandOnPress: false,
     // A fixed chain of ancestors has no collapsible subtrees.
-    onExpandedChange: (_, change) => Bool.match(change.reason === "imperative", {
-      onTrue: constVoid, onFalse: () => change.cancel(),
-    }),
+    onExpandedChange: (_, change) => { if (change.reason !== "imperative") change.cancel() },
     onValueChange: (value, change) => {
       const id = Option.getOrUndefined(Option.liftPredicate(value, Predicate.isString))
-      Bool.match(change.reason === "imperative", {
-        onTrue: () => Effect.runSync(setChanged(selectedAncestorId, id)),
-        onFalse: () => {
-          Bool.match(id === undefined, { onTrue: () => change.cancel(), onFalse: constVoid })
-          Effect.runSync(Effect.andThen(
-            setChanged(selectedAncestorId, id ?? SubscriptionRef.getUnsafe(selectedAncestorId)),
-            setHighlightEnabled(true),
-          ))
-        },
-      })
+      if (change.reason === "imperative") Effect.runSync(setChanged(selectedAncestorId, id))
+      else {
+        if (id === undefined) change.cancel()
+        Effect.runSync(Effect.andThen(
+          setChanged(selectedAncestorId, id ?? SubscriptionRef.getUnsafe(selectedAncestorId)),
+          setHighlightEnabled(true),
+        ))
+      }
     },
     // Activating a row that's already selected may not produce a value change.
     onAction: () => Effect.runSync(setHighlightEnabled(true)),
@@ -93,10 +89,7 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
     ({ handleId, preview: current(previewAncestorId) !== null })))
   const publish = Effect.fnUntraced(function*(selection: ReturnType<typeof next>) {
     yield* setChanged(highlightStatus, "visible")
-    Option.match(Option.fromNullOr(selection), {
-      onNone: () => send({ _tag: "Clear" }),
-      onSome: target => send({ _tag: "Show", ...target }),
-    })
+    send(selection === null ? { _tag: "Clear" } : { _tag: "Show", ...selection })
   })
   yield* changes.pipe(
     Stream.map(next),
@@ -106,10 +99,10 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
     Effect.forkScoped,
   )
 
-  const scrollToAncestor = Effect.sync(() => Option.match(target(), {
-    onNone: constVoid,
-    onSome: handleId => send({ _tag: "ScrollIntoView", handleId }),
-  }))
+  const scrollToAncestor = Effect.sync(() => {
+    const handleId = target()
+    if (Option.isSome(handleId)) send({ _tag: "ScrollIntoView", handleId: handleId.value })
+  })
   return {
     ancestorTree, selectedAncestorId, syncAncestors, previewAncestorId, highlightEnabled,
     highlightStatus, setHighlightStatus, hasActiveHighlight, previewAncestor, setHighlightEnabled, scrollToAncestor,

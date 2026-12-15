@@ -43,8 +43,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape)
     const usable = () => current() && remainingAt(entry.lifetime, at, now()).usableFor !== 0
     const unchanged = Effect.filterOrFail(store.version(key), latest => latest === version && usable())
     const answer = yield* decoded(Schema.toCodecJson(codec), raw)
-    for (const writer of Option.toArray(journal)) {
-      yield* writer.write({ _tag: "RenderPhaseRecorded", phase: "decode", label: key, millis: Math.max(0, now() - start) })
+    if (Option.isSome(journal)) {
+      yield* journal.value.write({ _tag: "RenderPhaseRecorded", phase: "decode", label: key, millis: Math.max(0, now() - start) })
     }
     const value = yield* Effect.fromOption(answer)
     yield* unchanged

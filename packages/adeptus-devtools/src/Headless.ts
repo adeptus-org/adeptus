@@ -106,13 +106,10 @@ export const layer = (options: HeadlessOptions): Layer.Layer<never> =>
         enabled: true,
         record: (event: Journal.RouterEvent) => {
           pending.push(withoutActionFields(event))
-          Bool.match(pending.length > batchSize, {
-            onTrue: () => {
-              pending.shift()
-              dropped++
-            },
-            onFalse: constVoid,
-          })
+          if (pending.length > batchSize) {
+            pending.shift()
+            dropped++
+          }
         },
       }
     }),

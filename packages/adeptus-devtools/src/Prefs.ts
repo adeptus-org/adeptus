@@ -1,5 +1,4 @@
 import { Effect, Option, Schema, SubscriptionRef } from "effect"
-import { constVoid } from "effect/Function"
 import type { Scope } from "effect"
 import { SegmentedControl, Switch } from "@adeptus/ui"
 import type { SegmentedControlHandle, SwitchHandle } from "@adeptus/ui"
@@ -58,17 +57,17 @@ export const makePrefs = Effect.fnUntraced(function*(options: {
 
   const traceView = yield* SegmentedControl.make<TraceViewMode>({ id: "devtools-trace-view",
     defaultValue: initial.traceView ?? "spans",
-    onValueChange: value => Option.match(traceViewOf(value), {
-      onNone: constVoid,
-      onSome: traceView => Effect.runSync(savePref({ traceView })),
-    }),
+    onValueChange: value => {
+      const traceView = traceViewOf(value)
+      if (Option.isSome(traceView)) Effect.runSync(savePref({ traceView: traceView.value }))
+    },
   })
   const scaleMode = yield* SegmentedControl.make<ScaleMode>({ id: "devtools-scale-mode",
     defaultValue: initial.scaleMode ?? "fit",
-    onValueChange: value => Option.match(scaleOf(value), {
-      onNone: constVoid,
-      onSome: scaleMode => Effect.runSync(savePref({ scaleMode })),
-    }),
+    onValueChange: value => {
+      const scaleMode = scaleOf(value)
+      if (Option.isSome(scaleMode)) Effect.runSync(savePref({ scaleMode: scaleMode.value }))
+    },
   })
   const followSwitch = yield* Switch.make({ id: "devtools-follow-switch",
     defaultChecked: initial.followFocused ?? false,

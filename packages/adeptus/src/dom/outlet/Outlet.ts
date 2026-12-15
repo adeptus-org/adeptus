@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
+import { Array as Arr, Clock, Context, Duration, Effect, FiberSet, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { RouterJournal } from "../../core/journal/Journal"
 import type { ServerPayload } from "../../core/ServerPayload"
@@ -121,12 +121,9 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
 
     // Keep an adopted node connected even when the shell indents it with whitespace.
     const place = (container: HTMLElement, node: Node) => {
-      Bool.match(node.parentNode === container, {
-        onFalse: () => container.replaceChildren(node),
-        onTrue: () => {
-          for (const sibling of Array.from(container.childNodes).filter((other) => other !== node)) sibling.remove()
-        },
-      })
+      if (node.parentNode === container) {
+        for (const sibling of Array.from(container.childNodes).filter((other) => other !== node)) sibling.remove()
+      } else container.replaceChildren(node)
     }
 
     /** Where the page goes under these layouts: the innermost one's outlet, or the outlet itself. */
@@ -248,7 +245,8 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
     /** The innermost outlet is what moves when only the page changes. */
     const nameMoving = (levels: ReadonlyArray<Level<Rt>>) => {
       for (const level of levels) level.outlet.style.viewTransitionName = ""
-      for (const level of Option.toArray(Arr.last(levels))) level.outlet.style.viewTransitionName = "router-outlet"
+      const innermost = Arr.last(levels)
+      if (Option.isSome(innermost)) innermost.value.outlet.style.viewTransitionName = "router-outlet"
     }
 
     const mountFrame = (framed: typeof FramePlan.cases.Mount.Type, into: HTMLElement): Result.Result<Frame<Rt>, unknown> =>
@@ -278,7 +276,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
       return Result.mapBoth(mountFrame(framed, into), {
         onSuccess: (frame): OnScreen<Rt> => {
           frame.slot.replaceChildren(...page)
-          for (const element of Option.toArray(focused)) element.focus({ preventScroll: true })
+          if (Option.isSome(focused)) focused.value.focus({ preventScroll: true })
           end(Option.toArray(on.frame))
           return { ...on, frame: Option.some(frame) }
         },
@@ -466,7 +464,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
       end(viewsOn(on))
       MutableRef.set(shown, nothing())
       return Effect.fromResult(follow(state)).pipe(Effect.ensuring(Effect.sync(() => {
-        for (const [view, [x, y]] of Option.toArray(Option.all([window, at]))) view.scrollTo(x, y)
+        if (Option.isSome(window) && Option.isSome(at)) window.value.scrollTo(...at.value)
       })))
     })
     return { redraw }

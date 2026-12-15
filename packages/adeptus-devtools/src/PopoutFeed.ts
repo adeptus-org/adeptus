@@ -1,5 +1,4 @@
-import { Boolean as Bool, Effect, FiberSet, Option } from "effect"
-import { constVoid } from "effect/Function"
+import { Effect, FiberSet } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as Channel from "./Channel"
 import type { Panel } from "./Panel"
@@ -22,12 +21,10 @@ export const popoutFeed = Effect.fnUntraced(function*(
   let scheduled: ReturnType<typeof run> | undefined
   const flush = Effect.sync(() => {
     scheduled = undefined
-    for (const update of Option.toArray(Option.fromUndefinedOr(tabs))) panel.setTabs(...update)
-    Bool.match(history, {
-      onTrue: () => panel.replaceEvents(events),
-      onFalse: () => events.forEach(event => panel.event(event)),
-    })
-    for (const latest of Option.toArray(Option.fromUndefinedOr(snapshot))) panel.snapshot(latest)
+    if (tabs !== undefined) panel.setTabs(...tabs)
+    if (history) panel.replaceEvents(events)
+    else events.forEach(event => panel.event(event))
+    if (snapshot !== undefined) panel.snapshot(snapshot)
     events = []
     history = false
     snapshot = undefined
@@ -44,7 +41,7 @@ export const popoutFeed = Effect.fnUntraced(function*(
   }
   return {
     onTabsChanged: (...next) => {
-      Bool.match(next[1] === tab, { onTrue: constVoid, onFalse: () => replaceHistory([], null) })
+      if (next[1] !== tab) replaceHistory([], null)
       tab = next[1]
       tabs = next
       schedule()

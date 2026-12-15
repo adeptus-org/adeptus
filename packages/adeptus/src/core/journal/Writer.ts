@@ -71,7 +71,7 @@ const make = (journal: RouterJournal) =>
           onSome: (span: Tracer.Span) => ({ traceId: span.traceId, spanId: span.spanId }),
         })
         const event: RouterEvent = { ...body, seq: number, at, ...ids, ...(yield* links.current) }
-        Option.match(span, { onNone: () => {}, onSome: (span) => span.event(`router.${event._tag}`, nanos, attributesOf(event)) })
+        if (Option.isSome(span)) span.value.event(`router.${event._tag}`, nanos, attributesOf(event))
         journal.record(event)
       })
     /** What a loader answered, as JSON: only kept, so only worked out, with a journal. */

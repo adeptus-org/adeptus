@@ -37,9 +37,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const encodedKey = yield* Effect.result(Query.entryKey(query, asked.args))
     const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
     // Retention must precede claim, which can suspend and allow eviction.
-    for (const valid of Option.toArray(Result.getSuccess(encodedKey))) {
-      for (const keys of Option.toArray(retained)) keys.add(valid)
-      yield* store.claim(valid, query.success.ast, query.success)
+    const valid = Result.getSuccess(encodedKey)
+    if (Option.isSome(valid)) {
+      if (Option.isSome(retained)) retained.value.add(valid.value)
+      yield* store.claim(valid.value, query.success.ast, query.success)
     }
     const timed = Query.timedLoad(key, Query.queryTiming(query))
     const read: ResourceRead = {

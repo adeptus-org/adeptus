@@ -69,33 +69,36 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   }
 
   const onChange = Effect.fn("Router.onChange")(function*(key: DataKey) {
-    for (const held of Option.toArray(store.peek(key))) {
-      // What the screen shows of it: with the optimistic changes still pending over this
-      // very value, which a screen just drawn catches up with too.
-      const data = yield* shownOver(key, held.data)
-      const shown = now().screen
-      const url = new URL(shown.href, backend.currentUrl())
-      const plans = new Map<MatchToken, BindingUpdate>()
-      const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
-        if (part.key !== key || Object.is(part.data, data)) return
-        for (const owner of Option.toArray(liveOwner(part))) {
-          plans.set(matchOf(part), yield* planBindings(owner, url, page, data, constFalse))
-        }
-      })
-      for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
-      for (const part of Option.toArray(pageOf(shown))) yield* preparePart(part, Option.some(part.screenId))
-      yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-        if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
-        const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, data, held.data, plans) }))
-        const page = Option.flatMap(pageOf(screen), (page) => told(page, key, data, held.data, plans))
-        const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
-        if (!changes.length) return [[], Option.none()]
-        return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
-          ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
-          layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
-        } })]
-      }, startJobs).pipe(operations.resume(operationOf(held)))
-    }
+    const peeked = store.peek(key)
+    if (Option.isNone(peeked)) return
+    const held = peeked.value
+    // What the screen shows of it: with the optimistic changes still pending over this
+    // very value, which a screen just drawn catches up with too.
+    const data = yield* shownOver(key, held.data)
+    const shown = now().screen
+    const url = new URL(shown.href, backend.currentUrl())
+    const plans = new Map<MatchToken, BindingUpdate>()
+    const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
+      if (part.key !== key || Object.is(part.data, data)) return
+      const owner = liveOwner(part)
+      if (Option.isSome(owner)) {
+        plans.set(matchOf(part), yield* planBindings(owner.value, url, page, data, constFalse))
+      }
+    })
+    for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
+    const shownPage = pageOf(shown)
+    if (Option.isSome(shownPage)) yield* preparePart(shownPage.value, Option.some(shownPage.value.screenId))
+    yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
+      if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
+      const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, data, held.data, plans) }))
+      const page = Option.flatMap(pageOf(screen), (page) => told(page, key, data, held.data, plans))
+      const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
+      if (!changes.length) return [[], Option.none()]
+      return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
+        ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
+        layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
+      } })]
+    }, startJobs).pipe(operations.resume(operationOf(held)))
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.

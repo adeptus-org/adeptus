@@ -8,16 +8,16 @@ import type { ActionRunData, State } from "./State"
  * app, the source element and the domain error inside a LoadFailed remain its own. */
 export function freezeState(state: State, previous?: State): State {
   const { screen, actions, runs, pending, linkFailure, origin } = state
-  for (const changed of Option.toArray(changedFrom(screen, previous?.screen))) freezeScreen(changed, previous?.screen)
-  for (const changed of Option.toArray(changedFrom(actions, previous?.actions))) {
-    Object.values(changed).forEach(freezeRun)
-    Object.freeze(changed)
+  if (screen !== previous?.screen) freezeScreen(screen, previous?.screen)
+  if (actions !== previous?.actions) {
+    Object.values(actions).forEach(freezeRun)
+    Object.freeze(actions)
   }
-  for (const changed of Option.toArray(changedFrom(runs, previous?.runs))) {
-    changed.forEach(freezeRun)
-    Object.freeze(changed)
+  if (runs !== previous?.runs) {
+    runs.forEach(freezeRun)
+    Object.freeze(runs)
   }
-  Option.map(changedFrom(pending, previous?.pending), Object.freeze)
+  if (pending !== previous?.pending) Object.freeze(pending)
   const failures = [
     Option.flatMap(Option.fromNullishOr(linkFailure), (one) => changedFrom(one, previous?.linkFailure)),
     Option.flatMap(Option.fromNullishOr(origin), (one) => changedFrom(one, previous?.origin)),
@@ -40,15 +40,15 @@ function freezeScreen(screen: State["screen"], previous: State["screen"] | undef
   freezeField(screen, "search")
   const layoutsBefore = Option.flatMap(Option.fromUndefinedOr(previous), (previous) =>
     Option.liftPredicate(Reflect.get(previous, "layouts"), Array.isArray))
-  const layouts = Option.liftPredicate(Reflect.get(screen, "layouts"), Array.isArray)
-  for (const changed of Option.toArray(Option.filter(layouts, (layouts) => !Option.contains(layoutsBefore, layouts)))) {
-    changed.filter((layout) => !Object.isFrozen(layout)).forEach((layout) => {
+  const layouts: unknown = Reflect.get(screen, "layouts")
+  if (Array.isArray(layouts) && !Option.contains(layoutsBefore, layouts)) {
+    layouts.filter((layout) => !Object.isFrozen(layout)).forEach((layout) => {
       freezeField(layout, "params")
       freezeField(layout, "search")
       freezeField(layout, "resources")
       Object.freeze(layout)
     })
-    Object.freeze(changed)
+    Object.freeze(layouts)
   }
   freezeField(screen, "resources")
   freezeField(screen, "error")
@@ -56,9 +56,8 @@ function freezeScreen(screen: State["screen"], previous: State["screen"] | undef
 }
 
 function freezeRun(run: ActionRunData): void {
-  for (const open of Option.toArray(Option.liftPredicate(run, (run) => !Object.isFrozen(run)))) {
-    Object.freeze(open.input)
-    Object.freeze(open.error)
-    Object.freeze(open)
-  }
+  if (Object.isFrozen(run)) return
+  Object.freeze(run.input)
+  Object.freeze(run.error)
+  Object.freeze(run)
 }

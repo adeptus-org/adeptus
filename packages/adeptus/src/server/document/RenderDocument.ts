@@ -134,8 +134,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         const collected: Array<DocumentHead> = []
         for (const part of parts) {
           const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
-          for (const spec of Option.toArray(headSpec)) {
-            collected.push(spec.evaluate({
+          if (Option.isSome(headSpec)) {
+            collected.push(headSpec.value.evaluate({
               data: part.data,
               params: part.params,
               search: part.search,
@@ -445,7 +445,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
               ),
             }),
           })
-          for (const into of Option.toArray(root)) into.innerHTML = Option.getOrElse(html, () => "")
+          if (Option.isSome(root)) root.value.innerHTML = Option.getOrElse(html, () => "")
           return {
             regions: Arr.empty<RouteRegion>(),
             drawn: Option.isSome(html),

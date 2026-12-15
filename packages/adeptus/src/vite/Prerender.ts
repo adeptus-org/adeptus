@@ -95,7 +95,7 @@ export async function prerender(
       await mkdir(dirname(destination), { recursive: true })
       await writeFile(destination, document, { flag: file === "index.html" ? "w" : "wx" })
     }
-    for (const site of Option.toArray(siteOrigin)) await writeSitemap(directory, site, listed)
+    if (Option.isSome(siteOrigin)) await writeSitemap(directory, siteOrigin.value, listed)
   } finally {
     await entry.dispose?.()
   }

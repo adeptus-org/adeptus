@@ -8,8 +8,9 @@ const decode = Schema.decodeUnknownOption(Journal.HttpObservation)
  * URL, validators or representation bytes cross this boundary. */
 export const record = Effect.fnUntraced(function*(observation: Journal.HttpObservation) {
   const journal = yield* Journal.RouterJournal
-  for (const sample of Option.toArray(Option.filter(decode(observation), () => journal.enabled))) {
+  const sample = decode(observation)
+  if (Option.isSome(sample) && journal.enabled) {
     const at = yield* Clock.currentTimeMillis
-    journal.record({ _tag: "HttpReadRecorded", seq: 0, at, ...sample })
+    journal.record({ _tag: "HttpReadRecorded", seq: 0, at, ...sample.value })
   }
 })

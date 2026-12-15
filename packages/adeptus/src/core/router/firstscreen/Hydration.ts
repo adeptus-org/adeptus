@@ -45,7 +45,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(hydrate: Option.Op
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
     const key = yield* Effect.option(Query.entryKey(asked.source.definition, asked.args))
     const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name), (entry) => ({ key, entry })))
-    for (const { key, entry } of Option.toArray(shipped)) {
+    if (Option.isSome(shipped)) {
+      const { key, entry } = shipped.value
       yield* Matching.valueTags(entry.result, {
         Success: ({ value }) => accept(key, asked, { entry, receivedAt }, value),
         Failure: () => Effect.void,
@@ -106,8 +107,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(hydrate: Option.Op
           // shipped beside it: a write made while it was decoded is newer, and stays.
           Success: ({ value }) =>
             Effect.gen(function*() {
-              for (const one of Option.toArray(yield* accept(key, asked, { entry, receivedAt }, value))) {
-                yield* adoptResourcesOf(entries, receivedAt, at, one)
+              const one = yield* accept(key, asked, { entry, receivedAt }, value)
+              if (Option.isSome(one)) {
+                yield* adoptResourcesOf(entries, receivedAt, at, one.value)
               }
             }),
         }),
@@ -146,8 +148,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(hydrate: Option.Op
   })
 
   // Shipped for another session (the page was rendered for Alice, Bob is here now): left out.
-  for (const shipped of Option.toArray(Option.filter(hydrate, (shipped) => shipped.identity === identity()))) {
+  if (Option.isSome(hydrate) && hydrate.value.identity === identity()) {
+    const shipped = hydrate.value
     yield* Effect.when(adoptFirst(forClient(shipped)), Effect.succeed(shipped.entries.length + (shipped.initialData ?? []).length > 0))
-    for (const delivery of Option.toArray(lateDelivery(shipped))) yield* reserveLate(shipped, delivery)
+    const delivery = lateDelivery(shipped)
+    if (Option.isSome(delivery)) yield* reserveLate(shipped, delivery.value)
   }
 })

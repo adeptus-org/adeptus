@@ -38,7 +38,7 @@ const sourceOf = (later: Option.Option<string>, lateWord: boolean) =>
       })
     const next = (respond: (response: Headers) => void) =>
       Effect.sync(() => {
-        for (const said of Option.toArray(later)) respond(new Headers({ "cache-control": said }))
+        if (Option.isSome(later)) respond(new Headers({ "cache-control": later.value }))
         for (const late of dropped.filter(() => lateWord)) late(new Headers({ "cache-control": AN_HOUR }))
         return `answer ${attempts.count}`
       })

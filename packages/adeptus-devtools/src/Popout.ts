@@ -1,5 +1,4 @@
-import { Boolean as Bool, Clock, Effect, Fiber, Option, String as Str } from "effect"
-import { constVoid } from "effect/Function"
+import { Clock, Effect, Fiber, Option, String as Str } from "effect"
 import type { Scope } from "effect"
 import { Inspector, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
@@ -27,7 +26,7 @@ export const mountPopout = (
   Effect.gen(function*() {
     const view = document.defaultView
     const portOpt = yield* Channel.openBroadcast(options.channelName ?? ChannelProtocol.DEFAULT_CHANNEL_NAME, view ?? undefined)
-    for (const port of Option.toArray(portOpt)) yield* connectPanel(document, options, port)
+    if (Option.isSome(portOpt)) yield* connectPanel(document, options, portOpt.value)
   })
 
 type Controller = Effect.Success<ReturnType<typeof Channel.attachPopout>>
@@ -38,11 +37,9 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   let keptEvents: Array<Journal.RouterEvent> = []
   const diffCache = new Map<string, ReadonlyArray<Inspector.StateDiffEntry>>()
   let controller: Controller | undefined
-  const runCmd = (effect: Effect.Effect<void> | undefined) =>
-    Option.match(Option.fromUndefinedOr(effect), {
-      onNone: constVoid,
-      onSome: command => void Effect.runPromise(command),
-    })
+  const runCmd = (effect: Effect.Effect<void> | undefined) => {
+    if (effect !== undefined) void Effect.runPromise(effect)
+  }
   const send = (command: Parameters<Controller["sendCommand"]>[0]) => runCmd(controller?.sendCommand(command))
 
   const buildRecording = (): Replay.Recording => ({
@@ -76,18 +73,12 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   let selected = options.initialTabId
   controller = yield* Channel.attachPopout(port, {
     onTabsChanged: (tabs, selectedTabId, connected, lastSeen) => {
-      Bool.match(!connected || selectedTabId !== selected, {
-        onTrue: () => panel.setPicked(null),
-        onFalse: constVoid,
-      })
-      Bool.match(selectedTabId === selected, {
-        onTrue: constVoid,
-        onFalse: () => {
-          keptEvents = []
-          diffCache.clear()
-          selected = selectedTabId
-        },
-      })
+      if (!connected || selectedTabId !== selected) panel.setPicked(null)
+      if (selectedTabId !== selected) {
+        keptEvents = []
+        diffCache.clear()
+        selected = selectedTabId
+      }
       feed.onTabsChanged(tabs, selectedTabId, connected, lastSeen)
     },
     onHistory: (events, snapshot) => {
@@ -123,7 +114,8 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   // A navigation may skip beforeunload. Post the release synchronously before
   // the browser freezes the document, then reclaim on a back/forward restore.
   const session = controller
-  for (const view of Option.toArray(Option.fromNullOr(document.defaultView))) {
+  const view = document.defaultView
+  if (view !== null) {
     const onHide = () => Effect.runSync(session.release)
     const onShow = (event: PageTransitionEvent) => {
       if (event.persisted) runCmd(Effect.flatMap(session.selectedTabId, Option.match({ onNone: () => Effect.void, onSome: session.selectTab })))
@@ -172,9 +164,7 @@ export const openPopoutWindow = (
   const target = Option.map(Option.filter(Option.fromUndefinedOr(options.url), Str.isNonEmpty), url => {
     const target = new URL(url, openerDocument.location.href)
     for (const [key, value] of Object.entries({ channel: options.channelName, tab: options.initialTabId })) {
-      for (const param of Option.toArray(Option.filter(Option.fromUndefinedOr(value), Str.isNonEmpty))) {
-        target.searchParams.set(key, param)
-      }
+      if (value !== undefined && Str.isNonEmpty(value)) target.searchParams.set(key, value)
     }
     return target
   })

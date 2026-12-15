@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, Match, Option, Predicate } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Match, Option, Predicate } from "effect"
 import type { RegionOverrideMode } from "../core/inspector/Inspector"
 import { Inspection as InspectionReference } from "../renderer/template/MountInspection"
 import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
@@ -123,8 +123,8 @@ const handles = <Fields extends object, E extends Element = Element>(prefix: str
 }
 
 /** Registrations and redraw counts belong to one inspector, even with nested
- * routers or the same route mounted in multiple roots. */
-const makeTables = () => {
+ * routers or the same route mounted in multiple roots. Redraws are timed on `clock`. */
+const makeTables = (clock: Clock.Clock) => {
   const components = handles<Omit<ComponentHandle, "id" | "element">>("cmp")
   const templates = handles<Omit<TemplateHandle, "id" | "element">>("tpl")
   const refs = handles<Omit<RefHandle, "id" | "element">>("ref")
@@ -138,14 +138,14 @@ const makeTables = () => {
 
   /** Records a live redraw for a mounted `Page.component` element (dev-only). */
   const recordComponentRedraw = (element: Element): void => {
-    const now = Date.now()
+    const now = clock.currentTimeMillisUnsafe()
     const existing = redrawTrackers.get(element)
     if (existing) {
       existing.total += 1
       existing.lastAt = now
       existing.recent.push(now)
       const cutoff = now - 1000
-      while (existing.recent.length > 0 && existing.recent[0]! < cutoff) existing.recent.shift()
+      while ((existing.recent[0] ?? Infinity) < cutoff) existing.recent.shift()
       return
     }
     redrawTrackers.set(element, { total: 1, lastAt: now, recent: [now] })
@@ -154,8 +154,8 @@ const makeTables = () => {
   const getComponentRedrawStats = (element: Element): RedrawStats => {
     const tracker = redrawTrackers.get(element)
     if (!tracker) return { total: 0, perSecond: 0, lastAt: 0 }
-    const cutoff = Date.now() - 1000
-    while (tracker.recent.length > 0 && tracker.recent[0]! < cutoff) tracker.recent.shift()
+    const cutoff = clock.currentTimeMillisUnsafe() - 1000
+    while ((tracker.recent[0] ?? Infinity) < cutoff) tracker.recent.shift()
     return { total: tracker.total, perSecond: tracker.recent.length, lastAt: tracker.lastAt }
   }
 
@@ -267,18 +267,21 @@ export type InspectionTables = ReturnType<typeof makeTables>
 
 /** An inspection session: its tables, and the observer of each template mount drawn
  * with it (`observe`), which registers what the mount draws in them. */
-export const makeInspection = () => {
-  const tables = makeTables()
+const inspectionWith = (clock: Clock.Clock) => {
+  const tables = makeTables(clock)
   return { ...tables, observe: (hooks: MountHooks): MountObserver => observeMount(tables, hooks) }
 }
+/** An inspection made outside an Effect: its redraws are timed on the system's clock. */
+export const makeInspection = () => inspectionWith(Clock.Clock.defaultValue())
 export type Inspection = ReturnType<typeof makeInspection>
 /** Provided by the inspector Layer: the mounts drawn with it are observed by it. */
 export const Inspection: Context.Reference<MountInspector | undefined> = InspectionReference
 export const inspectionIn = (services: Context.Context<never>) => Context.get(services, Inspection)
 /** The services an inspection session is provided as. */
 export const inspectionContext = (session: Inspection) => Context.make(Inspection, session)
+/** An inspection for a scope: its redraws are timed on the app's Clock. */
 export const scopedInspection = /* @__PURE__ */ Effect.acquireRelease(
-  /* @__PURE__ */ Effect.sync(makeInspection),
+  /* @__PURE__ */ Effect.map(Clock.Clock, inspectionWith),
   (session) => Effect.sync(session.dispose),
 )
 

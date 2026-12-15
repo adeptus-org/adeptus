@@ -57,7 +57,7 @@ export const captureInstances = (
       },
     })
     inherited = new Set(level.serviceKeys)
-    for (const t of Option.toArray(Option.fromUndefinedOr(template))) mounted.set(t.element, parent)
+    if (template !== undefined) mounted.set(template.element, parent)
   }
 
   // When roots coincide, use the same outer-to-inner order as the picker.

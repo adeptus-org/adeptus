@@ -455,7 +455,7 @@
   "core/renderer-template#Inspect.RegionOverrideMode: since, category",
   "core/renderer-template#Inspect.ResolvedDomInspection: summary, since, category",
   "core/renderer-template#Inspect.sanitizeValue: since, category",
-  "core/renderer-template#Inspect.scopedInspection: summary, since, category",
+  "core/renderer-template#Inspect.scopedInspection: since, category",
   "core/renderer-template#Inspect.ScreenHandle: since, category",
   "core/renderer-template#Inspect.TemplateDescriptionMeta: since, category",
   "core/renderer-template#Inspect.TemplateHandle: since, category",

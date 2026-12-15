@@ -14,7 +14,7 @@ export interface KeyedLock {
 }
 
 export const make: Effect.Effect<KeyedLock, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
-  const locks = yield* RcMap.make({ lookup: (_: string) => Semaphore.make(1) })
+  const locks = yield* RcMap.make<string, Semaphore.Semaphore, never, never>({ lookup: () => Semaphore.make(1) })
   return {
     // The lock is borrowed in a scope of the lock's own, handed to the borrowing alone:
     // `self` keeps the Scope of its caller, were it to ask for one.

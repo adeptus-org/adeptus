@@ -72,13 +72,12 @@ const renderer = <P extends Primitive, T>(
     // renders and server HTML have no commit, so the previous options stand.
     const outer = publish
     let committed = false
-    publish = () => Bool.match(committed || destroyed(), {
-      onTrue: constVoid,
-      onFalse: () => {
+    publish = () => {
+      if (!(committed || destroyed())) {
         committed = true
         instance.setOptions(next)
-      },
-    })
+      }
+    }
     try {
       // Children are evaluated before Root in TypeScript. Project the
       // snapshot around the entire draw, including parts that come and go.
@@ -169,24 +168,21 @@ export const makePrimitive = <P extends Primitive, T = never>(
     // instance also lets the SDK drop dynamic parts when their DOM refs detach.
     const unsubscribe = Bool.match(isBrowser(), {
       onFalse: () => constVoid,
-      onTrue: () => instance.subscribe((liveOnly = false, delivered = false) =>
-        Bool.match(destroyed || liveOnly || delivered, {
-          onTrue: constVoid,
-          onFalse: () => {
-            runner.report(SubscriptionRef.update(tick, (n) => n + 1))
-            watch.changed()
-          },
-        })),
+      onTrue: () => instance.subscribe((liveOnly = false, delivered = false) => {
+        if (!(destroyed || liveOnly || delivered)) {
+          runner.report(SubscriptionRef.update(tick, (n) => n + 1))
+          watch.changed()
+        }
+      }),
     })
 
-    const destroy = () => Bool.match(destroyed, {
-      onTrue: constVoid,
-      onFalse: () => {
+    const destroy = () => {
+      if (!destroyed) {
         destroyed = true
         unsubscribe()
         instance.destroy()
-      },
-    })
+      }
+    }
 
     yield* Effect.addFinalizer(() => Effect.sync(destroy))
     return Object.assign(parts, { tick, destroy })

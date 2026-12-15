@@ -1,5 +1,5 @@
 import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
-import { constFalse, constVoid } from "effect/Function"
+import { constFalse } from "effect/Function"
 import type { CacheSession, CacheShape, Landed } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
@@ -50,8 +50,9 @@ export const generation = (now: () => number, retained: (key: string) => boolean
   /** A load of `key` nobody produces for any more is over; with none left, what was
    * made old meanwhile no longer matters. */
   const settled = (key: string) => {
-    for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(begun.get(key)), (attempt) => !attempt.producing()))) begun.delete(key)
-    Bool.match(begun.size === 0, { onTrue: () => expiredAt.clear(), onFalse: constVoid })
+    const attempt = begun.get(key)
+    if (attempt !== undefined && !attempt.producing()) begun.delete(key)
+    if (begun.size === 0) expiredAt.clear()
   }
 
   /** Keep the whole dependency chain of every live root, even when only its
@@ -106,7 +107,8 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       // Made old while it loaded: loaded again (a few times at most), not landed.
       const again = madeOldSince([key, ...tags, ...inputs], landing.from) && landing.retries < MAX_RELOADS
       return Option.map(Option.liftPredicate(landing, () => !again), (landing): Landed => {
-        for (const _ of Option.toArray(Option.filter(Option.fromUndefinedOr(begun.get(key)), (attempt) => attempt.tick === landing.from))) begun.delete(key)
+        const attempt = begun.get(key)
+        if (attempt !== undefined && attempt.tick === landing.from) begun.delete(key)
         settled(key)
         used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
         return {
@@ -123,13 +125,11 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     }),
     reading: (key, by) => Effect.sync(() => {
       const count = (readers.get(key) ?? 0) + by
-      Bool.match(count > 0, {
-        onTrue: () => void readers.set(key, count),
-        onFalse: () => {
-          readers.delete(key)
-          settled(key)
-        },
-      })
+      if (count > 0) readers.set(key, count)
+      else {
+        readers.delete(key)
+        settled(key)
+      }
     }),
   }
 

@@ -39,7 +39,7 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 - One module does one thing; services expose intent-named operations, not their Refs or Maps.
 - Parse untrusted data with `Schema`. Typed errors are `Schema.TaggedError` with a real `message`.
 - `Effect.run*`, `Promise` and `try/catch` belong only at runtime edges (Node, Vite, Workers, DOM callbacks). Keep mutable state inside Effect (`Ref`, `SubscriptionRef`, `Deferred`, `PubSub`), not in module-level `let` or global counters.
-- Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if`.
+- Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if` (`scripts/lint/conditionals.mjs` fails the lint on both, and on a match whose value is dropped). Keep `Bool.match` and `Option.match` for when both branches give a value that is used.
 - No `any`, `@ts-ignore` or lint disables. An `as` cast or `!` needs a comment saying why it holds.
 - Every fix gets a regression test that fails without it; type changes get a `*.types.ts` test.
 - Commit messages describe the behaviour change in the imperative, like the existing history.

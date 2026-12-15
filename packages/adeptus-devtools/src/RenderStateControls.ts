@@ -1,4 +1,4 @@
-import { Effect, Exit, Iterable, Option, Scope } from "effect"
+import { Effect, Exit, Iterable, Option, Scope, Predicate } from "effect"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import { SegmentedControl } from "@adeptus/ui"
 import type { SegmentedControlHandle } from "@adeptus/ui"
@@ -24,7 +24,7 @@ export const makeRenderStateControls = Effect.fnUntraced(function*(controls: Dev
       onValueChange: (mode, details) => {
         // Server snapshots update the controls without echoing another override.
         const change = Option.filter(Option.fromNullOr(mode), () => details.reason !== "imperative")
-        for (const next of Option.toArray(change)) overrideState[kind](handleId, next)
+        if (Option.isSome(change)) overrideState[kind](handleId, change.value)
       },
     }), scope)
     scopes.set(key, scope)
@@ -43,7 +43,8 @@ export const makeRenderStateControls = Effect.fnUntraced(function*(controls: Dev
         onNone: () => create(key, kind, handleId, override),
       })
     }
-    for (const screen of Option.toArray(Option.fromNullishOr(info?.screen))) yield* include("screen", screen)
+    const screen = info?.screen
+    if (Predicate.isNotNullish(screen)) yield* include("screen", screen)
     const regions = [
       ...(info?.ancestors ?? []).flatMap(ancestor => ancestor.regions),
       ...info?.regions ?? [],

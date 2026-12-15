@@ -49,8 +49,9 @@ interface Line {
 const lines = (notice: Notice) => {
   const body: Array<Line> = [{ tag: "h1", attrs: { tabindex: "-1", "data-router-focus": "" }, text: notice.title }]
   if (notice.message) body.push({ tag: "p", attrs: {}, text: notice.message })
-  for (const click of Option.toArray(notice.retry ?? Option.none())) {
-    body.push({ tag: "button", attrs: { type: "button" }, text: "Try again", click })
+  const click = notice.retry ?? Option.none()
+  if (Option.isSome(click)) {
+    body.push({ tag: "button", attrs: { type: "button" }, text: "Try again", click: click.value })
   }
   return body
 }

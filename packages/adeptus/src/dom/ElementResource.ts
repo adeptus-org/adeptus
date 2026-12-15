@@ -58,26 +58,27 @@ export const elementResource = <E extends Element>() => <A, R>(
       }),
     )
     const value = yield* acquire(element, tools, signal)
-    for (const current of Option.toArray(Option.filter(active(), (held) => held === slot))) {
-      current.value = Option.some(value)
-      current.commit(value)
+    if (Option.exists(active(), (held) => held === slot)) {
+      slot.value = Option.some(value)
+      slot.commit(value)
     }
   })
 
   const bind = (commit: (value: A) => void): RefBinding<E, Exclude<R, Scope.Scope>> => ({
     ...definition((element, tools, signal) => mount(element, tools, signal, commit))(),
-    commit: (element) => Option.match(active(), {
-      onNone: () => { MutableRef.set(pending, Option.some(commit)) },
-      onSome: (slot) => {
-        for (const current of Option.toArray(Option.liftPredicate(slot, (held) => held.element === element))) {
-          current.commit = commit
-          for (const value of Option.toArray(current.value)) commit(value)
-        }
-      },
-    }),
+    commit: (element) => {
+      const held = active()
+      if (Option.isNone(held)) MutableRef.set(pending, Option.some(commit))
+      else if (held.value.element === element) {
+        const slot = held.value
+        slot.commit = commit
+        if (Option.isSome(slot.value)) commit(slot.value.value)
+      }
+    },
   })
   const use = (command: (value: A) => void) => Effect.sync(() => {
-    for (const value of Option.toArray(Option.flatMap(active(), (held) => held.value))) command(value)
+    const value = Option.flatMap(active(), (held) => held.value)
+    if (Option.isSome(value)) command(value.value)
   })
   return Object.freeze({ bind, use, toJSON: constUndefined })
 }

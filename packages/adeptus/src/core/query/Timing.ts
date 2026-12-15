@@ -1,5 +1,4 @@
 import { Array as Arr, Boolean as Bool, Clock, Effect, MutableRef, Option, Ref } from "effect"
-import { constVoid } from "effect/Function"
 import type { DataKey } from "../Ids"
 import * as Freshness from "../cache/Freshness"
 import type { FreshnessMode } from "../cache/Freshness"
@@ -100,10 +99,7 @@ export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
         const { bound, data, revisions, inputs } = yield* capture(timing.ownMillis, run(respond))
         MutableRef.set(mine.bound, bound)
         // Told to the store's load of this key, which commits it with what it read.
-        Option.match(Option.filter(Option.fromUndefinedOr(owner), (attempt) => attempt.key === key), {
-          onNone: constVoid,
-          onSome: (attempt) => attempt.complete({ reads: revisions, inputs, freshness: freshness(mine) }),
-        })
+        if (owner !== undefined && owner.key === key) owner.complete({ reads: revisions, inputs, freshness: freshness(mine) })
         return data
       }),
     freshness: () => freshness(MutableRef.get(latest)),

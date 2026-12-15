@@ -48,12 +48,13 @@ const attach = Effect.fnUntraced(function*(channel: Channel, journal: Journal.Ro
       _tag: "TransportRecorded", seq: 0, at: clock.currentTimeMillisUnsafe(), ...channel, attempt: attempt.current, phase, ...detail,
     })
 
-  const flush = () => Option.match(MutableRef.getAndSet(batch, Option.none()), {
-    onNone: constVoid,
-    onSome: ({ start, ...counts }) => {
+  const flush = () => {
+    const ended = MutableRef.getAndSet(batch, Option.none())
+    if (Option.isSome(ended)) {
+      const { start, ...counts } = ended.value
       record("activity", { ...counts, elapsedMs: elapsed(start) })
-    },
-  })
+    }
+  }
   // One timer per active window, replaced on retry and interrupted on unmount.
   const newWindow = (): Window => {
     const pending = { start: now(), messages: 0 }
@@ -64,14 +65,8 @@ const attach = Effect.fnUntraced(function*(channel: Channel, journal: Journal.Ro
   const count = (pending: Window, { sequence, replayed, missing = 0 }: Receipt) => {
     pending.firstSequence ??= sequence
     pending.lastSequence = sequence
-    Option.match(Option.fromUndefinedOr(replayed), {
-      onNone: constVoid,
-      onSome: value => { pending.replayed = (pending.replayed ?? 0) + Number(value) },
-    })
-    Bool.match(missing > 0 && sequence >= missing, {
-      onTrue: () => record("gap", { firstSequence: sequence - missing, lastSequence: sequence - 1, missing }),
-      onFalse: constVoid,
-    })
+    if (replayed !== undefined) pending.replayed = (pending.replayed ?? 0) + Number(replayed)
+    if (missing > 0 && sequence >= missing) record("gap", { firstSequence: sequence - missing, lastSequence: sequence - 1, missing })
   }
   const accept = (update: (pending: Window) => void) => State.matchOrElse(state.current, {
     Open: () => {
@@ -120,10 +115,10 @@ export const observe = <K extends string>(
     const journal = yield* Journal.RouterJournal
     const session = yield* Session
     const observers = Record.map(channels, () => noopTransport)
-    for (const ids of Option.toArray(Option.filter(session, () => journal.enabled))) {
-      const scopeId = yield* ids.scope
+    if (Option.isSome(session) && journal.enabled) {
+      const scopeId = yield* session.value.scope
       for (const [key, transport] of Record.toEntries(channels)) {
-        const channelId = yield* ids.channel
+        const channelId = yield* session.value.channel
         observers[key] = yield* attach({ route, scopeId, transport, channelId }, journal)
       }
     }

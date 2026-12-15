@@ -85,7 +85,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, 
     reading,
     peek: (name) => {
       const held = peekEntry(name).held
-      for (const _ of Option.toArray(held)) used(name)
+      if (Option.isSome(held)) used(name)
       const at = now()
       return Option.map(
         Option.filter(held, (held) => at < held.usableUntil),
