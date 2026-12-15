@@ -1,7 +1,27 @@
 import { defineConfig } from "vite-plus"
 
 export default defineConfig({
-  fmt: { semi: false, printWidth: 120 },
+  fmt: {
+    semi: false,
+    printWidth: 120,
+    ignorePatterns: [
+      // Copies of third-party agent skills: kept as their authors wrote them.
+      ".agents/**",
+      ".claude/**",
+      // Written by a script: formatting it by hand would only fight the next run.
+      "scripts/api-docs-baseline.json",
+      // Kept locally and out of the repository (see .gitignore).
+      "skills/**",
+      "design/**",
+      "docs/**",
+      "prototypes/**",
+      "NOTES.md",
+      "COMPARISON.md",
+      "examples/next-market/**",
+      "examples/remix-market/**",
+      "examples/shared-market/**",
+    ],
+  },
   lint: {
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["examples/market/alchemy/**"],
