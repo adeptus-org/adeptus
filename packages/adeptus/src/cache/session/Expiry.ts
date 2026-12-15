@@ -47,8 +47,11 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
+        // The storage's expiry token moves before the epochs, and again after them: what
+        // other sessions over it hold of these names checks its epochs again, and a load
+        // of theirs that began before this expiry did sees it began since.
+        if (markers.length > 0) yield* durable.expired
         yield* Effect.forEach(markers, ([name, revision]) => durable.setEpoch(name, revision), { discard: true })
-        // What other sessions over the storage hold of these names checks its epochs again.
         if (markers.length > 0) yield* durable.expired
         yield* Effect.forEach(
           revisions,

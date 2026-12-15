@@ -15,6 +15,7 @@ import { ending, fits, fitting, remaining } from "./Held"
 import * as Landings from "./Landings"
 import * as Lookups from "./Lookups"
 import * as Mutations from "./Mutations"
+import * as Starts from "./Starts"
 import * as Durable from "./Durable"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
@@ -24,9 +25,10 @@ import { SessionInputs, type Retention } from "./Inputs"
 // One session's cache, put together over its part of the storage port (`Durable`): its
 // entries in memory (`Entries`) and what forgets them (`Collection`, and `Heard` for
 // what another writer changed), their contracts (`Contracts`), reads (`Lookups`), load
-// answers (`Landings`), writes (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a
-// service of the session, read from its requirements and built by its layer here and
-// only here: one can be taken out or replaced without touching the ones that use it.
+// answers (`Landings`, against what the storage said as each began: `Starts`), writes
+// (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a service of the session,
+// read from its requirements and built by its layer here and only here: one can be
+// taken out or replaced without touching the ones that use it.
 
 interface Services {
   readonly clock: Clock.Clock
@@ -57,7 +59,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
 ): Effect.fn.Return<Generation, never, Scope.Scope> {
   const session = yield* Layer.build(
     Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
-      Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
+      Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer, Starts.layer)),
       Layer.provideMerge(Entries.layer),
       Layer.provideMerge(
         Layer.mergeAll(
@@ -79,7 +81,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   return {
     claim: contracts.bind,
     lookup,
-    begin: entries.markLoad,
+    begin: Context.get(session, Starts.SessionStarts).begin,
     joinable: (name) => {
       const current = Ref.getUnsafe(state)
       return entryOf(current, name).loadedFrom >= touchedAt(current, name)
