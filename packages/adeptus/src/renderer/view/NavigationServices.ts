@@ -21,6 +21,9 @@ export interface NavigatorGoOptions {
  * Navigation as an Effect service available to every template component and element ref
  * rendered by `WebRouter` or `ServerRouter`. Lets event handlers (`on: { click, cancel, ... }`)
  * navigate declaratively without dropping down to `Page.ref` + `ViewTools`.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export interface NavigatorShape {
   readonly go: (href: string, options?: NavigatorGoOptions) => Effect.Effect<void>
@@ -40,6 +43,20 @@ export const inertNavigator: NavigatorShape = {
   block: () => Effect.void,
 }
 
+/** Navigation as a service of the views: `go`, `back`, `forward`, `urlAt` and `block`,
+ * for a component's event handlers. `WebRouter` and `ServerRouter` provide it to every
+ * view; `Navigator.none` is an inert one for server rendering and tests.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ * @example
+ * ```ts
+ * import { Page, Navigator } from "@adeptus/core/web"
+ *
+ * export const BackButton = Page.component({ uses: { nav: Navigator } }, (_props: {}, { nav }, ui) =>
+ *   ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
+ * ```
+ */
 export class Navigator extends /*#__PURE__*/ Context.Service<Navigator, NavigatorShape>()("adeptus/Navigator") {
   /** Inert navigator for SSR and isolated template tests: every navigation is a no-op. */
   static readonly none: Layer.Layer<Navigator> = /*#__PURE__*/ Layer.succeed(Navigator, inertNavigator)
@@ -49,6 +66,9 @@ export class Navigator extends /*#__PURE__*/ Context.Service<Navigator, Navigato
  * Where the app's navigation is: none under way (`Idle`), or one to `href` that is
  * loading its data (`phase: "loading"`, the screen and the URL have not moved yet) or
  * drawing its screen (`phase: "committing"`). What a page-wide progress bar shows.
+ *
+ * @since 0.2.0
+ * @category Navigation
  */
 export const NavigationStatus = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
@@ -62,6 +82,9 @@ export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRe
  * Reactive router status exposed as `SubscriptionRef`s so `Page.component({ uses, follows })`
  * can render pending/error/succeeded form actions, loading links, and current page info
  * declaratively without imperative DOM mutation.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export interface RouterStatusShape {
   /** Watch the selected route's action on the current path. */
@@ -147,6 +170,24 @@ export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option
   }
 }
 
+/** The router's status as a service of the views: each action's and form's latest run,
+ * each link's status, the page shown and the navigation under way, as
+ * `SubscriptionRef`s a component follows. `WebRouter` and `ServerRouter` provide it to
+ * every view; `RouterStatus.none` and `RouterStatus.forPage` are static ones.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ * @example
+ * ```ts
+ * import { Page, RouterStatus } from "@adeptus/core/web"
+ *
+ * export const Progress = Page.component({
+ *   uses: { status: RouterStatus },
+ *   follows: ({ status }) => ({ nav: status.navigation }),
+ * }, (_props: {}, _services, ui, { nav }) =>
+ *   ui.el("div", { role: "progressbar", hidden: nav._tag === "Idle" }))
+ * ```
+ */
 export class RouterStatus extends /*#__PURE__*/ Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus") {
   /** Static status for SSR and isolated template tests: actions and links stay `Idle`. */
   static readonly none: Layer.Layer<RouterStatus> = /*#__PURE__*/ Layer.sync(RouterStatus, () => staticRouterStatus())
@@ -155,5 +196,9 @@ export class RouterStatus extends /*#__PURE__*/ Context.Service<RouterStatus, Ro
     Layer.sync(RouterStatus, () => staticRouterStatus(page))
 }
 
-/** Built-in services always provided by `WebRouter` and `ServerRouter` to every view and head. */
+/** Built-in services always provided by `WebRouter` and `ServerRouter` to every view and head.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export type BuiltinViewServices = Navigator | RouterStatus

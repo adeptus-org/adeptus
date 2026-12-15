@@ -64,7 +64,11 @@ export interface Mounted {
   readonly update: (next: ElementDescription, changedInputs: boolean) => void
 }
 
-/** A template's DOM: adopted from `existing`, or made, and kept up to date. */
+/** A template's DOM: adopted from `existing`, or made, and kept up to date.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export function mountDescription(props: ViewTools & SlotOwner, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
