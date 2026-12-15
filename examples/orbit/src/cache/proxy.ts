@@ -1,5 +1,4 @@
 import { Boolean as Bool, Match, Option, Predicate, Record } from "effect"
-import { constVoid } from "effect/Function"
 import CachePolicy from "http-cache-semantics"
 import type { Policy, ProxyMode } from "./catalog"
 import type { Origin, Probe, Reply } from "./origin"
@@ -51,7 +50,7 @@ export const createProxy = (origin: Origin) => {
             policy: next,
             sample: Option.match(keep, { onSome: (previous) => previous.sample, onNone: () => sample }),
           }
-          Bool.match(next.storable(), { onTrue: () => entries.set(key, entry), onFalse: constVoid })
+          if (next.storable()) entries.set(key, entry)
           return Option.match(keep, { onSome: () => serve(entry), onNone: () => sample })
         },
       })
@@ -77,10 +76,7 @@ export const createProxy = (origin: Origin) => {
       Match.orElse(() =>
         Option.match(hit, {
           onSome: (entry) => {
-            Bool.match(Boolean(decision?.revalidation) && mode !== "only-if-cached", {
-              onTrue: () => queueMicrotask(refresh),
-              onFalse: constVoid,
-            })
+            if (Boolean(decision?.revalidation) && mode !== "only-if-cached") queueMicrotask(refresh)
             return mark(serve(entry), Bool.match(entry.policy.stale(), { onTrue: () => "STALE", onFalse: () => "HIT" }))
           },
           onNone: () => {

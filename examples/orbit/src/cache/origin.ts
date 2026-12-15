@@ -62,14 +62,8 @@ export const createOrigin = (id: string, created: number) => {
     const locale = policy === "vary" ? language : "en"
     const headers: Record<string, string> = { date: utc(now) }
     const { control } = policies[policy]
-    Bool.match(control.length > 0, {
-      onTrue: () => {
-        headers["cache-control"] = control
-      },
-      onFalse: () => {
-        if (policy === "expires") headers.expires = utc(now + 15_000)
-      },
-    })
+    if (control.length > 0) headers["cache-control"] = control
+    else if (policy === "expires") headers.expires = utc(now + 15_000)
     if (policy !== "no-store") headers["last-modified"] = utc(frozen ? start : modified)
     if (policy !== "no-store" && policy !== "modified") headers.etag = `"orbit-${locale}-${version}"`
     if (policy === "vary") headers.vary = "Accept-Language"
@@ -92,7 +86,7 @@ export const createOrigin = (id: string, created: number) => {
       })),
     )
     report = { ...report, reads: ordinal }
-    for (const key of Option.toArray(attempt)) {
+    if (Option.isSome(attempt)) {
       const receipt = {
         read: ordinal,
         target,
@@ -102,7 +96,7 @@ export const createOrigin = (id: string, created: number) => {
         tag: validators.tag ?? "",
         modified: validators.modified ?? "",
       }
-      receipts = [{ key, receipt }, ...receipts].slice(0, 30)
+      receipts = [{ key: attempt.value, receipt }, ...receipts].slice(0, 30)
     }
     return reply
   }
