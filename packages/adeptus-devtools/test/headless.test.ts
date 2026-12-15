@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Journal, NavigationId, RunId, ScreenId } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import * as Headless from "../src/Headless"
 import { batchSize, RunBatch, RunPage } from "../src/RunProtocol"
 import { createRuns } from "../src/vite/HeadlessRuns"
@@ -114,86 +114,94 @@ afterEach(() => {
 })
 
 describe("Headless router journal", () => {
-  it("defers delivery until scope closure and sends only redacted metadata with bearer authentication", async () => {
-    const { requests, send } = postSpy()
-    const render = Effect.tap(record(sensitive), () => Effect.sync(() => expect(send).not.toHaveBeenCalled()))
-    const result = await Effect.runPromise(Effect.provide(render, Headless.layer(options)))
-    expect(result).toBe("rendered")
-    expect(send).toHaveBeenCalledTimes(1)
-    const [{ request, payload }] = requests
-    expect(request.method).toBe("POST")
-    expect(request.redirect).toBe("error")
-    expect(request.url).toBe("http://localhost:5173/__adeptus/devtools/runs")
-    expect(request.headers.get("authorization")).toBe("Bearer test-writer")
-    expect(request.headers.get("content-type")).toBe("application/json")
-    expect(JSON.stringify(payload)).not.toMatch(/private-|test-writer/)
-    const batch = decodeBatch(payload)
-    expect(batch.runId).toBe("ssr-weather")
-    expect(batch.dropped).toBe(0)
-    expect(batch.events).toHaveLength(sensitive.length)
-    expect(batch.events[0]).toMatchObject({ href: "/", operationId: "op-1", fieldsRedacted: true })
-    expect(batch.events[2]).toMatchObject({ key: "key-1", outcome: "failure", parentIds: ["op-1"] })
-    expect(batch.events[3]).toMatchObject({ keys: ["key-1", "key-2"] })
-    expect(batch.events[4]).toMatchObject({ patches: 12, mutations: 0, label: "dom-patch" })
-    expect(batch.events[5]).toMatchObject({ previousKey: "key-1", nextKey: "key-2", reason: "key-changed" })
-    expect(batch.events[6]).toMatchObject({
-      operationId: "op-1",
-      server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
-    })
-    expect(Headless.popoutUrl(options)).toBe("http://localhost:5173/__adeptus/devtools/popout?run=ssr-weather")
-    expect(sensitive[2]).toMatchObject({ key: "private-city", error: "private-error" })
-  })
+  it.effect("defers delivery until scope closure and sends only redacted metadata with bearer authentication", () =>
+    Effect.gen(function* () {
+      const { requests, send } = postSpy()
+      const render = Effect.tap(record(sensitive), () => Effect.sync(() => expect(send).not.toHaveBeenCalled()))
+      const result = yield* Effect.provide(render, Headless.layer(options))
+      expect(result).toBe("rendered")
+      expect(send).toHaveBeenCalledTimes(1)
+      const [{ request, payload }] = requests
+      expect(request.method).toBe("POST")
+      expect(request.redirect).toBe("error")
+      expect(request.url).toBe("http://localhost:5173/__adeptus/devtools/runs")
+      expect(request.headers.get("authorization")).toBe("Bearer test-writer")
+      expect(request.headers.get("content-type")).toBe("application/json")
+      expect(JSON.stringify(payload)).not.toMatch(/private-|test-writer/)
+      const batch = decodeBatch(payload)
+      expect(batch.runId).toBe("ssr-weather")
+      expect(batch.dropped).toBe(0)
+      expect(batch.events).toHaveLength(sensitive.length)
+      expect(batch.events[0]).toMatchObject({ href: "/", operationId: "op-1", fieldsRedacted: true })
+      expect(batch.events[2]).toMatchObject({ key: "key-1", outcome: "failure", parentIds: ["op-1"] })
+      expect(batch.events[3]).toMatchObject({ keys: ["key-1", "key-2"] })
+      expect(batch.events[4]).toMatchObject({ patches: 12, mutations: 0, label: "dom-patch" })
+      expect(batch.events[5]).toMatchObject({ previousKey: "key-1", nextKey: "key-2", reason: "key-changed" })
+      expect(batch.events[6]).toMatchObject({
+        operationId: "op-1",
+        server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
+      })
+      expect(Headless.popoutUrl(options)).toBe("http://localhost:5173/__adeptus/devtools/popout?run=ssr-weather")
+      expect(sensitive[2]).toMatchObject({ key: "private-city", error: "private-error" })
+    }),
+  )
 
-  it("bounds the pending batch, retains the most recent samples, and uses a custom base path", async () => {
-    const { requests } = postSpy()
-    const custom = { ...options, url: "http://localhost:5173/custom" }
-    const events = Array.from({ length: batchSize + 3 }, (_, at) => loading(at))
-    await Effect.runPromise(Effect.provide(record(events), Headless.layer(custom)))
-    expect(requests[0].request.url).toBe("http://localhost:5173/custom/runs")
-    expect(Headless.popoutUrl(custom)).toBe("http://localhost:5173/custom/popout?run=ssr-weather")
-    const batch = decodeBatch(requests[0].payload)
-    expect(batch.dropped).toBe(3)
-    expect(batch.events).toHaveLength(batchSize)
-    expect(batch.events[0].at).toBe(3)
-    expect(batch.events.at(-1)?.at).toBe(batchSize + 2)
-  })
+  it.effect("bounds the pending batch, retains the most recent samples, and uses a custom base path", () =>
+    Effect.gen(function* () {
+      const { requests } = postSpy()
+      const custom = { ...options, url: "http://localhost:5173/custom" }
+      const events = Array.from({ length: batchSize + 3 }, (_, at) => loading(at))
+      yield* Effect.provide(record(events), Headless.layer(custom))
+      expect(requests[0].request.url).toBe("http://localhost:5173/custom/runs")
+      expect(Headless.popoutUrl(custom)).toBe("http://localhost:5173/custom/popout?run=ssr-weather")
+      const batch = decodeBatch(requests[0].payload)
+      expect(batch.dropped).toBe(3)
+      expect(batch.events).toHaveLength(batchSize)
+      expect(batch.events[0].at).toBe(3)
+      expect(batch.events.at(-1)?.at).toBe(batchSize + 2)
+    }),
+  )
 
-  it("keeps transport and reporting failures out of the renderer", async () => {
-    const send = vi
-      .spyOn(globalThis, "fetch")
-      .mockRejectedValueOnce(new Error("private-network-error"))
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-    const errors: Array<Headless.DeliveryError> = []
-    const layer = Headless.layer({
-      ...options,
-      onError: (error) => {
-        errors.push(error)
-        throw new Error("broken reporter")
-      },
-    })
-    for (const batch of [[loading(1)], sensitive]) {
-      await expect(Effect.runPromise(Effect.provide(record(batch), layer))).resolves.toBe("rendered")
-    }
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(errors.map((error) => error._tag)).toEqual(["DevtoolsDeliveryError", "DevtoolsDeliveryError"])
-    expect(errors.map((error) => error.dropped)).toEqual([1, sensitive.length])
-    expect(errors[0].message).not.toContain("private-network-error")
-    expect(errors[1].message).toContain("401")
-  })
+  it.effect("keeps transport and reporting failures out of the renderer", () =>
+    Effect.gen(function* () {
+      const send = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new Error("private-network-error"))
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      const errors: Array<Headless.DeliveryError> = []
+      const layer = Headless.layer({
+        ...options,
+        onError: (error) => {
+          errors.push(error)
+          throw new Error("broken reporter")
+        },
+      })
+      for (const batch of [[loading(1)], sensitive]) {
+        expect(yield* Effect.provide(record(batch), layer)).toBe("rendered")
+      }
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(errors.map((error) => error._tag)).toEqual(["DevtoolsDeliveryError", "DevtoolsDeliveryError"])
+      expect(errors.map((error) => error.dropped)).toEqual([1, sensitive.length])
+      expect(errors[0].message).not.toContain("private-network-error")
+      expect(errors[1].message).toContain("401")
+    }),
+  )
 
-  it("reports a rejected periodic batch as dropped on the next successful delivery", async () => {
-    const { send, requests } = postSpy()
-    send.mockResolvedValueOnce(new Response(null, { status: 503 }))
-    const onError = vi.fn()
-    const render = Effect.gen(function* () {
-      yield* record([loading(1), loading(2)])
-      yield* Effect.promise(() => vi.waitFor(() => expect(onError).toHaveBeenCalledOnce(), { interval: 10 }))
-      yield* record([loading(3)])
-    })
-    await Effect.runPromise(Effect.provide(render, Headless.layer({ ...options, intervalMillis: 25, onError })))
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(decodeBatch(requests[0].payload)).toMatchObject({ dropped: 2, events: [{ at: 3 }] })
-  })
+  it.live("reports a rejected periodic batch as dropped on the next successful delivery", () =>
+    Effect.gen(function* () {
+      const { send, requests } = postSpy()
+      send.mockResolvedValueOnce(new Response(null, { status: 503 }))
+      const onError = vi.fn()
+      const render = Effect.gen(function* () {
+        yield* record([loading(1), loading(2)])
+        yield* Effect.promise(() => vi.waitFor(() => expect(onError).toHaveBeenCalledOnce(), { interval: 10 }))
+        yield* record([loading(3)])
+      })
+      yield* Effect.provide(render, Headless.layer({ ...options, intervalMillis: 25, onError }))
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(decodeBatch(requests[0].payload)).toMatchObject({ dropped: 2, events: [{ at: 3 }] })
+    }),
+  )
 })
 
 describe("Headless run storage", () => {

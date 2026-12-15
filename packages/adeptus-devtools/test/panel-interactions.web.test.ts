@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, SubscriptionRef } from "effect"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import type { Inspector, Journal } from "@adeptus/core"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Panel from "../src/Panel"
@@ -78,19 +78,15 @@ const withPanel = (
   test: (panel: Panel.Panel, shadow: ShadowRoot, actions: Actions) => Promise<void>,
   mode: "popout" | "docked" = "popout",
 ) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const actions = controls()
-        const panel = yield* Panel.mount(document, actions, { open: true, mode })
-        const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-        yield* Effect.promise(() => test(panel, shadow, actions))
-      }),
-    ),
-  )
+  Effect.gen(function* () {
+    const actions = controls()
+    const panel = yield* Panel.mount(document, actions, { open: true, mode })
+    const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    yield* Effect.promise(() => test(panel, shadow, actions))
+  })
 
 describe("DevTools panel interactions", () => {
-  it("filters the command list, runs the highlighted item, and returns focus after closing", () =>
+  it.live("filters the command list, runs the highlighted item, and returns focus after closing", () =>
     withPanel(async (_panel, shadow, actions) => {
       const button = shadow.querySelector<HTMLButtonElement>(".kbd-btn")!
       button.focus()
@@ -117,9 +113,10 @@ describe("DevTools panel interactions", () => {
       expect(reopened.value).toBe("")
       press(reopened, "Escape")
       await eventually(() => expect(shadow.querySelector('[role="dialog"]')).toBeNull())
-    }))
+    }),
+  )
 
-  it("respects a shadow input and consumed shortcuts, yet steps on bare arrow keys", () =>
+  it.live("respects a shadow input and consumed shortcuts, yet steps on bare arrow keys", () =>
     withPanel(async (panel, shadow, actions) => {
       panel.event(event(1))
       panel.event(event(2))
@@ -140,9 +137,10 @@ describe("DevTools panel interactions", () => {
       expect(sent(actions, "Travel")).toHaveLength(1)
       expect(sent(actions, "Resume")).toEqual([])
       expect(field.value).toBe("/editing")
-    }))
+    }),
+  )
 
-  it("restores an editor that opened the dialog and handles Escape without resuming travel", () =>
+  it.live("restores an editor that opened the dialog and handles Escape without resuming travel", () =>
     withPanel(async (panel, shadow, actions) => {
       panel.setTravelling(4)
       const editor = shadow.querySelector<HTMLInputElement>(".url-bar input")!
@@ -161,9 +159,10 @@ describe("DevTools panel interactions", () => {
       await eventually(() => expect(shadow.activeElement === editor).toBe(true))
       expect(sent(actions, "Resume")).toEqual([])
       expect(sent(actions, "SetChaosRule")).toEqual([])
-    }))
+    }),
+  )
 
-  it("discards pending events on replay and leaves application shortcuts alone when closed", () =>
+  it.live("discards pending events on replay and leaves application shortcuts alone when closed", () =>
     withPanel(async (panel, shadow) => {
       panel.event(event(1))
       panel.event(event(2))
@@ -177,9 +176,10 @@ describe("DevTools panel interactions", () => {
       shadow.querySelector<HTMLButtonElement>(".launcher")!.click()
       await eventually(() => expect(shadow.querySelector(".kbd-btn")).not.toBeNull())
       expect(shadow.querySelector(".palette-panel")).toBeNull()
-    }, "docked"))
+    }, "docked"),
+  )
 
-  it("keeps inactive tabs empty and reconciles network profiles with snapshots", () =>
+  it.live("keeps inactive tabs empty and reconciles network profiles with snapshots", () =>
     withPanel(async (panel, shadow) => {
       panel.snapshot({
         ...snapshot,
@@ -200,34 +200,34 @@ describe("DevTools panel interactions", () => {
       await eventually(() => expect(shadow.querySelector(".net-badge")).toBeNull())
       tabs.querySelector<HTMLButtonElement>('[role="tab"]')!.click()
       await eventually(() => expect(shadow.querySelector(".ui-split")).not.toBeNull())
-    }))
+    }),
+  )
 
-  it("retains the selected ancestor on refresh and follows the next explicit pick", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const selection = yield* Selection
-        const page = pick("live")
-        const info: ChannelProtocol.PickedElementInfo = {
-          ...page,
-          ancestors: [
-            ...(page.ancestors ?? []),
-            { id: "title", kind: "component", label: "Title", regions: [], ownsScreen: false },
-          ],
-        }
-        yield* selection.setPicked({ ...info, focusId: "title" })
-        expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("title")
-        selection.ancestorTree.instance.api.setValue("page")
-        yield* selection.setPicked(info)
-        expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("page")
-        yield* selection.setPicked({ ...info, focusId: "title" })
-        expect(selection.ancestorTree.instance.api.getValue()).toBe("title")
-        yield* selection.setPicked(null)
-        expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBeUndefined()
-        expect(selection.ancestorTree.instance.api.getValue()).toBeNull()
-      }).pipe(Effect.provide(services())),
-    ))
+  it.effect("retains the selected ancestor on refresh and follows the next explicit pick", () =>
+    Effect.gen(function* () {
+      const selection = yield* Selection
+      const page = pick("live")
+      const info: ChannelProtocol.PickedElementInfo = {
+        ...page,
+        ancestors: [
+          ...(page.ancestors ?? []),
+          { id: "title", kind: "component", label: "Title", regions: [], ownsScreen: false },
+        ],
+      }
+      yield* selection.setPicked({ ...info, focusId: "title" })
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("title")
+      selection.ancestorTree.instance.api.setValue("page")
+      yield* selection.setPicked(info)
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBe("page")
+      yield* selection.setPicked({ ...info, focusId: "title" })
+      expect(selection.ancestorTree.instance.api.getValue()).toBe("title")
+      yield* selection.setPicked(null)
+      expect(yield* SubscriptionRef.get(selection.selectedAncestorId)).toBeUndefined()
+      expect(selection.ancestorTree.instance.api.getValue()).toBeNull()
+    }).pipe(Effect.provide(services())),
+  )
 
-  it.each(["docked", "popout"] as const)(
+  it.live.each(["docked", "popout"] as const)(
     "previews without changing the pinned ancestor and locates it in %s mode",
     (mode) =>
       withPanel(async (panel, shadow, actions) => {
@@ -284,7 +284,7 @@ describe("DevTools panel interactions", () => {
       }, mode),
   )
 
-  it("explains identity for the selected mount and suggests keys only for positional local state", () =>
+  it.live("explains identity for the selected mount and suggests keys only for positional local state", () =>
     withPanel(async (panel, shadow) => {
       const page = pick("live")
       const ancestor = (
@@ -321,9 +321,10 @@ describe("DevTools panel interactions", () => {
       expect(body()).not.toContain("stable key")
       focus("page")
       await eventually(() => expect(body()).not.toContain("Mount identity"))
-    }))
+    }),
+  )
 
-  it("keeps screen and region segmented controls independent and prevents override echoes", () =>
+  it.live("keeps screen and region segmented controls independent and prevents override echoes", () =>
     withPanel(async (panel, shadow, actions) => {
       panel.setPicked(pick("live"))
       await eventually(() => expect(shadow.querySelectorAll(".rs-seg")).toHaveLength(3))
@@ -347,31 +348,31 @@ describe("DevTools panel interactions", () => {
       shadow.querySelectorAll<HTMLButtonElement>(".insp-tab")[1].click()
       await eventually(() => expect(shadow.querySelector(".rs-seg")).toBeNull())
       expect(shadow.querySelectorAll(".detail-col .ui-scroll-root")).toHaveLength(1)
-    }))
+    }),
+  )
 
-  it("bounds replay and incoming batches, releases obsolete controls and avoids attributing unrelated DOM", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const timeline = yield* Timeline
-        const selection = yield* Selection
-        yield* timeline.ingestEvents([event(1), event(2)])
-        yield* timeline.ingestEvents([event(3), event(4)])
-        expect((yield* SubscriptionRef.get(timeline.rawEvents)).items.map((e) => e.seq)).toEqual([2, 3, 4])
-        yield* timeline.replaceEvents([event(5), event(6), event(7), event(8)])
-        expect((yield* SubscriptionRef.get(timeline.entries)).items.map((e) => e.journalSeq)).toEqual([6, 7, 8])
-        yield* timeline.recordDomChange([document.body])
-        const last = (yield* SubscriptionRef.get(timeline.entries)).at(-1)!
-        expect(last.causedBySeq).toBeUndefined()
-        expect(last.raw).toEqual(["body"])
-        yield* selection.setPicked(pick("live"))
-        expect(selection.renderStateControls.size).toBe(3)
-        yield* selection.setPicked(null)
-        expect(selection.renderStateControls.size).toBe(0)
-      }).pipe(Effect.provide(services())),
-    ))
+  it.effect("bounds replay and incoming batches, releases obsolete controls and avoids attributing unrelated DOM", () =>
+    Effect.gen(function* () {
+      const timeline = yield* Timeline
+      const selection = yield* Selection
+      yield* timeline.ingestEvents([event(1), event(2)])
+      yield* timeline.ingestEvents([event(3), event(4)])
+      expect((yield* SubscriptionRef.get(timeline.rawEvents)).items.map((e) => e.seq)).toEqual([2, 3, 4])
+      yield* timeline.replaceEvents([event(5), event(6), event(7), event(8)])
+      expect((yield* SubscriptionRef.get(timeline.entries)).items.map((e) => e.journalSeq)).toEqual([6, 7, 8])
+      yield* timeline.recordDomChange([document.body])
+      const last = (yield* SubscriptionRef.get(timeline.entries)).at(-1)!
+      expect(last.causedBySeq).toBeUndefined()
+      expect(last.raw).toEqual(["body"])
+      yield* selection.setPicked(pick("live"))
+      expect(selection.renderStateControls.size).toBe(3)
+      yield* selection.setPicked(null)
+      expect(selection.renderStateControls.size).toBe(0)
+    }).pipe(Effect.provide(services())),
+  )
 })
 
-it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s", (mode) =>
+it.live.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s", (mode) =>
   withPanel(async (panel, shadow, actions) => {
     const tool = (name: string) => shadow.querySelector<HTMLButtonElement>(`button.inspect-tool[aria-label="${name}"]`)!
     tool("X-Ray").click()
@@ -390,7 +391,7 @@ it.each(["docked", "popout"] as const)("keeps Pick and X-Ray independent in %s",
   }, mode),
 )
 
-it("follows the inspected tab when an app cancels picking, disconnects or uses the older protocol", () =>
+it.live("follows the inspected tab when an app cancels picking, disconnects or uses the older protocol", () =>
   withPanel(async (panel, shadow, actions) => {
     const base: ChannelProtocol.TabSummary = {
       tabId: "first",
@@ -418,4 +419,5 @@ it("follows the inspected tab when an app cancels picking, disconnects or uses t
     panel.setTabs([], "first", false, 5)
     await eventually(() => expect(states()).toEqual(["false", "false"]))
     expect(actions.command).not.toHaveBeenCalled()
-  }))
+  }),
+)

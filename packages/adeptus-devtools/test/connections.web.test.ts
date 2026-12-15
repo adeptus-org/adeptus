@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { type Journal, NavigationId } from "@adeptus/core"
 import { Effect } from "effect"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as Panel from "../src/Panel"
 import type { DevtoolsControls } from "../src/Store"
 import * as Controls from "../src/Controls"
@@ -59,17 +59,13 @@ const withPanel = (
   mode: "docked" | "popout",
   test: (root: ShadowRoot, panel: Panel.Panel, controls: DevtoolsControls) => Promise<void>,
 ) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const controls = { ...Controls.inert, command: vi.fn() }
-        const panel = yield* Panel.mount(document, controls, { open: true, mode })
-        const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-        panel.replaceEvents(orbit)
-        yield* Effect.promise(() => test(root, panel, controls))
-      }),
-    ),
-  )
+  Effect.gen(function* () {
+    const controls = { ...Controls.inert, command: vi.fn() }
+    const panel = yield* Panel.mount(document, controls, { open: true, mode })
+    const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+    panel.replaceEvents(orbit)
+    yield* Effect.promise(() => test(root, panel, controls))
+  })
 
 const eventually = (assert: () => void) => vi.waitFor(assert, { interval: 10 })
 const buttons = (root: ShadowRoot, selector: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(selector))
@@ -88,7 +84,7 @@ const press = (el: HTMLElement, key: string) =>
   el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, composed: true }))
 
 describe("Connections panel", () => {
-  it.each(["docked", "popout"] as const)("navigates the tree and inspects activity at a commit in %s", (mode) =>
+  it.live.each(["docked", "popout"] as const)("navigates the tree and inspects activity at a commit in %s", (mode) =>
     withPanel(mode, async (root, _panel, controls) => {
       button(root, "Connections", '[role="tab"]')!.click()
       await eventually(() => {
@@ -125,7 +121,7 @@ describe("Connections panel", () => {
     }),
   )
 
-  it.each(["docked", "popout"] as const)("keeps channel totals when inspecting a retry and replay in %s", (mode) =>
+  it.live.each(["docked", "popout"] as const)("keeps channel totals when inspecting a retry and replay in %s", (mode) =>
     withPanel(mode, async (root, panel) => {
       button(root, "Connections", '[role="tab"]')!.click()
       await eventually(() => expect(channels(root)).toHaveLength(2))
@@ -169,7 +165,7 @@ describe("Connections panel", () => {
     }),
   )
 
-  it("follows new mounts under a live filter and restores separate channels with Escape", () =>
+  it.live("follows new mounts under a live filter and restores separate channels with Escape", () =>
     withPanel("popout", async (root, panel) => {
       button(root, "Connections", '[role="tab"]')!.click()
       await eventually(() => expect(channels(root)).toHaveLength(2))
@@ -196,9 +192,10 @@ describe("Connections panel", () => {
         expect(root.querySelector<HTMLSelectElement>('[aria-label="Live records"]')?.value).toBe("all")
         expect(channels(root)).toHaveLength(4)
       })
-    }))
+    }),
+  )
 
-  it("follows a Timeline gap to the exact transport record and links to Navigation", () =>
+  it.live("follows a Timeline gap to the exact transport record and links to Navigation", () =>
     withPanel("popout", async (root) => {
       const row = () => buttons(root, ".span-row").find((el) => el.textContent?.includes("gap · 2 missing"))
       await eventually(() => expect(row()).toBeDefined())
@@ -218,5 +215,6 @@ describe("Connections panel", () => {
       await eventually(() => expect(root.querySelector(".navigation-index")?.textContent).toContain("/operaciones"))
       button(root, "Connections at commit", ".navigation-index button")!.click()
       await eventually(() => expect(inspector(root)).toContain("At commit #4"))
-    }))
+    }),
+  )
 })

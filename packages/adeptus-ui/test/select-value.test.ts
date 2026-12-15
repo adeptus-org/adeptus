@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import type { Page } from "@adeptus/core/web"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Select } from "../src/index"
 
 type Drawn = {
@@ -17,24 +17,24 @@ const recorder = {
 } as unknown as Page.TemplateUI
 
 const drawValue = (...children: ReadonlyArray<string>) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.map(
-        Select.make({ id: "select-1" }),
-        (handle) => Select.Value(recorder, handle, { placeholder: "Pick a fruit" }, ...children) as unknown as Drawn,
-      ),
-    ),
+  Effect.map(
+    Select.make({ id: "select-1" }),
+    (handle) => Select.Value(recorder, handle, { placeholder: "Pick a fruit" }, ...children) as unknown as Drawn,
   )
 
-it("draws the placeholder as the value's text before anything is selected", async () => {
-  const drawn = await drawValue()
-  expect(drawn.children).toEqual(["Pick a fruit"])
-  expect(drawn.attrs["data-placeholder"]).toBe("")
-})
+it.effect("draws the placeholder as the value's text before anything is selected", () =>
+  Effect.gen(function* () {
+    const drawn = yield* drawValue()
+    expect(drawn.children).toEqual(["Pick a fruit"])
+    expect(drawn.attrs["data-placeholder"]).toBe("")
+  }),
+)
 
-it("draws the author's children instead of the text", async () => {
-  expect((await drawValue("Custom")).children).toEqual(["Custom"])
-})
+it.effect("draws the author's children instead of the text", () =>
+  Effect.gen(function* () {
+    expect((yield* drawValue("Custom")).children).toEqual(["Custom"])
+  }),
+)
 
 // A select owned by one component draws its value the same way.
 it("draws a local select's value", () => {

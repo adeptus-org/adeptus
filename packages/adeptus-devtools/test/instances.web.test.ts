@@ -4,7 +4,7 @@ import { constVoid } from "effect/Function"
 import type { Inspector } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { Inspect } from "@adeptus/core/renderer/template"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import { captureInstances, instanceElement } from "../src/CaptureInstances"
 import * as Channel from "../src/Channel"
 import type { InstanceSnapshot } from "../src/InstanceSnapshot"
@@ -130,117 +130,111 @@ describe("Mounted instances", () => {
     }
   })
 
-  it("requests just the chosen tab and sends the snapshot only to the requesting inspector", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const hub = yield* Channel.makeMemoryHub
-          const captured = vi.fn()
-          const reveal = vi.fn()
-          for (const tabId of ["one", "two"]) {
-            yield* Channel.attachAppTab(hub.peer(), {
+  it.live("requests just the chosen tab and sends the snapshot only to the requesting inspector", () =>
+    Effect.gen(function* () {
+      const hub = yield* Channel.makeMemoryHub
+      const captured = vi.fn()
+      const reveal = vi.fn()
+      for (const tabId of ["one", "two"]) {
+        yield* Channel.attachAppTab(hub.peer(), {
+          tabId,
+          getSummary: () =>
+            Effect.succeed({
               tabId,
-              getSummary: () =>
-                Effect.succeed({
-                  tabId,
-                  title: tabId,
-                  href: "/",
-                  origin: "",
-                  focused: true,
-                  failures: 0,
-                  heldCount: 0,
-                  eventCount: 0,
-                  lastSeen: 1,
-                }),
-              getEvents: () => Effect.succeed([]),
-              getHandle: Option.none,
-              getInstances: Effect.sync(() => {
-                captured(tabId)
-                return sample
-              }),
-              revealInstance: (id) => reveal(tabId, id),
-              tools: Commands.noTools,
-              onClaimedChange: constVoid,
-            })
-          }
-          const receive = vi.fn()
-          const attach = (popoutId: string) =>
-            Channel.attachPopout(
-              hub.peer(),
-              {
-                onTabsChanged: constVoid,
-                onHistory: constVoid,
-                onEvent: constVoid,
-                onSnapshot: constVoid,
-                onDiff: constVoid,
-                onImpacted: constVoid,
-                onDockBack: constVoid,
-                onInstances: (snapshot) => receive(popoutId, snapshot),
-              },
-              { popoutId, initialTabId: "one" },
-            )
-          const panel = yield* attach("first")
-          yield* attach("second")
-          expect(captured).not.toHaveBeenCalled()
-          yield* panel.requestInstances
-          yield* check(() => expect(receive).toHaveBeenCalledExactlyOnceWith("first", sample))
-          expect(captured).toHaveBeenCalledExactlyOnceWith("one")
-          yield* panel.revealInstance("b")
-          yield* check(() => expect(reveal).toHaveBeenCalledExactlyOnceWith("one", "b"))
-          yield* panel.selectTab("two")
-          yield* panel.requestInstances
-          yield* check(() => expect(captured).toHaveBeenLastCalledWith("two"))
-        }),
-      ),
-    ))
+              title: tabId,
+              href: "/",
+              origin: "",
+              focused: true,
+              failures: 0,
+              heldCount: 0,
+              eventCount: 0,
+              lastSeen: 1,
+            }),
+          getEvents: () => Effect.succeed([]),
+          getHandle: Option.none,
+          getInstances: Effect.sync(() => {
+            captured(tabId)
+            return sample
+          }),
+          revealInstance: (id) => reveal(tabId, id),
+          tools: Commands.noTools,
+          onClaimedChange: constVoid,
+        })
+      }
+      const receive = vi.fn()
+      const attach = (popoutId: string) =>
+        Channel.attachPopout(
+          hub.peer(),
+          {
+            onTabsChanged: constVoid,
+            onHistory: constVoid,
+            onEvent: constVoid,
+            onSnapshot: constVoid,
+            onDiff: constVoid,
+            onImpacted: constVoid,
+            onDockBack: constVoid,
+            onInstances: (snapshot) => receive(popoutId, snapshot),
+          },
+          { popoutId, initialTabId: "one" },
+        )
+      const panel = yield* attach("first")
+      yield* attach("second")
+      expect(captured).not.toHaveBeenCalled()
+      yield* panel.requestInstances
+      yield* check(() => expect(receive).toHaveBeenCalledExactlyOnceWith("first", sample))
+      expect(captured).toHaveBeenCalledExactlyOnceWith("one")
+      yield* panel.revealInstance("b")
+      yield* check(() => expect(reveal).toHaveBeenCalledExactlyOnceWith("one", "b"))
+      yield* panel.selectTab("two")
+      yield* panel.requestInstances
+      yield* check(() => expect(captured).toHaveBeenLastCalledWith("two"))
+    }),
+  )
 
   const modes: ReadonlyArray<"popout" | "docked"> = ["popout", "docked"]
   for (const mode of modes) {
-    it(`searches, expands, and refreshes on demand in ${mode} mode`, () =>
-      Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const requestInstances = vi.fn()
-            const revealInstance = vi.fn()
-            const panel = yield* Panel.mount(
-              document,
-              {
-                ...Controls.inert,
-                requestInstances,
-                revealInstance,
-              },
-              { mode, open: true },
-            )
-            const shadow = Option.getOrThrow(
-              Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot),
-            )
-            expect(requestInstances).not.toHaveBeenCalled()
-            const tabs = shadow.querySelectorAll<HTMLElement>('[role="tab"]')
-            Option.getOrThrow(Arr.findFirst(tabs, (t) => t.textContent?.includes("Instances") === true)).click()
-            yield* check(() => expect(requestInstances).toHaveBeenCalledTimes(1))
-            panel.setInstances(sample)
-            const nodes = () => shadow.querySelectorAll<HTMLElement>(".instance-node")
-            yield* check(() => expect(nodes()).toHaveLength(4))
-            expect(nodes()[1].textContent).toContain("Air")
-            expect(nodes()[0].getAttribute("aria-expanded")).toBe("true")
-            nodes()[0].querySelector<HTMLElement>(".instance-row")?.click()
-            yield* check(() => expect(nodes()[0].getAttribute("aria-expanded")).toBe("false"))
-            const input = Option.getOrThrow(
-              Option.fromNullOr(shadow.querySelector<HTMLInputElement>(".instance-tools input")),
-            )
-            input.value = "zoom"
-            input.dispatchEvent(new Event("input", { bubbles: true }))
-            yield* check(() => expect(nodes()).toHaveLength(2))
-            expect(nodes()[0].getAttribute("aria-expanded")).toBe("true")
-            expect(nodes()[0].textContent).toContain("1 failed")
-            expect(nodes()[1].textContent).toContain("Map")
-            expect(requestInstances).toHaveBeenCalledTimes(1)
-            shadow.querySelector<HTMLButtonElement>('[aria-label="Refresh instances"]')?.click()
-            expect(requestInstances).toHaveBeenCalledTimes(2)
-            shadow.querySelector<HTMLButtonElement>('[aria-label="Inspect Map"]')?.click()
-            yield* check(() => expect(revealInstance).toHaveBeenCalledExactlyOnceWith("b"))
-          }),
-        ),
-      ))
+    it.live(`searches, expands, and refreshes on demand in ${mode} mode`, () =>
+      Effect.gen(function* () {
+        const requestInstances = vi.fn()
+        const revealInstance = vi.fn()
+        const panel = yield* Panel.mount(
+          document,
+          {
+            ...Controls.inert,
+            requestInstances,
+            revealInstance,
+          },
+          { mode, open: true },
+        )
+        const shadow = Option.getOrThrow(
+          Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot),
+        )
+        expect(requestInstances).not.toHaveBeenCalled()
+        const tabs = shadow.querySelectorAll<HTMLElement>('[role="tab"]')
+        Option.getOrThrow(Arr.findFirst(tabs, (t) => t.textContent?.includes("Instances") === true)).click()
+        yield* check(() => expect(requestInstances).toHaveBeenCalledTimes(1))
+        panel.setInstances(sample)
+        const nodes = () => shadow.querySelectorAll<HTMLElement>(".instance-node")
+        yield* check(() => expect(nodes()).toHaveLength(4))
+        expect(nodes()[1].textContent).toContain("Air")
+        expect(nodes()[0].getAttribute("aria-expanded")).toBe("true")
+        nodes()[0].querySelector<HTMLElement>(".instance-row")?.click()
+        yield* check(() => expect(nodes()[0].getAttribute("aria-expanded")).toBe("false"))
+        const input = Option.getOrThrow(
+          Option.fromNullOr(shadow.querySelector<HTMLInputElement>(".instance-tools input")),
+        )
+        input.value = "zoom"
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        yield* check(() => expect(nodes()).toHaveLength(2))
+        expect(nodes()[0].getAttribute("aria-expanded")).toBe("true")
+        expect(nodes()[0].textContent).toContain("1 failed")
+        expect(nodes()[1].textContent).toContain("Map")
+        expect(requestInstances).toHaveBeenCalledTimes(1)
+        shadow.querySelector<HTMLButtonElement>('[aria-label="Refresh instances"]')?.click()
+        expect(requestInstances).toHaveBeenCalledTimes(2)
+        shadow.querySelector<HTMLButtonElement>('[aria-label="Inspect Map"]')?.click()
+        yield* check(() => expect(revealInstance).toHaveBeenCalledExactlyOnceWith("b"))
+      }),
+    )
   }
 })

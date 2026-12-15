@@ -1,6 +1,6 @@
 import { Journal } from "@adeptus/core"
 import { Effect, Schema } from "effect"
-import { expect, it, vi } from "vitest"
+import { expect, it, vi } from "@effect/vitest"
 import * as Http from "../src/Http"
 import { makeMetadata } from "../src/Metadata"
 
@@ -12,8 +12,9 @@ const sample: Journal.HttpObservation = {
   representation: "reused",
 }
 
-it("records validated response evidence without copying the adapter's private data or accepting a forged envelope", () =>
-  Effect.runPromise(
+it.effect(
+  "records validated response evidence without copying the adapter's private data or accepting a forged envelope",
+  () =>
     Effect.gen(function* () {
       const journal = yield* Journal.make()
       const richer = {
@@ -43,4 +44,4 @@ it("records validated response evidence without copying the adapter's private da
       yield* Http.record(sample).pipe(Effect.provideService(Journal.RouterJournal, { enabled: false, record }))
       expect(record).not.toHaveBeenCalled()
     }),
-  ))
+)

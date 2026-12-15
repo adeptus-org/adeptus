@@ -9,7 +9,7 @@ import { Route, Router } from "@adeptus/core"
 import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
-import { beforeAll, expect, it, vi } from "vitest"
+import { beforeAll, expect, it, vi } from "@effect/vitest"
 import {
   Accordion,
   Checkbox,
@@ -279,54 +279,47 @@ const families: ReadonlyArray<readonly [string, Family]> = [
   ],
 ]
 
-it.each(families)(
+it.live.each(families)(
   "%s passes its pattern's roles and keys",
-  (_name, family) =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const control = yield* family.make
-          const Drawn = Page.component({ uses: {}, follows: () => ({ control: control.tick }) }, (_props: {}, _s, ui) =>
-            control.draw(ui),
-          )
-          const root = yield* mount((ui) => ui.el("section", {}, Drawn(ui, {})))
-          control.open?.(root)
-          yield* Effect.promise(settle)
-          const target = control.target?.(root) ?? root
-          expect(target).not.toBeNull()
-          yield* Effect.promise(() => checkPattern(target ?? root, family.pattern))
-        }),
-      ),
-    ),
+  ([_name, family]) =>
+    Effect.gen(function* () {
+      const control = yield* family.make
+      const Drawn = Page.component({ uses: {}, follows: () => ({ control: control.tick }) }, (_props: {}, _s, ui) =>
+        control.draw(ui),
+      )
+      const root = yield* mount((ui) => ui.el("section", {}, Drawn(ui, {})))
+      control.open?.(root)
+      yield* Effect.promise(settle)
+      const target = control.target?.(root) ?? root
+      expect(target).not.toBeNull()
+      yield* Effect.promise(() => checkPattern(target ?? root, family.pattern))
+    }),
   15_000,
 )
 
-it("says when repeated parts are drawn without what tells them apart", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const logged = vi.fn()
-        for (const method of ["log", "info", "warn", "error"] as const) {
-          vi.spyOn(console, method).mockImplementation((...args: ReadonlyArray<unknown>) => logged(args.join(" ")))
-        }
-        yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()))
-        const bar = yield* Toolbar.make({ id: "p-toolbar-ids" })
-        yield* mount((ui) =>
-          Toolbar.Root(
-            ui,
-            bar,
-            { attrs: { "aria-label": "Format" } },
-            Toolbar.Button(ui, bar, {}, "Bold"),
-            Toolbar.Button(ui, bar, {}, "Italic"),
-          ),
+it.live("says when repeated parts are drawn without what tells them apart", () =>
+  Effect.gen(function* () {
+    const logged = vi.fn()
+    for (const method of ["log", "info", "warn", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: ReadonlyArray<unknown>) => logged(args.join(" ")))
+    }
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()))
+    const bar = yield* Toolbar.make({ id: "p-toolbar-ids" })
+    yield* mount((ui) =>
+      Toolbar.Root(
+        ui,
+        bar,
+        { attrs: { "aria-label": "Format" } },
+        Toolbar.Button(ui, bar, {}, "Bold"),
+        Toolbar.Button(ui, bar, {}, "Italic"),
+      ),
+    )
+    yield* Effect.promise(() =>
+      expect
+        .poll(() =>
+          logged.mock.calls.flat().filter((line) => String(line).includes('"button" is drawn on two elements')),
         )
-        yield* Effect.promise(() =>
-          expect
-            .poll(() =>
-              logged.mock.calls.flat().filter((line) => String(line).includes('"button" is drawn on two elements')),
-            )
-            .toHaveLength(1),
-        )
-      }),
-    ),
-  ))
+        .toHaveLength(1),
+    )
+  }),
+)

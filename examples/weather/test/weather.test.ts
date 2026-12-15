@@ -3,7 +3,7 @@ import { TestClock } from "effect/testing"
 import { Store } from "@adeptus/core/advanced"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { AirQualityQuery, CityWeatherQuery } from "../src/data"
 import { weatherReads } from "../src/data.server"
 import { render } from "../src/entry.server"
@@ -15,51 +15,54 @@ const template = readFileSync(resolve(import.meta.dirname, "../index.html"), "ut
 afterEach(() => vi.unstubAllGlobals())
 
 describe("Open-Meteo", () => {
-  it("decodes an independent air-quality reading for the selected city", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      Response.json({
-        current: { us_aqi: 23, pm2_5: 2.4, pm10: 7.1, ozone: 30, uv_index: 4.2 },
-      }),
-    )
-    vi.stubGlobal("fetch", fetch)
-    const air = await Effect.runPromise(
-      AirQualityQuery.get({ slug: "bogota" }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none)),
-    )
-    expect(air).toMatchObject({ slug: "bogota", usAqi: 23, pm25: 2.4, uvNow: 4.2 })
-    expect(fetch).toHaveBeenCalledOnce()
-    const [input, options] = fetch.mock.calls[0]
-    const url = new URL(input instanceof Request ? input.url : input)
-    expect(url.origin).toBe("https://air-quality-api.open-meteo.com")
-    expect(url.searchParams.get("timezone")).toBe("America/Bogota")
-    expect(new Headers(options?.headers).get("accept")).toBe("application/json")
-  })
-
-  it("aborts a stalled upstream response before returning the city fallback", async () => {
-    const entered = Promise.withResolvers<AbortSignal>()
-    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
-      const signal = init.signal!
-      return new Response(
-        new ReadableStream(
-          {
-            pull(controller) {
-              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
-              entered.resolve(signal)
-            },
-          },
-          { highWaterMark: 0 },
-        ),
+  it.effect("decodes an independent air-quality reading for the selected city", () =>
+    Effect.gen(function* () {
+      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+        Response.json({
+          current: { us_aqi: 23, pm2_5: 2.4, pm10: 7.1, ozone: 30, uv_index: 4.2 },
+        }),
       )
-    })
-    await Effect.runPromise(
-      Effect.gen(function* () {
+      vi.stubGlobal("fetch", fetch)
+      const air = yield* AirQualityQuery.get({ slug: "bogota" }).pipe(
+        Effect.provide(weatherReads),
+        Effect.provide(Store.none),
+      )
+      expect(air).toMatchObject({ slug: "bogota", usAqi: 23, pm25: 2.4, uvNow: 4.2 })
+      expect(fetch).toHaveBeenCalledOnce()
+      const [input, options] = fetch.mock.calls[0]
+      const url = new URL(input instanceof Request ? input.url : input)
+      expect(url.origin).toBe("https://air-quality-api.open-meteo.com")
+      expect(url.searchParams.get("timezone")).toBe("America/Bogota")
+      expect(new Headers(options?.headers).get("accept")).toBe("application/json")
+    }),
+  )
+
+  it.effect("aborts a stalled upstream response before returning the city fallback", () =>
+    Effect.gen(function* () {
+      const entered = Promise.withResolvers<AbortSignal>()
+      vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+        const signal = init.signal!
+        return new Response(
+          new ReadableStream(
+            {
+              pull(controller) {
+                signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+                entered.resolve(signal)
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+        )
+      })
+      yield* Effect.gen(function* () {
         const result = yield* Effect.forkChild(CityWeatherQuery.get({ slug: "zurich" }))
         const signal = yield* Effect.promise(() => entered.promise)
         yield* TestClock.adjust("3500 millis")
         expect(yield* Fiber.join(result)).toMatchObject({ slug: "zurich", source: "fallback" })
         expect(signal.aborted).toBe(true)
-      }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none), Effect.provide(TestClock.layer())),
-    )
-  })
+      }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none))
+    }),
+  )
 })
 
 describe("weather example: SSR + native @ui-sdk/core connector", () => {
@@ -114,52 +117,48 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     expect(html).toContain('id="weather-zurich-forecast-panel-daily"')
   })
 
-  it("updates the same preferences from the shell controls", async () => {
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const prefs = yield* WeatherPrefs
-          const controls = yield* ShellControls
+  it.effect("updates the same preferences from the shell controls", () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const prefs = yield* WeatherPrefs
+        const controls = yield* ShellControls
 
-          expect(yield* SubscriptionRef.get(prefs.unit)).toBe("C")
-          controls.unitControl.instance.api.setValue("F")
-          expect(yield* SubscriptionRef.get(prefs.unit)).toBe("F")
+        expect(yield* SubscriptionRef.get(prefs.unit)).toBe("C")
+        controls.unitControl.instance.api.setValue("F")
+        expect(yield* SubscriptionRef.get(prefs.unit)).toBe("F")
 
-          expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(true)
-          controls.cinemaSwitch.instance.api.setChecked(false)
-          expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(false)
+        expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(true)
+        controls.cinemaSwitch.instance.api.setChecked(false)
+        expect(yield* SubscriptionRef.get(prefs.cinema)).toBe(false)
 
-          const before = resolvePart(controls.cityDialog, "content")
-          expect(before.present).toBe(false)
-          controls.cityDialog.instance.api.setOpen(true)
-          const after = resolvePart(controls.cityDialog, "content")
-          expect(after.present).toBe(true)
-        }).pipe(Effect.provide(ShellControls.layer)),
-      ),
-    )
-  })
+        const before = resolvePart(controls.cityDialog, "content")
+        expect(before.present).toBe(false)
+        controls.cityDialog.instance.api.setOpen(true)
+        const after = resolvePart(controls.cityDialog, "content")
+        expect(after.present).toBe(true)
+      }).pipe(Effect.provide(ShellControls.layer))
+    }),
+  )
 
-  it("keeps hour selection in CityStudio and accordion expansion in its control", async () => {
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const studio = yield* CityStudio
-          const controls = yield* CityControls
+  it.effect("keeps hour selection in CityStudio and accordion expansion in its control", () =>
+    Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        const studio = yield* CityStudio
+        const controls = yield* CityControls
 
-          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(0)
-          yield* studio.setHour(14)
-          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(14)
+        expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(0)
+        yield* studio.setHour(14)
+        expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(14)
 
-          controls.scrubber.instance.api.setValue(21)
-          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(21)
-          yield* studio.setHour(33)
-          expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(23)
+        controls.scrubber.instance.api.setValue(21)
+        expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(21)
+        yield* studio.setHour(33)
+        expect(yield* SubscriptionRef.get(studio.selectedHour)).toBe(23)
 
-          expect(controls.accordion.instance.api.getValue()).toEqual(["day-0"])
-          controls.accordion.instance.api.setValue(["day-2"])
-          expect(controls.accordion.instance.api.getValue()).toEqual(["day-2"])
-        }).pipe(Effect.provide(CityControls.layer("zurich"))),
-      ),
-    )
-  })
+        expect(controls.accordion.instance.api.getValue()).toEqual(["day-0"])
+        controls.accordion.instance.api.setValue(["day-2"])
+        expect(controls.accordion.instance.api.getValue()).toEqual(["day-2"])
+      }).pipe(Effect.provide(CityControls.layer("zurich")))
+    }),
+  )
 })

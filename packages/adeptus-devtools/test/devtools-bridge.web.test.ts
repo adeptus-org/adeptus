@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Logger, Match, Option } from "effect"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import { Inspector, NavigationId } from "@adeptus/core"
 import { Dom } from "@adeptus/core/web"
 import * as Devtools from "../src/Devtools"
@@ -135,82 +135,84 @@ describe("Vite bridge sessions", () => {
     expect(code).not.toMatch(/password|secret/)
   })
 
-  it("Vite dev bridge forwards events, snapshots, and remote commands cleanly", async () => {
-    const store = createBridgeStore({ maxEvents: 100 })
-    const listeners = new Map<string, (data: unknown) => void>()
-    const hot: Bridge.ViteHotLike = {
-      send: (event, data) => {
-        Match.value(event).pipe(
-          Match.when(BRIDGE_EVENTS.event, () => store.pushEvent(data)),
-          Match.when(BRIDGE_EVENTS.snapshot, () => store.setSnapshot(data)),
-          Match.orElse(() => undefined),
-        )
-      },
-      on: (event, cb) => {
-        listeners.set(event, cb)
-      },
-      off: (event) => {
-        listeners.delete(event)
-      },
-    }
+  it.effect("Vite dev bridge forwards events, snapshots, and remote commands cleanly", () =>
+    Effect.gen(function* () {
+      const store = createBridgeStore({ maxEvents: 100 })
+      const listeners = new Map<string, (data: unknown) => void>()
+      const hot: Bridge.ViteHotLike = {
+        send: (event, data) => {
+          Match.value(event).pipe(
+            Match.when(BRIDGE_EVENTS.event, () => store.pushEvent(data)),
+            Match.when(BRIDGE_EVENTS.snapshot, () => store.setSnapshot(data)),
+            Match.orElse(() => undefined),
+          )
+        },
+        on: (event, cb) => {
+          listeners.set(event, cb)
+        },
+        off: (event) => {
+          listeners.delete(event)
+        },
+      }
 
-    const invalidated: Array<ReadonlyArray<string>> = []
-    const chaos = Effect.runSync(Inspector.makeChaos)
-    const handle: Inspector.RouterHandle = {
-      invalidate: (keys) =>
-        Effect.sync(() => {
-          invalidated.push(keys)
+      const invalidated: Array<ReadonlyArray<string>> = []
+      const chaos = yield* Inspector.makeChaos
+      const handle: Inspector.RouterHandle = {
+        invalidate: (keys) =>
+          Effect.sync(() => {
+            invalidated.push(keys)
+          }),
+        navigate: () => Effect.void,
+        reload: Effect.void,
+        chaos,
+        inspect: Effect.succeed({
+          href: "/dashboard",
+          screen: "Ready",
+          pending: null,
+          origin: null,
+          levels: [],
+          cache: [],
+          optimistic: [],
+          held: [],
+          rules: [],
         }),
-      navigate: () => Effect.void,
-      reload: Effect.void,
-      chaos,
-      inspect: Effect.succeed({
+      }
+
+      const bridge = Bridge.attach(
+        hot,
+        (use) => {
+          Effect.runSync(use(handle))
+        },
+        Commands.noTools,
+      )
+      bridge.sendEvent({
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 50,
+        navigation: NavigationId.make(1),
         href: "/dashboard",
-        screen: "Ready",
-        pending: null,
-        origin: null,
-        levels: [],
-        cache: [],
-        optimistic: [],
-        held: [],
-        rules: [],
-      }),
-    }
+        kind: "push",
+        by: "user",
+      })
+      bridge.pushSnapshot()
 
-    const bridge = Bridge.attach(
-      hot,
-      (use) => {
-        Effect.runSync(use(handle))
-      },
-      Commands.noTools,
-    )
-    bridge.sendEvent({
-      _tag: "NavigationStarted",
-      seq: 1,
-      at: 50,
-      navigation: NavigationId.make(1),
-      href: "/dashboard",
-      kind: "push",
-      by: "user",
-    })
-    bridge.pushSnapshot()
+      expect(store.getEvents()).toHaveLength(1)
+      expect(store.getSnapshot()?.href).toBe("/dashboard")
+      expect(store.getRecording().start).toBe("/dashboard")
 
-    expect(store.getEvents()).toHaveLength(1)
-    expect(store.getSnapshot()?.href).toBe("/dashboard")
-    expect(store.getRecording().start).toBe("/dashboard")
+      // Simulate CLI/agent sending a remote command over Vite WS
+      listeners.get(BRIDGE_EVENTS.command)?.({ _tag: "Invalidate", keys: ["base"] })
+      expect(invalidated).toEqual([["base"]])
 
-    // Simulate CLI/agent sending a remote command over Vite WS
-    listeners.get(BRIDGE_EVENTS.command)?.({ _tag: "Invalidate", keys: ["base"] })
-    expect(invalidated).toEqual([["base"]])
+      listeners.get(BRIDGE_EVENTS.command)?.({
+        _tag: "SetChaosRule",
+        rule: { id: "r1", target: "loader", match: "dashboard", delayMillis: 500 },
+      })
+      expect(yield* chaos.rules).toHaveLength(1)
 
-    listeners.get(BRIDGE_EVENTS.command)?.({
-      _tag: "SetChaosRule",
-      rule: { id: "r1", target: "loader", match: "dashboard", delayMillis: 500 },
-    })
-    expect(Effect.runSync(chaos.rules)).toHaveLength(1)
-
-    bridge.dispose()
-  })
+      bridge.dispose()
+    }),
+  )
 
   it("keeps late delivery policy and server duration in both MCP reports without inflating the client span", async () => {
     const sessions = createBridgeSessions()
@@ -374,11 +376,11 @@ describe("Vite bridge sessions", () => {
     expect(store.getRecording().events).toEqual([synthetic])
   })
 
-  it("synchronizes a live Lab with MCP rule changes in both directions and unregisters on teardown", async () => {
-    const sessions = createBridgeSessions()
-    const { hot, client } = browser(sessions)
-    await Effect.runPromise(
-      Effect.scoped(
+  it.live("synchronizes a live Lab with MCP rule changes in both directions and unregisters on teardown", () =>
+    Effect.gen(function* () {
+      const sessions = createBridgeSessions()
+      const { hot, client } = browser(sessions)
+      yield* Effect.scoped(
         Effect.gen(function* () {
           const inspector = yield* RouterInspector
           const chaos = yield* RouterChaos
@@ -450,17 +452,17 @@ describe("Vite bridge sessions", () => {
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
           Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
         ),
-      ),
-    )
-    expect(sessions.listTabs()).toEqual([])
-  })
+      )
+      expect(sessions.listTabs()).toEqual([])
+    }),
+  )
 
-  it("runs an agent's commands with the panel's own interpreter, and refuses what the router lacks", async () => {
-    const sessions = createBridgeSessions()
-    const { hot, client } = browser(sessions)
-    const warnings: Array<string> = []
-    await Effect.runPromise(
-      Effect.scoped(
+  it.live("runs an agent's commands with the panel's own interpreter, and refuses what the router lacks", () =>
+    Effect.gen(function* () {
+      const sessions = createBridgeSessions()
+      const { hot, client } = browser(sessions)
+      const warnings: Array<string> = []
+      yield* Effect.scoped(
         Effect.gen(function* () {
           const inspector = yield* RouterInspector
           yield* inspector.attach({
@@ -494,16 +496,16 @@ describe("Vite bridge sessions", () => {
             ]),
           ),
         ),
-      ),
-    )
-  })
+      )
+    }),
+  )
 
-  it("gives the page its own cursor back after a picker started over another one ends", async () => {
-    const sessions = createBridgeSessions()
-    const { hot, client } = browser(sessions)
-    document.body.style.cursor = "progress"
-    await Effect.runPromise(
-      Effect.scoped(
+  it.live("gives the page its own cursor back after a picker started over another one ends", () =>
+    Effect.gen(function* () {
+      const sessions = createBridgeSessions()
+      const { hot, client } = browser(sessions)
+      document.body.style.cursor = "progress"
+      yield* Effect.scoped(
         Effect.gen(function* () {
           const inspector = yield* RouterInspector
           yield* inspector.attach({
@@ -526,10 +528,10 @@ describe("Vite bridge sessions", () => {
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
           Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
         ),
-      ),
-    )
-    document.body.style.cursor = ""
-  })
+      )
+      document.body.style.cursor = ""
+    }),
+  )
 
   it("answers the bridge endpoints from one router, reading at most 1 MiB of a body", async () => {
     const sessions = createBridgeSessions()

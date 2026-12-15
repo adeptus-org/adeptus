@@ -3,7 +3,7 @@ import { Duration, Effect, SubscriptionRef } from "effect"
 import { TestClock } from "effect/testing"
 import { NavigationId, ScreenId, type Journal } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { Overhead } from "../src/Overhead"
 import * as Panel from "../src/Panel"
 import { Timeline } from "../src/Timeline"
@@ -87,80 +87,72 @@ afterEach(() => {
 })
 
 describe("the index the views draw from", () => {
-  it("matches the recording it follows, batch by batch, as old events leave it", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const timeline = yield* Timeline
-          const { state } = yield* TimelineIndex
-          for (let n = 1; n <= 12; n++) yield* timeline.ingestEvents(navigation(n))
-          const entries = (yield* SubscriptionRef.get(timeline.entries)).items
-          const events = (yield* SubscriptionRef.get(timeline.rawEvents)).items
-          yield* Effect.promise(() =>
-            vi.waitFor(() => expect(SubscriptionRef.getUnsafe(state).rows.items).toEqual(entries)),
-          )
-          const index = yield* SubscriptionRef.get(state)
-          expect(index.steps.items).toEqual(entries.filter(isStep))
-          expect(index.failures).toBe(entries.filter((e) => e.row.tone === "bad").length)
-          expect([...index.kinds].filter(([, n]) => n > 0)).toEqual(
-            [...Map.groupBy(entries, (e) => e.row.kind)].map(([kind, rows]) => [kind, rows.length]),
-          )
-          expect(findings(index.evidence, null)).toEqual(analyzeSession(events, null))
-          // The operations that keep rows, each as a recount of the kept rows groups it.
-          expect(index.groups.all().map((g) => g.items)).toEqual(buildGroups(entries).map((g) => g.items))
-          expect(index.groups.count()).toBe(entries.length / 3)
-        }).pipe(Effect.provide(services(18))),
-      ),
-    ))
+  it.live("matches the recording it follows, batch by batch, as old events leave it", () =>
+    Effect.gen(function* () {
+      const timeline = yield* Timeline
+      const { state } = yield* TimelineIndex
+      for (let n = 1; n <= 12; n++) yield* timeline.ingestEvents(navigation(n))
+      const entries = (yield* SubscriptionRef.get(timeline.entries)).items
+      const events = (yield* SubscriptionRef.get(timeline.rawEvents)).items
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(SubscriptionRef.getUnsafe(state).rows.items).toEqual(entries)),
+      )
+      const index = yield* SubscriptionRef.get(state)
+      expect(index.steps.items).toEqual(entries.filter(isStep))
+      expect(index.failures).toBe(entries.filter((e) => e.row.tone === "bad").length)
+      expect([...index.kinds].filter(([, n]) => n > 0)).toEqual(
+        [...Map.groupBy(entries, (e) => e.row.kind)].map(([kind, rows]) => [kind, rows.length]),
+      )
+      expect(findings(index.evidence, null)).toEqual(analyzeSession(events, null))
+      // The operations that keep rows, each as a recount of the kept rows groups it.
+      expect(index.groups.all().map((g) => g.items)).toEqual(buildGroups(entries).map((g) => g.items))
+      expect(index.groups.count()).toBe(entries.length / 3)
+    }).pipe(Effect.provide(services(18))),
+  )
 })
 
 describe("the timeline, scrubber and advisor", () => {
-  it.each(["docked", "popout"] as const)("draw each batch without reading the whole recording in %s mode", (mode) =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const panel = yield* Panel.mount(
-            document,
-            { ...Controls.inert, command: vi.fn() },
-            { open: true, mode, size: 30 },
-          )
-          const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-          const drawn = (n: number) =>
-            vi.waitFor(() => {
-              expect(shadow.querySelector(".scrub-info")?.textContent).toContain(`#${n * 10 + (n % 4 === 0 ? 2 : 3)}`)
-              expect(shadow.textContent).toContain(`/item/${n}`)
-            })
-          for (let n = 1; n <= 12; n++) for (const event of navigation(n)) panel.event(event)
-          yield* Effect.promise(() => drawn(12))
-          const copied = countCopies()
-          for (let n = 13; n <= 20; n++) {
-            for (const event of navigation(n)) panel.event(event)
-            yield* Effect.promise(() => drawn(n))
-          }
-          expect([...copied].map((log) => log.size)).toEqual([])
-          // The advisor reads the kept loads: the slowest and the latest failure.
-          expect(shadow.querySelector(".adv-pill")?.textContent).toContain("2 problems")
-          // The scrubber steps through the kept rows only.
-          expect(shadow.querySelectorAll(".tick-strip .tick, .nav-minimap .mini-nav").length).toBeLessThanOrEqual(30)
-        }),
-      ),
-    ),
+  it.live.each(["docked", "popout"] as const)(
+    "draw each batch without reading the whole recording in %s mode",
+    (mode) =>
+      Effect.gen(function* () {
+        const panel = yield* Panel.mount(
+          document,
+          { ...Controls.inert, command: vi.fn() },
+          { open: true, mode, size: 30 },
+        )
+        const shadow = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+        const drawn = (n: number) =>
+          vi.waitFor(() => {
+            expect(shadow.querySelector(".scrub-info")?.textContent).toContain(`#${n * 10 + (n % 4 === 0 ? 2 : 3)}`)
+            expect(shadow.textContent).toContain(`/item/${n}`)
+          })
+        for (let n = 1; n <= 12; n++) for (const event of navigation(n)) panel.event(event)
+        yield* Effect.promise(() => drawn(12))
+        const copied = countCopies()
+        for (let n = 13; n <= 20; n++) {
+          for (const event of navigation(n)) panel.event(event)
+          yield* Effect.promise(() => drawn(n))
+        }
+        expect([...copied].map((log) => log.size)).toEqual([])
+        // The advisor reads the kept loads: the slowest and the latest failure.
+        expect(shadow.querySelector(".adv-pill")?.textContent).toContain("2 problems")
+        // The scrubber steps through the kept rows only.
+        expect(shadow.querySelectorAll(".tick-strip .tick, .nav-minimap .mini-nav").length).toBeLessThanOrEqual(30)
+      }),
   )
 })
 
 describe("the panel's drawing time", () => {
-  it("times a drawing from the first view drawn to the end of the task it runs in", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { reading, redrawing } = yield* Overhead
-          redrawing()
-          const until = performance.now() + 3
-          while (performance.now() < until) redrawing()
-          yield* Effect.promise(() => Promise.resolve())
-          yield* TestClock.adjust(Duration.seconds(1))
-          expect((yield* SubscriptionRef.get(reading)).drawMillis).toBeGreaterThanOrEqual(3)
-        }).pipe(Effect.provide(services(10)), Effect.provide(TestClock.layer())),
-      ),
-    ))
+  it.effect("times a drawing from the first view drawn to the end of the task it runs in", () =>
+    Effect.gen(function* () {
+      const { reading, redrawing } = yield* Overhead
+      redrawing()
+      const until = performance.now() + 3
+      while (performance.now() < until) redrawing()
+      yield* Effect.promise(() => Promise.resolve())
+      yield* TestClock.adjust(Duration.seconds(1))
+      expect((yield* SubscriptionRef.get(reading)).drawMillis).toBeGreaterThanOrEqual(3)
+    }).pipe(Effect.provide(services(10))),
+  )
 })
