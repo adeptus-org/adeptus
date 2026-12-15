@@ -1,4 +1,4 @@
-import { menubar, type MenubarOptions } from "@ui-sdk/core/menubar"
+import { menubar, type MenubarOptions as SdkMenubarOptions } from "@ui-sdk/core/menubar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -17,8 +17,9 @@ const menubarParts = createParts(menubar, {
 /**
  * A bar of menus, as in a desktop application.
  *
- * `Root` has `role="menubar"`. `@adeptus/ui` adapts the bar itself: draw each menu inside it
- * as its own `Menu` control. It has no form input of its own.
+ * `Root` has `role="menubar"`. Each of its menus is a `Menu` made with the bar's handle as
+ * its `menubar`: its trigger is then an item of the bar, and the arrow keys move between the
+ * menus. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -27,7 +28,10 @@ const menubarParts = createParts(menubar, {
  * import { Menubar } from "@adeptus/ui/menubar"
  *
  * export const AppMenu = Page.component({
- *   state: () => ({ bar: Menubar.local({ id: "app-menu" }), file: Menu.local({ id: "file-menu" }) }),
+ *   state: () => {
+ *     const bar = Menubar.local({ id: "app-menu" })
+ *     return { bar, file: Menu.local({ id: "file-menu", menubar: bar }) }
+ *   },
  * }, (_, __, ui) => {
  *   const { bar, file } = ui.state.value
  *   return bar.render({}, () => Menubar.Root(ui, bar, { attrs: { "aria-label": "Application" } },
@@ -74,4 +78,14 @@ export const Menubar = {
   ...menubarParts,
 } as const
 
-export type { MenubarOptions }
+/**
+ * The options of the `menubar` primitive from `@ui-sdk/core/menubar`, which
+ * `Menubar.make` and `Menubar.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type MenubarOptions = SdkMenubarOptions

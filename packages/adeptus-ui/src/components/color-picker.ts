@@ -1,4 +1,4 @@
-import { colorPicker, type ColorPickerOptions } from "@ui-sdk/core/color-picker"
+import { colorPicker, type ColorPickerOptions as SdkColorPickerOptions } from "@ui-sdk/core/color-picker"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -95,4 +95,14 @@ export const ColorPicker = {
   ...colorPickerParts,
 } as const
 
-export type { ColorPickerOptions }
+/**
+ * The options of the `colorPicker` primitive from `@ui-sdk/core/color-picker`, which
+ * `ColorPicker.make` and `ColorPicker.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ColorPickerOptions = SdkColorPickerOptions

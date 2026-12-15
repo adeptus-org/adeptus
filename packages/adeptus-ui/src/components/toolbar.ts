@@ -1,4 +1,4 @@
-import { toolbar, type ToolbarOptions } from "@ui-sdk/core/toolbar"
+import { toolbar, type ToolbarOptions as SdkToolbarOptions } from "@ui-sdk/core/toolbar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -80,4 +80,14 @@ export const Toolbar = {
   ...toolbarParts,
 } as const
 
-export type { ToolbarOptions }
+/**
+ * The options of the `toolbar` primitive from `@ui-sdk/core/toolbar`, which
+ * `Toolbar.make` and `Toolbar.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ToolbarOptions = SdkToolbarOptions

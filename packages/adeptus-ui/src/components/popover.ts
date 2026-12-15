@@ -1,4 +1,4 @@
-import { popover, type PopoverOptions } from "@ui-sdk/core/popover"
+import { popover, type PopoverOptions as SdkPopoverOptions } from "@ui-sdk/core/popover"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -85,6 +85,19 @@ export const Popover = {
    */
   local: (options: PrimitiveInit<PopoverOptions>) => localPrimitive(popover, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Shortcut: parts.Shortcut,
 } as const
 
-export type { PopoverOptions }
+/**
+ * The options of the `popover` primitive from `@ui-sdk/core/popover`, which
+ * `Popover.make` and `Popover.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type PopoverOptions = SdkPopoverOptions

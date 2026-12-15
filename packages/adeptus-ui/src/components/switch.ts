@@ -1,4 +1,4 @@
-import { switchPrimitive, type SwitchOptions } from "@ui-sdk/core/switch"
+import { switchPrimitive, type SwitchOptions as SdkSwitchOptions } from "@ui-sdk/core/switch"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -80,6 +80,19 @@ export const Switch = {
   local: (options: PrimitiveInit<SwitchOptions> & { readonly checked: boolean }) =>
     localPrimitive(switchPrimitive, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Input: parts.Input,
 } as const
 
-export type { SwitchOptions }
+/**
+ * The options of the `switchPrimitive` primitive from `@ui-sdk/core/switch`, which
+ * `Switch.make` and `Switch.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type SwitchOptions = SdkSwitchOptions

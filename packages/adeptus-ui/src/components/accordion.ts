@@ -1,4 +1,4 @@
-import { accordion, type AccordionOptions } from "@ui-sdk/core/accordion"
+import { accordion, type AccordionOptions as SdkAccordionOptions } from "@ui-sdk/core/accordion"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -23,9 +23,9 @@ const parts = createParts(accordion, {
  *
  * Follows the WAI-ARIA accordion pattern from `@ui-sdk/core`: each `Trigger` is a button with
  * `aria-expanded` inside a `Header` heading, and each `Panel` is a `region` labelled by its
- * trigger. Draw one `Item` per section and pass its `value` to the item and to its header,
- * trigger and panel. With `multiple`, several items stay open. It has no form input of its
- * own.
+ * trigger. Draw one `Item` per section with its `value`: the header, trigger and panel inside
+ * it take the value from it. With `multiple`, several items stay open. It has no form input of
+ * its own.
  *
  * @example
  * ```ts
@@ -41,9 +41,8 @@ const parts = createParts(accordion, {
  *     onValueChange: value => ui.state.update(s => ({ ...s, open: value })),
  *   }, () => Accordion.Root(ui, faq, {},
  *     Accordion.Item(ui, faq, { slotProps: { value: "shipping" } },
- *       Accordion.Header(ui, faq, { slotProps: { value: "shipping" } },
- *         Accordion.Trigger(ui, faq, { slotProps: { value: "shipping" } }, "Shipping")),
- *       Accordion.Panel(ui, faq, { slotProps: { value: "shipping" } }, "Orders ship within two days."))))
+ *       Accordion.Header(ui, faq, {}, Accordion.Trigger(ui, faq, {}, "Shipping")),
+ *       Accordion.Panel(ui, faq, {}, "Orders ship within two days."))))
  * })
  * ```
  *
@@ -84,4 +83,14 @@ export const Accordion = {
   ...parts,
 } as const
 
-export type { AccordionOptions }
+/**
+ * The options of the `accordion` primitive from `@ui-sdk/core/accordion`, which
+ * `Accordion.make` and `Accordion.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type AccordionOptions<T extends string = string> = SdkAccordionOptions<T>

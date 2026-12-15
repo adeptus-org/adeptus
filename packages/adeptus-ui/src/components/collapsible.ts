@@ -1,4 +1,4 @@
-import { collapsible, type CollapsibleOptions } from "@ui-sdk/core/collapsible"
+import { collapsible, type CollapsibleOptions as SdkCollapsibleOptions } from "@ui-sdk/core/collapsible"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -77,4 +77,14 @@ export const Collapsible = {
   ...collapsibleParts,
 } as const
 
-export type { CollapsibleOptions }
+/**
+ * The options of the `collapsible` primitive from `@ui-sdk/core/collapsible`, which
+ * `Collapsible.make` and `Collapsible.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CollapsibleOptions = SdkCollapsibleOptions

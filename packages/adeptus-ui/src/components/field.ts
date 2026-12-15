@@ -1,4 +1,10 @@
-import { field, type FieldOptions, fieldGroup, fieldSet, type FieldSetOptions } from "@ui-sdk/core/field"
+import {
+  field,
+  type FieldOptions as SdkFieldOptions,
+  fieldGroup,
+  fieldSet,
+  type FieldSetOptions as SdkFieldSetOptions,
+} from "@ui-sdk/core/field"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -15,30 +21,31 @@ const fieldParts = createParts(field, {
   label: "label",
   description: "p",
   error: "div",
-  control: "div",
+  control: "input",
 })
 
 /**
  * A form field that ties a label, a description and an error message to its control.
  *
- * `Label` labels `Control`, which wraps the control and carries `aria-labelledby` and
- * `aria-describedby`, and `Error` shows the validation message. `name`, `disabled` and
- * `invalid` apply to the control inside. It has no input of its own: the control inside
- * submits.
+ * `Control` is the `<input>` people type in: it carries `aria-labelledby`, `aria-describedby`
+ * and `aria-invalid`, `Label` points at it, and `Error` shows its validation message. A
+ * control of this package, such as `Input.Root`, can take its place inside `Root`, which
+ * finds it and labels it once the page runs. `disabled` and `invalid` apply to either. The
+ * field's `name` is the one a control found inside `Root` submits under: give `Control` its
+ * own `name` in its `attrs`.
  *
  * @example
  * ```ts
  * import { Page } from "@adeptus/core/web"
  * import { Field } from "@adeptus/ui/field"
- * import { Input } from "@adeptus/ui/input"
  *
  * export const Email = Page.component({
- *   state: () => ({ field: Field.local({ id: "email-field", name: "email" }), input: Input.local({ id: "email" }) }),
+ *   state: () => ({ field: Field.local({ id: "email-field", name: "email" }) }),
  * }, (_, __, ui) => {
- *   const { field, input } = ui.state.value
+ *   const { field } = ui.state.value
  *   return field.render({}, () => Field.Root(ui, field, {},
  *     Field.Label(ui, field, {}, "Email"),
- *     Field.Control(ui, field, {}, input.render({}, () => Input.Root(ui, input, { attrs: { type: "email", required: true } }))),
+ *     Field.Control(ui, field, { attrs: { type: "email", name: "email", required: true } }),
  *     Field.Description(ui, field, {}, "We never share it."),
  *     Field.Error(ui, field, {}, "Enter a valid email.")))
  * })
@@ -227,4 +234,26 @@ export const FieldSet = {
   ...fieldSetParts,
 } as const
 
-export type { FieldOptions, FieldSetOptions }
+/**
+ * The options of the `field` primitive from `@ui-sdk/core/field`, which
+ * `Field.make` and `Field.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type FieldOptions = SdkFieldOptions
+
+/**
+ * The options of the `fieldSet` primitive from `@ui-sdk/core/field`, which
+ * `FieldSet.make` and `FieldSet.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type FieldSetOptions = SdkFieldSetOptions

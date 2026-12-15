@@ -1,4 +1,4 @@
-import { numberInput, type NumberInputOptions } from "@ui-sdk/core/number-input"
+import { numberInput, type NumberInputOptions as SdkNumberInputOptions } from "@ui-sdk/core/number-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -88,4 +88,14 @@ export const NumberInput = {
   ...numberInputParts,
 } as const
 
-export type { NumberInputOptions }
+/**
+ * The options of the `numberInput` primitive from `@ui-sdk/core/number-input`, which
+ * `NumberInput.make` and `NumberInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type NumberInputOptions = SdkNumberInputOptions

@@ -1,4 +1,4 @@
-import { dialog, type DialogOptions } from "@ui-sdk/core/dialog"
+import { dialog, type DialogOptions as SdkDialogOptions } from "@ui-sdk/core/dialog"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -86,6 +86,19 @@ export const Dialog = {
    */
   local: (options: PrimitiveInit<DialogOptions>) => localPrimitive(dialog, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Shortcut: parts.Shortcut,
 } as const
 
-export type { DialogOptions }
+/**
+ * The options of the `dialog` primitive from `@ui-sdk/core/dialog`, which
+ * `Dialog.make` and `Dialog.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type DialogOptions = SdkDialogOptions

@@ -1,4 +1,4 @@
-import { listbox, type ListboxOptions } from "@ui-sdk/core/listbox"
+import { listbox, type ListboxOptions as SdkListboxOptions } from "@ui-sdk/core/listbox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -88,4 +88,14 @@ export const Listbox = {
   ...listboxParts,
 } as const
 
-export type { ListboxOptions }
+/**
+ * The options of the `listbox` primitive from `@ui-sdk/core/listbox`, which
+ * `Listbox.make` and `Listbox.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ListboxOptions<T = string, Multiple extends boolean | undefined = false> = SdkListboxOptions<T, Multiple>

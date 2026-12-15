@@ -1,4 +1,11 @@
-import { input, type InputOptions, inputGroup, type InputGroupOptions, textarea, type TextareaOptions } from "@ui-sdk/core/input"
+import {
+  input,
+  type InputOptions as SdkInputOptions,
+  inputGroup,
+  type InputGroupOptions as SdkInputGroupOptions,
+  textarea,
+  type TextareaOptions as SdkTextareaOptions,
+} from "@ui-sdk/core/input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -213,4 +220,38 @@ export const Textarea = {
   ...textareaParts,
 } as const
 
-export type { InputOptions, InputGroupOptions, TextareaOptions }
+/**
+ * The options of the `input` primitive from `@ui-sdk/core/input`, which
+ * `Input.make` and `Input.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type InputOptions = SdkInputOptions
+
+/**
+ * The options of the `inputGroup` primitive from `@ui-sdk/core/input`, which
+ * `InputGroup.make` and `InputGroup.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type InputGroupOptions = SdkInputGroupOptions
+
+/**
+ * The options of the `textarea` primitive from `@ui-sdk/core/input`, which
+ * `Textarea.make` and `Textarea.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TextareaOptions = SdkTextareaOptions

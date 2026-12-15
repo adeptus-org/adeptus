@@ -1,4 +1,4 @@
-import { tree, type TreeOptions } from "@ui-sdk/core/tree"
+import { tree, type TreeMode, type TreeOptions as SdkTreeOptions } from "@ui-sdk/core/tree"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -23,9 +23,9 @@ const treeParts = createParts(tree, {
  * A tree of items that expand, collapse, select and check.
  *
  * Follows the WAI-ARIA tree view pattern from `@ui-sdk/core`: `Root` has `role="tree"`, each
- * `Item` is a `treeitem` labelled by its `Label`, and `Group` holds an item's children. Pass
- * the item's `value` to its parts, and its parent's value as `parent` to a nested item. It has
- * no form input of its own.
+ * `Item` is a `treeitem` labelled by its `Label`, and `Group` holds an item's children. The
+ * parts inside an item take its `value` from it, and an item nested in another takes that
+ * item's value as its `parent`. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -38,10 +38,10 @@ const treeParts = createParts(tree, {
  *   const { files } = ui.state.value
  *   return files.render({}, () => Tree.Root(ui, files, { attrs: { "aria-label": "Files" } },
  *     Tree.Item(ui, files, { slotProps: { value: "src" } },
- *       Tree.Label(ui, files, { slotProps: { value: "src" } }, "src"),
- *       Tree.Group(ui, files, { slotProps: { value: "src" } },
- *         Tree.Item(ui, files, { slotProps: { value: "src/app.ts", parent: "src" } },
- *           Tree.Label(ui, files, { slotProps: { value: "src/app.ts" } }, "app.ts"))))))
+ *       Tree.Label(ui, files, {}, "src"),
+ *       Tree.Group(ui, files, {},
+ *         Tree.Item(ui, files, { slotProps: { value: "src/app.ts" } },
+ *           Tree.Label(ui, files, {}, "app.ts"))))))
  * })
  * ```
  *
@@ -82,4 +82,14 @@ export const Tree = {
   ...treeParts,
 } as const
 
-export type { TreeOptions }
+/**
+ * The options of the `tree` primitive from `@ui-sdk/core/tree`, which
+ * `Tree.make` and `Tree.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TreeOptions<Mode extends TreeMode = TreeMode> = SdkTreeOptions<Mode>

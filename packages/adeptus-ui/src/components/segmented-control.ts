@@ -1,4 +1,7 @@
-import { segmentedControl, type SegmentedControlOptions } from "@ui-sdk/core/segmented-control"
+import {
+  segmentedControl,
+  type SegmentedControlOptions as SdkSegmentedControlOptions,
+} from "@ui-sdk/core/segmented-control"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -85,6 +88,19 @@ export const SegmentedControl = {
   local: <T extends string>(options: PrimitiveInit<SegmentedControlOptions<T>> & { readonly value: T }) =>
     localPrimitive<typeof segmentedControl, T>(segmentedControl, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Input: parts.Input,
 } as const
 
-export type { SegmentedControlOptions }
+/**
+ * The options of the `segmentedControl` primitive from `@ui-sdk/core/segmented-control`, which
+ * `SegmentedControl.make` and `SegmentedControl.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type SegmentedControlOptions<T extends string = string> = SdkSegmentedControlOptions<T>
