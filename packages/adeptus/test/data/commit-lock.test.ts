@@ -82,6 +82,8 @@ it("two concurrent shared holders upgrading to exclusive do not deadlock", () =>
   expect(yield* lock.exclusive(Effect.succeed("free"))).toBe("free")
 })))
 
+// Sixty seeds of a dozen fibers on the TestClock: CPU work a loaded machine stretches,
+// hence its budget.
 it("whatever the interleaving, nothing runs beside a holder alone, and every holder gets in", () => run(Effect.gen(function*() {
   // Many seeds of one small generator: each picks, for each of a dozen fibers, what it
   // asks (a commit, an expiry, a commit that then holds it alone, nested asks), when
@@ -118,8 +120,10 @@ it("whatever the interleaving, nothing runs beside a holder alone, and every hol
     yield* TestClock.adjust("2 millis")
     // Not waited for here: one that gave its share up takes it back as it ends, which may wait for the clock.
     yield* Effect.forEach(interrupted, (fiber) => Effect.forkChild(Fiber.interrupt(fiber)))
-    // A tick at a time: a holder that got in late starts its own sleep then.
-    for (let tick = 0; tick < 200; tick++) yield* TestClock.adjust("1 millis")
+    // A tick at a time, until every holder is done (or 200 ticks went by, and the wait
+    // below says which is stuck): a holder that got in late starts its own sleep then.
+    const pending = () => fibers.some((fiber) => fiber.pollUnsafe() === undefined)
+    for (let tick = 0; tick < 200 && pending(); tick++) yield* TestClock.adjust("1 millis")
     yield* Effect.forEach(fibers, Fiber.await)
     expect(broken).toEqual([])
     expect(MutableRef.get(done) + interrupted.length).toBeGreaterThanOrEqual(fibers.length)
@@ -127,7 +131,7 @@ it("whatever the interleaving, nothing runs beside a holder alone, and every hol
     // Nothing was left taken: alone, at once.
     expect(yield* lock.exclusive(Effect.succeed("free"))).toBe("free")
   }
-})))
+})), 30_000)
 
 it("an interrupted shared-to-exclusive upgrade does not corrupt permits", () => run(Effect.gen(function*() {
   const lock = yield* CommitLock.make

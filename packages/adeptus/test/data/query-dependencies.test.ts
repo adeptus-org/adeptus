@@ -56,7 +56,9 @@ const run = <A>(a: ReturnType<typeof api>, body: Effect.Effect<A, unknown, Provi
     return yield* body
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, a.layer)), Effect.provide(TestClock.layer())))
 
-describe("what an entry was built from", () => {
+// A ticker drives the TestClock a millisecond at a time: seconds of it are thousands of
+// rounds of CPU work, which a loaded machine stretches.
+describe("what an entry was built from", { timeout: 30_000 }, () => {
   it("a part made old makes the query built from it old: the next read builds it again, and asks only for what changed", async () => {
     const a = api()
     await run(a, Effect.gen(function*() {

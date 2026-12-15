@@ -8,13 +8,15 @@ import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import * as Optimism from "../../src/core/router/actions/PendingChanges"
 import { testCache } from "../support/defaults"
+import { eventually } from "../support/eventually"
 import { headless } from "../support/headless"
 
 const storeLayer = Store.layer.pipe(Layer.provideMerge(testCache))
 const platform = Layer.mergeAll(storeLayer, headless, Navigation.layerMemory("https://app.test/"))
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
-// Lets the fibers that publish the refresh behind the screen run.
+// Once what was awaited happened: lets anything still behind the screen run, so that
+// a draw or a load too many shows.
 const settle = Effect.sleep("30 millis")
 
 it("keeps generation counters only for pending optimistic changes", () => Effect.runPromise(Effect.gen(function*() {
@@ -38,6 +40,7 @@ it("keeps a later read that matches the optimistic value", () => run(Effect.gen(
   expect(router.snapshot().screen).toMatchObject({ data: 2 })
   server.count = 2
   yield* router.store.expire(["home"])
+  yield* eventually(() => server.loads >= 2)
   yield* settle
   expect(server.loads).toBe(2)
   yield* Deferred.succeed(reject, undefined)
@@ -61,6 +64,7 @@ it.each(["when-ready", "immediate"] as const)("%s draws the optimistic change fr
     if (screen._tag === "Ready" && screen.routeId === "two") draws.push(screen.data)
   })
   yield* router.navigate("/two")
+  yield* eventually(() => draws.length > 0)
   yield* settle
   unsubscribe()
   yield* Fiber.interrupt(action)

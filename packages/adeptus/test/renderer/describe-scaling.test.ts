@@ -3,6 +3,7 @@
 import { Context, Option, Result } from "effect"
 import { expect, it } from "vitest"
 import { describe, uiIn } from "../../src/renderer/template"
+import { cpuMillis, leastOf } from "../support/cpu"
 
 const ui = uiIn(Context.empty())
 const writing = { server: true, render: Option.none(), prefix: "", cache: Option.none() }
@@ -11,21 +12,19 @@ const writing = { server: true, render: Option.none(), prefix: "", cache: Option
 const siblings = (count: number) =>
   ui.el("tbody", {}, ...Array.from({ length: count }, (_, i) => i % 2 === 0 ? ui.el("tr", {}, String(i)) : ui.fragment("a", "b")))
 
-const timed = (count: number) => {
-  const root = siblings(count)
-  const start = performance.now()
-  const described = Result.getOrThrow(describe(root, writing))
-  return { ms: performance.now() - start, children: described.node.children.length }
-}
+/** The CPU time of describing every template given, one after another. */
+const describing = (roots: ReadonlyArray<ReturnType<typeof siblings>>) => () =>
+  cpuMillis(() => {
+    for (const root of roots) Result.getOrThrow(describe(root, writing))
+  })
 
-/** The fastest of a few runs: what the describing costs, less what else the machine did. */
-const fastest = (count: number) => Math.min(...Array.from({ length: 4 }, () => timed(count).ms))
-
-it("describes eight times the siblings in about eight times the time", () => {
-  timed(2_000)
-  expect(timed(32_000).children).toBe(32_000)
-  // Linear is about 8; a pass per sibling would be about 64.
-  expect(fastest(32_000) / Math.max(fastest(4_000), 1)).toBeLessThan(24)
+it("describes sixteen times the siblings in about sixteen times the time", () => {
+  expect(Result.getOrThrow(describe(siblings(32_000), writing)).node.children.length).toBe(32_000)
+  const one = [siblings(32_000)]
+  const sixteen = Array.from({ length: 16 }, () => siblings(2_000))
+  // The same siblings in all: one template of them or sixteen. Linear is about 1; a pass
+  // per sibling would be about 16.
+  expect(leastOf(4, describing(one)) / leastOf(4, describing(sixteen))).toBeLessThan(4)
 }, 60_000)
 
 it("joins adjacent texts and drops empty ones", () => {

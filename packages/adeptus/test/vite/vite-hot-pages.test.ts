@@ -35,7 +35,7 @@ export const note = Page.define({
 `
 
 // A machine without Playwright's Chromium (`npx playwright install chromium`) cannot run it.
-it.skipIf(!existsSync(chromium.executablePath()))("draws a view edit over the page, keeping what is typed, the scroll and state; a data edit reloads", { timeout: 120_000 }, async ({ onTestFinished }) => {
+it.skipIf(!existsSync(chromium.executablePath()))("draws a view edit over the page, keeping what is typed, the scroll and state; a data edit reloads", { timeout: 240_000 }, async ({ onTestFinished }) => {
   // Inside the package, so that the project resolves the framework and effect.
   const root = await mkdtemp(join(packageDir, ".hot-pages-"))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -67,6 +67,9 @@ export const app = App.define({ pages: [note] })
     const out = {}
     try {
       const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+      // A dev server's first transforms, its file watcher and HMR run in real time: a
+      // loaded machine stretches them, hence a minute for each step.
+      page.setDefaultTimeout(60000)
       const logs = []
       page.on("console", (message) => logs.push(message.type() + ": " + message.text()))
       page.on("pageerror", (error) => logs.push("error: " + error.message))
@@ -79,7 +82,7 @@ export const app = App.define({ pages: [note] })
       await page.evaluate(() => { scrollTo(0, 900); window.__kept = document.querySelector("input") })
       await page.waitForFunction(() => scrollY === 900)
       await writeFile(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "note"))})
-      await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second note 7", null, { timeout: 20000 })
+      await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second note 7", null, { timeout: 60000 })
       out.view = await page.evaluate(() => ({
         sameInput: document.querySelector("input") === window.__kept,
         value: document.querySelector("input").value,
@@ -87,7 +90,7 @@ export const app = App.define({ pages: [note] })
         scroll: scrollY,
       }))
       await writeFile(${JSON.stringify(join(root, "src/note.ts"))}, ${JSON.stringify(note("Second", "changed"))})
-      await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second changed 7", null, { timeout: 20000 })
+      await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Second changed 7", null, { timeout: 60000 })
       out.data = await page.evaluate(() => ({ kept: window.__kept !== undefined, value: document.querySelector("input").value }))
     } catch (error) {
       out.error = String(error)
@@ -98,10 +101,11 @@ export const app = App.define({ pages: [note] })
     }
     console.log("RESULT " + JSON.stringify(out))
   `)
-  const run = spawnSync(process.execPath, [join(root, "probe.mjs")], { encoding: "utf8", cwd: root, timeout: 100_000 })
+  const run = spawnSync(process.execPath, [join(root, "probe.mjs")], { encoding: "utf8", cwd: root, timeout: 220_000 })
   const line = run.stdout.split("\n").find((one) => one.startsWith("RESULT "))
   expect(line, run.stdout + run.stderr).toBeDefined()
   const result = JSON.parse(line!.slice("RESULT ".length))
+  expect(result.error, JSON.stringify(result)).toBeUndefined()
   expect(result.view).toEqual({ sameInput: true, value: "draft", count: "2", scroll: 900 })
   // The route's data changed: the document was loaded again, and nothing of it stayed.
   expect(result.data).toEqual({ kept: false, value: "" })

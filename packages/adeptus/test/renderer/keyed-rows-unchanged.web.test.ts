@@ -7,6 +7,7 @@ import { expect, it, onTestFinished } from "vitest"
 import { Route } from "../../src"
 import { renderer } from "../../src/renderer/template"
 import { Page, type ReadyProps } from "../../src/web"
+import { cpuMillis } from "../support/cpu"
 
 interface Row {
   readonly id: number
@@ -95,11 +96,7 @@ it("keeps what a kept row's own components drew since, and draws a row given ane
 
 it("updates a tenth of a thousand rows in well under the time it takes to draw them all", { timeout: 60_000 }, () => {
   const rows = rowsOf(1_000)
-  const timedRedraw = (next: ReadonlyArray<Row>, page: ReturnType<typeof fixture>) => {
-    const start = performance.now()
-    page.redraw(next)
-    return performance.now() - start
-  }
+  const timedRedraw = (next: ReadonlyArray<Row>, page: ReturnType<typeof fixture>) => cpuMillis(() => page.redraw(next))
   const runs = Array.from({ length: 5 }, (_, run) => {
     const page = fixture(rows)
     const { view } = table()
