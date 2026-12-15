@@ -195,13 +195,14 @@ export const listen =
         ) {
           return event.preventDefault()
         }
-        if (Option.isSome(posted)) deps.departures.start()
+        if (Option.isSome(posted)) deps.departures.start(() => event.defaultPrevented)
       }
 
       /** A link pressed to an address the router decides: its navigate event asks the
        * blockers where it goes, so the document is not being left. */
       const onClick = (event: MouseEvent) => {
-        if (Option.exists(pressedLink(event, deps.window.document), handler.claims)) deps.departures.start()
+        if (Option.exists(pressedLink(event, deps.window.document), handler.claims))
+          deps.departures.start(() => event.defaultPrevented)
       }
 
       yield* listening(navigation, "navigate", onNavigate)

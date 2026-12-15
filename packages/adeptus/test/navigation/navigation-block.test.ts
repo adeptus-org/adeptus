@@ -167,17 +167,19 @@ const browser = () => {
   /** The tab is about to close: whether the page asked the browser to confirm. */
   const unload = () => {
     let confirm = false
-    for (const listener of windowListeners.get("beforeunload") ?? [])
-      listener({
-        preventDefault: () => {
-          confirm = true
-        },
-      })
+    // One event, handed to every listener, as a browser does.
+    const event = {
+      preventDefault: () => {
+        confirm = true
+      },
+    }
+    for (const listener of windowListeners.get("beforeunload") ?? []) listener(event)
     return confirm
   }
   const unloadListeners = () => windowListeners.get("beforeunload")?.size ?? 0
-  /** The reader presses a link to `href`: its click, before any navigation. */
-  const press = (href: string) => {
+  /** The reader presses a link to `href`: its click, before any navigation. With
+   * `cancelled`, a listener after the router's cancels the click. */
+  const press = (href: string, cancelled = false) => {
     const link = {
       nodeType: 1,
       localName: "a",
@@ -194,6 +196,7 @@ const browser = () => {
       composedPath: () => [link],
     }
     for (const listener of windowListeners.get("click") ?? []) listener(click)
+    if (cancelled) click.defaultPrevented = true
   }
   return { dispatch, prevented, handlers, unload, unloadListeners, press }
 }
@@ -271,5 +274,39 @@ it("a link pressed to the router's address is asked where it goes, even when the
       page.press("https://elsewhere.test/")
       expect(page.unload()).toBe(true)
       expect(seen).toEqual(["push /edit", "unload", "unload"])
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+  ))
+
+// Two blockers each listen to beforeunload: both are told the same of one event, so the
+// second is not asked as the document being left once the first took the link.
+it("tells every blocker the same of one beforeunload after a pressed link", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const page = browser()
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      const seen: Array<string> = []
+      yield* router.block(asked(seen, () => true))
+      yield* router.block(asked(seen, () => true))
+      expect(page.unloadListeners()).toBe(2)
+      page.press("/edit")
+      expect(page.unload()).toBe(false)
+      expect(seen).toEqual([])
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+  ))
+
+// A click another listener cancels after the router's starts no navigation: the reader
+// closing the tab within the second is asked about leaving, and unsaved work is kept.
+it("asks about leaving after a pressed link another listener cancelled", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const page = browser()
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      const seen: Array<string> = []
+      yield* router.block(asked(seen, () => true))
+      page.press("/edit", true)
+      expect(page.unload()).toBe(true)
+      expect(seen).toEqual(["unload"])
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
   ))

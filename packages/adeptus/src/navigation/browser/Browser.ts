@@ -48,7 +48,7 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function* (
   const unloading = (blocker: Blocker) =>
     listeningIn(window, "beforeunload", (event) => {
       // A navigation the page started is asked about by its navigate event, where it goes.
-      if (departures.taken()) return
+      if (departures.taken(event)) return
       if (Blockers.refuses(blocker, NavigationAttempt.cases.Unload.make({}))) event.preventDefault()
     })
 
