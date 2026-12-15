@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:tear": "tear test --runs 200"
+    "test": "npm run test:navigation && npm run test:reservations && npm run test:scopes && npm run test:optimism",
+    "test:navigation": "tear test navigation.tear.ts --runs 300",
+    "test:reservations": "tear test reservations.tear.ts --runs 200",
+    "test:scopes": "tear test scopes.tear.ts --runs 300",
+    "test:optimism": "tear test optimism.tear.ts --runs 200"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1"

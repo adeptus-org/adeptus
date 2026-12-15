@@ -1,6 +1,6 @@
 // Exercise an application outside the workspace with production dependencies only.
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { existsSync } from "node:fs"
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { chromium, webkit } from "playwright"
+import { npmSync } from "./npm.mjs"
 import { packRelease, releaseArchives } from "./pack-release.mjs"
 import { checkTimings, checkProduction } from "./review/action-timings.mjs"
 
@@ -45,7 +46,7 @@ async function build() {
     dependencies: { "@adeptus/core": "file:./core.tgz", effect },
     devDependencies: { "@adeptus/ui": "file:./ui.tgz", "@adeptus/devtools": "file:./devtools.tgz", typescript, vite, "vite-plus": devDependencies["vite-plus"], "@types/node": devDependencies["@types/node"] },
   }))
-  const npm = (...args) => execFileSync("npm", args, { cwd: project, stdio: "inherit" })
+  const npm = (...args) => npmSync(args, { cwd: project, stdio: "inherit" })
   npm("install", "--prefer-offline", "--no-fund", "--no-audit")
   await checkTimings(project, sessions)
   npm("run", "typecheck")

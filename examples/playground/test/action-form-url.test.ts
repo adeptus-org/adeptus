@@ -1,18 +1,40 @@
 import { fileURLToPath } from "node:url"
-import { createServer } from "vite"
-import { chromium, webkit } from "playwright"
+import { createServer, type ViteDevServer } from "vite"
+import { chromium, webkit, type Browser } from "playwright"
 import { startSsr } from "@adeptus/core/vite"
-import { expect, it } from "vite-plus/test"
+import { afterAll, beforeAll, expect, it } from "vite-plus/test"
+
+// A dev server, a browser and the server's first transforms run in real time, which a
+// loaded machine stretches: each is started once for the file, and each step has a
+// budget for a busy machine, met at once on an idle one.
+const root = fileURLToPath(new URL("..", import.meta.url))
+const step = 30_000
+const budget = 90_000
+
+const started: { dev?: ViteDevServer; ssr?: Awaited<ReturnType<typeof startSsr>>; browser?: Browser } = {}
+beforeAll(async () => {
+  // A cache of its own: another dev server on this root optimizes into the default one.
+  started.dev = await createServer({ root, cacheDir: "node_modules/.vite-test-action-form-url", server: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
+  await started.dev.listen()
+  started.ssr = await startSsr({ root, port: 0 })
+  started.browser = await chromium.launch()
+}, budget)
+afterAll(async () => {
+  await started.browser?.close()
+  await started.dev?.close()
+  await started.ssr?.close()
+})
+
+const devPage = async (path: string) => {
+  const page = await started.browser!.newPage()
+  page.setDefaultTimeout(step)
+  const href = new URL(path, started.dev!.resolvedUrls!.local[0]).href
+  return { page, href }
+}
 
 it("a deep-linked edit page reports its failed POST while preserving the URL and history", async () => {
-  const server = await createServer({ root: fileURLToPath(new URL("..", import.meta.url)), server: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
-  await server.listen()
-  const browser = await chromium.launch()
+  const { page, href } = await devPage("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit?from=catalog")
   try {
-    const page = await browser.newPage()
-    page.setDefaultTimeout(10000)
-    const origin = server.resolvedUrls!.local[0]
-    const href = new URL("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit?from=catalog", origin).href
     await page.goto(href)
     const edit = page.locator('input[name="title"]')
     await edit.fill("Test title")
@@ -25,20 +47,15 @@ it("a deep-linked edit page reports its failed POST while preserving the URL and
     expect(page.url()).toBe(href)
     expect(await page.evaluate(() => history.length)).toBe(previousLength)
     const returned = await failed.json() as { message: string }
-    await expect.poll(() => page.locator(".action-status").innerText(), { timeout: 1000 }).toBe(returned.message)
+    await expect.poll(() => page.locator(".action-status").innerText(), { timeout: step }).toBe(returned.message)
   } finally {
-    await browser.close()
-    await server.close()
+    await page.close()
   }
-}, 20000)
+}, budget)
 
 it("traces a successful enhanced rename through the discovered server writer in local DevTools", async () => {
-  const server = await createServer({ root: fileURLToPath(new URL("..", import.meta.url)), server: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
-  await server.listen()
-  const browser = await chromium.launch()
+  const { page, href } = await devPage("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit")
   try {
-    const page = await browser.newPage()
-    const href = new URL("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit", server.resolvedUrls!.local[0]).href
     await page.goto(href)
     await page.locator('input[name="title"]').fill("Test title")
     const previousLength = await page.evaluate(() => history.length)
@@ -58,19 +75,18 @@ it("traces a successful enhanced rename through the discovered server writer in 
     expect(page.url()).toBe(href)
     expect(await page.evaluate(() => history.length)).toBe(previousLength)
   } finally {
-    await browser.close()
-    await server.close()
+    await page.close()
   }
-}, 20000)
+}, budget)
 
 for (const engine of [chromium, webkit]) {
   it(`a native rename can be corrected after a 422 and read back after the 303 in ${engine.name()}`, async () => {
-    const server = await startSsr({ root: fileURLToPath(new URL("..", import.meta.url)), port: 0 })
     const browser = await engine.launch()
     try {
-      const origin = `http://127.0.0.1:${server.port}`
+      const origin = `http://127.0.0.1:${started.ssr!.port}`
       const href = origin + "/projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit"
       const page = await browser.newPage({ javaScriptEnabled: false })
+      page.setDefaultTimeout(step)
       const posts: number[] = []
       page.on("response", res => { if (res.request().method() === "POST") posts.push(res.status()) })
       await page.goto(href)
@@ -88,7 +104,6 @@ for (const engine of [chromium, webkit]) {
       expect((await stored.json()).title).toBe("Corrected title")
     } finally {
       await browser.close()
-      await server.close()
     }
-  }, 20000)
+  }, budget)
 }

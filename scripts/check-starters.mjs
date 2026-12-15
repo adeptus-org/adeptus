@@ -1,6 +1,6 @@
 // Install both archives outside the workspace. Use each project's own Vite.
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
+import { npmSpawn, npmSync } from "./npm.mjs"
 import { packRelease, releaseArchives } from "./pack-release.mjs"
 
 const sandbox = await mkdtemp(join(tmpdir(), "adeptus-starters-"))
@@ -16,7 +17,7 @@ const install = ["install", "--prefer-offline", "--no-fund", "--no-audit"]
 // A dev server started in this process sets NODE_ENV=development. Run each npm
 // script with the environment a user's shell would give it.
 const shell = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_ENV"))
-const npm = (cwd, ...args) => execFileSync("npm", args, { cwd, stdio: "inherit", env: shell() })
+const npm = (cwd, ...args) => npmSync(args, { cwd, stdio: "inherit", env: shell() })
 const text = file => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.
@@ -136,7 +137,7 @@ function checkClientBudget(project) {
 }
 
 function rejectBuild(project, expected) {
-  const result = spawnSync("npm", ["run", "build"], { cwd: project, encoding: "utf8", env: shell() })
+  const result = npmSpawn(["run", "build"], { cwd: project, encoding: "utf8", env: shell() })
   assert.notEqual(result.status, 0)
   assert.match(result.stdout + result.stderr, expected)
 }
@@ -293,13 +294,15 @@ try {
   const packages = process.env.ADEPTUS_RELEASE_DIR ? releaseArchives(process.env.ADEPTUS_RELEASE_DIR) : packRelease(sandbox)
   await writeFile(join(sandbox, "package.json"), JSON.stringify({ private: true }))
   npm(sandbox, ...install, packages["create-adeptus"])
-  const create = join(sandbox, "node_modules/.bin/create-adeptus")
-  const help = execFileSync(create, ["--help"], { encoding: "utf8" })
+  // The generator's own entry, as its bin runs it: a .bin shim is a batch file on Windows.
+  const create = (...args) =>
+    execFileSync(process.execPath, [join(sandbox, "node_modules/create-adeptus/index.mjs"), ...args], { encoding: "utf8" })
+  const help = create("--help")
   assert.doesNotMatch(help, /--core/)
   assert.match(help, /Node\.js/)
   for (const template of ["app", "static", "spa", "cloudflare"]) {
     const project = join(sandbox, template)
-    execFileSync(create, [project, "--template", template, "--core", packages["@adeptus/core"]])
+    create(project, "--template", template, "--core", packages["@adeptus/core"])
     assert.match(help, new RegExp("^  " + template + " +[A-Z]", "m"))
     const guide = await text(join(project, "README.md"))
     assert.ok(guide.includes("Adeptus `" + template + "` template"))
@@ -342,5 +345,6 @@ try {
   }
 } finally {
   await browser.close()
-  await rm(sandbox, { recursive: true, force: true })
+  // Windows may hold a file a closed server just let go of for a moment.
+  await rm(sandbox, { recursive: true, force: true, maxRetries: 5 })
 }
