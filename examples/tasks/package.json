@@ -10,7 +10,8 @@
     "preview": "vp preview",
     "preview:spa": "vp preview spa",
     "start": "node dist/server/start.mjs",
-    "typecheck": "adeptus sync && (cd spa && adeptus sync) && tsc --noEmit",
+    "sync": "adeptus sync && (cd spa && adeptus sync)",
+    "typecheck": "npm run sync && tsc --noEmit",
     "test": "vp test run",
     "build:worker": "vp build --mode cloudflare",
     "deploy": "vp run build:worker && cf deploy --prebuilt"
