@@ -40,8 +40,13 @@ const Done = Schema.Literals(["true", "false"]).pipe(
   ),
 )
 
-/** The task a write named no longer exists, or belongs to someone else. */
-export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", { id: Schema.String }) {
+/** The task a write named no longer exists, or belongs to someone else: a 404, for
+ * its page, its data endpoint and its forms alike. */
+export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()(
+  "TaskNotFound",
+  { id: Schema.String },
+  { httpApiStatus: 404 },
+) {
   override get message() {
     return "This task no longer exists."
   }

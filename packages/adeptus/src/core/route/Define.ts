@@ -1,7 +1,7 @@
 import { Duration, Effect, Match as Matching, Option, Predicate, Schema } from "effect"
 import type { Layer } from "effect"
 import type { RouteId } from "../Ids"
-import type { LoadFailed } from "../errors"
+import { checkErrorStatus } from "../ErrorStatus"
 import * as Query from "../query/Query"
 import { query as routeQuery } from "../query/RouteQuery"
 import { withGroups } from "../query/Tag"
@@ -106,6 +106,7 @@ export function define(options: ErasedSpec): unknown {
 /** Shared construction after the declaration's callbacks have been checked against their schemas. */
 export function descriptor(options: ErasedSpec): AnyRoute {
   const spec = Object.freeze({ ...options })
+  if (spec.errorSchema) checkErrorStatus(spec.errorSchema, "Route.define", spec.id ?? "the route's errorSchema")
   // What the route leaves unsaid, said once.
   const paramsSchema = Option.fromNullishOr(spec.params)
   const guard = Option.fromUndefinedOr(spec.guard)
@@ -122,10 +123,6 @@ export function descriptor(options: ErasedSpec): AnyRoute {
     Matching.when(Predicate.isFunction, (decide) => decide),
     Matching.orElse((placement) => () => placement),
   )
-  const statusOf = Option.match(Option.fromUndefinedOr(spec.errorStatus), {
-    onNone: () => Option.none,
-    onSome: (decide) => Option.liftNullishOr(({ error }: LoadFailed) => decide(error)),
-  })
   const source = Object.freeze(Queries.sourceOf(spec, emptyLoad))
   const keys = Keys.make({ spec, source, owner: () => route })
 
@@ -148,7 +145,6 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       persists: spec.persist === true,
       source,
       placementOf,
-      statusOf,
       tagsOf: (params: Values, data: unknown, search: Values) => tags({ params, search, data }),
       actionsOf,
       keyOf: keys.forMount(point),

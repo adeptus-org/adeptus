@@ -19,7 +19,7 @@ const routes = Layer.mergeAll(
   queryRoute(missionApi),
   queryRoute(passesApi),
   queryRoute(attitudeApi),
-  queryRoute(thermalApi, { status: () => 503 }),
+  queryRoute(thermalApi),
   queryRoute(spectrumApi),
 ).pipe(
   HttpRouter.provideRequest(reads.pipe(Layer.provide(silent))),

@@ -168,10 +168,6 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
               '`"origin"` (default) keeps the user on the current page; `"destination"` shows the error at the target URL; a function chooses per error.',
             ],
             [
-              "`errorStatus`",
-              "The HTTP status of a server-rendered document whose load failed with a declared error: `error => 404` or `undefined` for the default 500.",
-            ],
-            [
               "`head` and `screens`",
               "The document's title and meta tags from the page's data, and this page's own `loading` and `error` screens.",
             ],
@@ -732,7 +728,7 @@ export const services = (request: Request) =>
         id: "action-failures",
         subsection: true,
         title: "Show what a failed submission refused",
-        body: 'A submission that did not save is one of three: `Invalid` with `issues`, the fields the input schema refused (each with its path and message, such as `"Enter a title"`); `Refused` with the action\'s declared `error` (`Refused` here), typed; or `Failed` with a `message` when the request got no answer, a guard stopped it or the handler failed unexpectedly. `status.action(page, intent)` in a component, `status.form(renameForm)` in a component the page itself draws, and `tools.actionState` in a ref follow it. `Form.field(status, { name: "title", id: "title" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows the field\'s issues.\n\nWithout JavaScript, an invalid native POST, or a refusal with status 422, answers `422` with a small **Check the form** page: the fields listed in the binding\'s `fields` keep what the reader typed and show their issues, other invalid values are only counted (they may hold secrets), and a Submit button sends the form again. A refusal with another `errorStatus` answers that status, and a defect answers 500 without details.',
+        body: 'A submission that did not save is one of three: `Invalid` with `issues`, the fields the input schema refused (each with its path and message, such as `"Enter a title"`); `Refused` with the action\'s declared `error` (`Refused` here), typed; or `Failed` with a `message` when the request got no answer, a guard stopped it or the handler failed unexpectedly. `status.action(page, intent)` in a component, `status.form(renameForm)` in a component the page itself draws, and `tools.actionState` in a ref follow it. `Form.field(status, { name: "title", id: "title" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows the field\'s issues.\n\nWithout JavaScript, an invalid native POST, or a refusal with status 422, answers `422` with a small **Check the form** page: the fields listed in the binding\'s `fields` keep what the reader typed and show their issues, other invalid values are only counted (they may hold secrets), and a Submit button sends the form again. A refusal whose `error` schema carries an `httpApiStatus` annotation answers that status, and a defect answers 500 without details.',
       },
       {
         id: "form-files",

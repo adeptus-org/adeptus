@@ -199,7 +199,7 @@ it("writes loading, invalid, not-found and typed error views with the status and
   })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
   for (const [path, status, message] of [
-    ["/items/1", 500, "missing (retry)"],
+    ["/items/1", 422, "missing (retry)"],
     ["/items/oops", 400, "InvalidRouteParams"],
     ["/client", 200, "Loading…"],
     ["/none", 404, "Page not found"],

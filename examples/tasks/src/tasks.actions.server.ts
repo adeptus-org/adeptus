@@ -18,26 +18,15 @@ const withStore = Effect.fnUntraced(function* <A, E>(
   const store = yield* TaskStore
   return yield* write(store, yield* owner)
 })
-const notFound = { errorStatus: () => 404 }
 
 export default [
   ServerActions.bind(list, "create", createTask, ({ input }) => withStore((store, who) => store.create(who, input)), {
     fields: ["title", "due"],
   }),
-  ServerActions.bind(
-    list,
-    "toggle",
-    toggleTask,
-    ({ input }) => withStore((store, who) => store.update(who, input.id, { done: input.done })),
-    notFound,
+  ServerActions.bind(list, "toggle", toggleTask, ({ input }) =>
+    withStore((store, who) => store.update(who, input.id, { done: input.done })),
   ),
-  ServerActions.bind(
-    list,
-    "remove",
-    removeTask,
-    ({ input }) => withStore((store, who) => store.remove(who, input.id)),
-    notFound,
-  ),
+  ServerActions.bind(list, "remove", removeTask, ({ input }) => withStore((store, who) => store.remove(who, input.id))),
   ...ServerActions.forPage(
     detail,
     {
@@ -45,8 +34,8 @@ export default [
       remove: ({ params }) => withStore((store, who) => store.remove(who, params.id)),
     },
     {
-      edit: { ...notFound, fields: ["title", "notes", "due"] },
-      remove: { ...notFound, redirect: "/tasks" },
+      edit: { fields: ["title", "notes", "due"] },
+      remove: { redirect: "/tasks" },
     },
   ),
 ]

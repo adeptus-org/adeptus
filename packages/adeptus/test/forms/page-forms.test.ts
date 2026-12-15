@@ -10,7 +10,7 @@ import { headless } from "../support/headless"
 const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.NonEmptyString }),
   success: Schema.String,
-  error: Schema.Literal("taken"),
+  error: Schema.Literal("taken").annotate({ httpApiStatus: 409 }),
 })
 const editor = Page.define({
   path: "/books/:book",
@@ -126,13 +126,7 @@ it("uses the same form for SSR, native POST and enhanced client submissions", as
       save(params.book, search.lang, input.title)
       return input.title === "Taken" ? Effect.fail("taken" as const) : Effect.succeed(input.title)
     },
-    {
-      errorStatus: (error) => {
-        expectTypeOf(error).toEqualTypeOf<"taken">()
-        return 409
-      },
-      fields: ["title"],
-    },
+    { fields: ["title"] },
   )
   const entry = createServerEntry(app, { actions: [action] })
   const response = await entry.render(

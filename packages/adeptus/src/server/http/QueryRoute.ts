@@ -1,5 +1,6 @@
-import { Boolean as Bool, Cause, Effect, type Layer, Match, Schema } from "effect"
+import { Boolean as Bool, Cause, Effect, type Layer, Match, Option, Schema } from "effect"
 import { HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { declaredStatus, UNANNOTATED_STATUS } from "../../core/ErrorStatus"
 import { read } from "../../core/query/Read"
 import type { Source } from "../../core/query/Query"
 import type { Endpoint } from "../../core/query/QueryEndpoint"
@@ -20,10 +21,7 @@ type RequestNeeds<R> = HttpRouter.Request.From<"Requires", Exclude<R, Ports | Ht
 const methodNotAllowed = () => problem(405, "Method not allowed", { allow: "GET, HEAD" })
 
 /** Both adapters use the same argument validation, fetch and HTTP representation. */
-function queryResponse<Args, A, E, Acquire, Run>(
-  query: Source<Args, A, E, Acquire, Run>,
-  status?: (error: E) => number,
-) {
+function queryResponse<Args, A, E, Acquire, Run>(query: Source<Args, A, E, Acquire, Run>) {
   const params = HttpServerRequest.schemaSearchParams(
     Schema.Struct({
       args: Schema.fromJsonString(Schema.toCodecJson(query.args)),
@@ -40,7 +38,8 @@ function queryResponse<Args, A, E, Acquire, Run>(
         onFailure: (error) =>
           Effect.gen(function* () {
             const checked = yield* checkError(error)
-            return queryFailure(yield* encodeError(checked), status?.(checked))
+            const status = Option.getOrElse(declaredStatus(query.error, checked), () => UNANNOTATED_STATUS)
+            return queryFailure(yield* encodeError(checked), status)
           }),
         onSuccess: (result) =>
           Effect.gen(function* () {
@@ -83,12 +82,8 @@ const guarded =
         )
 
 /** A server entry has already built the request's private store and scope. */
-export function queryHandler<Args, A, E, R, AR = never>(
-  query: Source<Args, A, E, R, R>,
-  status?: (error: E) => number,
-  authorize?: Authorize<AR>,
-) {
-  const respond = guarded(authorize, queryResponse(query, status), () => problem(403, "Access denied"))
+export function queryHandler<Args, A, E, R, AR = never>(query: Source<Args, A, E, R, R>, authorize?: Authorize<AR>) {
+  const respond = guarded(authorize, queryResponse(query), () => problem(403, "Access denied"))
   return (request: Request) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return Effect.succeed(HttpServerResponse.toWeb(methodNotAllowed()))
@@ -105,6 +100,8 @@ export function queryHandler<Args, A, E, R, AR = never>(
 
 /** Register a read with Effect's HttpRouter. The route requires its query
  * services in the request context. Each invocation runs with a private Store.
+ * A declared error answers with its schema's `httpApiStatus` annotation, or 422
+ * without one; any other failure is a 500.
  *
  * @since 0.1.0
  * @category HTTP
@@ -112,14 +109,11 @@ export function queryHandler<Args, A, E, R, AR = never>(
 export function queryRoute<Args, A, E, Acquire, Run, AR = never>(
   endpoint: Endpoint<Args, A, E, Acquire, Run>,
   options: {
-    readonly status?: (error: NoInfer<E>) => number
     /** Refuse the read with 403 before it runs. See `Authorize`. */
     readonly authorize?: Authorize<AR>
   } = {},
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run | AR>> {
-  const respond = guarded(options.authorize, queryResponse(endpoint.query, options.status), () =>
-    problem(403, "Access denied"),
-  )
+  const respond = guarded(options.authorize, queryResponse(endpoint.query), () => problem(403, "Access denied"))
   const handle = Effect.fnUntraced(
     function* (incoming: HttpServerRequest.HttpServerRequest) {
       const request = yield* HttpServerRequest.toWeb(incoming)

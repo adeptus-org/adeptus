@@ -30,7 +30,7 @@ a[data-navigation="failed"] {
 import { Effect, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
-class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
+class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }, { httpApiStatus: 404 }) {
   get message() {
     return this.trail + " is closed"
   }
@@ -43,8 +43,11 @@ const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
   load: ({ params }) => loadTrail(params.name),
+  // Drawn on the server: a declared Closed answers the document with its 404.
+  ssr: true,
+  dataSchema: Schema.String,
+  errorSchema: Closed,
   onLoadError: (error: Closed) => (error.trail === "Dapa" ? "destination" : "origin"),
-  errorStatus: () => 404,
   screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
@@ -58,7 +61,7 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
-`errorStatus` maps a declared failure to the HTTP status of a server-rendered document. In `screens.error`, narrow `props.error._tag === "LoadFailed"` before reading `props.error.error`. `NotFound`, `InvalidSearch` and `InvalidRouteParams` describe the address instead.
+A declared failure answers a server-rendered document, a query endpoint and an action with its schema's `httpApiStatus` annotation (400 to 599, checked where the schema is declared), or 422 without one; a failure the schema does not declare, or a defect, is a 500. `HttpApiError` classes and `HttpApiSchema.status` from `effect/http-api` set the same key. In `screens.error`, narrow `props.error._tag === "LoadFailed"` before reading `props.error.error`. `NotFound`, `InvalidSearch` and `InvalidRouteParams` describe the address instead.
 
 ## Follow a navigation in a component
 

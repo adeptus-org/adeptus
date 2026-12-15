@@ -261,7 +261,7 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
-Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A submission that did not save is one of three cases: `Invalid` carries `issues` (each field the input schema refused, by path), `Refused` the action's declared `error`, typed by its contract, and `Failed` only a `message` (the request did not come back, a guard refused it, or a defect). Every case but `Idle` carries the fields as sent in `input`. `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the server answers a refused form by drawing the page it was posted from again, in the app's shell, with a 422 (or the binding's `errorStatus`) and the same status, so this component shows the issues there too, and goes on showing them once the page hydrates, until the next submission. Of what was sent, that status and the page's payload carry only the fields the binding lists in `fields`. Only when that page cannot be drawn on the server (no shell, or a page the browser loads) does a bare form page answer, echoing the same fields.
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A submission that did not save is one of three cases: `Invalid` carries `issues` (each field the input schema refused, by path), `Refused` the action's declared `error`, typed by its contract, and `Failed` only a `message` (the request did not come back, a guard refused it, or a defect). Every case but `Idle` carries the fields as sent in `input`. `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the server answers a refused form by drawing the page it was posted from again, in the app's shell, with a 422 (for a refusal, the `httpApiStatus` annotation of the action's `error`, else 422) and the same status, so this component shows the issues there too, and goes on showing them once the page hydrates, until the next submission. Of what was sent, that status and the page's payload carry only the fields the binding lists in `fields`. Only when that page cannot be drawn on the server (no shell, or a page the browser loads) does a bare form page answer, echoing the same fields.
 
 ```ts
 import { Match } from "effect"
@@ -608,14 +608,25 @@ On Cloudflare Workers each isolate keeps its own memory, so leave `keepDocuments
 
 ### Show a page error and return the right HTTP status
 
-An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. Set `errorStatus` on the page to map a declared failure to a 4xx or 5xx document response. The callback receives the domain error directly. A page's error view receives a wrapper.
+An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. A failure its query (or `errorSchema`) declares answers the document with the `httpApiStatus` annotation of its schema, 422 without one; any other failure is a 500. The same status answers the query endpoint, and a form action's declared `error` its refusal. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. A page's error view receives a wrapper.
 
 ```ts
+class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(
+  "IssueNotFound",
+  { id: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+
+class IssueDetail extends Query.Service<IssueDetail>()("app/IssueDetail", {
+  args: { id: Schema.String },
+  success: Schema.Struct({ title: Schema.String }),
+  error: IssueNotFound,
+}) {}
+
 const detail = Page.define({
   path: "/issues/:id",
   params: { id: Schema.String },
   query: ({ params }) => Route.query(IssueDetail, params),
-  errorStatus: (error) => (error instanceof IssueNotFound ? 404 : undefined),
   commit: "immediate",
   screens: {
     loading: ({ params }, ui) => ui.el("p", {}, "Opening " + params.id),
@@ -634,7 +645,9 @@ const detail = Page.define({
 
 Page screens are direct callbacks and take precedence over the matching app fallback in `App.define({ screens: { error: Page.screen(...) } })`. They can use app services. A loading screen appears during an immediate navigation that needs data. With the default `"when-ready"`, set `onLoadError: "destination"` to show a failed navigation at the destination.
 
-In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it. `options.queryStatus` controls the separate query endpoints.
+In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it.
+
+The annotation is Effect's own `httpApiStatus`: `HttpApiError.NotFound` and the other `HttpApiError` classes from `effect/http-api` answer with their status, and `HttpApiSchema.status(423)` annotates any schema. When one class answers with several statuses, declare a union with one member per status: `Schema.Union([MarketError.check(Schema.makeFilter((error) => error.status === 429)).annotate({ httpApiStatus: 429 }), MarketError.annotate({ httpApiStatus: 502 })])`. The first member a value is gives its status.
 
 A loader that dies shows only "Something went wrong loading this page." on the screen. Its route and whole cause go to the browser console, and in `vp dev` the generated client also sends them to the terminal running Vite and to Vite's error overlay.
 

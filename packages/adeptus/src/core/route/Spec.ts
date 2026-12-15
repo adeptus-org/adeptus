@@ -135,7 +135,9 @@ export type DataSource<Params extends Values, Search extends Values, Data, E, R,
       /** Opt into server rendering and hydration. Every field encoded by dataSchema is public. */
       readonly ssr: true
       readonly dataSchema: Schema.Codec<Data, unknown>
-      /** Only declared failures travel with the HTML. Redirects use HTTP Location. */
+      /** Only declared failures travel with the HTML. Redirects use HTTP Location.
+       * A declared failure answers the document with its `httpApiStatus` annotation
+       * (400 to 599), or 422 without one. */
       readonly errorSchema?: Schema.Codec<E, unknown>
     })
   | {
@@ -224,9 +226,6 @@ export type RouteOptions<
     readonly search?: SS
     /** What changes this route's page can send, by name. */
     readonly actions?: ActionsOption<Params, Search, Data, Acts>
-    /** SSR status for a declared load failure at this level. Return undefined
-     * for the default. The server's status option has precedence. */
-    readonly errorStatus?: (error: NoInfer<RouteError<E, GE, P>>) => number | undefined
   }
 
 /** The options of any route, its own types erased: what `define` reads once the
@@ -256,7 +255,6 @@ export interface ErasedSpec {
   readonly persist?: Persist
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)
-  readonly errorStatus?: (error: unknown) => number | undefined
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
   readonly guard?: MountedGuard

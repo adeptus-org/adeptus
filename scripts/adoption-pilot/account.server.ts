@@ -26,7 +26,7 @@ const write = ServerActions.handler(tree, [
         account.name = input.name
         return { name: account.name }
       }),
-    { fields: ["name"], errorStatus: () => 403 },
+    { fields: ["name"] },
   ),
 ])
 const document = ServerRouter.handler(app, { scriptNonce: true })

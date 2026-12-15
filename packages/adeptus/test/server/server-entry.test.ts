@@ -10,7 +10,7 @@ const shell = "<html><body><!--router-view--><!--router-tail--></body></html>"
 class Name extends Query.Service<Name>()("entry/Name", {
   args: { id: Schema.NumberFromString },
   success: Schema.String,
-  error: Schema.String,
+  error: Schema.String.annotate({ httpApiStatus: 404 }),
 }) {}
 class Total extends Query.Service<Total>()("entry/Total", { success: Schema.Number, error: Schema.Number }) {}
 class Writes extends Context.Service<Writes, string>()("entry/Writes") {}
@@ -81,10 +81,6 @@ it("infers all query and action services from the declarations", () => {
     queries,
     actions,
     requestLayer: () => services,
-    queryStatus: (error) => {
-      expectTypeOf(error).toEqualTypeOf<string | number>()
-      return 404
-    },
   } satisfies ServerEntryOptions<typeof app, typeof queries, typeof actions>
   createServerEntry(app, options)
 })
@@ -125,10 +121,6 @@ it("serves documents, query HTTP and form POSTs with separate request layers", a
           ),
         ),
       ),
-    queryStatus: (error) => {
-      expectTypeOf(error).toEqualTypeOf<string | number>()
-      return 404
-    },
     headers: () => ({ "x-document": "yes" }),
     scriptNonce: true,
   })

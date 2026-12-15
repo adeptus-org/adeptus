@@ -100,8 +100,6 @@ type PageScreens<
   Failure extends ScreenRoot,
 > = {
   readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHeadInput
-  /** HTTP 4xx or 5xx status for declared loader errors during server rendering. */
-  readonly errorStatus?: (error: NoInfer<E>) => number | undefined
   /** Override the app's loading and error screens for this route. These screens use app services. */
   readonly screens?: {
     readonly loading?: Screen<FrameProps<ScreenRoute<Params, Search>>, Loading>

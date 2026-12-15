@@ -244,7 +244,6 @@ export const detail = Page.define({
   path: "/tasks/:id",
   params: { id: TaskId },
   query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(TaskById, params),
-  errorStatus: (error) => (error instanceof TaskNotFound ? 404 : undefined),
   actions: { edit: editTask, remove: removeTask },
   head: (page) => ({ title: page.data.title }),
   screens: {

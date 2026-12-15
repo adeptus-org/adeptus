@@ -16,16 +16,13 @@ const statsTag = Query.tag("stats", { id: Schema.Number })
 class Detail extends Query.Service<Detail>()("transport/detail", {
   args: { id: Schema.NumberFromString.check(Schema.isInt()) },
   success: Schema.String,
-  error: Schema.String,
+  error: Schema.String.annotate({ httpApiStatus: 403 }),
   staleTime: "1 minute",
   tags: ({ id }) => [statsTag({ id })],
 }) {}
 const remote = Query.endpoint(Detail, { path: "/data/detail", onTransportError: () => "transport unavailable" })
 const serveDetail = (impl: Layer.Layer<Detail>) => {
-  const routes = Layer.merge(
-    queryRoute(remote, { status: () => 403 }),
-    HttpRouter.add("GET", "/health", HttpServerResponse.text("ready")),
-  )
+  const routes = Layer.merge(queryRoute(remote), HttpRouter.add("GET", "/health", HttpServerResponse.text("ready")))
   const app = HttpRouter.toWebHandler(routes.pipe(HttpRouter.provideRequest(impl)), { disableLogger: true })
   onTestFinished(app.dispose)
   return app.handler

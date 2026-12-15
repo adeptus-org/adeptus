@@ -42,8 +42,6 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> = Omit<
 > & {
   /** Explicitly expose these query contracts at their exact paths. */
   readonly queries?: ReadonlyArray<Bindable<QE, QR>>
-  /** HTTP status for a declared query error. Defaults to 422. */
-  readonly queryStatus?: (error: NoInfer<QE>) => number
   /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
    * Endpoints have no route, so no route guard runs for them. */
   readonly authorizeQuery?: Authorize<QA>

@@ -52,7 +52,7 @@ import type {
 } from "../core/route/Route"
 import { accessDenied, runRequest, unlessInterrupted } from "./Request"
 import { Accept, listed } from "./HeaderLists"
-import { errorStatus } from "./http/ErrorStatus"
+import { declaredStatus, UNANNOTATED_STATUS } from "../core/ErrorStatus"
 import type { Ports } from "../core/store/Store"
 import { escapeAttribute, escapeText } from "../renderer/Html"
 import { measure, stage } from "./ActionTiming"
@@ -77,9 +77,7 @@ interface Redirects<A> {
    * JavaScript would otherwise open a drawer on the current screen. */
   readonly nativeRedirect?: Destination<A>
 }
-interface Options<E, A> extends Redirects<A> {
-  /** HTTP status for a declared domain error. Defaults to 422. */
-  readonly errorStatus?: (error: E) => number
+interface Options<A> extends Redirects<A> {
   /** Only these public fields may be echoed on the editable validation page. */
   readonly fields?: ReadonlyArray<string>
 }
@@ -320,7 +318,9 @@ type SingleIntent<K, Form> = true extends Types.IsUnion<K> | Types.IsUnion<Form>
 /** Binds the server's handler of one form of a page, by its intent: its codecs inferred
  * from the form the page declares in `actions`, or given as the `FormAction` contract
  * of an action built with the callback. The handler runs with the services it reads,
- * less what the page's Layer provides.
+ * less what the page's Layer provides. A failure its `error` declares refuses the
+ * submission with that schema's `httpApiStatus` annotation, or 422 without one; any
+ * other failure is a defect (500).
  *
  * @since 0.1.0
  * @category Actions
@@ -329,7 +329,7 @@ export function bind<Rt extends AnyRoute & WithForms<Definitions>, K extends key
   route: Rt,
   intent: K & SingleIntent<K, Rt[typeof pageForms][K]>,
   run: Run<Rt, Rt[typeof pageForms][K], R>,
-  options?: Options<Rt[typeof pageForms][K]["error"]["Type"], Rt[typeof pageForms][K]["success"]["Type"]>,
+  options?: Options<Rt[typeof pageForms][K]["success"]["Type"]>,
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt>
 /** Custom actions built with the action callback supply the shared contract explicitly. */
 export function bind<
@@ -343,14 +343,14 @@ export function bind<
   intent: IntentOf<Rt>,
   definition: Definition<I, A, E>,
   run: Run<Rt, Definition<I, A, E>, R>,
-  options?: Options<E["Type"], A["Type"]>,
+  options?: Options<A["Type"]>,
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt>
 export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
   route: Rt,
   intent: string,
   formOrRun: Definitions[string] | Run<Rt, Definitions[string], R>,
-  runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown, unknown>,
-  options?: Options<unknown, unknown>,
+  runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown>,
+  options?: Options<unknown>,
 ) {
   if (Predicate.isFunction(formOrRun)) {
     const form = Option.flatMap(Option.fromUndefinedOr(route[pageForms]), Rec.get(intent))
@@ -375,7 +375,7 @@ function bindForm<
   intent: string,
   definition: Definition<I, A, E>,
   run: Run<Rt, Definition<I, A, E>, R>,
-  options: Options<E["Type"], A["Type"]> = {},
+  options: Options<A["Type"]> = {},
 ): Binding<Exclude<R, GivesOf<Rt>>, Rt> {
   checkDestinations(api, options)
   const form = {
@@ -429,12 +429,13 @@ function bindForm<
       } = at
       const context: Context.Context<GivesOf<Rt>> = at.context
       // The action's own error, as the answer a refused submission gets.
+      // Its status is its schema's (`httpApiStatus`, else 422). One the schema does not
+      // declare does not encode either: a defect.
       const refusal = (error: E["Type"]): Effect.Effect<Answer> => {
-        const status = options.errorStatus?.(error) ?? 422
+        const status = Option.getOrElse(declaredStatus(form.error, error), () => UNANNOTATED_STATUS)
         const encoded = Schema.encodeUnknownEffect(Schema.toCodecJson(form.error))(error).pipe(Effect.orDie)
-        return Match.value({ valid: Option.isSome(errorStatus(status)), enhanced }).pipe(
-          Match.when({ valid: false }, () => Effect.succeed(answered(problem("Invalid action error status", 500)))),
-          Match.when({ enhanced: false }, () =>
+        return Bool.match(enhanced, {
+          onFalse: () =>
             Effect.map(encoded, (value) =>
               rejected(
                 { _tag: "Refused", input: echoed, error },
@@ -443,9 +444,8 @@ function bindForm<
                 status,
               ),
             ),
-          ),
-          Match.orElse(() => Effect.map(encoded, (value) => answered(json("Failure", value, status)))),
-        )
+          onTrue: () => Effect.map(encoded, (value) => answered(json("Failure", value, status))),
+        })
       }
       const outcome = yield* Effect.result(
         stage(
@@ -664,7 +664,7 @@ type Writers<P extends FormPage, R> = {
   readonly [K in Names<P>]: Run<P, P[typeof pageForms][K], R>
 }
 type Settings<P extends FormPage> = {
-  readonly [K in Names<P>]?: Options<P[typeof pageForms][K]["error"]["Type"], P[typeof pageForms][K]["success"]["Type"]>
+  readonly [K in Names<P>]?: Options<P[typeof pageForms][K]["success"]["Type"]>
 }
 
 // A group covers every declared form. Each key must select exactly one contract.

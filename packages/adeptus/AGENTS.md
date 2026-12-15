@@ -110,6 +110,32 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
+A declared error says its own HTTP status. A query's `error`, a route's `errorSchema` and a form's `error` answer the server-rendered document, the query endpoint and the action alike with the `httpApiStatus` annotation of the member the value is, or 422 without one. A failure the schema does not declare, or a defect, is a 500. Annotate a class through its third argument or any schema with `.annotate({ httpApiStatus })`: the key Effect's `HttpApiSchema.status` and `HttpApiError` classes set. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. When the status depends on a field of one class, give the union one member per status, refined with `Schema.makeFilter`: the first member a value is says its status. `options.status` in `src/app.server.ts` still overrides a document's.
+
+```ts
+import { Schema } from "effect"
+import { Query } from "@adeptus/core"
+
+class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(
+  "IssueNotFound",
+  { id: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+class Upstream extends Schema.TaggedError<Upstream>()("Upstream", { timedOut: Schema.Boolean }) {}
+
+export class IssueDetail extends Query.Service<IssueDetail>()("app/IssueDetail", {
+  args: { id: Schema.String },
+  success: Schema.Struct({ title: Schema.String }),
+  // 404, 504 for a timeout, 502 for any other upstream failure, 422 for "locked".
+  error: Schema.Union([
+    IssueNotFound,
+    Upstream.check(Schema.makeFilter((error) => error.timedOut)).annotate({ httpApiStatus: 504 }),
+    Upstream.annotate({ httpApiStatus: 502 }),
+    Schema.Literal("locked"),
+  ]),
+}) {}
+```
+
 `RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, `status.form(contract)` follows a `FormAction.define` contract's latest run on the page shown (what a component drawn by that same page uses, as naming the page there would make its type refer to itself), and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
 
 Keep unsaved changes with `router.block(blocker)`, or the `block` of `Navigator` in a component or a `Page.ref`: while its scope lasts, the blocker is asked synchronously about each navigation (`Navigate` with `url`, `kind` and `document`, or `Unload` when the tab closes) and refuses the ones it returns true for. A refused `router.navigate` fails with `NavigationAborted` whose `reason` is `"blocked"`. Fragments, actions, redirects and the navigation after a saved action are never asked. See the README's "Keep unsaved changes".
@@ -153,7 +179,7 @@ test("keeps the trail list until the notes arrive", () =>
 
 ## Save a form on the server
 
-Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies from `src/app.server.ts`: `appLayer` is built once for the server and released on shutdown (pools, clients), and `services`, a Layer or a function of the `Request`, is built for each request over it. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`: it also checks that the browser entry provides every service its pages read. The starter's `npm run typecheck` already does both. An action that did not save is `Invalid` with `issues` (the fields the input schema refused), `Refused` with its declared `error`, typed, or `Failed` with a `message` (no answer, a guard, a defect); spread `Form.field(action, { name, id }).control` on an input for `aria-invalid` and `aria-describedby`. Without JavaScript the server draws the posted page again with a 422 and that status, which the page keeps once hydrated; its `input` holds only the fields the binding lists in `fields`. Set cookies and headers from an action through `ResponseHeaders`, and keep a signed session with `signedCookieSession`.
+Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies from `src/app.server.ts`: `appLayer` is built once for the server and released on shutdown (pools, clients), and `services`, a Layer or a function of the `Request`, is built for each request over it. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`: it also checks that the browser entry provides every service its pages read. The starter's `npm run typecheck` already does both. An action that did not save is `Invalid` with `issues` (the fields the input schema refused), `Refused` with its declared `error`, typed, or `Failed` with a `message` (no answer, a guard, a defect); spread `Form.field(action, { name, id }).control` on an input for `aria-invalid` and `aria-describedby`. Without JavaScript the server draws the posted page again with that status, which the page keeps once hydrated, and a 422 (or, for a refusal, its error's `httpApiStatus`); its `input` holds only the fields the binding lists in `fields`. Set cookies and headers from an action through `ResponseHeaders`, and keep a signed session with `signedCookieSession`.
 
 For text fields use `Schema.Trim.check(Schema.isNonEmpty({ message }))`: `Schema.Trim` removes surrounding spaces while decoding, so `"Atlas "` arrives as `"Atlas"` and a blank value is `Invalid` with that message. `Schema.Trimmed` only accepts values that are already trimmed, so it refuses `"Atlas "`.
 

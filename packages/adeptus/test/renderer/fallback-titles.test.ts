@@ -41,7 +41,7 @@ it("titles a page no route has", async () => {
 
 it("titles a page that could not be loaded and keeps its layouts' heads", async () => {
   const { status, html } = await render("/docs/broken")
-  expect(status).toBe(500)
+  expect(status).toBe(422)
   expect(html).toContain("<title>This page could not be opened</title>")
   expect(html).toContain('content="The docs"')
 })

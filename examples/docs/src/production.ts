@@ -213,7 +213,7 @@ curl -NsS http://localhost:5174/`,
       {
         id: "status-codes",
         title: "Status codes",
-        body: "Each kind of request answers with its own codes. A document's status comes from its screen; `errorStatus` on a page maps a declared load failure, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. Query endpoints use `queryStatus`, and form actions their binding's `errorStatus`.",
+        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `errorSchema`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
         table: {
           headers: ["Request and outcome", "Status"],
           rows: [
@@ -221,19 +221,22 @@ curl -NsS http://localhost:5174/`,
             ["Document: no route matches", "`404`, drawn by `screens.notFound`"],
             ["Document: params or search do not decode", "`400`"],
             ["Document: a guard or load redirects", "`302` with `Location`"],
-            ["Document: a load fails", "`500`, or the page's `errorStatus` for a declared error"],
+            [
+              "Document: a load fails with a declared error / with anything else",
+              "its schema's `httpApiStatus`, else `422` / `500`",
+            ],
             ["Document: the first screen takes longer than `firstScreenTimeout` (30 s)", "`504`"],
             [
               "Query endpoint: success / missing or bad `args` / declared error / refused by `authorize`",
-              "`200` / `400` / `422` (or `queryStatus`) / `403`",
+              "`200` / `400` / its schema's `httpApiStatus`, else `422` / `403`",
             ],
             [
               "Form action, native: saved / invalid / refused / another origin / too large",
-              "`303` / `422` / `422` or the binding's `errorStatus` / `403` / `413`",
+              "`303` / `422` / its error's `httpApiStatus`, else `422` / `403` / `413`",
             ],
             [
               "Form action, enhanced: saved / invalid or refused",
-              "`200` with the result and an optional `Location` / `422` with the failure",
+              "`200` with the result and an optional `Location` / `422`, or a refusal's `httpApiStatus`, with the failure",
             ],
           ],
         },

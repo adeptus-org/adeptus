@@ -1,31 +1,39 @@
 import { Schema } from "effect"
 import { Query } from "@adeptus/core"
-import { AirQuality, CitySlug, CitySummary, CityWeather, ExtendedForecast, WeatherError } from "./domain"
+import {
+  AirQuality,
+  CitySlug,
+  CitySummary,
+  CityWeather,
+  ExtendedForecast,
+  WeatherError,
+  WeatherFailure,
+} from "./domain"
 
 export class CitiesOverview extends Query.Service<CitiesOverview>()("weather/cities", {
   success: Schema.Array(CitySummary),
-  error: WeatherError,
+  error: WeatherFailure,
   staleTime: "2 minutes",
 }) {}
 
 export class CityWeatherQuery extends Query.Service<CityWeatherQuery>()("weather/city", {
   args: { slug: CitySlug },
   success: CityWeather,
-  error: WeatherError,
+  error: WeatherFailure,
   staleTime: "2 minutes",
 }) {}
 
 export class ExtendedForecastQuery extends Query.Service<ExtendedForecastQuery>()("weather/extended", {
   args: { slug: CitySlug },
   success: ExtendedForecast,
-  error: WeatherError,
+  error: WeatherFailure,
   staleTime: "10 minutes",
 }) {}
 
 export class AirQualityQuery extends Query.Service<AirQualityQuery>()("weather/air", {
   args: { slug: CitySlug },
   success: AirQuality,
-  error: WeatherError,
+  error: WeatherFailure,
   staleTime: "10 minutes",
 }) {}
 

@@ -7,7 +7,7 @@ import { Array as Arr, Data, Effect, Match, Option } from "effect"
 import type { DataKey, RouteId } from "../../core/Ids"
 import type { ServerPayload, ShippedEntry } from "../../core/ServerPayload"
 import { Screen, type FailedScreen } from "../../core/router/screen/State"
-import { errorStatus } from "../http/ErrorStatus"
+import { declaredStatus } from "../../core/ErrorStatus"
 import type { Pending } from "./LateRead"
 import type { PreparedEntry } from "./PayloadTiming"
 import { entryOf, failureOf, type Queried, SPENT } from "./RenderPayload"
@@ -36,9 +36,11 @@ export const failureAt = (screen: typeof Screen.Type, branch: ReadonlyArray<Quer
     ),
   )
 
-const declaredStatus = ({ level, error }: Failure) =>
+/** A load's failure its contract declares answers with its schema's status (or 422);
+ * any other, a defect included, is the server's error. */
+const statusOfFailure = ({ level, error }: Failure) =>
   Match.value(error).pipe(
-    Match.tag("LoadFailed", (failure) => Option.flatMap(level.at.route.statusOf(failure), errorStatus)),
+    Match.tag("LoadFailed", (failure) => declaredStatus(level.query.source.definition.error, failure.error)),
     Match.orElse(() => Option.none<number>()),
   )
 
@@ -48,7 +50,7 @@ export const statusOf = (
   override: Option.Option<number>,
 ) =>
   Option.getOrElse(
-    Option.orElse(override, () => Option.flatMap(failure, declaredStatus)),
+    Option.orElse(override, () => Option.flatMap(failure, statusOfFailure)),
     () => defaults[kind],
   )
 
