@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { createServer, resolveConfig } from "vite"
+import { createServer, normalizePath, resolveConfig } from "vite"
 import { afterEach, expect, it } from "vitest"
 import { adeptus } from "../../src/vite"
 import { syncActions } from "../../src/vite/Sync"
@@ -252,7 +252,8 @@ it("gives the generated entry a nonce by the command, whatever the mode or NODE_
     return transform?.call(
       context,
       readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"),
-      root + "/src/.adeptus/entry.server.ts",
+      // A module id as Vite writes it: forward slashes on every platform.
+      normalizePath(root) + "/src/.adeptus/entry.server.ts",
     )
   }
   // A build run in development mode (NODE_ENV=development) still marks its scripts with a nonce.

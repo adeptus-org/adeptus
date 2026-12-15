@@ -3,7 +3,7 @@
 // cache, the screen's declarations and the renderer's contract name no DOM type and no
 // browser global in their code, and import nothing of dom/ or web/. The few modules
 // that are the browser's own adapters are named here, each with why.
-import { join, relative } from "node:path"
+import { join, relative, sep } from "node:path"
 import { describe, expect, it } from "vitest"
 import { filesIn, localDependenciesOf, localImportsOf, namesIn, src } from "../support/boundaries"
 
@@ -72,7 +72,7 @@ describe("the host-free layers", () => {
   it("import nothing of dom/ or web/", () => {
     const breaches = files.flatMap((file) =>
       localImportsOf(file)
-        .filter((imported) => outside.some((dir) => imported.startsWith(dir + "/")))
+        .filter((imported) => outside.some((dir) => imported.startsWith(dir + sep)))
         .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`),
     )
     expect(breaches).toEqual([])
@@ -98,15 +98,16 @@ describe("the renderer", () => {
       .filter((file) => !rendererEntries.has(file))
       .flatMap((file) =>
         localDependenciesOf(file)
-          .filter((imported) => outside.some((dir) => imported.startsWith(dir + "/")))
+          .filter((imported) => outside.some((dir) => imported.startsWith(dir + sep)))
           .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`),
       )
     expect(breaches).toEqual([])
   })
 
   it("reconciles with no inspection code of its own: an inspector observes a mount from outside", () => {
+    // Written with forward slashes on every platform, as the expectations are.
     const reconciler = localDependenciesOf(join(src, "renderer/template/TemplateDom.ts")).map((file) =>
-      relative(src, file),
+      relative(src, file).split(sep).join("/"),
     )
     expect(reconciler).toContain("renderer/template/MountInspection.ts")
     expect(reconciler.filter((file) => /\/(Inspect|Inspection|InspectMount)\.ts$/.test(file))).toEqual([])

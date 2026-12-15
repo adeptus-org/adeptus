@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Plugin } from "vite"
+import { normalizePath, type Plugin } from "vite"
 import { afterEach, expect, it } from "vitest"
 import { adeptus } from "../../src/vite/index"
 import { generatedEntry } from "../../src/vite/Sync"
@@ -23,7 +23,8 @@ const linkedProject = async () => {
     "<html><body><div id=view><!--router-view--></div><!--router-tail--></body></html>",
   )
   const link = join(folder, "link")
-  await symlink(real, link, "dir")
+  // A junction on Windows: a directory link that needs no privilege to make.
+  await symlink(real, link, process.platform === "win32" ? "junction" : "dir")
   return { real, link }
 }
 
@@ -51,7 +52,8 @@ it("answers a dev form with its timings when Vite resolves the generated entry t
   const ssr = { environment: { name: "ssr" } }
   hook(plugin, "config").call(ssr, { root: link }, { command: "serve", isPreview: false, mode: "development" })
   const source = "createServerEntry(app, { actionTimings: false })"
-  const transformed = hook(plugin, "transform").call(ssr, source, real + generatedEntry)
+  // A module id as Vite writes it: forward slashes on every platform.
+  const transformed = hook(plugin, "transform").call(ssr, source, normalizePath(real) + generatedEntry)
   expect(transformed).toBe("createServerEntry(app, { actionTimings: true })")
 })
 

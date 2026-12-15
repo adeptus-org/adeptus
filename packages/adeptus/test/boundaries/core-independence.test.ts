@@ -2,7 +2,7 @@
 // other components remain independent of it. Check every import, including dynamic
 // imports and re-exports, by path or by the package's name.
 import { readdirSync, readFileSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseSync, Visitor } from "vite-plus"
 import { expect, it } from "vitest"
@@ -52,7 +52,7 @@ const isCache = (file: string, specifier: string) => {
   if (!specifier.startsWith("."))
     return specifier === "@adeptus/core/cache" || specifier.startsWith("@adeptus/core/cache/")
   const target = resolve(dirname(file), specifier)
-  return target === cache || target.startsWith(cache + "/")
+  return target === cache || target.startsWith(cache + sep)
 }
 
 it("reads imports however they are written", () => {
@@ -63,7 +63,7 @@ it("reads imports however they are written", () => {
 
 it("only the web platform imports the public cache module to select its default", () => {
   const offending = filesIn(src)
-    .filter((file) => !file.startsWith(cache + "/"))
+    .filter((file) => !file.startsWith(cache + sep))
     .flatMap((file) =>
       importsOf(file)
         .filter((specifier) => isCache(file, specifier))

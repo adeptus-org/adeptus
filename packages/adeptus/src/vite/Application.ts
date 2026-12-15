@@ -90,6 +90,20 @@ interface CommonOptions extends DispatchOptions {
   readonly spaDev?: boolean
 }
 
+/** Every way Vite may write a project's root in a module id: as configured, as its real
+ * path (a symlink resolved; on Windows, the native call also expands an 8.3 short name
+ * such as RUNNER~1), and on Windows with either case of drive letter. */
+const spellingsOf = (root: string): ReadonlyArray<string> => {
+  const real = (resolveReal: (path: string) => string) => (existsSync(root) ? [normalizePath(resolveReal(root))] : [])
+  const written = [root, ...real(realpathSync), ...real(realpathSync.native)]
+  const drives = written.flatMap((path) =>
+    /^[A-Za-z]:\//.test(path)
+      ? [path.charAt(0).toUpperCase() + path.slice(1), path.charAt(0).toLowerCase() + path.slice(1)]
+      : [path],
+  )
+  return Array.from(new Set(drives))
+}
+
 export function applicationPlugins(
   options: AdeptusOptions,
   routerPlugin: (options: RouterPluginOptions) => Plugin[],
@@ -152,8 +166,7 @@ export function applicationPlugins(
     enforce: "pre",
     config(config, env) {
       root = normalizePath(resolve(config.root ?? "."))
-      const real = existsSync(root) ? normalizePath(realpathSync(root)) : root
-      roots = real === root ? [root] : [root, real]
+      roots = spellingsOf(root)
       index = root + "/index.html"
       const client = existsSync(root + "/src/entry.client.ts") ? "/src/entry.client.ts" : clientPath
       development = env.command === "serve" && !env.isPreview
