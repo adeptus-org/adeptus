@@ -1,3 +1,10 @@
+/**
+ * The timeline's rows: how each journal event reads in the panel, in one line.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Boolean as Bool, Match, Option } from "effect"
 import type { Journal } from "@adeptus/core"
 import { serverMillis } from "./TraceLabels"
@@ -13,6 +20,9 @@ export { drawDetails, Kind, Tone }
 /**
  * How the panel shows an event: one line, by kind, with what it says in a few words.
  * No DOM here: what a row reads is decided apart from where it is drawn.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export interface Row {
   readonly kind: Kind
@@ -28,7 +38,12 @@ export interface Row {
   readonly origin?: RouterEvent["origin"]
 }
 
-/** What started an ongoing thing, by its event, so its end can say how long it took. */
+/**
+ * What started an ongoing thing, by its event, so its end can say how long it took.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface Starts {
   readonly navigation: (id: number) => number | undefined
   readonly action?: ((run: number) => number | undefined) | undefined
@@ -39,6 +54,13 @@ const elapsed = (start: number | undefined, end: number) =>
 
 const scopeTitle = { opened: "route scope acquired", reused: "layout scope kept", closed: "route scope closed" }
 
+/**
+ * The row of one journal event. The end of a navigation or an action run says how long
+ * it took, from the start `starts` gives for it.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const rowOf = (event: RouterEvent, starts: Starts): Row =>
   Match.valueTags(event, {
     NavigationStarted: (e): Row => ({ kind: "navigation", tag: "nav", title: e.href, badge: e.kind, detail: `#${e.navigation}`, tone: "neutral", origin: e.origin }),

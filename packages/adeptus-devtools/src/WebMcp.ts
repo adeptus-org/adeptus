@@ -1,3 +1,11 @@
+/**
+ * WebMCP: the read-only trace queries a page registers with a browser's model
+ * context, for agents that run in the browser.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Boolean as Bool, Effect, Option, Predicate, Record, Schema, type Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { Journal } from "@adeptus/core"
@@ -5,6 +13,13 @@ import { journalPage } from "./JournalPage"
 import { makeMetadata, withoutActionFields } from "./Metadata"
 import { readQuery, readTools } from "./Queries"
 
+/**
+ * A tool as WebMCP registers it: its name, description, input schema, hints and how
+ * it runs.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface Tool {
   readonly name: string
   readonly description: string
@@ -47,7 +62,14 @@ const register = (context: ModelContext, tool: Tool, signal: AbortSignal) => {
 }
 
 /** Create a bounded journal with read-only WebMCP queries scoped to its document.
- * Unsupported browsers use the ordinary journal. Only a query reads retained events. */
+ * Unsupported browsers use the ordinary journal. Only a query reads retained events.
+ *
+ * The tools are unregistered when the scope closes. Recorded events lose their action
+ * fields, and the tools answer with local aliases instead of cache keys and operation ids.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const makeJournal = (
   document: Document,
   options?: { readonly size?: number },
