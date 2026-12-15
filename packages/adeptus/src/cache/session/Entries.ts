@@ -79,9 +79,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)),
       Option.isNone,
     )
-  /** Marks the load about to start for a key, and says where the clock stood: one step. */
+  /** Marks the load about to start for a key, and says where the clock stood: one step.
+   * The clock moves one tick for it, so each load's tick is its own; a key touched
+   * before it is touched at an earlier tick, one touched after it at a later one. */
   const markLoad = (name: string) =>
-    Ref.modify(state, (s) => [s.clock, withEntry(s, name, (entry) => ({ ...entry, loadedFrom: s.clock }))] as const)
+    Ref.modify(state, (s) => {
+      const tick = s.clock + 1
+      return [tick, { ...withEntry(s, name, (entry) => ({ ...entry, loadedFrom: tick })), clock: tick }] as const
+    })
   /** Whether this session's store is still open. */
   const isOpen = () => scope.state._tag !== "Closed"
   /** Told only while this session's store is open: one that was rotated away says nothing. */

@@ -194,9 +194,26 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
       ),
     )
 
-  const nextEpoch = (name: string) => Effect.map(epoch(name), nextToken)
-  const setEpoch = (name: string, revision: string) =>
-    storage.set(keys.expiry(name), revision).pipe(unkept("A key's expiry could not be written to the storage"))
+  const nextEpoch = (name: string) => Effect.map(epoch(name), (previous) => ({ previous, token: nextToken(previous) }))
+  // The last epoch this session wrote of each name, and the one it found there: what
+  // tells its own expiries, which it follows in memory, from another writer's.
+  const own = new Map<string, { readonly previous: string; readonly token: string }>()
+  const setEpoch = (name: string, next: { readonly previous: string; readonly token: string }) =>
+    storage.set(keys.expiry(name), next.token).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          own.set(name, next)
+        }),
+      ),
+      unkept("A key's expiry could not be written to the storage"),
+    )
+  /** Whether the epoch of `name` went from `before` to `now` by this session's own
+   * expiry alone. */
+  const ownEpoch = (name: string, before: string, now: string) =>
+    Effect.sync(() => {
+      const last = own.get(name)
+      return last !== undefined && last.previous === before && last.token === now
+    })
   /** A token another one replaces with every expiry any writer of the storage made:
    * while it is the one a held value's epochs were checked at, they still are current.
    * Written after the epochs it follows, so one who reads it unchanged and then finds
@@ -237,6 +254,7 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     forget,
     nextEpoch,
     setEpoch,
+    ownEpoch,
     expiries,
     expired,
     save,

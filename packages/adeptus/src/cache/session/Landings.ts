@@ -8,6 +8,7 @@ import { SessionEntries } from "./Entries"
 import { fitting } from "./Held"
 import { entryOf, touchedSince } from "./State"
 import type { Entry, Held } from "./State"
+import { SessionStarts } from "./Starts"
 import { SessionWrites } from "./Writes"
 
 // What becomes of a load's answer, under its key's lock.
@@ -20,6 +21,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const writes = yield* SessionWrites
   const { state, now, peekEntry, answering, readsCurrent } = entries
   const { write, revoked, inputsOf } = writes
+  const starts = yield* SessionStarts
 
   /** The contract its key is held under, if one is: the answer's owner and type must be its. */
   const checked = (name: string, options: ReadOptions, data: unknown): Effect.Effect<void> =>
@@ -38,7 +40,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    * 1. Written since the load started, and what was written is still usable: that
    *    write is the latest word, and this answer is dropped.
    * 2. `no-store`: the answer is for the read that asked and nobody after it.
-   * 3. Made old while in flight (an `expire`): loaded again, a few times.
+   * 3. Made old while in flight (an `expire`, here or by another writer over the
+   *    storage): loaded again, a few times.
    * 4. Otherwise it is written, with the times its response allowed.
    */
   return Effect.fnUntraced(function* (
@@ -49,6 +52,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const at = now()
     yield* checked(name, options, data)
     const tags = options.tags?.(data) ?? []
+    // Before memory is read: an expiry of this session's own after it is told by `touched`.
+    const elsewhere = yield* starts.landing(name, tags, from)
     const current = yield* Ref.get(state)
     const entry = entryOf(current, name)
     const loadedEntry = (entry: Entry): Entry => ({
@@ -93,7 +98,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const madeOld = () =>
       Bool.match(retries < MAX_RELOADS, {
         onTrue: () => Effect.succeedNone,
-        onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), committed),
+        onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads, elsewhere.epochs), committed),
       })
     const written = () => {
       // Fresh for as long as the response said, or the read's own time where it said nothing.
@@ -107,7 +112,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         onNone: () => Number.POSITIVE_INFINITY,
         onSome: (said) => freshUntil + said.staleFor,
       })
-      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads), committed)
+      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads, elsewhere.epochs), committed)
     }
 
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))
@@ -116,7 +121,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       onNone: () =>
         Match.value({
           noStore: Option.exists(said, (said) => !said.keep),
-          old: outdatedReads || touchedSince(current, [name, ...tags], from),
+          old: outdatedReads || elsewhere.madeOld || touchedSince(current, [name, ...tags], from),
         }).pipe(
           Match.when({ noStore: true }, () =>
             Bool.match(outdatedReads && retries < MAX_RELOADS, {

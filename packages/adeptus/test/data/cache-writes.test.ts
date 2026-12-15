@@ -42,8 +42,9 @@ const recording = (asked: Array<Asked>): Storage => {
       Effect.sync(() => {
         asked.push(["forget", name])
       }),
-    nextEpoch: () => Effect.succeed("1.t"),
+    nextEpoch: () => Effect.succeed({ previous: "", token: "1.t" }),
     setEpoch: () => Effect.void,
+    ownEpoch: () => Effect.succeed(false),
     expiries: Effect.succeed(""),
     expired: Effect.void,
     save: (name, value) =>

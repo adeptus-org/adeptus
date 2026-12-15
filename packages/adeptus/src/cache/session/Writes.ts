@@ -68,10 +68,13 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     usableUntil: number,
     update: (entry: Entry) => Entry = (entry) => entry,
     reads: ReadonlyMap<string, string> = noReads,
+    stamped?: Readonly<Record<string, string>>,
   ) {
     used(name)
     const entry = update(yield* entryNow(name))
-    const stamps = yield* epochsOf(expiryNames(name, entry.tags))
+    // A load's answer comes with the epochs it was checked against as it landed: read
+    // again here, an expiry another writer made meanwhile would be taken for one it saw.
+    const stamps = stamped ?? (yield* epochsOf(expiryNames(name, entry.tags)))
     const { token } = yield* nextVersion(name)
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.

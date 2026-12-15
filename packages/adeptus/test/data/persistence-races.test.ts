@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Option, Schema, Scope } from "effect"
+import { Deferred, Effect, Fiber, Option, Ref, Schema, Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Store } from "../../src/advanced"
@@ -195,6 +195,39 @@ it("a tag another cache expired while a read checks what memory holds makes that
       yield* other.expire(["catalog"])
       yield* Deferred.succeed(resume, undefined)
       expect((yield* Fiber.join(read)).data).toBe("new")
+    }),
+  ))
+
+it("a load in flight while another cache expires its tag over the same storage is loaded again", () =>
+  run(
+    Effect.gen(function* () {
+      const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
+      const loading = yield* Caches.make
+      const other = yield* Caches.make
+      const database = yield* Ref.make("old")
+      const read = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      let first = true
+      // What the server has, read as the load asks; the first load answers only once the test lets it.
+      const load = Effect.gen(function* () {
+        const data = yield* Ref.get(database)
+        if (first) {
+          first = false
+          yield* Deferred.succeed(read, undefined)
+          yield* Deferred.await(release)
+        }
+        return data
+      })
+      const waiting = yield* Effect.forkChild(loading.read(key.name, { ...tagged, load }))
+      yield* Deferred.await(read)
+      // The server changes, and another cache expires what showed it, before the load lands.
+      yield* Ref.set(database, "new")
+      yield* other.expire(["catalog"])
+      yield* Deferred.succeed(release, undefined)
+      const answered = yield* Fiber.join(waiting)
+      const later = yield* loading.read(key.name, { ...tagged, load })
+      const elsewhere = yield* (yield* Caches.make).read(key.name, { ...tagged, load: Effect.succeed("unread") })
+      expect([answered.data, later.data, elsewhere.data]).toEqual(["new", "new", "new"])
     }),
   ))
 
