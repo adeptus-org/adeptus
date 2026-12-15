@@ -1,6 +1,6 @@
 # Playground
 
-Live demo: [the project catalog on Cloudflare](https://adeptusexamples-playground-demo-dnjudnfpuspaa66d.yo-617.workers.dev/).
+Live demo: [the project catalog on Cloudflare](https://playground.adeptus.run/).
 
 Explore how `@adeptus/core` handles navigation, form actions, caching and session changes in a project catalog. The client and server share the same routes and views. A local API simulates slow requests and failures.
 

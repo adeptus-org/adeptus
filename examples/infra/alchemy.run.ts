@@ -4,6 +4,13 @@ import * as Output from "alchemy/Output"
 import { Effect } from "effect"
 
 const compatibility = { date: "2026-11-16" }
+
+// The public demos' domain (DEMO_DOMAIN=adeptus.run): the documentation site at its
+// apex and each demo on a subdomain one level down, under the zone's own certificate.
+// Unset, every Worker answers on workers.dev only.
+const demoDomain = process.env.DEMO_DOMAIN
+const on = (subdomain?: string) =>
+  demoDomain === undefined ? {} : { domain: subdomain === undefined ? demoDomain : `${subdomain}.${demoDomain}` }
 const assets = { htmlHandling: "none", notFoundHandling: "none", runWorkerFirst: true } as const
 
 // Include the linked framework sources even when the workspace version stays the same.
@@ -27,6 +34,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const docs = yield* Cloudflare.Worker("Docs", {
       compatibility,
+      ...(demoDomain !== undefined && { domain: { name: demoDomain, redirects: [`www.${demoDomain}`] } }),
       assets: {
         directory: "../docs/dist",
         htmlHandling: "drop-trailing-slash",
@@ -37,6 +45,7 @@ export default Alchemy.Stack(
       rootDir: "../market",
       main: "alchemy/worker.ts",
       compatibility,
+      ...on("market"),
       assets,
       memo,
       env: { DB: Cloudflare.D1.Database("Catalog", { migrations: "../market/alchemy/migrations" }) },
@@ -45,6 +54,7 @@ export default Alchemy.Stack(
       rootDir: "../playground",
       main: "cloud/worker.ts",
       compatibility,
+      ...on("playground"),
       assets,
       memo,
       env: { CATALOGS: Cloudflare.DurableObject("CATALOGS", { className: "PlaygroundCatalog", storage: "sqlite" }) },
@@ -52,12 +62,14 @@ export default Alchemy.Stack(
     const api = yield* Cloudflare.Worker("SupplyApi", {
       main: "../supply/cloud/api/worker.ts",
       compatibility,
+      ...on("supply-api"),
       env: { CARTS: Cloudflare.DurableObject("CARTS", { className: "SupplyCart", storage: "sqlite" }) },
     })
     const storefront = yield* Cloudflare.Website.Vite("Supply", {
       rootDir: "../supply",
       main: "cloud/storefront/worker.ts",
       compatibility: { ...compatibility, flags: ["global_fetch_strictly_public", "nodejs_compat"] },
+      ...on("supply"),
       assets,
       memo,
       env: {
