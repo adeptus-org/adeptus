@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import { setImmediate as nextTurn } from "node:timers/promises"
 import { Effect, Exit, Layer, ManagedRuntime, Option, Schema, Scope } from "effect"
 import { Window } from "happy-dom"
-import { Store, Navigation } from "@adeptus/core/advanced"
+import { Navigation, Renderer, Store } from "@adeptus/core/advanced"
 import { Route, Router, Session } from "@adeptus/core"
 import * as Cache from "@adeptus/core/cache"
 
-const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(Cache.memory)), Navigation.layerMemory("https://test.local/"), Session.anonymous))
+const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))), Navigation.layerMemory("https://test.local/"), Session.anonymous, Renderer.headless))
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const detail = Route.define({
   id: "item",

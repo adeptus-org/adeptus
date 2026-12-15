@@ -34,9 +34,9 @@ export const write = async (value) => {
 };
 export const current = (seen) => Effect.runPromise(Effect.gen(function* () {
   const cache = yield* Store.Store;
-  const current = [];
-  for (const token of seen) current.push(yield* cache.isCurrent("shared", token));
-  return { version: yield* cache.version("shared"), current };
+  // A token is current while it is the key's version.
+  const version = yield* cache.version("shared");
+  return { version, current: seen.map((token) => token === version) };
 }).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.localStorage))))));
 `
 const waiters = []
