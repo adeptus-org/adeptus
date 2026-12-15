@@ -15,7 +15,7 @@ export const whenAborted = (signal: AbortSignal, stop: () => void) => {
  * interrupts the one before it, so the latest intention wins. What it starts from a
  * callback of the history runs in the scope's own runtime, and ends with it.
  */
-export const makeRunner = Effect.fnUntraced(function*(handler: NavigationHandler) {
+export const makeRunner = /*#__PURE__*/ Effect.fnUntraced(function*(handler: NavigationHandler) {
   const handle = yield* FiberHandle.make<Decision, never>()
   // Detached from the span they are made under: each navigation starts its own trace.
   const decide = yield* detached(FiberHandle.runtime(handle)<never>())

@@ -14,7 +14,7 @@ export const defectsOf = (state: RouterState<AnyRoute>): ReadonlyArray<{ readonl
 export const event = "adeptus:client-defect"
 
 /** A loader's defect as the development server prints it. */
-export const ClientDefect = Schema.Struct({
+export const ClientDefect = /*#__PURE__*/ Schema.Struct({
   routeId: Schema.String,
   href: Schema.String,
   cause: Schema.String,

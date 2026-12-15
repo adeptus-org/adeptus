@@ -12,7 +12,7 @@ import { SessionInputs } from "./Inputs"
 /** How long an entry nothing uses stays, unless the cache says otherwise. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
 
-const start = Effect.gen(function*() {
+const start = /*#__PURE__*/ Effect.gen(function*() {
   const { state, now, access, readers, retained, locks } = yield* SessionEntries
   const { loads, retention } = yield* SessionInputs
   const durable = yield* SessionStorage
@@ -57,4 +57,4 @@ const start = Effect.gen(function*() {
 })
 
 /** The collector of one session, running until its Scope closes. */
-export const layer = Layer.effectDiscard(start)
+export const layer = /*#__PURE__*/ Layer.effectDiscard(start)

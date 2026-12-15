@@ -20,9 +20,9 @@ interface Binding {
 }
 const published = new WeakMap<Shown, Binding>()
 
-const freezeError = Match.type<Shown>().pipe(
-  Match.tag("Failed", ({ error }) => Object.freeze(error)),
-  Match.orElse(constVoid),
+const freezeError = /*#__PURE__*/ Match.type<Shown>().pipe(
+  /*#__PURE__*/ Match.tag("Failed", ({ error }) => Object.freeze(error)),
+  /*#__PURE__*/ Match.orElse(constVoid),
 )
 
 export const publish = (binding: Binding, state: Shown): Shown => {

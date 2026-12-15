@@ -9,7 +9,7 @@ import type { Loads } from "../loads/Loads"
 const BoundQuery: unique symbol = Symbol("adeptus/RouteQuery")
 
 /** Initial delivery of a deferred query. HTTP freshness and retention apply independently. */
-export const ResourceDelivery = Schema.Literals(["auto", "client", "hydrate-no-store"])
+export const ResourceDelivery = /*#__PURE__*/ Schema.Literals(["auto", "client", "hydrate-no-store"])
 export type ResourceDelivery = typeof ResourceDelivery.Type
 
 /**

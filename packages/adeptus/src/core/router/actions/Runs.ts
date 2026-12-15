@@ -9,7 +9,7 @@ import type { Generation } from "../session/Generations"
 
 export const isPending = (run: ActionRunData) => run.status === "pending"
 
-export const newest = Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
+export const newest = /*#__PURE__*/ Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
 
 /** The runs of one intent on a page, or of one source, that may still be told. */
 export type Told = ReadonlyArray<ActionRunData>
@@ -96,7 +96,7 @@ const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run
 /** The runs each intent on each page, and each source, may still tell, and what the
  * state shows of them: the page's summary and the button's run change together, in
  * one publication. */
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now, publishWith, subscribeDrawer } = yield* ScreenState
   const { generation } = yield* Lifetimes
   // Changed only inside the state's own change, in the same synchronous step as the
@@ -150,6 +150,6 @@ export const make = Effect.fnUntraced(function*() {
 export type Runs = Effect.Success<ReturnType<typeof make>>
 
 /** The action runs the screen shows, by session. */
-export class ActionRuns extends Context.Service<ActionRuns, Runs>()("adeptus/router/ActionRuns") {}
+export class ActionRuns extends /*#__PURE__*/ Context.Service<ActionRuns, Runs>()("adeptus/router/ActionRuns") {}
 
-export const layer = Layer.effect(ActionRuns, make())
+export const layer = /*#__PURE__*/ Layer.effect(ActionRuns, make())

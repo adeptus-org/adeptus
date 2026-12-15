@@ -6,13 +6,13 @@ import { markNoStore, NoStoreSeen, QueryAttempt } from "./ReadPolicy"
 /** The server's Store and HTTP caches have separate reuse policies. The former
  * sends a relative lifetime, or JSON null for a result nobody may retain. */
 export const lifetimeHeader = "x-router-lifetime"
-export const lifetimeJson = Schema.fromJsonString(Schema.toCodecJson(Schema.NullOr(Lifetime)))
-const decodeLifetime = Schema.decodeUnknownEffect(lifetimeJson)
-const decodeAge = Schema.decodeUnknownOption(Seconds)
+export const lifetimeJson = /*#__PURE__*/ Schema.fromJsonString(/*#__PURE__*/ Schema.toCodecJson(/*#__PURE__*/ Schema.NullOr(Lifetime)))
+const decodeLifetime = /*#__PURE__*/ Schema.decodeUnknownEffect(lifetimeJson)
+const decodeAge = /*#__PURE__*/ Schema.decodeUnknownOption(Seconds)
 
 /** Charge elapsed request time and intermediary Age once, without assuming that
  * the two clocks agree. Even an intermediary can tighten the policy to no-store. */
-export const restrictLifetime = Effect.fnUntraced(function*(headers: Headers, started: bigint) {
+export const restrictLifetime = /*#__PURE__*/ Effect.fnUntraced(function*(headers: Headers, started: bigint) {
   const lifetime = yield* decodeLifetime(headers.get(lifetimeHeader))
   const age = Option.getOrElse(decodeAge(headers.get("age")), () => 0) * 1000
   const elapsed = Number((yield* Clock.currentTimeNanos) - started) / 1_000_000 + age

@@ -88,7 +88,7 @@ export interface ServerEntry {
   readonly dispose: () => Promise<void>
 }
 
-const defaults = Layer.merge(Session.anonymous, Templates.layer)
+const defaults = /*#__PURE__*/ Layer.merge(Session.anonymous, Templates.layer)
 
 /** The document shell a refused form's page is drawn in, read only when one is: none
  * when the host gives no template, or one without the marks a document needs. */

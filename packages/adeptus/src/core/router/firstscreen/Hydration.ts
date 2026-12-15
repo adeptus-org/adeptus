@@ -34,7 +34,7 @@ const forClient = (payload: Hydrate): Hydrate => {
 // What a server's render shipped for the first screen: each entry its layouts and
 // page read, decoded with its own query, goes in the store as the network's answer.
 // One of another key, query or shape is left out, and loaded as it would be.
-export const make = Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>, chain: Option.Option<Chain>) {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(hydrate: Option.Option<Hydrate>, chain: Option.Option<Chain>) {
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
   const { initialUrl } = yield* EngineConfig

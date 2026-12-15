@@ -14,7 +14,7 @@ export const filesIn = (dir: string): ReadonlyArray<string> =>
 
 /** The modules of a folder that are pieces: those that declare a service. */
 export const piecesIn = (dir: string): ReadonlySet<string> =>
-  new Set(filesIn(dir).filter((file) => /extends Context\.Service</.test(readFileSync(file, "utf8"))))
+  new Set(filesIn(dir).filter((file) => /extends (?:\/\*#__PURE__\*\/ )?Context\.Service</.test(readFileSync(file, "utf8"))))
 
 interface Imported {
   readonly from: string

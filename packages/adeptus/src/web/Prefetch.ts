@@ -15,10 +15,10 @@ import { isElement } from "../renderer/Nodes"
  * already is answered by the store while it is fresh, and a load given up goes on for
  * the store's grace period, which the click joins.
  */
-export const PrefetchMode = Schema.Literals(["intent", "viewport", "none"])
+export const PrefetchMode = /*#__PURE__*/ Schema.Literals(["intent", "viewport", "none"])
 export type PrefetchMode = typeof PrefetchMode.Type
 
-const modeIn = Schema.decodeUnknownOption(PrefetchMode)
+const modeIn = /*#__PURE__*/ Schema.decodeUnknownOption(PrefetchMode)
 
 /** How long the pointer rests on a link before its destination is warmed: a pointer
  * passing over it on its way elsewhere warms nothing. */
@@ -42,7 +42,7 @@ const hrefOf = (link: HTMLAnchorElement) => link.getAttribute("href") ?? ""
 /** Warms the destinations of the links drawn under `root`, as each link or the app's
  * default says, for as long as the scope lasts. One warming per address and mode at a
  * time, each told apart by its address. */
-export const install = Effect.fnUntraced(function*(
+export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
   root: HTMLElement,
   preload: (href: string) => Effect.Effect<void>,
   fallback: PrefetchMode,

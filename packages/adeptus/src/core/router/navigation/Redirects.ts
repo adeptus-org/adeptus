@@ -39,7 +39,7 @@ export interface Redirects {
   readonly firstRedirect: () => Option.Option<FirstRedirect>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { claims, server: render } = yield* EngineConfig
   /** Where a guard or loader led the document's first screen instead, if one did: read
    * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
@@ -90,6 +90,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** How a guard's redirect leads elsewhere. */
-export class Redirecting extends Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}
+export class Redirecting extends /*#__PURE__*/ Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}
 
-export const layer = Layer.effect(Redirecting, make())
+export const layer = /*#__PURE__*/ Layer.effect(Redirecting, make())

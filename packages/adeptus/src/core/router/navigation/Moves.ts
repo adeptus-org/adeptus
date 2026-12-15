@@ -17,7 +17,7 @@ export interface Moves {
   readonly navigateFragment: (url: URL, history: "auto" | "push" | "replace") => Effect.Effect<Committed, NavigationAborted>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { fork, abortAttempt } = yield* NavigationOperations
   const backend = yield* Navigation
 
@@ -40,6 +40,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** What the router asks the history to move to. */
-export class HistoryMoves extends Context.Service<HistoryMoves, Moves>()("adeptus/router/HistoryMoves") {}
+export class HistoryMoves extends /*#__PURE__*/ Context.Service<HistoryMoves, Moves>()("adeptus/router/HistoryMoves") {}
 
-export const layer = Layer.effect(HistoryMoves, make())
+export const layer = /*#__PURE__*/ Layer.effect(HistoryMoves, make())

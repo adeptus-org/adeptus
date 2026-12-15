@@ -21,10 +21,10 @@ import { postedOf } from "./Submissions"
 // router to decide, held as the commit mode says, or left to the browser.
 
 /** The listener's pieces, each from its layer: built when it starts listening, only here. */
-const pieces = Layer.mergeAll(Native.layer, Emulated.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(Attempts.layer, CommitDrawing.layer)),
-  Layer.provideMerge(Scroll.layer),
-  Layer.provideMerge(Inputs.runnerLayer),
+const pieces = /*#__PURE__*/ Layer.mergeAll(Native.layer, Emulated.layer).pipe(
+  /*#__PURE__*/ Layer.provideMerge(/*#__PURE__*/ Layer.mergeAll(Attempts.layer, CommitDrawing.layer)),
+  /*#__PURE__*/ Layer.provideMerge(Scroll.layer),
+  /*#__PURE__*/ Layer.provideMerge(Inputs.runnerLayer),
 )
 
 export const listen = (deps: {

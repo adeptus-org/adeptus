@@ -21,6 +21,6 @@ export interface RecordedAnswers {
 
 export const none: RecordedAnswers = { next: () => Option.none() }
 
-export const RecordedAnswers = Context.Reference<RecordedAnswers>("adeptus/RecordedAnswers", {
+export const RecordedAnswers = /*#__PURE__*/ Context.Reference<RecordedAnswers>("adeptus/RecordedAnswers", {
   defaultValue: () => none,
 })

@@ -12,7 +12,7 @@ import { CommitDrawing } from "./CommitDrawing"
 // The native deferred commit: the browser holds the URL while the precommit handler
 // decides, and its handler draws what was decided.
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { claims, handler } = yield* ListenerInputs
   const { runner, handle } = yield* HistoryRunner
   const attempts = yield* HeldAttempts
@@ -80,6 +80,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** The native deferred commit: the browser holds the URL while the router decides. */
-export class NativeCommits extends Context.Service<NativeCommits, { readonly hold: Effect.Success<ReturnType<typeof make>> }>()("adeptus/navigation/browser/NativeCommits") {}
+export class NativeCommits extends /*#__PURE__*/ Context.Service<NativeCommits, { readonly hold: Effect.Success<ReturnType<typeof make>> }>()("adeptus/navigation/browser/NativeCommits") {}
 
-export const layer = Layer.effect(NativeCommits, Effect.map(make(), (hold) => ({ hold })))
+export const layer = /*#__PURE__*/ Layer.effect(NativeCommits, /*#__PURE__*/ Effect.map(make(), (hold) => ({ hold })))

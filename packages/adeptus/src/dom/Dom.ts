@@ -11,7 +11,7 @@ import { Context, Layer } from "effect"
  * Outlet.mount(router, root, views, options).pipe(Effect.provide(Dom.layer({ document, base: () => url })))
  * ```
  */
-export class Dom extends Context.Service<Dom, {
+export class Dom extends /*#__PURE__*/ Context.Service<Dom, {
   /** The document every view is handed (`ViewTools.document`), and the one the
    * transitions run in. */
   readonly document: Document

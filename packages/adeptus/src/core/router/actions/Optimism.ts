@@ -31,7 +31,7 @@ const settling: { readonly [How in Settle]: (changes: ReadonlyArray<Change>, id:
 /** The changes applied in order over a base. Each is the app's function, and may throw. */
 const compose = (base: unknown, changes: ReadonlyArray<Change>) => Arr.reduce(changes, base, (data, { change }) => change(data))
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { redraw } = yield* ScreenResources
   const { state } = yield* PendingChanges
@@ -151,11 +151,11 @@ export const make = Effect.fnUntraced(function*() {
 type Optimism = Effect.Success<ReturnType<typeof make>>
 
 /** The optimistic changes an action shows over the screen, until its answer arrives. */
-export class OptimisticChanges extends Context.Service<OptimisticChanges, Pick<Optimism, "apply" | "settle">>()("adeptus/router/OptimisticChanges") {}
+export class OptimisticChanges extends /*#__PURE__*/ Context.Service<OptimisticChanges, Pick<Optimism, "apply" | "settle">>()("adeptus/router/OptimisticChanges") {}
 
 /** A screen just drawn catching up with the changes still pending. */
-export class PendingCatchUp extends Context.Service<PendingCatchUp, Pick<Optimism, "catchUp">>()("adeptus/router/PendingCatchUp") {}
+export class PendingCatchUp extends /*#__PURE__*/ Context.Service<PendingCatchUp, Pick<Optimism, "catchUp">>()("adeptus/router/PendingCatchUp") {}
 
 /** Both views of one set of overlays, under one lock: made once. */
-export const layer = Layer.effectContext(Effect.map(make(), ({ apply, settle, catchUp }) =>
+export const layer = /*#__PURE__*/ Layer.effectContext(/*#__PURE__*/ Effect.map(make(), ({ apply, settle, catchUp }) =>
   Context.make(OptimisticChanges, { apply, settle }).pipe(Context.add(PendingCatchUp, { catchUp }))))

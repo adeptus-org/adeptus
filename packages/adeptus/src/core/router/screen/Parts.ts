@@ -14,7 +14,7 @@ type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params"
 export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) =>
   a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped &&
   (!a.scoped || sameAddress(a, b))
-export const sameLayouts = Arr.makeEquivalence(sameLayout)
+export const sameLayouts = /*#__PURE__*/ Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */
 export const pageOf = (screen: ScreenData): Option.Option<ReadyData> => Option.liftPredicate(screen, Screen.guards.Ready)

@@ -9,10 +9,10 @@ import type { ServerPayload } from "../core/ServerPayload"
  */
 
 /** A public config could not be read or decoded on the client. */
-export class InvalidPublicConfig extends Schema.TaggedError<InvalidPublicConfig>()("InvalidPublicConfig", {
+export class InvalidPublicConfig extends /*#__PURE__*/ Schema.TaggedError<InvalidPublicConfig>()("InvalidPublicConfig", {
   key: Schema.String,
-  reason: Schema.Literals(["Missing", "DecodeFailed"]),
-  issue: Schema.optional(Schema.String),
+  reason: /*#__PURE__*/ Schema.Literals(["Missing", "DecodeFailed"]),
+  issue: /*#__PURE__*/ Schema.optional(Schema.String),
 }) {
   override get message() {
     return this.reason === "Missing"

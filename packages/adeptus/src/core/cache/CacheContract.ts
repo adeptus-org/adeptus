@@ -15,35 +15,35 @@ export const cacheFailureOwner: unique symbol = Symbol("adeptus/cache/failureOwn
 
 /** A key's version: a count and a random part, one per write, so two tabs that read
  * the same count still write different versions. "" when none was written. */
-export const VersionToken = Schema.String.check(Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
+export const VersionToken = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
 export type VersionToken = typeof VersionToken.Type
 /** A version token read as its parts: how many writes it counts, and the random
  * mark that tells two writes with the same count apart. "" (never written) is none. */
 export const CountedVersion = VersionToken.pipe(
-  Schema.decodeTo(Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String])),
+  /*#__PURE__*/ Schema.decodeTo(/*#__PURE__*/ Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String])),
 )
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
  * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a
  * reload or in another tab. The last two are loaded again behind what they show. */
-export const CacheSource = Schema.Literals(["network", "cache", "stale-cache", "stored"])
+export const CacheSource = /*#__PURE__*/ Schema.Literals(["network", "cache", "stale-cache", "stored"])
 export type CacheSource = typeof CacheSource.Type
 
 /** Milliseconds a value stays fresh: a finite number on the wire, or `null` for `Infinity`
  * (fresh until explicitly invalidated), because JSON cannot represent `Infinity`. */
-const FreshFor = Schema.NullOr(Schema.Finite).pipe(
-  Schema.decodeTo(Schema.Number, {
-    decode: SchemaGetter.transform((value) => (value === null ? Number.POSITIVE_INFINITY : value)),
-    encode: SchemaGetter.transform((value) => (value === Number.POSITIVE_INFINITY ? null : value)),
+const FreshFor = /*#__PURE__*/ Schema.NullOr(Schema.Finite).pipe(
+  /*#__PURE__*/ Schema.decodeTo(Schema.Number, {
+    decode: /*#__PURE__*/ SchemaGetter.transform((value) => (value === null ? Number.POSITIVE_INFINITY : value)),
+    encode: /*#__PURE__*/ SchemaGetter.transform((value) => (value === Number.POSITIVE_INFINITY ? null : value)),
   }),
 )
 
 /** How much longer a value is fresh, and may be drawn at all (`null`: as long as
  * nothing replaces it), in milliseconds from when it is told: relative, so two
  * machines' clocks never have to agree. */
-export const Lifetime = Schema.Struct({
+export const Lifetime = /*#__PURE__*/ Schema.Struct({
   freshFor: FreshFor,
-  usableFor: Schema.NullOr(Schema.Finite),
+  usableFor: /*#__PURE__*/ Schema.NullOr(Schema.Finite),
 })
 export type Lifetime = typeof Lifetime.Type
 
@@ -59,11 +59,11 @@ export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifeti
   }
 }
 
-export const CacheRead = Schema.Struct({
+export const CacheRead = /*#__PURE__*/ Schema.Struct({
   data: Schema.Unknown,
   source: CacheSource,
   /** Store reads always carry a revision. A projected or restored screen may lack one. */
-  version: Schema.optional(Schema.String),
+  version: /*#__PURE__*/ Schema.optional(Schema.String),
   /** Whether the cache keeps it for later reads: false for a one-shot response, and
    * for every answer of a cache that keeps nothing. */
   keep: Schema.Boolean,
@@ -77,11 +77,11 @@ export const CacheRead = Schema.Struct({
    * it wherever the answer is composed, written or sent (`remainingAt`). */
   at: Schema.Number,
   /** The keys this answer was built from, as its load said. */
-  builtFrom: Schema.Array(Schema.String),
+  builtFrom: /*#__PURE__*/ Schema.Array(Schema.String),
   /** The exact inputs observed by a one-shot read, including any known indirect
    * inputs. When omitted its direct dependencies are the observations. The SSR
    * boundary chooses which keys may be disclosed and which travel as query names. */
-  inputs: Schema.optionalKey(Schema.Array(Schema.String)),
+  inputs: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 export type CacheRead = typeof CacheRead.Type
 export const inputsOfRead = (answer: Pick<CacheRead, "inputs" | "builtFrom">): ReadonlyArray<string> =>
@@ -90,23 +90,23 @@ export const inputsOfRead = (answer: Pick<CacheRead, "inputs" | "builtFrom">): R
 export type Codec = Schema.Codec<unknown, unknown>
 
 /** A committed value's version and absolute reuse deadline on this device. */
-export const SnapshotStamp = Schema.Struct({
+export const SnapshotStamp = /*#__PURE__*/ Schema.Struct({
   version: VersionToken,
-  usableUntil: Schema.NullOr(Schema.Number),
-  epochs: Schema.Record(Schema.String, VersionToken),
+  usableUntil: /*#__PURE__*/ Schema.NullOr(Schema.Number),
+  epochs: /*#__PURE__*/ Schema.Record(Schema.String, VersionToken),
 })
 export type SnapshotStamp = typeof SnapshotStamp.Type
 
 /** How a read goes, as data: how long what it holds is fresh, and whether to load
  * anyway. */
-export const ReadTiming = Schema.Struct({
+export const ReadTiming = /*#__PURE__*/ Schema.Struct({
   staleMillis: Schema.Number,
   force: Schema.Boolean,
 })
 export type ReadTiming = typeof ReadTiming.Type
 
 /** A shared load failed and the reader has no schema proving that failure is its own. */
-export class IncompatibleLoadFailure extends Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
+export class IncompatibleLoadFailure extends /*#__PURE__*/ Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
 
 /** A load a read started with its own services, as the read sees it. */
 export interface LentLoad {
@@ -138,10 +138,10 @@ export interface ReadOptions extends ReadTiming {
 
 /** The keys made old together. The router reloads the visible keys in either
  * kind of batch. An explicit expiry also forces HTTP revalidation. */
-export const ExpiryBatch = Schema.Struct({
-  cause: Schema.Literals(["explicit", "dependency"]),
+export const ExpiryBatch = /*#__PURE__*/ Schema.Struct({
+  cause: /*#__PURE__*/ Schema.Literals(["explicit", "dependency"]),
   // Explicit invalidation also carries tags and query families with no entry.
-  keys: Schema.Array(Schema.String),
+  keys: /*#__PURE__*/ Schema.Array(Schema.String),
 })
 export type ExpiryBatch = typeof ExpiryBatch.Type
 

@@ -15,7 +15,7 @@ import { SessionWrites } from "./Writes"
 /** How many times a load made old in flight starts again before it settles for its answer. */
 export const MAX_RELOADS = 3
 
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const entries = yield* SessionEntries
   const writes = yield* SessionWrites
   const { state, now, peekEntry, answering, readsCurrent } = entries
@@ -113,6 +113,6 @@ export interface Landings {
   readonly commit: Effect.Success<typeof make>
 }
 
-export class SessionLandings extends Context.Service<SessionLandings, Landings>()("adeptus/cache/SessionLandings") {}
+export class SessionLandings extends /*#__PURE__*/ Context.Service<SessionLandings, Landings>()("adeptus/cache/SessionLandings") {}
 
-export const layer = Layer.effect(SessionLandings, Effect.map(make, (commit) => ({ commit })))
+export const layer = /*#__PURE__*/ Layer.effect(SessionLandings, /*#__PURE__*/ Effect.map(make, (commit) => ({ commit })))

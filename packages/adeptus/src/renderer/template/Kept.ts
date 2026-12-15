@@ -104,6 +104,6 @@ export type Kept = ReturnType<typeof make>
 /** What the mount a template is drawn for keeps, given to its components through the
  * services they are drawn with. None for a template drawn apart from a mount (a server's
  * render, a test, an inspector's preview). */
-export const KeptDrawing = Context.Reference<Option.Option<Kept>>("adeptus/template/KeptDrawing", {
+export const KeptDrawing = /*#__PURE__*/ Context.Reference<Option.Option<Kept>>("adeptus/template/KeptDrawing", {
   defaultValue: Option.none,
 })

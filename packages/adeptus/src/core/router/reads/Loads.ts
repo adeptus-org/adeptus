@@ -32,7 +32,7 @@ export interface Loads {
 
 /** Reads a route's data and its resources' keys through the store, each load with its
  * level's services and the scopes it borrows held until it ends. */
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const store = yield* fromPorts
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
@@ -187,7 +187,7 @@ export const make = Effect.gen(function*() {
 
 /** How the engine reads a key or an address through the store: the one piece that runs
  * the app's loaders, with their services, built for this router only. */
-export class KeyReads extends Context.Service<KeyReads, Loads>()("adeptus/router/KeyReads") {}
+export class KeyReads extends /*#__PURE__*/ Context.Service<KeyReads, Loads>()("adeptus/router/KeyReads") {}
 
 /** Every read through this router's store, with the services of its branch. */
-export const layer = Layer.effect(KeyReads, make)
+export const layer = /*#__PURE__*/ Layer.effect(KeyReads, make)

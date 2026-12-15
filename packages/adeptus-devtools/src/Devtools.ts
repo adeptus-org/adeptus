@@ -439,10 +439,11 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
     // Sanitize before retention, live delivery, MCP and pop-out history.
     const sinks = Journal.fanout({ enabled: true, record: event => kept.record(withoutActionFields(event)) },
       ...Option.toArray(Option.fromUndefinedOr(options.also)))
-    const journal: Journal.RouterJournal = { enabled: sinks.enabled, record: sinks.record, actionTimings: options.actionTimings === true }
+    const journal: Journal.RouterJournal = { enabled: sinks.enabled, record: sinks.record, shipped: Journal.decodeShipped, actionTimings: options.actionTimings === true }
     const inspector: Inspector.RouterInspector = {
       enabled: true,
       measurements: Inspector.measurements,
+      inspection: Inspector.inspection,
       attach: (handle) =>
         Effect.acquireRelease(
           Effect.sync(() => {

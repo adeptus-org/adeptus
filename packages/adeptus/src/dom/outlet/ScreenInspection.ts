@@ -11,6 +11,6 @@ export interface ScreenInspection {
   ) => OutletMetrics & { readonly reset: () => void; readonly dispose: () => void }
 }
 
-export const ScreenInspection = Context.Reference<ScreenInspection | undefined>("adeptus/dom/ScreenInspection", {
+export const ScreenInspection = /*#__PURE__*/ Context.Reference<ScreenInspection | undefined>("adeptus/dom/ScreenInspection", {
   defaultValue: () => undefined,
 })
