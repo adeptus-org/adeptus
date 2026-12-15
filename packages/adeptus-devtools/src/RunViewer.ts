@@ -1,3 +1,11 @@
+/**
+ * The viewer of a headless run: a read-only panel that follows a run the dev server
+ * keeps.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Effect, Option, Schema } from "effect"
 import * as Controls from "./Controls"
 import * as Panel from "./Panel"
@@ -5,7 +13,16 @@ import { RunPage } from "./RunProtocol"
 
 const decode = Schema.decodeUnknownOption(Schema.toCodecJson(RunPage))
 
-/** The viewer only needs the public run ID. The producer's bearer token never enters the page. */
+/**
+ * Mounts a read-only panel in `document` that polls the bridge's `runs` endpoint,
+ * relative to the page, for the run `runId` and shows its events.
+ *
+ * It polls every 500 ms until the scope closes. The viewer only needs the public run ID.
+ * The producer's bearer token never enters the page.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const mount = Effect.fnUntraced(function* (document: Document, runId: string) {
   const panel = yield* Panel.mount(
     document,

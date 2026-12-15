@@ -13,6 +13,13 @@ import * as Rows from "./Rows"
 import { DevtoolsStore } from "./Store"
 import { timelineWindow } from "./TimelineModel"
 
+/**
+ * One row of the recording: the event it shows or the group it heads, and its place
+ * in the journal.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface TimelineEntry {
   /** Stable across retention shifts, even for transport samples sharing seq and at. */
   readonly captureId?: number | undefined
@@ -72,6 +79,9 @@ const pushedOut = <A>(previous: BoundedLog<A>, next: BoundedLog<A>, added: numbe
 /**
  * The recording: the router events a panel keeps, the rows it draws of them, how
  * it filters and groups them, and travel through them.
+ *
+ * @since 0.2.0
+ * @category DevTools
  */
 export interface TimelineShape {
   /** The latest rows, the latest events: each batch appends to them without copying what they keep. */
@@ -359,6 +369,12 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   })
 })
 
+/**
+ * The recording of a panel as a service.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export class Timeline extends Context.Service<Timeline, TimelineShape>()("adeptus-devtools/Timeline") {
   /** Keeps the latest `size` events and rows. */
   static readonly layer = (options: { readonly size: number }): Layer.Layer<Timeline, never, DevtoolsStore> =>
