@@ -34,6 +34,7 @@ Adeptus is pre-1.0. Until 1.0:
 - `Query.Service` takes `placeholder`, like `Query.define`. A query whose error includes `Query.TransportError` can be an endpoint with only its `path`.
 - `Cache.memoryWith({ idleTime })` sets how long the memory cache keeps an entry nothing uses (five minutes with `Cache.memory`).
 - `adeptus sync` writes `src/.adeptus/client.check.ts`: `tsc` reports a service the browser reads that neither `client.provide` nor the exported endpoints supply.
+- `startSsr` takes `host`, the address it listens on (every interface unless set). On macOS a listener on every interface can share its port with another process listening on `127.0.0.1`, which then answers the connections to that address: give the address your clients dial.
 - Documents wait at most `firstScreenTimeout` (30 seconds) for their first screen and answer 504 after it. The Node server's `close` waits at most `shutdownTimeout` (10 seconds) for open responses.
 - `@adeptus/ui`: every control has `local` beside `make`; callbacks and actions may return an Effect, which the control runs; `Toast` shows toasts as Effects and `Toast.track` follows an Effect; a part can be drawn as another element of the same meaning with `as`.
 - In development, loader defects shown in the browser are also printed in the terminal and Vite's error overlay, and server stack traces point at the source.

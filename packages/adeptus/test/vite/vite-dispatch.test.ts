@@ -37,7 +37,7 @@ const fixture = async () => {
 
 const serve = async (root: string, mode: "dev" | "preview" | "node", options: RouterPluginOptions = {}) => {
   if (mode === "node") {
-    const server = await startSsr({ root, port: 0 })
+    const server = await startSsr({ root, port: 0, host: "127.0.0.1" })
     return { origin: "http://127.0.0.1:" + server.port, close: server.close }
   }
   const listen = { host: "127.0.0.1", port: 0 }

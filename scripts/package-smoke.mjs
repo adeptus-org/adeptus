@@ -128,7 +128,7 @@ try {
     `
     import assert from "node:assert/strict"
     import { startSsr } from "${manifest.name}/vite"
-    const server = await startSsr({ root: process.cwd(), port: 0 })
+    const server = await startSsr({ root: process.cwd(), port: 0, host: "127.0.0.1" })
     try {
       const response = await fetch("http://127.0.0.1:" + server.port + "/products/a")
       assert.equal(response.status, 200)

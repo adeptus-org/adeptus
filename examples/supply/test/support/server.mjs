@@ -38,6 +38,6 @@ async function startBuilt() {
 export async function startSupply({ production = false } = {}) {
   if (production) return startBuilt()
   // The product images belong to the entry, as in `vp dev`, before Vite's public files.
-  const server = await startSsr({ root, port: 0, apiPrefixes: ["/api", "/_data", "/art"] })
+  const server = await startSsr({ root, port: 0, host: "127.0.0.1", apiPrefixes: ["/api", "/_data", "/art"] })
   return { origin: "http://127.0.0.1:" + server.port, close: server.close }
 }
