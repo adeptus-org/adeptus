@@ -1,4 +1,4 @@
-import { timeInput, type TimeInputOptions } from "@ui-sdk/core/time-input"
+import { timeInput, type TimeInputOptions as SdkTimeInputOptions } from "@ui-sdk/core/time-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -80,4 +80,14 @@ export const TimeInput = {
   ...timeInputParts,
 } as const
 
-export type { TimeInputOptions }
+/**
+ * The options of the `timeInput` primitive from `@ui-sdk/core/time-input`, which
+ * `TimeInput.make` and `TimeInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TimeInputOptions = SdkTimeInputOptions

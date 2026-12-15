@@ -1,4 +1,10 @@
-import { field, type FieldOptions, fieldGroup, fieldSet, type FieldSetOptions } from "@ui-sdk/core/field"
+import {
+  field,
+  type FieldOptions as SdkFieldOptions,
+  fieldGroup,
+  fieldSet,
+  type FieldSetOptions as SdkFieldSetOptions,
+} from "@ui-sdk/core/field"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -227,4 +233,26 @@ export const FieldSet = {
   ...fieldSetParts,
 } as const
 
-export type { FieldOptions, FieldSetOptions }
+/**
+ * The options of the `field` primitive from `@ui-sdk/core/field`, which
+ * `Field.make` and `Field.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type FieldOptions = SdkFieldOptions
+
+/**
+ * The options of the `fieldSet` primitive from `@ui-sdk/core/field`, which
+ * `FieldSet.make` and `FieldSet.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type FieldSetOptions = SdkFieldSetOptions

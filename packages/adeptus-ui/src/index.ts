@@ -1,4 +1,17 @@
-export { definePrimitive } from "@ui-sdk/core"
+import { definePrimitive as sdkDefinePrimitive } from "@ui-sdk/core"
+
+/**
+ * Defines a headless primitive from `@ui-sdk/core`: its options, state, api and slots,
+ * without markup.
+ *
+ * Pass the result to `createParts` for its parts, and to `makePrimitive` or `localPrimitive`
+ * for a handle that draws them. The SDK's `definePrimitive` documents the definition, and
+ * `node_modules/@ui-sdk/core/docs/core.md` walks through one.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
+export const definePrimitive: typeof sdkDefinePrimitive = sdkDefinePrimitive
 export {
   createParts,
   heading,

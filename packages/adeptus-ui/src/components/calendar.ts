@@ -1,4 +1,4 @@
-import { calendar, type CalendarOptions } from "@ui-sdk/core/calendar"
+import { calendar, type CalendarOptions as SdkCalendarOptions } from "@ui-sdk/core/calendar"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -100,4 +100,14 @@ export const Calendar = {
   ...calendarParts,
 } as const
 
-export type { CalendarOptions }
+/**
+ * The options of the `calendar` primitive from `@ui-sdk/core/calendar`, which
+ * `Calendar.make` and `Calendar.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CalendarOptions = SdkCalendarOptions

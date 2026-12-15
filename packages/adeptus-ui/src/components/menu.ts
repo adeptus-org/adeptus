@@ -1,4 +1,4 @@
-import { menu, type MenuOptions } from "@ui-sdk/core/menu"
+import { menu, type MenuOptions as SdkMenuOptions } from "@ui-sdk/core/menu"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -94,6 +94,31 @@ export const Menu = {
    */
   local: (options: PrimitiveInit<MenuOptions>) => localPrimitive(menu, options),
   ...menuParts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Arrow: menuParts.Arrow,
+  /** @since 0.2.0 */
+  CheckboxItem: menuParts.CheckboxItem,
+  /** @since 0.2.0 */
+  ContextTrigger: menuParts.ContextTrigger,
+  /** @since 0.2.0 */
+  ItemIcon: menuParts.ItemIcon,
+  /** @since 0.2.0 */
+  ItemIndicator: menuParts.ItemIndicator,
+  /** @since 0.2.0 */
+  RadioGroup: menuParts.RadioGroup,
+  /** @since 0.2.0 */
+  RadioItem: menuParts.RadioItem,
 } as const
 
-export type { MenuOptions }
+/**
+ * The options of the `menu` primitive from `@ui-sdk/core/menu`, which
+ * `Menu.make` and `Menu.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type MenuOptions = SdkMenuOptions

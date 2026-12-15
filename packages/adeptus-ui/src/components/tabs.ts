@@ -1,5 +1,5 @@
 import { tabsIndicator } from "@ui-sdk/core/renderer"
-import { tabs, type TabsOptions } from "@ui-sdk/core/tabs"
+import { tabs, type TabsOptions as SdkTabsOptions } from "@ui-sdk/core/tabs"
 import { Effect } from "effect"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
@@ -93,6 +93,19 @@ export const Tabs = {
     return handle
   },
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  TabIcon: parts.TabIcon,
 } as const
 
-export type { TabsOptions }
+/**
+ * The options of the `tabs` primitive from `@ui-sdk/core/tabs`, which
+ * `Tabs.make` and `Tabs.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TabsOptions<T extends string = string> = SdkTabsOptions<T>

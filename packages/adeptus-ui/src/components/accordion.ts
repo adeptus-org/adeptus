@@ -1,4 +1,4 @@
-import { accordion, type AccordionOptions } from "@ui-sdk/core/accordion"
+import { accordion, type AccordionOptions as SdkAccordionOptions } from "@ui-sdk/core/accordion"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -84,4 +84,14 @@ export const Accordion = {
   ...parts,
 } as const
 
-export type { AccordionOptions }
+/**
+ * The options of the `accordion` primitive from `@ui-sdk/core/accordion`, which
+ * `Accordion.make` and `Accordion.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type AccordionOptions<T extends string = string> = SdkAccordionOptions<T>

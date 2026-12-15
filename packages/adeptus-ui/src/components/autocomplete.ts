@@ -1,4 +1,4 @@
-import { autocomplete, type AutocompleteOptions } from "@ui-sdk/core/autocomplete"
+import { autocomplete, type AutocompleteOptions as SdkAutocompleteOptions } from "@ui-sdk/core/autocomplete"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -102,4 +102,14 @@ export const Autocomplete = {
   ...autocompleteParts,
 } as const
 
-export type { AutocompleteOptions }
+/**
+ * The options of the `autocomplete` primitive from `@ui-sdk/core/autocomplete`, which
+ * `Autocomplete.make` and `Autocomplete.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type AutocompleteOptions = SdkAutocompleteOptions

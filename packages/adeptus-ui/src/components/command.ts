@@ -1,4 +1,4 @@
-import { command, type CommandOptions } from "@ui-sdk/core/command"
+import { command, type CommandOptions as SdkCommandOptions } from "@ui-sdk/core/command"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -94,4 +94,14 @@ export const Command = {
   ...commandParts,
 } as const
 
-export type { CommandOptions }
+/**
+ * The options of the `command` primitive from `@ui-sdk/core/command`, which
+ * `Command.make` and `Command.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CommandOptions = SdkCommandOptions

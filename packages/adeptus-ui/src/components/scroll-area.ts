@@ -1,4 +1,4 @@
-import { scrollArea, type ScrollAreaOptions } from "@ui-sdk/core/scroll-area"
+import { scrollArea, type ScrollAreaOptions as SdkScrollAreaOptions } from "@ui-sdk/core/scroll-area"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -80,4 +80,14 @@ export const ScrollArea = {
   ...scrollAreaParts,
 } as const
 
-export type { ScrollAreaOptions }
+/**
+ * The options of the `scrollArea` primitive from `@ui-sdk/core/scroll-area`, which
+ * `ScrollArea.make` and `ScrollArea.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ScrollAreaOptions = SdkScrollAreaOptions

@@ -1,4 +1,4 @@
-import { navigationMenu, type NavigationMenuOptions } from "@ui-sdk/core/navigation-menu"
+import { navigationMenu, type NavigationMenuOptions as SdkNavigationMenuOptions } from "@ui-sdk/core/navigation-menu"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -92,4 +92,14 @@ export const NavigationMenu = {
   ...navigationMenuParts,
 } as const
 
-export type { NavigationMenuOptions }
+/**
+ * The options of the `navigationMenu` primitive from `@ui-sdk/core/navigation-menu`, which
+ * `NavigationMenu.make` and `NavigationMenu.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type NavigationMenuOptions<T extends string = string> = SdkNavigationMenuOptions<T>
