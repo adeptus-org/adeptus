@@ -1,6 +1,13 @@
 import { field, type FieldOptions, fieldGroup, fieldSet, type FieldSetOptions } from "@ui-sdk/core/field"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
+/**
+ * The handle `Field.make` returns. Parts take it, or a `Field.local` handle, as their second
+ * argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type FieldHandle = PrimitiveHandle<typeof field>
 
 const fieldParts = createParts(field, {
@@ -11,26 +18,147 @@ const fieldParts = createParts(field, {
   control: "div",
 })
 
+/**
+ * A form field that ties a label, a description and an error message to its control.
+ *
+ * `Label` labels `Control`, which wraps the control and carries `aria-labelledby` and
+ * `aria-describedby`, and `Error` shows the validation message. `name`, `disabled` and
+ * `invalid` apply to the control inside. It has no input of its own: the control inside
+ * submits.
+ *
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ * import { Field } from "@adeptus/ui/field"
+ * import { Input } from "@adeptus/ui/input"
+ *
+ * export const Email = Page.component({
+ *   state: () => ({ field: Field.local({ id: "email-field", name: "email" }), input: Input.local({ id: "email" }) }),
+ * }, (_, __, ui) => {
+ *   const { field, input } = ui.state.value
+ *   return field.render({}, () => Field.Root(ui, field, {},
+ *     Field.Label(ui, field, {}, "Email"),
+ *     Field.Control(ui, field, {}, input.render({}, () => Input.Root(ui, input, { attrs: { type: "email", required: true } }))),
+ *     Field.Description(ui, field, {}, "We never share it."),
+ *     Field.Error(ui, field, {}, "Enter a valid email.")))
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const Field = {
+  /**
+   * The `@ui-sdk/core` primitive behind the field: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: field,
+  /**
+   * Creates a field that lives as long as the current `Scope`, for a layer or a service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<FieldOptions>) => makePrimitive(field, options),
+  /**
+   * Creates a field owned by one `Page.component`: allocate it in the component's `state` and
+   * draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<FieldOptions>) => localPrimitive(field, options),
   ...fieldParts,
 } as const
 
+/**
+ * The handle `FieldGroup.make` returns. Parts take it, or a `FieldGroup.local` handle, as
+ * their second argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type FieldGroupHandle = PrimitiveHandle<typeof fieldGroup>
 
 const fieldGroupParts = createParts(fieldGroup, {
   group: "div",
 })
 
+/**
+ * A container that lays several fields out together.
+ *
+ * `Group` has no role and no state of its own. Use `FieldSet` to name a group of controls and
+ * disable it. It has no form input of its own.
+ *
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ * import { FieldGroup } from "@adeptus/ui/field"
+ *
+ * export const Address = Page.component({
+ *   state: () => ({ group: FieldGroup.local({ id: "address" }) }),
+ * }, (_, __, ui) => {
+ *   const { group } = ui.state.value
+ *   return group.render({}, () => FieldGroup.Group(ui, group, {},
+ *     ui.el("input", { name: "street", "aria-label": "Street" }),
+ *     ui.el("input", { name: "city", "aria-label": "City" })))
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const FieldGroup = {
+  /**
+   * The `@ui-sdk/core` primitive behind the field group: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: fieldGroup,
+  /**
+   * Creates a field group that lives as long as the current `Scope`, for a layer or a service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<Parameters<typeof fieldGroup>[0]>) => makePrimitive(fieldGroup, options),
+  /**
+   * Creates a field group owned by one `Page.component`: allocate it in the component's
+   * `state` and draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<Parameters<typeof fieldGroup>[0]>) => localPrimitive(fieldGroup, options),
   ...fieldGroupParts,
 } as const
 
+/**
+ * The handle `FieldSet.make` returns. Parts take it, or a `FieldSet.local` handle, as their
+ * second argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type FieldSetHandle = PrimitiveHandle<typeof fieldSet>
 
 const fieldSetParts = createParts(fieldSet, {
@@ -39,9 +167,62 @@ const fieldSetParts = createParts(fieldSet, {
   description: "p",
 })
 
+/**
+ * A `<fieldset>` of related fields with a legend.
+ *
+ * `Set` draws the native `<fieldset>`, `Legend` its `<legend>` and `Description` a description
+ * of the whole group. `disabled` disables every control inside. It has no form input of its
+ * own.
+ *
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ * import { FieldSet } from "@adeptus/ui/field"
+ *
+ * export const Shipping = Page.component({
+ *   state: () => ({ set: FieldSet.local({ id: "shipping" }) }),
+ * }, (_, __, ui) => {
+ *   const { set } = ui.state.value
+ *   return set.render({}, () => FieldSet.Set(ui, set, {},
+ *     FieldSet.Legend(ui, set, {}, "Shipping"),
+ *     FieldSet.Description(ui, set, {}, "Where the order goes."),
+ *     ui.el("input", { name: "street", "aria-label": "Street" })))
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const FieldSet = {
+  /**
+   * The `@ui-sdk/core` primitive behind the field set: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: fieldSet,
+  /**
+   * Creates a field set that lives as long as the current `Scope`, for a layer or a service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<FieldSetOptions>) => makePrimitive(fieldSet, options),
+  /**
+   * Creates a field set owned by one `Page.component`: allocate it in the component's `state`
+   * and draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<FieldSetOptions>) => localPrimitive(fieldSet, options),
   ...fieldSetParts,
 } as const
