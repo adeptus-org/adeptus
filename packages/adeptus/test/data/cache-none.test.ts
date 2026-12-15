@@ -1,26 +1,22 @@
 // The cache that keeps nothing, the server default: every read loads, one load per
 // key is still shared, and an expiry still reaches what a screen shows.
 import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schema, Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import * as Freshness from "../../src/core/cache/Freshness"
 import { headless } from "../support/headless"
 
-const run = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
-  Effect.runPromise(
-    Effect.scoped(program).pipe(
-      Effect.provide(Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))),
-    ),
-  )
+const overNone = <A>(program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
+  program.pipe(Effect.provide(Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))))
 
 const k = Store.DataKey.make("k")
 const options = { staleMillis: 60_000, force: false }
 
 describe("Cache.none", () => {
-  it("keeps nothing: every read loads, and its answer is nobody's to keep", () =>
-    run(
+  it.effect("keeps nothing: every read loads, and its answer is nobody's to keep", () =>
+    overNone(
       Effect.gen(function* () {
         const store = yield* Store.Store
         const loads = MutableRef.make(0)
@@ -45,10 +41,11 @@ describe("Cache.none", () => {
         })
         expect(noStore.storable).toBe(false)
       }),
-    ))
+    ),
+  )
 
-  it("shares one load among the reads that ask while it runs", () =>
-    run(
+  it.effect("shares one load among the reads that ask while it runs", () =>
+    overNone(
       Effect.gen(function* () {
         const store = yield* Store.Store
         const gate = yield* Deferred.make<void>()
@@ -63,10 +60,11 @@ describe("Cache.none", () => {
         yield* Deferred.succeed(gate, undefined)
         expect([(yield* Fiber.join(a)).data, (yield* Fiber.join(b)).data]).toEqual([1, 1])
       }),
-    ))
+    ),
+  )
 
-  it("loads again a key made old while its load ran", () =>
-    run(
+  it.effect("loads again a key made old while its load ran", () =>
+    overNone(
       Effect.gen(function* () {
         const store = yield* Store.Store
         const gate = yield* Deferred.make<void>()
@@ -82,30 +80,42 @@ describe("Cache.none", () => {
         yield* Deferred.succeed(gate, undefined)
         expect((yield* Fiber.join(reading)).data).toBe(2)
       }),
-    ))
+    ),
+  )
 
-  it("tells of an expiry the names asked for and the keys known under them, and forgets them once nobody retains them", () =>
-    run(
-      Effect.gen(function* () {
-        const store = yield* Store.Store
-        const watching = yield* Scope.make()
-        yield* store.retainWhile((key) => key === "shown").pipe(Scope.provide(watching))
-        yield* store.read(Store.DataKey.make("shown"), { ...options, load: Effect.succeed(1), tags: () => ["family"] })
-        yield* store.read(Store.DataKey.make("hidden"), { ...options, load: Effect.succeed(1), tags: () => ["family"] })
-        const events = yield* store.expirations
-        expect([...(yield* store.expire(["family"]))].sort()).toEqual(["hidden", "shown"])
-        expect((yield* PubSub.take(events)).keys).toEqual(["family", "shown", "hidden"])
-        // Its last consumer gone: what nobody retains is forgotten.
-        yield* Scope.close(watching, Exit.void)
-        expect(yield* store.expire(["family"])).toEqual([])
-        // Nothing is held: what it would write is not written.
-        yield* store.set(Store.key("shown", Schema.Number), 3)
-        expect(Option.isNone(store.peek("shown"))).toBe(true)
-      }),
-    ))
+  it.effect(
+    "tells of an expiry the names asked for and the keys known under them, and forgets them once nobody retains them",
+    () =>
+      overNone(
+        Effect.gen(function* () {
+          const store = yield* Store.Store
+          const watching = yield* Scope.make()
+          yield* store.retainWhile((key) => key === "shown").pipe(Scope.provide(watching))
+          yield* store.read(Store.DataKey.make("shown"), {
+            ...options,
+            load: Effect.succeed(1),
+            tags: () => ["family"],
+          })
+          yield* store.read(Store.DataKey.make("hidden"), {
+            ...options,
+            load: Effect.succeed(1),
+            tags: () => ["family"],
+          })
+          const events = yield* store.expirations
+          expect([...(yield* store.expire(["family"]))].sort()).toEqual(["hidden", "shown"])
+          expect((yield* PubSub.take(events)).keys).toEqual(["family", "shown", "hidden"])
+          // Its last consumer gone: what nobody retains is forgotten.
+          yield* Scope.close(watching, Exit.void)
+          expect(yield* store.expire(["family"])).toEqual([])
+          // Nothing is held: what it would write is not written.
+          yield* store.set(Store.key("shown", Schema.Number), 3)
+          expect(Option.isNone(store.peek("shown"))).toBe(true)
+        }),
+      ),
+  )
 
-  it("refuses two readers of one key with different schemas, as a cache that keeps would", () =>
-    run(
+  it.effect("refuses two readers of one key with different schemas, as a cache that keeps would", () =>
+    overNone(
       Effect.gen(function* () {
         const store = yield* Store.Store
         const gate = yield* Deferred.make<void>()
@@ -121,47 +131,48 @@ describe("Cache.none", () => {
         yield* Deferred.succeed(gate, undefined)
         expect((yield* Fiber.join(first)).data).toBe(1)
       }),
-    ))
+    ),
+  )
 
-  it("under a router, an action that names a tag reloads what the screen shows under it", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const server = { title: "one" }
-        const titlesTag = Query.tag("titles")
-        const Title = Query.define("cache-none/title", {
-          success: Schema.String,
-          tags: () => [titlesTag],
-          fetch: () => Effect.sync(() => server.title),
-        })
-        const page = Route.define({
-          id: "page",
-          query: () => Route.query(Title, {}),
-          actions: ({ action }) => ({
-            rename: action({
-              run: () =>
-                Effect.sync(() => {
-                  server.title = "two"
-                }),
-              invalidates: () => [titlesTag],
-            }),
+  // Live: the reload behind the screen is waited for on the real clock.
+  it.live("under a router, an action that names a tag reloads what the screen shows under it", () =>
+    Effect.gen(function* () {
+      const server = { title: "one" }
+      const titlesTag = Query.tag("titles")
+      const Title = Query.define("cache-none/title", {
+        success: Schema.String,
+        tags: () => [titlesTag],
+        fetch: () => Effect.sync(() => server.title),
+      })
+      const page = Route.define({
+        id: "page",
+        query: () => Route.query(Title, {}),
+        actions: ({ action }) => ({
+          rename: action({
+            run: () =>
+              Effect.sync(() => {
+                server.title = "two"
+              }),
+            invalidates: () => [titlesTag],
           }),
-        })
-        const memory = yield* Navigation.makeMemory("https://app.test/")
-        const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
-          Effect.provideService(Navigation.Navigation, memory.backend),
+        }),
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
+        Effect.provideService(Navigation.Navigation, memory.backend),
+      )
+      yield* router.firstScreen
+      const shown = () =>
+        Option.getOrUndefined(
+          Option.map(
+            Option.liftPredicate(router.snapshot().screen, (screen) => screen._tag === "Ready"),
+            (screen) => screen._tag === "Ready" && screen.data,
+          ),
         )
-        yield* router.firstScreen
-        const shown = () =>
-          Option.getOrUndefined(
-            Option.map(
-              Option.liftPredicate(router.snapshot().screen, (screen) => screen._tag === "Ready"),
-              (screen) => screen._tag === "Ready" && screen.data,
-            ),
-          )
-        expect(shown()).toBe("one")
-        yield* router.act(page, "rename", "/")
-        yield* Effect.repeat(Effect.sleep("2 millis"), { until: () => shown() === "two", times: 200 })
-        expect(shown()).toBe("two")
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.none, headless))),
-    ))
+      expect(shown()).toBe("one")
+      yield* router.act(page, "rename", "/")
+      yield* Effect.repeat(Effect.sleep("2 millis"), { until: () => shown() === "two", times: 200 })
+      expect(shown()).toBe("two")
+    }).pipe(Effect.provide(Layer.mergeAll(Store.none, headless))),
+  )
 })

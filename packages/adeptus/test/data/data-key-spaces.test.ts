@@ -1,5 +1,5 @@
 import { Cause, Effect, Result, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, QueryKeyDefect, ReservedDataKey, Route } from "../../src"
 import { entryKey } from "../../src/core/query/Key"
 import { queryNameOfKey, queryNameOfTag } from "../../src/core/query/Key"
@@ -20,22 +20,24 @@ it("keys a route's address apart from tags and queries, whatever the route is ca
   expect(queryNameOfTag(queryKey)._tag).toBe("None")
 })
 
-it("refuses a key a route names itself in the space of query entries, tags or addresses", () => {
-  const Project = Query.define("app/Project", {
-    args: { id: Schema.String },
-    success: Schema.String,
-    fetch: ({ id }) => Effect.succeed(id),
-  })
-  const entry = Effect.runSync(entryKey(Project.definition, { id: "a" }))
-  for (const name of [entry, Query.tag("projects"), "route:other:/"]) {
-    const route = Route.define({ id: "own", key: () => name, load: () => Effect.succeed("own") })
-    const found = route.cacheKeyResult({ params: {}, url: url("/") })
-    if (!Result.isFailure(found)) throw new Error(`Expected ${name} to be refused`)
-    expect(found.failure).toBeInstanceOf(QueryKeyDefect)
-    const defect = found.failure._tag === "QueryKeyDefect" ? Cause.squash(found.failure.cause) : undefined
-    expect(defect).toBeInstanceOf(ReservedDataKey)
-    expect(defect).toMatchObject({ routeId: "own", key: name })
-  }
-  const shared = Route.define({ id: "shared", key: () => "board#2", load: () => Effect.succeed("board") })
-  expect(shared.cacheKey({ params: {}, url: url("/") }).name).toBe("board#2")
-})
+it.effect("refuses a key a route names itself in the space of query entries, tags or addresses", () =>
+  Effect.gen(function* () {
+    const Project = Query.define("app/Project", {
+      args: { id: Schema.String },
+      success: Schema.String,
+      fetch: ({ id }) => Effect.succeed(id),
+    })
+    const entry = yield* entryKey(Project.definition, { id: "a" })
+    for (const name of [entry, Query.tag("projects"), "route:other:/"]) {
+      const route = Route.define({ id: "own", key: () => name, load: () => Effect.succeed("own") })
+      const found = route.cacheKeyResult({ params: {}, url: url("/") })
+      if (!Result.isFailure(found)) throw new Error(`Expected ${name} to be refused`)
+      expect(found.failure).toBeInstanceOf(QueryKeyDefect)
+      const defect = found.failure._tag === "QueryKeyDefect" ? Cause.squash(found.failure.cause) : undefined
+      expect(defect).toBeInstanceOf(ReservedDataKey)
+      expect(defect).toMatchObject({ routeId: "own", key: name })
+    }
+    const shared = Route.define({ id: "shared", key: () => "board#2", load: () => Effect.succeed("board") })
+    expect(shared.cacheKey({ params: {}, url: url("/") }).name).toBe("board#2")
+  }),
+)

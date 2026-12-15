@@ -1,7 +1,7 @@
 // The store's shared keys.
 import { Deferred, Effect, Fiber, Layer, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -9,15 +9,12 @@ import * as Caches from "../../src/cache"
 import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"
 
-const run = <A>(
+const persisted = <A>(
   program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
-) =>
-  Effect.runPromise(
-    Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))),
-  )
+) => program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))
 
-it("two updates of one key, one held at the version, both count", () =>
-  run(
+it.effect("two updates of one key, one held at the version, both count", () =>
+  persisted(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const held = yield* Deferred.make<void>()
@@ -53,46 +50,45 @@ it("two updates of one key, one held at the version, both count", () =>
       yield* Fiber.join(second)
       expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(2)
     }),
-  ))
+  ),
+)
 
 // Data of two types under one key was a route's own `key` with a `persist.data` each;
 // a route's data that is kept is now a query's entry, whose key is its query's name and
 // arguments: two of another type never share one.
-it("routes whose data are queries of other types never share an entry", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      class Count extends Query.Service<Count>()("test/shared-keys/Count", {
-        success: Schema.Number,
-        staleTime: "1 minute",
-      }) {}
-      class Label extends Query.Service<Label>()("test/shared-keys/Label", {
-        success: Schema.String,
-        staleTime: "1 minute",
-      }) {}
-      const count = Route.define({ id: "count", query: () => Route.query(Count, {}), persist: true })
-      const label = Route.define({ id: "label", query: () => Route.query(Label, {}), persist: true })
-      const router = yield* Router.make({
-        routes: Route.tree([
-          { path: "/count", route: count },
-          { path: "/label", route: label },
-        ]),
-      }).pipe(
-        Effect.provide(
-          yield* Layer.build(
-            Layer.mergeAll(
-              Count.toLayer(() => Effect.succeed(123)),
-              Label.toLayer(() => Effect.succeed("one two three")),
-            ),
+it.live("routes whose data are queries of other types never share an entry", () =>
+  Effect.gen(function* () {
+    class Count extends Query.Service<Count>()("test/shared-keys/Count", {
+      success: Schema.Number,
+      staleTime: "1 minute",
+    }) {}
+    class Label extends Query.Service<Label>()("test/shared-keys/Label", {
+      success: Schema.String,
+      staleTime: "1 minute",
+    }) {}
+    const count = Route.define({ id: "count", query: () => Route.query(Count, {}), persist: true })
+    const label = Route.define({ id: "label", query: () => Route.query(Label, {}), persist: true })
+    const router = yield* Router.make({
+      routes: Route.tree([
+        { path: "/count", route: count },
+        { path: "/label", route: label },
+      ]),
+    }).pipe(
+      Effect.provide(
+        yield* Layer.build(
+          Layer.mergeAll(
+            Count.toLayer(() => Effect.succeed(123)),
+            Label.toLayer(() => Effect.succeed("one two three")),
           ),
         ),
-      )
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      yield* router.navigate("/label")
-      const screen = router.snapshot().screen
-      expect(screen._tag === "Ready" && screen.routeId === "label" && screen.data).toBe("one two three")
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(layerMemory, headless)),
-      Effect.provide(Navigation.layerMemory("https://app.test/count")),
-    ),
-  ))
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    yield* router.navigate("/label")
+    const screen = router.snapshot().screen
+    expect(screen._tag === "Ready" && screen.routeId === "label" && screen.data).toBe("one two three")
+  }).pipe(
+    Effect.provide(Layer.merge(layerMemory, headless)),
+    Effect.provide(Navigation.layerMemory("https://app.test/count")),
+  ),
+)

@@ -4,8 +4,7 @@
 // resource, a route whose data is the query, and a route's own load over HTTP.
 import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
-import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -157,44 +156,48 @@ const freshAfterRetry = (
   later: Option.Option<string>,
   lateWord = false,
 ) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const store = yield* Store.Store
-      const source = yield* sourceOf(later, lateWord)
-      const { key, read, unsaid } = yield* entry(source)
-      const reading = yield* Effect.forkChild(read)
-      yield* Deferred.await(source.started)
-      yield* store.expire([key])
-      yield* Deferred.succeed(source.proceed, undefined)
-      yield* Fiber.join(reading)
-      // A resource lands behind its page: until the store holds the entry.
-      yield* Effect.repeat(Effect.yieldNow, { until: () => Option.isSome(store.peek(key)) })
-      const lifetime = yield* lifetimeOf(store, key)
-      return {
-        attempts: source.attempts.count,
-        held: Option.getOrUndefined(Option.map(store.peek(key), (held) => held.data)),
-        freshFor: Option.getOrUndefined(Option.map(lifetime, (left) => left.freshFor)),
-        unsaid,
-      }
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())),
-  )
+  Effect.gen(function* () {
+    const store = yield* Store.Store
+    const source = yield* sourceOf(later, lateWord)
+    const { key, read, unsaid } = yield* entry(source)
+    const reading = yield* Effect.forkChild(read)
+    yield* Deferred.await(source.started)
+    yield* store.expire([key])
+    yield* Deferred.succeed(source.proceed, undefined)
+    yield* Fiber.join(reading)
+    // A resource lands behind its page: until the store holds the entry.
+    yield* Effect.repeat(Effect.yieldNow, { until: () => Option.isSome(store.peek(key)) })
+    const lifetime = yield* lifetimeOf(store, key)
+    return {
+      attempts: source.attempts.count,
+      held: Option.getOrUndefined(Option.map(store.peek(key), (held) => held.data)),
+      freshFor: Option.getOrUndefined(Option.map(lifetime, (left) => left.freshFor)),
+      unsaid,
+    }
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless)))
 
 describe.each(Object.entries(entries))(
   "a load made again after its key was made old in flight, read as %s",
   (_, entry) => {
-    it("is not fresh for what the dropped attempt's response said, when its own says nothing", async () => {
-      const after = await freshAfterRetry(entry, Option.none())
-      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: after.unsaid, unsaid: after.unsaid })
-    })
+    it.effect("is not fresh for what the dropped attempt's response said, when its own says nothing", () =>
+      Effect.gen(function* () {
+        const after = yield* freshAfterRetry(entry, Option.none())
+        expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: after.unsaid, unsaid: after.unsaid })
+      }),
+    )
 
-    it("is fresh for what its own response says", async () => {
-      const after = await freshAfterRetry(entry, Option.some("max-age=60"))
-      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
-    })
+    it.effect("is fresh for what its own response says", () =>
+      Effect.gen(function* () {
+        const after = yield* freshAfterRetry(entry, Option.some("max-age=60"))
+        expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
+      }),
+    )
 
-    it("is not timed by a word the dropped attempt says late, while the next one runs", async () => {
-      const after = await freshAfterRetry(entry, Option.some("max-age=60"), true)
-      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
-    })
+    it.effect("is not timed by a word the dropped attempt says late, while the next one runs", () =>
+      Effect.gen(function* () {
+        const after = yield* freshAfterRetry(entry, Option.some("max-age=60"), true)
+        expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
+      }),
+    )
   },
 )

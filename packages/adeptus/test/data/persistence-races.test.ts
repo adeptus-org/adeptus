@@ -1,16 +1,16 @@
 import { Deferred, Effect, Fiber, Option, Ref, Schema, Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Store } from "../../src/advanced"
 import * as Caches from "../../src/cache"
 
-const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
-  Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(KeyValueStore.layerMemory))))
+const withStorage = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
+  program.pipe(Effect.provide(KeyValueStore.layerMemory))
 const key = Store.key("lesson", Schema.String)
 const opts = { staleMillis: 5_000, force: false, schema: Schema.String }
 
-it("an invalidation during a no-store load cannot grant permission to persist that result", () =>
-  run(
+it.effect("an invalidation during a no-store load cannot grant permission to persist that result", () =>
+  withStorage(
     Effect.gen(function* () {
       const cache = yield* Caches.make
       const started = yield* Deferred.make<void>()
@@ -38,10 +38,11 @@ it("an invalidation during a no-store load cannot grant permission to persist th
         leakedPrivateValue: false,
       })
     }),
-  ))
+  ),
+)
 
-it("a slow persistence read cannot restore data over a later cache.set", () =>
-  run(
+it.effect("a slow persistence read cannot restore data over a later cache.set", () =>
+  withStorage(
     Effect.gen(function* () {
       const previous = yield* Caches.make
       yield* previous.read(key.name, { ...opts, load: Effect.succeed("disk v1") })
@@ -72,10 +73,11 @@ it("a slow persistence read cannot restore data over a later cache.set", () =>
         inMemory: "edit v2",
       })
     }),
-  ))
+  ),
+)
 
-it("interrupting a write cannot leave updated memory and an accepted obsolete snapshot", () =>
-  run(
+it.effect("interrupting a write cannot leave updated memory and an accepted obsolete snapshot", () =>
+  withStorage(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const started = yield* Deferred.make<void>()
@@ -102,17 +104,18 @@ it("interrupting a write cannot leave updated memory and an accepted obsolete sn
       const acceptsOld = (yield* cache.version(key.name)) === old
       expect(data === "v2" && acceptsOld).toBe(false)
     }),
-  ))
+  ),
+)
 
 // The reader looks at the key's version as it opens the stored record (the first look),
 // and again under the key's lock before memory takes it (the second): another cache
 // over the same storage expires the record's tag before either, or while one waits.
-it.each([
+it.effect.each([
   { pausedAt: 0, when: "before the read" },
   { pausedAt: 1, when: "while the read opens the record" },
   { pausedAt: 2, when: "while the read checks the record under the key's lock" },
 ])("a tag another cache expired over the same storage keeps out what was stored before ($when)", ({ pausedAt }) =>
-  run(
+  withStorage(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
@@ -150,8 +153,8 @@ it.each([
   ),
 )
 
-it("a tag another cache expired over the same storage makes old what memory holds of a key tagged with it", () =>
-  run(
+it.effect("a tag another cache expired over the same storage makes old what memory holds of a key tagged with it", () =>
+  withStorage(
     Effect.gen(function* () {
       const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
       const holder = yield* Caches.make
@@ -163,10 +166,11 @@ it("a tag another cache expired over the same storage makes old what memory hold
       const again = yield* holder.read(key.name, { ...tagged, load: Effect.succeed("unread") })
       expect([after.data, again.data]).toEqual(["new", "new"])
     }),
-  ))
+  ),
+)
 
-it("a tag another cache expired while a read checks what memory holds makes that read load it again", () =>
-  run(
+it.effect("a tag another cache expired while a read checks what memory holds makes that read load it again", () =>
+  withStorage(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
@@ -196,10 +200,11 @@ it("a tag another cache expired while a read checks what memory holds makes that
       yield* Deferred.succeed(resume, undefined)
       expect((yield* Fiber.join(read)).data).toBe("new")
     }),
-  ))
+  ),
+)
 
-it("a load in flight while another cache expires its tag over the same storage is loaded again", () =>
-  run(
+it.effect("a load in flight while another cache expires its tag over the same storage is loaded again", () =>
+  withStorage(
     Effect.gen(function* () {
       const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
       const loading = yield* Caches.make
@@ -229,10 +234,11 @@ it("a load in flight while another cache expires its tag over the same storage i
       const elsewhere = yield* (yield* Caches.make).read(key.name, { ...tagged, load: Effect.succeed("unread") })
       expect([answered.data, later.data, elsewhere.data]).toEqual(["new", "new", "new"])
     }),
-  ))
+  ),
+)
 
-it("a tag the reading cache itself expired while it opens the stored record keeps that record out", () =>
-  run(
+it.effect("a tag the reading cache itself expired while it opens the stored record keeps that record out", () =>
+  withStorage(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
@@ -263,4 +269,5 @@ it("a tag the reading cache itself expired while it opens the stored record keep
       const later = yield* reader.read(key.name, { ...tagged, load: Effect.succeed("new") })
       expect([result.data, later.data]).toEqual(["new", "new"])
     }),
-  ))
+  ),
+)

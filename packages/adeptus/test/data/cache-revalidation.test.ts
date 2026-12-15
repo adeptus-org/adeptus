@@ -1,6 +1,6 @@
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store, Freshness } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -8,15 +8,14 @@ import * as Caches from "../../src/cache"
 import { eventually } from "../support/eventually"
 import { headless } from "../support/headless"
 
-const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
-  Effect.runPromise(
-    Effect.scoped(task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))),
-  )
+const persisted = <A>(
+  task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
+) => task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))
 const readOptions = { force: false, staleMillis: 60_000 }
 const key = Store.key("shared", Schema.String)
 
-it("coalesces two overlapping forced revalidations of the same key", () =>
-  run(
+it.live("coalesces two overlapping forced revalidations of the same key", () =>
+  persisted(
     Effect.gen(function* () {
       const cache = yield* Caches.make
       const started = yield* Deferred.make<void>()
@@ -38,10 +37,11 @@ it("coalesces two overlapping forced revalidations of the same key", () =>
       yield* Fiber.join(second)
       expect(loads).toBe(1)
     }),
-  ))
+  ),
+)
 
-it("a late network result cannot overwrite a later explicit write", () =>
-  run(
+it.effect("a late network result cannot overwrite a later explicit write", () =>
+  persisted(
     Effect.gen(function* () {
       const cache = yield* Caches.make
       const started = yield* Deferred.make<void>()
@@ -64,10 +64,11 @@ it("a late network result cannot overwrite a later explicit write", () =>
       yield* Fiber.join(request)
       expect(Option.getOrNull(cache.peek(key.name))?.data).toBe("after edit")
     }),
-  ))
+  ),
+)
 
-it("a no-store response opted into route.persist is absent from the browser entry", () =>
-  run(
+it.effect("a no-store response opted into route.persist is absent from the browser entry", () =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         const secret = "private response"
@@ -100,10 +101,11 @@ it("a no-store response opted into route.persist is absent from the browser entr
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it("an expired must-revalidate value cannot be returned as stored in a fresh document", () =>
-  run(
+it.live("an expired must-revalidate value cannot be returned as stored in a fresh document", () =>
+  persisted(
     Effect.gen(function* () {
       const first = yield* Caches.make
       const second = yield* Caches.make // independent in-memory caches over the same durable KeyValueStore
@@ -124,7 +126,8 @@ it("an expired must-revalidate value cannot be returned as stored in a fresh doc
       // toMatchObject: a read also says whether its value may be kept (no-store), since the fixes.
       expect(result).toMatchObject({ source: "network", data: "new" })
     }),
-  ))
+  ),
+)
 
 // no-cache is drawn while it is validated, whatever stale-while-revalidate says; a query
 // that must not be seen old waits (whenStale: "wait").
@@ -135,8 +138,8 @@ it("no-cache is drawn while it is validated, whatever stale-while-revalidate say
   )
 })
 
-it("a previously cacheable value is not resurrected after its forced refresh says no-store", () =>
-  run(
+it.effect("a previously cacheable value is not resurrected after its forced refresh says no-store", () =>
+  persisted(
     Effect.gen(function* () {
       const cache = yield* Caches.make
       yield* cache.read(key.name, { ...readOptions, load: Effect.succeed("previous account") })
@@ -150,10 +153,11 @@ it("a previously cacheable value is not resurrected after its forced refresh say
       const next = yield* cache.read(key.name, { ...readOptions, load: Effect.succeed("check again") })
       expect(next.data).toBe("check again")
     }),
-  ))
+  ),
+)
 
-it("overlapping version writes in two independent tabs cannot accept the same old snapshot", () =>
-  run(
+it.effect("overlapping version writes in two independent tabs cannot accept the same old snapshot", () =>
+  persisted(
     Effect.gen(function* () {
       const kv = yield* KeyValueStore.KeyValueStore
       const bothRead = yield* Deferred.make<void>()
@@ -185,10 +189,11 @@ it("overlapping version writes in two independent tabs cannot accept the same ol
       expect(yield* b.version(key.name)).not.toBe("1")
       expect(yield* b.version(key.name)).toBe(final)
     }),
-  ))
+  ),
+)
 
-it("on a cold reload, a resource found only in durable storage is also revalidated", () =>
-  run(
+it.live("on a cold reload, a resource found only in durable storage is also revalidated", () =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         const previousTab = yield* Caches.make
@@ -251,15 +256,16 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it.each([
+it.live.each([
   ["HTTP window exhausted", "max-age=0", "exhausted"],
   ["key explicitly expired", "max-age=3600", "expire"],
   ["HTTP SWR", "max-age=0, stale-while-revalidate=60", "swr"],
   ["key marked stale", "max-age=3600", "invalidate"],
-])("%s: refreshing known data asks the fetch to revalidate", (_, cacheControl, step) =>
-  run(
+])("%s: refreshing known data asks the fetch to revalidate", ([, cacheControl, step]) =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         const secondRead = yield* Deferred.make<void>()

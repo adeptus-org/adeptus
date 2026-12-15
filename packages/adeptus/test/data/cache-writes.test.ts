@@ -2,7 +2,7 @@
 // and a storage that only records what it is asked. Every piece reads what it needs
 // from its requirements, so a test gives it another storage without opening a session.
 import { Clock, Effect, Layer, Option, PubSub, Ref, Schema, Stream } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import type { ExpiryBatch } from "../../src/core/cache/CacheContract"
 import { SessionStorage } from "../../src/cache/session/Durable"
 import type { Storage } from "../../src/cache/session/Durable"
@@ -79,7 +79,7 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
     ),
   )
 
-const run = <A>(
+const written = <A>(
   body: (
     asked: Array<Asked>,
     told: Array<string>,
@@ -87,69 +87,71 @@ const run = <A>(
 ) => {
   const asked: Array<Asked> = []
   const told: Array<string> = []
-  return Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const changed = yield* PubSub.unbounded<string>()
-        const listening = yield* PubSub.subscribe(changed)
-        const result = yield* body(asked, told).pipe(Effect.provide(writing(asked, changed)))
-        told.push(...(yield* PubSub.takeAll(listening)))
-        return { result, asked, told }
-      }),
-    ),
-  )
+  return Effect.gen(function* () {
+    const changed = yield* PubSub.unbounded<string>()
+    const listening = yield* PubSub.subscribe(changed)
+    const result = yield* body(asked, told).pipe(Effect.provide(writing(asked, changed)))
+    told.push(...(yield* PubSub.takeAll(listening)))
+    return { result, asked, told }
+  })
 }
 
-it("writes a key to memory only, when nothing asked to store its value", async () => {
-  const { result, asked, told } = await run(() =>
-    Effect.gen(function* () {
-      const { write } = yield* Writes.SessionWrites
-      const { state } = yield* Entries.SessionEntries
-      const held = yield* write("a", 1, 10_000, 20_000)
-      return { held, entry: entryOf(yield* Ref.get(state), "a") }
-    }),
-  )
-  expect(result.held.data).toBe(1)
-  expect(Option.map(result.entry.held, (held) => held.data)).toEqual(Option.some(1))
-  // A new version, and nothing saved: the entry has no schema to store it with.
-  expect(asked).toEqual([["setVersion", "a", "1.t"]])
-  expect(told).toEqual(["a"])
-})
+it.effect("writes a key to memory only, when nothing asked to store its value", () =>
+  Effect.gen(function* () {
+    const { result, asked, told } = yield* written(() =>
+      Effect.gen(function* () {
+        const { write } = yield* Writes.SessionWrites
+        const { state } = yield* Entries.SessionEntries
+        const held = yield* write("a", 1, 10_000, 20_000)
+        return { held, entry: entryOf(yield* Ref.get(state), "a") }
+      }),
+    )
+    expect(result.held.data).toBe(1)
+    expect(Option.map(result.entry.held, (held) => held.data)).toEqual(Option.some(1))
+    // A new version, and nothing saved: the entry has no schema to store it with.
+    expect(asked).toEqual([["setVersion", "a", "1.t"]])
+    expect(told).toEqual(["a"])
+  }),
+)
 
-it("saves the encoded value when the entry stores it", async () => {
-  const { asked } = await run(() =>
-    Effect.gen(function* () {
-      const { write } = yield* Writes.SessionWrites
-      return yield* write("n", 42, 10_000, 20_000, (entry) => ({
-        ...entry,
-        storesValue: true,
-        schema: Option.some(Schema.Number),
-      }))
-    }),
-  )
-  expect(asked).toEqual([
-    ["setVersion", "n", "1.t"],
-    ["save", "n", 42],
-  ])
-})
+it.effect("saves the encoded value when the entry stores it", () =>
+  Effect.gen(function* () {
+    const { asked } = yield* written(() =>
+      Effect.gen(function* () {
+        const { write } = yield* Writes.SessionWrites
+        return yield* write("n", 42, 10_000, 20_000, (entry) => ({
+          ...entry,
+          storesValue: true,
+          schema: Option.some(Schema.Number),
+        }))
+      }),
+    )
+    expect(asked).toEqual([
+      ["setVersion", "n", "1.t"],
+      ["save", "n", 42],
+    ])
+  }),
+)
 
-it("marks a no-store answer: a new version, nothing held, nothing stored", async () => {
-  const { result, asked, told } = await run(() =>
-    Effect.gen(function* () {
-      const { write, revoked } = yield* Writes.SessionWrites
-      const { state } = yield* Entries.SessionEntries
-      yield* write("k", "old", 10_000, 20_000)
-      const revision = yield* revoked("k")
-      return { revision, entry: entryOf(yield* Ref.get(state), "k") }
-    }),
-  )
-  expect(result.revision).toEqual({ previous: "1.t", token: "2.t" })
-  expect(result.entry.once).toBe(true)
-  expect(Option.isNone(result.entry.held)).toBe(true)
-  expect(asked).toEqual([
-    ["setVersion", "k", "1.t"],
-    ["setVersion", "k", "2.t"],
-    ["unstore", "k"],
-  ])
-  expect(told).toEqual(["k", "k"])
-})
+it.effect("marks a no-store answer: a new version, nothing held, nothing stored", () =>
+  Effect.gen(function* () {
+    const { result, asked, told } = yield* written(() =>
+      Effect.gen(function* () {
+        const { write, revoked } = yield* Writes.SessionWrites
+        const { state } = yield* Entries.SessionEntries
+        yield* write("k", "old", 10_000, 20_000)
+        const revision = yield* revoked("k")
+        return { revision, entry: entryOf(yield* Ref.get(state), "k") }
+      }),
+    )
+    expect(result.revision).toEqual({ previous: "1.t", token: "2.t" })
+    expect(result.entry.once).toBe(true)
+    expect(Option.isNone(result.entry.held)).toBe(true)
+    expect(asked).toEqual([
+      ["setVersion", "k", "1.t"],
+      ["setVersion", "k", "2.t"],
+      ["unstore", "k"],
+    ])
+    expect(told).toEqual(["k", "k"])
+  }),
+)

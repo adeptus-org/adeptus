@@ -3,7 +3,7 @@
 // (one MemoMap) never read each other's entries; the same one, shared deliberately,
 // when the app gives it to both.
 import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Session } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Dom, Page, start, WebRouter } from "../../src/web"
@@ -101,111 +101,109 @@ it("reuses a fresh load by address until the session changes", async () => {
 const platformOf = (start: string) =>
   Layer.mergeAll(Navigation.layerMemory(start), Dom.layer({ document, base: () => new URL(start) }))
 
-it("two web routers built over one MemoMap each read from a store of their own", () =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        const one = document.createElement("main")
-        const two = document.createElement("main")
-        const memo = yield* Layer.makeMemoMap
-        const scope = yield* Effect.scope
-        yield* Layer.buildWithMemoMap(mount("uno", one), memo, scope)
-        yield* Layer.buildWithMemoMap(mount("dos", two), memo, scope)
-        yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent]).toEqual(["uno", "dos"]))
-      }).pipe(Effect.scoped),
-      headless,
-    ),
-  ))
+it.live("two web routers built over one MemoMap each read from a store of their own", () =>
+  Effect.provide(
+    Effect.gen(function* () {
+      const one = document.createElement("main")
+      const two = document.createElement("main")
+      const memo = yield* Layer.makeMemoMap
+      const scope = yield* Effect.scope
+      yield* Layer.buildWithMemoMap(mount("uno", one), memo, scope)
+      yield* Layer.buildWithMemoMap(mount("dos", two), memo, scope)
+      yield* Effect.promise(() => expect.poll(() => [one.textContent, two.textContent]).toEqual(["uno", "dos"]))
+    }).pipe(Effect.scoped),
+    headless,
+  ),
+)
 
-it("two routers given one store share its entries, and so does whoever else reads it", () =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        let fetches = 0
-        class Greeting extends Query.Service<Greeting>()("test/web-platform/Greeting", {
-          success: Schema.String,
-          staleTime: "1 minute",
-        }) {
-          static readonly layer = this.toLayer(() => Effect.sync(() => `hola ${++fetches}`))
-        }
-        const home = Route.define({ id: "home", query: () => Route.query(Greeting, {}) })
-        const routes = [{ path: "/", route: home }] as const
-        const site = WebRouter.define({
-          router: routerOf(routes),
-          pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } },
-        })
-        const one = document.createElement("main")
-        const two = document.createElement("main")
-        const app = (root: HTMLElement) =>
-          WebRouter.layer(site, { root }).pipe(Layer.provide(platformOf("https://app.test/")))
-        // The app's graph: one store, given to both routers and to the test, which plays a panel.
-        const context = yield* Layer.build(
-          Layer.merge(Layer.fresh(app(one)), Layer.fresh(app(two))).pipe(
-            Layer.provideMerge(Layer.merge(layerMemory, Greeting.layer)),
+it.live("two routers given one store share its entries, and so does whoever else reads it", () =>
+  Effect.provide(
+    Effect.gen(function* () {
+      let fetches = 0
+      class Greeting extends Query.Service<Greeting>()("test/web-platform/Greeting", {
+        success: Schema.String,
+        staleTime: "1 minute",
+      }) {
+        static readonly layer = this.toLayer(() => Effect.sync(() => `hola ${++fetches}`))
+      }
+      const home = Route.define({ id: "home", query: () => Route.query(Greeting, {}) })
+      const routes = [{ path: "/", route: home }] as const
+      const site = WebRouter.define({
+        router: routerOf(routes),
+        pages: { home: { views: { ready: (props) => document.createTextNode(props.data) } } },
+      })
+      const one = document.createElement("main")
+      const two = document.createElement("main")
+      const app = (root: HTMLElement) =>
+        WebRouter.layer(site, { root }).pipe(Layer.provide(platformOf("https://app.test/")))
+      // The app's graph: one store, given to both routers and to the test, which plays a panel.
+      const context = yield* Layer.build(
+        Layer.merge(Layer.fresh(app(one)), Layer.fresh(app(two))).pipe(
+          Layer.provideMerge(Layer.merge(layerMemory, Greeting.layer)),
+        ),
+      )
+      yield* Effect.promise(() =>
+        expect.poll(() => [one.textContent, two.textContent, fetches]).toEqual(["hola 1", "hola 1", 1]),
+      )
+      // A panel given the same store reads the entry the routers loaded, without a fetch.
+      expect(yield* Greeting.get({}).pipe(Effect.provide(context))).toBe("hola 1")
+      expect(fetches).toBe(1)
+    }).pipe(Effect.scoped),
+    headless,
+  ),
+)
+
+it.effect("a renderer made over the mount's views table draws every screen", () =>
+  Effect.provide(
+    Effect.gen(function* () {
+      const calls: Array<string> = []
+      const home = Route.define({ id: "home", load: () => Effect.succeed("casa") })
+      const other = Route.define({ id: "other", load: () => Effect.succeed("otra") })
+      const ready = (props: { readonly data: string }) => document.createTextNode(props.data)
+      const root = document.createElement("main")
+      const renderer = (
+        views: { readonly prepare: Renderer.RendererShape["prepare"] },
+        transitions: Renderer.RendererShape,
+      ): Renderer.RendererShape => ({
+        prepare: (target) =>
+          Effect.andThen(
+            Effect.sync(() => calls.push(`prepare ${target.routeIds.join("/")}`)),
+            views.prepare(target),
           ),
-        )
-        yield* Effect.promise(() =>
-          expect.poll(() => [one.textContent, two.textContent, fetches]).toEqual(["hola 1", "hola 1", 1]),
-        )
-        // A panel given the same store reads the entry the routers loaded, without a fetch.
-        expect(yield* Greeting.get({}).pipe(Effect.provide(context))).toBe("hola 1")
-        expect(fetches).toBe(1)
-      }).pipe(Effect.scoped),
-      headless,
-    ),
-  ))
-
-it("a renderer made over the mount's views table draws every screen", () =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        const calls: Array<string> = []
-        const home = Route.define({ id: "home", load: () => Effect.succeed("casa") })
-        const other = Route.define({ id: "other", load: () => Effect.succeed("otra") })
-        const ready = (props: { readonly data: string }) => document.createTextNode(props.data)
-        const root = document.createElement("main")
-        const renderer = (
-          views: { readonly prepare: Renderer.RendererShape["prepare"] },
-          transitions: Renderer.RendererShape,
-        ): Renderer.RendererShape => ({
-          prepare: (target) =>
-            Effect.andThen(
-              Effect.sync(() => calls.push(`prepare ${target.routeIds.join("/")}`)),
-              views.prepare(target),
-            ),
-          show: (change, apply) =>
-            Effect.andThen(
-              Effect.sync(() => calls.push(`show ${change.cause}`)),
-              transitions.show(change, apply),
-            ),
-        })
-        const site = WebRouter.define({
-          router: routerOf([
-            { path: "/", route: home },
-            { path: "/otra", route: other },
-          ]),
-          pages: {
-            home: { views: { ready } },
-            other: { views: { ready } },
-          },
-        })
-        const context = yield* Layer.build(
-          WebRouter.layer(site, { root, renderer }).pipe(
-            Layer.provide(Layer.merge(platformOf("https://app.test/"), layerMemory)),
+        show: (change, apply) =>
+          Effect.andThen(
+            Effect.sync(() => calls.push(`show ${change.cause}`)),
+            transitions.show(change, apply),
           ),
-        )
-        const router = yield* wholeRouter(site.router).pipe(Effect.provide(context))
-        yield* router.firstScreen
-        yield* router.navigate("/otra")
-        expect(root.textContent).toBe("otra")
-        expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
-      }).pipe(Effect.scoped),
-      headless,
-    ),
-  ))
+      })
+      const site = WebRouter.define({
+        router: routerOf([
+          { path: "/", route: home },
+          { path: "/otra", route: other },
+        ]),
+        pages: {
+          home: { views: { ready } },
+          other: { views: { ready } },
+        },
+      })
+      const context = yield* Layer.build(
+        WebRouter.layer(site, { root, renderer }).pipe(
+          Layer.provide(Layer.merge(platformOf("https://app.test/"), layerMemory)),
+        ),
+      )
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(context))
+      yield* router.firstScreen
+      yield* router.navigate("/otra")
+      expect(root.textContent).toBe("otra")
+      expect(calls).toEqual(["prepare home", "show first", "prepare other", "show navigation"])
+    }).pipe(Effect.scoped),
+    headless,
+  ),
+)
 
-it("a router drawn in another window's document keeps what it holds in the storage it is given, that window's", () =>
-  Effect.runPromise(
+it.live(
+  "a router drawn in another window's document keeps what it holds in the storage it is given, that window's",
+  () =>
     Effect.provide(
       Effect.gen(function* () {
         class Kept extends Query.Service<Kept>()("test/web-platform/Kept", {
@@ -246,4 +244,4 @@ it("a router drawn in another window's document keeps what it holds in the stora
       }).pipe(Effect.scoped),
       headless,
     ),
-  ))
+)

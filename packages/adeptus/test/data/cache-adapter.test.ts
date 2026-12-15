@@ -4,7 +4,7 @@
 // framework's, over it.
 import { Cause, Context, Effect, Exit, HashMap, Layer, Option, PubSub, Ref, Schedule, Schema, Stream } from "effect"
 import type { Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import { Store } from "../../src/advanced"
@@ -62,64 +62,63 @@ const counter = Route.define({
 })
 const url = new URL("https://app.test/")
 
-it("sets and updates by key, typed by it, over the app's storage", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const storage = yield* shared
-      // Its services last as long as the test, not only while the router is made.
-      const services = yield* Layer.build(
-        Layer.mergeAll(
-          Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.over(writer(storage))))),
-          Navigation.layerMemory(url.href),
-        ),
-      )
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: counter }]) }).pipe(
-        Effect.provide(services),
-      )
-      yield* router.firstScreen
-      const key = yield* counter.cacheKeyEffect({ params: {}, url })
-      yield* router.store.set(key, 5)
-      yield* router.store.update(key, (n) => n + 1)
-      expect(Option.getOrNull(router.store.peek(key.name))?.data).toBe(6)
-      // Another contract under the same name is refused: a defect, nothing written.
-      const other = Store.key(key.name, Schema.String)
-      const exit = yield* Effect.exit(router.store.set(other, "six"))
-      expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("InvalidCacheWrite")
-      // Its versions are the framework's, kept in the app's storage.
-      expect(HashMap.size(yield* Ref.get(storage.kept))).toBeGreaterThan(0)
-    }).pipe(Effect.scoped, Effect.provide(headless)),
-  ))
+it.effect("sets and updates by key, typed by it, over the app's storage", () =>
+  Effect.gen(function* () {
+    const storage = yield* shared
+    // Its services last as long as the test, not only while the router is made.
+    const services = yield* Layer.build(
+      Layer.mergeAll(
+        Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.over(writer(storage))))),
+        Navigation.layerMemory(url.href),
+      ),
+    )
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: counter }]) }).pipe(
+      Effect.provide(services),
+    )
+    yield* router.firstScreen
+    const key = yield* counter.cacheKeyEffect({ params: {}, url })
+    yield* router.store.set(key, 5)
+    yield* router.store.update(key, (n) => n + 1)
+    expect(Option.getOrNull(router.store.peek(key.name))?.data).toBe(6)
+    // Another contract under the same name is refused: a defect, nothing written.
+    const other = Store.key(key.name, Schema.String)
+    const exit = yield* Effect.exit(router.store.set(other, "six"))
+    expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("InvalidCacheWrite")
+    // Its versions are the framework's, kept in the app's storage.
+    expect(HashMap.size(yield* Ref.get(storage.kept))).toBeGreaterThan(0)
+  }).pipe(Effect.provide(headless)),
+)
 
-it("draws what another writer kept, and lets go of what it changed, and only that", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const storage = yield* shared
-      const key = Store.key("lesson", Schema.String)
-      const here = yield* storeOver(storage)
-      const there = yield* storeOver(storage)
-      // Both listen before anything is written.
-      yield* Effect.sleep("1 millis")
-      const lesson = (value: string, force: boolean) => ({
-        staleMillis: 60_000,
-        force,
-        schema: Schema.String,
-        load: Effect.succeed(value),
-      })
-      yield* here.read(key.name, lesson("here", false))
-      yield* there.read(key.name, lesson("there", true))
-      // `here` holds a value whose version moved in the storage: it lets go of it once
-      // its feed tells it, on a fiber of its own that needs a turn to run.
-      const held = yield* Effect.sync(() => here.peek(key.name)).pipe(
-        Effect.repeat({ until: Option.isNone, schedule: Schedule.spaced("5 millis"), times: 200 }),
-      )
-      expect(Option.isNone(held)).toBe(true)
-      // What `there` wrote itself it does not hear back: it still holds it.
-      expect(Option.getOrNull(there.peek(key.name))?.data).toBe("there")
-      // The next read finds what `there` wrote, in the storage.
-      const read = yield* here.read(key.name, lesson("network", false))
-      expect({ data: read.data, source: read.source }).toEqual({ data: "there", source: "stored" })
-    }).pipe(Effect.scoped, Effect.provide(headless)),
-  ))
+// Live: the other writer's feed reaches `here` on a fiber of its own, waited for on the real clock.
+it.live("draws what another writer kept, and lets go of what it changed, and only that", () =>
+  Effect.gen(function* () {
+    const storage = yield* shared
+    const key = Store.key("lesson", Schema.String)
+    const here = yield* storeOver(storage)
+    const there = yield* storeOver(storage)
+    // Both listen before anything is written.
+    yield* Effect.sleep("1 millis")
+    const lesson = (value: string, force: boolean) => ({
+      staleMillis: 60_000,
+      force,
+      schema: Schema.String,
+      load: Effect.succeed(value),
+    })
+    yield* here.read(key.name, lesson("here", false))
+    yield* there.read(key.name, lesson("there", true))
+    // `here` holds a value whose version moved in the storage: it lets go of it once
+    // its feed tells it, on a fiber of its own that needs a turn to run.
+    const held = yield* Effect.sync(() => here.peek(key.name)).pipe(
+      Effect.repeat({ until: Option.isNone, schedule: Schedule.spaced("5 millis"), times: 200 }),
+    )
+    expect(Option.isNone(held)).toBe(true)
+    // What `there` wrote itself it does not hear back: it still holds it.
+    expect(Option.getOrNull(there.peek(key.name))?.data).toBe("there")
+    // The next read finds what `there` wrote, in the storage.
+    const read = yield* here.read(key.name, lesson("network", false))
+    expect({ data: read.data, source: read.source }).toEqual({ data: "there", source: "stored" })
+  }).pipe(Effect.provide(headless)),
+)
 
 const publicResult = ({ data, keep, storable, lifetime, version, at, builtFrom }: Landed): Landed => ({
   data,
@@ -152,7 +151,7 @@ const adapter = (resultOf: (answer: Landed, landing: Landing) => Landed) =>
     })),
   ).pipe(Layer.provide(Cache.none))
 
-it.each([
+it.effect.each([
   { name: "direct dependencies from the answer", cache: adapter(publicResult), queries: ["source"] },
   {
     name: "transitive observations the answer tells",
@@ -163,19 +162,22 @@ it.each([
     queries: ["source", "origin"],
   },
   { name: "transitive observations of the exact read", cache: Cache.none, queries: ["source", "origin"] },
-])("ships $name", async ({ cache, queries }) => {
-  const origin = Query.define("origin", { success: Schema.Number, fetch: () => Effect.succeed(1) })
-  const child = Query.define("source", { success: Schema.Number, fetch: () => Effect.orDie(origin.get({})) })
-  const parent = Query.define("total", { success: Schema.Number, fetch: () => Effect.orDie(child.get({})) })
-  const page = Route.define({ id: "page", query: () => Route.query(parent, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },
-  })
-  const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
-  const handle = served(ServerRouter.handler(app, { cache }), shell)
-  const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
-  const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(await response.text()))
-  expect(payload.entries[0]?.builtFrom).toEqual(queries.map(tagOf))
-  expect(payload.initialData).toBeUndefined()
-})
+])("ships $name", ({ cache, queries }) =>
+  Effect.gen(function* () {
+    const origin = Query.define("origin", { success: Schema.Number, fetch: () => Effect.succeed(1) })
+    const child = Query.define("source", { success: Schema.Number, fetch: () => Effect.orDie(origin.get({})) })
+    const parent = Query.define("total", { success: Schema.Number, fetch: () => Effect.orDie(child.get({})) })
+    const page = Route.define({ id: "page", query: () => Route.query(parent, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } } },
+    })
+    const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
+    const handle = served(ServerRouter.handler(app, { cache }), shell)
+    const response = yield* handle(new Request("https://app.test/")).pipe(Effect.provide(headless))
+    const text = yield* Effect.promise(() => response.text())
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(text))
+    expect(payload.entries[0]?.builtFrom).toEqual(queries.map(tagOf))
+    expect(payload.initialData).toBeUndefined()
+  }),
+)

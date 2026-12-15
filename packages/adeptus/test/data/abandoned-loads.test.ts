@@ -2,7 +2,7 @@
 // period, which a reader coming back joins; then it is ended and its signal aborted.
 import { Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Renderer } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -46,43 +46,39 @@ const make = () => {
   return { seen, App, services }
 }
 
-it("ends the load of a superseded navigation once its grace period is over", () => {
+it.effect("ends the load of a superseded navigation once its grace period is over", () => {
   const { seen, App, services } = make()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* App
-      yield* Effect.yieldNow
-      const slow = yield* Effect.forkChild(router.navigate("/slow"))
-      yield* TestClock.adjust("10 millis")
-      expect(seen.started).toBe(1)
-      yield* router.navigate("/other")
-      yield* Fiber.await(slow)
-      yield* TestClock.adjust("1 second")
-      expect(seen.aborted).toBe(0)
-      yield* TestClock.adjust(ABANDONED_LOAD_GRACE)
-      expect(seen.aborted).toBe(1)
-      yield* TestClock.adjust("30 seconds")
-      expect(seen.finished).toBe(0)
-    }).pipe(Effect.provide(services), Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    const slow = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("10 millis")
+    expect(seen.started).toBe(1)
+    yield* router.navigate("/other")
+    yield* Fiber.await(slow)
+    yield* TestClock.adjust("1 second")
+    expect(seen.aborted).toBe(0)
+    yield* TestClock.adjust(ABANDONED_LOAD_GRACE)
+    expect(seen.aborted).toBe(1)
+    yield* TestClock.adjust("30 seconds")
+    expect(seen.finished).toBe(0)
+  }).pipe(Effect.provide(services))
 })
 
-it("a reader that comes back within the grace period joins the same load", () => {
+it.effect("a reader that comes back within the grace period joins the same load", () => {
   const { seen, App, services } = make()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* App
-      yield* Effect.yieldNow
-      const first = yield* Effect.forkChild(router.navigate("/slow"))
-      yield* TestClock.adjust("10 millis")
-      yield* router.navigate("/other")
-      yield* Fiber.await(first)
-      yield* TestClock.adjust("1 second")
-      const again = yield* Effect.forkChild(router.navigate("/slow"))
-      yield* TestClock.adjust("30 seconds")
-      yield* Fiber.join(again)
-      expect(seen).toEqual({ started: 1, aborted: 0, finished: 1 })
-      expect((yield* router.state).screen.href).toBe("/slow")
-    }).pipe(Effect.provide(services), Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    const first = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("10 millis")
+    yield* router.navigate("/other")
+    yield* Fiber.await(first)
+    yield* TestClock.adjust("1 second")
+    const again = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("30 seconds")
+    yield* Fiber.join(again)
+    expect(seen).toEqual({ started: 1, aborted: 0, finished: 1 })
+    expect((yield* router.state).screen.href).toBe("/slow")
+  }).pipe(Effect.provide(services))
 })

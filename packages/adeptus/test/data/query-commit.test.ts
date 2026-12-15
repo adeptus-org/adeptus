@@ -2,7 +2,7 @@ import { Context, Deferred, Effect, Exit, Fiber, Option, PubSub, Schema } from "
 import type { Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import { read } from "../../src/core/query/Read"
@@ -17,16 +17,16 @@ import { layerMemory } from "../support/defaults"
 
 const part = (name: string, value: number) =>
   Query.define(name, { success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.succeed(value) })
-const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(layerMemory)))
+const inMemory = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports | Scope.Scope>) =>
+  body.pipe(Effect.provide(layerMemory))
 /** The keys every expiry told of since the last time it was asked. */
 const expiredKeys = (events: PubSub.Subscription<ExpiryBatch>) =>
   Effect.map(PubSub.takeUpTo(events, Infinity), (batches) => batches.flatMap((batch) => batch.keys))
 const waitFor = (events: PubSub.Subscription<ExpiryBatch>, key: string) =>
   Effect.repeat(PubSub.take(events), { until: (next) => next.keys.includes(key) })
 
-it("preserves both dependencies of a cached answer when its refresh fails", () =>
-  run(
+it.effect("preserves both dependencies of a cached answer when its refresh fails", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const left = part("left", 1)
@@ -56,10 +56,11 @@ it("preserves both dependencies of a cached answer when its refresh fails", () =
       yield* waitFor(expired, key)
       expect(yield* total.get({})).toBe(21)
     }),
-  ))
+  ),
+)
 
-it("retries when a child is written between its value read and its parent's observation", () =>
-  run(
+it.effect("retries when a child is written between its value read and its parent's observation", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const child = part("child", 1)
@@ -101,10 +102,11 @@ it("retries when a child is written between its value read and its parent's obse
       expect(yield* parent.get({})).toBe(2)
       expect(attempts).toBe(2)
     }),
-  ))
+  ),
+)
 
-it("discards the dependency report of a load superseded by an application write", () =>
-  run(
+it.effect("discards the dependency report of a load superseded by an application write", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const child = part("child", 1)
@@ -129,62 +131,61 @@ it("discards the dependency report of a load superseded by an application write"
       expect(yield* Fiber.join(reader)).toBe(3)
       expect(yield* dependenciesOf(store, key)).toEqual([])
     }),
-  ))
+  ),
+)
 
-it("returns a no-store result without retaining its old value or dependency graph", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const store = yield* Store.Store
-      const child = part("child", 1)
-      let keep = true
-      const parent = Query.define("private", {
-        success: Schema.Number,
-        fetch: (_, { respond }) => {
-          respond(new Headers({ "cache-control": keep ? "max-age=3600" : "no-store" }))
-          return Effect.orDie(child.get({}))
-        },
-      })
-      const key = yield* parent.keyOfEffect({})
-      expect(yield* parent.get({})).toBe(1)
-      expect(yield* dependenciesOf(store, key)).toEqual([yield* child.keyOfEffect({})])
-      keep = false
-      const answer = yield* read(parent.definition, {}, yield* parent.fetcher, { force: true })
-      expect(answer).toMatchObject({ data: 1, keep: false })
-      expect(store.peek(key)).toEqual(Option.none())
-      expect(yield* dependenciesOf(store, key)).toEqual([])
-      yield* TestClock.adjust("6 minutes")
-      expect(store.knows(key)).toBe(false)
-      expect(yield* dependenciesOf(store, key)).toEqual([])
-    }).pipe(Effect.scoped, Effect.provide(layerMemory), Effect.provide(TestClock.layer())),
-  ))
+it.effect("returns a no-store result without retaining its old value or dependency graph", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.Store
+    const child = part("child", 1)
+    let keep = true
+    const parent = Query.define("private", {
+      success: Schema.Number,
+      fetch: (_, { respond }) => {
+        respond(new Headers({ "cache-control": keep ? "max-age=3600" : "no-store" }))
+        return Effect.orDie(child.get({}))
+      },
+    })
+    const key = yield* parent.keyOfEffect({})
+    expect(yield* parent.get({})).toBe(1)
+    expect(yield* dependenciesOf(store, key)).toEqual([yield* child.keyOfEffect({})])
+    keep = false
+    const answer = yield* read(parent.definition, {}, yield* parent.fetcher, { force: true })
+    expect(answer).toMatchObject({ data: 1, keep: false })
+    expect(store.peek(key)).toEqual(Option.none())
+    expect(yield* dependenciesOf(store, key)).toEqual([])
+    yield* TestClock.adjust("6 minutes")
+    expect(store.knows(key)).toBe(false)
+    expect(yield* dependenciesOf(store, key)).toEqual([])
+  }).pipe(Effect.provide(layerMemory)),
+)
 
-it("restores the dependency revisions with a stored value and rejects a stale disk copy", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const first = yield* Caches.make
-      const cold = yield* Caches.make
-      const child = part("child", 1)
-      const parent = Query.define("parent", {
-        success: Schema.Number,
-        staleTime: "1 hour",
-        fetch: () => Effect.orDie(child.get({})),
-      })
-      const key = yield* parent.keyOfEffect({})
-      const dep = yield* child.keyOfEffect({})
-      yield* parent.get({}).pipe(Store.provide(first))
-      const options = { force: false, staleMillis: 60_000, load: Effect.succeed(9), schema: Schema.Number }
-      const restored = yield* cold.read(key, options)
-      expect(restored).toMatchObject({ source: "stored", data: 1, version: yield* first.version(key) })
-      expect(yield* dependenciesOf(cold, key)).toEqual([dep])
-      yield* first.set(Store.key(dep, Schema.Number), 2)
-      const next = yield* Caches.make
-      expect(yield* next.read(key, options)).toMatchObject({ source: "network", data: 9 })
-      expect(yield* dependenciesOf(next, key)).toEqual([])
-    }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  ))
+it.effect("restores the dependency revisions with a stored value and rejects a stale disk copy", () =>
+  Effect.gen(function* () {
+    const first = yield* Caches.make
+    const cold = yield* Caches.make
+    const child = part("child", 1)
+    const parent = Query.define("parent", {
+      success: Schema.Number,
+      staleTime: "1 hour",
+      fetch: () => Effect.orDie(child.get({})),
+    })
+    const key = yield* parent.keyOfEffect({})
+    const dep = yield* child.keyOfEffect({})
+    yield* parent.get({}).pipe(Store.provide(first))
+    const options = { force: false, staleMillis: 60_000, load: Effect.succeed(9), schema: Schema.Number }
+    const restored = yield* cold.read(key, options)
+    expect(restored).toMatchObject({ source: "stored", data: 1, version: yield* first.version(key) })
+    expect(yield* dependenciesOf(cold, key)).toEqual([dep])
+    yield* first.set(Store.key(dep, Schema.Number), 2)
+    const next = yield* Caches.make
+    expect(yield* next.read(key, options)).toMatchObject({ source: "network", data: 9 })
+    expect(yield* dependenciesOf(next, key)).toEqual([])
+  }).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
+)
 
-it("keeps an accepted SSR value and its dependencies together across rotation", () =>
-  run(
+it.effect("keeps an accepted SSR value and its dependencies together across rotation", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const held = { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.die("held") }
@@ -221,10 +222,11 @@ it("keeps an accepted SSR value and its dependencies together across rotation", 
       expect(store.peek(page.name)).toEqual(Option.none())
       expect(yield* dependenciesOf(store, page.name)).toEqual([])
     }),
-  ))
+  ),
+)
 
-it("removes every transitive dependent before acknowledging a write or tag expiry", () =>
-  run(
+it.effect("removes every transitive dependent before acknowledging a write or tag expiry", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       let source = 1
@@ -258,13 +260,14 @@ it("removes every transitive dependent before acknowledging a write or tag expir
       expect(store.peek(t)).toEqual(Option.none())
       expect(yield* top.get({})).toBe(3)
     }),
-  ))
+  ),
+)
 
-it.each([
+it.effect.each([
   { scenario: "without a change", invalidate: false, attempts: 1, expected: "1,2" },
   { scenario: "across an invalidation", invalidate: true, attempts: 2, expected: "3,4" },
 ])("reads a no-store child twice $scenario", ({ invalidate, attempts, expected }) =>
-  run(
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const entered = yield* Deferred.make<void>()
@@ -304,8 +307,8 @@ it.each([
   ),
 )
 
-it("checks child revisions before handing over a no-store answer", () =>
-  run(
+it.effect("checks child revisions before handing over a no-store answer", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const child = part("child", 1)
@@ -333,94 +336,92 @@ it("checks child revisions before handing over a no-store answer", () =>
       expect(count).toBe(2)
       expect(store.peek(yield* parent.keyOfEffect({}))).toEqual(Option.none())
     }),
-  ))
+  ),
+)
 
-it("rejects a cold grandparent after a child tag was expired before loading either ancestor", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const warm = yield* Caches.make
-      const pricingTag = Query.tag("pricing")
-      const child = Query.define("child", {
-        success: Schema.Number,
-        staleTime: "1 hour",
-        tags: () => [pricingTag],
-        fetch: () => Effect.succeed(1),
-      })
-      const parent = Query.define("parent", {
-        success: Schema.Number,
-        staleTime: "1 hour",
-        fetch: () => Effect.orDie(child.get({})),
-      })
-      const top = Query.define("top", {
-        success: Schema.Number,
-        staleTime: "1 hour",
-        fetch: () => Effect.orDie(parent.get({})),
-      })
-      expect(yield* top.get({}).pipe(Store.provide(warm))).toBe(1)
-      const cold = yield* Caches.make
-      yield* cold.expire([pricingTag])
-      const key = yield* top.keyOfEffect({})
-      expect(
-        yield* cold.read(key, { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }),
-      ).toMatchObject({ source: "network", data: 9 })
-    }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  ))
+it.effect("rejects a cold grandparent after a child tag was expired before loading either ancestor", () =>
+  Effect.gen(function* () {
+    const warm = yield* Caches.make
+    const pricingTag = Query.tag("pricing")
+    const child = Query.define("child", {
+      success: Schema.Number,
+      staleTime: "1 hour",
+      tags: () => [pricingTag],
+      fetch: () => Effect.succeed(1),
+    })
+    const parent = Query.define("parent", {
+      success: Schema.Number,
+      staleTime: "1 hour",
+      fetch: () => Effect.orDie(child.get({})),
+    })
+    const top = Query.define("top", {
+      success: Schema.Number,
+      staleTime: "1 hour",
+      fetch: () => Effect.orDie(parent.get({})),
+    })
+    expect(yield* top.get({}).pipe(Store.provide(warm))).toBe(1)
+    const cold = yield* Caches.make
+    yield* cold.expire([pricingTag])
+    const key = yield* top.keyOfEffect({})
+    expect(
+      yield* cold.read(key, { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }),
+    ).toMatchObject({ source: "network", data: 9 })
+  }).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
+)
 
-it("never restores a projection from disk when its private inputs have no exact revisions", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const warm = yield* Caches.make
-      const family = "concealed"
-      const child = part(family, 1)
-      const key = yield* part("projection", 9).keyOfEffect({})
-      const options = { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }
-      yield* warm.adopt(key, 1, {
-        schema: Schema.Number,
-        lifetime: { freshFor: 60_000, usableFor: null },
-        builtFrom: [tagOf(family)],
-      })
-      expect(yield* warm.read(key, options)).toMatchObject({ source: "cache", data: 1 })
-      const cold = yield* Caches.make
-      yield* cold.expire([yield* child.keyOfEffect({})])
-      expect(yield* cold.read(key, options)).toMatchObject({ source: "network", data: 9 })
-    }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  ))
+it.effect("never restores a projection from disk when its private inputs have no exact revisions", () =>
+  Effect.gen(function* () {
+    const warm = yield* Caches.make
+    const family = "concealed"
+    const child = part(family, 1)
+    const key = yield* part("projection", 9).keyOfEffect({})
+    const options = { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }
+    yield* warm.adopt(key, 1, {
+      schema: Schema.Number,
+      lifetime: { freshFor: 60_000, usableFor: null },
+      builtFrom: [tagOf(family)],
+    })
+    expect(yield* warm.read(key, options)).toMatchObject({ source: "cache", data: 1 })
+    const cold = yield* Caches.make
+    yield* cold.expire([yield* child.keyOfEffect({})])
+    expect(yield* cold.read(key, options)).toMatchObject({ source: "network", data: 9 })
+  }).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
+)
 
-it("keeps in-memory dependency revisions when persistent storage refuses writes", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const kvs = yield* KeyValueStore.KeyValueStore
-      const refused = new KeyValueStore.KeyValueStoreError({ method: "set", message: "quota" })
-      const store = yield* Caches.make.pipe(
-        Effect.provideService(
-          KeyValueStore.KeyValueStore,
-          KeyValueStore.KeyValueStore.of({
-            ...kvs,
-            set: (key, value) => (key.includes(":version:") ? Effect.fail(refused) : kvs.set(key, value)),
-          }),
-        ),
-      )
-      const child = part("child", 1)
-      let calls = 0
-      const parent = Query.define("parent", {
-        success: Schema.Number,
-        staleTime: "1 hour",
-        fetch: () =>
-          Effect.gen(function* () {
-            calls++
-            return yield* Effect.orDie(child.get({}))
-          }),
-      })
-      expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(1)
-      expect(calls).toBe(1)
-      yield* store.set(Store.key(yield* child.keyOfEffect({}), Schema.Number), 2)
-      expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(2)
-      expect(calls).toBe(2)
-    }).pipe(Effect.scoped, Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  ))
+it.effect("keeps in-memory dependency revisions when persistent storage refuses writes", () =>
+  Effect.gen(function* () {
+    const kvs = yield* KeyValueStore.KeyValueStore
+    const refused = new KeyValueStore.KeyValueStoreError({ method: "set", message: "quota" })
+    const store = yield* Caches.make.pipe(
+      Effect.provideService(
+        KeyValueStore.KeyValueStore,
+        KeyValueStore.KeyValueStore.of({
+          ...kvs,
+          set: (key, value) => (key.includes(":version:") ? Effect.fail(refused) : kvs.set(key, value)),
+        }),
+      ),
+    )
+    const child = part("child", 1)
+    let calls = 0
+    const parent = Query.define("parent", {
+      success: Schema.Number,
+      staleTime: "1 hour",
+      fetch: () =>
+        Effect.gen(function* () {
+          calls++
+          return yield* Effect.orDie(child.get({}))
+        }),
+    })
+    expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(1)
+    expect(calls).toBe(1)
+    yield* store.set(Store.key(yield* child.keyOfEffect({}), Schema.Number), 2)
+    expect(yield* parent.get({}).pipe(Store.provide(store))).toBe(2)
+    expect(calls).toBe(2)
+  }).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
+)
 
-it("follows only the declared query family of a private shipped value while a screen owns it", () =>
-  run(
+it.effect("follows only the declared query family of a private shipped value while a screen owns it", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const page = "private summary"
@@ -459,10 +460,11 @@ it("follows only the declared query family of a private shipped value while a sc
       yield* store.set(a, 6)
       expect(yield* expiredKeys(events)).not.toContain(page)
     }),
-  ))
+  ),
+)
 
-it("an interrupted refresh leaves the previous value and its subscriptions intact", () =>
-  run(
+it.effect("an interrupted refresh leaves the previous value and its subscriptions intact", () =>
+  inMemory(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const child = part("child", 1)
@@ -487,4 +489,5 @@ it("an interrupted refresh leaves the previous value and its subscriptions intac
       yield* store.set(Store.key(c, Schema.Number), 2)
       expect(yield* parent.get({})).toBe(2)
     }),
-  ))
+  ),
+)

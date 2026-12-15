@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect"
-import { expect, expectTypeOf, it, vi } from "vitest"
+import { expect, expectTypeOf, it, vi } from "@effect/vitest"
 import { FormAction, Router, type ActionFailureOf, type ActionResultOf, type IntentOf } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { createServerEntry, ServerActions } from "../../src/server"
@@ -186,24 +186,20 @@ it("rejects unknown bindings and refuses unknown or unbound POST intents", async
   expect((await entry.handleRequest(post("remove")))?.status).toBe(404)
 })
 
-it("tells a submission whose request did not come back from the form's own refusal", async () => {
-  const transport = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"))
-  try {
-    const failed = await Effect.runPromise(
-      Effect.gen(function* () {
-        const router = yield* Router.make({ routes: app.tree })
-        yield* router.firstScreen
-        const data = new FormData()
-        data.set("intent", "rename")
-        data.set("title", "Stars")
-        return yield* Effect.flip(router.submit(path, data))
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path))),
-      ),
+it.effect("tells a submission whose request did not come back from the form's own refusal", () =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"))),
+      (transport) => Effect.sync(() => transport.mockRestore()),
     )
+    const failed = yield* Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      const data = new FormData()
+      data.set("intent", "rename")
+      data.set("title", "Stars")
+      return yield* Effect.flip(router.submit(path, data))
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path))))
     expect(failed).toMatchObject({ _tag: "ActionRequestFailed", intent: "rename", status: 0 })
-  } finally {
-    transport.mockRestore()
-  }
-})
+  }),
+)

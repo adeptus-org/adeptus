@@ -14,7 +14,7 @@ import {
 } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -22,10 +22,9 @@ import * as Caches from "../../src/cache"
 import { memoryCache } from "../support/defaults"
 import { headless } from "../support/headless"
 
-const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
-  Effect.runPromise(
-    Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  )
+const persisted = <A>(
+  task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
+) => task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))
 
 const timing = { staleMillis: 60_000, force: false }
 const shared = Store.key("counter", Schema.Number)
@@ -34,55 +33,51 @@ const caches = [
   { name: "memory", layer: memoryCache },
 ]
 
-it.each(caches)(
+it.effect.each(caches)(
   "a reader follows a replacement that finished before the original producer's finalizer ($name)",
   ({ layer }) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const store = yield* Store.fromPorts
-        const started = yield* Deferred.make<void>()
-        const finalizing = yield* Deferred.make<void>()
-        const release = yield* Deferred.make<void>()
-        const load = Effect.andThen(Deferred.succeed(started, undefined), Effect.never).pipe(
-          Effect.onInterrupt(() => Effect.andThen(Deferred.succeed(finalizing, undefined), Deferred.await(release))),
-        )
-        const first = yield* Effect.forkChild(store.read(shared.name, { ...timing, load }))
-        yield* Deferred.await(started)
-        yield* store.invalidate(shared.name)
-        const replacement = yield* Effect.forkChild(
-          store.read(shared.name, { ...timing, force: true, load: Effect.succeed(2) }),
-        )
-        yield* Deferred.await(finalizing)
-        const second = yield* Fiber.await(replacement)
-        yield* Deferred.succeed(release, undefined)
-        expect(second).toMatchObject({ _tag: "Success", value: { data: 2 } })
-        expect(yield* Fiber.await(first)).toMatchObject({ _tag: "Success", value: { data: 2 } })
-      }).pipe(Effect.scoped, Effect.provide(layer)),
-    ),
-)
-
-it.each(caches)("a defect registering the producer releases its key before the next read ($name)", ({ layer }) =>
-  Effect.runPromise(
     Effect.gen(function* () {
       const store = yield* Store.fromPorts
-      const loads = store.ports.loads.current()
       const started = yield* Deferred.make<void>()
-      const failed = yield* Effect.exit(
-        store.read(shared.name, {
-          ...timing,
-          load: Deferred.succeed(started, undefined),
-          onLoad: () => {
-            throw new Error("registration failed")
-          },
-        }),
+      const finalizing = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const load = Effect.andThen(Deferred.succeed(started, undefined), Effect.never).pipe(
+        Effect.onInterrupt(() => Effect.andThen(Deferred.succeed(finalizing, undefined), Deferred.await(release))),
       )
-      expect(Exit.hasDies(failed)).toBe(true)
-      expect(yield* Deferred.isDone(started)).toBe(false)
-      expect(loads.loading(shared.name)).toBe(false)
-      expect(loads.size()).toBe(0)
-      expect((yield* store.read(shared.name, { ...timing, load: Effect.succeed(2) })).data).toBe(2)
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-  ),
+      const first = yield* Effect.forkChild(store.read(shared.name, { ...timing, load }))
+      yield* Deferred.await(started)
+      yield* store.invalidate(shared.name)
+      const replacement = yield* Effect.forkChild(
+        store.read(shared.name, { ...timing, force: true, load: Effect.succeed(2) }),
+      )
+      yield* Deferred.await(finalizing)
+      const second = yield* Fiber.await(replacement)
+      yield* Deferred.succeed(release, undefined)
+      expect(second).toMatchObject({ _tag: "Success", value: { data: 2 } })
+      expect(yield* Fiber.await(first)).toMatchObject({ _tag: "Success", value: { data: 2 } })
+    }).pipe(Effect.provide(layer)),
+)
+
+it.effect.each(caches)("a defect registering the producer releases its key before the next read ($name)", ({ layer }) =>
+  Effect.gen(function* () {
+    const store = yield* Store.fromPorts
+    const loads = store.ports.loads.current()
+    const started = yield* Deferred.make<void>()
+    const failed = yield* Effect.exit(
+      store.read(shared.name, {
+        ...timing,
+        load: Deferred.succeed(started, undefined),
+        onLoad: () => {
+          throw new Error("registration failed")
+        },
+      }),
+    )
+    expect(Exit.hasDies(failed)).toBe(true)
+    expect(yield* Deferred.isDone(started)).toBe(false)
+    expect(loads.loading(shared.name)).toBe(false)
+    expect(loads.size()).toBe(0)
+    expect((yield* store.read(shared.name, { ...timing, load: Effect.succeed(2) })).data).toBe(2)
+  }).pipe(Effect.provide(layer)),
 )
 
 // Stops the next version read, after the network has supplied a result and before
@@ -114,8 +109,8 @@ const gatedStore = Effect.gen(function* () {
   }
 })
 
-it("a set concurrent with a network commit wins after its version write", () =>
-  run(
+it.effect("a set concurrent with a network commit wins after its version write", () =>
+  persisted(
     Effect.gen(function* () {
       const { store, inside, release, arm } = yield* gatedStore
       arm()
@@ -129,12 +124,13 @@ it("a set concurrent with a network commit wins after its version write", () =>
       yield* Fiber.join(edit)
       expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(2)
     }),
-  ))
+  ),
+)
 
-it.each(["set", "update", "expire"] as const)(
+it.effect.each(["set", "update", "expire"] as const)(
   "%s settles memory, disk and watchers when interrupted during a version write",
   (operation) =>
-    run(
+    persisted(
       Effect.gen(function* () {
         const backing = yield* KeyValueStore.KeyValueStore
         const wroteVersion = yield* Deferred.make<void>()
@@ -184,8 +180,8 @@ it.each(["set", "update", "expire"] as const)(
     ),
 )
 
-it("interrupting a codec or a waiter releases the key before any commit", () =>
-  run(
+it.effect("interrupting a codec or a waiter releases the key before any commit", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const encoding = yield* Deferred.make<void>()
@@ -210,10 +206,11 @@ it("interrupting a codec or a waiter releases the key before any commit", () =>
       yield* store.set(shared, 4)
       expect(Option.getOrNull(store.peek(shared.name))?.data).toBe(4)
     }),
-  ))
+  ),
+)
 
-it("concurrent readers with different schemas receive values of their own type", () =>
-  run(
+it.effect("concurrent readers with different schemas receive values of their own type", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const entered = yield* Deferred.make<void>()
@@ -235,10 +232,11 @@ it("concurrent readers with different schemas receive values of their own type",
       expect((yield* Fiber.join(n)).data).toBe(12)
       expect((yield* Fiber.join(s)).data).toBe("twelve")
     }),
-  ))
+  ),
+)
 
-it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable entry", (name) =>
-  run(
+it.effect.each(["item", "catalog"])("a cold store expiring %s invalidates the durable entry", (name) =>
+  persisted(
     Effect.gen(function* () {
       const writer = yield* Caches.make
       const cold = yield* Caches.make
@@ -252,8 +250,8 @@ it.each(["item", "catalog"])("a cold store expiring %s invalidates the durable e
   ),
 )
 
-it("the adopted route entry can be expired by query name before a network read", () =>
-  run(
+it.effect("the adopted route entry can be expired by query name before a network read", () =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         class Feed extends Query.Service<Feed>()("test/store-concurrency/Feed", { success: Schema.String }) {}
@@ -297,11 +295,12 @@ it("the adopted route entry can be expired by query name before a network read",
       }),
       headless,
     ),
-  ))
+  ),
+)
 
 // A no-cache answer is drawn while it is validated.
-it("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () =>
-  run(
+it.effect("a history snapshot of a no-cache answer is drawn at once in a new document, and validated behind it", () =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         let reload = false
@@ -342,10 +341,11 @@ it("a history snapshot of a no-cache answer is drawn at once in a new document, 
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) =>
-  run(
+it.effect.each(["no-store"])("a revalidation that says %s removes the previous history snapshot", (directive) =>
+  persisted(
     Effect.provide(
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>()
@@ -377,70 +377,72 @@ it.each(["no-store"])("a revalidation that says %s removes the previous history 
           Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready" && screen.data === "private"),
         )
         expect(memory.state()).not.toHaveProperty(["adeptus", "data"])
-      }).pipe(Effect.provide(TestClock.layer())),
+      }),
       headless,
     ),
   ),
 )
 
-it.each([{}, { usableUntil: 1 }])("legacy and expired HTTP resource snapshots wait for validation (%j)", (stamp) =>
-  run(
-    Effect.provide(
-      Effect.gen(function* () {
-        class Details extends Query.Service<Details>()("test/store-concurrency/Details", {
-          success: Schema.String,
-          freshness: "http",
-        }) {}
-        class Doc extends Query.Service<Doc>()("test/store-concurrency/LegacyDoc", {
-          success: Schema.String,
-          staleTime: "1 minute",
-        }) {
-          static readonly layer = this.toLayer(() => Effect.succeed("document"))
-        }
-        const route = Route.define({
-          id: "doc",
-          persist: true,
-          query: () => Route.query(Doc, {}),
-          resources: () => ({ details: Route.query(Details, {}) }),
-        })
-        yield* TestClock.adjust("10 millis")
-        const started = yield* Deferred.make<void>()
-        const release = yield* Deferred.make<void>()
-        const store = yield* Caches.make
-        const memory = yield* Navigation.makeMemory("https://app.test/v", {
-          activation: "reload",
-          state: {
-            adeptus: {
-              data: { key: Doc.keyOf({})!, href: "/v", value: "document", version: "" },
-              resources: { details: { value: "obsolete", version: "", ...stamp } },
+it.effect.each([{}, { usableUntil: 1 }])(
+  "legacy and expired HTTP resource snapshots wait for validation (%j)",
+  (stamp) =>
+    persisted(
+      Effect.provide(
+        Effect.gen(function* () {
+          class Details extends Query.Service<Details>()("test/store-concurrency/Details", {
+            success: Schema.String,
+            freshness: "http",
+          }) {}
+          class Doc extends Query.Service<Doc>()("test/store-concurrency/LegacyDoc", {
+            success: Schema.String,
+            staleTime: "1 minute",
+          }) {
+            static readonly layer = this.toLayer(() => Effect.succeed("document"))
+          }
+          const route = Route.define({
+            id: "doc",
+            persist: true,
+            query: () => Route.query(Doc, {}),
+            resources: () => ({ details: Route.query(Details, {}) }),
+          })
+          yield* TestClock.adjust("10 millis")
+          const started = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          const store = yield* Caches.make
+          const memory = yield* Navigation.makeMemory("https://app.test/v", {
+            activation: "reload",
+            state: {
+              adeptus: {
+                data: { key: Doc.keyOf({})!, href: "/v", value: "document", version: "" },
+                resources: { details: { value: "obsolete", version: "", ...stamp } },
+              },
             },
-          },
-        })
-        const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(
-          Effect.provideService(Navigation.Navigation, memory.backend),
-          Store.provide(store),
-          Effect.provide(
-            yield* Layer.build(
-              Layer.mergeAll(
-                Doc.layer,
-                Details.toLayer(() =>
-                  Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"),
+          })
+          const router = yield* Router.make({ routes: Route.tree([{ path: "/v", route: route }]) }).pipe(
+            Effect.provideService(Navigation.Navigation, memory.backend),
+            Store.provide(store),
+            Effect.provide(
+              yield* Layer.build(
+                Layer.mergeAll(
+                  Doc.layer,
+                  Details.toLayer(() =>
+                    Effect.as(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), "fresh"),
+                  ),
                 ),
               ),
             ),
-          ),
-        )
-        yield* Deferred.await(started)
-        expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })
-        yield* Deferred.succeed(release, undefined)
-      }).pipe(Effect.provide(TestClock.layer())),
-      headless,
+          )
+          yield* Deferred.await(started)
+          expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { details: { _tag: "Loading" } } })
+          yield* Deferred.succeed(release, undefined)
+        }),
+        headless,
+      ),
     ),
-  ),
 )
 
-it("collects idle entries and preserves visible keys", () =>
-  run(
+it.effect("collects idle entries and preserves visible keys", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       yield* store.retainWhile((key) => key === "visible")
@@ -448,5 +450,6 @@ it("collects idle entries and preserves visible keys", () =>
       yield* TestClock.adjust("10 minutes")
       expect(store.knows("idle")).toBe(false)
       expect(Option.getOrNull(store.peek("visible"))?.data).toBe(1)
-    }).pipe(Effect.provide(TestClock.layer())),
-  ))
+    }),
+  ),
+)
