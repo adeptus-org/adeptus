@@ -1,4 +1,4 @@
-import { select, type SelectOptions } from "@ui-sdk/core/select"
+import { select, type SelectOptions as SdkSelectOptions } from "@ui-sdk/core/select"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
 import { createParts, localPrimitive, makePrimitive, partEl, readPartState, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
@@ -142,6 +142,29 @@ export const Select = {
    */
   local: (options: PrimitiveInit<SelectOptions>) => localPrimitive(select, options),
   ...selectParts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Arrow: selectParts.Arrow,
+  /** @since 0.2.0 */
+  Clear: selectParts.Clear,
+  /** @since 0.2.0 */
+  Empty: selectParts.Empty,
+  /** @since 0.2.0 */
+  Input: selectParts.Input,
+  /** @since 0.2.0 */
+  ItemIcon: selectParts.ItemIcon,
+  /** @since 0.2.0 */
+  ItemIndicator: selectParts.ItemIndicator,
+  /** @since 0.2.0 */
+  ItemText: selectParts.ItemText,
+  /** @since 0.2.0 */
+  List: selectParts.List,
+  /** @since 0.2.0 */
+  SelectAll: selectParts.SelectAll,
+  /** @since 0.2.0 */
+  Status: selectParts.Status,
+  /** @since 0.2.0 */
+  ValueIcon: selectParts.ValueIcon,
   /**
    * Draws the `value` part with the selected labels, or the placeholder, as its text.
    *
@@ -154,4 +177,14 @@ export const Select = {
   Value,
 } as const
 
-export type { SelectOptions }
+/**
+ * The options of the `select` primitive from `@ui-sdk/core/select`, which
+ * `Select.make` and `Select.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type SelectOptions<T = string, Multiple extends boolean | undefined = false> = SdkSelectOptions<T, Multiple>

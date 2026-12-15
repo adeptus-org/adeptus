@@ -1,4 +1,4 @@
-import { menubar, type MenubarOptions } from "@ui-sdk/core/menubar"
+import { menubar, type MenubarOptions as SdkMenubarOptions } from "@ui-sdk/core/menubar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -74,4 +74,14 @@ export const Menubar = {
   ...menubarParts,
 } as const
 
-export type { MenubarOptions }
+/**
+ * The options of the `menubar` primitive from `@ui-sdk/core/menubar`, which
+ * `Menubar.make` and `Menubar.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type MenubarOptions = SdkMenubarOptions

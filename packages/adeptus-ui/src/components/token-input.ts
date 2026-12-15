@@ -1,4 +1,4 @@
-import { tokenInput, type TokenInputOptions } from "@ui-sdk/core/token-input"
+import { tokenInput, type TokenInputOptions as SdkTokenInputOptions } from "@ui-sdk/core/token-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -77,4 +77,14 @@ export const TokenInput = {
   ...tokenInputParts,
 } as const
 
-export type { TokenInputOptions }
+/**
+ * The options of the `tokenInput` primitive from `@ui-sdk/core/token-input`, which
+ * `TokenInput.make` and `TokenInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TokenInputOptions = SdkTokenInputOptions

@@ -1,4 +1,4 @@
-import { rating, type RatingOptions } from "@ui-sdk/core/rating"
+import { rating, type RatingOptions as SdkRatingOptions } from "@ui-sdk/core/rating"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -81,4 +81,14 @@ export const Rating = {
   ...ratingParts,
 } as const
 
-export type { RatingOptions }
+/**
+ * The options of the `rating` primitive from `@ui-sdk/core/rating`, which
+ * `Rating.make` and `Rating.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type RatingOptions = SdkRatingOptions

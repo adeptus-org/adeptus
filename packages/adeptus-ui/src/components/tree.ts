@@ -1,4 +1,4 @@
-import { tree, type TreeOptions } from "@ui-sdk/core/tree"
+import { tree, type TreeMode, type TreeOptions as SdkTreeOptions } from "@ui-sdk/core/tree"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -82,4 +82,14 @@ export const Tree = {
   ...treeParts,
 } as const
 
-export type { TreeOptions }
+/**
+ * The options of the `tree` primitive from `@ui-sdk/core/tree`, which
+ * `Tree.make` and `Tree.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TreeOptions<Mode extends TreeMode = TreeMode> = SdkTreeOptions<Mode>

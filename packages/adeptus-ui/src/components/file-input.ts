@@ -1,4 +1,4 @@
-import { fileInput, type FileInputOptions } from "@ui-sdk/core/file-input"
+import { fileInput, type FileInputOptions as SdkFileInputOptions } from "@ui-sdk/core/file-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -81,4 +81,14 @@ export const FileInput = {
   ...fileInputParts,
 } as const
 
-export type { FileInputOptions }
+/**
+ * The options of the `fileInput` primitive from `@ui-sdk/core/file-input`, which
+ * `FileInput.make` and `FileInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type FileInputOptions = SdkFileInputOptions

@@ -1,4 +1,9 @@
-import { checkbox, type CheckboxOptions, checkboxGroup, type CheckboxGroupOptions } from "@ui-sdk/core/checkbox"
+import {
+  checkbox,
+  type CheckboxOptions as SdkCheckboxOptions,
+  checkboxGroup,
+  type CheckboxGroupOptions as SdkCheckboxGroupOptions,
+} from "@ui-sdk/core/checkbox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -159,4 +164,26 @@ export const CheckboxGroup = {
   ...checkboxGroupParts,
 } as const
 
-export type { CheckboxOptions, CheckboxGroupOptions }
+/**
+ * The options of the `checkbox` primitive from `@ui-sdk/core/checkbox`, which
+ * `Checkbox.make` and `Checkbox.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CheckboxOptions = SdkCheckboxOptions
+
+/**
+ * The options of the `checkboxGroup` primitive from `@ui-sdk/core/checkbox`, which
+ * `CheckboxGroup.make` and `CheckboxGroup.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CheckboxGroupOptions<T extends string = string> = SdkCheckboxGroupOptions<T>

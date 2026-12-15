@@ -1,4 +1,4 @@
-import { combobox, type ComboboxOptions } from "@ui-sdk/core/combobox"
+import { combobox, type ComboboxOptions as SdkComboboxOptions } from "@ui-sdk/core/combobox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -112,6 +112,49 @@ export const Combobox = {
    */
   local: (options: PrimitiveInit<ComboboxOptions>) => localPrimitive(combobox, options),
   ...comboboxParts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Arrow: comboboxParts.Arrow,
+  /** @since 0.2.0 */
+  Chip: comboboxParts.Chip,
+  /** @since 0.2.0 */
+  ChipRemove: comboboxParts.ChipRemove,
+  /** @since 0.2.0 */
+  Chips: comboboxParts.Chips,
+  /** @since 0.2.0 */
+  ChipsOverflow: comboboxParts.ChipsOverflow,
+  /** @since 0.2.0 */
+  Clear: comboboxParts.Clear,
+  /** @since 0.2.0 */
+  Create: comboboxParts.Create,
+  /** @since 0.2.0 */
+  Empty: comboboxParts.Empty,
+  /** @since 0.2.0 */
+  ItemIcon: comboboxParts.ItemIcon,
+  /** @since 0.2.0 */
+  ItemIndicator: comboboxParts.ItemIndicator,
+  /** @since 0.2.0 */
+  ItemText: comboboxParts.ItemText,
+  /** @since 0.2.0 */
+  SelectAll: comboboxParts.SelectAll,
+  /** @since 0.2.0 */
+  Status: comboboxParts.Status,
+  /** @since 0.2.0 */
+  Trigger: comboboxParts.Trigger,
+  /** @since 0.2.0 */
+  Value: comboboxParts.Value,
+  /** @since 0.2.0 */
+  ValueIcon: comboboxParts.ValueIcon,
 } as const
 
-export type { ComboboxOptions }
+/**
+ * The options of the `combobox` primitive from `@ui-sdk/core/combobox`, which
+ * `Combobox.make` and `Combobox.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ComboboxOptions<T = string, Multiple extends boolean | undefined = false> = SdkComboboxOptions<T, Multiple>

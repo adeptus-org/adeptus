@@ -1,4 +1,4 @@
-import { timeline, type TimelineOptions } from "@ui-sdk/core/timeline"
+import { timeline, type TimelineOptions as SdkTimelineOptions } from "@ui-sdk/core/timeline"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -86,4 +86,14 @@ export const Timeline = {
   ...timelineParts,
 } as const
 
-export type { TimelineOptions }
+/**
+ * The options of the `timeline` primitive from `@ui-sdk/core/timeline`, which
+ * `Timeline.make` and `Timeline.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TimelineOptions = SdkTimelineOptions

@@ -1,4 +1,4 @@
-import { passwordInput, type PasswordInputOptions } from "@ui-sdk/core/password-input"
+import { passwordInput, type PasswordInputOptions as SdkPasswordInputOptions } from "@ui-sdk/core/password-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -78,4 +78,14 @@ export const PasswordInput = {
   ...passwordInputParts,
 } as const
 
-export type { PasswordInputOptions }
+/**
+ * The options of the `passwordInput` primitive from `@ui-sdk/core/password-input`, which
+ * `PasswordInput.make` and `PasswordInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type PasswordInputOptions = SdkPasswordInputOptions

@@ -1,4 +1,9 @@
-import { toggle, type ToggleOptions, toggleGroup, type ToggleGroupOptions } from "@ui-sdk/core/toggle"
+import {
+  toggle,
+  type ToggleOptions as SdkToggleOptions,
+  toggleGroup,
+  type ToggleGroupOptions as SdkToggleGroupOptions,
+} from "@ui-sdk/core/toggle"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -155,4 +160,26 @@ export const ToggleGroup = {
   ...toggleGroupParts,
 } as const
 
-export type { ToggleOptions, ToggleGroupOptions }
+/**
+ * The options of the `toggle` primitive from `@ui-sdk/core/toggle`, which
+ * `Toggle.make` and `Toggle.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ToggleOptions = SdkToggleOptions
+
+/**
+ * The options of the `toggleGroup` primitive from `@ui-sdk/core/toggle`, which
+ * `ToggleGroup.make` and `ToggleGroup.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ToggleGroupOptions<T extends string = string> = SdkToggleGroupOptions<T>

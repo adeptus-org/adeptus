@@ -1,4 +1,4 @@
-import { triggerMenu, type TriggerMenuOptions } from "@ui-sdk/core/trigger-menu"
+import { triggerMenu, type TriggerMenuOptions as SdkTriggerMenuOptions } from "@ui-sdk/core/trigger-menu"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -88,4 +88,14 @@ export const TriggerMenu = {
   ...triggerMenuParts,
 } as const
 
-export type { TriggerMenuOptions }
+/**
+ * The options of the `triggerMenu` primitive from `@ui-sdk/core/trigger-menu`, which
+ * `TriggerMenu.make` and `TriggerMenu.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TriggerMenuOptions<T = string> = SdkTriggerMenuOptions<T>

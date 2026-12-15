@@ -1,4 +1,4 @@
-import { hoverCard, type HoverCardOptions } from "@ui-sdk/core/hover-card"
+import { hoverCard, type HoverCardOptions as SdkHoverCardOptions } from "@ui-sdk/core/hover-card"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -77,4 +77,14 @@ export const HoverCard = {
   ...hoverCardParts,
 } as const
 
-export type { HoverCardOptions }
+/**
+ * The options of the `hoverCard` primitive from `@ui-sdk/core/hover-card`, which
+ * `HoverCard.make` and `HoverCard.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type HoverCardOptions = SdkHoverCardOptions

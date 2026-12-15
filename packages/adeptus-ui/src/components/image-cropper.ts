@@ -1,4 +1,4 @@
-import { imageCropper, type ImageCropperOptions } from "@ui-sdk/core/image-cropper"
+import { imageCropper, type ImageCropperOptions as SdkImageCropperOptions } from "@ui-sdk/core/image-cropper"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -85,4 +85,14 @@ export const ImageCropper = {
   ...imageCropperParts,
 } as const
 
-export type { ImageCropperOptions }
+/**
+ * The options of the `imageCropper` primitive from `@ui-sdk/core/image-cropper`, which
+ * `ImageCropper.make` and `ImageCropper.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ImageCropperOptions = SdkImageCropperOptions

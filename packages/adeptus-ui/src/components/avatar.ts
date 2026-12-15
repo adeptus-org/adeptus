@@ -1,4 +1,4 @@
-import { avatar, type AvatarOptions } from "@ui-sdk/core/avatar"
+import { avatar, type AvatarOptions as SdkAvatarOptions } from "@ui-sdk/core/avatar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -75,4 +75,14 @@ export const Avatar = {
   ...avatarParts,
 } as const
 
-export type { AvatarOptions }
+/**
+ * The options of the `avatar` primitive from `@ui-sdk/core/avatar`, which
+ * `Avatar.make` and `Avatar.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type AvatarOptions = SdkAvatarOptions

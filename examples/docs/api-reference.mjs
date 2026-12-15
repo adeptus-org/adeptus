@@ -19,7 +19,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { API, SymbolFlags } from "typescript/unstable/sync"
+import { API, SignatureKind, SymbolFlags } from "typescript/unstable/sync"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const output = join(root, "src/generated/api")
@@ -83,6 +83,13 @@ async function project(entries) {
   }, null, 2))
   return config
 }
+
+/** A part function's declaration: `readonly Next: RequiredPartFn<P, "a" | "button",
+ * "next", never>` gives its presence, its tags, its slot and the tags `as` may pick. */
+const partDeclaration = /^readonly [\w$]+: (Required|Optional)PartFn<[\s\S]+, ((?:"[\w-]+"(?: \| )?)+), "([\w-]+)", (never|(?:"[\w-]+"(?: \| )?)+)>;?$/
+const quoted = (union) => [...union.matchAll(/"([\w-]+)"/g)].map((found) => found[1])
+const either = new Intl.ListFormat("en", { type: "disjunction" })
+const element = (tag) => `${/^(?:[aeio]|h\d)/.test(tag) ? "an" : "a"} \`<${tag}>\``
 
 const leadingTrivia = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*/
 
@@ -165,12 +172,61 @@ function makeReader(checker, files) {
     const type = checker.getTypeOfSymbol(symbol)
     if (!type) return []
     // Only what the package declares: a schema's or a class's inherited API is Effect's.
+    const owner = docOf(symbol)
     return checker.getPropertiesOfType(type).filter(ours).map((property) => {
       const held = heldBy(property)
       const own = docOf(property)
       const described = held && !own.doc ? held : property
-      return entry(property.name, kindOf(described.flags), declarationOf(described), docOf(described), [], `${path}.${property.name}`)
+      const declaration = declarationOf(described)
+      const part = own.doc ? undefined : partDocOf(property, declaration, symbol.name, owner, own)
+      return entry(property.name, kindOf(described.flags), declaration, part ?? docOf(described), [], `${path}.${property.name}`)
     })
+  }
+
+  /** A UI control's part, as `createParts` declares it (`readonly Trigger:
+   * RequiredPartFn<P, "button", "trigger", never>`), is documented from that
+   * declaration: its slot, its element, whether it comes and goes, and the props
+   * the slot takes. It is as old as its control and filed under Parts, unless its
+   * own comment gives a `@since`. */
+  const partDocOf = (property, declaration, control, owner, own) => {
+    const match = partDeclaration.exec(declaration)
+    if (!match) return undefined
+    const [, presence, tags, slot, alternates] = match
+    // A part named by two tags is a link: an anchor while it has an href.
+    const [tag, unlinked] = quoted(tags).sort((a, b) => Number(b === "a") - Number(a === "a"))
+    const drawn = unlinked
+      ? `as ${element(tag)} while the primitive gives it an \`href\`, otherwise as ${element(unlinked)}`
+      : `as ${element(tag)}`
+    const shown = presence === "Optional" ? ", only while the primitive says the part is present" : ""
+    const others = quoted(alternates).filter((alternate) => alternate !== tag)
+    const picked = others.length ? `, and \`as\` draws it as ${either.format(others.map(element))} instead` : ""
+    const { required, props } = slotPropsOf(property)
+    const doc = [
+      `Draws the \`${slot}\` slot of \`${control}\` ${drawn}${shown}.`,
+      `It merges the primitive's attributes, handlers and ref into the \`attrs\` it is given${picked}.`,
+      ...(props.length
+        ? [`The slot's props, passed as \`slotProps\`${required ? ", which are required" : ""}:`, ...props]
+        : ["The slot takes no props beyond the `id` that tells repeated parts apart."]),
+    ].join("\n\n")
+    return { doc, tags: { ...own.tags, since: own.tags.since ?? owner.tags.since, category: own.tags.category ?? "Parts" } }
+  }
+
+  /** The props a part's `slotProps` take, each with the first sentence its own
+   * comment gives, or for a prop the part reads from its parent, that comment. */
+  const slotPropsOf = (property) => {
+    const type = checker.getTypeOfSymbol(property)
+    const [signature] = type ? checker.getSignaturesOfType(type, SignatureKind.Call) : []
+    const options = signature && checker.getParameterType(signature, 2)
+    const slotProps = options && checker.getPropertyOfType(checker.getNonNullableType(options), "slotProps")
+    if (!slotProps) return { required: false, props: [] }
+    const propsType = checker.getNonNullableType(checker.getTypeOfSymbol(slotProps))
+    const props = checker.getPropertiesOfType(propsType).filter((prop) => prop.name !== "id").map((prop) => {
+      const internal = checker.getJsDocTagsOfSymbol(prop).find((tag) => tag.name === "internal")
+      const said = summaryOf(checker.getDocumentationCommentOfSymbol(prop).trim()) || (internal?.text ?? "").trim()
+      const name = `\`${prop.name}\`${prop.flags & SymbolFlags.Optional ? "" : " (required)"}`
+      return said ? `${name}: ${said}` : name
+    })
+    return { required: !(slotProps.flags & SymbolFlags.Optional), props }
   }
 
   /** What a member written `define: typeof define` holds: the declaration it names. */

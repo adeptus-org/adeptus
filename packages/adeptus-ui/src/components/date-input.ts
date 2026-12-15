@@ -1,4 +1,4 @@
-import { dateInput, type DateInputOptions } from "@ui-sdk/core/date-input"
+import { dateInput, type DateInputOptions as SdkDateInputOptions } from "@ui-sdk/core/date-input"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -81,4 +81,14 @@ export const DateInput = {
   ...dateInputParts,
 } as const
 
-export type { DateInputOptions }
+/**
+ * The options of the `dateInput` primitive from `@ui-sdk/core/date-input`, which
+ * `DateInput.make` and `DateInput.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type DateInputOptions = SdkDateInputOptions
