@@ -11,6 +11,7 @@ import { lookupFor } from "../../screen/view/ViewRegistry"
 import type { ForeignViews } from "../../screen/page/Page"
 import { end, ended, mountWithListeners, placed } from "../view/ViewListeners"
 import type { Listeners } from "../view/ViewListeners"
+import type { View } from "../../renderer/view/View"
 import { pageInfoOf } from "../../renderer/view/View"
 import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
@@ -34,7 +35,7 @@ import { findMark, outletMark, slotMark } from "./OutletMarks"
 import type { Mark } from "./OutletMarks"
 import { nothing, viewsOn } from "./OutletScreen"
 import type { Applied, Frame, LayoutDrawn, Level, OnScreen, Stopped } from "./OutletScreen"
-import { contentOf, FramePlan, plan, Plan, told } from "./OutletPlan"
+import { contentOf, FramePlan, pageViewOf, plan, Plan, told, viewOf } from "./OutletPlan"
 import type { Content, ScreenData } from "./OutletPlan"
 import type { Fallbacks } from "../DomView"
 
@@ -77,7 +78,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
   outlet: HTMLElement,
   views: Views<R>,
   options: OutletOptions<ErrorOf<NoInfer<R> | AsLayout<NoInfer<L>>>>,
-): Effect.fn.Return<void, ForeignViews, Scope.Scope | Dom | ViewRenderer> {
+): Effect.fn.Return<Drawn, ForeignViews, Scope.Scope | Dom | ViewRenderer> {
     type Rt = R | AsLayout<L>
     const lookup = yield* lookupFor(router.tree, views)
     const dom = yield* Dom
@@ -446,6 +447,42 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function*<R extends
       Effect.sync(() => router.subscribeRenderer(follow)),
       (stop) => Effect.sync(stop),
     )
+
+    /** Each view on screen, with the view its route has for it now. */
+    const viewsNow = (on: OnScreen<Rt>, screen: ScreenData<ErrorOf<Rt>>): ReadonlyArray<readonly [Listeners<Rt>, Option.Option<View<never>>]> => [
+      ...on.levels.map((level) => [level.own, viewOf(lookup, level.routeId, (drawn) => Option.some(drawn.ready))] as const),
+      ...Option.toArray(on.frame).map((frame) => [frame.own, viewOf(lookup, frame.routeId, (drawn) => drawn.frame)] as const),
+      ...Option.toArray(on.page).map((page) => [page.own, pageViewOf(screen, lookup, options)] as const),
+    ]
+    const redraw = Effect.suspend(() => {
+      const state = router.snapshot()
+      const on = MutableRef.get(shown)
+      const swapped = viewsNow(on, state.screen).every(([own, view]) =>
+        own.swaps.length > 0 && Option.exists(view, (next) => own.swaps.every((swap) => swap(next))))
+      if (swapped) return Effect.sync(() => documentHead?.sync(state.screen))
+      // Drawn anew: where the reader was in the document stays.
+      const window = Option.fromNullishOr(dom.document.defaultView)
+      const at = Option.map(window, (view) => [view.scrollX, view.scrollY] as const)
+      end(viewsOn(on))
+      MutableRef.set(shown, nothing())
+      return Effect.fromResult(follow(state)).pipe(Effect.ensuring(Effect.sync(() => {
+        for (const [view, [x, y]] of Option.toArray(Option.all([window, at]))) view.scrollTo(x, y)
+      })))
+    })
+    return { redraw }
 })
+
+/** What a mounted outlet can be asked besides following the router. */
+export interface Drawn {
+  /**
+   * Draws the screen on display again with the views its table holds now (once the
+   * app's code changed in development): each view on screen draws its route's view
+   * over what it drew, keeping its elements, what is typed in them and its components'
+   * state. When one cannot (a view of its own DOM code, a view whose code is not here),
+   * the whole screen is drawn anew; the router, its store and the address stay as they
+   * are either way. Fails with what a view threw.
+   */
+  readonly redraw: Effect.Effect<void, unknown>
+}
 
 export const Outlet = { mount }

@@ -112,7 +112,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
       onSome: (operation) => Effect.andThen(Deferred.failCause(operation.deferred, cause), forget(operation)),
     })
   const abortAttempt = (info: RouterInfo, href: string) =>
-    settle(info, Result.fail(new NavigationAborted({ href })))
+    // The failure is made only for someone waiting: most attempts nobody waits for, and
+    // a commit holds this effect whether or not it runs.
+    Effect.suspend(() => Option.match(operationOf(info), {
+      onNone: () => Effect.void,
+      onSome: () => settle(info, Result.fail(new NavigationAborted({ href }))),
+    }))
   return { fork: (effect) => fork(effect), awaitOperation, abandonedBy, redirect, settle, breakOperation, abortAttempt }
 })
 

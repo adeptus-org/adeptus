@@ -88,13 +88,24 @@ if (import.meta.hot) {
     const [x, y] = kept.slice(1).map(Number)
     if (Number.isFinite(x) && Number.isFinite(y)) mounted.then(() => scrollTo(x, y), () => undefined)
   }
-  // Release the Navigation API listener before Vite calls location.reload().
-  // Otherwise the app may satisfy the reload from its previous route cache.
+  // A view, or src/app.ts, changed: its pages replace these while the routes keep their
+  // contract, and the screen is drawn again over what it drew (the router, its store,
+  // what is typed, the scroll stay). Routes that changed load the page again.
+  import.meta.hot.accept("/src/app.ts", (next) => {
+    if (!next) return
+    const { default: nextMain, app: nextApp = nextMain } = { ...next }
+    mounted.then(app => app.replace(nextApp), () => "reload").then(answer => {
+      if (answer === "reload") leave().then(() => location.reload())
+    })
+  })
+  // Release the Navigation API listener before the document loads again, where the
+  // reader was kept. Otherwise the app may satisfy the reload from its previous route cache.
+  const leave = () => {
+    sessionStorage.setItem(scrolled, [location.href, scrollX, scrollY].join("\\n"))
+    return dispose()
+  }
   import.meta.hot.on("vite:beforeFullReload", ({ path }) => {
-    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) {
-      sessionStorage.setItem(scrolled, [location.href, scrollX, scrollY].join("\\n"))
-      return dispose()
-    }
+    if (!path?.endsWith(".html") || path === "/index.html" || path === location.pathname) return leave()
   })
 }
 `

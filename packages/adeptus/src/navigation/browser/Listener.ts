@@ -16,6 +16,8 @@ import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo }
 import * as Native from "./Native"
 import * as Scroll from "./Scroll"
 import { postedOf } from "./Submissions"
+import { pressedLink } from "./Departures"
+import type { Departures } from "./Departures"
 
 // What the router hears of the browser's history: each `navigate` event, taken by the
 // router to decide, held as the commit mode says, or left to the browser.
@@ -34,6 +36,8 @@ export const listen = (deps: {
   readonly claims: Claims
   /** Whether a blocker of the history refuses a navigation now. */
   readonly blocks: (attempt: NavigationAttempt) => boolean
+  /** The navigations the page starts, which their navigate event asks the blockers about. */
+  readonly departures: Departures
 }) =>
 (handler: NavigationHandler) =>
   Effect.gen(function*() {
@@ -100,14 +104,21 @@ export const listen = (deps: {
     }
 
     const onNavigate = (event: NavigateEvent) => {
+      deps.departures.settle()
       const url = new URL(event.destination.url)
       // The replay of a decision that was waiting: this event carries it on.
       const resumed = attempts.resumedBy(event.info)
       const fragment = event.hashChange && event.destination.sameDocument
       const interceptable = event.canIntercept && event.downloadRequest === null && !event.defaultPrevented
       // A fragment of the same document is the browser's, its scroll too: the page stays.
-      // Pressed, what was waiting goes on; Back or Forward to it leaves it behind.
-      if (interceptable && fragment) return event.navigationType === "traverse" ? attempts.replaced() : attempts.resumeWaiting()
+      // Pressed, what was waiting goes on; Back or Forward to it leaves it behind, the
+      // decision under way too (emulated, its event was cancelled: no navigation of the
+      // browser's is under way for the traversal to stop).
+      if (interceptable && fragment) {
+        if (event.navigationType !== "traverse") return attempts.resumeWaiting()
+        attempts.replaced()
+        return void runner.cancel()
+      }
       // A form the router runs as an action: the URL and the history stay as they are.
       const acted = interceptable && event.formData !== null && event.cancelable && handler.claims(url) &&
         handler.acts?.(url, event.formData, sourceKey(event), event.sourceElement ?? null) === true
@@ -148,12 +159,20 @@ export const listen = (deps: {
     const onSubmit = (event: SubmitEvent) => {
       const posted = Option.filter(postedOf(event, deps.window.document), ({ url }) => handler.claims(url))
       if (Option.isSome(posted) && handler.acts?.(posted.value.url, posted.value.formData, linkKeyOf(posted.value.source), posted.value.source) === true) {
-        event.preventDefault()
+        return event.preventDefault()
       }
+      if (Option.isSome(posted)) deps.departures.start()
+    }
+
+    /** A link pressed to an address the router decides: its navigate event asks the
+     * blockers where it goes, so the document is not being left. */
+    const onClick = (event: MouseEvent) => {
+      if (Option.exists(pressedLink(event, deps.window.document), handler.claims)) deps.departures.start()
     }
 
     yield* listening(navigation, "navigate", onNavigate)
     yield* listeningIn(deps.window, "submit", onSubmit)
+    yield* listeningIn(deps.window, "click", onClick)
     yield* Effect.addFinalizer(() => Effect.sync(() => {
       attempts.clear()
       emulated.clear()

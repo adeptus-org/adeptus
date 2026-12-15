@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberSet, Stream, Iterable, Layer, Match as Matching, MutableRef, Option, Ref, Result, Scope, SubscriptionRef } from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Exit, Fiber, FiberSet, Stream, Iterable, Layer, Match as Matching, MutableRef, Option, Result, Scope, SubscriptionRef } from "effect"
 import type { Chain } from "../../route/Route"
 import type { NavigationId, ScreenId } from "../../Ids"
 import type { ScreenReason } from "../../journal/Event"
@@ -62,6 +62,17 @@ export interface Screens {
   /** Publishes a navigation's failure at its origin, and gives the exact state it published. */
   readonly publishFailure: (patch: Partial<State> & Pick<FailedNavigationState, "linkFailure">) => Effect.Effect<FailedNavigationState>
 }
+/** Who draws the router's state, and what it was drawn with, in one record. */
+interface Drawing {
+  /** Each drawer, and whether it is the app's renderer. Replaced whole, never changed
+   * in place: a drawing reads it again after each drawer it calls. */
+  readonly drawers: ReadonlyMap<Drawer, boolean>
+  /** The state the drawers were last called with: a state is drawn once. */
+  readonly drawn: Option.Option<State>
+  /** Which navigation took the screen last: an earlier navigation never takes it after. */
+  readonly shown: number
+}
+
 /** The router's state and who draws it: the one SubscriptionRef it is kept in, and the
  * drawers called synchronously on each change. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, prepared: Option.Option<Chain>): Effect.fn.Return<Screens, never, Scope.Scope | ScreenNames> {
@@ -74,13 +85,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, p
     onTrue: () => (next: State, previous: State) => freezeState(carryOperation(next), previous),
     onFalse: () => freezeState,
   })
-  /** Each drawer, and whether it is the app's renderer. */
-  const drawers = new Map<Drawer, boolean>()
+  /** Who draws the state and what it was drawn with: one record, read and replaced
+   * whole, synchronously, as a drawing and a commit need it. */
+  const drawing = MutableRef.make<Drawing>({ drawers: new Map(), drawn: Option.none(), shown: 0 })
   const scope = yield* Scope.Scope
   /** Background work behind the screen on display: interrupted when another screen takes its place. */
   const screenFibers = yield* FiberSet.make<unknown, unknown>()
-  /** Which navigation took the screen last: an earlier navigation never takes it after. */
-  const shown = yield* Ref.make(0)
   const { loading, notFound, invalid } = yield* ScreenNames
 
   // The router's state: one SubscriptionRef, the only place it is kept.
@@ -140,25 +150,41 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, p
     readonly observers: ReadonlyArray<unknown>
   }
   const nothingDrawn: Drawn = { render: Option.none(), observers: [] }
-  // The state the drawers were last called with: a state is drawn once.
-  const lastDrawn = MutableRef.make(Option.none<State>())
+  /** The next drawer of the record to call with a state, besides those called: the
+   * record is read again after each, so one a drawer adds is heard in this very
+   * drawing, and one it removes before its turn is not. */
+  const nextDrawer = (called: ReadonlySet<Drawer>): Option.Option<readonly [Drawer, boolean]> =>
+    Iterable.findFirst(MutableRef.get(drawing).drawers, ([drawer]) => !called.has(drawer))
   /** Calls every drawer with the state as it is now, in one synchronous step, and
    * says what failed. A fiber may yield between its change and its drawing, and
    * another change be made and drawn meanwhile: drawn from the state there is, never
    * from the one it made, an older screen is never drawn over a newer one. */
   const drawNow = Effect.sync((): Drawn => {
     const state = now()
-    const again = Option.exists(MutableRef.getAndSet(lastDrawn, Option.some(state)), (last) => last === state)
-    // The drawers themselves, not a copy of them: one a drawing adds or removes is
-    // heard in this very step.
-    const heard: Iterable<readonly [Drawer, boolean]> = Bool.match(again, { onTrue: () => [], onFalse: () => drawers })
-    const failures = Arr.fromIterable(Iterable.flatMap(heard, ([drawer, renders]) =>
-      Option.toArray(Option.map(Result.getFailure(drawer(state)), (error) => ({ renders, error })))))
+    const before = MutableRef.get(drawing)
+    // A state is drawn once.
+    if (Option.exists(before.drawn, (last) => last === state)) return nothingDrawn
+    MutableRef.set(drawing, { ...before, drawn: Option.some(state) })
+    const called = new Set<Drawer>()
+    const failures: Array<{ readonly renders: boolean; readonly error: unknown }> = []
+    for (let next = nextDrawer(called); Option.isSome(next); next = nextDrawer(called)) {
+      const [drawer, renders] = next.value
+      called.add(drawer)
+      for (const error of Option.toArray(Result.getFailure(drawer(state)))) failures.push({ renders, error })
+    }
     return {
       render: Option.map(Arr.findFirst(failures, (failure) => failure.renders), (failure) => Cause.die(failure.error)),
       observers: failures.filter((failure) => !failure.renders).map((failure) => failure.error),
     }
   })
+  /** The record with a drawer added or taken out: a map of its own, so a drawing under
+   * way reads it anew rather than through a change made beside it. */
+  const withDrawers = (change: (drawers: Map<Drawer, boolean>) => void) => {
+    const before = MutableRef.get(drawing)
+    const drawers = new Map(before.drawers)
+    change(drawers)
+    MutableRef.set(drawing, { ...before, drawers })
+  }
 
   /** Changes the state in one step, the change worked out from the state it
    * changes (None: no change), draws what it made, and gives what the change says
@@ -214,7 +240,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, p
       }),
     })
     // This also gates late arrivals and failures from the previous screen.
-    return publishWith((state) => Bool.match(Ref.getUnsafe(shown) === navigation, {
+    return publishWith((state) => Bool.match(MutableRef.get(drawing).shown === navigation, {
       onTrue: () => apply(state), onFalse: Option.none,
     }))
   }
@@ -224,16 +250,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialUrl: URL, p
     state: SubscriptionRef.get(ref),
     changes: SubscriptionRef.changes(ref),
     subscribeDrawer: (draw, renders) => {
-      drawers.set(draw, renders)
-      return () => {
-        drawers.delete(draw)
-      }
+      withDrawers((drawers) => drawers.set(draw, renders))
+      return () => withDrawers((drawers) => drawers.delete(draw))
     },
     forScreen,
     behindScreen: (effect) => FiberSet.run(screenFibers, effect),
     endScreenWork: FiberSet.clear(screenFibers),
-    lastShown: Ref.get(shown),
-    claimScreen: (navigation) => Ref.modify(shown, (last) => [navigation < last, Math.max(last, navigation)] as const),
+    lastShown: Effect.sync(() => MutableRef.get(drawing).shown),
+    claimScreen: (navigation) => Effect.sync(() => {
+      const before = MutableRef.get(drawing)
+      MutableRef.set(drawing, { ...before, shown: Math.max(before.shown, navigation) })
+      return navigation < before.shown
+    }),
     modify,
     publishWith,
     publishScreen,

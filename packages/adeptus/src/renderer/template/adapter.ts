@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Equal, Match, MutableRef, Option, Predicate, Result, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { inspecting } from "./MountInspection"
-import type { View } from "../view/View"
+import { viewSwaps, type View } from "../view/View"
 import type { AnyReadyProps, ViewTools } from "../view/DomHost"
 import { ViewRenderFailed, type RenderedView, type ServerView, type ServerViewInput, type ServerViewTarget } from "../view/ViewRenderer"
 import type { ViewRendererShape } from "../view/DomHost"
@@ -40,32 +40,53 @@ const mountTemplate = <P extends ViewTools>(view: TemplateView<P, unknown, unkno
   // Its components find what the mount keeps of them in the services they are drawn with.
   const props: P = { ...given, services: Context.add(given.services, Kept.KeptDrawing, Option.some(cache)) }
   const writing: Writing = { inspecting: inspecting(props.services), render: renderOf(adopt), prefix: scopeOf(adopt), cache: Option.some(cache) }
+  /** The view it draws: another of the same route's in its place once the app's code
+   * changed (`viewSwaps`). */
+  const drawing = MutableRef.make(view)
+  /** What it was last described with: its props, with what changed while it is mounted. */
+  const inputs = MutableRef.make(props)
   const mounted = mountDescription(props, adopt, atEdge(describe(view.describe(props), writing)).node)
+  /** Describes it again with what it holds now, while it is on screen. */
+  const again = (changedInputs: boolean) =>
+    Bool.match(props.signal.aborted, {
+      onTrue: constVoid,
+      onFalse: () => {
+        // The services stay the mount's, which hold what it keeps of the drawing before.
+        const now = { ...MutableRef.get(inputs), services: props.services }
+        mounted.update(atEdge(describe(MutableRef.get(drawing).describe(now), writing, mounted.prior())).node, changedInputs)
+      },
+    })
+  for (const register of Option.toArray(Option.fromNullishOr(props[viewSwaps]))) {
+    register((next) => {
+      if (props.signal.aborted || next._tag !== "DescribedView" || !isTemplate(next)) return false
+      // The outlet hands a mount its own slot's view, of the same route: the props it
+      // takes are those this mount was drawn with.
+      MutableRef.set(drawing, next as TemplateView<P, unknown, unknown>)
+      cache.forgetBranches()
+      again(true)
+      return true
+    })
+  }
   for (const ready of Option.toArray(Option.liftPredicate(props, follows))) {
     /** What the template was last described with, of what changes while it is mounted. */
     const shown = MutableRef.make({ data: ready.data, dataKey: ready.dataKey, resources: ready.resources, search: ready.search, under: ready.under, url: ready.url })
-    /** Describes it again with what changed, while it is on screen. */
-    const again = (next: Partial<typeof shown.current>, changedInputs: boolean) =>
-      Bool.match(props.signal.aborted, {
-        onTrue: constVoid,
-        onFalse: () => {
-          MutableRef.set(shown, { ...MutableRef.get(shown), ...next })
-          // The services stay the mount's, which hold what it keeps of the drawing before.
-          mounted.update(atEdge(describe(view.describe({ ...props, ...MutableRef.get(shown), services: props.services }), writing, mounted.prior())).node, changedInputs)
-        },
-      })
+    const told = (next: Partial<typeof shown.current>, changedInputs: boolean) => {
+      MutableRef.set(shown, { ...MutableRef.get(shown), ...next })
+      MutableRef.set(inputs, { ...MutableRef.get(inputs), ...MutableRef.get(shown) })
+      again(changedInputs)
+    }
     ready.onUpdate((next) => {
       const was = MutableRef.get(shown)
       // New data, search or data key: what was kept of the last draw is stale.
       const changed = was.data !== next.data || was.search !== next.search || was.dataKey.name !== next.dataKey.name
       if (changed) cache.forgetBranches()
-      again(next, changed)
+      told(next, changed)
     })
     // Told now too, with the page it was just described with: only another is drawn.
     ready.onPage((under) => Bool.match(Equal.equals(MutableRef.get(shown).under, under), {
       onTrue: constVoid,
       // The address of the screen is its page's.
-      onFalse: () => again({ under, url: new URL(under.href, ready.url) }, false),
+      onFalse: () => told({ under, url: new URL(under.href, ready.url) }, false),
     }))
   }
   return mounted.root
