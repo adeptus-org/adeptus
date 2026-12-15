@@ -22,7 +22,11 @@ const watch = (form: HTMLFormElement, input: FormFields, lifetime: AbortSignal) 
 }
 
 /** Opt one submit button into restoring native defaults on success. A form
- * keeps its values by default. Controlled editors own their state in on.reset. */
+ * keeps its values by default. Controlled editors own their state in on.reset.
+ *
+ * @since 0.1.0
+ * @category Forms
+ */
 export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((button, tools, lifetime) =>
   Effect.sync(() => {
     const pending = MutableRef.make(Option.none<ReturnType<typeof watch>>())
@@ -52,9 +56,30 @@ const issuesIn = (status: Shown, name: string): ReadonlyArray<FieldIssue> =>
  * naming the element that says why), and that element's id. Spread `control` on the
  * input, and draw the issues in an element with `messageId` only when `invalid`.
  *
+ * @since 0.2.0
+ * @category Forms
+ * @example
  * ```ts
- * const title = Form.field(action, { name: "title", id: "issue-title" })
- * ui.el("input", { ...title.control })
+ * import { Schema } from "effect"
+ * import { FormAction } from "@adeptus/core"
+ * import { Form, Page, RouterStatus } from "@adeptus/core/web"
+ *
+ * const rename = FormAction.define({
+ *   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
+ *   success: Schema.String,
+ *   error: Schema.String,
+ * })
+ *
+ * export const TitleField = Page.component({
+ *   uses: { status: RouterStatus },
+ *   follows: ({ status }) => ({ run: status.form(rename) }),
+ * }, (_, __, ui, { run }) => {
+ *   const title = Form.field(run, { name: "title", id: "title" })
+ *   return ui.el("div", {},
+ *     ui.el("input", { ...title.control }),
+ *     ui.when(title.invalid, () =>
+ *       ui.el("span", { id: title.messageId }, title.issues.map((issue) => issue.message).join(" "))))
+ * })
  * ```
  */
 export const field = (status: Shown, control: { readonly name: string; readonly id: string }) => {

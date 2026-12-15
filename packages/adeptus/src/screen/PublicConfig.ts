@@ -8,7 +8,11 @@ import type { ServerPayload } from "../core/ServerPayload"
  * values inside the SSR payload (`ServerPayload.config`).
  */
 
-/** A public config could not be read or decoded on the client. */
+/** A public config could not be read or decoded on the client.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class InvalidPublicConfig extends /*#__PURE__*/ Schema.TaggedError<InvalidPublicConfig>()("InvalidPublicConfig", {
   key: Schema.String,
   reason: /*#__PURE__*/ Schema.Literals(["Missing", "DecodeFailed"]),
@@ -21,20 +25,36 @@ export class InvalidPublicConfig extends /*#__PURE__*/ Schema.TaggedError<Invali
   }
 }
 
-/** An encoded config entry ready to be attached to `ServerRouter.handler({ config })`. */
+/** An encoded config entry ready to be attached to `ServerRouter.handler({ config })`.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface EncodedPublicConfig {
   readonly _tag: "EncodedPublicConfig"
   readonly key: string
   readonly value: Schema.Json
 }
 
-/** One or more encoded config entries handed to `ServerRouter.handler`. */
+/** One or more encoded config entries handed to `ServerRouter.handler`.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type ConfigInput = EncodedPublicConfig | ReadonlyArray<EncodedPublicConfig>
 
-/** A schema whose encoding and decoding require no services (JSON-serializable config). */
+/** A schema whose encoding and decoding require no services (JSON-serializable config).
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type ConfigSchema = NoServices
 
-/** The class returned by `PublicConfig.Service<Self>()(id, schema)`. */
+/** The class returned by `PublicConfig.Service<Self>()(id, schema)`.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export type ConfigServiceClass<Self, Id extends string, S extends ConfigSchema> =
   Context.ServiceClass<Self, Id, S["Type"]> & {
     readonly schema: S
@@ -59,6 +79,12 @@ export type ConfigServiceClass<Self, Id extends string, S extends ConfigSchema> 
  *   session: Schema.String,
  * })) {}
  * ```
+ *
+ * The class encodes a value for the server's payload (`encode`) and decodes it in the
+ * browser (`fromPayload`, or `PublicConfig.fromDocument`) under its id.
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export const Service = <Self>() =>
 <const Id extends string, S extends ConfigSchema>(

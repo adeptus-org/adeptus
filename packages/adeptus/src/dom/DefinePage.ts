@@ -216,7 +216,34 @@ function declare(group: boolean): unknown {
   }
 }
 
-/** One page and its address. Use the page itself in links, actions and `App.define`. */
+/** One page and its address. Use the page itself in links, actions and `App.define`.
+ *
+ * It declares the page's `path`, its `params` and `search` schemas, its data (`load`,
+ * `query`), `actions`, `head`, `screens` and `view` together, and infers their types
+ * from one another.
+ *
+ * @since 0.1.0
+ * @category Pages
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { Query, Route } from "@adeptus/core"
+ * import { Page } from "@adeptus/core/web"
+ *
+ * const Project = Query.define("app/Project", {
+ *   args: { id: Schema.String },
+ *   success: Schema.String,
+ *   fetch: ({ id }) => Effect.succeed("Project " + id),
+ * })
+ * export const project = Page.define({
+ *   path: "/projects/:id",
+ *   params: { id: Schema.String },
+ *   query: ({ params }) => Route.query(Project, params),
+ *   head: (page) => ({ title: page.data }),
+ *   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
+ * })
+ * ```
+ */
 export const define = declare(false)
 
 /** Child paths are absolute. A page at the layout's own path is its index. */

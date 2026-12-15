@@ -44,14 +44,52 @@ type StartPlatform<Routes extends AnyRoute, CE, CR> =
     readonly devtools?: Layer.Layer<never, unknown, Dom> | undefined
   }
 
+/** What `start` reads: `WebRouter.layer`'s options and `WebRouter.platform`'s, the
+ * `session` the router follows, an optional `devtools` Layer, and `provide`, the
+ * services the app's loaders and pages ask for (required when they ask for any).
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> =
   StartPlatform<Routes, CE, CR> & Provide<Services | PR | Exclude<CR, Loads>>
 
-/** What `navigate` rejects with: the navigation was replaced, or failed at its origin. */
+/** What `navigate` rejects with: the navigation was replaced, or failed at its origin.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export type NavigateError<Rt extends AnyRoute> = NavigationAborted | InvalidHref | OriginError<ErrorOf<Rt>>
 
-/** Declare pages and shared layouts for the web router and server renderer. */
-export const App = { define, layout }
+/** Declare pages and shared layouts for the web router and server renderer.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ * @example
+ * ```ts
+ * import { Schema } from "effect"
+ * import { App, Page } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Projects") })
+ * const project = Page.define({
+ *   path: "/projects/:id",
+ *   params: { id: Schema.String },
+ *   view: (page, { el }) => el("h1", {}, page.params.id),
+ * })
+ * export const app = App.define({ pages: [home, project] })
+ * ```
+ */
+export const App = {
+  define,
+  /** A layout shared by the pages under its path: `Page.define`'s options with `pages`,
+   * drawn around the active child (`ui.outlet()`). Child paths are absolute; a page at
+   * the layout's own path is its index.
+   *
+   * @since 0.1.0
+   * @category Hosting
+   */
+  layout,
+}
 
 /** The router of `start`, with Promises. */
 export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
@@ -93,7 +131,11 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
   readonly dispose: () => Promise<void>
 }
 
-/** The app was disposed: its router is gone, and what was asked of it is not done. */
+/** The app was disposed: its router is gone, and what was asked of it is not done.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class AppDisposed extends /*#__PURE__*/ Schema.TaggedError<AppDisposed>()("AppDisposed", {}) {
   override get message() {
     return "The app is disposed: its router no longer answers."
@@ -108,9 +150,18 @@ export class AppDisposed extends /*#__PURE__*/ Schema.TaggedError<AppDisposed>()
  * a supplied layer may reject with its acquisition error. A default platform
  * reports `NavigationUnsupported` when the browser has no Navigation API.
  *
+ * @since 0.1.0
+ * @category Hosting
+ * @example
  * ```ts
- * const running = await start(app, { root: "#view", provide: ProjectApi.layer })
- * await running.navigate(project.href({ id }))
+ * import { App, Page, start } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Home") })
+ * const about = Page.define({ path: "/about", view: (_, { el }) => el("h1", {}, "About") })
+ * const app = App.define({ pages: [home, about] })
+ *
+ * const running = await start(app, { root: "#app" })
+ * await running.navigate("/about")
  * ```
  */
 export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(

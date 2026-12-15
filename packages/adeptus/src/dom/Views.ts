@@ -14,6 +14,10 @@ export type {
   RouteView, RouteViews, ViewProps, Views, ViewsTable, ViewTools,
 } from "./DomView"
 
-/** A table of views for a tree, checked against it: one entry per route, by its id. */
+/** A table of views for a tree, checked against it: one entry per route, by its id.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const make = <R extends AnyRoute>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<ViewsTable<R>>): Views<R> =>
   makeViews<R, ViewTools>(tree, table)

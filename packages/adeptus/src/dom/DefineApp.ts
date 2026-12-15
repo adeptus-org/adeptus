@@ -51,7 +51,14 @@ function relative(path: string, route: DeclaredPage, group?: Layout) {
   return path.slice(prefix.length)
 }
 
-/** Mount each page once, keyed by its path. The result works with both `start` and `ServerRouter.handler`. */
+/** Mount each page once, keyed by its path. The result works with both `start` and `ServerRouter.handler`.
+ *
+ * `screens` replaces the app's default loading, error and not-found screens. It throws
+ * `InvalidDeclaration` for a layout with no pages or a child outside its layout's path.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export function define<
   const P extends PageList,
   const S extends AppScreens<P[number]> = AppScreens<P[number]>,
