@@ -1,3 +1,4 @@
+import { toastProgress } from "@ui-sdk/core/renderer"
 import {
   createToaster,
   toast,
@@ -26,7 +27,7 @@ const toastRegionParts = createParts(toastRegion, {
   description: "p",
   action: { tag: "button", defaultAttrs: { type: "button" } },
   close: { tag: "button", defaultAttrs: { type: "button" } },
-  progress: { tag: "div", optional: true },
+  progress: { tag: "div", optional: true, feature: toastProgress },
 })
 
 type Message<Content> = Content | ToastMessageOptions<Content>
@@ -170,8 +171,8 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  *
  * Draw the region once with `Toast.make` and its parts: `Region` takes `role="region"` while
  * it has toasts, and `List` holds one `Root` per toast, drawn with the toast's id. `Title`,
- * `Description`, `Action` and `Close` take that id from the `Root` they sit in, and
- * `Progress` takes it in its `slotProps`. Read the toasts to draw with
+ * `Description`, `Action`, `Close` and `Progress` take that id from the `Root` they sit in.
+ * `Progress` is drawn while the toast has a time to run out. Read the toasts to draw with
  * `readPartState(handle, "region")`. `Toast.success("Saved")`, `Toast.error(...)` and the other
  * functions show toasts on the shared queue, and `Toast.track` follows an Effect from a
  * loading toast to its outcome. It has no form input.
@@ -197,7 +198,8 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  *       ...readPartState(toasts, "region").toasts.map(({ toast }) =>
  *         Toast.Root(ui, toasts, { slotProps: { id: toast.id } },
  *           Toast.Title(ui, toasts, {}, String(toast.title ?? "")),
- *           Toast.Close(ui, toasts, {}, "Dismiss")))))))
+ *           Toast.Close(ui, toasts, {}, "Dismiss"),
+ *           Toast.Progress(ui, toasts, { attrs: { class: "toast-timer" } })))))))
  *
  * export const save = (write: Effect.Effect<void, string>) =>
  *   write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))
