@@ -9,7 +9,8 @@ const leftWaiting = <E>(cause: Cause.Cause<E>) =>
  * before handing the exit back to the public key or href adapter. */
 export const synchronousExit = <A, E>(effect: Effect.Effect<A, E>): Exit.Exit<A, E> => {
   const exit = Effect.runSyncExit(effect)
-  for (const waiting of Option.toArray(Option.flatMap(Exit.getCause(exit), leftWaiting))) waiting.fiber.interruptUnsafe()
+  const waiting = Option.flatMap(Exit.getCause(exit), leftWaiting)
+  if (Option.isSome(waiting)) waiting.value.fiber.interruptUnsafe()
   return exit
 }
 

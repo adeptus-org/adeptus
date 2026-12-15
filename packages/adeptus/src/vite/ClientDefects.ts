@@ -16,7 +16,9 @@ export interface DefectChannel {
  * client's Vite error overlay (unless `server.hmr.overlay` is off). */
 export const listenForClientDefects = (vite: DefectChannel) => {
   vite.ws.on(event, (data, client) => {
-    for (const { routeId, href, cause } of Option.toArray(decode(data))) {
+    const defect = decode(data)
+    if (Option.isSome(defect)) {
+      const { routeId, href, cause } = defect.value
       const message = `Adeptus could not load route ${routeId} at ${href} in the browser`
       vite.config.logger.error(`${message}\n${cause}`, { timestamp: true })
       client.send({ type: "error", err: { message, stack: cause, plugin: "adeptus", id: href } })

@@ -50,7 +50,7 @@ const lateEntriesIn = (document: Document): Stream.Stream<ReceivedLate> => Strea
         )
         for (const text of late.items) Queue.offerUnsafe(queue, text)
         // Ended before anyone listened: said now.
-        for (const _ of Option.toArray(Option.liftPredicate(late, (queued) => queued.ended))) Queue.endUnsafe(queue)
+        if (late.ended) Queue.endUnsafe(queue)
       }),
   })
 ).pipe(

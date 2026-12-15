@@ -1,5 +1,4 @@
 import { Effect, MutableRef, Option } from "effect"
-import { constVoid } from "effect/Function"
 import { issuesOf, type FieldIssue, type FormFields } from "../core/route/Actions"
 import { ref } from "../renderer/template/Template"
 import { SubmitStatus } from "../renderer/view/View"
@@ -32,14 +31,9 @@ export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((butto
         Pending: ({ input }) => Option.map(Option.fromNullishOr(button.form), form => watch(form, input, lifetime)),
       }, Option.none)
       const previous = MutableRef.getAndSet(pending, next)
-      Option.flatMap(previous, finish => finish(state)).pipe(
-        Option.filter(form => button.form === form),
-        Option.match({
-          onNone: constVoid,
-          // A control named "reset" may shadow the method on the form.
-          onSome: form => tools.document.defaultView?.HTMLFormElement.prototype.reset.call(form),
-        }),
-      )
+      const finished = Option.filter(Option.flatMap(previous, finish => finish(state)), form => button.form === form)
+      // A control named "reset" may shadow the method on the form.
+      if (Option.isSome(finished)) tools.document.defaultView?.HTMLFormElement.prototype.reset.call(finished.value)
     })
   }))
 

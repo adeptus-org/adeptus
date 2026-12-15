@@ -492,9 +492,9 @@ it("releases the requestLayer's services even when stopping the render's router 
   // The session's identity, read where the router follows it: its scope's finalizer fails.
   const current = Effect.gen(function*() {
     const scope = yield* Effect.serviceOption(Scope.Scope)
-    for (const owner of Option.toArray(Option.filter(scope, (one) => !observed.has(one)))) {
-      observed.add(owner)
-      yield* Scope.addFinalizer(owner, Effect.die(new Error("the observer could not stop")))
+    if (Option.isSome(scope) && !observed.has(scope.value)) {
+      observed.add(scope.value)
+      yield* Scope.addFinalizer(scope.value, Effect.die(new Error("the observer could not stop")))
     }
     return ""
   })

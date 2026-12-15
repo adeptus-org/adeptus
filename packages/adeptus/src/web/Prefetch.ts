@@ -54,17 +54,17 @@ export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
 
   // Intent: the pointer resting on a link, or the focus on it.
   const intended = (event: Event) => {
-    for (const link of Option.toArray(Option.filter(linkAt(event.target), (link) => modeOf(link) === "intent"))) {
+    const link = linkAt(event.target)
+    if (Option.isSome(link) && modeOf(link.value) === "intent") {
       const delay = event.type === "focusin" ? Effect.void : Effect.sleep(INTENT_DELAY)
-      runIntent(hrefOf(link), Effect.andThen(delay, preload(hrefOf(link))), { onlyIfMissing: true })
+      runIntent(hrefOf(link.value), Effect.andThen(delay, preload(hrefOf(link.value))), { onlyIfMissing: true })
     }
   }
   const left = (event: Event) => {
     // Where the pointer or the focus went: still in the link (a child of it), it stays.
     const to = Option.liftPredicate(Reflect.get(event, "relatedTarget"), isElement)
-    for (const link of Option.toArray(linkAt(event.target))) {
-      if (!Option.exists(to, (element) => link.contains(element))) fork(FiberMap.remove(intents, hrefOf(link)))
-    }
+    const link = linkAt(event.target)
+    if (Option.isSome(link) && !Option.exists(to, (element) => link.value.contains(element))) fork(FiberMap.remove(intents, hrefOf(link.value)))
   }
   const listened = [["pointerover", intended], ["focusin", intended], ["pointerout", left], ["focusout", left]] as const
   yield* Effect.acquireRelease(
@@ -79,14 +79,16 @@ export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
   // Viewport: each link once it is on screen, given up if no link to it is drawn any more.
   const view = root.ownerDocument.defaultView
   const observers = Option.all([Option.fromNullishOr(view?.IntersectionObserver), Option.fromNullishOr(view?.MutationObserver)])
-  for (const [IntersectionObserver, MutationObserver] of Option.toArray(observers)) {
+  if (Option.isSome(observers)) {
+    const [IntersectionObserver, MutationObserver] = observers.value
     const shown = yield* FiberMap.make<string>()
     const runShown = yield* detached(FiberMap.runtime(shown)<never>())
     const seen = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         seen.unobserve(entry.target)
-        for (const link of Option.toArray(linkAt(entry.target))) runShown(hrefOf(link), preload(hrefOf(link)), { onlyIfMissing: true })
+        const link = linkAt(entry.target)
+        if (Option.isSome(link)) runShown(hrefOf(link.value), preload(hrefOf(link.value)), { onlyIfMissing: true })
       }
     })
     const scan = () => {

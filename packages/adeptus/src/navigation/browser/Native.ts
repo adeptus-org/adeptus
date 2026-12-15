@@ -72,7 +72,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
           keepPosition()
         }), event.signal)(),
       handler: () => {
-        for (const own of Option.toArray(MutableRef.get(owner))) own.detach()
+        const own = MutableRef.get(owner)
+        if (Option.isSome(own)) own.value.detach()
         return commitHandler(MutableRef.get(decided), event, MutableRef.get(drawing))()
       },
     })

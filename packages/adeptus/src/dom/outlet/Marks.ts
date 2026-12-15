@@ -66,7 +66,8 @@ export const make = <Rt extends AnyRoute>(
     }
     const unmark = () => {
       stopWaiting()
-      for (const { element } of Option.toArray(MutableRef.getAndSet(marked, Option.none()))) element.removeAttribute("data-navigation")
+      const was = MutableRef.getAndSet(marked, Option.none())
+      if (Option.isSome(was)) was.value.element.removeAttribute("data-navigation")
     }
 
     /** What an element says in each phase of the navigation it started. */
@@ -100,15 +101,15 @@ export const make = <Rt extends AnyRoute>(
           Option.map(Option.liftPredicate(origin.source, isElement), (element) => ({ element, id: origin.id, phase: origin.phase }))
         ),
       )
-      Option.match(started, {
-        onNone: unmark,
-        onSome: ({ element, id, phase }) => {
-          // Another element, or another navigation of the same one: what was said goes.
-          if (Option.exists(MutableRef.get(marked), (mark) => mark.element !== element || mark.id !== id)) unmark()
-          MutableRef.update(marked, Option.orElseSome(() => ({ element, id })))
-          sayPhase[phase](element, id)
-        },
-      })
+      if (Option.isNone(started)) {
+        unmark()
+        return
+      }
+      const { element, id, phase } = started.value
+      // Another element, or another navigation of the same one: what was said goes.
+      if (Option.exists(MutableRef.get(marked), (mark) => mark.element !== element || mark.id !== id)) unmark()
+      MutableRef.update(marked, Option.orElseSome(() => ({ element, id })))
+      sayPhase[phase](element, id)
     }
 
     // What sent an action says how it goes, on itself: `aria-busy` while it runs, and

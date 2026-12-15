@@ -66,9 +66,9 @@ export const makeDocumentHead = (options: {
     const active: Array<ActiveHead> = []
     for (const part of parts) {
       const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
-      for (const spec of Option.toArray(headSpec)) {
+      if (Option.isSome(headSpec)) {
         active.push({
-          spec,
+          spec: headSpec.value,
           page: { data: part.data, params: part.params, search: part.search, url, href: screen.href, under },
           services: servicesOf(part),
         })

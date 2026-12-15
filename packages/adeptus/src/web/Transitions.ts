@@ -90,7 +90,8 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         return element
       })
     const focus = () => {
-      for (const target of Option.toArray(Option.orElse(Option.fromNullishOr(focusTarget()), outlet))) target.focus({ preventScroll: true })
+      const target = Option.orElse(Option.fromNullishOr(focusTarget()), outlet)
+      if (Option.isSome(target)) target.value.focus({ preventScroll: true })
     }
     /** The loading view went, and the focus it held with it: it moves to the page.
      * A focus the reader put elsewhere meanwhile stays. */
@@ -149,13 +150,13 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         root.dataset.routerScope = scope
         // What was pressed travels into the new screen: it carries its name in the
         // old picture, and the new screen gives the same name to where it lands.
-        for (const { element, name } of Option.toArray(flight)) element.style.viewTransitionName = name
+        if (Option.isSome(flight)) flight.value.element.style.viewTransitionName = flight.value.name
         const transition = document.startViewTransition({
           types: motions.map((motion) => motion.name),
           update: () => {
             // Left in the new screen (inside a layout that stays), it would carry
             // the name twice, and the browser would skip the transition.
-            for (const { element } of Option.toArray(flight)) element.style.viewTransitionName = ""
+            if (Option.isSome(flight)) flight.value.element.style.viewTransitionName = ""
             return promise(apply)
           },
         })

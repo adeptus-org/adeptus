@@ -66,10 +66,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         () => patch(Option.getOrElse(Option.liftPredicate(own, mine), (): OwnState => ({}))),
       )
       const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObjectOrArray), () => ({}))
-      for (const written of Option.toArray(next)) {
+      if (Option.isSome(next)) {
         // One the entry cannot keep (its limit, a value it cannot clone) takes the
         // router's part away instead: an older copy is never drawn in its place.
-        const kept = backend.setState({ ...base, [STATE_KEY]: { ...written, identity: identity() } })
+        const kept = backend.setState({ ...base, [STATE_KEY]: { ...next.value, identity: identity() } })
         if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
       }
     })
@@ -118,8 +118,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) {
     const href = address(url)
     const shows = Option.exists(pageOf(now().screen), (page) => page.key === key && page.screenId === screenId)
-    for (const schema of Option.toArray(Option.filter(persistedCodecOf(found), () => shows))) {
-      yield* retain(href, "data", screenId, schema, answer, (own, snapshot) =>
+    const schema = persistedCodecOf(found)
+    if (shows && Option.isSome(schema)) {
+      yield* retain(href, "data", screenId, schema.value, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
           onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), ({ data: _, ...rest }) => rest),
@@ -132,8 +133,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained,
   ) {
     const key = read.key
-    for (const schema of Option.toArray(Option.liftPredicate(read.codec, () => route.persists))) {
-      yield* retain(href, `resource:${name}`, screenId, schema, answer, (own, snapshot) =>
+    if (route.persists) {
+      yield* retain(href, `resource:${name}`, screenId, read.codec, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key } } }),
           onNone: () =>

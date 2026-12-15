@@ -1,5 +1,4 @@
 import { Boolean as Bool, Cause, Effect, Exit, Fiber, MutableHashMap, MutableRef, Option, Schema } from "effect"
-import { constVoid } from "effect/Function"
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 import type { LentLoad } from "../cache/CacheContract"
 import type { Landed } from "../cache/CachePort"
@@ -84,7 +83,7 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
     MutableHashMap.set(current, key, producer)
     fiber.addObserver(() => forget(key, producer))
     // Interrupting the previous producer can itself start another read.
-    Option.match(previous, { onNone: constVoid, onSome: (active) => active.replace(producer) })
+    if (Option.isSome(previous)) previous.value.replace(producer)
     return producer
   }
 

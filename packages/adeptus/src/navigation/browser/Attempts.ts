@@ -63,24 +63,25 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** Makes again the navigation whose decision is waiting, which a navigation that is
    * not the router's to decide (a fragment, an action) interrupted. */
   const resumeWaiting = () => {
-    for (const { attempt, detach } of Option.toArray(MutableRef.get(waiting))) {
-      detach()
-      const { request, kind } = attempt
-      const envelope = wrapInfo(request.info)
-      MutableRef.set(replay, Option.some({ attempt, envelope }))
-      const stillReplaying = () => Option.exists(MutableRef.get(replay), (one) => one.envelope === envelope)
-      resumeLater(Effect.asVoid(Effect.andThen(Effect.yieldNow, Effect.when(
-        Effect.sync(() => {
-          const result = navigation.navigate(request.url.href, { history: kind, state: request.entryState, info: envelope })
-          result.committed?.catch(claims.unlessClaimed(envelope, () => {
-            MutableRef.update(replay, Option.filter((one) => one.envelope !== envelope))
-            discard(attempt)
-          }))
-          quiet(result)
-        }),
-        Effect.sync(stillReplaying),
-      ))))
-    }
+    const held = MutableRef.get(waiting)
+    if (Option.isNone(held)) return
+    const { attempt, detach } = held.value
+    detach()
+    const { request, kind } = attempt
+    const envelope = wrapInfo(request.info)
+    MutableRef.set(replay, Option.some({ attempt, envelope }))
+    const stillReplaying = () => Option.exists(MutableRef.get(replay), (one) => one.envelope === envelope)
+    resumeLater(Effect.asVoid(Effect.andThen(Effect.yieldNow, Effect.when(
+      Effect.sync(() => {
+        const result = navigation.navigate(request.url.href, { history: kind, state: request.entryState, info: envelope })
+        result.committed?.catch(claims.unlessClaimed(envelope, () => {
+          MutableRef.update(replay, Option.filter((one) => one.envelope !== envelope))
+          discard(attempt)
+        }))
+        quiet(result)
+      }),
+      Effect.sync(stillReplaying),
+    ))))
   }
 
   /** Makes an attempt the one waiting, until it is detached. */
@@ -116,16 +117,19 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 
   /** Any other navigation replaces what was waiting, and its replay. */
   const replaced = () => {
-    for (const previous of Option.toArray(MutableRef.get(waiting))) {
-      previous.detach()
-      discard(previous.attempt)
+    const previous = MutableRef.get(waiting)
+    if (Option.isSome(previous)) {
+      previous.value.detach()
+      discard(previous.value.attempt)
     }
-    for (const stale of Option.toArray(MutableRef.getAndSet(replay, Option.none()))) discard(stale.attempt)
+    const stale = MutableRef.getAndSet(replay, Option.none())
+    if (Option.isSome(stale)) discard(stale.value.attempt)
   }
 
   /** Lets go of everything, as the listener stops. */
   const clear = () => {
-    for (const one of Option.toArray(MutableRef.get(waiting))) one.detach()
+    const one = MutableRef.get(waiting)
+    if (Option.isSome(one)) one.value.detach()
     MutableRef.set(replay, Option.none())
   }
 

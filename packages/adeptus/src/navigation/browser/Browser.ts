@@ -82,7 +82,7 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
       },
       traverse: (delta) => {
         const target = Arr.get(navigation.entries(), current().index + delta)
-        for (const entry of Option.toArray(target)) quiet(navigation.traverseTo(entry.key))
+        if (Option.isSome(target)) quiet(navigation.traverseTo(target.value.key))
       },
       reload: (info) => {
         departures.start()

@@ -26,7 +26,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
         ...(label !== undefined && { label }),
       })
     }
-    for (const queue of Option.toArray(queued)) record(queue.phase, queue.at)
+    if (Option.isSome(queued)) record(queued.value.phase, queued.value.at)
     const start = clock.monotonicTimeNanosUnsafe()
     return Effect.ensuring(work, Effect.sync(() => record(phase, start)))
   }).pipe(Effect.withSpan(`Router.${phase}`, {

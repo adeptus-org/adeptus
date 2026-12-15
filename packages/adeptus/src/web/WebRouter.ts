@@ -286,14 +286,14 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           "hydration-check",
         ).pipe(resumeStartup(router)),
       })
-      for (const _ of Option.toArray(Option.filter(requestedPayload, () => clientJournal.enabled))) {
+      if (Option.isSome(requestedPayload) && clientJournal.enabled) {
         const at = yield* Clock.currentTimeMillis
         const sample = { _tag: "HydrationDecided", seq: 0, at, origin: "client", ...operationOf(router) } as const
-        Option.match(payload, {
+        clientJournal.record(Option.match(payload, {
           onNone: () => {
             const currentUrl = navigation.currentUrl()
             const href = currentUrl.pathname + currentUrl.search
-            clientJournal.record({ ...sample, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0 })
+            return { ...sample, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0 } as const
           },
           onSome: (shipped) => {
             const adopted = Option.isSome(adopt)
@@ -302,12 +302,12 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
               Match.when({ rendered: false }, () => "not-rendered" as const),
               Match.orElse(() => "session-mismatch" as const),
             )
-            clientJournal.record({
+            return {
               ...sample, render: shipped.render, href: shipped.href, adopted, reason,
               entries: shipped.entries.length, pending: shipped.pending.length,
-            })
+            }
           },
-        })
+        }))
       }
       const drawn = yield* Outlet.mount(router, root, views, {
         adopt: Option.getOrUndefined(adopt),

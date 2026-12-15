@@ -36,15 +36,12 @@ export const initial = (payload: string, tail: Tail, nonce?: string) => {
 export const appendInitial = (document: Document, payload: string, tail: Tail, nonce?: string) => {
   const script = (text: string) => {
     const element = document.createElement("script")
-    for (const value of Option.toArray(Option.fromUndefinedOr(nonce))) element.setAttribute("nonce", value)
+    if (nonce !== undefined) element.setAttribute("nonce", nonce)
     element.textContent = text
     return element
   }
   const code = tailScripts[tail]
-  Bool.match(code !== "", {
-    onTrue: () => document.body.prepend(script(code)),
-    onFalse: () => undefined,
-  })
+  if (code !== "") document.body.prepend(script(code))
   const data = script(payload)
   data.type = "application/json"
   data.id = PAYLOAD_ID

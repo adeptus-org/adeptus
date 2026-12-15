@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema, Predicate } from "effect"
 import { ListenerInputs } from "./Inputs"
 
 /** A scroll position: the window's, or a container's. */
@@ -28,7 +28,8 @@ export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation
   // same position, kept by the router and put back after the data is drawn.
   const positions = new Map<string, Left>()
   const keepPosition = () => {
-    for (const entry of Option.toArray(Option.fromNullishOr(navigation.currentEntry))) {
+    const entry = navigation.currentEntry
+    if (Predicate.isNotNullish(entry)) {
       positions.set(entry.key, {
         window: { left: window.scrollX, top: window.scrollY },
         containers: new Map(containersIn(window.document).map(([name, element]) => [name, { left: element.scrollLeft, top: element.scrollTop }])),
@@ -58,16 +59,13 @@ export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation
    * page starts from its beginning. */
   const scrolled = (event: NavigateEvent) => Effect.sync(() => {
     const kept = Option.filter(Option.fromNullishOr(positions.get(event.destination.key)), () => event.navigationType === "traverse")
-    Option.match(kept, {
-      onNone: () => {
-        event.scroll()
-        scrollContainers(new Map())
-      },
-      onSome: (left) => {
-        window.scrollTo({ ...left.window, behavior: "instant" })
-        scrollContainers(left.containers)
-      },
-    })
+    if (Option.isSome(kept)) {
+      window.scrollTo({ ...kept.value.window, behavior: "instant" })
+      scrollContainers(kept.value.containers)
+    } else {
+      event.scroll()
+      scrollContainers(new Map())
+    }
   })
   const watchEntries = () => {
     for (const entry of navigation.entries()) {
