@@ -11,7 +11,7 @@ import {
   type PrimitiveHandle,
   type PrimitiveInit,
 } from "../primitive"
-import { type SegmentOptions, segmentElement, segmentProps } from "./segment"
+import { type SegmentOptions, segmentElement, segmentProps } from "../segment"
 
 /**
  * The handle `DateInput.make` returns. Parts take it, or a `DateInput.local` handle, as their
@@ -127,4 +127,4 @@ export const DateInput = {
  */
 export type DateInputOptions = SdkDateInputOptions
 
-export type { SegmentOptions } from "./segment"
+export type { SegmentOptions } from "../segment"
