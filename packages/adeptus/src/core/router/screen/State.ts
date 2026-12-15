@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { CacheSource } from "../../store/Store"
-import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../../Ids"
+import { DataKey, MatchId, NavigationId, RouteId, RunId, ScreenId } from "../../Ids"
 import { ActionError, InvalidRouteParams, InvalidSearch, LoadError, RouteNotFound, ViewUnavailable } from "../../errors"
 import { FormFields, ResourceState, Values } from "../../route/Route"
 import type {
@@ -10,6 +10,7 @@ import type {
   AnyRoute,
   IdOf,
   DataOf,
+  Chain,
   DecodedMatch,
   ErrorOf,
   IntentOf,
@@ -40,6 +41,8 @@ export type Typed<S, T> = Omit<S, keyof T> & T
  */
 export const LayoutScreen = /*#__PURE__*/ Schema.Struct({
   routeId: RouteId,
+  /** The match it was drawn for: another for each visit, the same while it stays. */
+  matchId: MatchId,
   /** The store key for its data: a change to it reaches the layout. */
   key: DataKey,
   params: Values,
@@ -115,6 +118,9 @@ export const LoadingScreen = /*#__PURE__*/ Schema.TaggedStruct("Loading", {
  */
 export const ReadyScreen = /*#__PURE__*/ Schema.TaggedStruct("Ready", {
   ...screen,
+  /** The match its page was drawn for: another for each visit, the same while the
+   * screen is updated in place. */
+  matchId: MatchId,
   /** The store key for this screen's data: a change to it reaches the screen. */
   key: DataKey,
   routeId: RouteId,
@@ -473,7 +479,12 @@ export type LoadErrorData = typeof LoadError.Type
 export type OriginErrorData = typeof OriginError.Type
 export type ActionErrorData = typeof ActionError.Type
 export type ResourceShown = typeof ResourceData.Type
-/** A match the router loads: one whose address decoded. */
-export type Found = DecodedMatch
+/** A match the router loads: one whose address decoded, with the id the router gave
+ * this match of it (`MatchId`), which every part of the screen drawn for it carries. */
+export interface Found extends DecodedMatch {
+  readonly matchId: MatchId
+}
+/** The page and the layouts an address leads to, each decoded one a match of its own. */
+export type FoundChain = Chain<Found>
 /** A part of a screen that holds data of its own: a layout, or the page. */
 export type Part = LayoutScreen | ReadyData

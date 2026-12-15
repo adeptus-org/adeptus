@@ -5,6 +5,7 @@
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../../src"
+import type { MatchId } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
@@ -274,7 +275,7 @@ it("each part on screen is drawn with its level's services: the layout's own, an
         yield* router.navigate("/shop/child")
         const screen = router.snapshot().screen
         if (screen._tag !== "Ready") throw new Error("expected a ready screen")
-        const read = (part: { readonly params: object }) =>
+        const read = (part: { readonly matchId: MatchId }) =>
           Option.map(router.servicesOf(part), (services) => ({
             drawer: Option.map(Context.getOption(services, Drawer), (drawer) => drawer.id),
             viewer: Context.getOption(services, Viewer),

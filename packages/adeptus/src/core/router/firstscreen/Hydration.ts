@@ -1,6 +1,5 @@
 import { Array as Arr, Clock, Effect, Filter, Match as Matching, Option, Scope, Stream } from "effect"
 import { entryKey, tagOf } from "../../query/Key"
-import type { Chain } from "../../route/Route"
 import { isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
@@ -9,7 +8,7 @@ import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
 import { branchOf, contractAt, type DataContract } from "../reads/Queries"
 import type { Hydrate, LateDelivery } from "./Shipped"
-import type { Found } from "../screen/State"
+import type { Found, FoundChain } from "../screen/State"
 import { EngineConfig } from "../Config"
 import { Lifetimes } from "../session/Generations"
 import { lateDelivery, ShippedAnswers } from "./Shipped"
@@ -38,7 +37,7 @@ const forClient = (payload: Hydrate): Hydrate => {
 // One of another key, query or shape is left out, and loaded as it would be.
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   hydrate: Option.Option<Hydrate>,
-  chain: Option.Option<Chain>,
+  chain: Option.Option<FoundChain>,
 ) {
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope

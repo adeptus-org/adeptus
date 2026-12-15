@@ -1,6 +1,6 @@
 // Routes that read a query (`Route.query`): its entries are the store's, keyed by the
 // query and its arguments, and the router keeps pending, errors, actions and the screen.
-import { Context, Effect, Fiber, Layer, Schema } from "effect"
+import { Context, Effect, Fiber, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
@@ -394,7 +394,9 @@ describe("Route.query", () => {
 
 const screenTitle = (router: RouterService<AnyRoute>) => {
   const screen = router.snapshot().screen
-  return screen._tag === "Ready" ? Schema.decodeUnknownSync(Project)(screen.data).title : undefined
+  // A project's title, when the screen shows one: the home page, drawn first, shows none.
+  if (screen._tag !== "Ready") return undefined
+  return Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(Project)(screen.data), (project) => project.title))
 }
 
 const TestClockNow = Effect.clockWith((clock) => clock.currentTimeMillis)

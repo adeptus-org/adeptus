@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Clock, Context, Deferred, Effect, Layer, Schema, Result } from "effect"
 import { expect, it } from "vitest"
-import { Journal, Query, Route, ScreenId, Session } from "../../src"
+import { Journal, MatchId, Query, Route, ScreenId, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import type { RouterEvent } from "../../src/core/journal/Event"
@@ -144,6 +144,7 @@ const initial = {
     _tag: "Ready",
     routeId: "city",
     screenId: ScreenId.make(1),
+    matchId: MatchId.make(1),
     href: "/city?token=private",
     key: Store.DataKey.make("private key"),
     data: "private data",

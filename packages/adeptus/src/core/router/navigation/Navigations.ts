@@ -13,7 +13,9 @@ import {
 import type { NavigationId } from "../../Ids"
 import { isLed, Navigation, RouterInfo } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
-import { matchChain, type Chain } from "../../route/Route"
+import { matchChain } from "../../route/Route"
+import { MatchIds } from "../screen/Matches"
+import type { FoundChain } from "../screen/State"
 import { pathOf } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import * as Arrivals from "./Arrivals"
@@ -75,7 +77,7 @@ export interface Navigations {
     request: NavigationRequest,
     id: NavigationId,
     by: NavigationBy,
-    resolve: Effect.Effect<Option.Option<Chain>>,
+    resolve: Effect.Effect<Option.Option<FoundChain>>,
   ) => Effect.Effect<Decision>
   /** Decides the address on display again, as a reload would, and draws it, in `owner`. */
   readonly redecide: (owner: Scope.Scope) => Effect.Effect<void>
@@ -92,6 +94,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now, publishWith } = yield* ScreenState
   const { notFound, invalid } = yield* ScreenNames
   const { generation } = yield* Lifetimes
+  const { identify } = yield* MatchIds
   const { breakOperation, awaitOperation, abandonedBy } = yield* NavigationOperations
   const releasing = release(publishWith)
   const underway = yield* NavigationsUnderway
@@ -198,13 +201,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     )
 
   const decideNew = (request: NavigationRequest, id: NavigationId, by: NavigationBy) =>
-    decideAs(request, id, by, matchChain(routes, request.url))
+    decideAs(request, id, by, Effect.map(matchChain(routes, request.url), Option.map(identify)))
 
   const decideAs = (
     request: NavigationRequest,
     id: NavigationId,
     by: NavigationBy,
-    resolve: Effect.Effect<Option.Option<Chain>>,
+    resolve: Effect.Effect<Option.Option<FoundChain>>,
   ): Effect.Effect<Decision> => {
     // Each navigation is a span, deciding and then drawing: what a trace shows of it,
     // with what the router tells of it as its events.
@@ -227,7 +230,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     id: NavigationId,
     by: NavigationBy,
     attributes: Record<string, unknown>,
-    resolve: Effect.Effect<Option.Option<Chain>>,
+    resolve: Effect.Effect<Option.Option<FoundChain>>,
   ): Effect.Effect<Decision> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -282,7 +285,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     request: NavigationRequest,
     id: NavigationId,
     attempt: Scope.Scope,
-    resolve: Effect.Effect<Option.Option<Chain>>,
+    resolve: Effect.Effect<Option.Option<FoundChain>>,
   ): Effect.fn.Return<Decision> {
     const { url } = request
     return yield* Option.match(yield* resolve, {

@@ -5,7 +5,7 @@ import { key as cacheKey } from "../../src/core/store/Store"
 // the document only makes the nodes the views answer with.
 import { Context, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { DataKey, ScreenId } from "../../src/core/Ids"
+import { DataKey, MatchId, ScreenId } from "../../src/core/Ids"
 import { InvalidRouteParams, LoadFailedSchema, RouteNotFound } from "../../src/core/errors"
 import type { LayoutScreen, Screen } from "../../src/core/router/screen/State"
 import type { ViewRendererShape } from "../../src/dom/DomView"
@@ -86,7 +86,16 @@ const layout = (
   data: unknown = routeId,
   scoped = false,
   search: Record<string, unknown> = {},
-): LayoutScreen => ({ routeId, key: DataKey.make(key), params: {}, search, data, resources: {}, scoped })
+): LayoutScreen => ({
+  routeId,
+  matchId: MatchId.make(routeId.length),
+  key: DataKey.make(key),
+  params: {},
+  search,
+  data,
+  resources: {},
+  scoped,
+})
 const search = {}
 const resources = {}
 const ready = (
@@ -97,6 +106,7 @@ const ready = (
 ): ScreenData => ({
   _tag: "Ready",
   screenId: ScreenId.make(screenId),
+  matchId: MatchId.make(screenId),
   href: `/${routeId}`,
   key: DataKey.make(routeId),
   routeId,

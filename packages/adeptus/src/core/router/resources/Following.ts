@@ -9,7 +9,8 @@ import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
-import { matchOf, type MatchToken } from "../screen/Matches"
+import { matchOf } from "../screen/Matches"
+import type { MatchId } from "../../Ids"
 import type { BindingUpdate } from "./ResourceBindings"
 import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
@@ -53,7 +54,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     key: DataKey,
     data: unknown,
     raw: unknown,
-    plans: ReadonlyMap<MatchToken, BindingUpdate>,
+    plans: ReadonlyMap<MatchId, BindingUpdate>,
   ) => {
     const owner = liveOwner(part)
     const arrived = Option.toArray(owner)
@@ -94,7 +95,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const data = yield* shownOver(key, held.data)
     const shown = now().screen
     const url = new URL(shown.href, backend.currentUrl())
-    const plans = new Map<MatchToken, BindingUpdate>()
+    const plans = new Map<MatchId, BindingUpdate>()
     const preparePart = Effect.fnUntraced(function* (part: Part, page: Option.Option<ScreenId>) {
       if (part.key !== key || Object.is(part.data, data)) return
       const owner = liveOwner(part)

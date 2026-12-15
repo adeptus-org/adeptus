@@ -2,7 +2,8 @@ import { Context, Effect, Layer, MutableRef, Option } from "effect"
 import { Lifetimes } from "./Generations"
 import type { Generation } from "./Generations"
 import type { ResourceRead } from "../resources/ResourceReads"
-import { matchOf, sameMatch, type MatchToken, type Mounted } from "../screen/Matches"
+import { sameMatch, type Mounted } from "../screen/Matches"
+import { MatchHolds, type Holding } from "./MatchHolds"
 import { layoutsOf, Screen } from "../screen/State"
 import type { Found, ScreenData } from "../screen/State"
 
@@ -35,10 +36,10 @@ export interface Owning {
 
 /** The owners of the parts of the screen, by the match each was mounted for, as the
  * current generation mounted them. */
-export const make = (generation: () => Generation): Owning => {
-  // By the match's identity, which the screen's parts hold: an owner goes with the
-  // last part made for its match.
-  const mounted = new WeakMap<MatchToken, Owner>()
+export const make = (generation: () => Generation, holds: Holding): Owning => {
+  // By the match's id, which the screen's parts carry: an owner is let go once nothing
+  // keeps its match (no attempt holds it, and the screen does not show it).
+  const mounted = holds.byMatch<Owner>()
   const mountOwner = (found: Found): Owner => {
     const revision = MutableRef.make(0)
     const owner: Owner = {
@@ -50,12 +51,12 @@ export const make = (generation: () => Generation): Owning => {
         return () => MutableRef.get(revision) === ticket
       },
     }
-    mounted.set(matchOf(found), owner)
+    mounted.set(found, owner)
     return owner
   }
   const liveOwner = (part: Mounted): Option.Option<Owner> =>
     Option.filter(
-      Option.fromUndefinedOr(mounted.get(matchOf(part))),
+      mounted.get(part),
       (owner) => owner.generation === generation() && owner.generation.scope.state._tag !== "Closed",
     )
   const shownOwner = (screen: ScreenData, part: Mounted) =>
@@ -79,5 +80,8 @@ export class Owners extends /*#__PURE__*/ Context.Service<Owners, Owning>()("ade
 
 export const layer = /*#__PURE__*/ Layer.effect(
   Owners,
-  /*#__PURE__*/ Effect.map(Lifetimes, ({ generation }) => make(generation)),
+  /*#__PURE__*/ Effect.gen(function* () {
+    const { generation } = yield* Lifetimes
+    return make(generation, yield* MatchHolds)
+  }),
 )

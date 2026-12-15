@@ -1,6 +1,6 @@
 import { Effect, Match, Option } from "effect"
 import type { Context } from "effect"
-import type { RouteId } from "../../core/Ids"
+import type { MatchId, RouteId } from "../../core/Ids"
 import type { ResourceState } from "../../core/route/Route"
 import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { LoadDefect } from "../../core/errors"
@@ -70,7 +70,7 @@ const layoutsAround = (screen: DocumentScreen): ReadonlyArray<LayoutScreen> =>
 export interface MountedViews {
   readonly resources: ReadonlyMap<RouteId, ResourceStates>
   readonly dataKey: ViewKey
-  readonly servicesOf: (part: { readonly params: object }) => Context.Context<never>
+  readonly servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>
 }
 
 /** Compose the same page, frame and outer layouts that the browser mounts. Only

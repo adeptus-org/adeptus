@@ -2,7 +2,7 @@ import { Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
 import type { Context } from "effect"
 import { followedAfter } from "../../renderer/view/Followers"
 import { aborted } from "../../core/effect/signals"
-import type { RouteId } from "../../core/Ids"
+import type { MatchId, RouteId } from "../../core/Ids"
 import { pageInfoOf } from "../../renderer/view/View"
 import { mergeHeads } from "../../screen/page/Head"
 import type { AnyHeadPage, AnyHeadSpec } from "../../screen/page/Head"
@@ -31,7 +31,7 @@ export const makeDocumentHead = (options: {
   readonly render: string | undefined
   readonly base: () => URL
   readonly lookup: (routeId: RouteId) => Option.Option<DrawnRoute>
-  readonly servicesOf: (part: { readonly params: object }) => Context.Context<never>
+  readonly servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>
   readonly run: <A>(effect: Effect.Effect<A>) => void
 }): DocumentHeadController => {
   const { document, base, lookup, servicesOf, run } = options

@@ -258,6 +258,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       const { resources, loads } = yield* bindResources(layout, url, data, Option.none(), early)
       const screen: LayoutScreen = {
         routeId: layout.route.id,
+        matchId: layout.matchId,
         key,
         params: layout.params,
         search: layout.search,

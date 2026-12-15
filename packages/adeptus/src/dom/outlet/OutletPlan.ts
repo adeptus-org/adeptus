@@ -1,7 +1,7 @@
 import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
 import { ViewUnavailable } from "../../core/errors"
 import type { LoadError } from "../../core/errors"
-import type { RouteId } from "../../core/Ids"
+import type { MatchId, RouteId } from "../../core/Ids"
 import type { ViewRendererShape } from "../DomView"
 import { sameLayout } from "../../core/router/screen/Parts"
 import { LayoutScreen, layoutsOf, ReadyScreen, Screen } from "../../core/router/screen/State"
@@ -160,7 +160,7 @@ export interface PageKit {
   readonly reload: () => void
   readonly onUpdate: AnyReadyProps["onUpdate"]
   /** The services of the level a part of the screen is drawn in. */
-  readonly services: (part: { readonly params: object }) => AnyReadyProps["services"]
+  readonly services: (part: { readonly matchId: MatchId }) => AnyReadyProps["services"]
 }
 
 /** A page ready to be drawn: its view chosen, and the props its state gives it. */

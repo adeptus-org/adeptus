@@ -106,7 +106,10 @@ describe("nested routes", () => {
         const before = layoutsOf(router)[0]
         yield* router.navigate("/teams/1/settings")
         expect(router.snapshot().screen.routeId).toBe("settings")
-        expect(layoutsOf(router)[0]).toEqual(before)
+        // The same layout, its data kept: matched anew by this navigation, a match of its own.
+        const after = layoutsOf(router)[0]
+        expect({ ...after, matchId: 0 }).toEqual({ ...before, matchId: 0 })
+        expect(after?.matchId).not.toBe(before?.matchId)
         expect(t.loads.filter((label) => label === "team 1")).toHaveLength(1)
       }),
     ))

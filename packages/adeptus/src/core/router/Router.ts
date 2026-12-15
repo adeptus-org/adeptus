@@ -5,7 +5,7 @@ import type { Loads as InFlight } from "../loads/Loads"
 import type { Renderer } from "../Renderer"
 import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
-import type { DataKey } from "../Ids"
+import type { DataKey, MatchId } from "../Ids"
 import { appServices } from "../effect/services"
 import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation, NavigationAttempt, RouterInfo } from "../Navigation"
@@ -16,9 +16,11 @@ import { address, viewKeys } from "./reads/Addresses"
 import { linkState } from "./screen/LinkStates"
 import * as Screens from "./screen/Screens"
 import * as ScreenNames from "./screen/ScreenNames"
+import * as Matches from "./screen/Matches"
 import * as Generations from "./session/Generations"
 import * as Operations from "./navigation/Operations"
 import * as Owners from "./session/Owners"
+import * as MatchHolds from "./session/MatchHolds"
 import * as Branches from "./session/Branches"
 import * as Providers from "./session/Providers"
 import * as Loads from "./reads/Loads"
@@ -180,7 +182,7 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
 interface Engine<R> {
   readonly router: R
   readonly readResource: (
-    part: { readonly routeId: string; readonly params: object },
+    part: { readonly routeId: string; readonly matchId: MatchId },
     name: string,
     key: DataKey,
   ) => Effect.Effect<CacheRead, LoadErrorData>
@@ -193,6 +195,7 @@ interface Engine<R> {
  * whose session, its config) is given to each build, between what reads the screen's
  * state and what that state reads. */
 const overState = /*#__PURE__*/ Owners.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(MatchHolds.layer),
   /*#__PURE__*/ Layer.provideMerge(Availability.layer),
   /*#__PURE__*/ Layer.provideMerge(EntryRetention.layer),
 )
@@ -242,10 +245,15 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
   const initialUrl = backend.currentUrl()
   // One decode per activation: hydration, availability and guards must see the same inputs.
   const server = Option.liftPredicate(start, Config.Startup.$is("Server"))
-  const initial = yield* Option.match(server, {
-    onNone: () => matchChain(routes, initialUrl),
-    onSome: ({ prepared }) => Effect.succeedSome(prepared),
-  })
+  // Each match this router makes has an id of its own, the first screen's too.
+  const numbering = yield* Matches.make
+  const initial = Option.map(
+    yield* Option.match(server, {
+      onNone: () => matchChain(routes, initialUrl),
+      onSome: ({ prepared }) => Effect.succeedSome(prepared),
+    }),
+    numbering.identify,
+  )
   /** Whether an address is the router's: of this origin, and of one of its routes. */
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
   // Whose data the store holds: the app's session says, the router follows it.
@@ -256,6 +264,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
       Layer.provideMerge(Generations.layer(yield* session.current)),
       Layer.provideMerge(Config.layer({ routes, initialUrl, claims, server })),
       Layer.provideMerge(underState),
+      Layer.provideMerge(Matches.layer(numbering)),
     ),
   )
   const { identity } = Context.get(engine, Generations.Lifetimes)

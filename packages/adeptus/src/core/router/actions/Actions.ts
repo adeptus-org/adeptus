@@ -64,6 +64,7 @@ import type { ShippedAnswers } from "../firstscreen/Shipped"
 import { RouterNavigations } from "../navigation/Navigations"
 import { ScreenState } from "../screen/Screens"
 import type { ActionRunData, Found } from "../screen/State"
+import { MatchIds } from "../screen/Matches"
 import type { Cache } from "../../cache/CachePort"
 import { invalidatedName } from "../../query/RouteQuery"
 import type { Loads } from "../../loads/Loads"
@@ -113,6 +114,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   | JournalWriter
   | RouterNavigations
   | ScreenState
+  | MatchIds
 > {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
@@ -121,6 +123,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   const afterSave = yield* AfterSave.make()
   const scope = yield* Scope.Scope
   const { generation } = yield* Lifetimes
+  const { identify } = yield* MatchIds
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
   const journal = yield* JournalWriter
@@ -172,7 +175,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
         (at: Found) =>
           at.route.descriptor === route,
     })
-    return Effect.map(matchChain(routes, url), (chain) =>
+    return Effect.map(Effect.map(matchChain(routes, url), Option.map(identify)), (chain) =>
       Option.flatMap(Option.flatMap(chain, branchOf), (branch) =>
         Arr.findLast(branch, (at, index) =>
           Option.filter(Rec.get(at.route.actionsOf, intent), () => accepts(at)).pipe(

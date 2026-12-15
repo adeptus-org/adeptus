@@ -8,6 +8,7 @@ import * as Expiries from "../../src/core/router/navigation/Expiries"
 import { ExpiriesHeard } from "../../src/core/router/resources/ExpiredKeys"
 import type { ExpiredBefore } from "../../src/core/router/resources/ExpiredKeys"
 import { Refreshing } from "../../src/core/router/resources/Refresh"
+import * as Matches from "../../src/core/router/screen/Matches"
 import { matchOf } from "../../src/core/router/screen/Matches"
 import * as Generations from "../../src/core/router/session/Generations"
 
@@ -18,7 +19,10 @@ it("loads again what was made old after it was read and not shown, once", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const chain = Option.getOrThrow(yield* matchChain(rootsOf(tree), new URL("https://app.test/projects/7")))
+        const { identify } = yield* Matches.make
+        const chain = identify(
+          Option.getOrThrow(yield* matchChain(rootsOf(tree), new URL("https://app.test/projects/7"))),
+        )
         const page = chain.page
         if (page._tag !== "Decoded") throw new Error("the address decodes")
         const madeOld = yield* PubSub.unbounded<ExpiredBefore>()

@@ -2,7 +2,7 @@ import { Array as Arr, Clock, Context, Duration, Effect, FiberSet, MutableRef, O
 import type { Scope } from "effect"
 import { RouterJournal } from "../../core/journal/Journal"
 import type { ServerPayload } from "../../core/ServerPayload"
-import type { RouteId } from "../../core/Ids"
+import type { MatchId, RouteId } from "../../core/Ids"
 import { recording, type Work } from "./OutletRecording"
 import { ScreenInspection } from "./ScreenInspection"
 import type { AnyRoute, AsLayout, ErrorOf } from "../../core/route/Route"
@@ -120,7 +120,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
   const tools = yield* toolsFor<Rt>(routerWithBuiltins, run)
   /** The services of the level a part on screen is drawn in: the router's own for
    * it. A part it did not mount (none it publishes) is drawn with none. */
-  const servicesOf = (part: { readonly params: object }) =>
+  const servicesOf = (part: { readonly matchId: MatchId }) =>
     Context.merge(
       builtin.context,
       Option.getOrElse(router.servicesOf(part), () => Context.empty()),
@@ -190,7 +190,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
         ...next,
         url,
         under: pageInfoOf(screen),
-        dataKey: dataKey({ routeId: part.routeId, params: part.params, key: next.key }),
+        dataKey: dataKey({ routeId: part.routeId, matchId: part.matchId, key: next.key }),
       }
       for (const listener of own.updates) {
         try {

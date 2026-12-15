@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Option } from "effect"
 import { pageOf } from "../screen/Parts"
-import { matchOf, type MatchToken } from "../screen/Matches"
+import { matchOf } from "../screen/Matches"
+import type { MatchId } from "../../Ids"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -11,7 +12,7 @@ import { Owners } from "../session/Owners"
 /** What a part on screen shows: its own key and those its resources are bound to. */
 export interface Shown {
   /** The match the part was mounted for. */
-  readonly match: MatchToken
+  readonly match: MatchId
   readonly keys: ReadonlySet<string>
 }
 
