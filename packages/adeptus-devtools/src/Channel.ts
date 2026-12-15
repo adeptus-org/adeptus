@@ -1,3 +1,11 @@
+/**
+ * The `BroadcastChannel` between app tabs and pop-out DevTools windows of one origin:
+ * a port to send and receive `ChannelMessage`s, and the two ends that speak over it.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Clock, Effect, Match, MutableRef, Option, PubSub, Ref, Result, Schema, Scope, Stream } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
@@ -19,6 +27,9 @@ const decodeMessage = Schema.decodeUnknownOption(codec)
 /**
  * Abstract BroadcastChannel transport port: `openBroadcast` uses the browser's native
  * `BroadcastChannel`, while `makeMemoryHub` provides an in-memory multi-peer hub for tests.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export interface ChannelPort {
   readonly send: (message: ChannelMessage) => Effect.Effect<void>
@@ -37,7 +48,15 @@ interface BroadcastHost {
   readonly BroadcastChannel?: (new (name: string) => BroadcastChannelLike) | undefined
 }
 
-/** Opens a scoped `ChannelPort` over the browser's native `BroadcastChannel` API. */
+/**
+ * Opens a scoped `ChannelPort` over the browser's native `BroadcastChannel` API.
+ *
+ * Succeeds with `None` when the host has no `BroadcastChannel`. Messages that do not
+ * decode as a `ChannelMessage` are dropped. Closing the scope closes the channel.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const openBroadcast = (
   name: string = DEFAULT_CHANNEL_NAME,
   host: BroadcastHost = globalThis,
@@ -80,6 +99,9 @@ export const openBroadcast = (
 /**
  * In-memory multi-peer BroadcastChannel hub for deterministic tests: every message
  * published by one peer is delivered (Schema-encoded and decoded) to all *other* peers.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const makeMemoryHub = Effect.gen(function*() {
   const bus = yield* PubSub.unbounded<{ readonly sender: symbol; readonly raw: unknown }>()
@@ -99,6 +121,13 @@ export const makeMemoryHub = Effect.gen(function*() {
   return { peer }
 })
 
+/**
+ * What an app tab gives `attachAppTab`: its id, how to read its summary, events,
+ * router and instances, and what to do for commands and claims from pop-outs.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface AppTabOptions {
   readonly tabId: string
   readonly getSummary: () => Effect.Effect<TabSummary>
@@ -116,6 +145,11 @@ export interface AppTabOptions {
 /**
  * Attaches an app tab to a `ChannelPort`: advertises presence (`Hello`/`Bye`), streams
  * events & snapshots, answers history/diff/simulate queries, and executes remote commands.
+ *
+ * Closing the scope sends `Bye`.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const attachAppTab = (
   port: ChannelPort,
@@ -272,6 +306,13 @@ export const attachAppTab = (
     return { tabId: options.tabId, announce, sendEvent, sendSnapshot, sendPicked, sendVisibility, dockBack }
   })
 
+/**
+ * What `attachPopout` calls as the app tabs speak: their list, the selected tab's
+ * history, events, snapshots, diffs and picks, and a request to dock back.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface PopoutCallbacks {
   readonly onTabsChanged: (tabs: ReadonlyArray<TabSummary>, selectedTabId: string | undefined, connected: boolean, lastSeen: number | undefined) => void
   readonly onHistory: (events: ReadonlyArray<RouterEvent>, snapshot: RouterInspectionSnapshot | null) => void
@@ -308,6 +349,9 @@ const withoutEntry = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> =
  * Attaches a pop-out devtools window to a `ChannelPort`: discovers open app tabs,
  * manages tab selection + "Follow the focused tab", detects connection loss while
  * preserving the kept journal, and forwards commands back to the active tab.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const attachPopout = (
   port: ChannelPort,

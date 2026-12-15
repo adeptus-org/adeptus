@@ -13,6 +13,12 @@ import { popoutHtml } from "./PopoutHtml"
 
 export { createBridgeStore, type BridgeStore, type BridgeStoreOptions } from "./BridgeSessions"
 
+/**
+ * How the bridge keeps events, and whether it accepts headless runs.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface DevtoolsBridgeOptions extends BridgeStoreOptions {
   /** Private development-only bearer token. Do not expose in client environment variables. */
   readonly headless?: { readonly token: string } | undefined
@@ -46,7 +52,20 @@ const printMcpUrl = (server: ViteDevServer) => {
   }
 }
 
-/** Explicitly installed by a dev server. No endpoints are registered by the router itself. */
+/**
+ * Attaches the bridge to a running Vite dev server and returns a store that reads the
+ * one connected tab: empty while none is, and throwing while several are.
+ *
+ * Explicitly installed by a dev server. No endpoints are registered by the router itself.
+ *
+ * It listens to the tabs' HMR events, prints the MCP address after Vite's URLs, and
+ * answers `BRIDGE_PATHS.devtools` and `BRIDGE_PATHS.mcp` for this machine only: any
+ * other request to them gets 403. Headless runs are accepted only with a
+ * non-empty `headless.token`.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBridgeOptions = {}): BridgeStore => {
   const sessions = createBridgeSessions(options)
   const mcp = mcpHandler(sessions, { path: BRIDGE_PATHS.mcp })
@@ -96,6 +115,21 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
   return sessions.store
 }
 
+/**
+ * The Vite plugin that attaches the bridge to the dev server. It does nothing in a
+ * build or a preview.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ * @example
+ * ```ts
+ * import { defineConfig } from "vite-plus"
+ * import { routerPlugin } from "@adeptus/core/vite"
+ * import { devtoolsBridge } from "@adeptus/devtools/vite"
+ *
+ * export default defineConfig({ plugins: [devtoolsBridge(), routerPlugin()] })
+ * ```
+ */
 export const devtoolsBridge = (options: DevtoolsBridgeOptions = {}): Plugin => ({
   name: "adeptus:devtools-bridge",
   apply: "serve",
