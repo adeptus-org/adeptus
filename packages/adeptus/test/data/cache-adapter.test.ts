@@ -41,9 +41,11 @@ const writer = ({ kept, written }: Shared): Layer.Layer<Cache.CacheStorage> =>
       set: (key, value) =>
         Effect.andThen(Ref.update(kept, HashMap.set(key, value)), PubSub.publish(written, { by: me, key })),
       remove: (key) => Effect.andThen(Ref.update(kept, HashMap.remove(key)), PubSub.publish(written, { by: me, key })),
-      changes: Stream.fromPubSub(written).pipe(
-        Stream.filter((change) => change.by !== me),
-        Stream.map((change) => Store.DataKey.make(change.key)),
+      changes: Effect.map(PubSub.subscribe(written), (subscription) =>
+        Stream.fromSubscription(subscription).pipe(
+          Stream.filter((change) => change.by !== me),
+          Stream.map((change) => Store.DataKey.make(change.key)),
+        ),
       ),
     })
   })
@@ -96,8 +98,6 @@ it.live("draws what another writer kept, and lets go of what it changed, and onl
     const key = Store.key("lesson", Schema.String)
     const here = yield* storeOver(storage)
     const there = yield* storeOver(storage)
-    // Both listen before anything is written.
-    yield* Effect.sleep("1 millis")
     const lesson = (value: string, force: boolean) => ({
       staleMillis: 60_000,
       force,
@@ -117,6 +117,27 @@ it.live("draws what another writer kept, and lets go of what it changed, and onl
     // The next read finds what `there` wrote, in the storage.
     const read = yield* here.read(key.name, lesson("network", false))
     expect({ data: read.data, source: read.source }).toEqual({ data: "there", source: "stored" })
+  }).pipe(Effect.provide(headless)),
+)
+
+// A cache listens to its storage from the moment it is made: a change another writer
+// makes before the cache's first turn to run is heard all the same.
+it.effect("hears a change another writer makes right after the cache is made", () =>
+  Effect.gen(function* () {
+    const storage = yield* shared
+    const key = Store.key("lesson", Schema.String)
+    const here = yield* storeOver(storage)
+    const there = yield* storeOver(storage)
+    const lesson = (value: string, force: boolean) => ({
+      staleMillis: 60_000,
+      force,
+      schema: Schema.String,
+      load: Effect.succeed(value),
+    })
+    yield* here.read(key.name, lesson("here", false))
+    yield* there.read(key.name, lesson("there", true))
+    const held = yield* Effect.sync(() => here.peek(key.name)).pipe(Effect.repeat({ until: Option.isNone, times: 200 }))
+    expect(Option.isNone(held)).toBe(true)
   }).pipe(Effect.provide(headless)),
 )
 

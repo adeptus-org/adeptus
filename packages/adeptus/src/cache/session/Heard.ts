@@ -28,7 +28,10 @@ const forgetting = /*#__PURE__*/ Effect.gen(function* () {
 const start = /*#__PURE__*/ Effect.gen(function* () {
   const { changedElsewhere } = yield* SessionStorage
   const forget = yield* forgetting
-  yield* Effect.forkIn(Stream.runForEach(changedElsewhere, forget), yield* Scope.Scope)
+  // Listening starts here, before the session is used: a change another writer makes
+  // before the fiber below first runs waits in the stream rather than being missed.
+  const changes = yield* changedElsewhere
+  yield* Effect.forkIn(Stream.runForEach(changes, forget), yield* Scope.Scope)
 })
 
 /** The session's ear on its storage, listening until its Scope closes. */

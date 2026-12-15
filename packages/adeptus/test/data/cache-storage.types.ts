@@ -2,7 +2,7 @@
 // one of them an Effect or a Stream. What building a storage fails with and needs is
 // the cache's built over it, and the framework's `Cache` service is no adapter's.
 import { Context, Effect, Layer, Schema } from "effect"
-import type { Option, Stream } from "effect"
+import type { Option, Scope, Stream } from "effect"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
 import type { Loads } from "../../src/core/loads/Loads"
@@ -14,7 +14,12 @@ export const reads: Same<
   Cache.CacheStorageShape["get"],
   (key: Store.DataKey) => Effect.Effect<Option.Option<string>, Cache.CacheStorageError>
 > = true
-export const hears: Same<Cache.CacheStorageShape["changes"], Stream.Stream<Store.DataKey>> = true
+// Listening is a scoped Effect: it starts when it runs, so no change is missed before
+// the stream is read.
+export const hears: Same<
+  Cache.CacheStorageShape["changes"],
+  Effect.Effect<Stream.Stream<Store.DataKey>, never, Scope.Scope>
+> = true
 
 export const plainStringIsNoKey = (storage: Cache.CacheStorageShape) =>
   // @ts-expect-error A key of the storage is a `DataKey`, not any string.

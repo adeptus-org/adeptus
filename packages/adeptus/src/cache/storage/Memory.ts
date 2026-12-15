@@ -12,7 +12,7 @@ export const make: Effect.Effect<CacheStorageShape> = /*#__PURE__*/ Effect.map(
       get: (key) => Effect.map(Ref.get(kept), HashMap.get(key)),
       set: (key, value) => Ref.update(kept, HashMap.set(key, value)),
       remove: (key) => Ref.update(kept, HashMap.remove(key)),
-      changes: Stream.empty,
+      changes: Effect.succeed(Stream.empty),
     }),
 )
 

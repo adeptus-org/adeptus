@@ -51,7 +51,7 @@ const recording = (asked: Array<Asked>): Storage => {
       Effect.sync(() => {
         asked.push(["save", name, value.value])
       }),
-    changedElsewhere: Stream.empty,
+    changedElsewhere: Effect.succeed(Stream.empty),
   }
 }
 
