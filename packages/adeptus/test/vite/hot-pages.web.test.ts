@@ -95,3 +95,38 @@ it("asks for a reload when the routes changed, or what it is given is no app", a
     await running.dispose()
   }
 })
+
+it("keeps the latest load's views when an older load's views come in after them", async () => {
+  /** A load whose page's view comes from a module that arrives when `arrived` does. */
+  const lazyLoad = (title: string, arrived: Promise<void>) => {
+    const note = Page.define({
+      path: "/notes/:id",
+      params: { id: Schema.String },
+      load: ({ params }) => Effect.succeed("note " + params.id),
+      view: Page.lazy(() =>
+        arrived.then(
+          () => (page: { readonly data: string }, ui: Page.TemplateUI) => ui.el("h1", {}, title + " " + page.data),
+        ),
+      ),
+    })
+    return App.define({ pages: [App.layout({ path: "/", view: (_, ui) => ui.outlet(), pages: [note] })] })
+  }
+  document.body.innerHTML = '<div id="view"></div>'
+  const running = await start(lazyLoad("One", Promise.resolve()), {
+    root: "#view",
+    navigation: Navigation.layerMemory("https://app.test/notes/7"),
+  })
+  try {
+    await expect.poll(() => document.querySelector("h1")?.textContent).toBe("One note 7")
+    const { promise: older, resolve: olderArrives } = Promise.withResolvers<void>()
+    const first = running.replace(lazyLoad("Two", older))
+    const second = running.replace(lazyLoad("Three", Promise.resolve()))
+    expect(await second).toBe("redrawn")
+    expect(document.querySelector("h1")?.textContent).toBe("Three note 7")
+    olderArrives()
+    expect(await first).toBe("superseded")
+    expect(document.querySelector("h1")?.textContent).toBe("Three note 7")
+  } finally {
+    await running.dispose()
+  }
+})

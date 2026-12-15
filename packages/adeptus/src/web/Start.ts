@@ -131,7 +131,8 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
    * export, once `src/app.ts` or a module it imports changed, in development): its
    * pages replace these when its routes keep the same contract, and the router, its
    * store, what is typed and the scroll stay. Resolves `reload` when the routes changed,
-   * or the pages could not be drawn: only loading the document again shows them. */
+   * or the pages could not be drawn: only loading the document again shows them, and
+   * `superseded` when another load, asked for after this one, is drawn instead. */
   readonly replace: (next: unknown) => Promise<Replaced>
   /** Closes its scope: the outlet is unmounted, and its listeners and fibers stop. */
   readonly dispose: () => Promise<void>

@@ -1,6 +1,6 @@
 import type { ViewRenderer } from "../dom/DomView"
 import * as TemplateRenderer from "../renderer/template"
-import { Clock, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream } from "effect"
+import { Clock, Context, Effect, Layer, Match, Option, Predicate, Ref, Schema, Semaphore, Stream } from "effect"
 import * as Navigation from "../core/Navigation"
 import * as Browser from "../navigation/browser/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/browser/BrowserMode"
@@ -449,15 +449,26 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         Predicate.hasProperty(next, "tree") &&
         next.tree instanceof MountedTree &&
         contractOf(next.tree) === contract
+      // Each load asked to replace the pages counts, and only the latest one asked
+      // installs its own: an older one whose views came in later draws nothing over it.
+      // One installs and draws at a time, so an older drawing ends before a newer starts.
+      const asked = yield* Ref.make(0)
+      const installing = yield* Semaphore.make(1)
       const replace = (next: unknown): Effect.Effect<Replaced> => {
         if (!sameApp(next)) return Effect.succeed("reload")
         return Effect.gen(function* () {
+          const ours = yield* Ref.updateAndGet(asked, (n) => n + 1)
           const replaced = yield* tableOf(app.tree, yield* next.pages)
           // The code of the screen's views is here before any is drawn.
           yield* replaced.prepare(targetOf(router.snapshot().screen))
-          yield* table.replace(replaced)
-          yield* drawn.redraw
-          return "redrawn" as const
+          return yield* installing.withPermits(1)(
+            Effect.gen(function* () {
+              if ((yield* Ref.get(asked)) !== ours) return "superseded" as const
+              yield* table.replace(replaced)
+              yield* drawn.redraw
+              return "redrawn" as const
+            }),
+          )
         }).pipe(
           Effect.provide(pagesNeed),
           Effect.catchCause((cause) =>
