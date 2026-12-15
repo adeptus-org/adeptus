@@ -101,8 +101,22 @@ const regularTicks = (scale: number) => {
   })
 }
 
+/**
+ * One tick of the timeline's ruler: its time, its label and its position as a
+ * percentage of the scale.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export type RulerTick = ReturnType<typeof regularTicks>[number]
 
+/**
+ * The ticks of a ruler `scale` milliseconds long, from zero: round steps for a scale of
+ * 10 ms or more, else its start, middle and end.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const rulerTicks = Match.type<number>().pipe(
   Match.when((scale) => scale >= 10, regularTicks),
   Match.when((scale) => scale > 0, (scale) =>

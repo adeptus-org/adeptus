@@ -1,3 +1,11 @@
+/**
+ * The browser end of the Vite dev bridge: a tab that sends its journal, snapshots and
+ * page errors over `import.meta.hot` and runs the commands the dev server sends back.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Effect, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
@@ -13,7 +21,12 @@ type RouterInspectionSnapshot = Inspector.RouterInspectionSnapshot
 const { RouterInspectionSnapshot } = Inspector
 const RouterEventSchema = Journal.RouterEvent
 
-/** Minimal shape of Vite's `import.meta.hot` needed by the devtools bridge. */
+/**
+ * Minimal shape of Vite's `import.meta.hot` needed by the devtools bridge.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface ViteHotLike {
   readonly send: (event: string, data?: unknown) => void
   readonly on: (event: string, cb: (data: unknown) => void) => void
@@ -30,6 +43,13 @@ const decodeQuery = Schema.decodeUnknownOption(BridgeQuery)
  * Connects a browser devtools session to Vite's HMR WebSocket (`import.meta.hot`),
  * forwarding journal events and live router snapshots to the dev server and running
  * remote commands from CLIs or AI agents with the tab's own interpreter.
+ *
+ * With a `session`, every message is framed with its tab id, and the tab also answers
+ * `BridgeQuery`s and reports its page's errors and warnings. `dispose` sends
+ * `BRIDGE_EVENTS.disconnect` and stops listening.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const attach = (
   hot: ViteHotLike,
