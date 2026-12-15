@@ -1,6 +1,6 @@
 // Back and Forward between fragments of one address are the browser's own: the page on
 // display stays the same screen, and the browser puts its scroll back.
-import { Effect, Layer } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router } from "../src"
 import { Navigation } from "../src/advanced"
@@ -50,10 +50,24 @@ const browser = (at: string) => {
       scroll: () => undefined,
       preventDefault: () => undefined,
     }
-    for (const listener of listeners) listener(event)
+    dispatch(event)
+  }
+  const dispatch = (event: unknown) => { for (const listener of listeners) listener(event) }
+  /** The router's own navigation: a cancelable push, which the emulated mode cancels
+   * and decides while the URL stays where it is. */
+  const navigate = (url: string, options: { readonly info?: unknown }) => {
+    dispatch({
+      canIntercept: true, downloadRequest: null, hashChange: false, formData: null, cancelable: true, defaultPrevented: false,
+      destination: { url, key: "", sameDocument: false, getState: () => undefined },
+      info: options.info, navigationType: "push", sourceElement: null,
+      hasUAVisualTransition: false, signal: new AbortController().signal,
+      intercept: () => undefined, scroll: () => undefined, preventDefault: () => undefined,
+    })
+    return { committed: new Promise(() => undefined), finished: new Promise(() => undefined) }
   }
   const navigation = {
     get currentEntry() { return entry },
+    navigate,
     entries: () => [entry],
     addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === "navigate") listeners.push(listener) },
     removeEventListener: () => undefined,
@@ -77,3 +91,20 @@ for (const mode of ["native", "emulated"] as const) {
       expect(router.snapshot().screen.screenId).toBe(shown)
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
 }
+
+// Emulated, the browser has no navigation under way while the router decides one (its
+// event was cancelled): Back still leaves it behind, as the browser's would be.
+it("emulated: Back to another fragment of the same address leaves a navigation still being decided", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const page = browser("https://app.test/long#s7")
+    const held = Route.define({ id: "held", load: () => Effect.never })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/long", route: long }, { path: "/held", route: held }]) })
+      .pipe(Effect.provide(Navigation.layerBrowser("emulated")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const going = yield* Effect.forkChild(router.navigate("/held"))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().pending?.href).toBe("/held"))
+    page.traverse("https://app.test/long")
+    const exit = yield* Fiber.await(going)
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "NavigationAborted" })
+    expect(router.snapshot().pending).toBeNull()
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
