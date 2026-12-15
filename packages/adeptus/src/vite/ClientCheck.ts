@@ -37,6 +37,9 @@ type Missing<M> =
  * routes and pages read, or a type that names what is wrong: an exported query the
  * browser cannot read, or the services missing from `client.provide`. `adeptus sync`
  * writes `src/.adeptus/client.check.ts`, which `tsc` checks against it.
+ *
+ * @since 0.2.0
+ * @category Hosting
  */
 export type ClientCheck<M> = [NotClient<M>] extends [never]
   ? [Missing<M>] extends [never] ? "ok"

@@ -57,6 +57,12 @@ const keyOf = (url: URL) => url.pathname + url.search
 
 type Draw<E, R> = (request: Request) => Effect.Effect<Response, E, R>
 
+/** What keeps documents between requests: serves a kept one or draws it, and forgets
+ * the documents of some paths (`revalidate`).
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export interface KeptDocumentsShape {
   /** The document `request` asks for: a kept one while it is fresh; a stale one, within
    * its `stale-while-revalidate`, while it is drawn again behind it; else one drawn now,
@@ -74,11 +80,21 @@ const keepsNothing: KeptDocumentsShape = {
 }
 
 /** The documents a server keeps between requests, as a shared cache would: only those
- * whose headers say anyone may keep them. None unless a server is given `memory`. */
+ * whose headers say anyone may keep them. None unless a server is given `memory`.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export const KeptDocuments = /*#__PURE__*/ Context.Reference<KeptDocumentsShape>("adeptus/server/KeptDocuments", {
   defaultValue: () => keepsNothing,
 })
 
+/** How many documents a server keeps in memory: what `keepDocuments` of
+ * `createServerEntry` takes, exported as `KeepDocuments`.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export interface MemoryOptions {
   /** How many documents are kept at most: past it, the one kept longest is forgotten. */
   readonly entries: number

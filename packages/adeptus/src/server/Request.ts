@@ -4,7 +4,11 @@ import type { Stopped } from "../core/route/Branch"
 import { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 
-/** The current HTTP request, available to guards and loaders during a server operation. */
+/** The current HTTP request, available to guards and loaders during a server operation.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const CurrentRequest = /*#__PURE__*/ Context.Reference<Option.Option<Request>>("adeptus/ServerRequest", { defaultValue: () => Option.none() })
 
 export { aborted }

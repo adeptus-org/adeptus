@@ -14,6 +14,12 @@ export { dispatch, type DispatchOptions, type ServerEntry } from "../host/Dispat
 /** Node's request and response, as the standard ones a server entry takes and gives. */
 export { requestOf, send } from "../host/Node"
 
+/** Where and how `serve` listens: the built client's directory, the port and host,
+ * the public origin, and how long `close` waits for open responses.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface ServeOptions extends DispatchOptions {
   /** Directory containing the built index.html and public assets. */
   readonly clientDir: string | URL
@@ -31,6 +37,12 @@ export interface ServeOptions extends DispatchOptions {
   readonly shutdownTimeout?: number
 }
 
+/** A server `serve` started: its port and URL, `close`, which drains it and disposes
+ * the entry, and `revalidate`, which forgets kept documents.
+ *
+ * @since 0.2.0
+ * @category Hosting
+ */
 export interface Served {
   readonly port: number
   /** The origin requests are answered for: what to open in a browser. */
@@ -83,7 +95,23 @@ async function clientAssets(directory: string) {
 }
 
 /** Serve a built Adeptus app without starting Vite. Closing the listener drains
- * active responses before disposing the server entry's services. */
+ * active responses before disposing the server entry's services.
+ *
+ * @example
+ * ```ts
+ * import { serve } from "@adeptus/core/node"
+ *
+ * const entry = {
+ *   render: () => new Response("<!doctype html><h1>Hello</h1>", { headers: { "content-type": "text/html" } }),
+ * }
+ *
+ * const served = await serve(entry, { clientDir: new URL("../client/", import.meta.url), port: 0 })
+ * console.log(`Listening at ${served.url}`)
+ * ```
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export async function serve(entry: ServerEntry, options: ServeOptions): Promise<Served> {
   const host = options.host ?? process.env.HOST ?? "127.0.0.1"
   const port = options.port ?? Number(process.env.PORT ?? 3000)

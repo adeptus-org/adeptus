@@ -69,6 +69,19 @@ const headed = (response: Response, headers: Headers) => {
   return response
 }
 
+/** What the handler builds for each request before its `requestLayer`, which may
+ * use them: the request's own history and store, and its scope. Never the caller's. */
+export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
+
+type Bindings = ReadonlyArray<Binding<unknown>>
+/** A response handed over as it is, with only the app's headers added. */
+interface Direct {
+  readonly _tag: "Direct"
+  readonly response: Response
+}
+type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
+  Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
+
 /**
  * A request handler that renders a route's first screen on the server: `(request) =>
  * Effect<Response>`, over the standard `Request`, `Response` and `ReadableStream` alone.
@@ -102,20 +115,10 @@ const headed = (response: Response, headers: Headers) => {
  * returns what its user may see: if a service reads the whole record, the query maps
  * it to that user's view of it. A query whose schemas hold a `Schema.Redacted` never
  * ships, and one whose value does not encode is loaded by the client.
+ *
+ * @since 0.1.0
+ * @category Server
  */
-/** What the handler builds for each request before its `requestLayer`, which may
- * use them: the request's own history and store, and its scope. Never the caller's. */
-export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
-
-type Bindings = ReadonlyArray<Binding<unknown>>
-/** A response handed over as it is, with only the app's headers added. */
-interface Direct {
-  readonly _tag: "Direct"
-  readonly response: Response
-}
-type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
-  Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
-
 export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never, const B extends Bindings = readonly []>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & {

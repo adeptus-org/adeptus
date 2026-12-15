@@ -13,13 +13,24 @@ import { type Built, requestHandlers } from "./ServerRouter"
 
 /** The shell a refused native form's page is drawn in: by default the request's
  * `DocumentShell`, if it has one. A host that reads its shell only when it is needed
- * gives that read instead. None: the refusal is answered with its form page. */
+ * gives that read instead. None: the refusal is answered with its form page.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export const RefusedFormShell = /*#__PURE__*/ Context.Reference<Effect.Effect<Option.Option<Shell>>>("adeptus/server/RefusedFormShell", {
   defaultValue: () => Effect.serviceOption(DocumentShell),
 })
 
 type Bindings = ReadonlyArray<Binding<unknown>>
 
+/** What `ServerRouter.routes` takes besides the app: the handler's options, the
+ * `requestLayer` built for each request, and the query endpoints it serves with who
+ * may read them.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export type RoutesOptions<Routes extends AnyRoute, CE, CR, B extends Bindings, QE, QR, QA, Out, E, In> =
   Omit<HandlerOptions<Routes, CE, CR>, "actions" | "appMemoMap"> & {
     readonly actions?: B
@@ -81,6 +92,9 @@ export const appHandlers = <
  * for a fixed one) and what the pages, actions and queries read and `requestLayer`
  * does not build. A request's own services are built in a child of the MemoMap the
  * routes are built in: a Layer the application built is reused.
+ *
+ * @since 0.1.0
+ * @category Server
  */
 export const routes = <
   Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out = never, E = never, In = never, CE = never, CR = never, const B extends Bindings = readonly [], QE = never, QR = never, QA = never,
