@@ -1,3 +1,11 @@
+/**
+ * How long a response may be used, as its server said in `Cache-Control` and `Age`:
+ * what a route or query with `freshness: "http"` takes its timing from.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
+
 import { Array as Arr, Boolean as Bool, Match, Option, Schema, SchemaGetter } from "effect"
 
 /**

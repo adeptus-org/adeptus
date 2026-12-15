@@ -1,3 +1,11 @@
+/**
+ * The Renderer port: what draws the router's screens, as a service the router asks
+ * for. `headless` is a router nothing draws; `layer` gives a renderer of one's own.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
+
 import { Context, Effect, Layer, Schema } from "effect"
 import type { ViewUnavailable } from "./errors"
 import { RouteId } from "./Ids"

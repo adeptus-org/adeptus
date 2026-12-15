@@ -1,3 +1,11 @@
+/**
+ * Whose data the router holds: the session's identity, a service the app gives the
+ * router (`SessionIdentity`), and its Layers: `anonymous`, `fixed` and `fromRef`.
+ *
+ * @since 0.1.0
+ * @category Session
+ */
+
 import { Context, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
 
 /**

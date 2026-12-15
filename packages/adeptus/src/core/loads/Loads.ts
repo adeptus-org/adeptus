@@ -1,3 +1,11 @@
+/**
+ * The loads in flight, by key: one per key, shared by every reader of it, and ended
+ * with the session that started it. What a cache is read through.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
+
 import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
