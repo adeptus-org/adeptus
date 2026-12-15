@@ -1,5 +1,7 @@
 # Market
 
+Live demo: [the catalog on Cloudflare](https://adeptusexamples-market-demo-icj2xj4bnvnt73lk.yo-617.workers.dev/public-demo/).
+
 Market is an Adeptus app that reads public data from Coinbase Exchange. Open the [catalog](http://localhost:5176/public-demo/) to filter USD trading pairs. Choose [BTC-USD](http://localhost:5176/public-demo/item/BTC-USD) to see a 24-hour summary and recent trades. Select **Watch live** to open a WebSocket. Leaving the live view closes the connection.
 
 ## Run locally

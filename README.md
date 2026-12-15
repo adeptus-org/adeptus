@@ -71,12 +71,12 @@ What this gives you out of the box:
 
 Pass a template name to `--template`, or run `npm create adeptus@latest` to pick interactively:
 
-| Template     | What you get                                          | After `npm run build`                          |
-| ------------ | ----------------------------------------------------- | ---------------------------------------------- |
-| `app`        | Server-rendered pages with client-side navigation     | Run `npm start` on Node.js                     |
-| `static`     | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host               |
-| `spa`        | Browser-only application                              | Serve `dist/` with an `index.html` fallback    |
-| `cloudflare` | Cloudflare Worker with static assets                  | Check the Worker name and run `npm run deploy` |
+| Template | What you get | After `npm run build` |
+| ------------ | ----------------------------------------------------- | ---------------------------------------------- | --- |
+| `app` | Server-rendered pages with client-side navigation | Run `npm start` on Node.js |
+| `static` | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host |
+| `spa` | Browser-only application | Serve `dist/` with an `index.html` fallback |
+| `cloudflare` | Cloudflare Worker with static assets | Check the Worker name and run `npm run deploy` |
 
 Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
@@ -104,17 +104,17 @@ Projects created with `create-adeptus` include an `AGENTS.md` that points to the
 
 ## Examples
 
-| Example                             | What it demonstrates                                                                                                                           | Declared with                         |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [Tasks](examples/tasks)             | Sign-in with a signed session cookie, create, edit and delete forms that name each refused field, optimistic changes, and a single-page build. | `Page.define`                         |
-| [Market](examples/market)           | Stream live trades into a page after the initial HTML arrives, and refresh a quote with or without JavaScript.                                 | `Page.define`                         |
-| [Supply](examples/supply)           | End-to-end storefront request from the browser to a Cloudflare API.                                                                            | `Page.define`                         |
-| [Playground](examples/playground)   | Edit a project and preserve draft state while navigating between pages.                                                                        | `Route.define` and `WebRouter.define` |
-| [Orbit](examples/orbit)             | Caching policies, streaming, and interactive controls.                                                                                         | `Route.define` and `WebRouter.define` |
-| [Weather](examples/weather)         | Full-stack request tracing across server and browser with DevTools.                                                                            | `Route.define` and `WebRouter.define` |
-| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides.                                                                                               | `Route.define` and `WebRouter.define` |
+| Example                             | What it demonstrates                                                                                                                           | Declared with                         | Live demo                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Tasks](examples/tasks)             | Sign-in with a signed session cookie, create, edit and delete forms that name each refused field, optimistic changes, and a single-page build. | `Page.define`                         | Local only                                                                                     |
+| [Market](examples/market)           | Stream live trades into a page after the initial HTML arrives, and refresh a quote with or without JavaScript.                                 | `Page.define`                         | [Open](https://adeptusexamples-market-demo-icj2xj4bnvnt73lk.yo-617.workers.dev/public-demo/)   |
+| [Supply](examples/supply)           | End-to-end storefront request from the browser to a Cloudflare API.                                                                            | `Page.define`                         | [Open](https://adeptusexamples-supply-demo-cs7ptkzijvnnobkb.yo-617.workers.dev/)               |
+| [Playground](examples/playground)   | Edit a project and preserve draft state while navigating between pages.                                                                        | `Route.define` and `WebRouter.define` | [Open](https://adeptusexamples-playground-demo-dnjudnfpuspaa66d.yo-617.workers.dev/)           |
+| [Orbit](examples/orbit)             | Caching policies, streaming, and interactive controls.                                                                                         | `Route.define` and `WebRouter.define` | Local only                                                                                     |
+| [Weather](examples/weather)         | Full-stack request tracing across server and browser with DevTools.                                                                            | `Route.define` and `WebRouter.define` | Local only                                                                                     |
+| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides.                                                                                               | `Route.define` and `WebRouter.define` | [Open](https://adeptusexamples-docs-demo-tcqab2snn36puwfk.yo-617.workers.dev/docs/quick-start) |
 
-Start with the `Page.define` examples. The others declare their routes apart from their views, the lower-level style described in [Define a route and its page separately](packages/adeptus/README.md#define-a-route-and-its-page-separately). Each example's README explains how to run it locally. [examples/infra](examples/infra) deploys Market, Supply, Playground and the documentation site to Cloudflare.
+Start with the `Page.define` examples. The others declare their routes apart from their views, the lower-level style described in [Define a route and its page separately](packages/adeptus/README.md#define-a-route-and-its-page-separately). Each example's README explains how to run it locally. [examples/infra](examples/infra) deploys Market, Supply, Playground and the documentation site to Cloudflare; the live demos above run that stack.
 
 ## Status
 

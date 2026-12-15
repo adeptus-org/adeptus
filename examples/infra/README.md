@@ -18,7 +18,7 @@ Choose a unique stage for a new environment. Keep the same stage and local `.alc
 
 ## Publish the public demos
 
-The documentation site, Market and Supply are meant to run as public demos. This repository does not deploy them on its own: someone with access to the Cloudflare account runs the stack. After `npm run plan` shows the expected resources, run these steps from the repository root:
+The documentation site, Market, Playground and Supply run as public demos from the `demo` stage; the repository README links them. This repository does not deploy them on its own: someone with access to the Cloudflare account runs the stack, keeping `examples/infra/.alchemy/` so later deployments update the same Workers. After `npm run plan` shows the expected resources, run these steps from the repository root:
 
 1. Authenticate Alchemy for the Cloudflare account that will own the demos.
 2. Deploy a long-lived stage: `npm run build:docs && cd examples/infra && npm run deploy -- --stage demo`. Keep `examples/infra/.alchemy/` for later deployments. The stack prints the `docs`, `market`, `playground`, `api` and `storefront` URLs.

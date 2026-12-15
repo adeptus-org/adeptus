@@ -1,5 +1,7 @@
 # Switchyard Supply
 
+Live demo: [the storefront on Cloudflare](https://adeptusexamples-supply-demo-cs7ptkzijvnnobkb.yo-617.workers.dev/).
+
 Switchyard is a storefront built with Adeptus. Its catalog includes 14 fictional products and 23 local WebP images. Each page is a `Page.define` in [`src/app.ts`](src/app.ts), grouped under the shop's `App.layout`: its URL, its query, its view, and the cart forms every page can submit. The server and the browser run the same definition.
 
 ## How it is put together
