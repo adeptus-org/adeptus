@@ -9,6 +9,9 @@ import { Match, Option, Schema } from "effect"
  * `enter` animates the new screen (`::view-transition-new(root)`) and `exit` the
  * old one (`::view-transition-old(root)`). Going from A to B uses A's exit and
  * B's enter together.
+ *
+ * @since 0.1.0
+ * @category Pages
  */
 export const MotionSchema = /*#__PURE__*/ Schema.TaggedStruct("Motion", {
   /** The View Transition type. */
@@ -18,11 +21,19 @@ export const MotionSchema = /*#__PURE__*/ Schema.TaggedStruct("Motion", {
 })
 export type Motion = typeof MotionSchema.Type
 
-/** A motion, or the name of a View Transition type the app animates itself. */
+/** A motion, or the name of a View Transition type the app animates itself.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const MotionInput = /*#__PURE__*/ Schema.Union([MotionSchema, Schema.String])
 export type MotionInput = typeof MotionInput.Type
 
-/** How long a motion takes, in milliseconds, and its easing. */
+/** How long a motion takes, in milliseconds, and its easing.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const Timing = /*#__PURE__*/ Schema.Struct({
   duration: /*#__PURE__*/ Schema.optional(Schema.Number),
   easing: /*#__PURE__*/ Schema.optional(Schema.String),
@@ -46,7 +57,11 @@ function make(name: string, part: "old" | "new", keyframes: string, { duration =
   } satisfies Motion
 }
 
-/** Where a slide comes from or goes to. */
+/** Where a slide comes from or goes to.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const Side = /*#__PURE__*/ Schema.Literals(["start", "end", "bottom"])
 export type Side = typeof Side.Type
 /** How far, and along which axis, each side is from the screen's place. */
@@ -57,14 +72,66 @@ const offsets: { readonly [S in Side]: (distance: string) => string } = {
 }
 const offset = (side: Side, distance: string) => offsets[side](distance)
 
+/** The router's motions, for a page's `transitions` (`enter`, `exit`): fades and
+ * slides, each 240 ms on a standard easing unless its `Timing` says otherwise, and
+ * `named` for a View Transition type the app animates itself.
+ *
+ * @since 0.1.0
+ * @category Pages
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { Route, Router } from "@adeptus/core"
+ * import { Motion, Page, WebRouter } from "@adeptus/core/web"
+ *
+ * const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+ * class AppRouter extends Router.Service<AppRouter>()("app/Router", Route.tree([{ path: "/", route: home }])) {}
+ *
+ * export const app = WebRouter.define({
+ *   router: AppRouter,
+ *   pages: {
+ *     home: {
+ *       views: { ready: Page.template(home, (page, ui) => ui.el("h1", {}, page.data)) },
+ *       transitions: { enter: Motion.slideIn({ from: "bottom", duration: 200 }), exit: Motion.fadeOut() },
+ *     },
+ *   },
+ * })
+ * ```
+ */
 export const Motion = {
+  /** The new screen fades in.
+   *
+   * @since 0.1.0
+   * @category Pages
+   */
   fadeIn: (timing: Timing = {}) => make("fade-in", "new", "from { opacity: 0 }", timing),
+  /** The old screen fades out.
+   *
+   * @since 0.1.0
+   * @category Pages
+   */
   fadeOut: (timing: Timing = {}) => make("fade-out", "old", "to { opacity: 0 }", timing),
+  /** The new screen fades in as it slides from a side (`end` by default) over a
+   * `distance` (`2.5rem` by default).
+   *
+   * @since 0.1.0
+   * @category Pages
+   */
   slideIn: ({ from = "end", distance = "2.5rem", ...timing }: Timing & { from?: Side; distance?: string } = {}) =>
     make(`slide-in-${from}`, "new", `from { opacity: 0; transform: ${offset(from, distance)} }`, timing),
+  /** The old screen fades out as it slides to a side (`end` by default) over a
+   * `distance` (`2.5rem` by default).
+   *
+   * @since 0.1.0
+   * @category Pages
+   */
   slideOut: ({ to = "end", distance = "2.5rem", ...timing }: Timing & { to?: Side; distance?: string } = {}) =>
     make(`slide-out-${to}`, "old", `to { opacity: 0; transform: ${offset(to, distance)} }`, timing),
-  /** A type name whose CSS the app writes itself. */
+  /** A type name whose CSS the app writes itself.
+   *
+   * @since 0.1.0
+   * @category Pages
+   */
   named: (name: string): Motion => ({ _tag: "Motion", name, css: "" }),
 }
 

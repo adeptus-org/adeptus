@@ -10,6 +10,9 @@ import { Context, Layer } from "effect"
  * ```ts
  * Outlet.mount(router, root, views, options).pipe(Effect.provide(Dom.layer({ document, base: () => url })))
  * ```
+ *
+ * @since 0.1.0
+ * @category Ports
  */
 export class Dom extends /*#__PURE__*/ Context.Service<Dom, {
   /** The document every view is handed (`ViewTools.document`), and the one the
@@ -23,6 +26,10 @@ export class Dom extends /*#__PURE__*/ Context.Service<Dom, {
   static readonly layer = (dom: Dom["Service"]): Layer.Layer<Dom> => Layer.succeed(Dom, dom)
 }
 
-/** What the service holds: its own shape, derived from its tag. */
+/** What the service holds: its own shape, derived from its tag.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export type DomShape = Dom["Service"]
 

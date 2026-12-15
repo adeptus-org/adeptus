@@ -73,6 +73,9 @@ type ClientScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : ClientNeedsO
  * lazy imports included). `Services` is what its routes ask of the app, `Reads` what
  * reading them does, `PR` what making its pages asks for, when they are an Effect, and
  * `Self` its router's identity in the graph.
+ *
+ * @since 0.1.0
+ * @category Hosting
  */
 export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute, Self = unknown> {
   readonly _tag: "WebRouterDefinition"
@@ -94,7 +97,11 @@ export interface Definition<Routes extends AnyRoute, Services = unknown, Reads =
 }
 
 /** The routes of an app, its layouts marked as its tree mounts them: what its router
- * is typed by. */
+ * is typed by.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts, infer _Self> ? Routes | AsLayout<Layouts> : never
 
 /** Whether the pages are the Effect that makes them, not the pages themselves. */
