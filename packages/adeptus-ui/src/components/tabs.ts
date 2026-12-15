@@ -1,4 +1,4 @@
-import { tabsIndicator } from "@ui-sdk/core/renderer"
+import { tabsIndicator, tabsItemIcons } from "@ui-sdk/core/renderer"
 import { tabs, type TabsOptions as SdkTabsOptions } from "@ui-sdk/core/tabs"
 import { Effect } from "effect"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
@@ -15,10 +15,10 @@ export type TabsHandle<T extends string = string> = PrimitiveHandle<typeof tabs,
 const parts = createParts(tabs, {
   root: "div",
   list: "div",
-  indicator: { tag: "span", defaultAttrs: { "aria-hidden": "true" } },
+  indicator: { tag: "span", defaultAttrs: { "aria-hidden": "true" }, feature: tabsIndicator },
   tab: { tag: "button", defaultAttrs: { type: "button" } },
   panel: "div",
-  "tab-icon": "span",
+  "tab-icon": { tag: "span", feature: tabsItemIcons },
 })
 
 /**

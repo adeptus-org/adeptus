@@ -1,3 +1,4 @@
+import { comboboxArrow, comboboxChips, comboboxClear, comboboxCreate, comboboxEmpty, comboboxItemIcons, comboboxItemIndicator, comboboxItemText, comboboxSelectAll, comboboxStatus, comboboxTrigger, comboboxValue } from "@ui-sdk/core/renderer"
 import { combobox, type ComboboxOptions as SdkComboboxOptions } from "@ui-sdk/core/combobox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
@@ -24,22 +25,22 @@ const comboboxParts = createParts(combobox, {
   separator: "hr",
   "form-input": "input",
   "value-input": "input",
-  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
-  chips: "div",
-  chip: "div",
-  "chip-remove": { tag: "button", defaultAttrs: { type: "button" } },
-  "chips-overflow": { tag: "span", optional: true },
-  clear: { tag: "button", defaultAttrs: { type: "button" } },
-  create: { tag: "div", optional: true },
-  empty: { tag: "div", optional: true },
-  "item-icon": "span",
-  "item-indicator": { tag: "span", optional: true },
-  "item-text": "span",
-  "select-all": { tag: "div", optional: true },
-  status: { tag: "div", optional: true },
-  trigger: { tag: "button", defaultAttrs: { type: "button" } },
-  value: "span",
-  "value-icon": "span",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" }, feature: comboboxArrow },
+  chips: { tag: "div", feature: comboboxChips },
+  chip: { tag: "div", feature: comboboxChips },
+  "chip-remove": { tag: "button", defaultAttrs: { type: "button" }, feature: comboboxChips },
+  "chips-overflow": { tag: "span", optional: true, feature: comboboxChips },
+  clear: { tag: "button", defaultAttrs: { type: "button" }, feature: comboboxClear },
+  create: { tag: "div", optional: true, feature: comboboxCreate },
+  empty: { tag: "div", optional: true, feature: comboboxEmpty },
+  "item-icon": { tag: "span", feature: comboboxItemIcons },
+  "item-indicator": { tag: "span", optional: true, feature: comboboxItemIndicator },
+  "item-text": { tag: "span", feature: comboboxItemText },
+  "select-all": { tag: "div", optional: true, feature: comboboxSelectAll },
+  status: { tag: "div", optional: true, feature: comboboxStatus },
+  trigger: { tag: "button", defaultAttrs: { type: "button" }, feature: comboboxTrigger },
+  value: { tag: "span", feature: comboboxValue },
+  "value-icon": { tag: "span", feature: comboboxItemIcons },
 })
 
 /**
