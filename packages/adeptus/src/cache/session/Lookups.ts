@@ -12,7 +12,7 @@ import type { Held } from "./State"
 
 // What a read finds before it loads: memory, or what the storage kept, put in memory.
 
-type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "currentEpochs" | "fromStore">
+type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "currentEpochs" | "expiries" | "fromStore">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -30,6 +30,34 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         (yield* versionIs(name, Option.fromUndefinedOr(saved.version))) &&
         (yield* durable.storedReadsCurrent(saved.reads ?? []))
       )
+    })
+
+  /** The storage's expiry token each held value's epochs were last found current at.
+   * Weak: a value memory let go of takes its check with it. */
+  const checkedAt = new WeakMap<Held, string>()
+
+  /** Whether what memory holds of a key is still current with the storage's expiries:
+   * another writer over it (another tab, another instance) takes none of this
+   * session's locks, so an expiry it finished only shows in the storage. Its epochs are
+   * read only when an expiry was written since they were last found current; made old,
+   * memory lets go of it. */
+  const stillHeld = (name: string, tags: Iterable<string>, held: Held) =>
+    Effect.gen(function* () {
+      // Read before the epochs: an expiry written after this read changes the token
+      // again, and the next read checks again.
+      const token = yield* durable.expiries
+      if (checkedAt.get(held) === token) return true
+      if (yield* durable.currentEpochs(name, tags, held.epochs)) {
+        checkedAt.set(held, token)
+        return true
+      }
+      yield* Ref.update(state, (s) =>
+        Bool.match(Option.getOrUndefined(entryOf(s, name).held) === held, {
+          onTrue: () => withEntry(s, name, expiredEntry),
+          onFalse: () => s,
+        }),
+      )
+      return false
     })
 
   /** What the storage kept, put in memory: only if memory still holds nothing and
@@ -142,7 +170,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         })),
       )
     }
-    const { held } = yield* entryNow(name)
+    const { held, tags } = yield* entryNow(name)
     // A key is shared by routes, and held as one of them read it: what memory holds is
     // this read's only if it is of this read's type. Another type is loaded again.
     const mine = yield* Option.match(held, {
@@ -161,8 +189,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       Match.orElse(() =>
         Option.match(usable, {
           onSome: (held) =>
-            Effect.succeed(
-              Lookup.Answered({
+            Effect.map(stillHeld(name, tags, held), (current) => {
+              // Made old by an expiry another writer finished: read again, from the storage or the network.
+              if (!current) return Lookup.Again({ options })
+              return Lookup.Answered({
                 read: {
                   ...readHeld(held, at, builtFromOf(name)),
                   source: Bool.match(at >= held.freshUntil, {
@@ -170,8 +200,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
                     onFalse: () => "cache" as const,
                   }),
                 },
-              }),
-            ),
+              })
+            }),
           onNone: () => beyondMemory(name, options, schema, held, loading),
         }),
       ),

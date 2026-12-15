@@ -150,6 +150,54 @@ it.each([
   ),
 )
 
+it("a tag another cache expired over the same storage makes old what memory holds of a key tagged with it", () =>
+  run(
+    Effect.gen(function* () {
+      const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
+      const holder = yield* Caches.make
+      const other = yield* Caches.make
+      yield* holder.read(key.name, { ...tagged, load: Effect.succeed("old") })
+      expect((yield* holder.read(key.name, { ...tagged, load: Effect.succeed("unread") })).data).toBe("old")
+      yield* other.expire(["catalog"])
+      const after = yield* holder.read(key.name, { ...tagged, load: Effect.succeed("new") })
+      const again = yield* holder.read(key.name, { ...tagged, load: Effect.succeed("unread") })
+      expect([after.data, again.data]).toEqual(["new", "new"])
+    }),
+  ))
+
+it("a tag another cache expired while a read checks what memory holds makes that read load it again", () =>
+  run(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore
+      const tagged = { ...opts, staleMillis: 60_000, tags: () => ["catalog"] }
+      const paused = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      let armed = false
+      // Once armed, the holder's next look at the storage's expiries waits until the test lets it.
+      const slow = KeyValueStore.KeyValueStore.of({
+        ...kv,
+        get: (name) =>
+          Effect.gen(function* () {
+            if (armed && name === "adeptus:expiries") {
+              armed = false
+              yield* Deferred.succeed(paused, undefined)
+              yield* Deferred.await(resume)
+            }
+            return yield* kv.get(name)
+          }),
+      })
+      const holder = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
+      const other = yield* Caches.make
+      yield* holder.read(key.name, { ...tagged, load: Effect.succeed("old") })
+      armed = true
+      const read = yield* Effect.forkChild(holder.read(key.name, { ...tagged, load: Effect.succeed("new") }))
+      yield* Deferred.await(paused)
+      yield* other.expire(["catalog"])
+      yield* Deferred.succeed(resume, undefined)
+      expect((yield* Fiber.join(read)).data).toBe("new")
+    }),
+  ))
+
 it("a tag the reading cache itself expired while it opens the stored record keeps that record out", () =>
   run(
     Effect.gen(function* () {
