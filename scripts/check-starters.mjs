@@ -419,7 +419,17 @@ try {
     }
   }
 } finally {
+  // On Windows the script once stayed here, silent, until the job's time limit. If the
+  // process is still alive in three minutes, say which stage it reached and what holds
+  // it open. The timer does not keep a finished process alive.
+  let stage = "closing the browser"
+  setTimeout(() => {
+    console.error("The starter QA did not end: it was " + stage + ". Still open:", process.getActiveResourcesInfo())
+    process.exit(1)
+  }, 3 * 60_000).unref()
   await browser.close()
+  stage = "removing " + sandbox
   // Windows may hold a file a closed server just let go of for a moment.
   await rm(sandbox, { recursive: true, force: true, maxRetries: 5 })
+  stage = "done, with something keeping the process alive"
 }
