@@ -2,7 +2,7 @@
 import { Effect } from "effect"
 import { NavigationId, ScreenId } from "@adeptus/core"
 import { expect, it, vi } from "vitest"
-import { Panel } from "../src"
+import * as Panel from "../src/Panel"
 import * as Controls from "../src/Controls"
 
 it.each([

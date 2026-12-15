@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { NavigationId, type Inspector } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
-import { Panel } from "../src"
+import * as Panel from "../src/Panel"
 import * as Controls from "../src/Controls"
 
 const sampleSnapshot: Inspector.RouterInspectionSnapshot = {

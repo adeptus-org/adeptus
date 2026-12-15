@@ -1,7 +1,7 @@
 import { Journal } from "@adeptus/core"
 import { Effect, Schema } from "effect"
 import { expect, it, vi } from "vitest"
-import { Http } from "../src"
+import * as Http from "../src/Http"
 import { makeMetadata } from "../src/Metadata"
 
 const sample: Journal.HttpObservation = {

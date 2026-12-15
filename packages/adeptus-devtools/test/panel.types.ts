@@ -1,18 +1,12 @@
 import type { Layer } from "effect"
-import type {
-  Commands,
-  Controls,
-  DevtoolsStore,
-  DevtoolsStoreShape,
-  Lab,
-  LabShape,
-  Overhead,
-  Panel,
-  Selection,
-  SelectionShape,
-  Timeline,
-  TimelineShape,
-} from "../src"
+import type * as Commands from "../src/Commands"
+import type * as Controls from "../src/Controls"
+import type { DevtoolsStore, DevtoolsStoreShape } from "../src/Store"
+import type { Lab, LabShape } from "../src/Lab"
+import type { Overhead } from "../src/Overhead"
+import type * as Panel from "../src/Panel"
+import type { Selection, SelectionShape } from "../src/Selection"
+import type { Timeline, TimelineShape } from "../src/Timeline"
 import type { TimelineIndex } from "../src/TimelineIndex"
 
 type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
