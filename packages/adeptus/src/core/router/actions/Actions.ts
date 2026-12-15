@@ -16,7 +16,7 @@ import {
   Schema,
   Scope,
 } from "effect"
-import { Navigation } from "../../Navigation"
+import { Navigation, RouterInfo } from "../../Navigation"
 import * as AfterSave from "./AfterSave"
 import {
   ActionDefect,
@@ -453,7 +453,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
           Effect.andThen(
             Effect.forkIn(
               Effect.sync(() =>
-                backend.navigate(new URL(redirect.href, url).href, { history: "push", info: { redirects: 1 } }),
+                backend.navigate(new URL(redirect.href, url).href, {
+                  history: "push",
+                  info: RouterInfo.make({ redirects: 1 }),
+                }),
               ),
               scope,
             ),

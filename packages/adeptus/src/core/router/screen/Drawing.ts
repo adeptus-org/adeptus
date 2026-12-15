@@ -98,7 +98,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     id: NavigationId,
     reason: ScreenReason,
   ) {
-    const cause: ShowCause = Bool.match(request.initial === true, {
+    const cause: ShowCause = Bool.match(request.initial, {
       onTrue: () => "first" as const,
       onFalse: () => "navigation" as const,
     })

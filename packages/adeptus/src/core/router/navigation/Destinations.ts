@@ -99,7 +99,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       const keeps =
         !request.deferred && (Option.isSome(restored) || (yield* availability.keepsThroughReload(found, url)))
       const activation = { reloads, keeps, first }
-      const afterAction = request.info.afterAction === true
+      const afterAction = request.info.afterAction
       const force = afterAction || availability.forced(found, url, activation) || Option.isSome(request.formData)
       const load = (pageForce: boolean) =>
         loadChain({
@@ -143,7 +143,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       // period. Keep claims until the screen that follows these keys is on display.
       const keys = new Set<string>(branch.filter((at) => Result.isSuccess(at.prepared)).map((at) => dataKeyOf(at, url)))
       const expiries = yield* forBranch(branch)
-      const redirects = (request.info.redirects ?? 0) + 1
+      const redirects = request.info.redirects + 1
       const to: Destination = {
         request,
         id,
@@ -152,7 +152,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         found,
         layouts,
         pageKey: dataKeyOf(found, url),
-        first: request.initial === true,
+        first: request.initial,
         reloads: request.kind === "reload",
         commit: commits(request, id, Option.some(found), branch),
         expiries,

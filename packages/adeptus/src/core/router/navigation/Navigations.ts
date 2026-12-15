@@ -11,7 +11,7 @@ import {
   Scope,
 } from "effect"
 import type { NavigationId } from "../../Ids"
-import { Navigation } from "../../Navigation"
+import { isLed, Navigation, RouterInfo } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
 import { matchChain, type Chain } from "../../route/Route"
 import { pathOf } from "../reads/Addresses"
@@ -130,9 +130,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     kind,
     deferred: false,
     formData: Option.none(),
-    info: {},
+    info: RouterInfo.make({}),
     key: Option.none(),
+    source: null,
     entryState: backend.currentState(),
+    initial: false,
   })
 
   /**
@@ -186,8 +188,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
    * a load or an action led to, or the reader. */
   const askedBy = (request: NavigationRequest): NavigationBy =>
     Matching.value({
-      initial: request.initial === true,
-      led: request.info.redirects !== undefined || request.info.afterAction === true,
+      initial: request.initial,
+      led: isLed(request.info),
     }).pipe(
       Matching.withReturnType<NavigationBy>(),
       Matching.when({ initial: true }, () => "initial"),
@@ -314,10 +316,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const afterAction = (to: URL) =>
     claims(to)
       ? Effect.ignore(
-          awaitOperation(address(to), (token) => moves.navigateBackend(to, "replace", { token, afterAction: true })),
+          awaitOperation(address(to), (token) =>
+            moves.navigateBackend(to, "replace", RouterInfo.make({ token: Option.some(token), afterAction: true })),
+          ),
         )
       : Effect.sync(() => {
-          moves.navigateBackend(to, "replace", {})
+          moves.navigateBackend(to, "replace", RouterInfo.make({}))
         })
 
   return RouterNavigations.of({

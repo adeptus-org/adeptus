@@ -1,7 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Match as Matching, MutableRef, Option, Result } from "effect"
 import type { NavigationId } from "../../Ids"
 import { changesFragment, Navigation } from "../../Navigation"
-import type { Decision, NavigationRequest } from "../../Navigation"
+import type { Decision, NavigationRequest, RouterInfo } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import { EngineConfig } from "../Config"
 import { HistoryMoves } from "./Moves"
@@ -62,7 +62,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     { to, status }: Led,
   ): Effect.Effect<Decision> =>
     Effect.gen(function* () {
-      const first = request.initial === true
+      const first = request.initial
       // SSR returns Location. A second navigation would run a different branch
       // with the first request's services and transport permissions.
       const server = first && Option.isSome(render)
@@ -78,7 +78,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         onTrue: () => "push" as const,
         onFalse: () => "replace" as const,
       })
-      const info = { ...request.info, key: Option.getOrNull(request.key), redirects }
+      const info: RouterInfo = { ...request.info, key: request.key, redirects }
       const redirecting = Effect.suspend(() =>
         Matching.value({ newer: !underway.isNewest(id), fragment: changesFragment(backend.currentUrl(), to) }).pipe(
           Matching.when({ newer: true }, () => abortAttempt(info, address(to))),

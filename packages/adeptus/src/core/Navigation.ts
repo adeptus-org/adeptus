@@ -27,25 +27,58 @@ export type NavigationKind = typeof NavigationKind.Type
 export const EntryId = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("EntryId"))
 export type EntryId = typeof EntryId.Type
 
-/** What the router puts in each navigation it starts, and reads back from it. Read
- * back from a history any code may write to, it is decoded.
+/** A flag of `RouterInfo` the history may leave out: false when it does, read back or made. */
+const flag = () =>
+  Schema.Boolean.pipe(
+    /*#__PURE__*/ Schema.withConstructorDefault(Effect.succeed(false)),
+    /*#__PURE__*/ Schema.withDecodingDefault(Effect.succeed(false)),
+  )
+
+/** What the router puts in each navigation it starts, and reads back from it. The
+ * history carries its encoded form, with every field optional; read back from a history
+ * any code may write to, it is decoded once, where the history reads it, into this
+ * value, whose fields are all there. `RouterInfo.make` makes one, each field left out
+ * at its default.
  *
  * @since 0.1.0
  * @category Navigation
  */
 export const RouterInfo = /*#__PURE__*/ Schema.Struct({
   /** The navigation started by `router.navigate`, so that its result can be told. */
-  token: /*#__PURE__*/ Schema.optional(Schema.String),
+  token: /*#__PURE__*/ Schema.OptionFromOptional(Schema.String).pipe(
+    /*#__PURE__*/ Schema.withConstructorDefault(Effect.succeed(Option.none())),
+  ),
   /** Tells apart two links to the same address, for the feedback each shows. */
-  key: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.NullOr(Schema.String)),
-  /** How many redirects (a guard's) led here: a chain of them is cut, never looped. */
-  redirects: /*#__PURE__*/ Schema.optional(Schema.Number),
+  key: /*#__PURE__*/ Schema.OptionFromOptionalNullOr(Schema.String).pipe(
+    /*#__PURE__*/ Schema.withConstructorDefault(Effect.succeed(Option.none())),
+  ),
+  /** How many redirects (a guard's, a load's, an action's) led here: a chain of them
+   * is cut, never looped. */
+  redirects: /*#__PURE__*/ Schema.Number.pipe(
+    /*#__PURE__*/ Schema.withConstructorDefault(Effect.succeed(0)),
+    /*#__PURE__*/ Schema.withDecodingDefault(Effect.succeed(0)),
+  ),
   /** A successful POST led here. Read this destination after the write. */
-  afterAction: /*#__PURE__*/ Schema.optional(Schema.Boolean),
+  afterAction: /*#__PURE__*/ flag(),
   /** `router.navigate` asked the blockers (`Navigation.block`) already, and they let it through. */
-  unblocked: /*#__PURE__*/ Schema.optional(Schema.Boolean),
+  unblocked: /*#__PURE__*/ flag(),
 })
 export type RouterInfo = typeof RouterInfo.Type
+
+/** The router's info as a history carries it: every field optional.
+ *
+ * @since 0.2.0
+ * @category Navigation
+ */
+export type EncodedRouterInfo = typeof RouterInfo.Encoded
+
+/** Whether the navigation was led to its address by the router: by a redirect, or
+ * after a successful action.
+ *
+ * @since 0.2.0
+ * @category Navigation
+ */
+export const isLed = (info: RouterInfo): boolean => info.redirects > 0 || info.afterAction
 
 /** A navigation the router is asked to decide.
  *
@@ -63,12 +96,13 @@ export const NavigationRequest = /*#__PURE__*/ Schema.Struct({
   /** The key of what started it (a link's), if any. */
   key: /*#__PURE__*/ Schema.Option(Schema.String),
   /** What started it, as the history has it (on the web, the link or the form's
-   * submitter). Opaque to the core, which only hands it on. */
-  source: /*#__PURE__*/ Schema.optional(Schema.Unknown),
+   * submitter; `null` when nothing did). Opaque to the core, which only hands it on. */
+  source: Schema.Unknown,
   /** The state of the entry being navigated to: for Back and Forward, what was saved there. */
   entryState: Schema.Unknown,
-  /** The first screen of the document: nothing moved to it, so it is shown as it is. */
-  initial: /*#__PURE__*/ Schema.optional(Schema.Boolean),
+  /** The first screen of the document: nothing moved to it, so it is shown as it is.
+   * False for every navigation after it. */
+  initial: Schema.Boolean,
 })
 export type NavigationRequest = typeof NavigationRequest.Type
 
@@ -224,7 +258,7 @@ export interface NavigationHandler {
   /** A form posted to an address whose route has an action of the form's `intent`:
    * the router runs it, and says so. The navigation is then cancelled, and the URL
    * and the history stay as they are. */
-  readonly acts?: (url: URL, formData: FormData, key: Option.Option<string>, source: unknown) => boolean
+  readonly acts: (url: URL, formData: FormData, key: Option.Option<string>, source: unknown) => boolean
 }
 
 /** What a navigation started with `navigate` comes to: done once its entry is the

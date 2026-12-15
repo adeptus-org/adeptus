@@ -8,7 +8,7 @@ import { SessionIdentity } from "../Session"
 import type { DataKey } from "../Ids"
 import { appServices } from "../effect/services"
 import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
-import { changesFragment, Navigation, NavigationAttempt } from "../Navigation"
+import { changesFragment, Navigation, NavigationAttempt, RouterInfo } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
 import { dataKeyOfMatch } from "../cache/CacheKey"
@@ -354,7 +354,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
   const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
     operations
       .awaitOperation(address(url), (token) => {
-        navigateBackend(url, history, { token, key: Option.getOrNull(key), unblocked: true })
+        navigateBackend(url, history, RouterInfo.make({ token: Option.some(token), key, unblocked: true }))
       })
       .pipe(
         // The publication carried by this attempt, even when another navigation has since drawn.
@@ -412,7 +412,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
           // Not the router's: the browser loads it as a document.
           Matching.when({ document: true }, () =>
             Effect.sync((): DocumentLoad => {
-              backend.navigate(url.href, { history, info: { unblocked: true } })
+              backend.navigate(url.href, { history, info: RouterInfo.make({ unblocked: true }) })
               return { _tag: "DocumentLoad", href }
             }),
           ),
@@ -423,7 +423,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
       back: Effect.sync(() => backend.traverse(-1)),
       forward: Effect.sync(() => backend.traverse(1)),
       urlAt: backend.urlAt,
-      reload: Effect.sync(() => backend.reload({})),
+      reload: Effect.sync(() => backend.reload(RouterInfo.make({}))),
       block: backend.block,
       retryResource: resources.retryResource,
       [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),

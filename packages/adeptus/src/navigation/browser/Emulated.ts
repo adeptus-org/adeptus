@@ -32,7 +32,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** The decision an event's marker names, if one waits for it: taken. */
   const takeCommit = (envelope: InfoEnvelope): Option.Option<Waiting> =>
-    Option.flatMap(Option.fromUndefinedOr(envelope.commit), (marker) => {
+    Option.flatMap(envelope.commit, (marker) => {
       const waiting = Option.fromNullishOr(commits.get(marker))
       commits.delete(marker)
       return waiting
@@ -51,7 +51,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       const result = navigation.navigate(href, {
         history: kind,
         state: to.entryState,
-        info: wrapInfo({ ...to.info, key: Option.getOrNull(to.key) }, commit),
+        info: wrapInfo({ ...to.info, key: to.key }, Option.some(commit)),
       })
       result.committed?.catch(() => {
         commits.delete(commit)

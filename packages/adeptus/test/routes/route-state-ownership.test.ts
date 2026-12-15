@@ -221,8 +221,14 @@ it("settles each waiting navigation with its own publication after a newer failu
       const older = yield* fail("/first", "first failed")
       const newer = yield* fail("/second", 2)
       expect(screens.now()).toBe(newer)
-      yield* operations.settle({ token: tokens[1] }, Result.fail(newer))
-      yield* operations.settle({ token: tokens[0] }, Result.fail(older))
+      yield* operations.settle(
+        Navigation.RouterInfo.make({ token: Option.fromUndefinedOr(tokens[1]) }),
+        Result.fail(newer),
+      )
+      yield* operations.settle(
+        Navigation.RouterInfo.make({ token: Option.fromUndefinedOr(tokens[0]) }),
+        Result.fail(older),
+      )
       expect(yield* Fiber.join(first)).toBe(older)
       expect(yield* Fiber.join(second)).toBe(newer)
     }).pipe(Effect.scoped),

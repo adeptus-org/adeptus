@@ -95,9 +95,10 @@ export const listen =
           deferred: Option.isSome(holdable),
           formData: Option.fromNullOr(event.formData),
           info,
-          key: Option.orElse(Option.fromNullishOr(info.key), () => sourceKey(event)),
+          key: Option.orElse(info.key, () => sourceKey(event)),
           source: event.sourceElement ?? null,
           entryState: event.destination.getState(),
+          initial: false,
         }
         if (Option.isNone(holdable)) moved(event, request)
         else {
@@ -144,7 +145,7 @@ export const listen =
           event.downloadRequest === null &&
           !fragment &&
           Option.isNone(resumed) &&
-          envelope.commit === undefined &&
+          Option.isNone(envelope.commit) &&
           !passesBlockers(envelope.adeptus)
         if (
           asked &&

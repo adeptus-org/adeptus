@@ -6,6 +6,7 @@ import { Effect, Layer, Option, Queue, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../../src/core/errors"
 import { NavigationId } from "../../src/core/Ids"
+import { RouterInfo } from "../../src/core/Navigation"
 import type { NavigationRequest } from "../../src/core/Navigation"
 import { layerMemory } from "../../src/navigation/Memory"
 import { PendingCatchUp } from "../../src/core/router/actions/Optimism"
@@ -70,9 +71,11 @@ const request: NavigationRequest = {
   kind: "push",
   deferred: true,
   formData: Option.none(),
-  info: {},
+  info: RouterInfo.make({}),
   key: Option.none(),
+  source: null,
   entryState: undefined,
+  initial: false,
 }
 
 const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | ScreenNames>) =>
