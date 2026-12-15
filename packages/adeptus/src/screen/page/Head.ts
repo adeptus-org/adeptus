@@ -12,11 +12,19 @@ import type { PageInfo, ReadyProps } from "../../renderer/view/View"
  * the server (SSR) and the browser (`Outlet`).
  */
 
-/** An attribute on `<html>`: a string value, `true` for an empty attribute, or `false`/`undefined` to omit. */
+/** An attribute on `<html>`: a string value, `true` for an empty attribute, or `false`/`undefined` to omit.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const HeadAttr = /*#__PURE__*/ Schema.Union([Schema.String, Schema.Boolean, Schema.Undefined])
 export type HeadAttr = typeof HeadAttr.Type
 
-/** Attributes of a `<meta>` or `<link>` element. */
+/** Attributes of a `<meta>` or `<link>` element.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const HeadTag = /*#__PURE__*/ Schema.Record(Schema.String, Schema.String)
 export type HeadTag = typeof HeadTag.Type
 
@@ -25,7 +33,12 @@ export type HeadTag = typeof HeadTag.Type
 export const JsonLd = /*#__PURE__*/ Schema.Record(Schema.String, Schema.Unknown)
 export type JsonLd = typeof JsonLd.Type
 
-/** What a route's `head` contributes to the document. */
+/** What a route's `head` contributes to the document: its `title`, `htmlAttributes`,
+ * `meta` and `links` tags, and `jsonLd` structured data.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const DocumentHead = /*#__PURE__*/ Schema.Struct({
   title: /*#__PURE__*/ Schema.optional(Schema.String),
   htmlAttributes: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Record(Schema.String, HeadAttr)),
@@ -38,9 +51,17 @@ export type DocumentHead = typeof DocumentHead.Type
 
 /** A `<meta>` or `<link>` as a `head` writes it: an attribute left undefined is not
  * written. A list that mixes shapes (`{ name, content }` beside `{ property, content }`)
- * is inferred with the other shapes' keys as optional `undefined`, so this accepts them. */
+ * is inferred with the other shapes' keys as optional `undefined`, so this accepts them.
+ *
+ * @since 0.2.0
+ * @category Pages
+ */
 export type HeadTagInput = { readonly [name: string]: string | undefined }
-/** What a `head` returns: a `DocumentHead` whose tags may leave attributes undefined. */
+/** What a `head` returns: a `DocumentHead` whose tags may leave attributes undefined.
+ *
+ * @since 0.2.0
+ * @category Pages
+ */
 export type DocumentHeadInput = Omit<DocumentHead, "meta" | "links"> & {
   readonly meta?: ReadonlyArray<HeadTagInput> | undefined
   readonly links?: ReadonlyArray<HeadTagInput> | undefined
@@ -68,7 +89,11 @@ export const headOf = (input: DocumentHeadInput): DocumentHead => ({
   ...(input.jsonLd !== undefined ? { jsonLd: input.jsonLd } : {}),
 })
 
-/** What a route's `head` function is handed: its decoded data, params, search, URL, href and under. */
+/** What a route's `head` function is handed: its decoded data, params, search, URL, href and under.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export type HeadPage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "params" | "search" | "url" | "under"> & {
   readonly href: string
 }
@@ -83,7 +108,11 @@ export interface AnyHeadPage {
   readonly under: PageInfo
 }
 
-/** A route's declared head, carrying the services it uses on both client and server. */
+/** A route's declared head, carrying the services it uses on both client and server.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export interface HeadSpec<R extends AnyRoute = AnyRoute, out Needs = never> {
   readonly _tag: "HeadSpec"
   /** Phantom type for services required by this head (asked of both client and server). */
@@ -120,6 +149,9 @@ export type AnyHeadSpec = HeadSpec<never, unknown>
  *     htmlAttributes: { "data-theme": current },
  *   }))
  * ```
+ *
+ * @since 0.1.0
+ * @category Pages
  */
 export function head<R extends AnyRoute>(
   route: R,

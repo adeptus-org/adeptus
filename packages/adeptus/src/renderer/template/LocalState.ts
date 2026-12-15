@@ -2,7 +2,14 @@ import { Effect, MutableRef } from "effect"
 import { constVoid } from "effect/Function"
 import type { Following } from "./Description"
 
-/** The snapshot belongs to this draw. Updates read the current value when run. */
+/** A component's local state as one draw sees it: its `value`, and `set` and `update`,
+ * which change it and draw the component again.
+ *
+ * The snapshot belongs to this draw. Updates read the current value when run.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export interface LocalState<A> {
   readonly value: A
   readonly set: (value: A) => Effect.Effect<void>

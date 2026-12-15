@@ -7,7 +7,11 @@ import type { RouteId } from "../core/Ids"
  * their data. The writer and the reader share these schemas, so a mark is spelled once.
  */
 
-/** One HTTP render, told apart from any other: what a late entry and a patch name. */
+/** One HTTP render, told apart from any other: what a late entry and a patch name.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const RenderId = /*#__PURE__*/ Schema.NonEmptyString.pipe(/*#__PURE__*/ Schema.brand("RenderId"))
 export type RenderId = typeof RenderId.Type
 
@@ -15,15 +19,27 @@ export type RenderId = typeof RenderId.Type
 export const ViewKind = /*#__PURE__*/ Schema.Literals(["layout", "frame", "page"])
 export type ViewKind = typeof ViewKind.Type
 
-/** A view's place within a render: its kind and its route's id, encoded (`page:detail`). */
+/** A view's place within a render: its kind and its route's id, encoded (`page:detail`).
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const ViewScope = /*#__PURE__*/ Schema.TemplateLiteral([ViewKind, ":", Schema.String]).pipe(/*#__PURE__*/ Schema.brand("ViewScope"))
 export type ViewScope = typeof ViewScope.Type
 
-/** The scope of a route's view of that kind; a screen of no route (not found) has an empty id. */
+/** The scope of a route's view of that kind; a screen of no route (not found) has an empty id.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const viewScope = (kind: ViewKind, routeId: Option.Option<RouteId>): ViewScope =>
   ViewScope.make(`${kind}:${encodeURIComponent(Option.getOrElse(routeId, () => ""))}`)
 
-/** A resource's region within a render: unique in it, chosen by the renderer. */
+/** A resource's region within a render: unique in it, chosen by the renderer.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const RegionId = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("RegionId"))
 export type RegionId = typeof RegionId.Type
 
@@ -43,14 +59,22 @@ export interface SlotOwner { readonly [childSlot]?: keyof Slots }
 export const withChildSlot = <P extends object>(tools: P, slot: keyof Slots): P & SlotOwner =>
   ({ ...tools, [childSlot]: slot })
 
-/** Attributes on a server-rendered root that the browser's outlet can adopt. */
+/** Attributes on a server-rendered root that the browser's outlet can adopt.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const rootAttributes = (target: { readonly render: RenderId; readonly scope: ViewScope }): Readonly<Record<string, string>> => ({
   "data-router-render": target.render,
   "data-router-scope": target.scope,
 })
 
 /** Marks the element whose children a late HTML fragment replaces. Only a region still
- * loading in the HTTP render that wrote it names that render: only it accepts a patch. */
+ * loading in the HTTP render that wrote it names that render: only it accepts a patch.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const regionAttributes = (
   render: Option.Option<RenderId>, id: RegionId, state: RegionState,
 ): Readonly<Record<string, string>> => ({

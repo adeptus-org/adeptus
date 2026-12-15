@@ -16,7 +16,11 @@ import { RenderId, ViewScope } from "../Markers"
  * the other, so the web depends on the renderer and never the other way.
  */
 
-/** How a view follows a link's state, besides its address. */
+/** How a view follows a link's state, besides its address.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface LinkStateOptions {
   /** Tells apart two links to one address: the link's own `data-router-link`. */
   readonly key?: string
@@ -25,13 +29,21 @@ export interface LinkStateOptions {
   readonly until?: AbortSignal
 }
 
-/** How a view follows a service's ref. */
+/** How a view follows a service's ref.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface FollowOptions {
   /** Stops following before the view goes: when what follows it does. */
   readonly until?: AbortSignal
 }
 
-/** Internal to the web renderer. An element ref can disappear while its page stays mounted. */
+/** Internal to the web renderer. An element ref can disappear while its page stays mounted.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const withLifetime = Symbol("ViewTools.withLifetime")
 
 /** Internal to the web renderer. Runs what a renderer holds back until its view is put
@@ -51,6 +63,9 @@ export type ViewSwap = (view: View<never>) => boolean
  * the element an element ref is. The browser's is `dom/`'s `DomHost`; a test's, or a
  * native one, is another. Nothing here names one: what a view is does not depend on
  * where it is drawn.
+ *
+ * @since 0.1.0
+ * @category Ports
  */
 export interface Host {
   readonly node: unknown
@@ -58,7 +73,11 @@ export interface Host {
 }
 
 /** What every view is given besides its own data, whatever host draws it. A host adds
- * its own tools to these (the browser's `DomViewTools`: its document, a button's state). */
+ * its own tools to these (the browser's `DomViewTools`: its document, a button's state).
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export interface ViewTools<out H extends Host = Host> {
   /** The host the view is drawn for: a type, never a value. */
   readonly "~host"?: H
@@ -134,7 +153,11 @@ export interface ViewTools<out H extends Host = Host> {
   }
 }
 
-/** Which page is drawn under a layout. */
+/** Which page is drawn under a layout.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const PageInfo = /*#__PURE__*/ Schema.Struct({
   routeId: /*#__PURE__*/ Schema.NullOr(RouteId),
   href: Schema.String,
@@ -160,6 +183,9 @@ export const pageInfoOf = (screen: { readonly routeId: RouteId | null; readonly 
  * ```
  *
  * None when another route's page is under it.
+ *
+ * @since 0.1.0
+ * @category Views
  */
 export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonly id: string; readonly params: P }): Option.Option<P["Type"]> =>
   Option.filter(Option.liftPredicate(under.params, Schema.is(route.params)), () => under.routeId === route.id)
@@ -175,6 +201,9 @@ const submitted = ActionStatus(Schema.Unknown, Schema.Unknown)
  * action refused it (`Refused`: its own error, which may pass, as an unavailable
  * service does) or it failed (`Failed`), `retry`, which sends the form again with the
  * same button. An `Invalid` one would only be refused again: its fields must change.
+ *
+ * @since 0.1.0
+ * @category Forms
  */
 export const SubmitStatus = /*#__PURE__*/ Schema.Union([
   submitted.cases.Idle,
@@ -188,9 +217,17 @@ export type SubmitStatus = typeof SubmitStatus.Type
 
 /** The host a view's props are for, and so the node it returns: none said, nothing known. */
 type HostOf<P> = NonNullable<(P & ViewTools)["~host"]>
-/** The node a view of its own code returns, by the host its props are for. */
+/** The node a view of its own code returns, by the host its props are for.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export type NodeOf<P> = HostOf<P>["node"]
-/** The element an element ref is, by the host its props are for. */
+/** The element an element ref is, by the host its props are for.
+ *
+ * @since 0.1.0
+ * @category Ports
+ */
 export type ElementOf<P> = HostOf<P>["element"]
 
 /** A route's own input to its `ready` view. Invariant in each of its types: only
@@ -248,21 +285,37 @@ export type ErrorViewProps<E, T extends ViewTools = ViewTools> = T & ErrorData<E
 // What a view is ----------------------------------------------------------------
 
 /** A function that draws a view by itself, returning its host's node: what an app
- * writes for an imperative view. */
+ * writes for an imperative view.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export type Draw<Props> = (props: Props) => NodeOf<Props>
 
-/** Which renderer describes a view: the family's own name (`@adeptus/core/template`). */
+/** Which renderer describes a view: the family's own name (`@adeptus/core/template`).
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const RendererFamily = /*#__PURE__*/ Schema.NonEmptyString.pipe(/*#__PURE__*/ Schema.brand("RendererFamily"))
 export type RendererFamily = typeof RendererFamily.Type
 
-/** A view whose own code draws its DOM. */
+/** A view whose own code draws its DOM.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface DomView<in Props> {
   readonly _tag: "DomView"
   readonly draw: Draw<Props>
 }
 
 /** A view a renderer draws from what `describe` says of the route's input: a template,
- * a component of another library. Only the renderer of its family can draw it. */
+ * a component of another library. Only the renderer of its family can draw it.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface DescribedView<in Props, out Description = unknown, out Needs = unknown, out ClientNeeds = unknown> {
   readonly _tag: "DescribedView"
   readonly family: RendererFamily
@@ -275,17 +328,30 @@ export interface DescribedView<in Props, out Description = unknown, out Needs = 
   readonly "~clientNeeds"?: () => ClientNeeds
 }
 
-/** The props available when describing a view on either platform. */
+/** The props available when describing a view on either platform.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export type ServerProps<Props> = { readonly [K in keyof Props as K extends ServerViewField ? K : never]: Props[K] }
 
 /**
  * A view of a route, told apart by its tag, never by what is attached to a function:
  * the renderer draws a `DomView` by calling it, and a `DescribedView` of its own family
  * from its description. What the app gives as a bare function is a `DomView`.
+ *
+ * @since 0.1.0
+ * @category Views
  */
 export type View<Props> = DomView<Props> | DescribedView<ServerProps<Props>>
 
-/** The name describes a family in diagnostics. Membership proves the description's type. */
+/** A renderer family: `view` makes its views, and `owns` tells them from others' by
+ * membership, which proves their description's type. The name describes the family in
+ * diagnostics.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const viewFamily = <Description>(family: RendererFamily) => {
   const members = new WeakSet<object>()
   return {
@@ -301,7 +367,11 @@ export const viewFamily = <Description>(family: RendererFamily) => {
   }
 }
 
-/** A view as the app gives it: a bare function is its own DOM code. */
+/** A view as the app gives it: a bare function is its own DOM code.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
   Match.value(given).pipe(
     Match.when(Predicate.isFunction, (draw): View<Props> => ({ _tag: "DomView", draw })),
@@ -334,6 +404,9 @@ const common = {
  * A route's input as a server's render hands it to a view, by what is drawn: a ready
  * page or layout, a frame or a loading view, an error view, or the app's not-found
  * view. Each page gives these fields its route's types; here they are any route's.
+ *
+ * @since 0.1.0
+ * @category Server
  */
 export const ServerViewInput = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Ready", {
@@ -352,10 +425,18 @@ export const ServerViewInput = /*#__PURE__*/ Schema.Union([
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type ServerViewInput = typeof ServerViewInput.Type
 
-/** Every field some kind of server input carries: what a renderer's description may read. */
+/** Every field some kind of server input carries: what a renderer's description may read.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export type ServerViewField = ServerViewInput extends infer Input ? Input extends unknown ? keyof Input : never : never
 
-/** Where a view is written in a server's render. */
+/** Where a view is written in a server's render.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export const ServerViewTarget = /*#__PURE__*/ Schema.Struct({
   /** This HTTP render. */
   render: RenderId,
