@@ -96,43 +96,59 @@ export const payloadId: (hydrate: boolean | string | undefined) => Option.Option
   /*#__PURE__*/ Match.orElse(() => Option.none()),
 )
 
-/** The payload a server's render left in the document, if it decodes and is of this address. */
-const payloadIn = (document: Document, address: URL, id: string, warnOnInvalid = false): Option.Option<DocumentPayload> =>
-  Option.fromNullishOr(document.getElementById(id)?.textContent).pipe(
-    Option.flatMap((raw) =>
+/** What a server's render left in the document: its payload, if it is of this address,
+ * or why the one there did not decode. */
+type Found = Result.Result<Option.Option<DocumentPayload>, string>
+
+const payloadIn = (document: Document, address: URL, id: string): Found =>
+  Option.match(Option.fromNullishOr(document.getElementById(id)?.textContent), {
+    onNone: () => Result.succeed(Option.none()),
+    onSome: (raw) =>
       Result.match(Schema.decodeUnknownResult(Schema.fromJsonString(DocumentPayload))(raw), {
-        onSuccess: Option.some,
-        onFailure: (issue) => {
-          if (warnOnInvalid) console.warn(`[router] Ignored invalid SSR payload in #${id}:`, issue.message)
-          return Option.none()
-        },
-      })),
-    Option.filter((payload) => payload.href.split("#")[0] === address.pathname + address.search),
-  )
+        onSuccess: (payload) =>
+          Result.succeed(Option.liftPredicate(payload, (payload) => payload.href.split("#")[0] === address.pathname + address.search)),
+        onFailure: (issue) => Result.fail(issue.message),
+      }),
+  })
+
+/** The payload while the document is still parsed: one that does not decode may be cut short yet. */
+const soFar = (found: Found): Option.Option<DocumentPayload> => Result.getOrElse(found, () => Option.none())
+
+/** The payload once the document is parsed: one that does not decode is said through
+ * the app's Logger, and left out. */
+const settled = (id: string, found: Found): Effect.Effect<Option.Option<DocumentPayload>> =>
+  Result.match(found, {
+    onSuccess: Effect.succeed,
+    onFailure: (issue) => Effect.as(Effect.logWarning(`[router] Ignored invalid SSR payload in #${id}:`, issue), Option.none()),
+  })
 
 /** An async client bundle can run before the parser has finished the payload's text node. */
 export const initialPayload = (document: Document, address: () => URL, id: string, root: string | HTMLElement) =>
   Effect.callback<Option.Option<DocumentPayload>>((resume) => {
-    const available = (warnOnInvalid = false) => payloadIn(document, address(), id, warnOnInvalid)
-    const first = available(document.readyState !== "loading")
+    const available = () => payloadIn(document, address(), id)
+    const first = available()
     const hasRoot = () => typeof root !== "string" || document.querySelector(root) !== null
-    if (document.readyState !== "loading" || (Option.isSome(first) && hasRoot())) {
-      resume(Effect.succeed(first))
+    if (document.readyState !== "loading") {
+      resume(settled(id, first))
+      return
+    }
+    if (Option.isSome(soFar(first)) && hasRoot()) {
+      resume(Effect.succeed(soFar(first)))
       return
     }
     const Observer = document.defaultView?.MutationObserver
     const observer = Observer && new Observer(() => {
-      const next = available(false)
-      if (Option.isSome(next) && hasRoot()) finish(next)
+      const next = soFar(available())
+      if (Option.isSome(next) && hasRoot()) finish(Effect.succeed(next))
     })
-    const done = () => finish(available(true))
+    const done = () => finish(settled(id, available()))
     const cleanup = () => {
       observer?.disconnect()
       document.removeEventListener("DOMContentLoaded", done)
     }
-    const finish = (payload: Option.Option<DocumentPayload>) => {
+    const finish = (payload: Effect.Effect<Option.Option<DocumentPayload>>) => {
       cleanup()
-      resume(Effect.succeed(payload))
+      resume(payload)
     }
     observer?.observe(document, { subtree: true, childList: true, characterData: true })
     document.addEventListener("DOMContentLoaded", done, { once: true })
