@@ -1,5 +1,5 @@
 // The plugin's options are typed by output: a combination it cannot build does not compile.
-import { adeptus } from "../../src/vite"
+import { adeptus, startSsr } from "../../src/vite"
 
 adeptus()
 adeptus({ adapter: "cloudflare", devtools: true, scriptNonce: false })
@@ -16,3 +16,11 @@ adeptus({ output: "spa", sitemap: { origin: "https://trails.test" } })
 adeptus({ hydrate: false })
 // @ts-expect-error A static site's documents carry no request nonce.
 adeptus({ output: "static", scriptNonce: true })
+
+// `startSsr` listens on every interface unless given the host its clients dial.
+export const servers = () => [
+  startSsr({ root: "/app", port: 0 }),
+  startSsr({ root: "/app", port: 0, host: "127.0.0.1" }),
+  // @ts-expect-error A host is an address, not a port.
+  startSsr({ root: "/app", port: 0, host: 5173 }),
+]

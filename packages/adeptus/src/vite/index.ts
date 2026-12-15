@@ -35,7 +35,7 @@ export function adeptus(options: AdeptusOptions = {}): Array<PluginOption> {
   return applicationPlugins(options, routerPlugin)
 }
 
-/** Where `startSsr` serves: the Vite project's root and the port.
+/** Where `startSsr` serves: the Vite project's root, the port and the host.
  *
  * @since 0.1.0
  * @category Hosting
@@ -43,7 +43,12 @@ export function adeptus(options: AdeptusOptions = {}): Array<PluginOption> {
 export interface SsrOptions extends DispatchOptions {
   /** The Vite project containing index.html and src/entry.server.ts. */
   readonly root: string
+  /** Use zero for an available port. */
   readonly port: number
+  /** Defaults to every interface. Give the address clients dial, such as `127.0.0.1`:
+   * on macOS a listener on every interface can share its port with another process
+   * listening on one address, and connections to that address then reach the other. */
+  readonly host?: string
 }
 
 /** Serve Vite middleware and render document navigations using the project's server entry.
@@ -52,7 +57,7 @@ export interface SsrOptions extends DispatchOptions {
  * @category Hosting
  */
 export async function startSsr(options: SsrOptions): Promise<{ port: number; close: () => Promise<void> }> {
-  const { root, port } = options
+  const { root, port, host: hostname } = options
   const host = entryHost((): Promise<unknown> => vite.ssrLoadModule("/src/entry.server.ts"), console.error)
   const template = async (url: URL): Promise<string> =>
     vite.transformIndexHtml(url.pathname + url.search, await readFile(resolve(root, "index.html"), "utf8"))
@@ -97,7 +102,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
   try {
     await new Promise<void>((listen, reject) => {
       server.once("error", reject)
-      server.listen(port, () => {
+      server.listen(port, hostname, () => {
         server.off("error", reject)
         listen()
       })

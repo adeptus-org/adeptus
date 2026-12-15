@@ -1,7 +1,7 @@
 import { request, type IncomingMessage, type Server, type ServerResponse, type RequestListener } from "node:http"
-import type { AddressInfo } from "node:net"
+import { createServer as createNetServer } from "node:net"
 import { setImmediate } from "node:timers/promises"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, expect, it, onTestFinished, vi } from "vitest"
 import { startSsr } from "../../src/vite/index"
 import { send } from "../../src/node"
 import type { ServerEntry } from "../../src/vite/index"
@@ -48,8 +48,9 @@ const open = async (render: Render, wrap?: Wrap, method = "GET", body?: URLSearc
   fixture.wrap = wrap
   fixture.handled = Promise.withResolvers()
   fixture.errors = []
-  fixture.handle = await startSsr({ root: "/fixture", port: 0 })
-  const url = "http://127.0.0.1:" + (fixture.server!.address() as AddressInfo).port
+  // Listen where the client dials: on every interface, the port could be another listener's on 127.0.0.1.
+  fixture.handle = await startSsr({ root: "/fixture", port: 0, host: "127.0.0.1" })
+  const url = "http://127.0.0.1:" + fixture.handle.port
   return new Promise((resolve, reject) => {
     const headers = body
       ? { accept: "application/json", "content-type": "application/x-www-form-urlencoded" }
@@ -61,6 +62,21 @@ afterEach(async () => {
   fixture.endpoint = undefined
   fixture.server?.closeAllConnections()
   await fixture.handle?.close()
+})
+
+it("listens on the host it is given, so another listener cannot take the port its client dials", async () => {
+  const response = await open(async () => new Response("page"))
+  response.resume()
+  await fixture.handled.promise
+  const port = fixture.handle?.port ?? expect.unreachable("Expected a listening server")
+  expect(fixture.server?.address()).toEqual({ address: "127.0.0.1", family: "IPv4", port })
+  // On every interface, macOS lets this listener share the port and answer the connections to 127.0.0.1.
+  const other = createNetServer()
+  onTestFinished(() => void other.close())
+  const listened = new Promise<void>((listening, refused) =>
+    other.once("error", refused).listen(port, "127.0.0.1", () => listening()),
+  )
+  await expect(listened).rejects.toMatchObject({ code: "EADDRINUSE" })
 })
 
 it("interrupts the request when the socket closes between chunks and treats the disconnect as completion", async () => {
@@ -117,7 +133,10 @@ it("waits for drain before writing a second chunk", async () => {
       }
     },
   )
-  await written.promise
+  // A request that fails, or an answer from anything but this server, fails the test at once
+  // rather than leaving it to wait for a write until it times out.
+  const first = await Promise.race([written.promise.then(() => "written"), client.then(() => "answered")])
+  expect(first).toBe("written")
   await setImmediate()
   expect(writes).toBe(1)
   release()

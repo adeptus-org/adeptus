@@ -21,7 +21,7 @@ beforeAll(async () => {
     logLevel: "error",
   })
   await started.dev.listen()
-  started.ssr = await startSsr({ root, port: 0 })
+  started.ssr = await startSsr({ root, port: 0, host: "127.0.0.1" })
   started.browser = await chromium.launch()
 }, budget)
 afterAll(async () => {
