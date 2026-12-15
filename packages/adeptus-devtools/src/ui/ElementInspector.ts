@@ -205,11 +205,10 @@ const blurOnEnter = Match.type<KeyboardEvent>().pipe(
 const parseJson = Option.liftThrowable((text: string): unknown => JSON.parse(text))
 
 const fieldEditor = (ui: TemplateUI, key: string, value: unknown, commit: (next: unknown) => void) => {
-  const onBlur = (read: (text: string) => Option.Option<unknown>) => (event: FocusEvent) =>
-    Option.liftPredicate(event.currentTarget, isInput).pipe(
-      Option.flatMap((input) => read(input.value)),
-      Option.match({ onNone: constVoid, onSome: commit }),
-    )
+  const onBlur = (read: (text: string) => Option.Option<unknown>) => (event: FocusEvent) => {
+    const next = Option.flatMap(Option.liftPredicate(event.currentTarget, isInput), (input) => read(input.value))
+    if (Option.isSome(next)) commit(next.value)
+  }
 
   const label = (type: string) => Bool.match(key === "id", { onTrue: () => "key", onFalse: () => type })
   return Match.value(value).pipe(

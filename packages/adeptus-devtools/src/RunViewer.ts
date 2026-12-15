@@ -1,5 +1,4 @@
-import { Boolean as Bool, Effect, Option, Schema } from "effect"
-import { constVoid } from "effect/Function"
+import { Effect, Option, Schema } from "effect"
 import * as Controls from "./Controls"
 import * as Panel from "./Panel"
 import { RunPage } from "./RunProtocol"
@@ -18,10 +17,7 @@ export const mount = Effect.fnUntraced(function* (document: Document, runId: str
   let previous = ""
   let evicted = false
   const status = (message: string) => {
-    Bool.match(previous !== message, {
-      onFalse: constVoid,
-      onTrue: () => panel.setRunStatus(message),
-    })
+    if (previous !== message) panel.setRunStatus(message)
     previous = message
   }
   const poll = Effect.tryPromise(async (signal) => {
@@ -35,10 +31,8 @@ export const mount = Effect.fnUntraced(function* (document: Document, runId: str
           evicted = (same && evicted) || (page.truncated && page.cursor > page.events.length)
           url.searchParams.set("writer", page.writer)
           url.searchParams.set("cursor", String(page.cursor))
-          Bool.match(page.truncated, {
-            onTrue: () => panel.replaceEvents(page.events),
-            onFalse: () => page.events.forEach((e) => panel.event(e)),
-          })
+          if (page.truncated) panel.replaceEvents(page.events)
+          else page.events.forEach((e) => panel.event(e))
           status(
             [
               `${page.cursor} received`,

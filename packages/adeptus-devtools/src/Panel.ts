@@ -121,13 +121,13 @@ export const mount = (
     // Journal bursts publish one pair of immutable snapshots. Flush before
     // observer records, and discard pending rows when switching app tabs.
     let pending: Array<Journal.RouterEvent> | undefined
-    const flush = () => Option.match(Option.fromUndefinedOr(pending), {
-      onNone: constVoid,
-      onSome: batch => {
+    const flush = () => {
+      const batch = pending
+      if (batch !== undefined) {
         pending = undefined
         void run(timeline.ingestEvents(batch))
-      },
-    })
+      }
+    }
     const startBatch = (): Array<Journal.RouterEvent> => {
       queueMicrotask(flush)
       return []
@@ -147,13 +147,10 @@ export const mount = (
         style.textContent = devtoolsCss
         const container = document.createElement("div")
         container.className = "root"
-        Bool.match(mode === "popout", {
-          onTrue: () => {
-            host.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;"
-            container.style.cssText = "height:100%;"
-          },
-          onFalse: constVoid,
-        })
+        if (mode === "popout") {
+          host.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;"
+          container.style.cssText = "height:100%;"
+        }
         surface.append(style, container)
         document.body.append(host)
 
@@ -198,7 +195,7 @@ export const mount = (
           Match.when(key => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "k" &&
             SubscriptionRef.getUnsafe(store.open) && (e.composedPath().includes(host) || !ownsKeys(e)), () => {
             e.preventDefault()
-            Bool.match(e.repeat, { onTrue: constVoid, onFalse: () => dialog.toggle() })
+            if (!e.repeat) dialog.toggle()
           }),
           Match.when(key => key === "Escape" && canTravel(e) && SubscriptionRef.getUnsafe(store.open) &&
             store.mainTabs.instance.api.getValue() === "connections" && SubscriptionRef.getUnsafe(store.connections).commit !== undefined,
@@ -247,7 +244,7 @@ export const mount = (
       },
       setClaimed: (claimed) => {
         const dialog = store.paletteDialog.instance.api
-        Bool.match(claimed && dialog.isOpen(), { onTrue: () => dialog.close(), onFalse: constVoid })
+        if (claimed && dialog.isOpen()) dialog.close()
         void run(SubscriptionRef.set(store.claimed, claimed))
       },
       setInspectionTools: tools => void run(selection.setInspectionTools(tools)),
@@ -271,10 +268,7 @@ export const mount = (
           yield* SubscriptionRef.set(store.popoutTabs, { tabs, selectedTabId, connected, lastSeen })
           const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
           yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))
-          Bool.match(changed && connected && store.mainTabs.instance.api.getValue() === "instances", {
-            onTrue: () => controls.requestInstances(),
-            onFalse: constVoid,
-          })
+          if (changed && connected && store.mainTabs.instance.api.getValue() === "instances") controls.requestInstances()
         })),
       refreshDiff: () => void run(SubscriptionRef.update(timeline.diffRevision, (revision) => revision + 1)),
       setPicking: (active) => void run(SubscriptionRef.set(selection.picking, active)),
@@ -282,14 +276,11 @@ export const mount = (
       setPicked: (info) => {
         // The renderer reuses the scrolling containers. Reveal the new
         // selection's header, preserving the reading position on live edits.
-        Bool.match(info?.focusId !== undefined || (info !== null && !info.ancestors?.length), {
-          onTrue: () => {
-            for (const viewport of surface.querySelectorAll(
-              ".xray-card, .detail-col .ui-scroll-viewport, .ui-tabs-root.docked .ui-tab-panel:has(.main-col)",
-            )) viewport.scrollTop = 0
-          },
-          onFalse: constVoid,
-        })
+        if (info?.focusId !== undefined || (info !== null && !info.ancestors?.length)) {
+          for (const viewport of surface.querySelectorAll(
+            ".xray-card, .detail-col .ui-scroll-viewport, .ui-tabs-root.docked .ui-tab-panel:has(.main-col)",
+          )) viewport.scrollTop = 0
+        }
         void run(selection.setPicked(info))
       },
       setTravelling: (seq) => void run(SubscriptionRef.set(timeline.travelling, seq)),

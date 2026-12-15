@@ -60,7 +60,8 @@ const filterTools = (ui: Page.TemplateUI, view: ConnectionView, selection: Conne
 
 const withKey = (keys: ReadonlySet<string>, key: string, add: boolean) => {
   const next = new Set(keys)
-  Bool.match(add, { onTrue: () => next.add(key), onFalse: () => next.delete(key) })
+  if (add) next.add(key)
+  else next.delete(key)
   return next
 }
 

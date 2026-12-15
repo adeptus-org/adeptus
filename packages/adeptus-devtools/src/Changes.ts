@@ -1,5 +1,4 @@
-import { Array as Arr, Effect, Match, Option } from "effect"
-import { constVoid } from "effect/Function"
+import { Array as Arr, Effect, Match } from "effect"
 import type { Scope } from "effect"
 
 /** A node that is an element, said as a type. */
@@ -23,14 +22,11 @@ export const watch = (
             Match.when(isElement, (element) => element),
             Match.orElse((node) => node.parentElement),
           )
-          Option.match(Option.fromNullOr(target), {
-            onSome: (node) => touched.add(node), onNone: constVoid,
-          })
+          if (target !== null) touched.add(target)
           Array.from<Node>(record.addedNodes).filter(isElement).forEach((node) => touched.add(node))
         }
-        Option.match(Option.liftPredicate(Array.from(touched), Arr.isReadonlyArrayNonEmpty), {
-          onSome: changed, onNone: constVoid,
-        })
+        const elements = Array.from(touched)
+        if (Arr.isReadonlyArrayNonEmpty(elements)) changed(elements)
       })
       observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
       return observer

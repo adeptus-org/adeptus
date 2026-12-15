@@ -59,16 +59,16 @@ const sequenceRanges = (channel: Connection) => {
   for (const r of channel.records) {
     const range = Option.all([Option.fromUndefinedOr(r.firstSequence), Option.fromUndefinedOr(r.lastSequence),
       Option.fromUndefinedOr(r.missing ?? r.messages)])
-    for (const [from, to, count] of Option.toArray(range)) {
-      const label = outcome(r)
-      const prev = ranges.at(-1)
-      const merged = Option.filter(Option.fromUndefinedOr(prev), p => label !== "Received" &&
-        p.label === label && p.to + 1 === from && p.count === p.to - p.from + 1 && count === to - from + 1)
-      Option.match(merged, {
-        onSome: p => { p.to = to; p.count += count; p.items.push(r) },
-        onNone: () => ranges.push({ label, count, from, to, items: [r] }),
-      })
-    }
+    if (Option.isNone(range)) continue
+    const [from, to, count] = range.value
+    const label = outcome(r)
+    const prev = ranges.at(-1)
+    if (prev !== undefined && label !== "Received" &&
+      prev.label === label && prev.to + 1 === from && prev.count === prev.to - prev.from + 1 && count === to - from + 1) {
+      prev.to = to
+      prev.count += count
+      prev.items.push(r)
+    } else ranges.push({ label, count, from, to, items: [r] })
   }
   return ranges
 }

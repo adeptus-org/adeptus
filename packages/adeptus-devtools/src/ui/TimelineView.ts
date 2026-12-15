@@ -77,7 +77,8 @@ const toggle =
   <A>(value: A) =>
   (previous: ReadonlySet<A>): ReadonlySet<A> => {
     const next = new Set(previous)
-    Bool.match(next.has(value), { onTrue: () => next.delete(value), onFalse: () => next.add(value) })
+    if (next.has(value)) next.delete(value)
+    else next.add(value)
     return next
   }
 

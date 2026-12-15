@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, SubscriptionRef } from "effect"
 import type { SegmentedControlHandle, TreeHandle } from "@adeptus/ui"
 import { makeAncestorSelection } from "./AncestorSelection"
 import type * as ChannelProtocol from "./ChannelProtocol"
@@ -58,15 +58,10 @@ const make = Effect.gen(function*() {
     yield* SubscriptionRef.set(picked, info)
     yield* SubscriptionRef.set(picking, false)
     yield* syncAncestors(info)
-    Option.match(Option.fromNullOr(info), {
-      onSome: () => {
-        store.mainTabs.instance.api.setValue("timeline")
-        store.inspectorTabs.instance.api.setValue("element")
-      },
-      onNone: () => {
-        store.inspectorTabs.instance.api.setValue("event")
-      },
-    })
+    if (info !== null) {
+      store.mainTabs.instance.api.setValue("timeline")
+      store.inspectorTabs.instance.api.setValue("element")
+    } else store.inspectorTabs.instance.api.setValue("event")
   })
 
   const setInspectionTools = Effect.fnUntraced(function*(tools: InspectionTools) {
