@@ -15,7 +15,11 @@ import type { Runner } from "./Runner"
 /** What can be held before the URL moves: a push or a replace. */
 type Holdable = "push" | "replace"
 
-/** One entry of the history in memory. Its state is written as the browser's is. */
+/** One entry of the history in memory. Its state is written as the browser's is.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const MemoryEntry = /*#__PURE__*/ Schema.Struct({
   id: EntryId,
   url: /*#__PURE__*/ Schema.instanceOf(URL),
@@ -52,7 +56,11 @@ const traversed = (history: MemoryHistory, delta: number): Option.Option<MemoryH
 const cloneState = /*#__PURE__*/ Option.liftThrowable((state: unknown): unknown => structuredClone(state))
 
 /** Entries in an array, for tests. A navigation to an address the router does not
- * claim is pushed as it is, as a document load would be. */
+ * claim is pushed as it is, as a document load would be.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const makeMemory = (
   initial: string,
   options: { readonly state?: unknown; readonly activation?: NavigationKind } = {},
@@ -194,5 +202,30 @@ export const makeMemory = (
     }
   })
 
+/**
+ * A history in memory as the router's `Navigation`, its first entry at `initial`:
+ * what a test or a process with no document navigates with.
+ *
+ * @example
+ * ```ts
+ * import { Route, Router, Session } from "@adeptus/core"
+ * import { Renderer, Store } from "@adeptus/core/advanced"
+ * import { layerMemory } from "@adeptus/core/navigation"
+ * import { Effect, Layer } from "effect"
+ *
+ * const home = Route.define({ load: () => Effect.succeed("Home") })
+ * const routes = Route.tree([{ path: "/", route: home }])
+ * const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
+ *
+ * export const shown = Effect.gen(function*() {
+ *   const router = yield* Router.make({ routes })
+ *   yield* router.firstScreen
+ *   return (yield* router.state).screen._tag
+ * }).pipe(Effect.scoped, Effect.provide(services))
+ * ```
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const layerMemory = (initial: string) =>
   Layer.effect(Navigation, Effect.map(makeMemory(initial), ({ backend }) => backend))

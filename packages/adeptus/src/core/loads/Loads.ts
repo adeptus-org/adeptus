@@ -1,3 +1,11 @@
+/**
+ * The loads in flight, by key: one per key, shared by every reader of it, and ended
+ * with the session that started it. What a cache is read through.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
+
 import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
@@ -8,10 +16,18 @@ import * as Producers from "./Producers"
 // for a while when its readers stop waiting (`ABANDONED_LOAD_GRACE`), and ended with
 // the session that started it.
 
-/** How long a load nobody waits for any more goes on before it is ended. */
+/** How long a load nobody waits for any more goes on before it is ended.
+ *
+ * @since 0.2.0
+ * @category Cache
+ */
 export const ABANDONED_LOAD_GRACE: Duration.Input = "5 seconds"
 
-/** How a load is started: who its failure belongs to, and who is told of its fiber. */
+/** How a load is started: who its failure belongs to, and who is told of its fiber.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export interface Starting {
   /** Its failure is typed by this reader's schema: a reader with another owner does
    * not take it as its own (`IncompatibleLoadFailure`). */
@@ -20,12 +36,20 @@ export interface Starting {
   readonly onLoad: Option.Option<(load: LentLoad) => void>
 }
 
-/** A refresh can only share work that began after the change it is refreshing. */
+/** A refresh can only share work that began after the change it is refreshing.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const BeforeRefresh = /*#__PURE__*/ Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
   "adeptus/BeforeRefresh", { defaultValue: () => Option.none() },
 )
 
-/** The loads of one session. */
+/** The loads of one session.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export interface LoadSession {
   /** The load of the key in flight, if one is. */
   readonly inFlight: (key: DataKey) => Effect.Effect<Option.Option<Producers.Producer>>
@@ -43,7 +67,11 @@ export interface LoadSession {
   readonly interruptAll: Effect.Effect<void>
 }
 
-/** The loads of one session, for as long as the scope lasts: closing it ends them. */
+/** The loads of one session, for as long as the scope lasts: closing it ends them.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const scope = yield* Scope.Scope
   // Every load still running, also one another load of its key replaced, which the
@@ -110,6 +138,9 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
  * The loads in flight, as a service: those of the session there is now. Moving to
  * another session (`rotate`) ends every load of the one before, whose answer, however
  * late, is never anybody's.
+ *
+ * @since 0.1.0
+ * @category Cache
  */
 export class Loads extends /*#__PURE__*/ Context.Service<Loads, {
   readonly current: () => LoadSession
@@ -117,6 +148,12 @@ export class Loads extends /*#__PURE__*/ Context.Service<Loads, {
   readonly interruptLoads: Effect.Effect<void>
 }>()("adeptus/Loads") {}
 
+/** The loads in flight, for as long as the scope lasts: a session of loads at a time,
+ * the next opened by `rotate`, and every one ended when the scope closes.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
   const scope = yield* Scope.Scope
   const open = Effect.gen(function*() {
@@ -136,4 +173,9 @@ export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PU
   }
 })
 
+/** The loads in flight, as a Layer: `make`, closed with the Layer's scope.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const layer: Layer.Layer<Loads> = /*#__PURE__*/ Layer.effect(Loads, make)

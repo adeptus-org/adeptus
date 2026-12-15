@@ -33,4 +33,27 @@ export type { HrefArgs, HrefBuilder, HrefError, HrefInput } from "./Href"
 export { ResourceState } from "../ResourceState"
 export { FreshnessMode } from "../cache/Freshness"
 
-export const Route = { define, tree, query, redirect, redirectWith }
+/**
+ * Routes, as an app declares them: `define` a route, mount routes at their paths with
+ * `tree`, read a route's data from a query with `query`, and lead a guard elsewhere
+ * with `redirect` or `redirectWith`.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
+export const Route = {
+  define,
+  tree,
+  query,
+  /**
+   * Leads elsewhere instead of opening the route: a guard, or a load once it has read
+   * what decides it, fails with it. The address is a string, or a route of the app
+   * with its params and `{ search }`, where the router's tree mounts it. A server
+   * answers 302; `redirectWith` says another status.
+   *
+   * @since 0.1.0
+   * @category Routing
+   */
+  redirect,
+  redirectWith,
+}

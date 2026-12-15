@@ -29,11 +29,19 @@ const told = {
 
 /** Who asked for a navigation: the reader or the app (`user`: a link, Back,
  * `router.navigate`), a guard's redirect, the router itself (the URL's screen drawn
- * again), or the document's first screen. Only a `user` one is an input to replay. */
+ * again), or the document's first screen. Only a `user` one is an input to replay.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const NavigationBy = /*#__PURE__*/ Schema.Literals(["user", "redirect", "router", "initial"])
 export type NavigationBy = typeof NavigationBy.Type
 
-/** A navigation the router started to decide: a link, a form, Back, a reload. */
+/** A navigation the router started to decide: a link, a form, Back, a reload.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const NavigationStarted = /*#__PURE__*/ Schema.TaggedStruct("NavigationStarted", {
   ...told,
   navigation: NavigationId,
@@ -44,10 +52,19 @@ export const NavigationStarted = /*#__PURE__*/ Schema.TaggedStruct("NavigationSt
 
 /** How a navigation ended: its screen drawn (`committed`), another's drawn in its place
  * (`superseded`), cancelled before the URL moved, never committed by the history
- * (`abandoned`), stopped while it was decided or drawn (`interrupted`), or failed. */
+ * (`abandoned`), stopped while it was decided or drawn (`interrupted`), or failed.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const NavigationOutcome = /*#__PURE__*/ Schema.Literals(["committed", "superseded", "cancelled", "abandoned", "interrupted", "failed"])
 export type NavigationOutcome = typeof NavigationOutcome.Type
 
+/** A navigation ended, with its outcome and, once committed, the screen drawn.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const NavigationEnded = /*#__PURE__*/ Schema.TaggedStruct("NavigationEnded", {
   ...told,
   navigation: NavigationId,
@@ -56,7 +73,11 @@ export const NavigationEnded = /*#__PURE__*/ Schema.TaggedStruct("NavigationEnde
   screen: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
-/** Why a navigation kept or replaced the mounted page. */
+/** Why a navigation kept or replaced the mounted page.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ScreenReason = /*#__PURE__*/ Schema.Literals([
   "initial", "reload", "route-changed", "scope-changed", "key-changed", "same-address",
   "path-changed", "layouts-changed", "reused", "loading", "arrived", "failed",
@@ -64,7 +85,11 @@ export const ScreenReason = /*#__PURE__*/ Schema.Literals([
 ])
 export type ScreenReason = typeof ScreenReason.Type
 
-/** The two sides of an actual publication. Only a Ready screen has a page key. */
+/** The two sides of an actual publication. Only a Ready screen has a page key.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ScreenIdentityRecorded = /*#__PURE__*/ Schema.TaggedStruct("ScreenIdentityRecorded", {
   ...told,
   navigation: NavigationId,
@@ -77,21 +102,39 @@ export const ScreenIdentityRecorded = /*#__PURE__*/ Schema.TaggedStruct("ScreenI
   reason: ScreenReason,
 })
 
-/** How a load or a run ended. */
+/** How a load or a run ended.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const Outcome = /*#__PURE__*/ Schema.Literals(["success", "failure", "interrupted"])
 export type Outcome = typeof Outcome.Type
 
-/** A route's loader was called: the store had no answer it could give. */
+/** A route's loader was called: the store had no answer it could give.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const LoaderStarted = /*#__PURE__*/ Schema.TaggedStruct("LoaderStarted", {
   ...told,
   route: RouteId,
   key: DataKey,
 })
 
-/** Structured summary of an Effect `Cause` reason (typed failure, unexpected defect, or fiber interruption). */
+/** Structured summary of an Effect `Cause` reason (typed failure, unexpected defect, or fiber interruption).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const CauseEntryKind = /*#__PURE__*/ Schema.Literals(["fail", "die", "interrupt"])
 export type CauseEntryKind = typeof CauseEntryKind.Type
 
+/** One reason of an Effect `Cause`, as a journal keeps it: its kind, the error's tag
+ * when it has one, its message and its stack.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const CauseEntry = /*#__PURE__*/ Schema.Struct({
   kind: CauseEntryKind,
   tag: /*#__PURE__*/ Schema.optionalKey(Schema.String),
@@ -100,6 +143,11 @@ export const CauseEntry = /*#__PURE__*/ Schema.Struct({
 })
 export type CauseEntry = typeof CauseEntry.Type
 
+/** A wait a chaos rule added to a load (`delay` or `hold`), and how long it lasted.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const SimulatedWait = /*#__PURE__*/ Schema.Struct({
   ruleId: Schema.String,
   kind: /*#__PURE__*/ Schema.Literals(["delay", "hold"]),
@@ -107,11 +155,19 @@ export const SimulatedWait = /*#__PURE__*/ Schema.Struct({
 })
 export type SimulatedWait = typeof SimulatedWait.Type
 
-/** A response status observed by an adapter. A failed Fetch may have no response. */
+/** A response status observed by an adapter. A failed Fetch may have no response.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const HttpStatus = /*#__PURE__*/ Schema.Int.check(/*#__PURE__*/ Schema.isBetween({ minimum: 100, maximum: 599 }))
 
 /** A standalone HTTP observation, separate from the router's query cache.
- * Only the reporting adapter can attest to an origin response or reuse. */
+ * Only the reporting adapter can attest to an origin response or reuse.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const HttpObservation = /*#__PURE__*/ Schema.Struct({
   route: RouteId,
   cacheLayer: /*#__PURE__*/ Schema.Literals(["browser", "proxy"]),
@@ -121,17 +177,32 @@ export const HttpObservation = /*#__PURE__*/ Schema.Struct({
 })
 export type HttpObservation = typeof HttpObservation.Type
 
+/** An HTTP read an adapter observed for a route, apart from the router's store.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const HttpReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("HttpReadRecorded", {
   ...told,
   ...HttpObservation.fields,
 })
 
-/** Evidence supplied by a single producing read, when observed. */
+/** Evidence supplied by a single producing read, when observed.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ReadDetails = /*#__PURE__*/ Schema.Struct({
   fetchStatus: /*#__PURE__*/ Schema.optionalKey(HttpStatus),
 })
 export type ReadDetails = typeof ReadDetails.Type
 
+/** A route's loader ended: its outcome and duration, the time chaos rules added to
+ * it, and what it answered or failed with, as JSON.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const LoaderEnded = /*#__PURE__*/ Schema.TaggedStruct("LoaderEnded", {
   ...told,
   ...ReadDetails.fields,
@@ -151,11 +222,19 @@ export const LoaderEnded = /*#__PURE__*/ Schema.TaggedStruct("LoaderEnded", {
   cause: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(CauseEntry)),
 })
 
-/** What an action's run is: pending, saved, failed, or forgotten (interrupted before it saved). */
+/** What an action's run is: pending, saved, failed, or forgotten (interrupted before it saved).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RunStatus = /*#__PURE__*/ Schema.Literals(["pending", "done", "error", "forgotten"])
 export type RunStatus = typeof RunStatus.Type
 
-/** An action's run, each time its status changes. */
+/** An action's run, each time its status changes.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ActionRun = /*#__PURE__*/ Schema.TaggedStruct("ActionRun", {
   ...told,
   run: RunId,
@@ -173,13 +252,21 @@ export const ActionRun = /*#__PURE__*/ Schema.TaggedStruct("ActionRun", {
   cause: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(CauseEntry)),
 })
 
-/** Keys the store made old together: by name (`explicit`) or through what they were built from. */
+/** Keys the store made old together: by name (`explicit`) or through what they were built from.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const KeysExpired = /*#__PURE__*/ Schema.TaggedStruct("KeysExpired", {
   ...told,
   ...ExpiryBatch.fields,
 })
 
-/** A route's data read was satisfied by the cache without calling its loader. */
+/** A route's data read was satisfied by the cache without calling its loader.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const CacheHit = /*#__PURE__*/ Schema.TaggedStruct("CacheHit", {
   ...told,
   route: RouteId,
@@ -187,10 +274,20 @@ export const CacheHit = /*#__PURE__*/ Schema.TaggedStruct("CacheHit", {
   stale: Schema.Boolean,
 })
 
-/** A guard ran, or the server renderer reused its decision for the same request. */
+/** A guard ran, or the server renderer reused its decision for the same request.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const GuardOutcomeKind = /*#__PURE__*/ Schema.Literals(["allow", "redirect", "refuse", "reused"])
 export type GuardOutcomeKind = typeof GuardOutcomeKind.Type
 
+/** A route's guard decided a navigation to `href`: it let it through, redirected it to
+ * `target`, refused it, or a server reused its decision.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const GuardEvaluated = /*#__PURE__*/ Schema.TaggedStruct("GuardEvaluated", {
   ...told,
   route: RouteId,
@@ -199,10 +296,19 @@ export const GuardEvaluated = /*#__PURE__*/ Schema.TaggedStruct("GuardEvaluated"
   target: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
-/** An optimistic overlay on a cache key was applied, settled, replaced by a newer load, or failed to recompose. */
+/** An optimistic overlay on a cache key was applied, settled, replaced by a newer load, or failed to recompose.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const OptimisticPhase = /*#__PURE__*/ Schema.Literals(["apply", "keep", "takeBack", "replaced", "failed"])
 export type OptimisticPhase = typeof OptimisticPhase.Type
 
+/** An action's optimistic change of a store key moved to another phase.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const OptimisticUpdated = /*#__PURE__*/ Schema.TaggedStruct("OptimisticUpdated", {
   ...told,
   run: RunId,
@@ -212,7 +318,11 @@ export const OptimisticUpdated = /*#__PURE__*/ Schema.TaggedStruct("OptimisticUp
   epoch: Schema.Int,
 })
 
-/** The client decided whether to adopt the server's shipped SSR payload for the first screen. */
+/** The client decided whether to adopt the server's shipped SSR payload for the first screen.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const HydrationDecided = /*#__PURE__*/ Schema.TaggedStruct("HydrationDecided", {
   ...told,
   render: Schema.String,
@@ -223,10 +333,19 @@ export const HydrationDecided = /*#__PURE__*/ Schema.TaggedStruct("HydrationDeci
   pending: Schema.Int,
 })
 
-/** A layout or page Layer was opened, reused, or closed. */
+/** A layout or page Layer was opened, reused, or closed.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ScopeAction = /*#__PURE__*/ Schema.Literals(["opened", "reused", "closed"])
 export type ScopeAction = typeof ScopeAction.Type
 
+/** A route's Layer was opened, reused or closed, with the services it gives.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ScopeChanged = /*#__PURE__*/ Schema.TaggedStruct("ScopeChanged", {
   ...told,
   route: RouteId,
@@ -235,11 +354,26 @@ export const ScopeChanged = /*#__PURE__*/ Schema.TaggedStruct("ScopeChanged", {
   services: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 
-/** How a server-shipped pending resource settled on the client. */
+/** How a server-shipped pending resource settled on the client.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const LateEntryOutcome = /*#__PURE__*/ Schema.Literals(["arrived", "released", "expired", "omitted"])
 export type LateEntryOutcome = typeof LateEntryOutcome.Type
+/** Why a server left a pending resource out of its document: its answer may not be
+ * stored (`no-store`), or could not be encoded (`encode`).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const OmissionReason = /*#__PURE__*/ Schema.Literals(["no-store", "encode"])
 
+/** A resource a server's render shipped as pending settled in the browser.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const LateEntrySettled = /*#__PURE__*/ Schema.TaggedStruct("LateEntrySettled", {
   ...told,
   key: DataKey,
@@ -252,17 +386,31 @@ export const LateEntrySettled = /*#__PURE__*/ Schema.TaggedStruct("LateEntrySett
   once: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
 })
 
-/** A lazy view module finished importing for a route before screen commit. */
+/** A lazy view module finished importing for a route before screen commit.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ModuleLoaded = /*#__PURE__*/ Schema.TaggedStruct("ModuleLoaded", {
   ...told,
   route: RouteId,
   millis: Schema.Number,
 })
 
-/** Sub-phase between data readiness and DOM paint: schema decode, template describe, DOM patch, or ViewTransition. */
+/** Sub-phase between data readiness and DOM paint: schema decode, template describe, DOM patch, or ViewTransition.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RenderPhase = /*#__PURE__*/ Schema.Literals(["decode", "template", "dom-patch", "view-transition"])
 export type RenderPhase = typeof RenderPhase.Type
 
+/** A step of the router's own work between a navigation's decision and its screen,
+ * timed by `RouterPhaseRecorded`.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterPhase = /*#__PURE__*/ Schema.Literals([
   "ssr-seed", "first-screen-check", "resources-start",
   "views-queue", "views-prepare", "screen-prepare", "screen-publish", "screen-sync",
@@ -278,13 +426,22 @@ const sample = {
   millis: Schema.Number,
 }
 
+/** How long a step of the router's own work took, ending at `at`.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RouterPhaseRecorded", {
   ...sample,
   phase: RouterPhase,
   label: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
-/** A resource's source is distinct from a level loader. No serialized keys or answers. */
+/** A resource's source is distinct from a level loader. No serialized keys or answers.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceReadRecorded", {
   ...sample,
   ...ReadDetails.fields,
@@ -300,7 +457,11 @@ export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceR
 
 /** Opt-in observations of a live channel, owned by a mounted scope.
  * The clock for a connection or a message window runs independently of
- * navigation work. No URL, frame body, or application value travels here. */
+ * navigation work. No URL, frame body, or application value travels here.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const TransportRecorded = /*#__PURE__*/ Schema.TaggedStruct("TransportRecorded", {
   ...told,
   route: RouteId,
@@ -317,6 +478,12 @@ export const TransportRecorded = /*#__PURE__*/ Schema.TaggedStruct("TransportRec
   missing: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
 })
 
+/** How long a step of drawing a screen took, with what the renderer changed when it
+ * counts it.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RenderPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RenderPhaseRecorded", {
   ...told,
   phase: RenderPhase,
@@ -334,6 +501,11 @@ export const RenderPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RenderPhas
   cause: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
+/** Any event the router writes to its journal, as a schema: what a sink decodes.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const RouterEvent = /*#__PURE__*/ Schema.Union([
   NavigationStarted,
   NavigationEnded,
@@ -357,5 +529,9 @@ export const RouterEvent = /*#__PURE__*/ Schema.Union([
 ])
 export type RouterEvent = typeof RouterEvent.Type
 
-/** An event as a piece of the router writes it: the writer numbers and times it. */
+/** An event as a piece of the router writes it: the writer numbers and times it.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export type EventBody = RouterEvent extends infer E ? E extends RouterEvent ? Omit<E, "seq" | "at"> : never : never

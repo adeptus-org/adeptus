@@ -8,7 +8,11 @@ import type { AnyRoute, GivesOf, IdOf, LevelServicesOf, ParamsOf, ReadServicesOf
 // in it, what they need of the app, the paths checked against the params, and what an
 // address matches in it.
 
-/** A route at a path: absolute at the top of the tree, relative to its layout under one. */
+/** A route at a path: absolute at the top of the tree, relative to its layout under one.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export interface RouteEntry {
   readonly path: string
   readonly route: AnyRoute
@@ -16,7 +20,11 @@ export interface RouteEntry {
 
 /** A layout at a path, holding the routes under it: its `index` at its own path, and
  * its `children` at theirs, relative to it. Keep at least one branch field in the
- * type of a reusable entry. An explicitly empty branch can use `children: []`. */
+ * type of a reusable entry. An explicitly empty branch can use `children: []`.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export interface LayoutEntry {
   readonly path: string
   readonly layout: AnyRoute
@@ -24,6 +32,12 @@ export interface LayoutEntry {
   readonly children?: ReadonlyArray<TreeEntry>
 }
 
+/** An entry of a tree (`Route.tree`): a route at a path, or a layout with the
+ * routes under it.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type TreeEntry = RouteEntry | LayoutEntry
 
 type IndexOfEntry<E> = "index" extends keyof E ? Extract<E["index"], AnyRoute> : never
@@ -36,6 +50,9 @@ type ChildOfEntry<E> = "children" extends keyof E ? Extract<E["children"], Reado
  * only, as `AsLayout`: the route itself is unchanged, and one not marked is given
  * nothing. Contravariant: a route given more goes where one given less is expected,
  * never the other way.
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 export type Given<R, G, Needs = LevelServicesOf<R>> = R & {
   readonly "~given"?: (given: G) => void
@@ -48,7 +65,11 @@ type DeclaredGiven<R> = R extends unknown
 type MissingGiven<R, Possible> = R extends unknown ? Exclude<Possible, DeclaredGiven<R>> : never
 type Named<Routes, Id> = Routes extends unknown ? IdOf<Routes> extends Id ? Routes : never : never
 /** What a tree's routes of that id are given, in every place it mounts one: a route
- * of no tree, or one mounted where it is given less, is given the least of them. */
+ * of no tree, or one mounted where it is given less, is given the least of them.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type GivenAt<Routes, Id> = Named<Routes, Id> extends infer R
   ? [R] extends [never] ? never : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
   : never
@@ -73,7 +94,11 @@ type EntryRoutes<E, Above = never, Needs = never, Search = {}, Prefix extends st
     : never
   : never
 
-/** Every route of a tree's entries, its layouts and the routes under them included. */
+/** Every route of a tree's entries, its layouts and the routes under them included.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type RoutesOf<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryRoutes<Entries[number]>, AnyRoute>
 
 type EntryLayouts<E, Prefix extends string = ""> = E extends LayoutEntry
@@ -112,9 +137,17 @@ type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true
       >
   : never
 
-/** Services the application must supply after accounting for branch Layers. */
+/** Services the application must supply after accounting for branch Layers.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<Entries[number]>
-/** Guards, Layers and the data services for server-renderable branches. */
+/** Guards, Layers and the data services for server-renderable branches.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = ServerNeeds<Entries[number]>
 
 type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
@@ -143,7 +176,11 @@ type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P e
 
 /** The entries, each route checked against the path it is mounted at, its layouts'
  * included: a param of the path the route's schema does not name, or one it names
- * that the path does not have, does not compile. */
+ * that the path does not have, does not compile.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in keyof Entries]: ValidEntry<Entries[K], Prefix> }
 
 /**
@@ -151,6 +188,9 @@ export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in
  * value for the client and the server, made once. Its types say what each route of
  * it is (`Routes`), what it asks of the app (`Services`) and what reading it does
  * (`Reads`).
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> extends MountedTree {
   readonly _tag: "RouteTree"
@@ -172,7 +212,11 @@ export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknow
   readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads; readonly layouts: Layouts }
 }
 
-/** A route an address goes through, its params and query decoded by its schemas. */
+/** A route an address goes through, its params and query decoded by its schemas.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type LayoutMatch<R> = R extends AnyRoute ? {
     readonly routeId: IdOf<R>
     readonly route: R
@@ -182,7 +226,11 @@ export type LayoutMatch<R> = R extends AnyRoute ? {
   : never
 
 /** An address a page of the tree takes, its params and query decoded, under the
- * layouts it goes through (outermost first). Told apart by `routeId`. */
+ * layouts it goes through (outermost first). Told apart by `routeId`.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type Matched<Routes, Layouts> = Routes extends AnyRoute ? LayoutMatch<Routes> & {
     readonly _tag: "Matched"
     readonly layouts: ReadonlyArray<LayoutMatch<Layouts>>
@@ -190,7 +238,11 @@ export type Matched<Routes, Layouts> = Routes extends AnyRoute ? LayoutMatch<Rou
   : never
 
 /** An address a route of the tree takes, but whose params or query its schemas do
- * not decode: the first that does not, a layout's or the page's, says why. */
+ * not decode: the first that does not, a layout's or the page's, says why.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export interface InvalidAddress<Routes extends AnyRoute, Layouts> {
   readonly _tag: "Invalid"
   readonly routeId: IdOf<Routes>
@@ -200,21 +252,41 @@ export interface InvalidAddress<Routes extends AnyRoute, Layouts> {
   readonly error: InvalidRouteParams | InvalidSearch
 }
 
-/** An address no route of the tree takes. */
+/** An address no route of the tree takes.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export interface UnknownAddress {
   readonly _tag: "NotFound"
 }
 
 /** Where an address leads in a tree (`tree.match`): nowhere, to a route whose
- * address does not decode, or to a page with its params and query typed by it. */
+ * address does not decode, or to a page with its params and query typed by it.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type TreeMatch<Routes extends AnyRoute, Layouts extends AnyRoute> =
   | UnknownAddress
   | InvalidAddress<Routes | Layouts, Layouts>
   | Matched<Routes, Layouts>
 
-/** Every route of a tree, by its types. */
+/** Every route of a tree, by its types.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type RoutesOfTree<T> = T extends RouteTree<infer Routes, infer _S, infer _R, infer _L> ? Routes : never
-/** What a tree asks of the app. */
+/** What a tree asks of the app.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ServicesOfTree<T> = T extends RouteTree<infer _Routes, infer S, infer _R, infer _L> ? S : never
-/** What reading a tree asks of the app. */
+/** What reading a tree asks of the app.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ReadServicesOfTree<T> = T extends RouteTree<infer _Routes, infer _S, infer R, infer _L> ? R : never

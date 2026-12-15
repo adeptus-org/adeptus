@@ -5,7 +5,11 @@ import type { RouterEvent } from "./Event"
  * order. A journal can start halfway through a run, or contain many seq:0
  * samples, and server and client can have identical local counters. Never use
  * timestamps, keys, or a nearby event as evidence that two operations belong
- * together. Keep references intact for selection in a view. */
+ * together. Keep references intact for selection in a view.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const causalChain = (events: ReadonlyArray<RouterEvent>, target: RouterEvent): ReadonlyArray<RouterEvent> =>
   Option.match(Option.fromUndefinedOr(target.operationId), {
     onNone: () => events.filter((event) => event === target),

@@ -15,11 +15,18 @@ import { Context, Option, Schema } from "effect"
  *   its stop button stops nothing (Escape does: the router cancels the pending one);
  *   and the cancelled first navigation fires the window's `navigateerror` with an
  *   `AbortError`, which is the emulation's own and no failure of the app.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export const CommitMode = /*#__PURE__*/ Schema.Literals(["native", "emulated"])
 export type CommitMode = typeof CommitMode.Type
 
-/** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2). */
+/** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2).
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export class NavigationUnsupported extends /*#__PURE__*/ Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
   override get message() {
     return "This browser has no Navigation API."
@@ -37,7 +44,11 @@ export class NoCurrentEntry extends /*#__PURE__*/ Schema.TaggedError<NoCurrentEn
   }
 }
 
-/** How the browser's history commits its navigations, as `layerBrowser` chose. */
+/** How the browser's history commits its navigations, as `layerBrowser` chose.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export class BrowserNavigation extends /*#__PURE__*/ Context.Service<BrowserNavigation, {
   readonly mode: CommitMode
 }>()("adeptus/BrowserNavigation") {}
@@ -46,7 +57,11 @@ export class BrowserNavigation extends /*#__PURE__*/ Context.Service<BrowserNavi
 export const windowHere = (): Option.Option<Window> => Option.fromNullishOr<Window>(globalThis.window)
 
 /** Whether the browser of a window (the page's own by default) commits navigations
- * natively, with `NavigationPrecommitController`. */
+ * natively, with `NavigationPrecommitController`.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const hasNativePrecommit = (of?: Window): boolean =>
   Option.exists(Option.orElse(Option.fromNullishOr(of), windowHere), (own) => "NavigationPrecommitController" in own)
 

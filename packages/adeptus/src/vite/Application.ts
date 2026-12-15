@@ -18,6 +18,9 @@ import { siteOrigin, type SitemapOptions } from "./Sitemap"
  * The plugin's options, by `output`: each output takes only the options it uses, so a
  * combination the plugin cannot build (a static site on the Cloudflare adapter, a
  * prerender list for a server) does not type-check.
+ *
+ * @since 0.1.0
+ * @category Hosting
  */
 export type AdeptusOptions = ServerOutput | StaticOutput | SpaOutput
 

@@ -1,4 +1,9 @@
-/** A recorded session played again: what turns a bug seen in the devtools into a test. */
+/**
+ * A recorded session played again: what turns a bug seen in the devtools into a test.
+ *
+ * @since 0.1.0
+ * @category Testing
+ */
 export * from "./Recording"
 export * from "./Replay"
 export * from "./Codegen"

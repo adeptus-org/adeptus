@@ -13,5 +13,9 @@ export { contractOf, decodeWith, InvalidCacheWrite, ownerOfRead } from "./CacheK
 export type { CacheKey } from "./CacheKey"
 
 /** A cache that keeps nothing: every read loads, joined by whoever asks while it
- * runs, and nothing it answers is kept (see `CacheNone`). The server default. */
+ * runs, and nothing it answers is kept (see `CacheNone`). The server default.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const none: Layer.Layer<Cache> = /*#__PURE__*/ Layer.effect(Cache, None.make)

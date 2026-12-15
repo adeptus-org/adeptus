@@ -4,7 +4,11 @@ import type { Values } from "./Schemas"
 import type { Invalidated } from "../query/RouteQuery"
 import type { FormRequestError } from "./FormAction"
 
-/** A form's fields, by name, as an action receives them before its own schema. */
+/** A form's fields, by name, as an action receives them before its own schema.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export const FormFields = /*#__PURE__*/ Schema.Record(Schema.String, Schema.String)
 export type FormFields = typeof FormFields.Type
 
@@ -63,6 +67,9 @@ export type FieldIssue = typeof FieldIssue.Type
  *   defect), with only a `message` to tell.
  *
  * Every state but `Idle` has the fields as they were sent in `input`.
+ *
+ * @since 0.1.0
+ * @category Actions
  */
 export const ActionStatus = <S extends Schema.Top, E extends Schema.Top>(result: S, error: E) =>
   Schema.TaggedUnion({
@@ -158,7 +165,11 @@ export type FieldValue = typeof FieldValue.Type
 /** What an action's schema decodes from: a form's fields, by name. A name sent once
  * holds its value, text or a file; a name sent more than once (checkboxes, a multiple
  * select, a file input with `multiple`) holds them all, in order. `FormAction.many`
- * decodes either as a list. */
+ * decodes either as a list.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export const ActionFields = /*#__PURE__*/ Schema.Record(Schema.String, /*#__PURE__*/ Schema.UndefinedOr(/*#__PURE__*/ Schema.Union([FieldValue, /*#__PURE__*/ Schema.Array(FieldValue)])))
 export type ActionFields = typeof ActionFields.Type
 
@@ -214,12 +225,28 @@ export type ActionServices<Acts> = Effect.Services<RunOf<Acts[keyof Acts]>>
 export type ActionErrorOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } }
   ? Exclude<Effect.Error<RunOf<Acts[keyof Acts]>>, FormRequestError> : unknown
 
-/** The actions a route declares, by name. */
+/** The actions a route declares, by name.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export type ActionsOf<Rt> = Rt extends { readonly "~types": { readonly actions: infer Acts } } ? Acts : ActionsFor<Values, unknown, Values>
-/** The names of a route's actions: what a form sends as `intent`. */
+/** The names of a route's actions: what a form sends as `intent`.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export type IntentOf<Rt> = keyof ActionsOf<Rt> & string
-/** What one action of a route gives when it is made. */
+/** What one action of a route gives when it is made.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export type ActionResultOf<Rt, K extends IntentOf<Rt>> = Effect.Success<RunOf<ActionsOf<Rt>[K]>> extends { readonly result: infer A } ? A : never
 /** What one action of a route refuses with, as its `run` says: its own declared error.
- * A request that does not come back is none of the action's (`ActionRequestFailed`). */
+ * A request that does not come back is none of the action's (`ActionRequestFailed`).
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export type ActionFailureOf<Rt, K extends IntentOf<Rt>> = Exclude<Effect.Error<RunOf<ActionsOf<Rt>[K]>>, FormRequestError>

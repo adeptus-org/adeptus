@@ -1,3 +1,12 @@
+/**
+ * The router's own queries: data loaded by its arguments and shared, kept in the
+ * router's store. `define` makes one whose fetch is its own, `Service` one whose
+ * fetcher a Layer provides, and `endpoint` serves one over HTTP.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
+
 import { argumentCodec } from "./Arguments"
 import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Schema, Tracer } from "effect"
 import { Scope } from "effect"
@@ -132,15 +141,21 @@ const operations = <Args, A, E, Acquire, Run>(
  * have run. If others wait, the fetch goes on for them, and the interrupted read waits
  * for it to end before its services are released. A read that only joined leaves at once.
  *
+ * @example
  * ```ts
+ * import { Query } from "@adeptus/core"
+ * import { Effect, Schema } from "effect"
+ *
  * export const CatalogList = Query.define("demo/CatalogList", {
  *   args: { q: Schema.String },
- *   success: Schema.Array(ProjectCard),
- *   error: CatalogUnavailable,
+ *   success: Schema.Array(Schema.String),
  *   staleTime: "10 seconds",
- *   fetch: ({ q }) => Effect.flatMap(ProjectApi, (api) => api.list(q)),
+ *   fetch: ({ q }) => Effect.succeed(["Atlas", "Calima"].filter((name) => name.includes(q))),
  * })
  * ```
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export const define = <
   const Name extends string,
@@ -173,6 +188,23 @@ export const define = <
  * usually HTTP, which says how long its answer lasts. `tags` names what else an entry
  * answers to, for an action's `invalidates`; `placeholder`, what to draw from other
  * entries while it loads, as `define` takes it.
+ *
+ * @example
+ * ```ts
+ * import { Query } from "@adeptus/core"
+ * import { Effect, Schema } from "effect"
+ *
+ * export class ProjectById extends Query.Service<ProjectById>()("demo/ProjectById", {
+ *   args: { id: Schema.String },
+ *   success: Schema.Struct({ id: Schema.String, name: Schema.String }),
+ *   staleTime: "20 seconds",
+ * }) {
+ *   static readonly layer = this.toLayer(({ id }) => Effect.succeed({ id, name: "Atlas" }))
+ * }
+ * ```
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export const Service = <Self>() =>
 <

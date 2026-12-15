@@ -10,7 +10,11 @@ const phaseOf = (name: string) => Option.filter(Option.some(name.slice(prefix.le
 export const stage = <A, E, R>(phase: Phase, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.withSpan(effect, prefix + phase)
 
-/** An optional nested operation of an action. Only its category and elapsed time can leave the request. */
+/** An optional nested operation of an action. Only its category and elapsed time can leave the request.
+ *
+ * @since 0.1.0
+ * @category Actions
+ */
 export const measure = <A, E, R>(phase: "database" | "service" | "external", effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   stage(phase, effect)
 

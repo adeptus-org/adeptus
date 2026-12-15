@@ -53,7 +53,11 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
 }
 
 /** Inspector measurements use their own clock intervals, never a pair of
- * adjacent journal entries. Synthetic events leave replay and stateAt intact. */
+ * adjacent journal entries. Synthetic events leave replay and stateAt intact.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const measurements = /*#__PURE__*/ Effect.flatMap(RouterJournal, (journal) => Bool.match(journal.enabled, {
   onFalse: () => Effect.succeed(disabled),
   onTrue: () => Effect.map(Clock.Clock, (clock) => make(journal, clock)),
