@@ -82,10 +82,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape,
   const accept = (key: string, asked: DataContract, received: Received, raw: unknown) =>
     decide(key, asked, "held", current => Effect.flatMap(store.version(key), (version) =>
       Effect.map(adoption.retain(key, asked, received, raw, version, current), Option.map((taken) => {
-        Bool.match(taken.kept, {
-          onTrue: () => rememberHeld(key, asked, taken.value, received.entry, taken.at),
-          onFalse: () => rememberOnce(key, asked, taken.value, true, received.entry, taken.at),
-        })
+        if (taken.kept) rememberHeld(key, asked, taken.value, received.entry, taken.at)
+        else rememberOnce(key, asked, taken.value, true, received.entry, taken.at)
         return taken.value
       }))))
 
@@ -107,9 +105,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape,
     decide(key, asked, "failure", current => Effect.gen(function*() {
       const version = yield* store.version(key)
       const error = yield* adoption.failure(key, asked, raw, version, current)
-      for (const value of Option.toArray(error)) {
+      if (Option.isSome(error)) {
         answers.set(key, { query: asked.source.definition, answer: {
-          _tag: "Failure", forRoute: (routeId) => new LoadFailed({ routeId, error: value }),
+          _tag: "Failure", forRoute: (routeId) => new LoadFailed({ routeId, error: error.value }),
         } })
       }
       return error
@@ -117,9 +115,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape,
   const current = (key: string, answer: Extract<FirstAnswer, { _tag: "Held" }>) =>
     Option.exists(store.snapshot(key, answer.value), (stamp) => stamp.version === answer.version)
   const rememberHeld = (key: string, asked: DataContract, value: unknown, entry: Pick<ShippedEntry, "lifetime" | "becameStale">, at: number) => {
-    for (const stamp of Option.toArray(Option.filter(store.snapshot(key, value), () => !answers.has(key)))) {
+    const stamp = store.snapshot(key, value)
+    if (Option.isSome(stamp) && !answers.has(key)) {
       answers.set(key, { query: asked.source.definition, answer: {
-        _tag: "Held", value, version: stamp.version, lifetime: entry.lifetime, at, staleOnArrival: staleByDesign(entry),
+        _tag: "Held", value, version: stamp.value.version, lifetime: entry.lifetime, at, staleOnArrival: staleByDesign(entry),
       } })
     }
   }
@@ -170,7 +169,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape,
     decide(key, asked, "once", current => Effect.gen(function*() {
       const version = yield* store.version(key)
       const accepted = yield* adoption.once(key, asked, datum, version, Effect.map(active, live => live && current()))
-      for (const value of Option.toArray(accepted)) rememberOnce(key, asked, value, datum.storable === true, datum, at)
+      if (Option.isSome(accepted)) rememberOnce(key, asked, accepted.value, datum.storable === true, datum, at)
       return accepted
     }))
   return { accept, acceptOnce, acceptFailure, first }

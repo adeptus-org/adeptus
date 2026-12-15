@@ -223,7 +223,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
         onSome: ({ hasAction, submit, runAction_ }) => {
           const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
           // Several at once, and none stops a navigation or another action.
-          for (const intent of Option.toArray(claimed)) runAction_(Effect.ignore(submit(url, intent, formData, source)))
+          if (Option.isSome(claimed)) runAction_(Effect.ignore(submit(url, claimed.value, formData, source)))
           return Option.isSome(claimed)
         },
       }),
@@ -239,12 +239,14 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   const links = Context.get(engine, JournalWriter.JournalWriter).operations
   const startup = links.resume(links.startup)
   const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), client => client.hydrate)
-  for (const payload of Option.toArray(hydrate)) {
+  if (Option.isSome(hydrate)) {
+    const payload = hydrate.value
     yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
     // A form the server did not save, told before the first screen is drawn: its page
     // shows it from the start.
     const told = Option.all({ chain: initial, shipped: Option.fromUndefinedOr(payload.action), running: actions })
-    for (const { chain, shipped, running } of Option.toArray(told)) {
+    if (Option.isSome(told)) {
+      const { chain, shipped, running } = told.value
       yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(Context.merge(pieces, running.runs)))
     }
   }

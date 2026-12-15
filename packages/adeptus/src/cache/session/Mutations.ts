@@ -55,7 +55,8 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
       const entry = yield* entryNow(key.name)
       const owner = key[cacheOwner]
       yield* checkContract(key.name, entry, owner, key.schema)
-      for (const held of Option.toArray(entry.held)) {
+      if (Option.isSome(entry.held)) {
+        const held = entry.held.value
         const claim = claiming(owner, key.schema)
         const base = yield* key[decodeBase](owner, held.data)
         const next = change(base)

@@ -95,7 +95,9 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
       if (!Option.exists(hooks.previous(element), (description) => description.inspected?.region === meta)) return
       if (mode === "live") overrides.delete(element)
       else overrides.set(element, mode)
-      for (const { stateTag, children } of Option.toArray(Result.getSuccess(meta.renderMode(mode)))) {
+      const rendered = meta.renderMode(mode)
+      if (Result.isSuccess(rendered)) {
+        const { stateTag, children } = rendered.success
         element.setAttribute("data-router-state", stateTag)
         element.setAttribute("data-state", stateTag.toLowerCase())
         hooks.placeChildren(element, children)
@@ -127,8 +129,9 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
       // A component can also be the template's root. A local redraw replaces
       // only the component description, preserving its enclosing template.
       if (next.inspected?.template !== undefined) return
-      for (const prior of Option.toArray(hooks.previous(element))) {
-        const meta = templateOf(element, prior)
+      const prior = hooks.previous(element)
+      if (Option.isSome(prior)) {
+        const meta = templateOf(element, prior.value)
         if (meta !== undefined) carried.set(element, meta)
       }
     },

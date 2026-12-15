@@ -68,7 +68,7 @@ export const quiet = (result: NavigationResult) => {
 export const makeClaims = () => {
   const claimed = new WeakSet<object>()
   const claim = (event: NavigateEvent) => {
-    for (const envelope of Option.toArray(Option.liftPredicate(event.info, Predicate.isObjectOrArray))) claimed.add(envelope)
+    if (Predicate.isObjectOrArray(event.info)) claimed.add(event.info)
   }
   const unlessClaimed = (envelope: object, then: () => void) => () => {
     if (!claimed.has(envelope)) then()

@@ -1,4 +1,4 @@
-import { Boolean as Bool, Effect, MutableRef } from "effect"
+import { Effect, MutableRef } from "effect"
 import { constVoid } from "effect/Function"
 import type { Following } from "./Description"
 
@@ -20,13 +20,10 @@ const makeCell = <A>(initial: A) => {
   }
   const update = (change: (current: A) => A) => Effect.sync(() => {
     const next = change(value.current)
-    Bool.match(Object.is(value.current, next), {
-      onTrue: constVoid,
-      onFalse: () => {
-        MutableRef.set(value, next)
-        notify()
-      },
-    })
+    if (!Object.is(value.current, next)) {
+      MutableRef.set(value, next)
+      notify()
+    }
   })
   const set = (next: A) => update(() => next)
   return { follow, snapshot: (): LocalState<A> => ({ value: value.current, set, update }) }

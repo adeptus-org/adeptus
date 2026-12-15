@@ -1,5 +1,4 @@
-import { Array as Arr, Boolean as Bool, Option, Result } from "effect"
-import { constVoid } from "effect/Function"
+import { Option, Result } from "effect"
 import type { Live } from "./Description"
 
 /** What the components that follow refs are drawn in: a document, or another host. */
@@ -40,11 +39,12 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
   const drawAll = (elements: ReadonlyArray<E>) => {
     const failed = Result.getFailure(Result.try(() => {
       for (const element of elements) {
-        for (const { live } of Option.toArray(Option.fromNullishOr(lives.get(element)))) host.draw(element, live)
+        const followed = lives.get(element)
+        if (followed !== undefined) host.draw(element, followed.live)
       }
       host.drawn()
     }))
-    for (const error of Option.toArray(failed)) host.failed(error)
+    if (Option.isSome(failed)) host.failed(failed.value)
   }
 
   const drawChanged = () => {
@@ -53,14 +53,14 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
     // The outermost only: drawn again, it draws those inside it again too. None, when
     // their view left the screen in the meantime.
     const outermost = elements.filter((one) => !elements.some((other) => other !== one && host.within(other, one)))
-    Arr.match(outermost, { onEmpty: constVoid, onNonEmpty: drawAll })
+    if (outermost.length > 0) drawAll(outermost)
   }
 
   const drawLater = (element: E) => {
     // One drawing for all that change before it runs.
     const first = changed.size === 0
     changed.add(element)
-    Bool.match(first, { onTrue: () => queueMicrotask(drawChanged), onFalse: constVoid })
+    if (first) queueMicrotask(drawChanged)
   }
 
   const unfollow = (element: E) => {
@@ -73,10 +73,10 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
     has: (element) => lives.has(element),
     follow: (element, live) => {
       unfollow(element)
-      for (const component of Option.toArray(live)) {
+      if (Option.isSome(live)) {
         const lifetime = new AbortController()
-        lives.set(element, { lifetime, live: component })
-        host.follow(component, () => drawLater(element), lifetime.signal)
+        lives.set(element, { lifetime, live: live.value })
+        host.follow(live.value, () => drawLater(element), lifetime.signal)
       }
     },
     end: () => {

@@ -13,7 +13,7 @@ export const NoStoreSeen = /*#__PURE__*/ Context.Reference<Option.Option<Mutable
 
 /** Marks it, where it is provided. Synchronous: a fetch's `respond` is. */
 export const markNoStore = (seen: Option.Option<MutableRef.MutableRef<boolean>>) => {
-  for (const flag of Option.toArray(seen)) MutableRef.set(flag, true)
+  if (Option.isSome(seen)) MutableRef.set(seen.value, true)
 }
 
 /** What a load read of one entry: whether it may be kept, its version then, and the

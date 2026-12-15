@@ -104,8 +104,8 @@ export const readEntry = /*#__PURE__*/ Effect.fnUntraced(function*<Args, A, E, R
       )),
   }).pipe(Effect.catch((error) => checkedFailure(definition, error))))
   const observed = Option.filter(parent, () => options.accepts(got.source))
-  for (const attempt of Option.toArray(observed)) {
-    yield* Ref.update(attempt.reads, seen =>
+  if (Option.isSome(observed)) {
+    yield* Ref.update(observed.value.reads, seen =>
       new Map(seen).set(key, observation(got, Option.fromUndefinedOr(seen.get(key)))))
   }
   const data = yield* Schema.decodeUnknownEffect(Schema.toType(definition.success))(got.data).pipe(

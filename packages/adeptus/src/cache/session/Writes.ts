@@ -80,8 +80,8 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
         const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
         return [held, touching(withEntry(withReads(s, name, reads, families), name, () => holding(live, held)), [name])] as const
       })
-      for (const value of Option.toArray(encoded)) {
-        yield* durable.save(name, { value, freshUntil, usableUntil, version: token, epochs: stamps, tags: [...entry.tags],
+      if (Option.isSome(encoded)) {
+        yield* durable.save(name, { value: encoded.value, freshUntil, usableUntil, version: token, epochs: stamps, tags: [...entry.tags],
           ...Bool.match(reads.size > 0, { onTrue: () => ({ reads: [...reads] }), onFalse: () => ({}) }) })
       }
       yield* tell(name)

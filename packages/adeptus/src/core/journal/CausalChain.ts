@@ -18,10 +18,10 @@ export const causalChain = (events: ReadonlyArray<RouterEvent>, target: RouterEv
         edges.set(a, neighbors)
       }
       for (const { operationId, parentIds } of local) {
-        for (const child of Option.toArray(Option.fromUndefinedOr(operationId))) {
+        if (operationId !== undefined) {
           for (const parent of parentIds ?? []) {
-            connect(parent, child)
-            connect(child, parent)
+            connect(parent, operationId)
+            connect(operationId, parent)
           }
         }
       }

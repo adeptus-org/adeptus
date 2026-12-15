@@ -27,7 +27,8 @@ export const familyDependents = (s: State, names: Iterable<string>, active: Read
   const changed = new Set(names)
   const families = new Set<string>()
   for (const key of changed) {
-    for (const name of Option.toArray(queryNameOfKey(key))) families.add(name)
+    const name = queryNameOfKey(key)
+    if (Option.isSome(name)) families.add(name.value)
   }
   return [...s.queryFamilies].filter(([key, watched]) => observing(s, key, active) &&
     watched.some((family) => families.has(family) || (includeTags && changed.has(tagOf(family))))).map(([key]) => key)

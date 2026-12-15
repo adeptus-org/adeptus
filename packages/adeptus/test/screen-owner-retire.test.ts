@@ -17,7 +17,8 @@ it("closes the retired screen owner even when the publisher is interrupted as it
     const publisher = MutableRef.make(Option.none<Fiber.Fiber<void>>())
     const fiber = yield* Effect.forkChild(Effect.andThen(Deferred.await(gate), screens.publishWith((state) => {
       // Interrupted while the change is being made.
-      for (const self of Option.toArray(MutableRef.get(publisher))) self.interruptUnsafe()
+      const self = MutableRef.get(publisher)
+      if (Option.isSome(self)) self.value.interruptUnsafe()
       return Option.some({ screen: { ...state.screen, screenId: ScreenId.make(99) } })
     })))
     MutableRef.set(publisher, Option.some(fiber))

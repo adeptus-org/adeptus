@@ -84,7 +84,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         onSome: (overlay) => Option.some(overlay),
         onNone: () => Option.map(Arr.head(partsOf(key)), ({ part }): Overlay => ({ base: part.data, changes: [], shown: part.data, epoch })),
       })
-      for (const overlay of Option.toArray(start)) {
+      if (Option.isSome(start)) {
+        const overlay = start.value
         const changes: ReadonlyArray<Change> = [...overlay.changes, { id, change, kept: false }]
         const shown = yield* Effect.sync(() => compose(overlay.base, changes))
         yield* Ref.update(epochs, HashMap.set(key, epoch))
@@ -102,7 +103,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     lock.withPermits(1)(Effect.gen(function*() {
       const mine = Option.filter(HashMap.get(yield* Ref.get(overlays), key), (overlay) => overlay.changes.some((change) => change.id === id))
       const epoch = epochIn(yield* Ref.get(epochs), key)
-      for (const overlay of Option.toArray(mine)) {
+      if (Option.isSome(mine)) {
+        const overlay = mine.value
         // A load reached the key since: what it brought is newer, and stays.
         const replaced = overlay.epoch !== epoch
         const changes = settling[how](overlay.changes, id)
