@@ -29,13 +29,37 @@ export interface Timing {
   ) => Effect.Effect<A, E, R>
 }
 
-export const disabled: Timing = {
+/** The span a step of the router's own work runs in, for the app's tracer: there
+ * whether or not a journal records the step. `References.TracerEnabled` turns it off. */
+export const spanned = <A, E, R>(
+  work: Effect.Effect<A, E, R>,
+  phase: RouterPhase,
+  navigation?: NavigationId,
+  label?: string,
+): Effect.Effect<A, E, R> =>
+  work.pipe(
+    Effect.withSpan(
+      `Router.${phase}`,
+      {
+        attributes: {
+          ...(navigation !== undefined && { "router.navigation": navigation }),
+          ...(label !== undefined && { "router.label": label }),
+        },
+      },
+      { captureStackTrace: false },
+    ),
+  )
+
+/** The router's steps with no journal to record them: each runs in its span and
+ * nothing else. */
+export const traced: Timing = {
   screen: /*#__PURE__*/ Option.none(),
-  measure: (work) => work,
-  scheduled: (work) => work,
+  measure: spanned,
+  scheduled: (work, _queue, phase, navigation, label) => spanned(work, phase, navigation, label),
 }
 
-/** The instrumentation implementation travels with the devtools layer. */
+/** The recording implementation travels with the devtools layer; without it the
+ * steps are only traced. */
 export const make = /*#__PURE__*/ Effect.flatMap(RouterInspector, (inspector) =>
-  inspector.enabled && inspector.measurements ? inspector.measurements : Effect.succeed(disabled),
+  inspector.enabled && inspector.measurements ? inspector.measurements : Effect.succeed(traced),
 )

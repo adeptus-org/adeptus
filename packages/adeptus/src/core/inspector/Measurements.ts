@@ -4,7 +4,7 @@ import type { NavigationId } from "../Ids"
 import type { RouterPhase } from "../journal/Event"
 import { currentOperation } from "../journal/OperationContext"
 import { RouterJournal } from "../journal/Journal"
-import { disabled, type QueuePhase, type Timing } from "./RouterTiming"
+import { spanned, traced, type QueuePhase, type Timing } from "./RouterTiming"
 import { resourceTiming } from "./ResourceTiming"
 
 const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
@@ -38,18 +38,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
         work,
         Effect.sync(() => record(phase, start)),
       )
-    }).pipe(
-      Effect.withSpan(
-        `Router.${phase}`,
-        {
-          attributes: {
-            ...(navigation !== undefined && { "router.navigation": navigation }),
-            ...(label !== undefined && { "router.label": label }),
-          },
-        },
-        { captureStackTrace: false },
-      ),
-    )
+    }).pipe((timed) => spanned(timed, phase, navigation, label))
   return {
     measure: (work, phase, navigation, label) => timed(work, phase, Option.none(), navigation, label),
     screen: Option.some((navigation, reason, previous, next) =>
@@ -82,7 +71,7 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
  */
 export const measurements = /*#__PURE__*/ Effect.flatMap(RouterJournal, (journal) =>
   Bool.match(journal.enabled, {
-    onFalse: () => Effect.succeed(disabled),
+    onFalse: () => Effect.succeed(traced),
     onTrue: () => Effect.map(Clock.Clock, (clock) => make(journal, clock)),
   }),
 )
