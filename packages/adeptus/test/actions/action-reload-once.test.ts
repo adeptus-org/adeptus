@@ -2,7 +2,7 @@
 // once, for the new arguments, not again for the refresh that follows the save.
 import { Effect, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -15,7 +15,7 @@ const platform = Layer.mergeAll(
   Navigation.layerMemory("https://app.test/"),
 )
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
+  body.pipe(Effect.provide(platform))
 // Lets the fibers that publish the refresh behind the screen run.
 const settle = Effect.sleep("30 millis")
 
@@ -58,7 +58,7 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.Quer
   return { server, ids, page }
 }
 
-it("a save loads the resource once, with its new arguments", () =>
+it.live("a save loads the resource once, with its new arguments", () =>
   run(
     Effect.gen(function* () {
       const { ids, page } = fixture(2)
@@ -70,9 +70,10 @@ it("a save loads the resource once, with its new arguments", () =>
       expect(ids).toEqual([1, 2])
       expect(router.snapshot().screen).toMatchObject({ data: 2, resources: { detail: { _tag: "Ready", value: 201 } } })
     }),
-  ))
+  ),
+)
 
-it("one whose arguments stay is loaded again by the refresh of an action that names nothing", () =>
+it.live("one whose arguments stay is loaded again by the refresh of an action that names nothing", () =>
   run(
     Effect.gen(function* () {
       const { ids, page } = fixture(1, Option.none())
@@ -84,9 +85,10 @@ it("one whose arguments stay is loaded again by the refresh of an action that na
       expect(ids).toEqual([1, 1])
       expect(router.snapshot().screen).toMatchObject({ data: 1, resources: { detail: { _tag: "Ready", value: 101 } } })
     }),
-  ))
+  ),
+)
 
-it("one whose arguments stay is not loaded again when the action names only the page", () =>
+it.live("one whose arguments stay is not loaded again when the action names only the page", () =>
   run(
     Effect.gen(function* () {
       const { ids, page } = fixture(1)
@@ -97,4 +99,5 @@ it("one whose arguments stay is not loaded again when the action names only the 
       yield* settle
       expect(ids).toEqual([1])
     }),
-  ))
+  ),
+)

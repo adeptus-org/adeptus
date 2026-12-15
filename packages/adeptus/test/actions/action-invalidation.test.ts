@@ -3,7 +3,7 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -63,12 +63,8 @@ const run = <A>(body: (router: RouterService<R>, f: F) => Effect.Effect<A, unkno
     yield* Effect.sleep("80 millis")
     return yield* body(router, f)
   })
-  const services = storeLayer.pipe(
-    Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.merge(headless),
-    Layer.provideMerge(TestClock.layer()),
-  )
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
+  return Effect.scoped(Effect.provide(program, services))
 }
 
 const bump = () => {
@@ -82,7 +78,7 @@ const shown = (router: RouterService<R>) => {
 }
 
 describe("an action's invalidates, over a key on screen", () => {
-  it("two saves in a row: the screen and the next visit show the second", () =>
+  it.effect("two saves in a row: the screen and the next visit show the second", () =>
     run((router, f) =>
       Effect.gen(function* () {
         expect(shown(router)).toBe(0)
@@ -98,9 +94,10 @@ describe("an action's invalidates, over a key on screen", () => {
         yield* Effect.sleep("150 millis")
         expect(shown(router)).toBe(2)
       }),
-    ))
+    ),
+  )
 
-  it("a save whose refresh fails: the next visit loads again", () =>
+  it.effect("a save whose refresh fails: the next visit loads again", () =>
     run((router, f) =>
       Effect.gen(function* () {
         f.failNext.load = true
@@ -111,7 +108,8 @@ describe("an action's invalidates, over a key on screen", () => {
         yield* Effect.sleep("150 millis")
         expect(shown(router)).toBe(1)
       }),
-    ))
+    ),
+  )
 })
 
 describe("the screen refresh after a save", () => {
@@ -122,7 +120,7 @@ describe("the screen refresh after a save", () => {
   const elsewhereTag = Query.tag("elsewhere")
   // What an action names is what loads again, of what is on screen: each key once. One
   // that names nothing cannot say what it changed, and the whole screen loads again.
-  it.each([
+  it.effect.each([
     {
       reason: "invalidates the page and layout keys",
       names: Option.some([shellTag, pageTag]),
@@ -184,16 +182,6 @@ describe("the screen refresh after a save", () => {
       yield* router.submit("/s/p", data)
       yield* Effect.sleep("50 millis")
       expect(loads.toSorted()).toEqual(loaded)
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        storeLayer.pipe(
-          Layer.provideMerge(KeyValueStore.layerMemory),
-          Layer.merge(headless),
-          Layer.provideMerge(TestClock.layer()),
-        ),
-      ),
-      Effect.runPromise,
-    ),
+    }).pipe(Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless)))),
   )
 })

@@ -1,5 +1,5 @@
 import { Effect, Result, Schema, SchemaGetter } from "effect"
-import { expect, it } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 import { InvalidSearch, InvalidTree, Route } from "../../src"
 import type { HrefInput, RoutesOfTree } from "../../src"
 
@@ -28,43 +28,41 @@ const tree = Route.tree([
   },
 ])
 
-it("encodes layout fields for both index and child links and matches them back at each level", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      expect(tree.href(overview, { id: "a" }, { search: { revision: 8 } })).toBe("/a/tab?revision=8")
-      const href = yield* tree.link(edit, { id: "a" }, { search: { revision: 8, tab: "a b", section: "body" } })
-      expect(href).toBe("/a/tab/edit?revision=8&tab=a+b&section=body")
-      expect(yield* tree.match(new URL(href, "https://app.test"))).toMatchObject({
-        _tag: "Matched",
-        routeId: "edit",
-        search: { revision: 8, section: "body" },
-        layouts: [{ search: { revision: 8 } }, { search: { tab: "a b" } }],
-      })
-      expect(tree.hrefResult(overview, { id: "a" }, { search: { revision: NaN } })).toMatchObject({
-        failure: expect.any(InvalidSearch),
-      })
-      const other = Route.tree([{ path: "/:id", route: overview }])
-      expect(other.href(overview, { id: "a" })).toBe("/a")
-    }),
-  ))
+it.effect("encodes layout fields for both index and child links and matches them back at each level", () =>
+  Effect.gen(function* () {
+    expect(tree.href(overview, { id: "a" }, { search: { revision: 8 } })).toBe("/a/tab?revision=8")
+    const href = yield* tree.link(edit, { id: "a" }, { search: { revision: 8, tab: "a b", section: "body" } })
+    expect(href).toBe("/a/tab/edit?revision=8&tab=a+b&section=body")
+    expect(yield* tree.match(new URL(href, "https://app.test"))).toMatchObject({
+      _tag: "Matched",
+      routeId: "edit",
+      search: { revision: 8, section: "body" },
+      layouts: [{ search: { revision: 8 } }, { search: { tab: "a b" } }],
+    })
+    expect(tree.hrefResult(overview, { id: "a" }, { search: { revision: NaN } })).toMatchObject({
+      failure: expect.any(InvalidSearch),
+    })
+    const other = Route.tree([{ path: "/:id", route: overview }])
+    expect(other.href(overview, { id: "a" })).toBe("/a")
+  }),
+)
 
-it("runs asynchronous layout codecs and accepts an omitted all-optional search", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const slow = Schema.String.pipe(
-        Schema.decodeTo(Schema.String, {
-          decode: SchemaGetter.transform((s) => s.slice(1)),
-          encode: SchemaGetter.transformEffect((s) => Effect.promise(async () => "~" + s)),
-        }),
-      )
-      const layout = Route.define({ id: "layout", search: Schema.Struct({ q: Schema.optional(slow) }) })
-      const child = Route.define({ id: "child", params: Schema.Struct({}) })
-      const links = Route.tree([{ path: "/", layout, index: child }])
-      expect(links.href(child)).toBe("/")
-      expect(Result.isFailure(links.hrefResult(child, { search: { q: "x" } }))).toBe(true)
-      expect(yield* links.link(child, { search: { q: "x" } })).toBe("/?q=%7Ex")
-    }),
-  ))
+it.effect("runs asynchronous layout codecs and accepts an omitted all-optional search", () =>
+  Effect.gen(function* () {
+    const slow = Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transform((s) => s.slice(1)),
+        encode: SchemaGetter.transformEffect((s) => Effect.promise(async () => "~" + s)),
+      }),
+    )
+    const layout = Route.define({ id: "layout", search: Schema.Struct({ q: Schema.optional(slow) }) })
+    const child = Route.define({ id: "child", params: Schema.Struct({}) })
+    const links = Route.tree([{ path: "/", layout, index: child }])
+    expect(links.href(child)).toBe("/")
+    expect(Result.isFailure(links.hrefResult(child, { search: { q: "x" } }))).toBe(true)
+    expect(yield* links.link(child, { search: { q: "x" } })).toBe("/?q=%7Ex")
+  }),
+)
 
 it("rejects ambiguous search codecs only on the same branch", () => {
   const sibling = Route.define({ id: "sibling", params, search: Schema.Struct({ revision: Schema.String }) })

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Schema } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { WebRouter, start } from "../../src/web"
@@ -38,33 +38,32 @@ class Site extends Router.Service<Site>()("test/router-tree/Site", tree) {}
 const url = new URL("https://app.test/teams/core/issues/42?tab=notes")
 const platform = Layer.mergeAll(Navigation.layerMemory(url.href), layerMemory, headless, Layer.succeed(Label, "detail"))
 
-it("preserves the tree and discriminates each matched layout by routeId", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: tree })
-      expectTypeOf(router.tree).toEqualTypeOf<typeof tree>()
-      expect(router.tree).toBe(tree)
+it.effect("preserves the tree and discriminates each matched layout by routeId", () =>
+  Effect.gen(function* () {
+    const router = yield* Router.make({ routes: tree })
+    expectTypeOf(router.tree).toEqualTypeOf<typeof tree>()
+    expect(router.tree).toBe(tree)
 
-      const match = yield* router.tree.match(url)
-      if (match._tag !== "Matched") throw new Error("Expected a matched page")
-      expect(match.route).toBe(detail)
-      expect(match.layouts.map((layout) => layout.routeId)).toEqual(["team", "issue"])
-      for (const layout of match.layouts) {
-        expectTypeOf(layout.routeId).toEqualTypeOf<"team" | "issue">()
-        if (layout.routeId === "team") {
-          expectTypeOf(layout.route).toEqualTypeOf<typeof team>()
-          expectTypeOf(layout.params).toEqualTypeOf<{ readonly slug: string }>()
-          // @ts-expect-error The outer layout has no issue parameter.
-          expect(layout.params.issue).toBeUndefined()
-        } else {
-          expectTypeOf(layout.route).toEqualTypeOf<typeof issue>()
-          expectTypeOf(layout.params.issue).toEqualTypeOf<number>()
-          expectTypeOf(layout.search.tab).toEqualTypeOf<"notes" | "history">()
-          expect(layout.params.issue).toBe(42)
-        }
+    const match = yield* router.tree.match(url)
+    if (match._tag !== "Matched") throw new Error("Expected a matched page")
+    expect(match.route).toBe(detail)
+    expect(match.layouts.map((layout) => layout.routeId)).toEqual(["team", "issue"])
+    for (const layout of match.layouts) {
+      expectTypeOf(layout.routeId).toEqualTypeOf<"team" | "issue">()
+      if (layout.routeId === "team") {
+        expectTypeOf(layout.route).toEqualTypeOf<typeof team>()
+        expectTypeOf(layout.params).toEqualTypeOf<{ readonly slug: string }>()
+        // @ts-expect-error The outer layout has no issue parameter.
+        expect(layout.params.issue).toBeUndefined()
+      } else {
+        expectTypeOf(layout.route).toEqualTypeOf<typeof issue>()
+        expectTypeOf(layout.params.issue).toEqualTypeOf<number>()
+        expectTypeOf(layout.search.tab).toEqualTypeOf<"notes" | "history">()
+        expect(layout.params.issue).toBe(42)
       }
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+    }
+  }).pipe(Effect.provide(platform)),
+)
 
 it("exposes the original tree through the router service and the running web app", async () => {
   const frame = ({ document }: { readonly document: Document }) => {
@@ -117,15 +116,14 @@ it("exposes the original tree through the router service and the running web app
   }
 })
 
-it("matches a tree with no layouts with an empty array of type readonly never[]", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const home = Route.define({ id: "home", load: () => Effect.void })
-      const flat = Route.tree([{ path: "/", route: home }])
-      const router = yield* Router.make({ routes: flat })
-      const match = yield* router.tree.match(new URL("/", url))
-      if (match._tag !== "Matched") throw new Error("Expected home")
-      expectTypeOf(match.layouts).toEqualTypeOf<ReadonlyArray<never>>()
-      expect(match.layouts).toEqual([])
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+it.effect("matches a tree with no layouts with an empty array of type readonly never[]", () =>
+  Effect.gen(function* () {
+    const home = Route.define({ id: "home", load: () => Effect.void })
+    const flat = Route.tree([{ path: "/", route: home }])
+    const router = yield* Router.make({ routes: flat })
+    const match = yield* router.tree.match(new URL("/", url))
+    if (match._tag !== "Matched") throw new Error("Expected home")
+    expectTypeOf(match.layouts).toEqualTypeOf<ReadonlyArray<never>>()
+    expect(match.layouts).toEqual([])
+  }).pipe(Effect.provide(platform)),
+)

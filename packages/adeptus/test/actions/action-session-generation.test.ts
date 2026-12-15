@@ -2,7 +2,7 @@
 // may suspend: the session can change meanwhile, or its caller can let go of it. Neither
 // brings the run of the session before into the new one, nor takes a saved run back.
 import { Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemoryWith } from "../support/caches"
@@ -36,59 +36,58 @@ const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
     }),
   })
 
-it("discards a deferred publication before it changes either run index", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const screens = yield* Screens.make(new URL("https://app.test/"), Option.none()).pipe(
-          Effect.provide(ScreenNames.layer),
-        )
-        const before = screens.now()
-        const waiting = yield* Deferred.make<void>()
-        const resume = yield* Deferred.make<void>()
-        // The runs read the screen from its service: here one whose publications wait.
-        const runs = yield* Runs.make().pipe(
-          Effect.provideService(Screens.ScreenState, {
-            ...screens,
-            publishWith: (change) =>
-              Effect.andThen(
-                Deferred.succeed(waiting, undefined),
-                Effect.andThen(Deferred.await(resume), screens.publishWith(change)),
-              ),
-          }),
-          Effect.provide(Generations.layer("")),
-        )
-        let current = true
-        const sender = runs.ofSession(() => current)
-        const button = {}
-        const source = Option.some(button)
-        const key = "/#save"
-        const sent = yield* Effect.forkChild(
-          sender.tell(key, source, {
-            id: RunId.make(1),
-            routeId: "page",
-            source: button,
-            intent: "save",
-            href: "/",
-            status: "pending",
-            input: {},
-            error: null,
-          }),
-        )
-        yield* Deferred.await(waiting)
-        current = false
-        yield* Deferred.succeed(resume, undefined)
-        yield* Fiber.join(sent)
-        expect(screens.now()).toBe(before)
+it.effect("discards a deferred publication before it changes either run index", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const screens = yield* Screens.make(new URL("https://app.test/"), Option.none()).pipe(
+        Effect.provide(ScreenNames.layer),
+      )
+      const before = screens.now()
+      const waiting = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      // The runs read the screen from its service: here one whose publications wait.
+      const runs = yield* Runs.make().pipe(
+        Effect.provideService(Screens.ScreenState, {
+          ...screens,
+          publishWith: (change) =>
+            Effect.andThen(
+              Deferred.succeed(waiting, undefined),
+              Effect.andThen(Deferred.await(resume), screens.publishWith(change)),
+            ),
+        }),
+        Effect.provide(Generations.layer("")),
+      )
+      let current = true
+      const sender = runs.ofSession(() => current)
+      const button = {}
+      const source = Option.some(button)
+      const key = "/#save"
+      const sent = yield* Effect.forkChild(
+        sender.tell(key, source, {
+          id: RunId.make(1),
+          routeId: "page",
+          source: button,
+          intent: "save",
+          href: "/",
+          status: "pending",
+          input: {},
+          error: null,
+        }),
+      )
+      yield* Deferred.await(waiting)
+      current = false
+      yield* Deferred.succeed(resume, undefined)
+      yield* Fiber.join(sent)
+      expect(screens.now()).toBe(before)
 
-        // If either index kept the discarded run, removing another id would reveal it.
-        yield* runs.ofSession(() => true).untell(key, source, RunId.make(2))
-        expect(screens.now()).toBe(before)
-      }),
-    ),
-  ))
+      // If either index kept the discarded run, removing another id would reveal it.
+      yield* runs.ofSession(() => true).untell(key, source, RunId.make(2))
+      expect(screens.now()).toBe(before)
+    }),
+  ),
+)
 
-it("never tells a run saved for the session before in the new one", () =>
+it.effect("never tells a run saved for the session before in the new one", () =>
   Effect.gen(function* () {
     const expiring = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
@@ -112,13 +111,11 @@ it("never tells a run saved for the session before in the new one", () =>
         router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data === "bob")),
       )
       expect([router.snapshot().actions, router.snapshot().runs]).toEqual([{}, []])
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(heldExpiry(expiring, release), Navigation.layerMemory("https://app.test/"))),
-    )
-  }).pipe(Effect.runPromise))
+    }).pipe(Effect.provide(Layer.merge(heldExpiry(expiring, release), Navigation.layerMemory("https://app.test/"))))
+  }),
+)
 
-it("keeps a saved run done when its caller lets go of it during its upkeep", () =>
+it.effect("keeps a saved run done when its caller lets go of it during its upkeep", () =>
   Effect.gen(function* () {
     const expiring = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
@@ -139,8 +136,6 @@ it("keeps a saved run done when its caller lets go of it during its upkeep", () 
       expect(
         Option.map(Option.fromNullishOr(router.snapshot().actions["/#save"]), (run) => [run.status, run.input]),
       ).toEqual(Option.some(["done", { draft: "kept" }]))
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(heldExpiry(expiring, release), Navigation.layerMemory("https://app.test/"))),
-    )
-  }).pipe(Effect.runPromise))
+    }).pipe(Effect.provide(Layer.merge(heldExpiry(expiring, release), Navigation.layerMemory("https://app.test/"))))
+  }),
+)

@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import { selfLinks } from "../../src/core/route/Links"
 import { App, Page } from "../../src/web"
@@ -17,25 +17,29 @@ const list = Route.define({
   load: () => Effect.succeed("issues"),
 })
 const tree = Route.tree([{ path: "/issues", route: list }])
-const match = (path: string) => Effect.runPromise(tree.match(new URL(path, "https://app.test")))
+const match = (path: string) => tree.match(new URL(path, "https://app.test"))
 
-it("decodes every value of a list field, and the first of any other", async () => {
-  expect(await match("/issues?label=bug&q=first&label=ui&size=2&q=second&size=3")).toMatchObject({
-    _tag: "Matched",
-    search: { label: ["bug", "ui"], size: [2, 3], q: "first" },
-  })
-  // A required list with no value in the URL is empty; an optional one stays absent.
-  const empty = await match("/issues")
-  expect(empty._tag === "Matched" && empty.search).toStrictEqual({ label: [] })
-  expect(await match("/issues?size=2&size=many")).toMatchObject({ _tag: "Invalid", error: { fields: ["size"] } })
-})
+it.effect("decodes every value of a list field, and the first of any other", () =>
+  Effect.gen(function* () {
+    expect(yield* match("/issues?label=bug&q=first&label=ui&size=2&q=second&size=3")).toMatchObject({
+      _tag: "Matched",
+      search: { label: ["bug", "ui"], size: [2, 3], q: "first" },
+    })
+    // A required list with no value in the URL is empty; an optional one stays absent.
+    const empty = yield* match("/issues")
+    expect(empty._tag === "Matched" && empty.search).toStrictEqual({ label: [] })
+    expect(yield* match("/issues?size=2&size=many")).toMatchObject({ _tag: "Invalid", error: { fields: ["size"] } })
+  }),
+)
 
-it("repeats a list field's name in a link, and matches the link back", async () => {
-  const href = tree.href(list, { search: { label: ["bug", "ui"], size: [2], q: "a" } })
-  expect(href).toBe("/issues?label=bug&label=ui&size=2&q=a")
-  expect(await match(href)).toMatchObject({ search: { label: ["bug", "ui"], size: [2], q: "a" } })
-  expect(tree.href(list, { search: { label: [] } })).toBe("/issues")
-})
+it.effect("repeats a list field's name in a link, and matches the link back", () =>
+  Effect.gen(function* () {
+    const href = tree.href(list, { search: { label: ["bug", "ui"], size: [2], q: "a" } })
+    expect(href).toBe("/issues?label=bug&label=ui&size=2&q=a")
+    expect(yield* match(href)).toMatchObject({ search: { label: ["bug", "ui"], size: [2], q: "a" } })
+    expect(tree.href(list, { search: { label: [] } })).toBe("/issues")
+  }),
+)
 
 it("keys data by every value of a list, in its order", () => {
   const keyAt = (search: string) => {

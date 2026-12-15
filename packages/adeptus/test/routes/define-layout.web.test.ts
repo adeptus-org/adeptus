@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { FormAction, InvalidDeclaration, InvalidRoutes, InvalidTree } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -82,46 +82,48 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
   }
 })
 
-it("preserves shared search fields exactly once in typed links under a layout", async () => {
-  const search = { lang: Schema.Literals(["en", "es"]) }
-  const target = Page.define({
-    path: "/guide",
-    search,
-    view: (page, ui) => ui.el("h1", {}, page.search.lang),
-  })
-  const index = Page.define({
-    path: "/",
-    search,
-    view: (page, ui) => ui.el("a", { href: page.href(target, { search: page.search }) }, "Guide"),
-  })
-  const shellWithLanguage = App.layout({ path: "/", search, view: outlet, pages: [index, target] })
-  const app = App.define({ pages: [shellWithLanguage] })
-  const render = served(ServerRouter.handler(app, {}), shell)
-  const response = await Effect.runPromise(
-    Effect.provide(render(new Request("https://example.org/?lang=es")), headless),
-  )
-  const html = new DOMParser().parseFromString(await response.text(), "text/html")
-  expect(html.querySelector("a")?.getAttribute("href")).toBe("/guide?lang=es")
-  expect(app.href(target, { search: { lang: "es" } })).toBe("/guide?lang=es")
-})
+it.effect("preserves shared search fields exactly once in typed links under a layout", () =>
+  Effect.gen(function* () {
+    const search = { lang: Schema.Literals(["en", "es"]) }
+    const target = Page.define({
+      path: "/guide",
+      search,
+      view: (page, ui) => ui.el("h1", {}, page.search.lang),
+    })
+    const index = Page.define({
+      path: "/",
+      search,
+      view: (page, ui) => ui.el("a", { href: page.href(target, { search: page.search }) }, "Guide"),
+    })
+    const shellWithLanguage = App.layout({ path: "/", search, view: outlet, pages: [index, target] })
+    const app = App.define({ pages: [shellWithLanguage] })
+    const render = served(ServerRouter.handler(app, {}), shell)
+    const response = yield* Effect.provide(render(new Request("https://example.org/?lang=es")), headless)
+    const html = new DOMParser().parseFromString(yield* Effect.promise(() => response.text()), "text/html")
+    expect(html.querySelector("a")?.getAttribute("href")).toBe("/guide?lang=es")
+    expect(app.href(target, { search: { lang: "es" } })).toBe("/guide?lang=es")
+  }),
+)
 
-it("keeps native form intents on an index page under a root layout", async () => {
-  const save = FormAction.define({
-    input: Schema.Struct({ title: Schema.String }),
-    success: Schema.String,
-    error: Schema.String,
-  })
-  const index = Page.define({
-    path: "/",
-    actions: { save },
-    view: (page, ui) => ui.el("form", { method: "post" }, ui.el("button", page.intent("save"), "Save")),
-  })
-  const app = App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [index] })] })
-  const render = served(ServerRouter.handler(app, {}), shell)
-  const response = await Effect.runPromise(Effect.provide(render(new Request("https://example.org/")), headless))
-  const html = new DOMParser().parseFromString(await response.text(), "text/html")
-  expect(html.querySelector('[data-router-outlet] button[name="intent"][value="save"]')?.textContent).toBe("Save")
-})
+it.effect("keeps native form intents on an index page under a root layout", () =>
+  Effect.gen(function* () {
+    const save = FormAction.define({
+      input: Schema.Struct({ title: Schema.String }),
+      success: Schema.String,
+      error: Schema.String,
+    })
+    const index = Page.define({
+      path: "/",
+      actions: { save },
+      view: (page, ui) => ui.el("form", { method: "post" }, ui.el("button", page.intent("save"), "Save")),
+    })
+    const app = App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [index] })] })
+    const render = served(ServerRouter.handler(app, {}), shell)
+    const response = yield* Effect.provide(render(new Request("https://example.org/")), headless)
+    const html = new DOMParser().parseFromString(yield* Effect.promise(() => response.text()), "text/html")
+    expect(html.querySelector('[data-router-outlet] button[name="intent"][value="save"]')?.textContent).toBe("Save")
+  }),
+)
 
 it("rejects invalid layout boundaries and duplicate index pages at definition time", () => {
   const bad = (path: `/${string}`) => App.define({ pages: [App.layout({ path, view: outlet, pages: [home] })] })

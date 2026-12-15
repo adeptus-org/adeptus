@@ -2,7 +2,7 @@
 // resource, action and guard in one of its own, and closes it when the work ends.
 import { Context, Effect, Layer, Schema } from "effect"
 import type { Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import type { ServicesOf } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -47,25 +47,24 @@ export const ledgerFree: [ServicesOf<typeof ledger>] extends [never] ? true : fa
 export const ledgerOnly: [ServicesOf<typeof ledger>] extends [Ledger] ? true : false = true
 
 describe("the router's own scopes", () => {
-  it("open and close what a guard, a load, a resource and an action acquire, with no Scope from the app", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        events.length = 0
-        const memory = yield* Navigation.makeMemory("https://app.test/page")
-        const router = yield* Router.make({ routes: Route.tree([{ path: "/page", route: page }]) }).pipe(
-          Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-        )
-        yield* router.firstScreen
-        yield* Effect.sleep("20 millis")
-        yield* router.act(page, "save", "/page")
-        for (const name of ["guard", "load", "fetch", "action"]) {
-          expect(events).toContain(`open ${name}`)
-        }
-        // A guard borrows the attempt's scope, including on direct actions.
-        expect(events.filter((event) => event === "close guard")).toHaveLength(2)
-        for (const name of ["load", "fetch", "action"]) {
-          expect(events).toContain(`close ${name}`)
-        }
-      }).pipe(Effect.scoped, Effect.provide(Notes.layer), Effect.provide(Layer.merge(layerMemory, headless))),
-    ))
+  it.live("open and close what a guard, a load, a resource and an action acquire, with no Scope from the app", () =>
+    Effect.gen(function* () {
+      events.length = 0
+      const memory = yield* Navigation.makeMemory("https://app.test/page")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/page", route: page }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      )
+      yield* router.firstScreen
+      yield* Effect.sleep("20 millis")
+      yield* router.act(page, "save", "/page")
+      for (const name of ["guard", "load", "fetch", "action"]) {
+        expect(events).toContain(`open ${name}`)
+      }
+      // A guard borrows the attempt's scope, including on direct actions.
+      expect(events.filter((event) => event === "close guard")).toHaveLength(2)
+      for (const name of ["load", "fetch", "action"]) {
+        expect(events).toContain(`close ${name}`)
+      }
+    }).pipe(Effect.provide(Notes.layer), Effect.provide(Layer.merge(layerMemory, headless))),
+  )
 })

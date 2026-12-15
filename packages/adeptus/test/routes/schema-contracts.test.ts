@@ -1,5 +1,5 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { ActionFailed, LoadDefect, LoadFailed, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { match, rootsOf } from "../../src/core/route/Route"
@@ -16,59 +16,53 @@ const asyncText = Schema.String.pipe(
   }),
 )
 
-it("accepts a legitimate asynchronous param decoder just as effectful decode does", async () => {
-  const params = Schema.Struct({ value: asyncText })
-  const route = Route.define({ id: "a", params, load: ({ params }) => Effect.succeed(params.value) })
-  expect(await Effect.runPromise(Schema.decodeUnknownEffect(params)({ value: "abc" }))).toEqual({ value: "abc" })
-  // Adapted: matching is an Effect now, since a params schema may be asynchronous.
-  expect(
-    Option.getOrNull(
-      await Effect.runPromise(
-        match(rootsOf(Route.tree([{ path: "/:value", route }])), new URL("https://app.test/abc")),
-      ),
-    )?.params,
-  ).toEqual({ value: "abc" })
-  // And the router waits for it before the loader runs.
-  const screen = await Effect.runPromise(
-    Effect.gen(function* () {
+it.live("accepts a legitimate asynchronous param decoder just as effectful decode does", () =>
+  Effect.gen(function* () {
+    const params = Schema.Struct({ value: asyncText })
+    const route = Route.define({ id: "a", params, load: ({ params }) => Effect.succeed(params.value) })
+    expect(yield* Schema.decodeUnknownEffect(params)({ value: "abc" })).toEqual({ value: "abc" })
+    // Adapted: matching is an Effect now, since a params schema may be asynchronous.
+    expect(
+      Option.getOrNull(yield* match(rootsOf(Route.tree([{ path: "/:value", route }])), new URL("https://app.test/abc")))
+        ?.params,
+    ).toEqual({ value: "abc" })
+    // And the router waits for it before the loader runs.
+    const screen = yield* Effect.gen(function* () {
       const router = yield* Router.make({ routes: Route.tree([{ path: "/:value", route }]) })
       yield* router.firstScreen
       return router.snapshot().screen
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), layerMemory, headless)),
-    ),
-  )
-  expect(screen._tag === "Ready" && screen.data).toBe("abc")
-})
+    }).pipe(Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), layerMemory, headless)))
+    expect(screen._tag === "Ready" && screen.data).toBe("abc")
+  }),
+)
 
-it("settles a POST that uses a valid asynchronous field decoder", async () => {
-  const page = Route.define({
-    id: "p",
-    load: () => Effect.succeed(0),
-    actions: ({ action }) => ({
-      save: action({ input: Schema.Struct({ text: asyncText }), run: ({ input }) => Effect.succeed(input.text) }),
-    }),
-  })
-  const program = Effect.gen(function* () {
-    const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-    )
-    const form = new FormData()
-    form.set("intent", "save")
-    form.set("text", "abc")
-    const exit = yield* Effect.exit(router.submit("/", form))
-    return {
-      value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause),
-      status: router.snapshot().actions["/#save"]?.status,
-    }
-  })
-  const observation = await Effect.runPromise(
-    Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
-  )
-  expect(observation).toEqual({ value: "abc", status: "done" })
-})
+it.live("settles a POST that uses a valid asynchronous field decoder", () =>
+  Effect.gen(function* () {
+    const page = Route.define({
+      id: "p",
+      load: () => Effect.succeed(0),
+      actions: ({ action }) => ({
+        save: action({ input: Schema.Struct({ text: asyncText }), run: ({ input }) => Effect.succeed(input.text) }),
+      }),
+    })
+    const program = Effect.gen(function* () {
+      const backend = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
+      )
+      const form = new FormData()
+      form.set("intent", "save")
+      form.set("text", "abc")
+      const exit = yield* Effect.exit(router.submit("/", form))
+      return {
+        value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause),
+        status: router.snapshot().actions["/#save"]?.status,
+      }
+    })
+    const observation = yield* Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless)))
+    expect(observation).toEqual({ value: "abc", status: "done" })
+  }),
+)
 
 it("a decoded LoadDefect contains an actual Effect Cause", () => {
   const invalid = Schema.decodeUnknownOption(LoadDefect)({ _tag: "LoadDefect", routeId: "p", cause: "off disk" })
@@ -108,33 +102,33 @@ export function noSchemaActionClaimsANumber() {
   })
 }
 
-it("a no-schema action receives the form's fields, as strings", async () => {
-  const page = Route.define({
-    id: "p",
-    load: () => Effect.succeed(0),
-    actions: ({ action }) => ({
-      save: action({
-        run: ({ input }) => {
-          expectTypeOf(input).toEqualTypeOf<{ readonly [x: string]: string }>()
-          return Effect.succeed(input.amount)
-        },
+it.effect("a no-schema action receives the form's fields, as strings", () =>
+  Effect.gen(function* () {
+    const page = Route.define({
+      id: "p",
+      load: () => Effect.succeed(0),
+      actions: ({ action }) => ({
+        save: action({
+          run: ({ input }) => {
+            expectTypeOf(input).toEqualTypeOf<{ readonly [x: string]: string }>()
+            return Effect.succeed(input.amount)
+          },
+        }),
       }),
-    }),
-  })
-  const program = Effect.gen(function* () {
-    const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-    )
-    const form = new FormData()
-    form.set("intent", "save")
-    form.set("amount", "42")
-    return yield* router.submit("/", form)
-  })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))))).toBe(
-    "42",
-  )
-})
+    })
+    const program = Effect.gen(function* () {
+      const backend = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
+      )
+      const form = new FormData()
+      form.set("intent", "save")
+      form.set("amount", "42")
+      return yield* router.submit("/", form)
+    })
+    expect(yield* Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless)))).toBe("42")
+  }),
+)
 
 class Extra extends Context.Service<Extra, { s: string }>()("Extra") {}
 const servicesNeeded = Schema.String.pipe(

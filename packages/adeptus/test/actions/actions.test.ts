@@ -1,7 +1,7 @@
 import { Data, Effect, Fiber, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import type { RouterService, RoutesOfTree } from "../../src"
@@ -80,12 +80,8 @@ const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<stri
     yield* Effect.sleep("10 millis")
     return yield* body(router, f, memory.entries)
   })
-  const services = storeLayer.pipe(
-    Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.merge(headless),
-    Layer.provideMerge(TestClock.layer()),
-  )
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
+  return Effect.scoped(Effect.provide(program, services))
 }
 
 const form = (fields: Record<string, string>) => {
@@ -99,7 +95,7 @@ const shown = (router: RouterService<R>) => {
 }
 
 describe("actions", () => {
-  it("run without moving the URL or the history, shown at once and kept when made", () =>
+  it.effect("run without moving the URL or the history, shown at once and kept when made", () =>
     run((router, f, entries) =>
       Effect.gen(function* () {
         yield* router.navigate("/notes/1")
@@ -114,9 +110,10 @@ describe("actions", () => {
         expect(router.snapshot().actions["/notes/1#append"]?.status).toBe("done")
         expect(entries()).toEqual(["/", "/notes/1"])
       }),
-    ))
+    ),
+  )
 
-  it("a refused change is taken back, with the action's typed error", () =>
+  it.effect("a refused change is taken back, with the action's typed error", () =>
     run((router, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/notes/1")
@@ -128,9 +125,10 @@ describe("actions", () => {
         expect(failed?.status).toBe("error")
         expect(failed?.error?._tag === "ActionFailed" && failed.error.error).toBeInstanceOf(Refused)
       }),
-    ))
+    ),
+  )
 
-  it("taking back one change leaves another made meanwhile", () =>
+  it.effect("taking back one change leaves another made meanwhile", () =>
     run((router, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/notes/1")
@@ -148,9 +146,10 @@ describe("actions", () => {
         yield* Fiber.join(failing)
         yield* Fiber.join(passing)
       }),
-    ))
+    ),
+  )
 
-  it("what an action names goes old: the list loads again before it is drawn", () =>
+  it.effect("what an action names goes old: the list loads again before it is drawn", () =>
     run((router, f) =>
       Effect.gen(function* () {
         const listLoads = () => f.loads.filter((label) => label === "list").length
@@ -161,9 +160,10 @@ describe("actions", () => {
         expect(listLoads()).toBe(2)
         expect(shown(router)).toEqual(["one+c"])
       }),
-    ))
+    ),
+  )
 
-  it("fields that do not fit the input schema never reach the server", () =>
+  it.effect("fields that do not fit the input schema never reach the server", () =>
     run((router, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/notes/1")
@@ -172,5 +172,6 @@ describe("actions", () => {
         expect(router.snapshot().actions["/notes/1#append"]?.error?._tag).toBe("InvalidActionInput")
         expect(f.server.get(1)).toBe("one")
       }),
-    ))
+    ),
+  )
 })

@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import type { AnyRoute, HrefInput } from "../../src"
 import { WebRouter } from "../../src/web"
@@ -36,17 +36,16 @@ const destinations: ReadonlyArray<readonly [HrefInput<Destination>, string]> = [
   [[home], "/"],
 ]
 
-it("forwards a union of complete link arguments to the selected route's codecs", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      for (const [input, href] of destinations) {
-        expect(tree.href(...input)).toBe(href)
-        expect(addressOf<Destination>(input)).toBe(href)
-        expect(app.hrefResult(...input)).toEqual(Result.succeed(href))
-        expect(yield* app.link(...input)).toBe(href)
-      }
-    }),
-  ))
+it.effect("forwards a union of complete link arguments to the selected route's codecs", () =>
+  Effect.gen(function* () {
+    for (const [input, href] of destinations) {
+      expect(tree.href(...input)).toBe(href)
+      expect(addressOf<Destination>(input)).toBe(href)
+      expect(app.hrefResult(...input)).toEqual(Result.succeed(href))
+      expect(yield* app.link(...input)).toBe(href)
+    }
+  }),
+)
 
 /** Checked by tsc. A route selected at runtime has to travel with its arguments. */
 export function checkHrefCorrelation(
