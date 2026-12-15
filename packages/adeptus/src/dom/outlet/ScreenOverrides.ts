@@ -6,7 +6,13 @@ import { inspectionContext, type Inspection, type RegionOverrideMode } from "../
 import { ScreenInspection } from "./ScreenInspection"
 import { trackOutletCause } from "./OutletCause"
 
-/** Installed by the inspector Layer. Every outlet owns its simulation. */
+/** The services an inspection session is provided as, with the screen overrides the
+ * inspector sets on each outlet (a route's loading or error screen shown on purpose).
+ * Installed by the inspector Layer. Every outlet owns its simulation.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const context = (session: Inspection) => inspectionContext(session).pipe(
   Context.add(ScreenInspection, {
     attach(root, current, preview) {

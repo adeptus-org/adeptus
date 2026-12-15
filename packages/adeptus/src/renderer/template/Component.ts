@@ -83,6 +83,22 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  * Its element stays while it is drawn again, as any element of a template described
  * again does: only what changed of it is written. It draws no resource's region
  * (`ui.stream`), which a page's own template does.
+ *
+ * @since 0.1.0
+ * @category Components
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ *
+ * const Counter = Page.component({ state: () => 0 }, (_props: {}, _services, ui) =>
+ *   ui.el("button", { type: "button", on: { click: () => ui.state.update((n) => n + 1) } },
+ *     `Clicked ${ui.state.value} times`))
+ *
+ * export const home = Page.define({
+ *   path: "/",
+ *   view: (_, ui) => ui.el("main", {}, Counter(ui, {})),
+ * })
+ * ```
  */
 export function component<S, const U extends Uses = {}, F extends Follows<F> = {}, P = {}, N = never, CN = never>(
   spec: { readonly name?: string; readonly uses?: U; readonly state: () => S; readonly follows?: (services: Resolved<U>, props: P) => F },
