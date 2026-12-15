@@ -18,6 +18,11 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Changed
+
+- The starters test with `it.effect` from `@effect/vitest`, which gives each test a `Scope` and Effect's `TestClock` and interrupts it when Vitest cancels it: `src/app.test.ts` and `src/server.test.ts` no longer pipe `Effect.scoped` and `Effect.runPromise`. A new project installs `@effect/vitest` 4.2.1 and `vitest` 5.1.2, the Vitest that Vite+ runs, so both register their tests with one copy. The guides, the `adeptus-verify` skill and the testing pages use it too.
+- Effect is 4.2.1 in the starters, the examples and the packages' own development; the packages still accept `^4.2.0`.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

@@ -21,7 +21,8 @@ const npm = (cwd, ...args) => npmSync(args, { cwd, stdio: "inherit", env: shell(
 const text = (file) => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.
-const clientBudget = 149_600
+// Effect 4.2.1 added about 760 gzipped bytes to the client (149,273 with 4.2.0).
+const clientBudget = 150_200
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

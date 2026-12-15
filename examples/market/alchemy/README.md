@@ -38,4 +38,4 @@ With Alchemy authenticated for Cloudflare, run `npm run deploy -- --stage stagin
 
 To check persistence, note the catalog revision, change the heading and deploy again from the same directory with the same stage. The revision on `/public-demo/` should match the initial value and the `status` field at `/public-demo/_data/list?args=%7B%7D`.
 
-This example pins Alchemy `2.0.0-beta.88`, Effect `4.2.0` and Vite+ Core `8.4.0`. The [package manifest](dependencies.json) uses `overrides` to align Effect with Alchemy because Distilled `1.0.0-rc.23` packages declare Effect `~4.1.7`. The Worker compatibility date matches the version of `workerd` shipped with this Alchemy beta.
+This example pins Alchemy `2.0.0-beta.88`, Effect `4.2.1` and Vite+ Core `8.4.0`. The [package manifest](dependencies.json) uses `overrides` to align Effect with Alchemy because Distilled `1.0.0-rc.23` packages declare Effect `~4.1.7`. The Worker compatibility date matches the version of `workerd` shipped with this Alchemy beta.

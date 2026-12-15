@@ -221,11 +221,14 @@ function manifest(name, template, sources) {
     test: "vp test run",
   }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
+  // Vitest is the one Vite+ runs: @effect/vitest registers its tests with that copy.
   const devDependencies = {
+    "@effect/vitest": "4.2.1",
     "@types/node": "^24.12.0",
     typescript: "7.0.2",
     vite: "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",
+    vitest: "5.1.2",
   }
   if (inspected(template)) {
     devDependencies["@adeptus/devtools"] = range.devtools
@@ -243,7 +246,7 @@ function manifest(name, template, sources) {
     type: "module",
     engines: { node: nodeRange(template) },
     scripts,
-    dependencies: { "@adeptus/core": range.core, effect: "4.2.0" },
+    dependencies: { "@adeptus/core": range.core, effect: "4.2.1" },
     devDependencies,
   }
 }

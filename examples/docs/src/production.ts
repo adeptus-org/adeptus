@@ -507,22 +507,20 @@ curl -i http://127.0.0.1:3000/missing`,
       {
         id: "test-urls",
         title: "Test URLs without loading data",
-        body: 'Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. A route without an `id` is named by its full path pattern, so the map\'s `routeId` is `"/map"`. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.',
+        body: 'Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders. It is an Effect, so the test runs it with `it.effect` from `@effect/vitest`, which works for async codecs too (the starters install it; elsewhere, `npm install -D @effect/vitest vitest@5.1.2`, the Vitest that Vite+ runs). A route without an `id` is named by its full path pattern, so the map\'s `routeId` is `"/map"`. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.',
         file: "test/routes.test.ts",
         code: `import { Effect } from "effect"
-import { expect, test } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 import { app } from "../src/app"
 
-const match = (path: string) =>
-  Effect.runPromise(app.tree.match(new URL(path, "https://trails.test")))
+const match = (path: string) => app.tree.match(new URL(path, "https://trails.test"))
 
-test("the map has a direct URL", async () => {
-  expect(await match("/map")).toMatchObject({
-    _tag: "Matched",
-    routeId: "/map",
-  })
-  expect(await match("/unknown")).toMatchObject({ _tag: "NotFound" })
-})`,
+it.effect("the map has a direct URL", () =>
+  Effect.gen(function* () {
+    expect(yield* match("/map")).toMatchObject({ _tag: "Matched", routeId: "/map" })
+    expect(yield* match("/unknown")).toMatchObject({ _tag: "NotFound" })
+  }),
+)`,
       },
       {
         id: "test-ssr",
@@ -565,13 +563,13 @@ npm exec -- vp test run`,
       {
         id: "test-navigation",
         title: "Test a navigation in memory",
-        body: "`Testing.router(app)` from `@adeptus/core/testing` runs the app's router over a history in memory, with no document, for an app made with `App.define` or `WebRouter.define`. It returns once the first screen is decided; `{ url }` starts it elsewhere and `{ services }`, a Layer, gives what the pages read. Fork the navigation, move Effect's `TestClock`, and read `router.state` in between: during a `when-ready` navigation the origin stays on screen and `state.origin.phase` is `\"pending\"`. The router closes with the test's scope. The [Quick start](/docs/quick-start#first-test) project ships the simpler version of this test.",
+        body: "`Testing.router(app)` from `@adeptus/core/testing` runs the app's router over a history in memory, with no document, for an app made with `App.define` or `WebRouter.define`. It returns once the first screen is decided; `{ url }` starts it elsewhere and `{ services }`, a Layer, gives what the pages read. Write the test with `it.effect` from `@effect/vitest`, which gives it a Scope and Effect's `TestClock` (the starters install it). Fork the navigation, move the clock, and read `router.state` in between: during a `when-ready` navigation the origin stays on screen and `state.origin.phase` is `\"pending\"`. The router closes with the test's scope. The [Quick start](/docs/quick-start#first-test) project ships the simpler version of this test.",
         file: "test/navigation.test.ts",
         code: `import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { expect, test } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 
 const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
 const trail = Page.define({
@@ -582,8 +580,9 @@ const trail = Page.define({
 })
 const app = App.define({ pages: [home, trail] })
 
-test("keeps the list until the notes arrive", () =>
-  Effect.runPromise(Effect.gen(function* () {
+// it.effect gives the test a Scope and a TestClock.
+it.effect("keeps the list until the notes arrive", () =>
+  Effect.gen(function* () {
     const router = yield* Testing.router(app)
     const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
     yield* TestClock.adjust("500 millis")
@@ -592,7 +591,8 @@ test("keeps the list until the notes arrive", () =>
     yield* TestClock.adjust("500 millis")
     yield* Fiber.join(task)
     expect((yield* router.state).screen.href).toBe("/trails/Calima")
-  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))`,
+  }),
+)`,
       },
       {
         id: "test-server-entry",
@@ -603,9 +603,9 @@ test("keeps the list until the notes arrive", () =>
         code: `import { Effect, Schema } from "effect"
 import { FormAction } from "@adeptus/core"
 import { ServerActions } from "@adeptus/core/server"
-import { Testing, type TestServer } from "@adeptus/core/testing"
+import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { expect, test } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 
 const rename = FormAction.define({
   input: Schema.Struct({
@@ -628,31 +628,32 @@ const actions = ServerActions.forPage(editor, {
   rename: ({ input }) => Effect.succeed(input.title),
 }, { rename: { redirect: "/edit" } })
 
-const run = <A>(body: (server: TestServer) => Effect.Effect<A>) =>
-  Effect.runPromise(
-    Effect.flatMap(Testing.server(app, { actions }), body).pipe(Effect.scoped),
-  )
-
-test("renders the editor", () =>
-  run((server) => Effect.gen(function* () {
+it.effect("renders the editor", () =>
+  Effect.gen(function* () {
+    const server = yield* Testing.server(app, { actions })
     const response = yield* server.fetch("/edit")
     expect(response.status).toBe(200)
     expect(yield* Effect.promise(() => response.text())).toContain("<h1>Edit</h1>")
-  })))
+  }),
+)
 
-test("saves a native post and redirects", () =>
-  run((server) => Effect.gen(function* () {
+it.effect("saves a native post and redirects", () =>
+  Effect.gen(function* () {
+    const server = yield* Testing.server(app, { actions })
     const response = yield* server.submit("/edit", "rename", { title: " Atlas " })
     expect(response.status).toBe(303)
     expect(response.headers.get("location")).toBe("/edit")
-  })))
+  }),
+)
 
-test("refuses a blank title", () =>
-  run((server) => Effect.gen(function* () {
+it.effect("refuses a blank title", () =>
+  Effect.gen(function* () {
+    const server = yield* Testing.server(app, { actions })
     const response = yield* server.submit("/edit", "rename", { title: "  " })
     expect(response.status).toBe(422)
     yield* Effect.promise(async () => response.body?.cancel())
-  })))`,
+  }),
+)`,
       },
       {
         id: "check-hydration",
