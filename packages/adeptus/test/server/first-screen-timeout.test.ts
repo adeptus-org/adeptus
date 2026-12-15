@@ -1,5 +1,6 @@
 // A blocking loader cannot hold a document's connection and services forever.
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { expect, it, vi } from "vitest"
 import { Route } from "../../src"
 import { ServerRouter } from "../../src/server"
@@ -31,6 +32,15 @@ const shell = DocumentShell.layerDom({
   parse: (html) => parseHTML(html),
 })
 
+/** Lets the other fibers run until `done` holds: the test's own clock does not move. */
+const settled = (done: () => boolean) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < 1_000 && !done(); turn++) yield* Effect.yieldNow
+    return done()
+  })
+
+// The deadline is on the app's clock: the test moves it once the loader has started, so a
+// busy machine neither misses the start nor stretches the wait.
 it("answers 504 when the first screen misses its deadline, and releases the request", async () => {
   const released = vi.fn()
   const handle = served(
@@ -41,11 +51,18 @@ it("answers 504 when the first screen misses its deadline, and releases the requ
     shell,
   )
   const response = await Effect.runPromise(
-    handle(new Request("https://app.test/slow")).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+    Effect.gen(function* () {
+      const answer = yield* Effect.forkChild(handle(new Request("https://app.test/slow")))
+      expect(yield* settled(() => started.mock.calls.length > 0)).toBe(true)
+      yield* TestClock.adjust("299 millis")
+      expect(answer.pollUnsafe()).toBeUndefined()
+      yield* TestClock.adjust("1 millis")
+      return yield* Fiber.join(answer)
+    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, TestClock.layer()))),
   )
   expect(response.status).toBe(504)
   expect(started).toHaveBeenCalledOnce()
   // The store interrupts its loads without waiting for them to unwind.
-  await vi.waitFor(() => expect(interrupted).toHaveBeenCalled())
-  expect(released).toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(interrupted).toHaveBeenCalled(), { timeout: 5_000 })
+  await vi.waitFor(() => expect(released).toHaveBeenCalledOnce(), { timeout: 5_000 })
 })
