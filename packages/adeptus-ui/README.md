@@ -112,7 +112,7 @@ Each part draws a fixed element that matches its role, listed below. A part with
 
 ## Every control and its parts
 
-Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so.
+Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so. A part inside another part of the same control takes the props it shares with it from that part, as the SDK's adapters do: an accordion's header, trigger and panel take the `value` of the item they sit in, a toast's title and close button take the toast's id, and a tree item takes the item around it as its `parent`. A prop given in `slotProps` wins.
 
 | Control | Parts |
 | --- | --- |

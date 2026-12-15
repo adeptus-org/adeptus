@@ -1,0 +1,115 @@
+import { Effect, Predicate, type Scope } from "effect"
+import type { Page } from "@adeptus/core/web"
+import { describe, expect, it } from "vitest"
+import { Accordion, Toast, Tree } from "../src/index"
+
+type Drawn = {
+  readonly _tag: string
+  readonly tag?: string
+  readonly attrs?: Readonly<Record<string, unknown>>
+  readonly children?: ReadonlyArray<unknown>
+}
+// A template UI that keeps the elements a part asks for, as the renderer would get them.
+const recorder = {
+  el: (tag: string, attrs: Readonly<Record<string, unknown>>, ...children: ReadonlyArray<unknown>) =>
+    ({ _tag: "Element", tag, attrs, children }),
+  when: (present: boolean, draw: () => unknown) => present ? draw() : { _tag: "Fragment", children: [] },
+} as unknown as Page.TemplateUI
+
+const isDrawn = (value: unknown): value is Drawn => Predicate.hasProperty(value, "_tag")
+
+/** Every element drawn for a slot, such as `accordion-trigger`, in document order. */
+const slotted = (node: unknown, slot: string): ReadonlyArray<Drawn> => {
+  if (!isDrawn(node)) return []
+  const own = node.attrs?.["data-slot"] === slot ? [node] : []
+  return [...own, ...(node.children ?? []).flatMap(child => slotted(child, slot))]
+}
+
+/** What the server writes of an element: its tag and its text attributes. */
+const markup = (node: Drawn | undefined) => node && ({
+  tag: node.tag,
+  attrs: Object.fromEntries(Object.entries(node.attrs ?? {}).filter(([, value]) => typeof value === "string")),
+})
+
+describe("props a part takes from the part it sits in", () => {
+  // A part drawn before the part it sits in, as children are, reads that part's state from
+  // the draw before: the second draw of the same handle is what the page shows.
+  const settled = <H>(make: Effect.Effect<H, never, Scope.Scope>, draw: (handle: H) => unknown) =>
+    Effect.map(make, handle => [draw(handle), draw(handle)][1])
+
+  it("gives an accordion item's value to its header, trigger and panel", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const draw = (explicit: boolean) => settled(Accordion.make({ id: "faq", defaultValue: ["shipping"] }), faq => {
+        const value = explicit ? { slotProps: { value: "shipping" } } : {}
+        return faq.render({}, () =>
+          Accordion.Root(recorder, faq, {},
+            Accordion.Item(recorder, faq, { slotProps: { value: "shipping" } },
+              Accordion.Header(recorder, faq, value, Accordion.Trigger(recorder, faq, value, "Shipping")),
+              Accordion.Panel(recorder, faq, value, "Orders ship within two days."))))
+      })
+      const inherited = yield* draw(false)
+      const given = yield* draw(true)
+      for (const slot of ["accordion-header", "accordion-trigger", "accordion-panel"]) {
+        expect(slotted(inherited, slot).map(markup)).toEqual(slotted(given, slot).map(markup))
+      }
+      expect(markup(slotted(inherited, "accordion-trigger")[0])?.attrs["aria-expanded"]).toBe("true")
+      expect(slotted(inherited, "accordion-panel")).toHaveLength(1)
+    }))))
+
+  it("gives a toast's id to its title and close button", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const draw = (explicit: boolean) => settled(Toast.make({ id: "toasts" }), toasts =>
+        toasts.render({}, () =>
+          Toast.Root(recorder, toasts, { slotProps: { id: "saved" } },
+            Toast.Title(recorder, toasts, explicit ? { slotProps: { id: "saved" } } : {}, "Saved"),
+            Toast.Close(recorder, toasts, explicit ? { slotProps: { toast: "saved" } } : {}, "Dismiss"))))
+      const inherited = yield* draw(false)
+      const given = yield* draw(true)
+      for (const slot of ["toast-title", "toast-close"]) {
+        expect(slotted(given, slot)).toHaveLength(1)
+        expect(slotted(inherited, slot).map(markup)).toEqual(slotted(given, slot).map(markup))
+      }
+    }))))
+
+  it("gives a tree item's value to its label and to the items nested in it", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const draw = (explicit: boolean) => settled(Tree.make({ id: "files", defaultExpanded: ["src"] }), files =>
+        files.render({}, () =>
+          Tree.Root(recorder, files, { attrs: { "aria-label": "Files" } },
+            Tree.Item(recorder, files, { slotProps: { value: "src", branch: true } },
+              Tree.Label(recorder, files, explicit ? { slotProps: { value: "src" } } : {}, "src"),
+              Tree.Group(recorder, files, explicit ? { slotProps: { value: "src" } } : {},
+                Tree.Item(recorder, files, { slotProps: explicit ? { value: "main.ts", parent: "src" } : { value: "main.ts" } },
+                  Tree.Label(recorder, files, explicit ? { slotProps: { value: "main.ts" } } : {}, "main.ts")))))))
+      const inherited = yield* draw(false)
+      const given = yield* draw(true)
+      // The tab stop goes to the item drawn first. Given its parent by hand, the nested item
+      // is drawn before the one around it; waiting for its parent, it is drawn after.
+      const placed = (node: Drawn | undefined) => {
+        const { tabindex: _, ...attrs } = markup(node)?.attrs ?? {}
+        return attrs
+      }
+      for (const slot of ["tree-item", "tree-label", "tree-group"]) {
+        expect(slotted(inherited, slot).map(placed)).toEqual(slotted(given, slot).map(placed))
+      }
+      expect(slotted(inherited, "tree-item").map(item => [item.attrs?.["aria-level"], item.attrs?.tabindex]))
+        .toEqual([["1", "0"], ["2", "-1"]])
+    }))))
+
+  it("keeps a prop the author gives over the one the part sits in", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const faq = yield* Accordion.make({ id: "faq", defaultValue: ["returns"] })
+      const drawn = faq.render({}, () =>
+        Accordion.Item(recorder, faq, { slotProps: { value: "shipping" } },
+          Accordion.Trigger(recorder, faq, { slotProps: { value: "returns" } }, "Returns")))
+      expect(markup(slotted(drawn, "accordion-trigger")[0])?.attrs["aria-expanded"]).toBe("true")
+    }))))
+
+  it("draws a part no part around it gives a prop to with the props it has", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const faq = yield* Accordion.make({ id: "faq" })
+      const drawn = faq.render({}, () => recorder.el("div", {}, Accordion.Trigger(recorder, faq, {}, "Alone")))
+      expect(slotted(drawn, "accordion-trigger").map(trigger => [trigger.tag, trigger.attrs?.["aria-expanded"]]))
+        .toEqual([["button", "false"]])
+    }))))
+})

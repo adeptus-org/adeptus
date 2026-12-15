@@ -169,11 +169,12 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  * Toasts: short messages in a region of the screen, shown from any Effect.
  *
  * Draw the region once with `Toast.make` and its parts: `Region` takes `role="region"` while
- * it has toasts, `List` holds one `Root` per toast, and `Title`, `Description`, `Action`,
- * `Close` and `Progress` belong to a toast, so pass them its id, as the example does. Read the
- * toasts to draw with `readPartState(handle, "region")`. `Toast.success("Saved")`,
- * `Toast.error(...)` and the other functions show toasts on the shared queue, and
- * `Toast.track` follows an Effect from a loading toast to its outcome. It has no form input.
+ * it has toasts, and `List` holds one `Root` per toast, drawn with the toast's id. `Title`,
+ * `Description`, `Action` and `Close` take that id from the `Root` they sit in, and
+ * `Progress` takes it in its `slotProps`. Read the toasts to draw with
+ * `readPartState(handle, "region")`. `Toast.success("Saved")`, `Toast.error(...)` and the other
+ * functions show toasts on the shared queue, and `Toast.track` follows an Effect from a
+ * loading toast to its outcome. It has no form input.
  *
  * @example
  * ```ts
@@ -195,8 +196,8 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  *     Toast.List(ui, toasts, {},
  *       ...readPartState(toasts, "region").toasts.map(({ toast }) =>
  *         Toast.Root(ui, toasts, { slotProps: { id: toast.id } },
- *           Toast.Title(ui, toasts, { slotProps: { id: toast.id } }, String(toast.title ?? "")),
- *           Toast.Close(ui, toasts, { slotProps: { toast: toast.id } }, "Dismiss")))))))
+ *           Toast.Title(ui, toasts, {}, String(toast.title ?? "")),
+ *           Toast.Close(ui, toasts, {}, "Dismiss")))))))
  *
  * export const save = (write: Effect.Effect<void, string>) =>
  *   write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))

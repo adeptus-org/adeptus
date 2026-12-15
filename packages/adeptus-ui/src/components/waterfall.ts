@@ -29,8 +29,8 @@ const waterfallParts = createParts(waterfall, {
  *
  * Follows the WAI-ARIA treegrid pattern from `@ui-sdk/core`: `Root` has `role="treegrid"`,
  * each `Row` is a `row` with a `RowHeader`, and each `Bar` is a `gridcell` labelled with its
- * start and duration. Pass the row's `value` to its parts. `@ui-sdk/core` marks this control
- * experimental. It has no form input of its own.
+ * start and duration. The parts inside a row take its `value` from it. `@ui-sdk/core` marks
+ * this control experimental. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -49,8 +49,8 @@ const waterfallParts = createParts(waterfall, {
  *   const { trace } = ui.state.value
  *   return trace.render({}, () => Waterfall.Root(ui, trace, { attrs: { "aria-label": "Trace" } },
  *     ...["request", "query"].map(value => Waterfall.Row(ui, trace, { slotProps: { value } },
- *       Waterfall.RowHeader(ui, trace, { slotProps: { value } }, value),
- *       Waterfall.Bar(ui, trace, { slotProps: { value } })))))
+ *       Waterfall.RowHeader(ui, trace, {}, value),
+ *       Waterfall.Bar(ui, trace, {})))))
  * })
  * ```
  *

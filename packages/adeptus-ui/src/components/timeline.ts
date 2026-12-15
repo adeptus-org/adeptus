@@ -24,8 +24,8 @@ const timelineParts = createParts(timeline, {
  * A list of events in order, each with a marker, a title and a time.
  *
  * `Root` has `role="list"` and each `Item` is a `listitem` labelled by its `Title` and
- * described by its `Time`. Pass the item's `value` to each of its parts. It has no form input
- * of its own.
+ * described by its `Time`. The parts inside an item take its `value` from it. It has no form
+ * input of its own.
  *
  * @example
  * ```ts
@@ -43,9 +43,9 @@ const timelineParts = createParts(timeline, {
  *   const { timeline } = ui.state.value
  *   return timeline.render({}, () => Timeline.Root(ui, timeline, { attrs: { "aria-label": "Shipment" } },
  *     ...events.map(({ id, title, time }) => Timeline.Item(ui, timeline, { slotProps: { value: id } },
- *       Timeline.Marker(ui, timeline, { slotProps: { value: id } }),
- *       Timeline.Title(ui, timeline, { slotProps: { value: id } }, title),
- *       Timeline.Time(ui, timeline, { slotProps: { value: id } }, time)))))
+ *       Timeline.Marker(ui, timeline, {}),
+ *       Timeline.Title(ui, timeline, {}, title),
+ *       Timeline.Time(ui, timeline, {}, time)))))
  * })
  * ```
  *

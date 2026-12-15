@@ -3,13 +3,15 @@ import type { Page } from "@adeptus/core/web"
 import { describe, expect, it } from "vitest"
 import * as UI from "../src/index"
 
-type Drawn = { readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
+// An absent part draws an empty fragment, with no tag or attributes.
+type Drawn = { readonly _tag?: string; readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
 
 // A template UI that records the element a part asks for instead of building it.
 const recorder = {
-  el: (tag: string, attrs: Readonly<Record<string, unknown>>): Drawn => ({ tag, attrs }),
-  when: (present: boolean, draw: () => Drawn) => present ? draw() : undefined,
+  el: (tag: string, attrs: Readonly<Record<string, unknown>>, ...children: ReadonlyArray<unknown>) => ({ _tag: "Element", tag, attrs, children }),
+  when: (present: boolean, draw: () => Drawn) => present ? draw() : { _tag: "Fragment", children: [] },
 } as unknown as Page.TemplateUI
+const shown = (drawn: Drawn | undefined): drawn is Drawn => drawn !== undefined && drawn._tag !== "Fragment"
 
 type PartFn = (ui: Page.TemplateUI, handle: unknown) => Drawn | undefined
 type Component = {
@@ -79,7 +81,7 @@ describe("part tags", () => {
         Object.keys(component).filter(key => /^[A-Z]/.test(key)),
         part => Effect.map(
           Effect.exit(draw(component, part)),
-          exit => exit._tag === "Success" && exit.value !== undefined && "inputmode" in exit.value.attrs
+          exit => exit._tag === "Success" && shown(exit.value) && "inputmode" in exit.value.attrs
             ? [{ part: `${name}.${part}`, tag: exit.value.tag }]
             : [],
         ),
@@ -110,7 +112,7 @@ describe("part catalog", () => {
         Effect.flatMap(exit => exit._tag === "Success" ? Effect.succeed(exit) : Effect.exit(drawWith(component, part, { value: "a", index: 0 }))),
         Effect.map(exit =>
           exit._tag === "Failure" ? `${part}: needs its slot props`
-            : exit.value === undefined ? `${part}: absent until shown`
+            : !shown(exit.value) ? `${part}: absent until shown`
             : [`${part}: <${exit.value.tag}>`, ...aria(exit.value.attrs)].join(" ")),
       )))
     expect(catalog).toMatchSnapshot()
