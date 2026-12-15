@@ -40,12 +40,16 @@ async function exercise(project, template, mode) {
     const doc = await page.goto(origin + deep)
     assert.equal(doc.status(), 200)
     if (template !== "spa") {
-      const html = await doc.text()
+      // The page may reload right away (Vite optimizing dependencies on a first visit),
+      // which drops the navigation's body: ask the server for the document itself.
+      const fetched = await page.request.get(origin + deep)
+      const html = await fetched.text()
       assert.match(html, /<h1[^>]*>Notes for Calima<\/h1>/)
       assert.match(html, /<title>Notes for Calima<\/title>/)
       if (site && mode === "preview") assert.doesNotMatch(html, /<script\b|router-state/)
       if (!site && mode === "preview") {
-        const csp = doc.headers()["content-security-policy"]
+        // The nonce is per response: the one that sent this HTML.
+        const csp = fetched.headers()["content-security-policy"]
         const nonce = /'nonce-([^']+)'/.exec(csp)?.[1]
         assert.ok(nonce && html.includes('nonce="' + nonce + '"'), "Expected the nonce of " + csp + " in the document")
         const head = await page.request.head(origin + deep)
