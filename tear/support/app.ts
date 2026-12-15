@@ -61,7 +61,7 @@ export const routeTree = (held: ReturnType<typeof holder>) => {
 }
 
 export const services = Store.layer.pipe(
-  Layer.provideMerge(Store.ports(Caches.layer)),
+  Layer.provideMerge(Store.ports(Caches.over(Caches.keyValueStorage))),
   Layer.provideMerge(KeyValueStore.layerMemory),
   Layer.merge(headless),
 )

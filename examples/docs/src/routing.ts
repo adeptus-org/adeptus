@@ -589,8 +589,15 @@ export const ProjectList = Query.define("projects/List", {
               "Lives for one browser mount or a single SSR request, and lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })` sets that time). Memory stays bounded in a long session.",
             ],
             ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
-            ["`Cache.localStorage`", "Shared across tabs on the same origin."],
+            [
+              "`Cache.localStorage`",
+              "Shared across tabs on the same origin. A tab lets go of what another tab wrote since and reads that tab's answer.",
+            ],
             ["`Cache.storage(layer)`", "Plugs in any custom Effect `KeyValueStore` layer."],
+            [
+              "`Cache.over(storage)`",
+              "Keeps answers in a `CacheStorage` of your own: `get`, `set` and `remove` of text by key, and the keys another writer changed.",
+            ],
           ],
         },
         callout: {

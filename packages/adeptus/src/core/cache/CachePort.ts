@@ -1,6 +1,8 @@
-/** The cache port: what a router asks of where it keeps answers, and what a load
- * brings back to it. Its implementations (`CacheNone`, `@adeptus/core/cache`) and the
- * store read it; the facade `Cache` adds the default layer. */
+/** The `Cache` service: what a router asks of where it keeps answers, and what a load
+ * brings back to it. The framework implements it, twice: `CacheNone`, which keeps
+ * nothing, and `@adeptus/core/cache`'s, which keeps what it may in memory and in a
+ * `CacheStorage`, the port an adapter implements. The store reads it; the facade
+ * `Cache` adds the default layer. */
 import { Context } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
 import type { CacheKey } from "./CacheKey"
@@ -67,11 +69,6 @@ export interface CacheSession {
   readonly reading: (key: string, by: 1 | -1) => Effect.Effect<void>
 }
 
-/**
- * The cache the router reads through, as a port: what it retains of each key, what a
- * load commits to it, what makes its keys old and who hears of it, by session. Its
- * implementations say what it keeps (`Store.layerMemory`: memory and a storage).
- */
 /**
  * Read-only snapshot of a single cache entry for devtools and diagnostics.
  *
@@ -168,24 +165,27 @@ export interface CacheEvents {
   readonly retainWhile: (holds: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
 }
 
-/** The cache port: its four faces, one service. An adapter (`@adeptus/core/cache`)
- * implements all of them; code that needs one face is typed by that face alone.
+/** What the `Cache` service does: its four faces, one service, which the framework
+ * implements over a `CacheStorage`. Code that needs one face is typed by that face
+ * alone.
  *
  * @since 0.2.0
  * @category Cache
  */
-export interface CachePort extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
+export interface CacheOperations extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
 
 /**
- * The router's cache: the service an adapter implements and the store reads through.
+ * The router's cache: the service the store reads through. The framework builds it
+ * (`Cache.none`, `Cache.memory`, `Cache.over(storage)` of `@adeptus/core/cache`); an
+ * adapter implements the storage under it, `CacheStorage`.
  *
  * @since 0.2.0
  * @category Cache
  */
-export class Cache extends /*#__PURE__*/ Context.Service<Cache, CachePort>()("adeptus/Cache") {}
+export class Cache extends /*#__PURE__*/ Context.Service<Cache, CacheOperations>()("adeptus/Cache") {}
 
 /**
- * What a cache adapter implements: the `Cache` service's shape.
+ * The `Cache` service's shape.
  *
  * @since 0.2.0
  * @category Cache

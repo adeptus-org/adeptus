@@ -2,12 +2,14 @@
 // later document, so the value and its version leave the storage under memory too.
 import { Effect, Layer, Schema } from "effect"
 import type { Duration } from "effect"
-import { KeyValueStore, Persistence } from "effect/persistence"
+import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query } from "../../src"
 import * as Cache from "../../src/cache"
 import * as Memory from "../../src/cache/Memory"
+import * as KeyValue from "../../src/cache/storage/KeyValue"
+import { CacheStorage } from "../../src/core/cache/CacheStorage"
 import type { Retention } from "../../src/cache/session/Inputs"
 import * as Loads from "../../src/core/loads/Loads"
 import * as Store from "../../src/core/store/Store"
@@ -27,17 +29,18 @@ const storedAfter = (retention: Retention) =>
     Effect.gen(function* () {
       const kvs = yield* KeyValueStore.KeyValueStore
       const loads = yield* Loads.make
-      const cache = yield* Memory.make(() => loads.current(), retention)
+      const cache = yield* Memory.make(() => loads.current(), retention).pipe(
+        Effect.provideServiceEffect(
+          CacheStorage,
+          Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),
+        ),
+      )
       const Entry = entry({ fetches: 0 })
       yield* Entry.get({}).pipe(Effect.provide(Store.context(Store.over(cache, loads))))
       const read = yield* kvs.size
       yield* TestClock.adjust(retention.idleMillis * 2)
       return { read, idle: yield* kvs.size }
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory))),
-      Effect.provide(TestClock.layer()),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())),
   )
 
 it("over a storage that is only memory, an idle entry leaves the storage too", async () => {

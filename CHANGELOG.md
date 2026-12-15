@@ -45,6 +45,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Changed
 
+- A cache adapter implements `CacheStorage` from `@adeptus/core/cache`, a storage port of four members: `get`, `set` and `remove` of text by `DataKey`, all Effects that fail with `CacheStorageError`, and `changes`, a `Stream` of the keys another writer changed. Versions, locks, read contracts, expiry and retention are the framework's, layered over it, the same for every storage. Put the framework's cache on a storage with `Cache.over(storageLayer)`; `Cache.memoryStorage` and `Cache.keyValueStorage` (over any Effect `KeyValueStore`) are the bundled adapters, and `Cache.storage(kvLayer)` keeps working. `Cache.layer` now needs a `CacheStorage` instead of a `KeyValueStore`: write `Cache.over(Cache.keyValueStorage)`. `Cache.make` no longer needs `Persistence`.
+- `Cache.localStorage` and `Cache.localStorageOf(window)` hear the `storage` events of the other tabs: memory lets go of a value another tab wrote since, and the next read finds what that tab kept.
 - `router.navigate` and `nav.go` use `history: "auto"` by default: the current entry is replaced when the address is the one on display. An address that cannot be read fails with `InvalidHref` instead of `NavigationAborted`.
 - Interrupting `router.navigate` (a timeout, an ended fiber) gives the navigation up while it is being decided, as Stop does. A committed navigation goes on.
 - A load nobody waits for any more goes on for a grace period, which a returning reader joins, and is then interrupted, aborting its `signal`. An interrupted `Query.define` read with no other reader ends its fetch.
@@ -93,6 +95,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Removed
 
+- The wide cache port from `@adeptus/core/cache`: `CachePort`, `CacheShape`, `CacheReads`, `CacheWrites`, `CacheHydration`, `CacheEvents`, `CacheSession`, `CacheEntrySnapshot`, `Landed`, `Landing`, `Lookup`, `VersionedRead`, `contractOf`, `decodeWith` and `ownerOfRead`. `Cache.Cache` stays as the service the framework builds; implement `CacheStorage` instead of the `Cache` service.
 - The `@adeptus/core/http` entry: its helpers are `Query.fromHttpApi` and `Query.withFetchOptions`.
 - The unused `basePath` option of the DevTools bridge.
 - The DevTools panel internals from `@adeptus/devtools`'s public entry (`Panel`, `DevtoolsStore`, `Timeline`, `Selection`, `Lab`, `Overhead`, `Commands`, `Controls`, `Channel`, `Bridge`, `Picker`, `Rows`, `Trace`, `Diagnostics`, `WebMcp`). The entry keeps `Devtools`, `Http`, `Transport`, `noopTransport`, `BridgeProtocol`, `ChannelProtocol`, `Popout` and `RunViewer`.

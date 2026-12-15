@@ -27,4 +27,4 @@ export const layerMemory: Layer.Layer<Store.Store | Cache | Loads> = Store.layer
 
 /** The same over the `KeyValueStore` provided. */
 export const storeLayer: Layer.Layer<Store.Store | Cache | Loads, never, KeyValueStore.KeyValueStore> =
-  Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.layer)))
+  Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.over(Caches.keyValueStorage))))

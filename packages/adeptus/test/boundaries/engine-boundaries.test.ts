@@ -47,7 +47,7 @@ describe("the router's engine", () => {
 
 describe("a session's cache", () => {
   const session = join(src, "cache/session")
-  const pieces = new Set([...piecesIn(session), join(src, "cache/Persistence.ts")])
+  const pieces = piecesIn(session)
   const roots = new Set([join(session, "Generation.ts")])
 
   it("knows the session's pieces", () => {

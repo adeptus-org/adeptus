@@ -1,6 +1,6 @@
 import { Boolean as Bool, Effect, HashMap, Layer, Ref, Schedule, Scope } from "effect"
 import { DataKey } from "../../core/Ids"
-import { SessionStorage } from "../Persistence"
+import { SessionStorage } from "./Durable"
 import { observing, retainedInputs, visibleReads } from "./Dependencies"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"

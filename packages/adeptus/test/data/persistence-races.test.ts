@@ -1,15 +1,11 @@
 import { Deferred, Effect, Fiber, Option, Schema, Scope } from "effect"
-import { KeyValueStore, Persistence } from "effect/persistence"
+import { KeyValueStore } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Store } from "../../src/advanced"
 import * as Caches from "../../src/cache"
 
-const run = <A>(
-  program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
-) =>
-  Effect.runPromise(
-    Effect.scoped(program.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))),
-  )
+const run = <A>(program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
+  Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(KeyValueStore.layerMemory))))
 const key = Store.key("lesson", Schema.String)
 const opts = { staleMillis: 5_000, force: false, schema: Schema.String }
 
@@ -49,20 +45,23 @@ it("a slow persistence read cannot restore data over a later cache.set", () =>
     Effect.gen(function* () {
       const previous = yield* Caches.make
       yield* previous.read(key.name, { ...opts, load: Effect.succeed("disk v1") })
-      const underlying = yield* Persistence.Persistence
+      const kv = yield* KeyValueStore.KeyValueStore
       const captured = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      const slow = Persistence.Persistence.of({
-        make: (options) =>
-          Effect.map(underlying.make(options), (store) => ({
-            ...store,
-            get: (req) =>
-              store
-                .get(req)
-                .pipe(Effect.tap(() => Effect.andThen(Deferred.succeed(captured, undefined), Deferred.await(release)))),
-          })),
+      let armed = true
+      // The first read of the value the storage kept answers only once the test lets it.
+      const slow = KeyValueStore.KeyValueStore.of({
+        ...kv,
+        get: (name) =>
+          kv.get(name).pipe(
+            Effect.tap(() => {
+              if (!armed || name !== "adeptus:lesson") return Effect.void
+              armed = false
+              return Effect.andThen(Deferred.succeed(captured, undefined), Deferred.await(release))
+            }),
+          ),
       })
-      const cache = yield* Caches.make.pipe(Effect.provideService(Persistence.Persistence, slow))
+      const cache = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, slow))
       const read = yield* Effect.forkChild(cache.read(key.name, { ...opts, load: Effect.succeed("network") }))
       yield* Deferred.await(captured)
       yield* cache.set(key, "edit v2")
