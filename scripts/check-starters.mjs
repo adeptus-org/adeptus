@@ -14,6 +14,24 @@ import { packRelease, releaseArchives } from "./pack-release.mjs"
 const sandbox = await mkdtemp(join(tmpdir(), "adeptus-starters-"))
 const browser = await chromium.launch()
 const install = ["install", "--prefer-offline", "--no-fund", "--no-audit"]
+
+/** Where a project has Vitest installed: every node_modules/vitest under its tree. */
+const vitestCopies = (project) => {
+  const found = []
+  // A folder that holds packages: a node_modules, or a scope (@name) inside one.
+  const holdsPackages = (rel) => rel.endsWith("node_modules") || /node_modules\/@[^/]+$/.test(rel)
+  const visit = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const path = rel === "" ? entry.name : rel + "/" + entry.name
+      if (entry.name === "vitest" && rel.endsWith("node_modules")) found.push(path)
+      // Into a node_modules, and from one into its packages and scopes; not their files.
+      else if (entry.name === "node_modules" || holdsPackages(rel)) visit(join(dir, entry.name), path)
+    }
+  }
+  visit(project, "")
+  return found.sort()
+}
 // A dev server started in this process sets NODE_ENV=development. Run each npm
 // script with the environment a user's shell would give it.
 const shell = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_ENV"))
@@ -361,6 +379,7 @@ try {
     assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
     const manifest = JSON.parse(await text(join(project, "package.json")))
     assert.match(manifest.engines.node, /^\^22\./)
+    assert.deepEqual(manifest.overrides, { vite: "$vite", vitest: "$vitest" })
     const inspected = template === "app" || template === "spa" || template === "cloudflare"
     assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)
     assert.equal(readdirSync(project).includes(".mcp.json"), inspected)
@@ -375,6 +394,9 @@ try {
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
+    // One Vitest in the whole tree: @effect/vitest declares its tests with the copy it
+    // imports, and `vp test` runs the one Vite+ depends on.
+    assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])
     npm(project, "run", "typecheck")
     npm(project, "test")
     if (template !== "cloudflare") await exercise(project, template, "dev")

@@ -88,6 +88,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- A new project's tests run on Windows: its `package.json` overrides `vite` and `vitest` with the versions it declares, so npm installs one Vitest and the tests `@effect/vitest` declares are the ones `vp test` runs. On Windows npm could install a second copy for Vite+, and `npm test` failed with "Vitest failed to find the current suite".
 - A component or a view that follows `RouterStatus` is drawn in the same step as the screen: by the time `navigate` or `submit` resolves, the current page, a link's state and an action's status are drawn with the page, never a frame after it. They were drawn on the scheduler's next turn, so code reading the document after `navigate` saw the old status and the browser could paint one frame where the page was new and its navigation bar was not. A listener that throws is reported and does not stop the navigation.
 - The cache hears a change another writer makes to its storage right after the cache is made. The session listened on a fiber of its own that had not run yet, so a change made before that fiber's first turn was missed and the cache kept serving its old copy. A storage's `changes` now starts listening when it runs.
 - `send` from `@adeptus/core/node` settles when the reader leaves while a body streams: it cancels the body and resolves. It stayed pending for good, holding the response's stream, and on Node 24 left an unhandled `ERR_STREAM_PREMATURE_CLOSE` rejection that ends the process. It still rejects when the body itself fails.
