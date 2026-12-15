@@ -2,22 +2,16 @@
 import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query } from "../../src"
 import { Store } from "../../src/advanced"
 import { storeLayer } from "../support/defaults"
 
-const run = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports>) =>
-  Effect.runPromise(
-    body.pipe(
-      Effect.provide(
-        storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer())),
-      ),
-    ),
-  )
+const withStore = <A>(body: Effect.Effect<A, unknown, Store.Store | Store.Ports>) =>
+  body.pipe(Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))))
 
 describe("Query", () => {
-  it("arguments the schema cannot encode fail, typed, before the store is read, written or made old", () => {
+  it.effect("arguments the schema cannot encode fail, typed, before the store is read, written or made old", () => {
     let fetches = 0
     // A fraction: the type says number, the schema's check says between 0 and 1.
     class Ratio extends Query.Service<Ratio>()("test/query/Ratio", {
@@ -27,7 +21,7 @@ describe("Query", () => {
     }) {
       static readonly layer = this.toLayer(({ n }) => Effect.sync(() => (fetches++, n)))
     }
-    return run(
+    return withStore(
       Effect.gen(function* () {
         const one = yield* Effect.flip(Ratio.get({ n: 2 }))
         const two = yield* Effect.flip(Ratio.get({ n: 3 }))
@@ -42,7 +36,7 @@ describe("Query", () => {
     )
   })
 
-  it("invalidates the undefined argument without expiring another fresh entry", () => {
+  it.effect("invalidates the undefined argument without expiring another fresh entry", () => {
     let reads = 0
     const item = Query.define("test/query/OptionalInput", {
       args: Schema.UndefinedOr(Schema.String),
@@ -50,7 +44,7 @@ describe("Query", () => {
       staleTime: "1 hour",
       fetch: () => Effect.sync(() => ++reads),
     })
-    return run(
+    return withStore(
       Effect.gen(function* () {
         expect(yield* item.get(undefined)).toBe(1)
         expect(yield* item.get("other")).toBe(2)
@@ -64,12 +58,12 @@ describe("Query", () => {
     )
   })
 
-  it("get answers what is fresh, or waits for the load: never a stale value", () => {
+  it.effect("get answers what is fresh, or waits for the load: never a stale value", () => {
     let fetches = 0
     class Clock extends Query.Service<Clock>()("test/query/Clock", { success: Schema.Number, staleTime: 0 }) {
       static readonly layer = this.toLayer(() => Effect.sync(() => ++fetches))
     }
-    return run(
+    return withStore(
       Effect.gen(function* () {
         expect(yield* Clock.get({})).toBe(1)
         yield* TestClock.adjust("1 minute")

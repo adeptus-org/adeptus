@@ -2,20 +2,13 @@
 import { Effect, Layer, Option, Schema, Scope } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Freshness, Store } from "../../src/advanced"
 import * as Caches from "../../src/cache"
 
-const run = <A>(
+const persisted = <A>(
   program: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
-) =>
-  Effect.runPromise(
-    Effect.scoped(program).pipe(
-      Effect.provide(
-        Layer.mergeAll(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)), TestClock.layer()),
-      ),
-    ),
-  )
+) => program.pipe(Effect.provide(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory))))
 
 const feed = Store.DataKey.make("feed")
 
@@ -33,8 +26,8 @@ const reading = (control: string) => {
 
 // A no-cache answer is stale at once, and drawn while its reader asks again behind it;
 // waiting is the query's choice (whenStale: "wait").
-it("draws a no-cache answer stale at once, in the same millisecond too, for its reader to ask again", () =>
-  run(
+it.effect("draws a no-cache answer stale at once, in the same millisecond too, for its reader to ask again", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const { loads, options } = reading("no-cache")
@@ -46,10 +39,11 @@ it("draws a no-cache answer stale at once, in the same millisecond too, for its 
       expect(loads()).toBe(2)
       expect(forced.source).toBe("network")
     }),
-  ))
+  ),
+)
 
-it("asks again on every read of a no-cache answer whose reader waits for it", () =>
-  run(
+it.effect("asks again on every read of a no-cache answer whose reader waits for it", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const { loads, options } = reading("no-cache")
@@ -62,10 +56,11 @@ it("asks again on every read of a no-cache answer whose reader waits for it", ()
       expect(loads()).toBe(2)
       expect(second.source).toBe("network")
     }),
-  ))
+  ),
+)
 
-it("never draws a must-revalidate answer stale, with no max-age to go by", () =>
-  run(
+it.effect("never draws a must-revalidate answer stale, with no max-age to go by", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const { loads, options } = reading("must-revalidate")
@@ -77,4 +72,5 @@ it("never draws a must-revalidate answer stale, with no max-age to go by", () =>
       expect(late.source).toBe("network")
       expect(loads()).toBe(2)
     }),
-  ))
+  ),
+)

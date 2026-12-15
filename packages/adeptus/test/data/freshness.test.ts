@@ -1,6 +1,6 @@
 import { Effect, Layer, Option } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import { Freshness } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -76,7 +76,7 @@ describe("Freshness.fromHeaders", () => {
 })
 
 describe("a route with freshness: http", () => {
-  const run = <A>(
+  const onFeed = <A>(
     cacheControl: string,
     body: (router: RouterService<AnyRoute>, modes: Array<string>) => Effect.Effect<A>,
   ) => {
@@ -105,11 +105,11 @@ describe("a route with freshness: http", () => {
       return yield* body(router, modes)
     })
     const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
-    return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+    return Effect.provide(program, services)
   }
 
-  it("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>
-    run("max-age=0, stale-while-revalidate=60", (router, modes) =>
+  it.live("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>
+    onFeed("max-age=0, stale-while-revalidate=60", (router, modes) =>
       Effect.gen(function* () {
         yield* Effect.orDie(router.navigate("/feed"))
         yield* Effect.orDie(router.navigate("/"))
@@ -121,10 +121,11 @@ describe("a route with freshness: http", () => {
         expect(router.snapshot().source).toBe("network")
         expect(modes).toEqual(["default", "no-cache"])
       }),
-    ))
+    ),
+  )
 
-  it("past its stale-while-revalidate window it is not drawn: the navigation waits for the network", () =>
-    run("max-age=0", (router, modes) =>
+  it.live("past its stale-while-revalidate window it is not drawn: the navigation waits for the network", () =>
+    onFeed("max-age=0", (router, modes) =>
       Effect.gen(function* () {
         yield* Effect.orDie(router.navigate("/feed"))
         yield* Effect.orDie(router.navigate("/"))
@@ -136,5 +137,6 @@ describe("a route with freshness: http", () => {
         // A load of data memory has held is a revalidation, even past its window.
         expect(modes).toEqual(["default", "no-cache"])
       }),
-    ))
+    ),
+  )
 })

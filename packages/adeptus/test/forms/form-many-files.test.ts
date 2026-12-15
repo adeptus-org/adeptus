@@ -1,7 +1,7 @@
 // A form's schema sees every value of a name sent more than once, and its files: on
 // the server, for a native or an enhanced POST, and in the browser before it posts.
 import { Effect, Layer, Schema } from "effect"
-import { expect, expectTypeOf, it, vi } from "vitest"
+import { expect, expectTypeOf, it, vi } from "@effect/vitest"
 import { FormAction, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { createServerEntry, ServerActions } from "../../src/server"
@@ -60,26 +60,27 @@ it("decodes repeated names and files on a native POST", async () => {
   ])
 })
 
-it("sends the same fields from the browser's router", async () => {
-  saved.length = 0
-  const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    const request = new Request(url, init)
-    request.headers.set("origin", origin)
-    return entry.handleRequest(request)!
-  })
-  try {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const router = yield* Router.make({ routes: app.tree })
-        yield* router.firstScreen
-        yield* router.submit("/posts", form(["a", "b"], [new File(["xyz"], "c.png")]))
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + "/posts"))),
+it.effect("sends the same fields from the browser's router", () =>
+  Effect.gen(function* () {
+    saved.length = 0
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+          const request = new Request(url, init)
+          request.headers.set("origin", origin)
+          return entry.handleRequest(request)!
+        }),
       ),
+      (transport) => Effect.sync(() => transport.mockRestore()),
+    )
+    yield* Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      yield* router.submit("/posts", form(["a", "b"], [new File(["xyz"], "c.png")]))
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + "/posts"))),
     )
     expect(saved).toEqual([{ tags: ["a", "b"], photos: ["c.png:3"] }])
-  } finally {
-    transport.mockRestore()
-  }
-})
+  }),
+)

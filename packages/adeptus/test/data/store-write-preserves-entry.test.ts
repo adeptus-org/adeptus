@@ -1,23 +1,22 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope, Option } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
-const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
-  Effect.runPromise(
-    Effect.scoped(task).pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory)),
-  )
+const persisted = <A>(
+  task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>,
+) => task.pipe(Effect.provide(Persistence.layerKvs), Effect.provide(KeyValueStore.layerMemory))
 
 const counter = Store.key("counter", Schema.Number)
 
 // A write builds the entry it commits after waiting on storage (the key's version).
 // What a read puts in the entry meanwhile, outside the key's lock, must survive it.
-it("a write waiting on its version keeps the schema a read installed meanwhile", () =>
-  run(
+it.effect("a write waiting on its version keeps the schema a read installed meanwhile", () =>
+  persisted(
     Effect.gen(function* () {
       const backing = yield* KeyValueStore.KeyValueStore
       const inside = yield* Deferred.make<void>()
@@ -51,10 +50,11 @@ it("a write waiting on its version keeps the schema a read installed meanwhile",
       expect(Option.getOrNull(store.peek("counter"))?.data).toBe(2)
       yield* Fiber.interrupt(reader)
     }),
-  ))
+  ),
+)
 
-it("validates shared in-memory data without making it persistent", () =>
-  run(
+it.effect("validates shared in-memory data without making it persistent", () =>
+  persisted(
     Effect.gen(function* () {
       const store = yield* Caches.make
       const route = Route.define({
@@ -74,4 +74,5 @@ it("validates shared in-memory data without making it persistent", () =>
       const restored = yield* Caches.make
       expect(yield* restored.holds("count", Schema.Number)).toBe(false)
     }),
-  ))
+  ),
+)

@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Journal, Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -30,46 +30,45 @@ const routes = Route.tree([
   },
 ])
 
-it("derives page, layout and query identities without a key option and keeps the same strings on the wire", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const journal = yield* Journal.make()
-      const router = yield* Router.make({ routes }).pipe(Effect.provideService(Journal.RouterJournal, journal))
-      yield* router.firstScreen
-      yield* router.navigate("/team/42?tab=activity")
-      yield* router.navigate("/team/42/details")
-      yield* router.navigate("/team/42?tab=feed")
-      const events = yield* journal.events
-      const starts = events.filter((e) => e._tag === "LoaderStarted")
-      const queryKey = yield* settings.keyOfEffect({ id: "42" })
-      const feedKey = "route:feed:/team/42?tab=feed"
-      const expected = [
-        ["team", "route:team:/team/42"],
-        ["feed", feedKey],
-        ["feed", "route:feed:/team/42?tab=activity"],
-        ["details", queryKey],
-      ]
-      const encode = Schema.encodeSync(Journal.LoaderStarted)
-      const entries = starts.map((event) => {
-        const { route, key } = encode(event)
-        return [route, key]
-      })
-      expect(entries).toHaveLength(expected.length)
-      expect(entries).toEqual(expect.arrayContaining(expected))
-      expectTypeOf<ReturnType<typeof encode>["key"]>().toEqualTypeOf<string>()
-      expect(events.filter((e) => e._tag === "CacheHit" && e.route === "team")).toHaveLength(3)
-      expect(events).toContainEqual(expect.objectContaining({ _tag: "CacheHit", route: "feed", key: feedKey }))
-      expectTypeOf(queryKey).toEqualTypeOf<Store.DataKey>()
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(headless, layerMemory, Navigation.layerMemory("https://test.local/team/42?tab=feed")),
-      ),
+it.effect("derives page, layout and query identities without a key option and keeps the same strings on the wire", () =>
+  Effect.gen(function* () {
+    const journal = yield* Journal.make()
+    const router = yield* Router.make({ routes }).pipe(Effect.provideService(Journal.RouterJournal, journal))
+    yield* router.firstScreen
+    yield* router.navigate("/team/42?tab=activity")
+    yield* router.navigate("/team/42/details")
+    yield* router.navigate("/team/42?tab=feed")
+    const events = yield* journal.events
+    const starts = events.filter((e) => e._tag === "LoaderStarted")
+    const queryKey = yield* settings.keyOfEffect({ id: "42" })
+    const feedKey = "route:feed:/team/42?tab=feed"
+    const expected = [
+      ["team", "route:team:/team/42"],
+      ["feed", feedKey],
+      ["feed", "route:feed:/team/42?tab=activity"],
+      ["details", queryKey],
+    ]
+    const encode = Schema.encodeSync(Journal.LoaderStarted)
+    const entries = starts.map((event) => {
+      const { route, key } = encode(event)
+      return [route, key]
+    })
+    expect(entries).toHaveLength(expected.length)
+    expect(entries).toEqual(expect.arrayContaining(expected))
+    expectTypeOf<ReturnType<typeof encode>["key"]>().toEqualTypeOf<string>()
+    expect(events.filter((e) => e._tag === "CacheHit" && e.route === "team")).toHaveLength(3)
+    expect(events).toContainEqual(expect.objectContaining({ _tag: "CacheHit", route: "feed", key: feedKey }))
+    expectTypeOf(queryKey).toEqualTypeOf<Store.DataKey>()
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(headless, layerMemory, Navigation.layerMemory("https://test.local/team/42?tab=feed")),
     ),
-  ))
+  ),
+)
 
-it("keys a page's data by the search fields it declares: undeclared ones and their order make no new entry", () =>
-  Effect.runPromise(
+it.effect(
+  "keys a page's data by the search fields it declares: undeclared ones and their order make no new entry",
+  () =>
     Effect.gen(function* () {
       let loads = 0
       const list = Route.define({
@@ -105,10 +104,9 @@ it("keys a page's data by the search fields it declares: undeclared ones and the
         "route:plain:/plain?b=2&a=1",
       )
     }).pipe(
-      Effect.scoped,
       Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory("https://test.local/list?page=1"))),
     ),
-  ))
+)
 
 it("uses the event's key type across the writer, the store and cache mutations", () => {
   type Identity = Parameters<JournalWriter["Service"]["loader"]>[0]

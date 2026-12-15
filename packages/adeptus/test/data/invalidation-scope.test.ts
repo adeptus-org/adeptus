@@ -3,7 +3,7 @@
 // off screen loads again when it is seen.
 import { Effect, Layer, Schema } from "effect"
 import type { Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -15,8 +15,10 @@ const platform = Layer.mergeAll(
   headless,
   Navigation.layerMemory("https://app.test/"),
 )
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
+const onPlatform = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
+  body.pipe(Effect.provide(platform))
+// Lets the loads behind the screen land on the real clock, so every test here runs
+// with `it.live`.
 const settle = Effect.sleep("30 millis")
 
 const otherTag = Query.tag("o")
@@ -68,8 +70,8 @@ const fixture = (
   }
 }
 
-it("two parts that read the same key: one load, both drawn again", () =>
-  run(
+it.live("two parts that read the same key: one load, both drawn again", () =>
+  onPlatform(
     Effect.gen(function* () {
       const { server, fetched, page, routes } = fixture(
         "scope/same",
@@ -88,10 +90,11 @@ it("two parts that read the same key: one load, both drawn again", () =>
         resources: { a: { _tag: "Ready", value: "1@1" }, b: { _tag: "Ready", value: "1@1" } },
       })
     }),
-  ))
+  ),
+)
 
-it("two parts of different keys named by the query's tag: each loads once", () =>
-  run(
+it.live("two parts of different keys named by the query's tag: each loads once", () =>
+  onPlatform(
     Effect.gen(function* () {
       const { server, fetched, page, routes } = fixture("scope/tag", (detail) => [detail], [1, 2])
       const router = yield* Router.make({ routes })
@@ -106,10 +109,11 @@ it("two parts of different keys named by the query's tag: each loads once", () =
         resources: { a: { _tag: "Ready", value: "1@1" }, b: { _tag: "Ready", value: "2@1" } },
       })
     }),
-  ))
+  ),
+)
 
-it("what it names off screen is only made old: it loads when it is seen", () =>
-  run(
+it.live("what it names off screen is only made old: it loads when it is seen", () =>
+  onPlatform(
     Effect.gen(function* () {
       const { server, page, routes } = fixture("scope/away", () => [otherTag], [1, 2])
       const router = yield* Router.make({ routes })
@@ -124,10 +128,11 @@ it("what it names off screen is only made old: it loads when it is seen", () =>
       yield* router.navigate("/other")
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: `other@1#${before + 1}` })
     }),
-  ))
+  ),
+)
 
-it("a query's invalidate, from a view, loads again its part alone", () =>
-  run(
+it.live("a query's invalidate, from a view, loads again its part alone", () =>
+  onPlatform(
     Effect.gen(function* () {
       const { server, fetched, detail, routes } = fixture("scope/view", () => [], [1, 2])
       const router = yield* Router.make({ routes })
@@ -142,4 +147,5 @@ it("a query's invalidate, from a view, loads again its part alone", () =>
         resources: { a: { _tag: "Ready", value: "1@0" }, b: { _tag: "Ready", value: "2@1" } },
       })
     }),
-  ))
+  ),
+)

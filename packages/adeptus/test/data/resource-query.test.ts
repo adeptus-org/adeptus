@@ -2,7 +2,7 @@
 // each calls it, made old by the query, kept as the entry.
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -53,28 +53,26 @@ const resourcesOf = (router: RouterService<AnyRoute>) => {
   return screen._tag === "Ready" ? screen.resources : null
 }
 
-const run = <A>(
+const opened = <A>(
   a: ReturnType<typeof app>,
   body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown, Store.Store | Store.Ports>,
 ) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      // The test's clock, a millisecond a turn: every sleep ends in the order it says.
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      const memory = yield* Navigation.makeMemory("https://app.test/detail")
-      const router = yield* Router.make({ routes: a.routes }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-        Effect.provide(yield* Layer.build(a.NotesOf.layer)),
-      )
-      yield* Effect.sleep("40 millis")
-      return yield* body(router)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())),
-  )
+  Effect.gen(function* () {
+    // The test's clock, a millisecond a turn: every sleep ends in the order it says.
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const memory = yield* Navigation.makeMemory("https://app.test/detail")
+    const router = yield* Router.make({ routes: a.routes }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+      Effect.provide(yield* Layer.build(a.NotesOf.layer)),
+    )
+    yield* Effect.sleep("40 millis")
+    return yield* body(router)
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless)))
 
 describe("a resource read from a query", () => {
-  it("two routes that name it apart share one entry and one fetch", () => {
+  it.effect("two routes that name it apart share one entry and one fetch", () => {
     const a = app()
-    return run(a, (router) =>
+    return opened(a, (router) =>
       Effect.gen(function* () {
         expect(resourcesOf(router)).toEqual({ notes: { _tag: "Ready", value: ["first"] } })
         yield* router.navigate("/summary")
@@ -85,9 +83,9 @@ describe("a resource read from a query", () => {
     )
   })
 
-  it("made old by its query from anywhere, it is loaded again and reaches the screen in place", () => {
+  it.effect("made old by its query from anywhere, it is loaded again and reaches the screen in place", () => {
     const a = app()
-    return run(a, (router) =>
+    return opened(a, (router) =>
       Effect.gen(function* () {
         const before = router.snapshot().screen.screenId
         a.notes.set("atlas", ["first", "second"])

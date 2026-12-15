@@ -1,7 +1,7 @@
 // What a cache that keeps nothing still owes a read, an expiry and a refresh.
 import { Deferred, Effect, Exit, Fiber, Layer, Option, PubSub, Schema } from "effect"
 import type { Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
@@ -11,13 +11,14 @@ import { headless } from "../support/headless"
 
 const storeLayer = Store.layer.pipe(Layer.provideMerge(testCache))
 const platform = Layer.mergeAll(storeLayer, headless, Navigation.layerMemory("https://app.test/"))
-const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
-// Lets the fibers that publish the refresh behind the screen run.
+const onPlatform = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
+  body.pipe(Effect.provide(platform))
+// Lets the fibers that publish the refresh behind the screen run, on the real clock:
+// the tests that settle run with `it.live`.
 const settle = Effect.sleep("30 millis")
 
-it("refuses incompatible contracts that would share one load", () =>
-  run(
+it.live("refuses incompatible contracts that would share one load", () =>
+  onPlatform(
     Effect.gen(function* () {
       const shell = Route.define({
         id: "shell",
@@ -35,10 +36,11 @@ it("refuses incompatible contracts that would share one load", () =>
       yield* router.firstScreen
       expect(router.snapshot().screen).toMatchObject({ _tag: "Failed", error: { _tag: "LoadDefect" } })
     }),
-  ))
+  ),
+)
 
-it("fails on the first incompatible answer of the fetcher itself", () =>
-  run(
+it.effect("fails on the first incompatible answer of the fetcher itself", () =>
+  onPlatform(
     Effect.gen(function* () {
       const samples = [-1, -1, 1]
       const calls: number[] = []
@@ -54,10 +56,11 @@ it("fails on the first incompatible answer of the fetcher itself", () =>
       const result = yield* Effect.exit(q.get({}))
       expect({ result: result._tag, calls }).toEqual({ result: "Failure", calls: [-1] })
     }),
-  ))
+  ),
+)
 
-it("counts a tag invalidated during the first load", () =>
-  run(
+it.effect("counts a tag invalidated during the first load", () =>
+  onPlatform(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const entered = yield* Deferred.make<void>()
@@ -79,10 +82,11 @@ it("counts a tag invalidated during the first load", () =>
       yield* Deferred.succeed(gate, undefined)
       expect((yield* Fiber.join(reading)).data).toBe(1)
     }),
-  ))
+  ),
+)
 
-it("invalidating the child refreshes the parent on screen", () =>
-  run(
+it.live("invalidating the child refreshes the parent on screen", () =>
+  onPlatform(
     Effect.gen(function* () {
       const server = { value: 1 }
       const leaf = Query.define("qa/leaf", { success: Schema.Number, fetch: () => Effect.sync(() => server.value) })
@@ -95,7 +99,8 @@ it("invalidating the child refreshes the parent on screen", () =>
       yield* settle
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: 2 })
     }),
-  ))
+  ),
+)
 
 const tagRefresh = Effect.gen(function* () {
   const calls = { page: 0, shell: 0, detail: 0 }
@@ -127,58 +132,54 @@ const tagRefresh = Effect.gen(function* () {
   return { calls, modes }
 })
 
-it("forces the HTTP revalidation of the invalidated resource", async () => {
-  const { modes } = await run(tagRefresh)
-  expect(modes).toEqual(["default", "no-cache"])
-})
+it.live("forces the HTTP revalidation of the invalidated resource", () =>
+  Effect.gen(function* () {
+    const { modes } = yield* onPlatform(tagRefresh)
+    expect(modes).toEqual(["default", "no-cache"])
+  }),
+)
 
-it("forgets its tags when its last reader closes", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* Store.fromPorts
-        const observe = store.retainWhile((key) => key === "item")
-        yield* Effect.scoped(
-          Effect.andThen(
-            observe,
-            store.read(Store.DataKey.make("item"), {
-              load: Effect.succeed(1),
-              tags: () => ["lista"],
-              staleMillis: 0,
-              force: false,
-            }),
-          ),
-        )
-        // Another screen starts to follow the same key, before it reads its value.
-        yield* observe
-        expect(yield* store.expire(["lista"])).toEqual([])
+it.effect("forgets its tags when its last reader closes", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.fromPorts
+    const observe = store.retainWhile((key) => key === "item")
+    yield* Effect.scoped(
+      Effect.andThen(
+        observe,
+        store.read(Store.DataKey.make("item"), {
+          load: Effect.succeed(1),
+          tags: () => ["lista"],
+          staleMillis: 0,
+          force: false,
+        }),
+      ),
+    )
+    // Another screen starts to follow the same key, before it reads its value.
+    yield* observe
+    expect(yield* store.expire(["lista"])).toEqual([])
+  }).pipe(Effect.provide(Store.none)),
+)
+
+it.effect("a failed read no longer appears among the loads in flight", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.fromPorts
+    const { current } = yield* Cache.Cache
+    const failed = yield* Effect.exit(
+      store.read(Store.DataKey.make("fallida"), {
+        load: Effect.fail("fin"),
+        staleMillis: 0,
+        force: false,
       }),
-    ).pipe(Effect.provide(Store.none)),
-  ))
+    )
+    expect(Exit.isFailure(failed)).toBe(true)
+    yield* store.expire(["fallida", "nueva"])
+    // With both keys idle the coordinator answers the same.
+    expect(current().joinable("fallida")).toBe(current().joinable("nueva"))
+  }).pipe(Effect.provide(Store.none)),
+)
 
-it("a failed read no longer appears among the loads in flight", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* Store.fromPorts
-        const { current } = yield* Cache.Cache
-        const failed = yield* Effect.exit(
-          store.read(Store.DataKey.make("fallida"), {
-            load: Effect.fail("fin"),
-            staleMillis: 0,
-            force: false,
-          }),
-        )
-        expect(Exit.isFailure(failed)).toBe(true)
-        yield* store.expire(["fallida", "nueva"])
-        // With both keys idle the coordinator answers the same.
-        expect(current().joinable("fallida")).toBe(current().joinable("nueva"))
-      }),
-    ).pipe(Effect.provide(Store.none)),
-  ))
-
-it("preserves an invalidation while the producer outlives its last reader", () =>
-  run(
+it.effect("preserves an invalidation while the producer outlives its last reader", () =>
+  onPlatform(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const entered = yield* Deferred.make<void>()
@@ -203,10 +204,11 @@ it("preserves an invalidation while the producer outlives its last reader", () =
       yield* Deferred.succeed(release, undefined)
       expect((yield* Fiber.join(next)).data).toBe(1)
     }),
-  ))
+  ),
+)
 
-it("checks the inputs of a parent's first in-flight load", () =>
-  run(
+it.effect("checks the inputs of a parent's first in-flight load", () =>
+  onPlatform(
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
@@ -229,10 +231,11 @@ it("checks the inputs of a parent's first in-flight load", () =>
       yield* Deferred.succeed(release, undefined)
       expect(yield* Fiber.join(read)).toBe(1)
     }),
-  ))
+  ),
+)
 
-it("retains transitive dependency metadata for the visible root", () =>
-  run(
+it.effect("retains transitive dependency metadata for the visible root", () =>
+  onPlatform(
     Effect.gen(function* () {
       const store = yield* Store.Store
       const leaf = Query.define("leaf", { success: Schema.Number, fetch: () => Effect.succeed(1) })
@@ -250,25 +253,25 @@ it("retains transitive dependency metadata for the visible root", () =>
       yield* leaf.invalidate({})
       expect((yield* PubSub.take(events)).keys).toContain(key)
     }),
-  ))
+  ),
+)
 
-it("pins the metadata of a late commit to the session that began the load", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const cache = yield* Cache.Cache
-      const previous = cache.current()
-      const from = yield* previous.begin("item", () => true)
-      yield* cache.rotate("next")
-      yield* previous.commit(
-        "item",
-        {
-          load: Effect.succeed(1),
-          tags: () => ["previous"],
-          staleMillis: 0,
-          force: false,
-        },
-        { data: 1, from, retries: 0, reads: new Map(), said: Option.none() },
-      )
-      expect(yield* cache.expire(["previous"])).toEqual([])
-    }).pipe(Effect.provide(Cache.none)),
-  ))
+it.effect("pins the metadata of a late commit to the session that began the load", () =>
+  Effect.gen(function* () {
+    const cache = yield* Cache.Cache
+    const previous = cache.current()
+    const from = yield* previous.begin("item", () => true)
+    yield* cache.rotate("next")
+    yield* previous.commit(
+      "item",
+      {
+        load: Effect.succeed(1),
+        tags: () => ["previous"],
+        staleMillis: 0,
+        force: false,
+      },
+      { data: 1, from, retries: 0, reads: new Map(), said: Option.none() },
+    )
+    expect(yield* cache.expire(["previous"])).toEqual([])
+  }).pipe(Effect.provide(Cache.none)),
+)
