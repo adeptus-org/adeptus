@@ -7,6 +7,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Ref,
   Schema,
   SchemaGetter,
   Scope,
@@ -195,6 +196,55 @@ it("reports a parent guard refusal and an action redirect as distinct typed fail
         expect(refused).toMatchObject({ _tag: "ActionGuardFailed", intent: "save", routeId: "area", error: "denied" })
         const redirect = yield* Effect.flip(router.act(target, "save", "/area/edit?redirect"))
         expect(redirect).toMatchObject({ _tag: "ActionRedirected", intent: "save", href: "/" })
+      }).pipe(Effect.scoped, Effect.provide(application)),
+      headless,
+    ),
+  ))
+
+it("leaves a later navigation's screen alone when an action's guard redirects after it", () =>
+  Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const late = yield* Ref.make(false)
+        const target = Route.define({
+          id: "edit",
+          load: () => Effect.void,
+          guard: () =>
+            Effect.gen(function* () {
+              if (yield* Ref.get(late)) {
+                yield* Deferred.succeed(started, undefined)
+                yield* Deferred.await(resume)
+              }
+              return yield* Route.redirect("/login")
+            }),
+          actions: ({ action }) => ({ save: action({ run: () => Effect.die("guard bypassed") }) }),
+        })
+        const page = (id: string) => Route.define({ id, load: () => Effect.void })
+        const router = yield* Router.make({
+          routes: Route.tree([
+            { path: "/", route: home },
+            { path: "/edit", route: target },
+            { path: "/login", route: page("login") },
+            { path: "/next", route: page("next") },
+          ]),
+        })
+        yield* router.firstScreen
+        // Answered while the screen is still the one it was sent from, the redirect leads.
+        expect(yield* Effect.flip(router.act(target, "save", "/edit"))).toMatchObject({ _tag: "ActionRedirected" })
+        yield* Effect.sleep("25 millis")
+        expect(router.snapshot().screen.href).toBe("/login")
+
+        yield* Ref.set(late, true)
+        const result = yield* Effect.forkChild(Effect.flip(router.act(target, "save", "/edit")))
+        yield* Deferred.await(started)
+        yield* router.navigate("/next")
+        expect(router.snapshot().screen.href).toBe("/next")
+        yield* Deferred.succeed(resume, undefined)
+        expect(yield* Fiber.join(result)).toMatchObject({ _tag: "ActionRedirected", href: "/login" })
+        yield* Effect.sleep("25 millis")
+        expect(router.snapshot().screen.href).toBe("/next")
       }).pipe(Effect.scoped, Effect.provide(application)),
       headless,
     ),

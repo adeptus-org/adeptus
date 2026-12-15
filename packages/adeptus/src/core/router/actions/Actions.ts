@@ -297,6 +297,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     // By path: a form posts to its page's path, whatever query the page was opened with.
     const actionKey = actionKeyOf(url, intent)
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
+    // Whether the screen this run was sent from is still the one shown, and this run its
+    // latest of the intent: what a redirect of this run, its guard's or its server's,
+    // needs to lead anywhere. A navigation, or a newer run, since it was sent owns the
+    // screen now, and an older run never decides where a newer one goes.
+    const ownsScreen = () =>
+      isCurrent() &&
+      entry === backend.currentEntryId() &&
+      navigation === navigations.latest() &&
+      now().actions[actionKey]?.id === id
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
     type Update =
@@ -413,11 +422,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
           destination: sent.destination,
           scope: owner.scope,
           isCurrent,
-          ownsScreen: () =>
-            isCurrent() &&
-            entry === backend.currentEntryId() &&
-            navigation === navigations.latest() &&
-            now().actions[actionKey]?.id === id,
+          ownsScreen,
         })
         return result
       })
@@ -452,15 +457,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
       yield* say({ status: "pending" }, Option.none())
       return yield* Matching.valueTags(yield* openAction(branch, url, actionScope), {
         Open: ({ context }) => run(context),
+        // A guard that answers once the screen has moved on leads nowhere: the action
+        // is refused all the same, but where the screen goes is no longer its to say.
         Redirect: (redirect) =>
           Effect.andThen(
             Effect.forkIn(
-              Effect.sync(() =>
+              Effect.sync(() => {
+                if (!ownsScreen()) return
                 backend.navigate(new URL(redirect.href, url).href, {
                   history: "push",
                   info: RouterInfo.make({ redirects: 1 }),
-                }),
-              ),
+                })
+              }),
               scope,
             ),
             fail(new ActionRedirected({ intent, href: redirect.href })),
