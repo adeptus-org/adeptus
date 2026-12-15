@@ -155,6 +155,30 @@ it("notifies dropped before the listener scope finishes closing", () =>
     }),
   ))
 
+it("keeps a newer listener of the memory history when an older one's scope closes", () =>
+  run(
+    Effect.gen(function* () {
+      const older = yield* Scope.make()
+      const memory = yield* Navigation.makeMemory("https://example.test/")
+      const decided: string[] = []
+      const listener = (name: string) => ({
+        claims: () => true,
+        decide: (request: Navigation.NavigationRequest) =>
+          Effect.sync((): Navigation.Decision => {
+            decided.push(`${name} ${request.url.pathname}`)
+            return { _tag: "Cancel" }
+          }),
+        dropped: () => {},
+        acts: () => false,
+      })
+      yield* memory.backend.listen(listener("older")).pipe(Scope.provide(older))
+      yield* memory.backend.listen(listener("newer"))
+      yield* Scope.close(older, Exit.void)
+      yield* memory.backend.navigate("/next", { info: Navigation.RouterInfo.make({}) }).committed.pipe(Effect.ignore)
+      expect(decided).toEqual(["newer /next"])
+    }),
+  ))
+
 it("completes a public operation when the router scope closes", () =>
   run(
     Effect.provide(
