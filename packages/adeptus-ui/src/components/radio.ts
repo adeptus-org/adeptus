@@ -1,6 +1,13 @@
 import { radioGroup, type RadioGroupOptions } from "@ui-sdk/core/radio"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
+/**
+ * The handle `RadioGroup.make` returns. Parts take it, or a `RadioGroup.local` handle, as
+ * their second argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type RadioGroupHandle = PrimitiveHandle<typeof radioGroup>
 
 const radioGroupParts = createParts(radioGroup, {
@@ -10,9 +17,69 @@ const radioGroupParts = createParts(radioGroup, {
   indicator: "span",
 })
 
+/**
+ * A group of radio buttons that selects one value.
+ *
+ * Follows the WAI-ARIA radio group pattern from `@ui-sdk/core`: `Group` has
+ * `role="radiogroup"` and each `Root` is a button with `role="radio"`. Pass each radio's
+ * `value` to its root, indicator and input. `Input` is a hidden native radio per option, which
+ * submits the checked value under `name`.
+ *
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ * import { RadioGroup } from "@adeptus/ui/radio"
+ *
+ * const plans = ["Free", "Team", "Business"]
+ *
+ * export const Plan = Page.component({
+ *   state: () => ({ plan: "Team", group: RadioGroup.local({ id: "plan", name: "plan" }) }),
+ * }, (_, __, ui) => {
+ *   const { plan, group } = ui.state.value
+ *   return group.render({
+ *     value: plan,
+ *     onValueChange: value => ui.state.update(s => ({ ...s, plan: value ?? s.plan })),
+ *   }, () => RadioGroup.Group(ui, group, { attrs: { "aria-label": "Plan" } },
+ *     ...plans.map(value => ui.el("label", {},
+ *       RadioGroup.Root(ui, group, { slotProps: { value } }, RadioGroup.Indicator(ui, group, { slotProps: { value } })),
+ *       RadioGroup.Input(ui, group, { slotProps: { value } }),
+ *       value))))
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const RadioGroup = {
+  /**
+   * The `@ui-sdk/core` primitive behind the radio group: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: radioGroup,
+  /**
+   * Creates a radio group that lives as long as the current `Scope`, for a layer or a service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<RadioGroupOptions>) => makePrimitive(radioGroup, options),
+  /**
+   * Creates a radio group owned by one `Page.component`: allocate it in the component's
+   * `state` and draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<RadioGroupOptions>) => localPrimitive(radioGroup, options),
   ...radioGroupParts,
 } as const

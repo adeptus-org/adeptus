@@ -1,15 +1,75 @@
 import { menubar, type MenubarOptions } from "@ui-sdk/core/menubar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
+/**
+ * The handle `Menubar.make` returns. Parts take it, or a `Menubar.local` handle, as their
+ * second argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type MenubarHandle = PrimitiveHandle<typeof menubar>
 
 const menubarParts = createParts(menubar, {
   root: "div",
 })
 
+/**
+ * A bar of menus, as in a desktop application.
+ *
+ * `Root` has `role="menubar"`. `@adeptus/ui` adapts the bar itself: draw each menu inside it
+ * as its own `Menu` control. It has no form input of its own.
+ *
+ * @example
+ * ```ts
+ * import { Page } from "@adeptus/core/web"
+ * import { Menu } from "@adeptus/ui/menu"
+ * import { Menubar } from "@adeptus/ui/menubar"
+ *
+ * export const AppMenu = Page.component({
+ *   state: () => ({ bar: Menubar.local({ id: "app-menu" }), file: Menu.local({ id: "file-menu" }) }),
+ * }, (_, __, ui) => {
+ *   const { bar, file } = ui.state.value
+ *   return bar.render({}, () => Menubar.Root(ui, bar, { attrs: { "aria-label": "Application" } },
+ *     file.render({}, () => ui.el("div", {},
+ *       Menu.Trigger(ui, file, {}, "File"),
+ *       Menu.Content(ui, file, {}, Menu.Item(ui, file, { slotProps: { value: "new" } }, "New"))))))
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const Menubar = {
+  /**
+   * The `@ui-sdk/core` primitive behind the menubar: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: menubar,
+  /**
+   * Creates a menubar that lives as long as the current `Scope`, for a layer or a service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<MenubarOptions>) => makePrimitive(menubar, options),
+  /**
+   * Creates a menubar owned by one `Page.component`: allocate it in the component's `state`
+   * and draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<MenubarOptions>) => localPrimitive(menubar, options),
   ...menubarParts,
 } as const

@@ -5,9 +5,15 @@ import { constFalse, constVoid } from "effect/Function"
 import { adapt, type EffectCallbacks, makeRunner, type Runner, slotSchema } from "./callbacks"
 import { makeStaleWatch } from "./stale"
 
-/** A control's options. Its `on…` callbacks may return an Effect, which the
- * control runs: a reported change on a fiber of its own, an action as the
- * Promise the control waits for. */
+/**
+ * A control's options, with the `id` that names its parts.
+ *
+ * Its `on…` callbacks may return an Effect, which the control runs: a reported change on a
+ * fiber of its own, an action as the Promise the control waits for.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type PrimitiveInit<Options> = EffectCallbacks<Options> & {
   /** Names the control's parts. The server and the browser must draw the same id,
    * so give each control on a page its own fixed id, such as "checkout-country". */
@@ -32,12 +38,30 @@ export interface PrimitiveParts<P extends Primitive> {
   readonly instance: ReturnType<P>
 }
 
+/**
+ * A control owned by one `Page.component`, as `localPrimitive` and every control's `local`
+ * return it.
+ *
+ * Draw its parts inside `render`, which takes the values the component controls.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
 export interface LocalPrimitive<P extends Primitive, T = never> extends PrimitiveParts<P> {
   /** Draw all parts with this snapshot over the creation options. Only placing
    * the parts publishes the options. Controlled changes do not emit user events. */
   render<A>(snapshot: Partial<PrimitiveOptions<P, T>>, draw: () => A): A
 }
 
+/**
+ * A control bound to a `Scope`, as `makePrimitive` and every control's `make` return it.
+ *
+ * In the browser, `tick` moves on with each change of its state, for the components that
+ * follow it. `destroy` stops it before its scope closes.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export interface PrimitiveHandle<P extends Primitive, T = never> extends LocalPrimitive<P, T> {
   readonly tick: SubscriptionRef.SubscriptionRef<number>
   readonly destroy: () => void
@@ -101,12 +125,17 @@ const renderer = <P extends Primitive, T>(
   }
 }
 
-/** A controlled primitive for Page.component state. An abandoned render and
- * SSR start no observers. A part's ref can rebind with the same local state,
- * so the SDK's external work starts while any of its parts is mounted and
- * stops, reversibly, once none is, instead of being destroyed. While mounted,
- * it runs the Effects its callbacks return with the services of the page that
- * draws it. */
+/**
+ * A controlled primitive for `Page.component` state.
+ *
+ * An abandoned render and SSR start no observers. A part's ref can rebind with the same local
+ * state, so the SDK's external work starts while any of its parts is mounted and stops,
+ * reversibly, once none is, instead of being destroyed. While mounted, it runs the Effects its
+ * callbacks return with the services of the page that draws it.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
 export const localPrimitive = <P extends Primitive, T = never>(
   primitive: P,
   options: PrimitiveOptions<P, T> & { readonly id: string },
@@ -142,8 +171,15 @@ export const localPrimitive = <P extends Primitive, T = never>(
   return parts
 }
 
-/** Creates a scoped primitive instance bound to an Effect `Scope`. Its callbacks'
- * Effects run with the services of the fiber that creates it. */
+/**
+ * Creates a scoped primitive instance bound to an Effect `Scope`.
+ *
+ * Its callbacks' Effects run with the services of the fiber that creates it, and closing the
+ * scope destroys it.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const makePrimitive = <P extends Primitive, T = never>(
   primitive: P,
   options: PrimitiveInit<SdkOptions<P, T>>,

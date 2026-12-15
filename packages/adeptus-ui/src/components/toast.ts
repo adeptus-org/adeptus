@@ -9,6 +9,13 @@ import {
 import { Cause, Effect, Exit } from "effect"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
+/**
+ * The handle `Toast.make` returns. Parts take it, or a `Toast.local` handle, as their second
+ * argument.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export type ToastHandle = PrimitiveHandle<typeof toastRegion>
 
 const toastRegionParts = createParts(toastRegion, {
@@ -25,27 +32,108 @@ const toastRegionParts = createParts(toastRegion, {
 type Message<Content> = Content | ToastMessageOptions<Content>
 type Show<Content> = (message: Message<Content>, options?: ToastMessageOptions<Content>) => Effect.Effect<string>
 
-/** What `track` shows while an Effect runs and once it ends. */
+/**
+ * What `track` shows while an Effect runs and once it ends.
+ *
+ * `success` and `error` may be functions of the Effect's value or failure. Without the one
+ * that applies, the toast closes when the Effect ends.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
 export interface ToastTrack<Content, A> {
   readonly loading: Message<Content>
   readonly success?: Message<Content> | ((value: A) => Message<Content>)
   readonly error?: Message<Content> | ((error: unknown) => Message<Content>)
 }
 
-/** A toast queue as Effects. Each call returns the toast's id. */
+/**
+ * A toast queue as Effects. Each call that shows a toast returns its id.
+ *
+ * `Toast` itself holds the shared queue, and `Toast.makeToaster` makes another.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
 export interface Toasts<Content> {
-  /** The queue itself, for a region that shows it: `Toast.make({ id, toaster })`. */
+  /**
+   * The queue itself, for a region that shows it: `Toast.make({ id, toaster })`.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly toaster: Toaster<Content>
+  /**
+   * Shows a toast with a message, or with its options, and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly show: Show<Content>
+  /**
+   * Shows a success toast and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly success: Show<Content>
+  /**
+   * Shows an error toast, announced assertively, and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly error: Show<Content>
+  /**
+   * Shows an informational toast and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly info: Show<Content>
+  /**
+   * Shows a warning toast and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly warning: Show<Content>
+  /**
+   * Shows a loading toast, which stays until it is updated or dismissed, and returns its id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly loading: Show<Content>
-  /** Shows `loading` while the Effect runs, then `success` or `error`. The Effect's result is unchanged. */
+  /**
+   * Shows `loading` while the Effect runs, then `success` or `error`. The Effect's result is
+   * unchanged.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly track: <A>(messages: ToastTrack<Content, A>) => <E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  /**
+   * Changes the message or options of the toast with this id, and succeeds with `true` once
+   * it is changed.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly update: (id: string, options: Message<Content>) => Effect.Effect<boolean>
+  /**
+   * Closes the toast with this id.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly dismiss: (id: string) => Effect.Effect<void>
+  /**
+   * Closes every toast in the queue.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   readonly dismissAll: Effect.Effect<void>
 }
 
@@ -77,14 +165,88 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
   dismissAll: Effect.sync(() => toaster.dismiss()),
 })
 
+/**
+ * Toasts: short messages in a region of the screen, shown from any Effect.
+ *
+ * Draw the region once with `Toast.make` and its parts: `Region` takes `role="region"` while
+ * it has toasts, `List` holds one `Root` per toast, and `Title`, `Description`, `Action`,
+ * `Close` and `Progress` belong to a toast, so pass them its id, as the example does. Read the
+ * toasts to draw with `readPartState(handle, "region")`. `Toast.success("Saved")`,
+ * `Toast.error(...)` and the other functions show toasts on the shared queue, and
+ * `Toast.track` follows an Effect from a loading toast to its outcome. It has no form input.
+ *
+ * @example
+ * ```ts
+ * import { Context, Effect, Layer } from "effect"
+ * import { Page } from "@adeptus/core/web"
+ * import { readPartState } from "@adeptus/ui/primitive"
+ * import { Toast } from "@adeptus/ui/toast"
+ *
+ * const makeToasts = Toast.make({ id: "toasts" })
+ * class Toasts extends Context.Service<Toasts, Effect.Success<typeof makeToasts>>()("app/Toasts") {
+ *   static readonly layer = Layer.effect(Toasts, makeToasts)
+ * }
+ *
+ * export const Region = Page.component({
+ *   uses: { toasts: Toasts },
+ *   follows: ({ toasts }) => ({ tick: toasts.tick }),
+ * }, (_, { toasts }, ui) => toasts.render({}, () =>
+ *   Toast.Region(ui, toasts, {},
+ *     Toast.List(ui, toasts, {},
+ *       ...readPartState(toasts, "region").toasts.map(({ toast }) =>
+ *         Toast.Root(ui, toasts, { slotProps: { id: toast.id } },
+ *           Toast.Title(ui, toasts, { slotProps: { id: toast.id } }, String(toast.title ?? "")),
+ *           Toast.Close(ui, toasts, { slotProps: { toast: toast.id } }, "Dismiss")))))))
+ *
+ * export const save = (write: Effect.Effect<void, string>) =>
+ *   write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))
+ * ```
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
 export const Toast = {
+  /**
+   * The `@ui-sdk/core` primitive behind the toast region: its slots, options and behaviour.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   primitive: toastRegion,
+  /**
+   * Creates a toast region that lives as long as the current `Scope`, for a layer or a
+   * service.
+   *
+   * `id` names its parts and must be the same on the server and in the browser. A component
+   * draws it again only where it follows `handle.tick`. The Effects its callbacks return run
+   * with the services of the fiber that creates it.
+   *
+   * @since 0.1.0
+   * @category Controls
+   */
   make: (options: PrimitiveInit<ToastOptions>) => makePrimitive(toastRegion, options),
+  /**
+   * Creates a toast region owned by one `Page.component`: allocate it in the component's
+   * `state` and draw its parts inside `handle.render(snapshot, draw)`.
+   *
+   * It draws again only when its component does, so pass every value it changes in the
+   * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
+   * its callbacks return run with the services of the page that draws it.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   local: (options: PrimitiveInit<ToastOptions>) => localPrimitive(toastRegion, options),
   ...toastRegionParts,
   /** The shared queue, which a region without its own `toaster` shows. */
   ...toastsOf(toast),
-  /** A second queue, for a region with its own place and toasts. */
+  /**
+   * Makes a second queue, for a region with its own place and toasts. Pass its `toaster` to
+   * that region's `Toast.make`.
+   *
+   * @since 0.2.0
+   * @category Controls
+   */
   makeToaster: <Content = string>(options: Parameters<typeof createToaster>[0] = {}) =>
     Effect.sync(() => toastsOf(createToaster<Content>(options))),
 } as const
