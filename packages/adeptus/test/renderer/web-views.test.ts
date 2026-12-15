@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { WebRouter } from "../../src/web"
@@ -42,8 +42,9 @@ const site = WebRouter.define({
   },
 })
 
-it("draws the route's frame once around its loading and ready states, and takes it out when its scope closes", () =>
-  Effect.runPromise(
+it.live(
+  "draws the route's frame once around its loading and ready states, and takes it out when its scope closes",
+  () =>
     Effect.provide(
       Effect.gen(function* () {
         const host = document.createElement("main")
@@ -73,4 +74,4 @@ it("draws the route's frame once around its loading and ready states, and takes 
       }),
       headless,
     ),
-  ))
+)

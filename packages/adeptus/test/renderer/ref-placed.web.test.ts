@@ -2,7 +2,7 @@
 // A template's element refs run once their view is in the document: what a ref
 // measures, focuses or looks up around itself is there.
 import { Effect, Exit, Layer, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
@@ -17,8 +17,9 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
     return { context, close: Scope.close(scope, Exit.void) }
   })
 
-it("a layout's and a page's refs find their elements in the document, on the first screen and after a navigation", () =>
-  Effect.runPromise(
+it.live(
+  "a layout's and a page's refs find their elements in the document, on the first screen and after a navigation",
+  () =>
     Effect.gen(function* () {
       const shell = Route.define({ id: "shell", load: () => Effect.void })
       const list = Route.define({ id: "list", load: () => Effect.succeed("list") })
@@ -77,4 +78,4 @@ it("a layout's and a page's refs find their elements in the document, on the fir
       yield* mounted.close
       document.body.replaceChildren()
     }),
-  ))
+)

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Option, Result, Schema } from "effect"
-import { expect, expectTypeOf, it, vi } from "vitest"
+import { expect, expectTypeOf, it, vi } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -407,29 +407,29 @@ export function readyScreenOnlyReadsServerProps() {
   })
 }
 
-it("renders a ready Page.screen using its server props", async () => {
-  const query = Query.define("test/template/screen-data", {
-    success: Schema.String,
-    fetch: () => Effect.succeed("server title"),
-  })
-  const page = Route.define({ id: "title", query: () => Route.query(query, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: {
-      title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } },
-    },
-  })
-  const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
-  const response = await Effect.runPromise(
-    served(
+it.effect("renders a ready Page.screen using its server props", () =>
+  Effect.gen(function* () {
+    const query = Query.define("test/template/screen-data", {
+      success: Schema.String,
+      fetch: () => Effect.succeed("server title"),
+    })
+    const page = Route.define({ id: "title", query: () => Route.query(query, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: {
+        title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } },
+      },
+    })
+    const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
+    const response = yield* served(
       ServerRouter.handler(app, { cache: memoryCache }),
       DocumentShell.layer(shell),
-    )(new Request("https://template.test/")).pipe(Effect.provide(headless)),
-  )
-  const doc = new DOMParser().parseFromString(await response.text(), "text/html")
-  expect(doc.querySelector("main h1")?.textContent).toBe("server title")
-  expect(JSON.parse(doc.querySelector("#router-state")!.textContent!).rendered).toBe(true)
-})
+    )(new Request("https://template.test/")).pipe(Effect.provide(headless))
+    const doc = new DOMParser().parseFromString(yield* Effect.promise(() => response.text()), "text/html")
+    expect(doc.querySelector("main h1")?.textContent).toBe("server title")
+    expect(JSON.parse(doc.querySelector("#router-state")!.textContent!).rendered).toBe(true)
+  }),
+)
 
 it("rejects a region from a previous draw even when that page has a resource with the same name", () => {
   const client = fixture({ left: loading, right: loading })

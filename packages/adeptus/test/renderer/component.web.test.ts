@@ -2,7 +2,7 @@
 // A component is handed the services it declared, of the level its page is drawn in:
 // in the browser, where a click changes one, and in a server's HTML.
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, SubscriptionRef } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -93,63 +93,64 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
     return { context, close: Scope.close(scope, Exit.void) }
   })
 
-it("a button in the layout changes a service the page's component reads: neither knows the other", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const root = document.createElement("main")
-      const mounted = yield* built(
-        Layer.provide(
-          WebRouter.layer(site, { root }).pipe(
-            Layer.provide(
-              WebRouter.platform({
-                cache: Caches.memory,
-                navigation: Navigation.layerMemory("https://app.test/shop/p"),
-              }),
-            ),
+it.live("a button in the layout changes a service the page's component reads: neither knows the other", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("main")
+    const mounted = yield* built(
+      Layer.provide(
+        WebRouter.layer(site, { root }).pipe(
+          Layer.provide(
+            WebRouter.platform({
+              cache: Caches.memory,
+              navigation: Navigation.layerMemory("https://app.test/shop/p"),
+            }),
           ),
-          headless,
         ),
-      )
-      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("h1")?.textContent).toBe("Tee"))
-      const screen = router.snapshot().screen
-      if (screen._tag !== "Ready") throw new Error("expected a ready screen")
-      // The one instance of the level, as the router holds it.
-      const compare = Context.getUnsafe(Option.getOrThrow(router.servicesOf(screen)), Compare)
-      expect(SubscriptionRef.getUnsafe(compare.open)).toBe(false)
-      expect(root.querySelector<HTMLElement>("[data-compare-tray]")?.hidden).toBe(true)
-      root.querySelector<HTMLButtonElement>("[data-compare-button]")!.click()
-      yield* Effect.promise(() => expect.poll(() => SubscriptionRef.getUnsafe(compare.open)).toBe(true))
-      yield* mounted.close
-    }),
-  ))
+        headless,
+      ),
+    )
+    const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("h1")?.textContent).toBe("Tee"))
+    const screen = router.snapshot().screen
+    if (screen._tag !== "Ready") throw new Error("expected a ready screen")
+    // The one instance of the level, as the router holds it.
+    const compare = Context.getUnsafe(Option.getOrThrow(router.servicesOf(screen)), Compare)
+    expect(SubscriptionRef.getUnsafe(compare.open)).toBe(false)
+    expect(root.querySelector<HTMLElement>("[data-compare-tray]")?.hidden).toBe(true)
+    root.querySelector<HTMLButtonElement>("[data-compare-button]")!.click()
+    yield* Effect.promise(() => expect.poll(() => SubscriptionRef.getUnsafe(compare.open)).toBe(true))
+    yield* mounted.close
+  }),
+)
 
-it("a server writes each component with its level's services, built for the request", async () => {
-  const handle = served(
-    ServerRouter.handler(site, { cache: testCache }),
-    DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
-  )
-  const html = await Effect.runPromise(
-    Effect.provide(
+it.effect("a server writes each component with its level's services, built for the request", () =>
+  Effect.gen(function* () {
+    const handle = served(
+      ServerRouter.handler(site, { cache: testCache }),
+      DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
+    )
+    const html = yield* Effect.provide(
       Effect.flatMap(handle(new Request("https://app.test/shop/p")), (response) =>
         Effect.promise(() => response.text()),
       ),
       headless,
-    ),
-  )
-  expect(html).toContain("data-compare-button")
-  expect(html).toContain("<h1>Tee</h1>")
-  // Closed, as the level starts: the tray is written hidden.
-  expect(html).toMatch(/<aside[^>]*data-compare-tray[^>]*hidden/)
-})
+    )
+    expect(html).toContain("data-compare-button")
+    expect(html).toContain("<h1>Tee</h1>")
+    // Closed, as the level starts: the tray is written hidden.
+    expect(html).toMatch(/<aside[^>]*data-compare-tray[^>]*hidden/)
+  }),
+)
 
-it("drawn apart from any page, a component takes the services of the ui it is given", () => {
-  const open = Effect.runSync(SubscriptionRef.make(true))
-  const tray = CompareTray(Page.ui(Context.make(Compare, { open, toggle: Effect.void })), {})
-  expect(tray.attrs["hidden"]).toBe(false)
-  // In a level without its service it says which one is missing.
-  expect(() => CompareTray(Page.ui(Context.empty()), {})).toThrow("test/component/Compare")
-})
+it.effect("drawn apart from any page, a component takes the services of the ui it is given", () =>
+  Effect.gen(function* () {
+    const open = yield* SubscriptionRef.make(true)
+    const tray = CompareTray(Page.ui(Context.make(Compare, { open, toggle: Effect.void })), {})
+    expect(tray.attrs["hidden"]).toBe(false)
+    // In a level without its service it says which one is missing.
+    expect(() => CompareTray(Page.ui(Context.empty()), {})).toThrow("test/component/Compare")
+  }),
+)
 
 /** What the whole app is asked for, not a layout: there before any route loads, and after one fails. */
 class Help extends Context.Service<
@@ -183,51 +184,50 @@ const helped = WebRouter.define({
   },
 })
 
-it("an error screen's component is handed the app's services, and its event runs an Effect", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const asked = yield* SubscriptionRef.make(0)
-      const help = Layer.succeed(Help, { asked, ask: SubscriptionRef.update(asked, (count) => count + 1) })
-      const root = document.createElement("main")
-      // The app is asked for Help: without it, this Layer is left asking and does not run.
-      const mounted = yield* built(
-        Layer.provide(
-          WebRouter.layer(helped, { root }).pipe(
-            Layer.provide(help),
-            Layer.provide(
-              WebRouter.platform({
-                cache: Caches.memory,
-                navigation: Navigation.layerMemory("https://app.test/failing"),
-              }),
-            ),
+it.live("an error screen's component is handed the app's services, and its event runs an Effect", () =>
+  Effect.gen(function* () {
+    const asked = yield* SubscriptionRef.make(0)
+    const help = Layer.succeed(Help, { asked, ask: SubscriptionRef.update(asked, (count) => count + 1) })
+    const root = document.createElement("main")
+    // The app is asked for Help: without it, this Layer is left asking and does not run.
+    const mounted = yield* built(
+      Layer.provide(
+        WebRouter.layer(helped, { root }).pipe(
+          Layer.provide(help),
+          Layer.provide(
+            WebRouter.platform({
+              cache: Caches.memory,
+              navigation: Navigation.layerMemory("https://app.test/failing"),
+            }),
           ),
-          headless,
         ),
-      )
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-help]")?.textContent).toBe("Help"))
-      root.querySelector<HTMLButtonElement>("[data-help]")!.click()
-      root.querySelector<HTMLButtonElement>("[data-help]")!.click()
-      yield* Effect.promise(() => expect.poll(() => SubscriptionRef.getUnsafe(asked)).toBe(2))
-      yield* mounted.close
-    }),
-  ))
+        headless,
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-help]")?.textContent).toBe("Help"))
+    root.querySelector<HTMLButtonElement>("[data-help]")!.click()
+    root.querySelector<HTMLButtonElement>("[data-help]")!.click()
+    yield* Effect.promise(() => expect.poll(() => SubscriptionRef.getUnsafe(asked)).toBe(2))
+    yield* mounted.close
+  }),
+)
 
-it("a server writes an error screen's component with the services of its request", async () => {
-  const asked = Effect.runSync(SubscriptionRef.make(0))
-  const handle = served(
-    ServerRouter.handler(helped, {
-      cache: testCache,
-      requestLayer: () => Layer.succeed(Help, { asked, ask: Effect.void }),
-    }),
-    DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
-  )
-  const html = await Effect.runPromise(
-    Effect.provide(
+it.effect("a server writes an error screen's component with the services of its request", () =>
+  Effect.gen(function* () {
+    const asked = yield* SubscriptionRef.make(0)
+    const handle = served(
+      ServerRouter.handler(helped, {
+        cache: testCache,
+        requestLayer: () => Layer.succeed(Help, { asked, ask: Effect.void }),
+      }),
+      DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
+    )
+    const html = yield* Effect.provide(
       Effect.flatMap(handle(new Request("https://app.test/failing")), (response) =>
         Effect.promise(() => response.text()),
       ),
       headless,
-    ),
-  )
-  expect(html).toContain("data-help")
-})
+    )
+    expect(html).toContain("data-help")
+  }),
+)

@@ -3,7 +3,7 @@
 // is only what `renderer/view/View` asks (`Host`, `ViewTools<H>`), so another one
 // (a test's here, a native one elsewhere) plugs in beside the DOM's.
 import { Effect, Layer, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
@@ -41,28 +41,27 @@ const views = objectViews(tree, {
 const said = (at: ObjectNode): string =>
   at.tag === "text" ? (at.text ?? "") : `${at.tag}(${at.children.map(said).join(" ")})`
 
-it("draws the router's screens with a host that has no DOM", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      // No browser here: this file runs in Node, with no document to fall back on.
-      expect(Reflect.has(globalThis, "document")).toBe(false)
-      const memory = yield* Navigation.makeMemory("https://host.test/home")
-      const router = yield* Router.make({ routes: tree }).pipe(
-        Effect.provideService(Navigation.Navigation, memory.backend),
-      )
-      const draw = yield* objectOutlet(router, views)
+it.effect("draws the router's screens with a host that has no DOM", () =>
+  Effect.gen(function* () {
+    // No browser here: this file runs in Node, with no document to fall back on.
+    expect(Reflect.has(globalThis, "document")).toBe(false)
+    const memory = yield* Navigation.makeMemory("https://host.test/home")
+    const router = yield* Router.make({ routes: tree }).pipe(
+      Effect.provideService(Navigation.Navigation, memory.backend),
+    )
+    const draw = yield* objectOutlet(router, views)
 
-      yield* router.firstScreen
-      expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
+    yield* router.firstScreen
+    expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
 
-      yield* router.navigate("/item/teapot")
-      expect(said(draw())).toBe("app(title(Shop) detail(name(teapot) price(6)))")
-      expect(memory.entries()).toEqual(["/home", "/item/teapot"])
+    yield* router.navigate("/item/teapot")
+    expect(said(draw())).toBe("app(title(Shop) detail(name(teapot) price(6)))")
+    expect(memory.entries()).toEqual(["/home", "/item/teapot"])
 
-      yield* router.navigate("/home")
-      expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+    yield* router.navigate("/home")
+    expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)
 
 it("types a view by its host: an object host's view returns its node, not a DOM one", () => {
   void objectViews(tree, {

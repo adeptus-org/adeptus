@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { dom, type ViewProps } from "../../src/web"
@@ -45,29 +45,27 @@ export function namedViewAsksForMore() {
   })
 }
 
-it("a route view is drawn with what its loader returns", async () => {
+it.effect("a route view is drawn with what its loader returns", () => {
   const fits = Route.define({
     id: "p",
     load: () => Effect.succeed({ id: "p", name: "atlas" }),
   })
   const tree = Route.tree([{ path: "/", route: fits }])
   const views = Views.make(tree, { p: { view: { ready: named } } })
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* Navigation.makeMemory("https://app.test/")
-        const router = yield* Router.make({ routes: tree }).pipe(
-          Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-        )
-        yield* router.firstScreen
-        const host = document.createElement("div")
-        yield* Outlet.mount(router, host, views, {
-          notFound: dom(() => document.createTextNode("not found")),
-          errorView: dom(() => document.createTextNode("error")),
-          loadingView: dom(() => document.createTextNode("loading")),
-        }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
-        expect(host.textContent).toBe("ATLAS")
-      }),
-    ).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
-  )
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const backend = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: tree }).pipe(
+        Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
+      )
+      yield* router.firstScreen
+      const host = document.createElement("div")
+      yield* Outlet.mount(router, host, views, {
+        notFound: dom(() => document.createTextNode("not found")),
+        errorView: dom(() => document.createTextNode("error")),
+        loadingView: dom(() => document.createTextNode("loading")),
+      }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
+      expect(host.textContent).toBe("ATLAS")
+    }),
+  ).pipe(Effect.provide(Layer.merge(layerMemory, headless)))
 })
