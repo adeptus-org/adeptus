@@ -120,7 +120,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `ColorPicker` | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div` |
 | `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create `div`, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
 | `Command` | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div` |
-| `DateInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `DateInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `DatePicker` | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
 | `Dialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport |
 | `Drawer` | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport |
@@ -155,7 +155,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `Switch` | Input `input`, Root `button`, Thumb `span` |
 | `Tabs` | Indicator `span`, List `div`, Panel `div`, Root `div`, Tab `button`, TabIcon `span` |
 | `Textarea` | Root `textarea` |
-| `TimeInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `TimeInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `Timeline` | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3` |
 | `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress `div`, Region `div`, Root `div`, Title `h3` |
 | `Toggle` | Icon `span`, Root `button` |

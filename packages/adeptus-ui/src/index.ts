@@ -49,7 +49,7 @@ export { Collapsible, type CollapsibleHandle, type CollapsibleOptions } from "./
 export { ColorPicker, type ColorPickerHandle, type ColorPickerOptions } from "./components/color-picker"
 export { Combobox, type ComboboxHandle, type ComboboxOptions } from "./components/combobox"
 export { Command, type CommandHandle, type CommandOptions } from "./components/command"
-export { DateInput, type DateInputHandle, type DateInputOptions } from "./components/date-input"
+export { DateInput, type DateInputHandle, type DateInputOptions, type SegmentOptions } from "./components/date-input"
 export { DatePicker, type DatePickerHandle, type DatePickerOptions } from "./components/date-picker"
 export { Dialog, type DialogHandle, type DialogOptions } from "./components/dialog"
 export { Drawer, type DrawerHandle, type DrawerOptions } from "./components/drawer"

@@ -1,5 +1,17 @@
 import { timeInput, type TimeInputOptions as SdkTimeInputOptions } from "@ui-sdk/core/time-input"
-import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import type { TemplateElement } from "@adeptus/core/renderer/template"
+import type { Page } from "@adeptus/core/web"
+import type { PrimitiveParts } from "../handle"
+import {
+  createParts,
+  localPrimitive,
+  makePrimitive,
+  partEl,
+  readPartState,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
+import { type SegmentOptions, segmentElement, segmentProps } from "./segment"
 
 /**
  * The handle `TimeInput.make` returns. Parts take it, or a `TimeInput.local` handle, as their
@@ -12,15 +24,26 @@ export type TimeInputHandle = PrimitiveHandle<typeof timeInput>
 
 const timeInputParts = createParts(timeInput, {
   root: "div",
-  segment: "div",
+  segment: "input",
   "hidden-input": "input",
 })
+
+function Segment<CN = never>(
+  ui: Page.TemplateUI,
+  handle: PrimitiveParts<typeof timeInput>,
+  options: SegmentOptions<CN>,
+): TemplateElement<never, CN> {
+  const slotProps = segmentProps(options.slotProps)
+  const { tag, children } = segmentElement(readPartState(handle, "segment", slotProps))
+  return partEl(ui, handle, "segment", { tag, slotProps, attrs: options.attrs }, ...children)
+}
 
 /**
  * A time field typed segment by segment, such as hours and minutes.
  *
  * `Root` is a `group` that holds one `Segment` per entry of its state's `segments`, in the
- * order the locale shows them: read them with `readPartState(handle, "root")`. `HiddenInput`
+ * order the locale shows them: read them with `readPartState(handle, "root")`. A segment people
+ * type in is an `<input>` and the text between segments is a `<span>`. `HiddenInput`
  * is a hidden input that submits the value under `name`.
  *
  * @example
@@ -78,6 +101,17 @@ export const TimeInput = {
    */
   local: (options: PrimitiveInit<TimeInputOptions>) => localPrimitive(timeInput, options),
   ...timeInputParts,
+  /**
+   * Draws one of the root's `segments`: an `<input>` for a segment people type in, which the
+   * browser focuses, or a `<span>` holding the text between segments, hidden from assistive
+   * technology.
+   *
+   * Its `id` defaults to the segment's `key`, so each segment is a part of its own.
+   *
+   * @since 0.1.0
+   * @category Parts
+   */
+  Segment,
 } as const
 
 /**
@@ -91,3 +125,5 @@ export const TimeInput = {
  * @category Controls
  */
 export type TimeInputOptions = SdkTimeInputOptions
+
+export type { SegmentOptions } from "./segment"

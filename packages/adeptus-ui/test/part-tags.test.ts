@@ -49,6 +49,28 @@ describe("part tags", () => {
     }
   })
 
+  // The SDK focuses a typed segment natively and hides the text between segments.
+  const withText = {
+    el: (tag: string, attrs: Readonly<Record<string, unknown>>, ...children: ReadonlyArray<unknown>) => ({ tag, attrs, children }),
+  } as unknown as Page.TemplateUI
+  type Segment = { readonly editable: boolean; readonly text: string; readonly drawn: unknown }
+  it.each([
+    ["DateInput", Effect.map(UI.DateInput.make({ id: "date-segments" }), (handle): ReadonlyArray<Segment> =>
+      UI.readPartState(handle, "root").segments.map(segment =>
+        ({ ...segment, drawn: UI.DateInput.Segment(withText, handle, { slotProps: { segment } }) })))],
+    ["TimeInput", Effect.map(UI.TimeInput.make({ id: "time-segments" }), (handle): ReadonlyArray<Segment> =>
+      UI.readPartState(handle, "root").segments.map(segment =>
+        ({ ...segment, drawn: UI.TimeInput.Segment(withText, handle, { slotProps: { segment } }) })))],
+  ] as const)("draws %s's typed segments as inputs and the text between them as spans", async (_name, segments) => {
+    const drawn = await Effect.runPromise(Effect.scoped(segments))
+    expect(drawn.some(({ editable }) => editable)).toBe(true)
+    expect(drawn.some(({ editable }) => !editable)).toBe(true)
+    expect(drawn.map(({ drawn }) => {
+      const { tag, children } = drawn as Drawn & { readonly children: ReadonlyArray<unknown> }
+      return { tag, children }
+    })).toEqual(drawn.map(({ editable, text }) => editable ? { tag: "input", children: [] } : { tag: "span", children: [text] }))
+  })
+
   // A part the SDK gives an input mode is the element people type into.
   it("renders every typed-into part as a form control", async () => {
     const typed = await Effect.runPromise(Effect.forEach(components, ([name, component]) =>
