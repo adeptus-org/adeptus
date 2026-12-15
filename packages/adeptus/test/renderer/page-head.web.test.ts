@@ -2,7 +2,7 @@
 // C4: Page.head composes <title>, <html ...> attributes, <meta>, and <link> from
 // outermost layout to innermost page on both SSR and client, including reactive `follows`.
 import { Context, Effect, Exit, Layer, Schema, Scope, SubscriptionRef } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import * as Caches from "../../src/cache"
@@ -108,124 +108,121 @@ const site = WebRouter.define({
   },
 })
 
-it("composes layout and page head into SSR HTML with escaping and deduplication", async () => {
-  const handle = served(
-    ServerRouter.handler(site, { cache: testCache }),
-    DocumentShell.layer(
-      `<!doctype html><html lang="en"><head><title>Fallback</title></head><body><main><!--router-view--></main><!--router-tail--></body></html>`,
-    ),
-  )
-  const html = await Effect.runPromise(
-    Effect.provide(
+it.effect("composes layout and page head into SSR HTML with escaping and deduplication", () =>
+  Effect.gen(function* () {
+    const handle = served(
+      ServerRouter.handler(site, { cache: testCache }),
+      DocumentShell.layer(
+        `<!doctype html><html lang="en"><head><title>Fallback</title></head><body><main><!--router-view--></main><!--router-tail--></body></html>`,
+      ),
+    )
+    const html = yield* Effect.provide(
       Effect.flatMap(handle(new Request("https://app.test/p/lamp")), (response) =>
         Effect.promise(() => response.text()),
       ),
       headless,
-    ),
-  )
+    )
 
-  // Layout + page htmlAttributes merged onto existing <html lang="en">
-  expect(html).toContain(`<html lang="en" data-theme="dark" data-page="product">`)
-  // Page title replaced the shell's fallback <title>
-  expect(html).toContain(`<title>Item lamp — Supply</title>`)
-  expect(html).not.toContain(`<title>Fallback</title>`)
-  const doc = new DOMParser().parseFromString(html, "text/html")
-  const render = doc.querySelector("[data-router-render]")?.getAttribute("data-router-render")
-  expect(render).toBeTruthy()
-  // Page description overrides layout description; layout's application-name is kept
-  expect(html).toContain(`<meta name="description" content="Summary for lamp" data-router-head="${render}">`)
-  expect(html).not.toContain(`Default store description`)
-  expect(html).toContain(`<meta name="application-name" content="Supply" data-router-head="${render}">`)
-  // Canonical link overridden by page
-  expect(html).toContain(`<link rel="canonical" href="https://app.test/p/lamp" data-router-head="${render}">`)
-  expect(html).not.toContain(`href="https://app.test/"`)
+    // Layout + page htmlAttributes merged onto existing <html lang="en">
+    expect(html).toContain(`<html lang="en" data-theme="dark" data-page="product">`)
+    // Page title replaced the shell's fallback <title>
+    expect(html).toContain(`<title>Item lamp — Supply</title>`)
+    expect(html).not.toContain(`<title>Fallback</title>`)
+    const doc = new DOMParser().parseFromString(html, "text/html")
+    const render = doc.querySelector("[data-router-render]")?.getAttribute("data-router-render")
+    expect(render).toBeTruthy()
+    // Page description overrides layout description; layout's application-name is kept
+    expect(html).toContain(`<meta name="description" content="Summary for lamp" data-router-head="${render}">`)
+    expect(html).not.toContain(`Default store description`)
+    expect(html).toContain(`<meta name="application-name" content="Supply" data-router-head="${render}">`)
+    // Canonical link overridden by page
+    expect(html).toContain(`<link rel="canonical" href="https://app.test/p/lamp" data-router-head="${render}">`)
+    expect(html).not.toContain(`href="https://app.test/"`)
 
-  // HTML escaping in title
-  const xssHtml = await Effect.runPromise(
-    Effect.provide(
+    // HTML escaping in title
+    const xssHtml = yield* Effect.provide(
       Effect.flatMap(handle(new Request("https://app.test/p/xss")), (response) =>
         Effect.promise(() => response.text()),
       ),
       headless,
-    ),
-  )
-  expect(xssHtml).toContain(`<title>&lt;script&gt;alert(1)&lt;/script&gt; — Supply</title>`)
-})
+    )
+    expect(xssHtml).toContain(`<title>&lt;script&gt;alert(1)&lt;/script&gt; — Supply</title>`)
+  }),
+)
 
-it("updates title, meta, htmlAttributes on navigation and reacts to followed services", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      document.documentElement.setAttribute("lang", "en")
-      document.title = "Shell Title"
-      const root = document.createElement("main")
-      document.body.append(root)
+it.live("updates title, meta, htmlAttributes on navigation and reacts to followed services", () =>
+  Effect.gen(function* () {
+    document.documentElement.setAttribute("lang", "en")
+    document.title = "Shell Title"
+    const root = document.createElement("main")
+    document.body.append(root)
 
-      const mounted = yield* built(
-        Layer.provide(
-          WebRouter.layer(site, { root }).pipe(
-            Layer.provide(
-              WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
-            ),
+    const mounted = yield* built(
+      Layer.provide(
+        WebRouter.layer(site, { root }).pipe(
+          Layer.provide(
+            WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
           ),
-          headless,
         ),
-      )
-      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
+        headless,
+      ),
+    )
+    const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
 
-      // Home inherits layout head
-      yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
-      expect(document.documentElement.getAttribute("lang")).toBe("en")
-      expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
-      expect(document.documentElement.hasAttribute("data-page")).toBe(false)
-      expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe(
-        "Default store description",
-      )
+    // Home inherits layout head
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
+    expect(document.documentElement.hasAttribute("data-page")).toBe(false)
+    expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe(
+      "Default store description",
+    )
 
-      // Navigate to product: page overrides title/meta and adds data-page
-      yield* router.navigate("/p/lamp")
-      yield* Effect.promise(() => expect.poll(() => document.title).toBe("Item lamp — Supply"))
-      expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
-      expect(document.documentElement.getAttribute("data-page")).toBe("product")
-      expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe("Summary for lamp")
-      expect(document.head.querySelector(`link[rel="canonical"]`)?.getAttribute("href")).toBe("https://app.test/p/lamp")
+    // Navigate to product: page overrides title/meta and adds data-page
+    yield* router.navigate("/p/lamp")
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Item lamp — Supply"))
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
+    expect(document.documentElement.getAttribute("data-page")).toBe("product")
+    expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe("Summary for lamp")
+    expect(document.head.querySelector(`link[rel="canonical"]`)?.getAttribute("href")).toBe("https://app.test/p/lamp")
 
-      // Mutate Theme service: layout head follows Theme.current and updates <html> reactively
-      const screen = router.snapshot().screen
-      if (screen._tag !== "Ready") throw new Error("expected ready screen")
-      const shopLayout = screen.layouts[0]!
-      const theme = Context.getUnsafe(
-        router.servicesOf(shopLayout).pipe((o) => {
-          if (o._tag === "None") throw new Error("expected shop services")
-          return o.value
-        }),
-        Theme,
-      )
-      yield* theme.set("light")
-      yield* Effect.promise(() => expect.poll(() => document.documentElement.getAttribute("data-theme")).toBe("light"))
+    // Mutate Theme service: layout head follows Theme.current and updates <html> reactively
+    const screen = router.snapshot().screen
+    if (screen._tag !== "Ready") throw new Error("expected ready screen")
+    const shopLayout = screen.layouts[0]!
+    const theme = Context.getUnsafe(
+      router.servicesOf(shopLayout).pipe((o) => {
+        if (o._tag === "None") throw new Error("expected shop services")
+        return o.value
+      }),
+      Theme,
+    )
+    yield* theme.set("light")
+    yield* Effect.promise(() => expect.poll(() => document.documentElement.getAttribute("data-theme")).toBe("light"))
 
-      // Navigate back to home: data-page is cleaned up, lang="en" untouched, theme stays "light"
-      yield* router.navigate("/")
-      yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
-      expect(document.documentElement.hasAttribute("data-page")).toBe(false)
-      expect(document.documentElement.getAttribute("lang")).toBe("en")
-      expect(document.documentElement.getAttribute("data-theme")).toBe("light")
+    // Navigate back to home: data-page is cleaned up, lang="en" untouched, theme stays "light"
+    yield* router.navigate("/")
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
+    expect(document.documentElement.hasAttribute("data-page")).toBe(false)
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light")
 
-      yield* mounted.close
-      // Unmounting restores router-owned htmlAttributes and clears data-router-head tags
-      expect(document.documentElement.hasAttribute("data-theme")).toBe(false)
-      expect(document.documentElement.getAttribute("lang")).toBe("en")
-      expect(document.head.querySelectorAll("[data-router-head]").length).toBe(0)
-      root.remove()
-    }),
-  ))
+    yield* mounted.close
+    // Unmounting restores router-owned htmlAttributes and clears data-router-head tags
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false)
+    expect(document.documentElement.getAttribute("lang")).toBe("en")
+    expect(document.head.querySelectorAll("[data-router-head]").length).toBe(0)
+    root.remove()
+  }),
+)
 
-it.each([true, false])(
+it.effect.each([true, false])(
   "shares a document by mount order and releases only the closing outlet (first closes first: %s)",
-  async (firstCloses) => {
-    document.title = "Shell"
-    document.documentElement.setAttribute("data-page", "original")
-    const mount = (path: string) =>
-      Effect.runPromise(
+  (firstCloses) =>
+    Effect.gen(function* () {
+      document.title = "Shell"
+      document.documentElement.setAttribute("data-page", "original")
+      const mount = (path: string) =>
         built(
           WebRouter.layer(site, { root: document.createElement("main") }).pipe(
             Layer.provide(
@@ -236,38 +233,34 @@ it.each([true, false])(
             ),
             Layer.provide(headless),
           ),
-        ),
-      )
-    const first = await mount("/p/a")
-    const a = routerIn(first.context, site.router)
-    await Effect.runPromise(a.firstScreen)
-    const second = await mount("/p/b")
-    const b = routerIn(second.context, site.router)
-    try {
-      await Effect.runPromise(b.firstScreen)
-      const secondMeta = document.head.querySelector('meta[content="Summary for b"]')
-      expect(secondMeta).toBeTruthy()
-      await Effect.runPromise(a.navigate("/"))
-      expect(document.title).toBe("Item b — Supply")
-      expect(document.documentElement.getAttribute("data-page")).toBe("product")
-      expect(document.head.querySelector('meta[content="Summary for b"]')).toBe(secondMeta)
-      expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(2)
-      await Effect.runPromise(firstCloses ? first.close : second.close)
-      expect(document.title).toBe(firstCloses ? "Item b — Supply" : "Supply")
-      expect(document.documentElement.getAttribute("data-page")).toBe(firstCloses ? "product" : "original")
-      expect(document.head.querySelector("link[data-router-head]")?.getAttribute("href")).toBe(
-        firstCloses ? "https://app.test/p/b" : "https://app.test/",
-      )
-      expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(1)
-    } finally {
-      await Effect.runPromise(first.close)
-      await Effect.runPromise(second.close)
-    }
-    expect(document.title).toBe("Shell")
-    expect(document.documentElement.getAttribute("data-page")).toBe("original")
-    document.documentElement.removeAttribute("data-page")
-    expect(document.head.querySelectorAll("[data-router-head]")).toHaveLength(0)
-  },
+        )
+      const first = yield* mount("/p/a")
+      const a = routerIn(first.context, site.router)
+      yield* a.firstScreen
+      const second = yield* mount("/p/b")
+      const b = routerIn(second.context, site.router)
+      yield* Effect.gen(function* () {
+        yield* b.firstScreen
+        const secondMeta = document.head.querySelector('meta[content="Summary for b"]')
+        expect(secondMeta).toBeTruthy()
+        yield* a.navigate("/")
+        expect(document.title).toBe("Item b — Supply")
+        expect(document.documentElement.getAttribute("data-page")).toBe("product")
+        expect(document.head.querySelector('meta[content="Summary for b"]')).toBe(secondMeta)
+        expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(2)
+        yield* firstCloses ? first.close : second.close
+        expect(document.title).toBe(firstCloses ? "Item b — Supply" : "Supply")
+        expect(document.documentElement.getAttribute("data-page")).toBe(firstCloses ? "product" : "original")
+        expect(document.head.querySelector("link[data-router-head]")?.getAttribute("href")).toBe(
+          firstCloses ? "https://app.test/p/b" : "https://app.test/",
+        )
+        expect(document.head.querySelectorAll("link[data-router-head]")).toHaveLength(1)
+      }).pipe(Effect.ensuring(Effect.andThen(first.close, second.close)))
+      expect(document.title).toBe("Shell")
+      expect(document.documentElement.getAttribute("data-page")).toBe("original")
+      document.documentElement.removeAttribute("data-page")
+      expect(document.head.querySelectorAll("[data-router-head]")).toHaveLength(0)
+    }),
 )
 
 it("adopts server-owned tags once without claiming another mount's live tags", () => {
@@ -290,44 +283,42 @@ it("adopts server-owned tags once without claiming another mount's live tags", (
   other.clear()
 })
 
-it("time travel neither evaluates a head nor owns any of the live document's metadata", async () => {
-  const root = document.createElement("main")
-  document.body.append(root)
-  let calls = 0
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: home }]),
-    pages: {
-      home: {
-        views: { ready: Page.template(home, (_, ui) => ui.el("div", {}, "Ready")) },
-        head: Page.head(home, () => ({ title: String(++calls), meta: [{ name: "live" }] })),
+it.effect("time travel neither evaluates a head nor owns any of the live document's metadata", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("main")
+    document.body.append(root)
+    let calls = 0
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: home }]),
+      pages: {
+        home: {
+          views: { ready: Page.template(home, (_, ui) => ui.el("div", {}, "Ready")) },
+          head: Page.head(home, () => ({ title: String(++calls), meta: [{ name: "live" }] })),
+        },
       },
-    },
-  })
-  const painters: Array<RouterPainter> = []
-  const inspector = Layer.succeed(RouterInspector, {
-    enabled: true,
-    attach: () => Effect.void,
-    attachPainter: (painter) =>
-      Effect.sync(() => {
-        painters.push(painter)
-      }),
-  })
-  const mounted = await Effect.runPromise(
-    built(
+    })
+    const painters: Array<RouterPainter> = []
+    const inspector = Layer.succeed(RouterInspector, {
+      enabled: true,
+      attach: () => Effect.void,
+      attachPainter: (painter) =>
+        Effect.sync(() => {
+          painters.push(painter)
+        }),
+    })
+    const mounted = yield* built(
       WebRouter.layer(app, { root }).pipe(
         Layer.provide(
           WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
         ),
         Layer.provide(Layer.merge(headless, inspector)),
       ),
-    ),
-  )
-  try {
-    await Effect.runPromise(routerIn(mounted.context, app.router).firstScreen)
-    const live = document.head.querySelector('meta[name="live"]')
-    const count = calls
-    await Effect.runPromise(
-      Effect.scoped(
+    )
+    yield* Effect.gen(function* () {
+      yield* routerIn(mounted.context, app.router).firstScreen
+      const live = document.head.querySelector('meta[name="live"]')
+      const count = calls
+      yield* Effect.scoped(
         Effect.andThen(
           painters[0]!.paint(Number.MAX_SAFE_INTEGER),
           Effect.sync(() => {
@@ -335,16 +326,20 @@ it("time travel neither evaluates a head nor owns any of the live document's met
             expect(document.head.querySelectorAll('meta[name="live"]')).toHaveLength(1)
           }),
         ),
+      )
+      expect(calls).toBe(count)
+      expect(document.head.querySelector('meta[name="live"]')).toBe(live)
+      expect(document.title).toBe(String(count))
+    }).pipe(
+      Effect.ensuring(
+        Effect.andThen(
+          mounted.close,
+          Effect.sync(() => root.remove()),
+        ),
       ),
     )
-    expect(calls).toBe(count)
-    expect(document.head.querySelector('meta[name="live"]')).toBe(live)
-    expect(document.title).toBe(String(count))
-  } finally {
-    await Effect.runPromise(mounted.close)
-    root.remove()
-  }
-})
+  }),
+)
 
 it("hydrates the server's head nodes in place and releases them on unmount", async () => {
   const url = "https://app.test/p/lamp"

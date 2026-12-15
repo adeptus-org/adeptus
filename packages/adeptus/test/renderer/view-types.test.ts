@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Dom, Outlet, Views } from "../../src/web/advanced"
@@ -22,7 +22,7 @@ it("tsc refuses a view named for an incompatible route", () => {
   Views.make(Route.tree([{ path: "/", route: project }]), { project: { view: { ready: renderTitle } } })
 })
 
-it("a layout receives the resource its own view is guaranteed by its types", () => {
+it.live("a layout receives the resource its own view is guaranteed by its types", () => {
   const renders: string[] = []
   const child = Route.define({ id: "c", load: () => Effect.succeed("c") })
   const label = valueQuery("review/views/label", Schema.String, Effect.succeed("padre"))
@@ -46,20 +46,18 @@ it("a layout receives the resource its own view is guaranteed by its types", () 
       },
     },
   })
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: tree }).pipe(Effect.provide(label.layer))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      yield* Outlet.mount(router, document.createElement("main"), views, {
-        loadingView: dom(() => document.createTextNode("…")),
-        errorView: dom(() => document.createTextNode("error")),
-        notFound: dom(() => document.createTextNode("404")),
-      }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
-      expect(renders[0]).toBeDefined()
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(layerMemory, headless)),
-      Effect.provide(Navigation.layerMemory("https://app.test/p/c")),
-    ),
+  return Effect.gen(function* () {
+    const router = yield* Router.make({ routes: tree }).pipe(Effect.provide(label.layer))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    yield* Outlet.mount(router, document.createElement("main"), views, {
+      loadingView: dom(() => document.createTextNode("…")),
+      errorView: dom(() => document.createTextNode("error")),
+      notFound: dom(() => document.createTextNode("404")),
+    }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
+    expect(renders[0]).toBeDefined()
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(layerMemory, headless)),
+    Effect.provide(Navigation.layerMemory("https://app.test/p/c")),
   )
 })

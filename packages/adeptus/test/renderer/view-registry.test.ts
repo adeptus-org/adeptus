@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { LoadFailed, Route, Router } from "../../src"
 import type { TreeEntry } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -77,41 +77,41 @@ const env = Layer.mergeAll(
   Dom.layer({ document, base: () => new URL("https://views.test/") }),
 )
 
-it("renders data and errors through the slots of their mounted descriptors", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: tree })
-      yield* router.firstScreen
-      const host = document.createElement("main")
-      yield* Outlet.mount(router, host, views, defaults.fallbacksOf({}))
-      expect(host.textContent).toBe("42.00")
-      const initial = yield* Navigation.makeMemory("https://views.test/title")
-      const failing = yield* Router.make({ routes: tree }).pipe(
-        Effect.provideService(Navigation.Navigation, initial.backend),
-      )
-      yield* failing.firstScreen
-      const other = document.createElement("main")
-      yield* Outlet.mount(failing, other, views, defaults.fallbacksOf({}))
-      expect(other.textContent).toBe("UNAVAILABLE")
-    }).pipe(Effect.scoped, Effect.provide(env)),
-  ))
+it.effect("renders data and errors through the slots of their mounted descriptors", () =>
+  Effect.gen(function* () {
+    const router = yield* Router.make({ routes: tree })
+    yield* router.firstScreen
+    const host = document.createElement("main")
+    yield* Outlet.mount(router, host, views, defaults.fallbacksOf({}))
+    expect(host.textContent).toBe("42.00")
+    const initial = yield* Navigation.makeMemory("https://views.test/title")
+    const failing = yield* Router.make({ routes: tree }).pipe(
+      Effect.provideService(Navigation.Navigation, initial.backend),
+    )
+    yield* failing.firstScreen
+    const other = document.createElement("main")
+    yield* Outlet.mount(failing, other, views, defaults.fallbacksOf({}))
+    expect(other.textContent).toBe("UNAVAILABLE")
+  }).pipe(Effect.scoped, Effect.provide(env)),
+)
 
-it("rejects a registry from another tree with the same route ids before drawing", async () => {
-  const anotherPrice = Route.define({ id: "price", load: () => Effect.succeed(13) })
-  const otherTree = Route.tree([
-    { path: "/price", route: anotherPrice },
-    { path: "/title", route: title },
-  ])
-  await expect(
-    Effect.runPromise(
+it.effect("rejects a registry from another tree with the same route ids before drawing", () =>
+  Effect.gen(function* () {
+    const anotherPrice = Route.define({ id: "price", load: () => Effect.succeed(13) })
+    const otherTree = Route.tree([
+      { path: "/price", route: anotherPrice },
+      { path: "/title", route: title },
+    ])
+    const error = yield* Effect.flip(
       Effect.gen(function* () {
         const router = yield* Router.make({ routes: otherTree })
         yield* router.firstScreen
         yield* Outlet.mount(router, document.createElement("main"), views, defaults.fallbacksOf({}))
       }).pipe(Effect.scoped, Effect.provide(env)),
-    ),
-  ).rejects.toThrow(/another route tree/)
-})
+    )
+    expect(error.message).toMatch(/another route tree/)
+  }),
+)
 
 export function conditionalDescriptor(numeric: boolean) {
   const text = Route.define({ id: "same", load: () => Effect.succeed("a") })

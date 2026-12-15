@@ -1,7 +1,7 @@
 // The router's steps run in spans the app's tracer sees whether or not a journal
 // records them: production tracing does not depend on DevTools.
 import { Effect, Schema, Tracer } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Testing } from "../../src/testing"
 import { App, Page } from "../../src/web"
 
@@ -25,25 +25,25 @@ const recorded = () => {
   return { names, tracer }
 }
 
-it("traces the router's steps with no journal", async () => {
-  const { names, tracer } = recorded()
-  await Effect.runPromise(
-    Effect.gen(function* () {
+it.effect("traces the router's steps with no journal", () =>
+  Effect.gen(function* () {
+    const { names, tracer } = recorded()
+    yield* Effect.gen(function* () {
       const router = yield* Testing.router(app)
       yield* router.navigate(app.href(trail, { name: "Calima" }))
-    }).pipe(Effect.scoped, Effect.withTracer(tracer)),
-  )
-  const phases = names.filter((name) => /^Router\.[a-z]+(-[a-z]+)+$/.test(name))
-  expect(phases).toEqual(expect.arrayContaining(["Router.screen-publish"]))
-})
+    }).pipe(Effect.scoped, Effect.withTracer(tracer))
+    const phases = names.filter((name) => /^Router\.[a-z]+(-[a-z]+)+$/.test(name))
+    expect(phases).toEqual(expect.arrayContaining(["Router.screen-publish"]))
+  }),
+)
 
-it("leaves them out when the app turns tracing off", async () => {
-  const { names, tracer } = recorded()
-  await Effect.runPromise(
-    Effect.gen(function* () {
+it.effect("leaves them out when the app turns tracing off", () =>
+  Effect.gen(function* () {
+    const { names, tracer } = recorded()
+    yield* Effect.gen(function* () {
       const router = yield* Testing.router(app)
       yield* router.navigate(app.href(trail, { name: "Calima" }))
-    }).pipe(Effect.scoped, Effect.withTracer(tracer), Effect.withTracerEnabled(false)),
-  )
-  expect(names.filter((name) => name.startsWith("Router."))).toEqual([])
-})
+    }).pipe(Effect.scoped, Effect.withTracer(tracer), Effect.withTracerEnabled(false))
+    expect(names.filter((name) => name.startsWith("Router."))).toEqual([])
+  }),
+)

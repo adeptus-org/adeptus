@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Boolean as Bool, Context, Effect, Option, Result, Schema, SubscriptionRef } from "effect"
-import { expect, it, onTestFinished } from "vitest"
+import { expect, it, onTestFinished } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { inspectionContext, makeInspection } from "../../src/dom/Inspection"
 import { RenderId, viewScope } from "../../src/renderer"
@@ -237,29 +237,31 @@ it("moves state with keyed rows, then forgets it on removal even if the same key
   expect(page.host.querySelectorAll("button")[1]).not.toBe(b)
 })
 
-it("scopes a key to its parent and isolates a late write from a removed mount", async () => {
-  let increment: Effect.Effect<void> = Effect.void
-  const Cell = Page.component({ state: () => 0 }, (_, _services, { el, state }) => {
-    increment = state.update((n) => n + 1)
-    return el("button", { on: { click: () => state.update((n) => n + 1) } }, state.value)
-  })
-  const page = fixture()
-  page.mount(
-    Page.template(route, ({ data }, ui) =>
-      ui.el("section", {}, ...data.map((key) => ui.el("div", { key }, Cell(ui, { key: "same" })))),
-    ),
-  )
-  const lateWrite = increment
-  const [a, b] = page.host.querySelectorAll("button")
-  a.click()
-  await expect.poll(() => page.host.textContent).toBe("10")
-  page.redraw(["a"])
-  page.redraw(["b", "a"])
-  await Effect.runPromise(lateWrite)
-  b.click()
-  page.host.querySelector("button")!.click()
-  await expect.poll(() => page.host.textContent).toBe("11")
-})
+it.live("scopes a key to its parent and isolates a late write from a removed mount", () =>
+  Effect.gen(function* () {
+    let increment: Effect.Effect<void> = Effect.void
+    const Cell = Page.component({ state: () => 0 }, (_, _services, { el, state }) => {
+      increment = state.update((n) => n + 1)
+      return el("button", { on: { click: () => state.update((n) => n + 1) } }, state.value)
+    })
+    const page = fixture()
+    page.mount(
+      Page.template(route, ({ data }, ui) =>
+        ui.el("section", {}, ...data.map((key) => ui.el("div", { key }, Cell(ui, { key: "same" })))),
+      ),
+    )
+    const lateWrite = increment
+    const [a, b] = page.host.querySelectorAll("button")
+    a.click()
+    yield* Effect.promise(() => expect.poll(() => page.host.textContent).toBe("10"))
+    page.redraw(["a"])
+    page.redraw(["b", "a"])
+    yield* lateWrite
+    b.click()
+    page.host.querySelector("button")!.click()
+    yield* Effect.promise(() => expect.poll(() => page.host.textContent).toBe("11"))
+  }),
+)
 
 it("resets the root on either a changed key or a new component definition with identical markup", async () => {
   const page = fixture()
@@ -330,97 +332,103 @@ it("retires a replaced child through a transparent wrapper even when both draw a
 
 const Label = Context.Service<SubscriptionRef.SubscriptionRef<string>>("test/local/Label")
 
-it("follows the ref selected by current props through SSR, new props and inspector edits", async () => {
-  const a = Effect.runSync(SubscriptionRef.make("A"))
-  const b = Effect.runSync(SubscriptionRef.make("B"))
-  const labels = Context.Service<{ a: typeof a; b: typeof b }>("test/local/Labels")
-  const inspection = makeInspection()
-  const page = fixture(Context.make(labels, { a, b }).pipe(Context.merge(inspectionContext(inspection))))
-  let draws = 0
-  const Row = Page.component(
-    {
-      state: () => 0,
-      uses: { labels },
-      follows: ({ labels }, props: { name: string }) => {
-        expect(props).not.toHaveProperty("key")
-        return { text: props.name === "a" ? labels.a : labels.b }
+it.live("follows the ref selected by current props through SSR, new props and inspector edits", () =>
+  Effect.gen(function* () {
+    const a = yield* SubscriptionRef.make("A")
+    const b = yield* SubscriptionRef.make("B")
+    const labels = Context.Service<{ a: typeof a; b: typeof b }>("test/local/Labels")
+    const inspection = makeInspection()
+    const page = fixture(Context.make(labels, { a, b }).pipe(Context.merge(inspectionContext(inspection))))
+    let draws = 0
+    const Row = Page.component(
+      {
+        state: () => 0,
+        uses: { labels },
+        follows: ({ labels }, props: { name: string }) => {
+          expect(props).not.toHaveProperty("key")
+          return { text: props.name === "a" ? labels.a : labels.b }
+        },
       },
-    },
-    (props, _, { el, state }, { text }) => {
-      draws++
-      return el("button", { on: { click: () => state.update((n) => n + 1) } }, props.name, text, state.value)
-    },
-  )
-  const view = Page.template(route, ({ data }, ui) => Row(ui, { key: "fixed", name: data[0] }))
-  page.host.innerHTML = Result.getOrThrow(page.render(view)).html
-  const row = page.host.querySelector("button")!
-  expect(row.textContent).toBe("aA0")
-  expect(page.hydrate(view)).toBe(row)
-  row.click()
-  await expect.poll(() => row.textContent).toBe("aA1")
-  page.redraw(["b"])
-  expect(row.textContent).toBe("bB1")
-  const previous = draws
-  await Effect.runPromise(SubscriptionRef.set(a, "X"))
-  await Effect.runPromise(SubscriptionRef.set(b, "Y"))
-  await expect.poll(() => row.textContent).toBe("bY1")
-  expect(draws).toBe(previous + 1)
-  const handle = Option.getOrThrow(inspection.inspectElement(page.host, row).component)
-  handle.setProps({ name: "a" })
-  handle.redraw()
-  expect(handle.getFollows()).toEqual({ text: "X" })
-  await Effect.runPromise(handle.setFollow("text", "Z"))
-  await expect.poll(() => row.textContent).toBe("aZ1")
-  handle.resetProps()
-  handle.redraw()
-  expect(row.textContent).toBe("bY1")
-})
+      (props, _, { el, state }, { text }) => {
+        draws++
+        return el("button", { on: { click: () => state.update((n) => n + 1) } }, props.name, text, state.value)
+      },
+    )
+    const view = Page.template(route, ({ data }, ui) => Row(ui, { key: "fixed", name: data[0] }))
+    page.host.innerHTML = Result.getOrThrow(page.render(view)).html
+    const row = page.host.querySelector("button")!
+    expect(row.textContent).toBe("aA0")
+    expect(page.hydrate(view)).toBe(row)
+    row.click()
+    yield* Effect.promise(() => expect.poll(() => row.textContent).toBe("aA1"))
+    page.redraw(["b"])
+    expect(row.textContent).toBe("bB1")
+    const previous = draws
+    yield* SubscriptionRef.set(a, "X")
+    yield* SubscriptionRef.set(b, "Y")
+    yield* Effect.promise(() => expect.poll(() => row.textContent).toBe("bY1"))
+    expect(draws).toBe(previous + 1)
+    const handle = Option.getOrThrow(inspection.inspectElement(page.host, row).component)
+    handle.setProps({ name: "a" })
+    handle.redraw()
+    expect(handle.getFollows()).toEqual({ text: "X" })
+    yield* handle.setFollow("text", "Z")
+    yield* Effect.promise(() => expect.poll(() => row.textContent).toBe("aZ1"))
+    handle.resetProps()
+    handle.redraw()
+    expect(row.textContent).toBe("bY1")
+  }),
+)
 
-it("keeps a followed component live through a transparent wrapper", async () => {
-  const label = Effect.runSync(SubscriptionRef.make("old"))
-  const page = fixture(Context.make(Label, label))
-  const Row = Page.component(
-    { uses: { label: Label }, follows: ({ label }) => ({ text: label }) },
-    (_, _services, { el }, { text }) => el("span", {}, text),
-  )
-  const Parent = Page.component({ uses: {} }, (_, _services, ui) => Row(ui, {}))
-  page.mount(Page.template(route, (_, ui) => Parent(ui, {})))
-  const span = page.host.querySelector("span")!
-  expect(span.textContent).toBe("old")
-  for (const value of ["new", "newer"]) {
-    await Effect.runPromise(SubscriptionRef.set(label, value))
-    await expect.poll(() => span.textContent).toBe(value)
-  }
-})
+it.live("keeps a followed component live through a transparent wrapper", () =>
+  Effect.gen(function* () {
+    const label = yield* SubscriptionRef.make("old")
+    const page = fixture(Context.make(Label, label))
+    const Row = Page.component(
+      { uses: { label: Label }, follows: ({ label }) => ({ text: label }) },
+      (_, _services, { el }, { text }) => el("span", {}, text),
+    )
+    const Parent = Page.component({ uses: {} }, (_, _services, ui) => Row(ui, {}))
+    page.mount(Page.template(route, (_, ui) => Parent(ui, {})))
+    const span = page.host.querySelector("span")!
+    expect(span.textContent).toBe("old")
+    for (const value of ["new", "newer"]) {
+      yield* SubscriptionRef.set(label, value)
+      yield* Effect.promise(() => expect.poll(() => span.textContent).toBe(value))
+    }
+  }),
+)
 
-it("preserves local state through a parent's redraw, a followed value and new props", async () => {
-  const label = Effect.runSync(SubscriptionRef.make("old"))
-  const page = fixture(Context.make(Label, label))
-  const Row = Page.component(
-    {
-      state: () => 0,
-      uses: { label: Label },
-      follows: ({ label }) => ({ text: label }),
-    },
-    ({ name }: { name: string }, _, { el, state }, { text }) =>
-      el("button", { on: { click: () => state.update((n) => n + 1) } }, name, text, state.value),
-  )
-  const Parent = Page.component({ state: () => 0 }, (props: { name: string }, _, ui) =>
-    ui.el("article", {}, ui.el("button", { on: { click: () => ui.state.set(2) } }, ui.state.value), Row(ui, props)),
-  )
-  page.mount(Page.template(route, ({ data }, ui) => Parent(ui, { name: data[0] })))
-  const [parent, row] = page.host.querySelectorAll("button")
-  row.click()
-  await expect.poll(() => row.textContent).toBe("aold1")
-  parent.click()
-  await expect.poll(() => page.host.textContent).toBe("2aold1")
-  await Effect.runPromise(SubscriptionRef.set(label, "new"))
-  await expect.poll(() => page.host.textContent).toBe("2anew1")
-  page.redraw(["b"])
-  expect(page.host.textContent).toBe("2bnew1")
-  row.click()
-  await expect.poll(() => page.host.textContent).toBe("2bnew2")
-})
+it.live("preserves local state through a parent's redraw, a followed value and new props", () =>
+  Effect.gen(function* () {
+    const label = yield* SubscriptionRef.make("old")
+    const page = fixture(Context.make(Label, label))
+    const Row = Page.component(
+      {
+        state: () => 0,
+        uses: { label: Label },
+        follows: ({ label }) => ({ text: label }),
+      },
+      ({ name }: { name: string }, _, { el, state }, { text }) =>
+        el("button", { on: { click: () => state.update((n) => n + 1) } }, name, text, state.value),
+    )
+    const Parent = Page.component({ state: () => 0 }, (props: { name: string }, _, ui) =>
+      ui.el("article", {}, ui.el("button", { on: { click: () => ui.state.set(2) } }, ui.state.value), Row(ui, props)),
+    )
+    page.mount(Page.template(route, ({ data }, ui) => Parent(ui, { name: data[0] })))
+    const [parent, row] = page.host.querySelectorAll("button")
+    row.click()
+    yield* Effect.promise(() => expect.poll(() => row.textContent).toBe("aold1"))
+    parent.click()
+    yield* Effect.promise(() => expect.poll(() => page.host.textContent).toBe("2aold1"))
+    yield* SubscriptionRef.set(label, "new")
+    yield* Effect.promise(() => expect.poll(() => page.host.textContent).toBe("2anew1"))
+    page.redraw(["b"])
+    expect(page.host.textContent).toBe("2bnew1")
+    row.click()
+    yield* Effect.promise(() => expect.poll(() => page.host.textContent).toBe("2bnew2"))
+  }),
+)
 
 it("keeps a live stateful branch when another streamed region arrives", async () => {
   const page = fixture()

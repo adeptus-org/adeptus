@@ -2,7 +2,7 @@
 // A view follows a service's ref: told now and with each new value, for as long as
 // the view, or the element that follows it, is on screen.
 import { Context, Effect, Exit, Layer, Schema, Scope, SubscriptionRef } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
@@ -110,79 +110,76 @@ const app = Effect.gen(function* () {
   return { made, told, root, router, mounted, item, settled }
 })
 
-it("is told now, then each new value once, and a value equal to the last is not told again", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const w = yield* app
-      yield* w.settled(3)
-      expect(w.told).toEqual(["dialog false", "row a false", "row b false"])
-      expect(w.root.querySelector("dialog")?.hasAttribute("open")).toBe(false)
-      const drawer = w.made[0]!
-      yield* SubscriptionRef.set(drawer.open, true)
-      yield* w.settled(6)
-      expect(w.told.slice(3).toSorted()).toEqual(["dialog true", "row a true", "row b true"])
-      expect(w.root.querySelector("dialog")?.hasAttribute("open")).toBe(true)
-      // The same value again: nobody is told.
-      yield* SubscriptionRef.set(drawer.open, true)
-      yield* Effect.sleep("20 millis")
-      expect(w.told.length).toBe(6)
-      yield* w.mounted.close
-    }),
-  ))
+it.live("is told now, then each new value once, and a value equal to the last is not told again", () =>
+  Effect.gen(function* () {
+    const w = yield* app
+    yield* w.settled(3)
+    expect(w.told).toEqual(["dialog false", "row a false", "row b false"])
+    expect(w.root.querySelector("dialog")?.hasAttribute("open")).toBe(false)
+    const drawer = w.made[0]!
+    yield* SubscriptionRef.set(drawer.open, true)
+    yield* w.settled(6)
+    expect(w.told.slice(3).toSorted()).toEqual(["dialog true", "row a true", "row b true"])
+    expect(w.root.querySelector("dialog")?.hasAttribute("open")).toBe(true)
+    // The same value again: nobody is told.
+    yield* SubscriptionRef.set(drawer.open, true)
+    yield* Effect.sleep("20 millis")
+    expect(w.told.length).toBe(6)
+    yield* w.mounted.close
+  }),
+)
 
-it("ends with the element that follows, while its page stays; and with the view, when it goes", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const w = yield* app
-      yield* w.settled(3)
-      const drawer = w.made[0]!
-      // Row b goes from the list: the page stays, and row a keeps its ref without re-binding.
-      yield* w.router.store.update(w.item.cacheKey({ params: {}, url: new URL("https://app.test/shop/item") }), () => [
-        "a",
-      ])
-      yield* Effect.promise(() => expect.poll(() => w.root.querySelectorAll("li").length).toBe(1))
-      expect(w.told.length).toBe(3)
-      yield* SubscriptionRef.set(drawer.open, true)
-      yield* w.settled(5)
-      expect(w.told.slice(3).toSorted()).toEqual(["dialog true", "row a true"])
-      // The whole screen goes: nothing follows the service any more.
+it.live("ends with the element that follows, while its page stays; and with the view, when it goes", () =>
+  Effect.gen(function* () {
+    const w = yield* app
+    yield* w.settled(3)
+    const drawer = w.made[0]!
+    // Row b goes from the list: the page stays, and row a keeps its ref without re-binding.
+    yield* w.router.store.update(w.item.cacheKey({ params: {}, url: new URL("https://app.test/shop/item") }), () => [
+      "a",
+    ])
+    yield* Effect.promise(() => expect.poll(() => w.root.querySelectorAll("li").length).toBe(1))
+    expect(w.told.length).toBe(3)
+    yield* SubscriptionRef.set(drawer.open, true)
+    yield* w.settled(5)
+    expect(w.told.slice(3).toSorted()).toEqual(["dialog true", "row a true"])
+    // The whole screen goes: nothing follows the service any more.
+    yield* Effect.exit(w.router.navigate("/"))
+    yield* SubscriptionRef.set(drawer.open, false)
+    yield* Effect.sleep("20 millis")
+    expect(w.told.length).toBe(5)
+    yield* w.mounted.close
+  }),
+)
+
+it.live("follows only the mounted instance across visits and keeps it across search changes", () =>
+  Effect.gen(function* () {
+    const w = yield* app
+    yield* w.settled(3)
+    for (const _ of [1, 2, 3]) {
       yield* Effect.exit(w.router.navigate("/"))
-      yield* SubscriptionRef.set(drawer.open, false)
-      yield* Effect.sleep("20 millis")
-      expect(w.told.length).toBe(5)
-      yield* w.mounted.close
-    }),
-  ))
-
-it("follows only the mounted instance across visits and keeps it across search changes", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const w = yield* app
-      yield* w.settled(3)
-      for (const _ of [1, 2, 3]) {
-        yield* Effect.exit(w.router.navigate("/"))
-        yield* Effect.exit(w.router.navigate("/shop/item"))
-      }
-      // Four levels were built, one for each visit: each drawing followed its own.
-      yield* Effect.promise(() => expect.poll(() => w.made.length).toBe(4))
-      yield* w.settled(12)
-      const before = w.told.length
-      yield* SubscriptionRef.set(w.made[3]!.open, true)
-      yield* w.settled(before + 3)
-      // The levels that went are followed by nobody.
-      for (const old of w.made.slice(0, 3)) yield* SubscriptionRef.set(old.open, true)
-      yield* Effect.sleep("20 millis")
-      expect(w.told.length).toBe(before + 3)
-      // Search does not contribute to the layout's service identity, and a new query
-      // keeps the page: its rows go on following the open drawer, told nothing anew.
-      yield* w.router.navigate("/shop/item?tab=b")
-      expect(w.made).toHaveLength(4)
-      yield* Effect.sleep("20 millis")
-      expect(w.told.length).toBe(before + 3)
-      yield* SubscriptionRef.set(w.made[3]!.open, false)
-      yield* w.settled(before + 6)
-      expect(w.told.slice(before + 3).toSorted()).toEqual(["dialog false", "row a false", "row b false"])
-      expect(w.told.filter((line) => line === "dialog false")).toHaveLength(5)
-      yield* w.mounted.close
-    }),
-  ))
+      yield* Effect.exit(w.router.navigate("/shop/item"))
+    }
+    // Four levels were built, one for each visit: each drawing followed its own.
+    yield* Effect.promise(() => expect.poll(() => w.made.length).toBe(4))
+    yield* w.settled(12)
+    const before = w.told.length
+    yield* SubscriptionRef.set(w.made[3]!.open, true)
+    yield* w.settled(before + 3)
+    // The levels that went are followed by nobody.
+    for (const old of w.made.slice(0, 3)) yield* SubscriptionRef.set(old.open, true)
+    yield* Effect.sleep("20 millis")
+    expect(w.told.length).toBe(before + 3)
+    // Search does not contribute to the layout's service identity, and a new query
+    // keeps the page: its rows go on following the open drawer, told nothing anew.
+    yield* w.router.navigate("/shop/item?tab=b")
+    expect(w.made).toHaveLength(4)
+    yield* Effect.sleep("20 millis")
+    expect(w.told.length).toBe(before + 3)
+    yield* SubscriptionRef.set(w.made[3]!.open, false)
+    yield* w.settled(before + 6)
+    expect(w.told.slice(before + 3).toSorted()).toEqual(["dialog false", "row a false", "row b false"])
+    expect(w.told.filter((line) => line === "dialog false")).toHaveLength(5)
+    yield* w.mounted.close
+  }),
+)

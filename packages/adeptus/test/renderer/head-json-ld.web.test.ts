@@ -3,7 +3,7 @@
 // each object in a `<script type="application/ld+json">` that no text can close, and
 // the browser keeps those scripts the screen's as it navigates.
 import { Effect, Schema } from "effect"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -56,11 +56,9 @@ const handle = served(
   ),
 )
 const htmlAt = (url: string) =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.flatMap(handle(new Request(url)), (response) => Effect.promise(() => response.text())),
-      headless,
-    ),
+  Effect.provide(
+    Effect.flatMap(handle(new Request(url)), (response) => Effect.promise(() => response.text())),
+    headless,
   )
 
 const structured = (root: ParentNode) =>
@@ -82,27 +80,29 @@ it("keeps every layout's and the page's structured data, in order", () => {
   )
 })
 
-it("writes the screen's structured data on the server, where no text can close its script", async () => {
-  const raw = await htmlAt("https://app.test/p/lamp")
-  const page = new DOMParser().parseFromString(raw, "text/html")
-  expect(structured(page.head)).toEqual([
-    organization,
-    { "@context": "https://schema.org", "@type": "Product", name: "Item lamp" },
-  ])
+it.effect("writes the screen's structured data on the server, where no text can close its script", () =>
+  Effect.gen(function* () {
+    const raw = yield* htmlAt("https://app.test/p/lamp")
+    const page = new DOMParser().parseFromString(raw, "text/html")
+    expect(structured(page.head)).toEqual([
+      organization,
+      { "@context": "https://schema.org", "@type": "Product", name: "Item lamp" },
+    ])
 
-  const evil = await htmlAt("https://app.test/p/evil")
-  expect(evil).not.toContain("</script><script>alert(1)")
-  const parsed = new DOMParser().parseFromString(evil, "text/html")
-  expect(structured(parsed.head).at(-1)).toEqual({
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: "</script><script>alert(1)</script>",
-  })
-})
+    const evil = yield* htmlAt("https://app.test/p/evil")
+    expect(evil).not.toContain("</script><script>alert(1)")
+    const parsed = new DOMParser().parseFromString(evil, "text/html")
+    expect(structured(parsed.head).at(-1)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: "</script><script>alert(1)</script>",
+    })
+  }),
+)
 
 it("adopts the server's scripts and keeps them the screen's as the browser navigates", async () => {
   const url = "https://app.test/p/lamp"
-  const page = new DOMParser().parseFromString(await htmlAt(url), "text/html")
+  const page = new DOMParser().parseFromString(await Effect.runPromise(htmlAt(url)), "text/html")
   document.head.innerHTML = page.head.innerHTML
   document.body.innerHTML = page.body.innerHTML
   const adopted = document.head.querySelector('script[type="application/ld+json"]')

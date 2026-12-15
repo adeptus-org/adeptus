@@ -1,8 +1,8 @@
 // `@adeptus/core/testing`: an app's router over a history in memory and its server in
 // process, with the app's services and nothing else to provide.
-import { Context, Effect, Exit, Fiber, Layer, Ref, Schema, type Scope } from "effect"
+import { Context, Effect, Exit, Fiber, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { FormAction, Query, Session } from "../../src"
 import { layerMemory } from "../../src/navigation"
 import { CurrentRequest, ServerActions } from "../../src/server"
@@ -58,185 +58,171 @@ const saving = ServerActions.forPage(trail, {
     ),
 })
 
-const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
-  Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(TestClock.layer())))
-
 describe("Testing.router", () => {
-  it("navigates an app and reads what its pages load, with the services it is given", () =>
-    run(
-      Effect.gen(function* () {
-        const router = yield* Testing.router(app, { services: Notes.memory })
-        expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/" })
-        yield* router.navigate(app.href(trail, { name: "Calima" }))
-        expect((yield* router.state).screen).toMatchObject({
-          _tag: "Ready",
-          href: "/trails/Calima",
-          data: "Muddy after rain",
-        })
-      }),
-    ))
+  it.effect("navigates an app and reads what its pages load, with the services it is given", () =>
+    Effect.gen(function* () {
+      const router = yield* Testing.router(app, { services: Notes.memory })
+      expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/" })
+      yield* router.navigate(app.href(trail, { name: "Calima" }))
+      expect((yield* router.state).screen).toMatchObject({
+        _tag: "Ready",
+        href: "/trails/Calima",
+        data: "Muddy after rain",
+      })
+    }),
+  )
 
-  it("starts the history at url: a path, or a whole address", () =>
-    run(
-      Effect.gen(function* () {
-        const path = yield* Testing.router(app, { url: "/trails/Dapa", services: Notes.memory })
-        expect((yield* path.state).screen).toMatchObject({ href: "/trails/Dapa", data: "No notes" })
-        const whole = yield* Testing.router(app, { url: "https://trails.test/trails/Pance", services: Notes.memory })
-        expect((yield* whole.state).screen).toMatchObject({ href: "/trails/Pance" })
-      }),
-    ))
+  it.effect("starts the history at url: a path, or a whole address", () =>
+    Effect.gen(function* () {
+      const path = yield* Testing.router(app, { url: "/trails/Dapa", services: Notes.memory })
+      expect((yield* path.state).screen).toMatchObject({ href: "/trails/Dapa", data: "No notes" })
+      const whole = yield* Testing.router(app, { url: "https://trails.test/trails/Pance", services: Notes.memory })
+      expect((yield* whole.state).screen).toMatchObject({ href: "/trails/Pance" })
+    }),
+  )
 
-  it("holds a slow navigation until the TestClock moves", () =>
-    run(
-      Effect.gen(function* () {
-        const router = yield* Testing.router(app, { services: Notes.memory })
-        const task = yield* Effect.forkChild(router.navigate("/report"))
-        yield* TestClock.adjust("1 second")
-        expect((yield* router.state).screen.href).toBe("/")
-        expect((yield* router.state).origin?.phase).toBe("pending")
-        yield* TestClock.adjust("1 second")
-        yield* Fiber.join(task)
-        expect((yield* router.state).screen).toMatchObject({ href: "/report", data: "Ready" })
-      }),
-    ))
+  it.effect("holds a slow navigation until the TestClock moves", () =>
+    Effect.gen(function* () {
+      const router = yield* Testing.router(app, { services: Notes.memory })
+      const task = yield* Effect.forkChild(router.navigate("/report"))
+      yield* TestClock.adjust("1 second")
+      expect((yield* router.state).screen.href).toBe("/")
+      expect((yield* router.state).origin?.phase).toBe("pending")
+      yield* TestClock.adjust("1 second")
+      yield* Fiber.join(task)
+      expect((yield* router.state).screen).toMatchObject({ href: "/report", data: "Ready" })
+    }),
+  )
 
-  it("returns once the first screen is decided: forked, it waits for the clock too", () =>
-    run(
-      Effect.gen(function* () {
-        const starting = yield* Effect.forkChild(Testing.router(app, { url: "/report", services: Notes.memory }))
-        yield* TestClock.adjust("1 second")
-        expect(starting.pollUnsafe()).toBeUndefined()
-        yield* TestClock.adjust("1 second")
-        const router = yield* Fiber.join(starting)
-        expect((yield* router.state).screen).toMatchObject({ href: "/report", data: "Ready" })
-      }),
-    ))
+  it.effect("returns once the first screen is decided: forked, it waits for the clock too", () =>
+    Effect.gen(function* () {
+      const starting = yield* Effect.forkChild(Testing.router(app, { url: "/report", services: Notes.memory }))
+      yield* TestClock.adjust("1 second")
+      expect(starting.pollUnsafe()).toBeUndefined()
+      yield* TestClock.adjust("1 second")
+      const router = yield* Fiber.join(starting)
+      expect((yield* router.state).screen).toMatchObject({ href: "/report", data: "Ready" })
+    }),
+  )
 
-  it("lets the services replace what it stands on", () =>
-    run(
-      Effect.gen(function* () {
-        const router = yield* Testing.router(app, {
-          services: Layer.mergeAll(Notes.memory, layerMemory("https://app.test/trails/Farallones")),
-        })
-        expect((yield* router.state).screen.href).toBe("/trails/Farallones")
-      }),
-    ))
+  it.effect("lets the services replace what it stands on", () =>
+    Effect.gen(function* () {
+      const router = yield* Testing.router(app, {
+        services: Layer.mergeAll(Notes.memory, layerMemory("https://app.test/trails/Farallones")),
+      })
+      expect((yield* router.state).screen.href).toBe("/trails/Farallones")
+    }),
+  )
 
-  it("closes the router with the test's scope", async () => {
-    const router = await run(Testing.router(app, { services: Notes.memory }))
-    const exit = await Effect.runPromiseExit(router.navigate("/trails/Calima"))
-    expect(Exit.isFailure(exit)).toBe(true)
-  })
+  it.effect("closes the router with the test's scope", () =>
+    Effect.gen(function* () {
+      const router = yield* Effect.scoped(Testing.router(app, { services: Notes.memory }))
+      const exit = yield* Effect.exit(router.navigate("/trails/Calima"))
+      expect(Exit.isFailure(exit)).toBe(true)
+    }),
+  )
 })
 
 describe("Testing.server", () => {
-  it("draws a document with what its pages load", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, { services: Notes.memory })
-        const response = yield* server.fetch("/trails/Calima")
-        expect(response.status).toBe(200)
-        const html = yield* Effect.promise(() => response.text())
-        expect(html).toContain("<h1>Calima</h1>")
-        expect(html).toContain("Muddy after rain")
-        const missing = yield* server.fetch("/nowhere")
-        yield* Effect.promise(async () => missing.body?.cancel())
-        expect(missing.status).toBe(404)
-      }),
-    ))
+  it.effect("draws a document with what its pages load", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, { services: Notes.memory })
+      const response = yield* server.fetch("/trails/Calima")
+      expect(response.status).toBe(200)
+      const html = yield* Effect.promise(() => response.text())
+      expect(html).toContain("<h1>Calima</h1>")
+      expect(html).toContain("Muddy after rain")
+      const missing = yield* server.fetch("/nowhere")
+      yield* Effect.promise(async () => missing.body?.cancel())
+      expect(missing.status).toBe(404)
+    }),
+  )
 
-  it("saves a form, and the next document reads what it wrote", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, { services: Notes.memory, actions: saving })
-        const saved = yield* server.submit("/trails/Dapa", "save", { notes: " Closed in winter " })
-        expect(saved.status).toBe(303)
-        expect(saved.headers.get("location")).toBe("/trails/Dapa")
-        const html = yield* Effect.flatMap(server.fetch("/trails/Dapa"), (response) =>
-          Effect.promise(() => response.text()),
-        )
-        expect(html).toContain("Closed in winter")
-      }),
-    ))
+  it.effect("saves a form, and the next document reads what it wrote", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, { services: Notes.memory, actions: saving })
+      const saved = yield* server.submit("/trails/Dapa", "save", { notes: " Closed in winter " })
+      expect(saved.status).toBe(303)
+      expect(saved.headers.get("location")).toBe("/trails/Dapa")
+      const html = yield* Effect.flatMap(server.fetch("/trails/Dapa"), (response) =>
+        Effect.promise(() => response.text()),
+      )
+      expect(html).toContain("Closed in winter")
+    }),
+  )
 
-  it("answers a refused form with its page drawn again, 422", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, { services: Notes.memory, actions: saving })
-        const refused = yield* server.submit("/trails/Dapa", "save", { notes: "  " })
-        expect(refused.status).toBe(422)
-        expect(yield* Effect.promise(() => refused.text())).toContain("<h1>Dapa</h1>")
-      }),
-    ))
+  it.effect("answers a refused form with its page drawn again, 422", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, { services: Notes.memory, actions: saving })
+      const refused = yield* server.submit("/trails/Dapa", "save", { notes: "  " })
+      expect(refused.status).toBe(422)
+      expect(yield* Effect.promise(() => refused.text())).toContain("<h1>Dapa</h1>")
+    }),
+  )
 
-  it("answers a form nobody binds, and any other method, 404", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, { services: Notes.memory })
-        expect((yield* server.submit("/trails/Dapa", "save", { notes: "Open" })).status).toBe(404)
-        expect((yield* server.fetch("/trails/Dapa", { method: "DELETE" })).status).toBe(404)
-      }),
-    ))
+  it.effect("answers a form nobody binds, and any other method, 404", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, { services: Notes.memory })
+      expect((yield* server.submit("/trails/Dapa", "save", { notes: "Open" })).status).toBe(404)
+      expect((yield* server.fetch("/trails/Dapa", { method: "DELETE" })).status).toBe(404)
+    }),
+  )
 
-  it("serves query endpoints at their paths", () =>
-    run(
-      Effect.gen(function* () {
-        const Weather = Query.define("testing/Weather", {
-          args: { trail: Schema.String },
-          success: Schema.String,
-          error: Schema.String,
-          fetch: ({ trail }) => Effect.succeed("Sunny on " + trail),
-        })
-        const server = yield* Testing.server(app, {
-          services: Notes.memory,
-          queries: [Query.endpoint(Weather, { path: "/data/weather", onTransportError: () => "offline" })],
-        })
-        const args = new URLSearchParams({ args: JSON.stringify({ trail: "Pance" }) })
-        const response = yield* server.fetch("/data/weather?" + args)
-        expect(yield* Effect.promise(() => response.json())).toBe("Sunny on Pance")
-      }),
-    ))
+  it.effect("serves query endpoints at their paths", () =>
+    Effect.gen(function* () {
+      const Weather = Query.define("testing/Weather", {
+        args: { trail: Schema.String },
+        success: Schema.String,
+        error: Schema.String,
+        fetch: ({ trail }) => Effect.succeed("Sunny on " + trail),
+      })
+      const server = yield* Testing.server(app, {
+        services: Notes.memory,
+        queries: [Query.endpoint(Weather, { path: "/data/weather", onTransportError: () => "offline" })],
+      })
+      const args = new URLSearchParams({ args: JSON.stringify({ trail: "Pance" }) })
+      const response = yield* server.fetch("/data/weather?" + args)
+      expect(yield* Effect.promise(() => response.json())).toBe("Sunny on Pance")
+    }),
+  )
 
-  it("builds requestLayer for each request, over the request", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, {
-          requestLayer: (request) =>
-            Layer.mergeAll(
-              Session.fixed(request.headers.get("x-user") ?? "guest"),
-              Layer.effect(
-                Notes,
-                Effect.map(CurrentRequest, (current) =>
-                  Notes.of({
-                    read: () => Effect.succeed("Read for " + (current._tag === "Some" ? current.value.url : "none")),
-                    write: () => Effect.void,
-                  }),
-                ),
+  it.effect("builds requestLayer for each request, over the request", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, {
+        requestLayer: (request) =>
+          Layer.mergeAll(
+            Session.fixed(request.headers.get("x-user") ?? "guest"),
+            Layer.effect(
+              Notes,
+              Effect.map(CurrentRequest, (current) =>
+                Notes.of({
+                  read: () => Effect.succeed("Read for " + (current._tag === "Some" ? current.value.url : "none")),
+                  write: () => Effect.void,
+                }),
               ),
             ),
-        })
-        const response = yield* server.fetch("/trails/Calima")
-        expect(yield* Effect.promise(() => response.text())).toContain("Read for https://app.test/trails/Calima")
-      }),
-    ))
+          ),
+      })
+      const response = yield* server.fetch("/trails/Calima")
+      expect(yield* Effect.promise(() => response.text())).toContain("Read for https://app.test/trails/Calima")
+    }),
+  )
 
-  it("draws documents into the shell it is given", () =>
-    run(
-      Effect.gen(function* () {
-        const server = yield* Testing.server(app, {
-          services: Notes.memory,
-          shell: `<html><head><title>Trails</title></head><body><div id="view"><!--router-view--></div><!--router-tail--></body></html>`,
-        })
-        const html = yield* Effect.flatMap(server.fetch("/"), (response) => Effect.promise(() => response.text()))
-        expect(html).toContain('<div id="view"><h1 ')
-      }),
-    ))
+  it.effect("draws documents into the shell it is given", () =>
+    Effect.gen(function* () {
+      const server = yield* Testing.server(app, {
+        services: Notes.memory,
+        shell: `<html><head><title>Trails</title></head><body><div id="view"><!--router-view--></div><!--router-tail--></body></html>`,
+      })
+      const html = yield* Effect.flatMap(server.fetch("/"), (response) => Effect.promise(() => response.text()))
+      expect(html).toContain('<div id="view"><h1 ')
+    }),
+  )
 
-  it("fails with InvalidShell for a shell without its marks", () =>
-    run(
-      Effect.gen(function* () {
-        const exit = yield* Effect.exit(Testing.server(app, { services: Notes.memory, shell: "<html></html>" }))
-        expect(exit).toMatchObject({ _tag: "Failure" })
-      }),
-    ))
+  it.effect("fails with InvalidShell for a shell without its marks", () =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(Testing.server(app, { services: Notes.memory, shell: "<html></html>" }))
+      expect(exit).toMatchObject({ _tag: "Failure" })
+    }),
+  )
 })

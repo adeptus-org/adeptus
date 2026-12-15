@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -84,23 +84,25 @@ for (const [mode, shell] of [
     }
   })
 
-  it(`uses a matching root before its descendants in the ${mode} shell`, async () => {
-    const app = WebRouter.define({
-      router: routerOf([{ path: "/", layout: parent, index: page }]),
-      pages: {
-        outer: { views: { ready: Page.template(parent, (_, ui) => ui.el("section", both, ui.el("div", both))) } },
-        inner: {
-          views: {
-            frame: Page.screen((_, ui) => ui.el("article", both, ui.el("div", both))),
-            ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
+  it.effect(`uses a matching root before its descendants in the ${mode} shell`, () =>
+    Effect.gen(function* () {
+      const app = WebRouter.define({
+        router: routerOf([{ path: "/", layout: parent, index: page }]),
+        pages: {
+          outer: { views: { ready: Page.template(parent, (_, ui) => ui.el("section", both, ui.el("div", both))) } },
+          inner: {
+            views: {
+              frame: Page.screen((_, ui) => ui.el("article", both, ui.el("div", both))),
+              ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
+            },
           },
         },
-      },
-    })
-    const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
-    const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
-    const { document } = parseHTML(await response.text())
-    expect(document.querySelector("#view > section > article > h1")?.textContent).toBe("Child")
-    expect(document.querySelectorAll("h1")).toHaveLength(1)
-  })
+      })
+      const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
+      const response = yield* Effect.provide(handle(new Request(href)), headless)
+      const { document } = parseHTML(yield* Effect.promise(() => response.text()))
+      expect(document.querySelector("#view > section > article > h1")?.textContent).toBe("Child")
+      expect(document.querySelectorAll("h1")).toHaveLength(1)
+    }),
+  )
 }
