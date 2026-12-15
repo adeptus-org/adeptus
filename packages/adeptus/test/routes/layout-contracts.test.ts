@@ -1,5 +1,5 @@
 import { Context, Deferred, Effect, Layer, Option, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -14,19 +14,16 @@ const scope = <A, E>(
     Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Navigation.Navigation | import("effect/Scope").Scope
   >,
 ) =>
-  Effect.runPromise(
-    program.pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(layerMemory, headless)),
-      Effect.provide(Navigation.layerMemory("https://app.test/")),
-    ),
+  program.pipe(
+    Effect.provide(Layer.merge(layerMemory, headless)),
+    Effect.provide(Navigation.layerMemory("https://app.test/")),
   )
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const layoutKeys = (screen: { _tag: string; layouts?: ReadonlyArray<{ key: string }> }) =>
   screen.layouts?.map((l) => l.key) ?? []
 describe("the navigation contract of layouts", () => {
-  it("the initial load cannot draw after a committed push", () =>
+  it.live("the initial load cannot draw after a committed push", () =>
     scope(
       Effect.gen(function* () {
         const started = yield* Deferred.make<void>()
@@ -47,11 +44,12 @@ describe("the navigation contract of layouts", () => {
         expect(router.snapshot().screen.href).toBe("/next")
         yield* Deferred.succeed(release, undefined)
         yield* Effect.sleep("25 millis")
-        return router.snapshot().screen.href
+        expect(router.snapshot().screen.href).toBe("/next")
       }),
-    ).then((href) => expect(href).toBe("/next")))
+    ),
+  )
 
-  it("an immediate layout is loaded and kept on the first visit to its child", () =>
+  it.live("an immediate layout is loaded and kept on the first visit to its child", () =>
     scope(
       Effect.gen(function* () {
         let parentLoads = 0
@@ -65,11 +63,15 @@ describe("the navigation contract of layouts", () => {
         })
         yield* router.navigate("/p/c")
         yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-        return { parentLoads, layoutCount: layoutKeys(router.snapshot().screen).length }
+        expect({ parentLoads, layoutCount: layoutKeys(router.snapshot().screen).length }).toEqual({
+          parentLoads: 1,
+          layoutCount: 1,
+        })
       }),
-    ).then((value) => expect(value).toEqual({ parentLoads: 1, layoutCount: 1 })))
+    ),
+  )
 
-  it("a layout without a key keeps its identity between siblings", () =>
+  it.effect("a layout without a key keeps its identity between siblings", () =>
     scope(
       Effect.gen(function* () {
         let loads = 0
@@ -92,11 +94,12 @@ describe("the navigation contract of layouts", () => {
         yield* router.navigate("/p/a")
         const first = layoutKeys(router.snapshot().screen)
         yield* router.navigate("/p/b")
-        return { loads, first, second: layoutKeys(router.snapshot().screen) }
+        expect({ loads, second: layoutKeys(router.snapshot().screen) }).toEqual({ loads: 1, second: first })
       }),
-    ).then(({ loads, first, second }) => expect({ loads, second }).toEqual({ loads: 1, second: first })))
+    ),
+  )
 
-  it("a failure to decode the parent's params keeps the child from loading", () =>
+  it.effect("a failure to decode the parent's params keeps the child from loading", () =>
     scope(
       Effect.gen(function* () {
         let childLoads = 0
@@ -118,9 +121,10 @@ describe("the navigation contract of layouts", () => {
         })
         yield* router.navigate("/p/abc/c")
         const { routeId, _tag } = router.snapshot().screen
-        return { routeId, _tag, childLoads }
+        expect({ routeId, _tag, childLoads }).toEqual({ routeId: "layout", _tag: "Invalid", childLoads: 0 })
       }),
-    ).then((value) => expect(value).toEqual({ routeId: "layout", _tag: "Invalid", childLoads: 0 })))
+    ),
+  )
 
   it("a root layout can hold a route with an absolute URL", () => {
     const child = Route.define({ id: "child", load: () => Effect.succeed("child") })
@@ -132,7 +136,7 @@ describe("the navigation contract of layouts", () => {
     ).toBe("child")
   })
 
-  it("the services of descendants are part of the static contract of Router.make", async () => {
+  it.live("the services of descendants are part of the static contract of Router.make", () => {
     class ChildStore extends Context.Service<ChildStore, { read: () => string }>()("review/ChildStore") {}
     const child = Route.define({ id: "child", load: () => Effect.map(ChildStore, (store) => store.read()) })
     const layout = Route.define({ id: "layout", load: () => Effect.succeed("layout") })
@@ -143,7 +147,6 @@ describe("the navigation contract of layouts", () => {
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).not.toBe("Loading"))
       return router.snapshot().screen._tag
     }).pipe(
-      Effect.scoped,
       Effect.provide(Navigation.layerMemory("https://app.test/p/c")),
       Effect.provide(Layer.merge(layerMemory, headless)),
     )
@@ -151,20 +154,20 @@ describe("the navigation contract of layouts", () => {
     // @ts-expect-error The child's ChildStore is part of what Router.make needs.
     const unchecked: Effect.Effect<string, never, never> = program
     void unchecked
-    expect(await Effect.runPromise(program.pipe(Effect.provideService(ChildStore, { read: () => "stored" })))).toBe(
-      "Ready",
-    )
+    return Effect.gen(function* () {
+      expect(yield* program.pipe(Effect.provideService(ChildStore, { read: () => "stored" }))).toBe("Ready")
+    })
   })
 
-  it("a malformed percent escape in a leaf parameter is refused", () => {
-    const r = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: () => Effect.void })
-    // Adapted: matching is an Effect, since a params schema may be asynchronous.
-    expect(
-      Option.getOrNull(
-        Effect.runSync(
-          matchChain(rootsOf(Route.tree([{ path: "/p/:id", route: r }])), new URL("https://app.test/p/%zz")),
-        ),
-      )?.page,
-    ).toMatchObject({ _tag: "Invalid", error: { _tag: "InvalidRouteParams" } })
-  })
+  it.effect("a malformed percent escape in a leaf parameter is refused", () =>
+    Effect.gen(function* () {
+      const r = Route.define({ id: "p", params: Schema.Struct({ id: Schema.String }), load: () => Effect.void })
+      // Adapted: matching is an Effect, since a params schema may be asynchronous.
+      expect(
+        Option.getOrNull(
+          yield* matchChain(rootsOf(Route.tree([{ path: "/p/:id", route: r }])), new URL("https://app.test/p/%zz")),
+        )?.page,
+      ).toMatchObject({ _tag: "Invalid", error: { _tag: "InvalidRouteParams" } })
+    }),
+  )
 })

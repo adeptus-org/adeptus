@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { LoadDefect, LoadFailed, Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -22,12 +22,12 @@ it("a generic annotation of LoadFailed keeps the contract it was built with", ()
   expect(typeof good.error).toBe("number")
 })
 
-it("an incompatible cache write does not break a persisted route", async () => {
-  class Count extends Query.Service<Count>()("review/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
-  const page = Route.define({ id: "r", query: () => Route.query(Count, {}), persist: true })
-  const project = Count.keyOf({})!
-  const observation = await Effect.runPromise(
-    Effect.gen(function* () {
+it.live("an incompatible cache write does not break a persisted route", () =>
+  Effect.gen(function* () {
+    class Count extends Query.Service<Count>()("review/Count", { success: Schema.Number, staleTime: "1 minute" }) {}
+    const page = Route.define({ id: "r", query: () => Route.query(Count, {}), persist: true })
+    const project = Count.keyOf({})!
+    const observation = yield* Effect.gen(function* () {
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       const typed = page.cacheKey({ params: {}, url: new URL("https://example.test/") })
@@ -45,11 +45,10 @@ it("an incompatible cache write does not break a persisted route", async () => {
       const staticallyNumber: number = screen.data
       return { refused: Exit.isFailure(write) && Cause.hasDies(write.cause), data: typeof staticallyNumber }
     }).pipe(
-      Effect.scoped,
       Effect.provide(Count.toLayer(() => Effect.succeed(7))),
       Effect.provide(Layer.merge(layerMemory, headless)),
       Effect.provide(Navigation.layerMemory("https://example.test/")),
-    ),
-  )
-  expect(observation).toEqual({ refused: true, data: "number" })
-})
+    )
+    expect(observation).toEqual({ refused: true, data: "number" })
+  }),
+)

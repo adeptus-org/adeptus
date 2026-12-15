@@ -14,7 +14,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import type { Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, ReadyScreen, Route, Router, Session } from "../../src"
 import type { AnyRoute, RouterService } from "../../src"
 import { Store } from "../../src/advanced"
@@ -102,37 +102,40 @@ const shown = (router: RouterService<AnyRoute>) =>
 
 const run = <A>(
   program: Effect.Effect<A, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>,
-) => Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless))))
+) => Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless)))
 
 describe("an optimistic change on screen", () => {
-  it("is shown on the page and the layout of its key, never written to the store, and stays once saved until the reload replaces it", () =>
-    run(
-      Effect.gen(function* () {
-        const { router, send, holdLoads, key, server } = yield* fixture
-        const store = yield* Store.Store
-        expect(shown(router)).toEqual({ page: 1, layout: 1 })
-        const add = yield* send("add", false)
-        yield* until(() => shown(router)?.page === 2)
-        expect(shown(router)).toEqual({ page: 2, layout: 2 })
-        expect(Option.getOrNull(store.peek(key))?.data).toBe(1)
-        const screenId = router.snapshot().screen.screenId
-        // Saved, while the reload that follows is held: the change stays shown.
-        const release = yield* holdLoads
-        yield* add.release
-        expect(Exit.isSuccess(yield* Fiber.join(add.fiber))).toBe(true)
-        expect(server.total).toBe(2)
-        expect(shown(router)).toEqual({ page: 2, layout: 2 })
-        // The server says otherwise by the time it answers: what it says replaces the change.
-        server.total = 7
-        yield* release
-        yield* until(() => shown(router)?.page === 7)
-        expect(shown(router)).toEqual({ page: 7, layout: 7 })
-        // Drawn in place: the same screen all along.
-        expect(router.snapshot().screen.screenId).toBe(screenId)
-      }),
-    ))
+  it.live(
+    "is shown on the page and the layout of its key, never written to the store, and stays once saved until the reload replaces it",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const { router, send, holdLoads, key, server } = yield* fixture
+          const store = yield* Store.Store
+          expect(shown(router)).toEqual({ page: 1, layout: 1 })
+          const add = yield* send("add", false)
+          yield* until(() => shown(router)?.page === 2)
+          expect(shown(router)).toEqual({ page: 2, layout: 2 })
+          expect(Option.getOrNull(store.peek(key))?.data).toBe(1)
+          const screenId = router.snapshot().screen.screenId
+          // Saved, while the reload that follows is held: the change stays shown.
+          const release = yield* holdLoads
+          yield* add.release
+          expect(Exit.isSuccess(yield* Fiber.join(add.fiber))).toBe(true)
+          expect(server.total).toBe(2)
+          expect(shown(router)).toEqual({ page: 2, layout: 2 })
+          // The server says otherwise by the time it answers: what it says replaces the change.
+          server.total = 7
+          yield* release
+          yield* until(() => shown(router)?.page === 7)
+          expect(shown(router)).toEqual({ page: 7, layout: 7 })
+          // Drawn in place: the same screen all along.
+          expect(router.snapshot().screen.screenId).toBe(screenId)
+        }),
+      ),
+  )
 
-  it("is taken back from the page and the layout when the action fails", () =>
+  it.live("is taken back from the page and the layout when the action fails", () =>
     run(
       Effect.gen(function* () {
         const { router, send } = yield* fixture
@@ -142,9 +145,10 @@ describe("an optimistic change on screen", () => {
         expect(Exit.isFailure(yield* Fiber.join(add.fiber))).toBe(true)
         expect(shown(router)).toEqual({ page: 1, layout: 1 })
       }),
-    ))
+    ),
+  )
 
-  it("is taken back when the action is interrupted", () =>
+  it.live("is taken back when the action is interrupted", () =>
     run(
       Effect.gen(function* () {
         const { router, send } = yield* fixture
@@ -155,9 +159,10 @@ describe("an optimistic change on screen", () => {
         expect(shown(router)).toEqual({ page: 1, layout: 1 })
         expect(router.snapshot().actions["/total#add"]?.status).not.toBe("pending")
       }),
-    ))
+    ),
+  )
 
-  it("never takes back a newer load that reached the screen meanwhile", () =>
+  it.live("never takes back a newer load that reached the screen meanwhile", () =>
     run(
       Effect.gen(function* () {
         const { router, send, server, key } = yield* fixture
@@ -172,9 +177,10 @@ describe("an optimistic change on screen", () => {
         yield* Effect.sleep("10 millis")
         expect(shown(router)).toEqual({ page: 5, layout: 5 })
       }),
-    ))
+    ),
+  )
 
-  it("taken back alone, leaves the others shown over the same base, in the order they were made", () =>
+  it.live("taken back alone, leaves the others shown over the same base, in the order they were made", () =>
     run(
       Effect.gen(function* () {
         const { router, send } = yield* fixture
@@ -190,9 +196,10 @@ describe("an optimistic change on screen", () => {
         expect(Exit.isSuccess(yield* Fiber.join(times.fiber))).toBe(true)
         yield* until(() => shown(router)?.page === 10)
       }),
-    ))
+    ),
+  )
 
-  it("is shown on a screen drawn while it is pending, over the same data, and taken back there", () =>
+  it.live("is shown on a screen drawn while it is pending, over the same data, and taken back there", () =>
     run(
       Effect.gen(function* () {
         const { router, send } = yield* fixture
@@ -206,42 +213,42 @@ describe("an optimistic change on screen", () => {
         expect(Exit.isFailure(yield* Fiber.join(add.fiber))).toBe(true)
         expect(shown(router)).toEqual({ page: 1, layout: 1 })
       }),
-    ))
+    ),
+  )
 
-  it("is never carried into another session, nor taken back there", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const user = yield* SubscriptionRef.make("alice")
-        const entered = yield* Deferred.make<void>()
-        const total = Route.define({
-          id: "total",
-          key: () => "total",
-          load: () => Effect.succeed(1),
-          actions: ({ action }) => ({
-            add: action({
-              optimistic: ({ data }) => data + 1,
-              run: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
-            }),
+  it.live("is never carried into another session, nor taken back there", () =>
+    Effect.gen(function* () {
+      const user = yield* SubscriptionRef.make("alice")
+      const entered = yield* Deferred.make<void>()
+      const total = Route.define({
+        id: "total",
+        key: () => "total",
+        load: () => Effect.succeed(1),
+        actions: ({ action }) => ({
+          add: action({
+            optimistic: ({ data }) => data + 1,
+            run: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
           }),
-        })
-        const memory = yield* Navigation.makeMemory("https://app.test/")
-        const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: total }]) }).pipe(
-          Effect.provideService(Navigation.Navigation, memory.backend),
-          Effect.provide(Layer.merge(Session.fromRef(user), drawsNothing)),
-        )
-        yield* router.firstScreen
-        yield* Effect.forkChild(Effect.exit(router.act(total, "add", "/")))
-        yield* Deferred.await(entered)
-        yield* until(() => shown(router)?.page === 2)
-        // Another session draws its own data: the change pending in the one before is not its own.
-        yield* SubscriptionRef.set(user, "bob")
-        yield* until(() => router.snapshot().screen._tag === "Ready" && shown(router)?.page === 1)
-        yield* Effect.sleep("20 millis")
-        expect(shown(router)?.page).toBe(1)
-      }).pipe(Effect.scoped, Effect.provide(Store.layer.pipe(Layer.provideMerge(testCache)))),
-    ))
+        }),
+      })
+      const memory = yield* Navigation.makeMemory("https://app.test/")
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: total }]) }).pipe(
+        Effect.provideService(Navigation.Navigation, memory.backend),
+        Effect.provide(Layer.merge(Session.fromRef(user), drawsNothing)),
+      )
+      yield* router.firstScreen
+      yield* Effect.forkChild(Effect.exit(router.act(total, "add", "/")))
+      yield* Deferred.await(entered)
+      yield* until(() => shown(router)?.page === 2)
+      // Another session draws its own data: the change pending in the one before is not its own.
+      yield* SubscriptionRef.set(user, "bob")
+      yield* until(() => router.snapshot().screen._tag === "Ready" && shown(router)?.page === 1)
+      yield* Effect.sleep("20 millis")
+      expect(shown(router)?.page).toBe(1)
+    }).pipe(Effect.provide(Store.layer.pipe(Layer.provideMerge(testCache)))),
+  )
 
-  it("over nothing on screen shows nothing, and the action still runs", () =>
+  it.live("over nothing on screen shows nothing, and the action still runs", () =>
     run(
       Effect.gen(function* () {
         const { router, send } = yield* fixture
@@ -250,5 +257,6 @@ describe("an optimistic change on screen", () => {
         yield* add.release
         expect(Exit.isSuccess(yield* Fiber.join(add.fiber))).toBe(true)
       }),
-    ))
+    ),
+  )
 })

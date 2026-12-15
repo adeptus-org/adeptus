@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { match, rootsOf, type Match } from "../../src/core/route/Route"
@@ -13,24 +13,23 @@ const asyncText = Schema.String.pipe(
   }),
 )
 
-it("awaits path and search encoders and reports asynchronous work to synchronous callers", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const item = Route.define({
-        id: "item",
-        params: Schema.Struct({ id: asyncText }),
-        search: Schema.Struct({ tag: asyncText }),
-        load: () => Effect.succeed("data"),
-      })
-      const items = Route.tree([{ path: "/items/:id", route: item }])
-      const result = items.hrefResult(item, { id: "one" }, { search: { tag: "a b" } })
-      expect(Result.isFailure(result) && result.failure).toBeInstanceOf(HrefEncoderError)
-      expect(Result.isFailure(result) && result.failure).toMatchObject({ asynchronous: true })
-      expect(yield* items.link(item, { id: "one" }, { search: { tag: "a b" } })).toBe("/items/ONE?tag=A+B")
-    }),
-  ))
+it.effect("awaits path and search encoders and reports asynchronous work to synchronous callers", () =>
+  Effect.gen(function* () {
+    const item = Route.define({
+      id: "item",
+      params: Schema.Struct({ id: asyncText }),
+      search: Schema.Struct({ tag: asyncText }),
+      load: () => Effect.succeed("data"),
+    })
+    const items = Route.tree([{ path: "/items/:id", route: item }])
+    const result = items.hrefResult(item, { id: "one" }, { search: { tag: "a b" } })
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(HrefEncoderError)
+    expect(Result.isFailure(result) && result.failure).toMatchObject({ asynchronous: true })
+    expect(yield* items.link(item, { id: "one" }, { search: { tag: "a b" } })).toBe("/items/ONE?tag=A+B")
+  }),
+)
 
-it("reads a single canonical store entry for the route and Query.get with an async argument encoder", () => {
+it.effect("reads a single canonical store entry for the route and Query.get with an async argument encoder", () => {
   let loads = 0
   class ByName extends Query.Service<ByName>()("effectful-address/ByName", {
     args: { name: asyncText },
@@ -42,32 +41,29 @@ it("reads a single canonical store entry for the route and Query.get with an asy
     params: Schema.Struct({ name: Schema.String }),
     query: ({ params }) => Route.query(ByName, { name: params.name }),
   })
-  return Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        const expected = yield* ByName.keyOfEffect({ name: "ada" })
-        expect(ByName.keyOf({ name: "ada" })).toBeNull()
-        const address = { params: { name: "ada" }, url: new URL("https://app.test/p/ada") }
-        expect(() => route.cacheKey(address)).toThrow(AsyncQueryKey)
-        expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
-        const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:name", route: route }]) })
-        yield* router.firstScreen
-        const screen = router.snapshot().screen
-        expect(screen._tag === "Ready" && screen.key).toBe(expected)
-        expect(yield* ByName.get({ name: "ADA" })).toBe("loaded 1")
-        expect(loads).toBe(1)
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            Navigation.layerMemory("https://app.test/p/ada"),
-            layerMemory,
-            ByName.toLayer(() => Effect.sync(() => "loaded " + ++loads)),
-          ),
+  return Effect.provide(
+    Effect.gen(function* () {
+      const expected = yield* ByName.keyOfEffect({ name: "ada" })
+      expect(ByName.keyOf({ name: "ada" })).toBeNull()
+      const address = { params: { name: "ada" }, url: new URL("https://app.test/p/ada") }
+      expect(() => route.cacheKey(address)).toThrow(AsyncQueryKey)
+      expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:name", route: route }]) })
+      yield* router.firstScreen
+      const screen = router.snapshot().screen
+      expect(screen._tag === "Ready" && screen.key).toBe(expected)
+      expect(yield* ByName.get({ name: "ADA" })).toBe("loaded 1")
+      expect(loads).toBe(1)
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Navigation.layerMemory("https://app.test/p/ada"),
+          layerMemory,
+          ByName.toLayer(() => Effect.sync(() => "loaded " + ++loads)),
         ),
       ),
-      headless,
     ),
+    headless,
   )
 })
 
@@ -116,7 +112,7 @@ export function rejectQueryCodecServices() {
   })
 }
 
-it("preserves all validation paths and messages for both an address and an action", () => {
+it.effect("preserves all validation paths and messages for both an address and an action", () => {
   const address = Route.define({
     id: "address",
     params: Schema.Struct({ id: Schema.FiniteFromString, slug: Schema.String.check(Schema.isMinLength(3)) }),
@@ -134,73 +130,69 @@ it("preserves all validation paths and messages for both an address and an actio
       }),
     }),
   })
-  return Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        // Adapted: a match says whether it decoded by its `_tag`; an Invalid one holds why not.
-        const tree = Route.tree([{ path: "/p/:id/:slug", route: address }])
-        const whyNot = (found: Option.Option<Match>) =>
-          Option.getOrNull(
-            Option.map(
-              Option.filter(found, (found) => found._tag === "Invalid"),
-              (found) => found.error,
-            ),
-          )
-        const params = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/no/a?rows=0&tag=tag")))
-        expect(params?.issues).toEqual([
-          { path: ["id"], message: expect.stringMatching(/./) },
-          { path: ["slug"], message: expect.stringMatching(/./) },
-        ])
-        const search = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/2/slug?rows=no&tag=x")))
-        expect(search?.fields).toEqual(["rows", "tag"])
-        expect(search?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
-        const router = yield* Router.make({ routes: tree })
-        yield* router.firstScreen
-        const posted = yield* Effect.result(
-          router.act(address, "save", "/p/1/slug?rows=1&tag=tag", {
-            since: "no",
-            meta: JSON.stringify({ names: ["x"] }),
-          }),
+  return Effect.provide(
+    Effect.gen(function* () {
+      // Adapted: a match says whether it decoded by its `_tag`; an Invalid one holds why not.
+      const tree = Route.tree([{ path: "/p/:id/:slug", route: address }])
+      const whyNot = (found: Option.Option<Match>) =>
+        Option.getOrNull(
+          Option.map(
+            Option.filter(found, (found) => found._tag === "Invalid"),
+            (found) => found.error,
+          ),
         )
-        expect(Result.isFailure(posted) && posted.failure).toMatchObject({
-          _tag: "InvalidActionInput",
-          issues: [
-            { path: ["since"], message: expect.stringMatching(/./) },
-            { path: ["meta", "names", 0], message: expect.stringMatching(/./) },
-          ],
-        })
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(Layer.merge(Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), layerMemory)),
-      ),
-      headless,
+      const params = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/no/a?rows=0&tag=tag")))
+      expect(params?.issues).toEqual([
+        { path: ["id"], message: expect.stringMatching(/./) },
+        { path: ["slug"], message: expect.stringMatching(/./) },
+      ])
+      const search = whyNot(yield* match(rootsOf(tree), new URL("https://app.test/p/2/slug?rows=no&tag=x")))
+      expect(search?.fields).toEqual(["rows", "tag"])
+      expect(search?.issues?.map((issue) => issue.path)).toEqual([["rows"], ["tag"]])
+      const router = yield* Router.make({ routes: tree })
+      yield* router.firstScreen
+      const posted = yield* Effect.result(
+        router.act(address, "save", "/p/1/slug?rows=1&tag=tag", {
+          since: "no",
+          meta: JSON.stringify({ names: ["x"] }),
+        }),
+      )
+      expect(Result.isFailure(posted) && posted.failure).toMatchObject({
+        _tag: "InvalidActionInput",
+        issues: [
+          { path: ["since"], message: expect.stringMatching(/./) },
+          { path: ["meta", "names", 0], message: expect.stringMatching(/./) },
+        ],
+      })
+    }).pipe(
+      Effect.provide(Layer.merge(Navigation.layerMemory("https://app.test/p/1/slug?rows=1&tag=tag"), layerMemory)),
     ),
+    headless,
   )
 })
 
-it("uses each caller's explicit search for the query key and data", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const byTerm = Query.define("effectful-address/ByTerm", {
-        args: { term: Schema.String },
-        success: Schema.String,
-        fetch: ({ term }) => Effect.succeed(term),
-      })
-      const route = Route.define({
-        id: "results",
-        search: Schema.Struct({ term: Schema.String }),
-        query: ({ search }) => Route.query(byTerm, { term: search.term }),
-      })
-      const params = {}
-      const url = new URL("https://app.test/results")
-      const signal = new AbortController().signal
-      for (const term of ["first", "second", "first"]) {
-        const address = { params, url, search: { term } }
-        const expected = yield* byTerm.keyOfEffect({ term })
-        expect(route.cacheKey(address).name).toBe(expected)
-        expect(Result.getOrThrow(route.cacheKeyResult(address)).name).toBe(expected)
-        expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
-        expect(yield* route.load({ ...address, signal })).toBe(term)
-      }
-    }),
-  ))
+it.effect("uses each caller's explicit search for the query key and data", () =>
+  Effect.gen(function* () {
+    const byTerm = Query.define("effectful-address/ByTerm", {
+      args: { term: Schema.String },
+      success: Schema.String,
+      fetch: ({ term }) => Effect.succeed(term),
+    })
+    const route = Route.define({
+      id: "results",
+      search: Schema.Struct({ term: Schema.String }),
+      query: ({ search }) => Route.query(byTerm, { term: search.term }),
+    })
+    const params = {}
+    const url = new URL("https://app.test/results")
+    const signal = new AbortController().signal
+    for (const term of ["first", "second", "first"]) {
+      const address = { params, url, search: { term } }
+      const expected = yield* byTerm.keyOfEffect({ term })
+      expect(route.cacheKey(address).name).toBe(expected)
+      expect(Result.getOrThrow(route.cacheKeyResult(address)).name).toBe(expected)
+      expect((yield* route.cacheKeyEffect(address)).name).toBe(expected)
+      expect(yield* route.load({ ...address, signal })).toBe(term)
+    }
+  }),
+)

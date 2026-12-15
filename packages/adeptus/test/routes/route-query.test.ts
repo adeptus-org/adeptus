@@ -4,7 +4,7 @@ import { Context, Effect, Fiber, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { valueQuery } from "../support/value-query"
@@ -160,21 +160,14 @@ const open = (start: string, state?: unknown) =>
   })
 
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Server | KeyValueStore.KeyValueStore>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      // The test's clock moves a millisecond a turn: every sleep ends in the order its durations say.
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      return yield* body
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Server.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.provideMerge(TestClock.layer())),
-      ),
-    ),
-  )
+  Effect.gen(function* () {
+    // The test's clock moves a millisecond a turn: every sleep ends in the order its durations say.
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    return yield* body
+  }).pipe(Effect.provide(Server.layer.pipe(Layer.provideMerge(KeyValueStore.layerMemory))))
 
 describe("Route.query", () => {
-  it("a) the detail, the editor and the layout share one fetch when they ask for the same project at once", () =>
+  it.effect("a) the detail, the editor and the layout share one fetch when they ask for the same project at once", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -199,9 +192,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("b) with onLoadError origin, the failure is shown on the link and the URL does not move", () =>
+  it.effect("b) with onLoadError origin, the failure is shown on the link and the URL does not move", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -225,9 +219,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("c) a confirmed change reaches the layout and the detail, shown at once and never twice", () =>
+  it.effect("c) a confirmed change reaches the layout and the detail, shown at once and never twice", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -247,9 +242,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("c) a change the server refuses is taken back on both", () =>
+  it.effect("c) a change the server refuses is taken back on both", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -266,9 +262,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("c) the query's entry invalidated by anyone reaches the mounted screen in place", () =>
+  it.effect("c) the query's entry invalidated by anyone reaches the mounted screen in place", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -282,9 +279,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("d) slow notes and members do not hold the page's commit", () =>
+  it.effect("d) slow notes and members do not hold the page's commit", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -306,9 +304,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("e) read 1, leave, change it to 2 and invalidate the query, come back: 2 is shown", () =>
+  it.effect("e) read 1, leave, change it to 2 and invalidate the query, come back: 2 is shown", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -336,9 +335,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("only the query changing updates the screen in place: no fetch, the same screen, its layout kept", () =>
+  it.effect("only the query changing updates the screen in place: no fetch, the same screen, its layout kept", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -360,9 +360,10 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 
-  it("F5 draws the entry's snapshot at once and fetches behind it, also one taken before a change", () =>
+  it.effect("F5 draws the entry's snapshot at once and fetches behind it, also one taken before a change", () =>
     run(
       Effect.provide(
         Effect.gen(function* () {
@@ -389,7 +390,8 @@ describe("Route.query", () => {
         }),
         headless,
       ),
-    ))
+    ),
+  )
 })
 
 const screenTitle = (router: RouterService<AnyRoute>) => {

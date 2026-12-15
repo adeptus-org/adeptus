@@ -3,7 +3,7 @@ import * as ActionState from "../../src/core/router/actions/ActionState"
 import { Effect, Layer, Result } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import type { RouterService, RoutesOfTree } from "../../src"
@@ -40,16 +40,12 @@ const run = <A>(body: (router: RouterService<R>) => Effect.Effect<A, unknown>) =
     yield* Effect.sleep("10 millis")
     return yield* body(router)
   })
-  const services = storeLayer.pipe(
-    Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.merge(headless),
-    Layer.provideMerge(TestClock.layer()),
-  )
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
+  return Effect.scoped(Effect.provide(program, services))
 }
 
 describe("a run's two views, the page's and its button's", () => {
-  it("change in one publication: an observer never sees them disagree", () =>
+  it.effect("change in one publication: an observer never sees them disagree", () =>
     run((router) =>
       Effect.gen(function* () {
         const button = {}
@@ -63,11 +59,12 @@ describe("a run's two views, the page's and its button's", () => {
         yield* router.submit("/", data, button)
         expect(seen).toEqual(["pending/pending", "done/done"])
       }),
-    ))
+    ),
+  )
 })
 
 describe("an action whose optimistic change throws", () => {
-  it("ends as an error, for the page and for the button that sent it", () =>
+  it.effect("ends as an error, for the page and for the button that sent it", () =>
     run((router) =>
       Effect.gen(function* () {
         const button = {}
@@ -80,11 +77,12 @@ describe("an action whose optimistic change throws", () => {
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe(0)
       }),
-    ))
+    ),
+  )
 })
 
 describe("an action saved, whose drawing of done fails", () => {
-  it("stays done: the drawing's failure is the renderer's, not a failure to save", () =>
+  it.effect("stays done: the drawing's failure is the renderer's, not a failure to save", () =>
     run((router) =>
       Effect.gen(function* () {
         const button = {}
@@ -100,5 +98,6 @@ describe("an action saved, whose drawing of done fails", () => {
         expect(router.snapshot().actions["/#save"]).toMatchObject({ status: "done", error: null })
         expect(ActionState.of(router.snapshot(), button)).toMatchObject({ status: "done" })
       }),
-    ))
+    ),
+  )
 })

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Cause, Effect, Layer, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -13,17 +13,14 @@ const run = <A, E>(
     Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Navigation.Navigation | Scope.Scope
   >,
 ) =>
-  Effect.runPromise(
-    effect.pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(layerMemory, headless)),
-      Effect.provide(Navigation.layerMemory("https://app.test/")),
-    ),
+  effect.pipe(
+    Effect.provide(Layer.merge(layerMemory, headless)),
+    Effect.provide(Navigation.layerMemory("https://app.test/")),
   )
 const fulfilled = (read: () => boolean) =>
   Effect.promise(() => expect.poll(read, { interval: 5, timeout: 400 }).toBe(true))
 
-it("an action ending in pure interruption keeps interruption out of the application failure channel", () =>
+it.live("an action ending in pure interruption keeps interruption out of the application failure channel", () =>
   run(
     Effect.gen(function* () {
       const route = Route.define({
@@ -42,4 +39,5 @@ it("an action ending in pure interruption keeps interruption out of the applicat
         error: router.snapshot().actions["/#stop"]?.error?._tag,
       }).toEqual({ interrupted: true, status: undefined, error: undefined })
     }),
-  ))
+  ),
+)

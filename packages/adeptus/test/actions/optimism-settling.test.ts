@@ -2,7 +2,7 @@
 // is pending draws it from its first Ready.
 import { Deferred, Effect, Fiber, HashMap, Layer, Ref, Schema } from "effect"
 import type { Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -14,24 +14,23 @@ import { headless } from "../support/headless"
 const storeLayer = Store.layer.pipe(Layer.provideMerge(testCache))
 const platform = Layer.mergeAll(storeLayer, headless, Navigation.layerMemory("https://app.test/"))
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(platform)))
+  body.pipe(Effect.provide(platform))
 // Once what was awaited happened: lets anything still behind the screen run, so that
 // a draw or a load too many shows.
 const settle = Effect.sleep("30 millis")
 
-it("keeps generation counters only for pending optimistic changes", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const state = yield* Optimism.overlays
-      yield* Effect.forEach(
-        Array.from({ length: 32 }, (_, n) => Store.DataKey.make(String(n))),
-        Optimism.arrived(state),
-      )
-      expect(HashMap.size(yield* Ref.get(state.epochs))).toBe(0)
-    }),
-  ))
+it.effect("keeps generation counters only for pending optimistic changes", () =>
+  Effect.gen(function* () {
+    const state = yield* Optimism.overlays
+    yield* Effect.forEach(
+      Array.from({ length: 32 }, (_, n) => Store.DataKey.make(String(n))),
+      Optimism.arrived(state),
+    )
+    expect(HashMap.size(yield* Ref.get(state.epochs))).toBe(0)
+  }),
+)
 
-it("keeps a later read that matches the optimistic value", () =>
+it.live("keeps a later read that matches the optimistic value", () =>
   run(
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()
@@ -70,9 +69,10 @@ it("keeps a later read that matches the optimistic value", () =>
       yield* Fiber.join(action)
       expect(router.snapshot().screen).toMatchObject({ data: 2 })
     }),
-  ))
+  ),
+)
 
-it.each(["when-ready", "immediate"] as const)("%s draws the optimistic change from the first Ready", (commit) =>
+it.live.each(["when-ready", "immediate"] as const)("%s draws the optimistic change from the first Ready", (commit) =>
   run(
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()

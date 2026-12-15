@@ -1,5 +1,5 @@
 import { Boolean as Bool, Context, Effect, Layer, Schema, Scope, SubscriptionRef, Tracer } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import type { ActionsOf, AnyRoute, ErrorOf, ReadServicesIn, ServicesIn, ServicesOf, TreeEntry } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -10,33 +10,33 @@ import { headless } from "../support/headless"
 class Permission extends Context.Service<Permission, boolean>()("test/route-contracts/Permission") {}
 class Locale extends Context.Service<Locale, string>()("test/route-contracts/Locale") {}
 
-it.each([true, false])("only subtracts services guaranteed by every possible parent layout (%s)", (restricted) => {
-  const localized = Route.define({
-    id: "localized",
-    load: () => Effect.void,
-    provides: Layer.succeed(Locale, "es"),
-  })
-  const authorized = Route.define({
-    id: "authorized",
-    load: () => Effect.void,
-    provides: Layer.merge(Layer.succeed(Locale, "es"), Layer.succeed(Permission, true)),
-  })
-  const leaf = Route.define({
-    id: "leaf",
-    guard: () => Effect.asVoid(Locale),
-    load: () => Effect.all([Locale, Permission]),
-  })
-  const entries = [{ path: "/", layout: restricted ? authorized : localized, index: leaf }] as const
-  expectTypeOf<ServicesIn<typeof entries>>().toEqualTypeOf<Permission>()
-  expectTypeOf<ReadServicesIn<typeof entries>>().toBeNever()
-  const tree = Route.tree(entries)
-  return Effect.runPromise(
-    Effect.gen(function* () {
+it.effect.each([true, false])(
+  "only subtracts services guaranteed by every possible parent layout (%s)",
+  (restricted) => {
+    const localized = Route.define({
+      id: "localized",
+      load: () => Effect.void,
+      provides: Layer.succeed(Locale, "es"),
+    })
+    const authorized = Route.define({
+      id: "authorized",
+      load: () => Effect.void,
+      provides: Layer.merge(Layer.succeed(Locale, "es"), Layer.succeed(Permission, true)),
+    })
+    const leaf = Route.define({
+      id: "leaf",
+      guard: () => Effect.asVoid(Locale),
+      load: () => Effect.all([Locale, Permission]),
+    })
+    const entries = [{ path: "/", layout: restricted ? authorized : localized, index: leaf }] as const
+    expectTypeOf<ServicesIn<typeof entries>>().toEqualTypeOf<Permission>()
+    expectTypeOf<ReadServicesIn<typeof entries>>().toBeNever()
+    const tree = Route.tree(entries)
+    return Effect.gen(function* () {
       const router = yield* Router.make({ routes: tree })
       yield* router.firstScreen
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: ["es", restricted] })
     }).pipe(
-      Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(Permission, false),
@@ -45,9 +45,9 @@ it.each([true, false])("only subtracts services guaranteed by every possible par
           Navigation.layerMemory("https://app.test/"),
         ),
       ),
-    ),
-  )
-})
+    )
+  },
+)
 
 it("keeps the requirements of an erased route unknown", () => {
   expectTypeOf<ServicesOf<AnyRoute>>().toBeUnknown()
@@ -55,7 +55,7 @@ it("keeps the requirements of an erased route unknown", () => {
   expectTypeOf<ReadServicesIn<ReadonlyArray<TreeEntry>>>().toBeUnknown()
 })
 
-it("retains the declared guard implementation after the caller edits the options", () => {
+it.effect("retains the declared guard implementation after the caller edits the options", () => {
   const options = {
     id: "guard",
     guard: (): Effect.Effect<void, string> => Effect.void,
@@ -64,19 +64,14 @@ it("retains the declared guard implementation after the caller edits the options
   }
   const route = Route.define(options)
   options.guard = () => Effect.fail("changed")
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
-      yield* router.firstScreen
-      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "original" })
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))),
-    ),
-  )
+  return Effect.gen(function* () {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
+    yield* router.firstScreen
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "original" })
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))
 })
 
-it("retains the action and its run callback chosen by the route", () => {
+it.effect("retains the action and its run callback chosen by the route", () => {
   const specification = { run: () => Effect.succeed(42) }
   let replace = () => {}
   const route = Route.define({
@@ -96,19 +91,14 @@ it("retains the action and its run callback chosen by the route", () => {
   replace()
   const editable: { run: () => Effect.Effect<string | number> } = specification
   editable.run = () => Effect.succeed("changed")
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
-      for (const intent of ["first", "second"]) {
-        const fields = new FormData()
-        fields.set("intent", intent)
-        expect(yield* router.submit("/", fields)).toBe(42)
-      }
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))),
-    ),
-  )
+  return Effect.gen(function* () {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
+    for (const intent of ["first", "second"]) {
+      const fields = new FormData()
+      fields.set("intent", intent)
+      expect(yield* router.submit("/", fields)).toBe(42)
+    }
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))))
 })
 
 it("retains possible index and child requirements and omits fiber-local Layer outputs", () => {
@@ -165,67 +155,61 @@ export function rejectedContracts(foreign: ActionsOf<typeof editable>["save"]) {
   Router.make({ routes, given: new Map() })
 }
 
-it("carries guard dependencies and failures through a route that provides no services", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const errors: Array<number | "denied"> = []
-      const denied = Route.define({
-        id: "denied",
-        guard,
-        load: () => Effect.fail(5),
-        onLoadError: (error) => {
-          expectTypeOf(error).toEqualTypeOf<number | "denied">()
-          errors.push(error)
-          return "origin"
-        },
-      })
-      expectTypeOf<ServicesOf<typeof denied>>().toEqualTypeOf<Permission>()
-      expectTypeOf<ErrorOf<typeof denied>>().toEqualTypeOf<number | "denied">()
-      const routes = Route.tree([
-        { path: "/", route: home },
-        { path: "/denied", route: denied },
-      ])
-      const router = yield* Router.make({ routes })
-      yield* router.firstScreen
-      expect(yield* router.state).toBe(router.snapshot())
-      expect(SubscriptionRef.isSubscriptionRef(router.state)).toBe(false)
-      yield* Effect.ignore(router.navigate("/denied"))
-      expect(errors).toEqual(["denied"])
-      expect((yield* router.state).screen.routeId).toBe("home")
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(Permission, false),
-          layerMemory,
-          headless,
-          Navigation.layerMemory("https://app.test/"),
-        ),
+it.effect("carries guard dependencies and failures through a route that provides no services", () =>
+  Effect.gen(function* () {
+    const errors: Array<number | "denied"> = []
+    const denied = Route.define({
+      id: "denied",
+      guard,
+      load: () => Effect.fail(5),
+      onLoadError: (error) => {
+        expectTypeOf(error).toEqualTypeOf<number | "denied">()
+        errors.push(error)
+        return "origin"
+      },
+    })
+    expectTypeOf<ServicesOf<typeof denied>>().toEqualTypeOf<Permission>()
+    expectTypeOf<ErrorOf<typeof denied>>().toEqualTypeOf<number | "denied">()
+    const routes = Route.tree([
+      { path: "/", route: home },
+      { path: "/denied", route: denied },
+    ])
+    const router = yield* Router.make({ routes })
+    yield* router.firstScreen
+    expect(yield* router.state).toBe(router.snapshot())
+    expect(SubscriptionRef.isSubscriptionRef(router.state)).toBe(false)
+    yield* Effect.ignore(router.navigate("/denied"))
+    expect(errors).toEqual(["denied"])
+    expect((yield* router.state).screen.routeId).toBe("home")
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(Permission, false),
+        layerMemory,
+        headless,
+        Navigation.layerMemory("https://app.test/"),
       ),
     ),
-  ))
+  ),
+)
 
-it("retains the Layer factory chosen at declaration time", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const options = {
-        id: "localized",
-        provides: () => Layer.succeed(Locale, "es"),
-        load: () => Effect.map(Locale, (locale) => locale),
-      }
-      const route = Route.define(options)
-      options.provides = () => Layer.succeed(Locale, "fr")
-      expectTypeOf<ServicesOf<typeof route>>().toBeNever()
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
-      yield* router.firstScreen
-      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "es" })
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/"))),
-    ),
-  ))
+it.effect("retains the Layer factory chosen at declaration time", () =>
+  Effect.gen(function* () {
+    const options = {
+      id: "localized",
+      provides: () => Layer.succeed(Locale, "es"),
+      load: () => Effect.map(Locale, (locale) => locale),
+    }
+    const route = Route.define(options)
+    options.provides = () => Layer.succeed(Locale, "fr")
+    expectTypeOf<ServicesOf<typeof route>>().toBeNever()
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) })
+    yield* router.firstScreen
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "es" })
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/")))),
+)
 
-it.each([true, false])("only counts services provided by every possible Layer (%s)", (both) => {
+it.effect.each([true, false])("only counts services provided by every possible Layer (%s)", (both) => {
   const locale = Layer.succeed(Locale, "es")
   const permission = Layer.succeed(Permission, true)
   const combined = Layer.merge(locale, permission)
@@ -245,21 +229,18 @@ it.each([true, false])("only counts services provided by every possible Layer (%
   expectTypeOf<ServicesOf<typeof factory>>().toEqualTypeOf<Locale>()
   const dynamic = Route.define({ id: "dynamic", provides: both ? combined : Layer.empty, load: readBoth })
   expectTypeOf<ServicesOf<typeof dynamic>>().toEqualTypeOf<Locale | Permission>()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: mixed }]) })
-      yield* router.firstScreen
-      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: both ? ["es", false] : ["default", true] })
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(Locale, "default"),
-          Layer.succeed(Permission, false),
-          layerMemory,
-          headless,
-          Navigation.layerMemory("https://app.test/"),
-        ),
+  return Effect.gen(function* () {
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: mixed }]) })
+    yield* router.firstScreen
+    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: both ? ["es", false] : ["default", true] })
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(Locale, "default"),
+        Layer.succeed(Permission, false),
+        layerMemory,
+        headless,
+        Navigation.layerMemory("https://app.test/"),
       ),
     ),
   )

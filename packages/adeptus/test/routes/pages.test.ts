@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import type { RoutesOf, TreeEntry } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -44,54 +44,62 @@ const build = (
   root: string | HTMLElement = document.createElement("main"),
   tree: ReadonlyArray<(typeof routes)[number] | { path: string; route: typeof impostor }> = routes,
 ) =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.exit(
-        Effect.scoped(
-          Layer.build(
-            WebRouter.layer(
-              WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }),
-              { root },
-            ).pipe(
-              Layer.provide(
-                WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
-              ),
+  Effect.provide(
+    Effect.exit(
+      Effect.scoped(
+        Layer.build(
+          WebRouter.layer(
+            WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }),
+            { root },
+          ).pipe(
+            Layer.provide(
+              WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
             ),
           ),
         ),
       ),
-      headless,
     ),
+    headless,
   )
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail")?.error : undefined
 
-it("builds with one page for each route of the tree", async () => {
-  expect(Exit.isSuccess(await build(all))).toBe(true)
-})
+it.effect("builds with one page for each route of the tree", () =>
+  Effect.gen(function* () {
+    expect(Exit.isSuccess(yield* build(all))).toBe(true)
+  }),
+)
 
-it("fails, typed, with a page missing or under an id no route has", async () => {
-  const { grandchild: _left, ...missing } = all
-  expect(failure(await build(missing))).toMatchObject({
-    _tag: "InvalidPages",
-    missing: ["grandchild"],
-    extra: [],
-    shared: [],
-  })
+it.effect("fails, typed, with a page missing or under an id no route has", () =>
+  Effect.gen(function* () {
+    const { grandchild: _left, ...missing } = all
+    expect(failure(yield* build(missing))).toMatchObject({
+      _tag: "InvalidPages",
+      missing: ["grandchild"],
+      extra: [],
+      shared: [],
+    })
 
-  const extra = failure(await build({ ...all, stray: { views: { ready: text("stray") } } }))
-  expect(extra).toBeInstanceOf(InvalidPages)
-  expect(extra).toMatchObject({ missing: [], extra: ["stray"], shared: [] })
-  expect((extra as InvalidPages).message).toContain("stray")
-})
+    const extra = failure(yield* build({ ...all, stray: { views: { ready: text("stray") } } }))
+    expect(extra).toBeInstanceOf(InvalidPages)
+    expect(extra).toMatchObject({ missing: [], extra: ["stray"], shared: [] })
+    expect((extra as InvalidPages).message).toContain("stray")
+  }),
+)
 
-it("fails, typed, when two routes of the tree share an id: a page names one route only", async () => {
-  const shared = failure(await build(all, document.createElement("main"), [...routes, { path: "/x", route: impostor }]))
-  expect(shared).toMatchObject({ _tag: "InvalidPages", missing: [], extra: [], shared: ["grandchild"] })
-})
+it.effect("fails, typed, when two routes of the tree share an id: a page names one route only", () =>
+  Effect.gen(function* () {
+    const shared = failure(
+      yield* build(all, document.createElement("main"), [...routes, { path: "/x", route: impostor }]),
+    )
+    expect(shared).toMatchObject({ _tag: "InvalidPages", missing: [], extra: [], shared: ["grandchild"] })
+  }),
+)
 
-it("fails, typed, when the root is not in the document", async () => {
-  const exit = await build(all, "#nowhere")
-  expect(failure(exit)).toBeInstanceOf(RootNotFound)
-})
+it.effect("fails, typed, when the root is not in the document", () =>
+  Effect.gen(function* () {
+    const exit = yield* build(all, "#nowhere")
+    expect(failure(exit)).toBeInstanceOf(RootNotFound)
+  }),
+)

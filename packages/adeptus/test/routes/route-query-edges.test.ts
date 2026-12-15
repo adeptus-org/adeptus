@@ -3,7 +3,7 @@ import { Context, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import type { AnyRoute, RouterService } from "../../src"
@@ -83,30 +83,24 @@ const shown = (router: RouterService<AnyRoute>) => {
 const run = <A>(
   body: (router: RouterService<typeof counter | typeof reordered>) => Effect.Effect<A, unknown, Scope.Scope | Server>,
 ) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      const memory = yield* Navigation.makeMemory("https://app.test/count")
-      const cache = yield* Layer.build(Count.layer)
-      const router = yield* Router.make({ routes }).pipe(
-        Effect.provide(cache),
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
-      yield* settle(router)
-      return yield* body(router)
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(storeLayer, Server.layer, headless).pipe(
-          Layer.provideMerge(KeyValueStore.layerMemory),
-          Layer.provideMerge(TestClock.layer()),
-        ),
-      ),
+  Effect.gen(function* () {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    const memory = yield* Navigation.makeMemory("https://app.test/count")
+    const cache = yield* Layer.build(Count.layer)
+    const router = yield* Router.make({ routes }).pipe(
+      Effect.provide(cache),
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
+    yield* settle(router)
+    return yield* body(router)
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(storeLayer, Server.layer, headless).pipe(Layer.provideMerge(KeyValueStore.layerMemory)),
     ),
   )
 
 describe("Route.query: what a review found", () => {
-  it("a change the server accepts without changing the value is let go when the refetch says so", () =>
+  it.effect("a change the server accepts without changing the value is let go when the refetch says so", () =>
     run((router) =>
       Effect.gen(function* () {
         const server = yield* Server
@@ -121,29 +115,33 @@ describe("Route.query: what a review found", () => {
         expect(server.fetches.length).toBe(2)
         expect(shown(router)).toBe(0)
       }),
-    ))
+    ),
+  )
 
-  it("two changes at once, the first refused: the second stays, counted once, and the server's word ends it", () =>
-    run((router) =>
-      Effect.gen(function* () {
-        const server = yield* Server
-        server.refusals.push(true, false)
-        const first = yield* Effect.forkChild(Effect.exit(router.act(counter, "add", "/count")))
-        yield* Effect.sleep("5 millis")
-        const second = yield* Effect.forkChild(router.act(counter, "add", "/count"))
-        yield* Effect.sleep("5 millis")
-        expect(shown(router)).toBe(2)
-        expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true)
-        // Only the first is taken back.
-        expect(shown(router)).toBe(1)
-        yield* Fiber.join(second)
-        yield* Effect.sleep("40 millis")
-        expect(server.count).toBe(1)
-        expect(shown(router)).toBe(1)
-      }),
-    ))
+  it.effect(
+    "two changes at once, the first refused: the second stays, counted once, and the server's word ends it",
+    () =>
+      run((router) =>
+        Effect.gen(function* () {
+          const server = yield* Server
+          server.refusals.push(true, false)
+          const first = yield* Effect.forkChild(Effect.exit(router.act(counter, "add", "/count")))
+          yield* Effect.sleep("5 millis")
+          const second = yield* Effect.forkChild(router.act(counter, "add", "/count"))
+          yield* Effect.sleep("5 millis")
+          expect(shown(router)).toBe(2)
+          expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true)
+          // Only the first is taken back.
+          expect(shown(router)).toBe(1)
+          yield* Fiber.join(second)
+          yield* Effect.sleep("40 millis")
+          expect(server.count).toBe(1)
+          expect(shown(router)).toBe(1)
+        }),
+      ),
+  )
 
-  it("arguments given in another order are one entry: one fetch, one key, one overlay", () =>
+  it.effect("arguments given in another order are one entry: one fetch, one key, one overlay", () =>
     run((router) =>
       Effect.gen(function* () {
         const server = yield* Server
@@ -158,5 +156,6 @@ describe("Route.query: what a review found", () => {
         expect(shown(router)).toBe(1)
         yield* Fiber.join(acting)
       }),
-    ))
+    ),
+  )
 })

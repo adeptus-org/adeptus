@@ -1,6 +1,6 @@
 import { Data, Deferred, Effect, Fiber, Layer, Queue, Schema, Stream } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -72,7 +72,7 @@ const run = <A>(body: (router: RouterService<R>, t: T) => Effect.Effect<A, unkno
     return yield* body(router, t)
   })
   const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+  return Effect.scoped(Effect.provide(program, services))
 }
 
 const layoutsOf = (router: RouterService<AnyRoute>) => {
@@ -81,7 +81,7 @@ const layoutsOf = (router: RouterService<AnyRoute>) => {
 }
 
 describe("nested routes", () => {
-  it("draws the page inside its layout, loading both at once", () =>
+  it.effect("draws the page inside its layout, loading both at once", () =>
     run((router, t) =>
       Effect.gen(function* () {
         const entered = yield* Queue.unbounded<string>()
@@ -97,9 +97,10 @@ describe("nested routes", () => {
         expect(screen._tag === "Ready" && screen.data).toBe("members 1")
         expect(layoutsOf(router).map((layout) => [layout.routeId, layout.data])).toEqual([["team", "team 1"]])
       }),
-    ))
+    ),
+  )
 
-  it("moving between the layout's children keeps the layout and its data, without loading it again", () =>
+  it.effect("moving between the layout's children keeps the layout and its data, without loading it again", () =>
     run((router, t) =>
       Effect.gen(function* () {
         yield* router.navigate("/teams/1")
@@ -112,9 +113,10 @@ describe("nested routes", () => {
         expect(after?.matchId).not.toBe(before?.matchId)
         expect(t.loads.filter((label) => label === "team 1")).toHaveLength(1)
       }),
-    ))
+    ),
+  )
 
-  it("a change to the layout's key reaches the layout in place, and the page is not drawn again", () =>
+  it.effect("a change to the layout's key reaches the layout in place, and the page is not drawn again", () =>
     run((router) =>
       Effect.gen(function* () {
         yield* router.navigate("/teams/1/settings")
@@ -127,9 +129,10 @@ describe("nested routes", () => {
         expect(layoutsOf(router)[0]?.data).toBe("renamed")
         expect(router.snapshot().screen.screenId).toBe(page)
       }),
-    ))
+    ),
+  )
 
-  it("a page that fails is drawn inside the layouts that loaded", () =>
+  it.effect("a page that fails is drawn inside the layouts that loaded", () =>
     run((router, t) =>
       Effect.gen(function* () {
         t.failing.add("settings 2")
@@ -139,9 +142,10 @@ describe("nested routes", () => {
         expect(screen.routeId).toBe("settings")
         expect(layoutsOf(router).map((layout) => layout.data)).toEqual(["team 2"])
       }),
-    ))
+    ),
+  )
 
-  it("a layout that fails takes the screen at its own level", () =>
+  it.effect("a layout that fails takes the screen at its own level", () =>
     run((router, t) =>
       Effect.gen(function* () {
         t.failing.add("team 3")
@@ -151,13 +155,15 @@ describe("nested routes", () => {
         expect(screen.routeId).toBe("team")
         expect(layoutsOf(router)).toEqual([])
       }),
-    ))
+    ),
+  )
 
-  it("a layout is not a page by itself: an address under it that no child has is no route", () =>
+  it.effect("a layout is not a page by itself: an address under it that no child has is no route", () =>
     run((router) =>
       Effect.gen(function* () {
         const result = yield* router.navigate("/teams/4/nothing")
         expect(result._tag).toBe("DocumentLoad")
       }),
-    ))
+    ),
+  )
 })

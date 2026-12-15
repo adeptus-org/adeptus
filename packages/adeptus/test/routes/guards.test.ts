@@ -1,7 +1,7 @@
 // Authorize before opening the layout's Layer or running branch loads.
 import { Context, Effect, Exit, Layer, Option, Schema } from "effect"
 import { parseHTML } from "../support/html"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -96,20 +96,18 @@ const run = <A>(
     memory: Effect.Success<ReturnType<typeof Navigation.makeMemory>>,
   ) => Effect.Effect<A, unknown>,
 ) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
-      // No CurrentUser from the app: the layout provides it to its branch.
-      const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
-      yield* settle(router)
-      return yield* body(router, memory)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  )
+  Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
+    // No CurrentUser from the app: the layout provides it to its branch.
+    const router = yield* Router.make({ routes: Route.tree(a.routes) }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
+    yield* settle(router)
+    return yield* body(router, memory)
+  }).pipe(Effect.provide(Layer.merge(layerMemory, headless)))
 
 describe("guards", () => {
-  it("run before opening the services a child reads", () => {
+  it.live("run before opening the services a child reads", () => {
     const a = app({ name: "ana" })
     return run("/", a, (router) =>
       Effect.gen(function* () {
@@ -121,7 +119,7 @@ describe("guards", () => {
     )
   })
 
-  it("a refused branch reads nothing it guards, and the failure is the route's", () => {
+  it.live("a refused branch reads nothing it guards, and the failure is the route's", () => {
     const a = app({ name: "ana" }, "destination")
     return run("/", a, (router, memory) =>
       Effect.gen(function* () {
@@ -137,7 +135,7 @@ describe("guards", () => {
     )
   })
 
-  it("a refusal shown at its origin keeps the URL where it was, on the link", () => {
+  it.live("a refusal shown at its origin keeps the URL where it was, on the link", () => {
     const a = app({ name: "ana" }, "origin")
     return run("/", a, (router, memory) =>
       Effect.gen(function* () {
@@ -149,7 +147,7 @@ describe("guards", () => {
     )
   })
 
-  it("a redirect on a click ends at its target, with no entry of the guarded address, told once", () => {
+  it.live("a redirect on a click ends at its target, with no entry of the guarded address, told once", () => {
     const a = app(null)
     return run("/", a, (router, memory) =>
       Effect.gen(function* () {
@@ -162,7 +160,7 @@ describe("guards", () => {
     )
   })
 
-  it("the first screen of a guarded address is replaced by the redirect's", () => {
+  it.live("the first screen of a guarded address is replaced by the redirect's", () => {
     const a = app(null)
     return run("/admin/users", a, (router, memory) =>
       Effect.gen(function* () {
@@ -174,7 +172,7 @@ describe("guards", () => {
     )
   })
 
-  it("moving between children reruns the guard while retaining the layout service", () => {
+  it.live("moving between children reruns the guard while retaining the layout service", () => {
     const a = app({ name: "ana" })
     return run("/", a, (router) =>
       Effect.gen(function* () {
@@ -194,7 +192,7 @@ describe("guards", () => {
     )
   })
 
-  it("an action sent straight to a guarded address is refused before it runs", () => {
+  it.live("an action sent straight to a guarded address is refused before it runs", () => {
     const a = app({ name: "ana" }, "destination")
     return run("/", a, (router) =>
       Effect.gen(function* () {
@@ -205,31 +203,31 @@ describe("guards", () => {
     )
   })
 
-  it("on a server, a redirect is a 302 before anything is drawn or loaded", async () => {
-    const a = app(null)
-    const text = (document: Document, value: string) => document.createTextNode(value)
-    const site = WebRouter.define({
-      router: routerOf(a.routes),
-      pages: {
-        home: { views: { ready: (props) => text(props.document, props.data) } },
-        login: { views: { ready: (props) => text(props.document, props.data) } },
-        admin: { views: { ready: (props) => props.document.createElement("section") } },
-        users: { views: { ready: (props) => text(props.document, props.data) } },
-        settings: { views: { ready: (props) => text(props.document, props.data) } },
-      },
-    })
-    const handle = served(
-      ServerRouter.handler(site, { cache: testCache }),
-      DocumentShell.layerDom({
-        template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-        parse: (html) => parseHTML(html),
-      }),
-    )
-    const response = await Effect.runPromise(
-      Effect.provide(handle(new Request("https://app.test/admin/users")), headless),
-    )
-    expect(response.status).toBe(302)
-    expect(response.headers.get("location")).toBe("https://app.test/login")
-    expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])
-  })
+  it.effect("on a server, a redirect is a 302 before anything is drawn or loaded", () =>
+    Effect.gen(function* () {
+      const a = app(null)
+      const text = (document: Document, value: string) => document.createTextNode(value)
+      const site = WebRouter.define({
+        router: routerOf(a.routes),
+        pages: {
+          home: { views: { ready: (props) => text(props.document, props.data) } },
+          login: { views: { ready: (props) => text(props.document, props.data) } },
+          admin: { views: { ready: (props) => props.document.createElement("section") } },
+          users: { views: { ready: (props) => text(props.document, props.data) } },
+          settings: { views: { ready: (props) => text(props.document, props.data) } },
+        },
+      })
+      const handle = served(
+        ServerRouter.handler(site, { cache: testCache }),
+        DocumentShell.layerDom({
+          template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+          parse: (html) => parseHTML(html),
+        }),
+      )
+      const response = yield* Effect.provide(handle(new Request("https://app.test/admin/users")), headless)
+      expect(response.status).toBe(302)
+      expect(response.headers.get("location")).toBe("https://app.test/login")
+      expect(a.log.filter((line) => line.startsWith("load"))).toEqual([])
+    }),
+  )
 })

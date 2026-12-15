@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Exit, Layer, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { LinkStatus, Route } from "../../src"
 import type { AnyRoute, RouterService } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -49,8 +49,9 @@ const mount = <Routes extends AnyRoute, Services, Reads, Layouts extends AnyRout
     return { host, memory, router, close: Scope.close(scope, Exit.void) }
   })
 
-it("keeps a when-ready navigation at its origin when its view's module fails, and retries with the data still fresh", () =>
-  Effect.runPromise(
+it.live(
+  "keeps a when-ready navigation at its origin when its view's module fails, and retries with the data still fresh",
+  () =>
     Effect.provide(
       Effect.gen(function* () {
         let targetLoads = 0
@@ -129,10 +130,11 @@ it("keeps a when-ready navigation at its origin when its view's module fails, an
       }),
       headless,
     ),
-  ))
+)
 
-it("fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry", () =>
-  Effect.runPromise(
+it.live(
+  "fails an immediate commit whose module cannot be had, drawn by the app's views, and draws the page on a retry",
+  () =>
     Effect.provide(
       Effect.gen(function* () {
         const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
@@ -174,4 +176,4 @@ it("fails an immediate commit whose module cannot be had, drawn by the app's vie
       }),
       headless,
     ),
-  ))
+)

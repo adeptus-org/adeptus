@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema, Fiber } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { storeLayer } from "../support/defaults"
@@ -30,18 +30,16 @@ const inspect = (router: { snapshot(): { screen: unknown } }) =>
     data: string
     resources: Record<string, { _tag: string; value: string }>
   }
-const run = <A>(work: Effect.Effect<A, unknown, any>) =>
-  Effect.runPromise(
-    Effect.scoped(work).pipe(
-      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))),
-    ) as Effect.Effect<A, unknown>,
+const run = <A, R>(work: Effect.Effect<A, unknown, R>) =>
+  Effect.scoped(work).pipe(
+    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))),
   )
 const open = (raw: string) => Navigation.makeMemory("https://app.test" + raw)
 const provideBackend = (mem: { backend: Navigation.NavigationShape }) =>
   Layer.succeed(Navigation.Navigation, mem.backend)
 
 describe("action correctness regressions", () => {
-  it("an older refresh finishing last cannot overwrite the later mutation on screen", () =>
+  it.live("an older refresh finishing last cannot overwrite the later mutation on screen", () =>
     run(
       Effect.gen(function* () {
         let record = "initial"
@@ -86,9 +84,10 @@ describe("action correctness regressions", () => {
         expect(record).toBe("second")
         expect(inspect(router).data).toBe("second")
       }),
-    ))
+    ),
+  )
 
-  it("an interrupted submit removes its optimistic patch and does not remain pending forever", () =>
+  it.live("an interrupted submit removes its optimistic patch and does not remain pending forever", () =>
     run(
       Effect.gen(function* () {
         const entered = gate()
@@ -121,9 +120,10 @@ describe("action correctness regressions", () => {
           pending: router.snapshot().actions["/#set"]?.status === "pending",
         }).toEqual({ value: "saved", pending: false })
       }),
-    ))
+    ),
+  )
 
-  it("tag invalidation refreshes visible route resources as well as the primary loader", () =>
+  it.live("tag invalidation refreshes visible route resources as well as the primary loader", () =>
     run(
       Effect.gen(function* () {
         let note = "old",
@@ -167,9 +167,10 @@ describe("action correctness regressions", () => {
         yield* Effect.sleep("10 millis")
         expect(inspect(router).resources.note.value).toBe("new")
       }),
-    ))
+    ),
+  )
 
-  it("invalidating a tag while its list is loading prevents committing the pre-mutation list as fresh", () =>
+  it.live("invalidating a tag while its list is loading prevents committing the pre-mutation list as fresh", () =>
     run(
       Effect.gen(function* () {
         let title = "old"
@@ -220,9 +221,10 @@ describe("action correctness regressions", () => {
         yield* router.navigate("/list")
         expect(inspect(router).data).toBe("new")
       }),
-    ))
+    ),
+  )
 
-  it("loading an uncached action key after its mutation reached the server does not apply it twice", () =>
+  it.live("loading an uncached action key after its mutation reached the server does not apply it twice", () =>
     run(
       Effect.gen(function* () {
         let count = 0
@@ -261,9 +263,10 @@ describe("action correctness regressions", () => {
         expect(count).toBe(1)
         expect(valueWhilePending).toBe(1)
       }),
-    ))
+    ),
+  )
 
-  it("settling an older action keeps the newer submission of the same intent pending", () =>
+  it.live("settling an older action keeps the newer submission of the same intent pending", () =>
     run(
       Effect.gen(function* () {
         const beganA = gate(),
@@ -301,5 +304,6 @@ describe("action correctness regressions", () => {
         yield* Fiber.join(b)
         expect(runState).toMatchObject({ status: "pending", input: { title: "B" } })
       }),
-    ))
+    ),
+  )
 })
