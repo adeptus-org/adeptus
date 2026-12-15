@@ -23,7 +23,7 @@ The framework lives in `packages/adeptus`. Applications in `examples/` import it
 - `packages/adeptus-ui` (`@adeptus/ui`): headless controls over `@ui-sdk/core`. `createParts` must cover every slot of the primitive it adapts.
 - `packages/adeptus-devtools` (`@adeptus/devtools`): the panel, the Vite bridge and the MCP server. It reads core through its journal and inspector, not its internals.
 - `packages/create-adeptus`: the starter templates. Each package's `AGENTS.md` and `skills/` are what users' agents read: keep them accurate and compiled.
-- `examples/docs` is the documentation site. The other examples are showcases and comparison apps.
+- `website` is the documentation site at adeptus.run. The apps in `examples/` are showcases of the framework.
 
 Core, ui and devtools are consumed through their built `dist`: after changing one, run `npm run build:framework` before testing its consumers.
 

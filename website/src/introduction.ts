@@ -1,7 +1,7 @@
 import type { Article } from "./article-model"
-import source from "../../../packages/create-adeptus/templates/src/app.ts?raw"
-import test from "../../../packages/create-adeptus/templates/src/app.test.ts?raw"
-import types from "../../../packages/create-adeptus/templates/tsconfig.json?raw"
+import source from "../../packages/create-adeptus/templates/src/app.ts?raw"
+import test from "../../packages/create-adeptus/templates/src/app.test.ts?raw"
+import types from "../../packages/create-adeptus/templates/tsconfig.json?raw"
 
 export const introduction: ReadonlyArray<Article> = [
   {

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { preview } from "vite-plus"
 
-const root = fileURLToPath(new URL("../../examples/docs/", import.meta.url))
+const root = fileURLToPath(new URL("../../website/", import.meta.url))
 const entries = await readdir(root + "dist/docs", { withFileTypes: true })
 const api = (await readdir(root + "dist/api", { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile() && entry.name === "index.html")

@@ -10,14 +10,14 @@ export const lifecycle: Article = {
     {
       id: "first-request",
       title: "Inspect the first response",
-      body: "Open [Pages and URLs](/docs/routes) in a new tab, open your browser's Network panel, filter by **Document**, and reload. Search the raw HTML response for `<h1`: the full article is already there, readable before any JavaScript executes.\n\nThis [documentation site](/docs/examples#docs) is itself an Adeptus app in `examples/docs`. In development, the dev server hands each request and the HTML shell to `render` in `src/entry.server.ts`. In production, that exact same `render` function runs once at build time to prerender static HTML files.",
+      body: "Open [Pages and URLs](/docs/routes) in a new tab, open your browser's Network panel, filter by **Document**, and reload. Search the raw HTML response for `<h1`: the full article is already there, readable before any JavaScript executes.\n\nThis [documentation site](/docs/examples#docs) is itself an Adeptus app in `website`. In development, the dev server hands each request and the HTML shell to `render` in `src/entry.server.ts`. In production, that exact same `render` function runs once at build time to prerender static HTML files.",
     },
     {
       id: "match-the-url",
       subsection: true,
       title: "Match the URL to an article",
       body: 'In `src/paths.ts`, `/docs/:slug` maps to `articleRoute`, which decodes the final segment into `{ slug: "routes" }`. Because some static hosts automatically append a trailing slash, a second route maps `/docs/:slug/` using the exact same factory.',
-      file: "examples/docs/src/paths.ts",
+      file: "website/src/paths.ts",
       code: `const articleAt = <const Id extends string>(id: Id) =>
   Route.define({
     id,
