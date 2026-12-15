@@ -171,16 +171,30 @@ const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: un
   return resolve(handle, slot, slotProps)
 }
 
-/** Resolves a slot `Part` and checks presence.
- * For an optional SDK feature, call `handle.instance.use(feature)` before
- * resolving its slots, as the built-in Tabs wrapper does for the indicator. */
+/**
+ * Resolves a slot `Part` and checks presence.
+ *
+ * For an optional SDK feature, call `handle.instance.use(feature)` before resolving its slots,
+ * as the built-in Tabs wrapper does for the indicator.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export const resolvePart = <P extends Primitive, S extends SlotName<P>>(
   handle: PrimitiveParts<P>,
   slot: S,
   ...args: SlotArgs<P, NoInfer<S>>
 ): { readonly part: SlotPart<P, S>; readonly present: boolean } => resolve(handle, slot, args[0])
 
-/** Reads the state that the primitive declares for this slot. */
+/**
+ * Reads the state that the primitive declares for this slot, such as the weeks of a calendar's
+ * `grid`.
+ *
+ * Reading a part does not draw it.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export const readPartState = <P extends Primitive, S extends SlotName<P>>(
   handle: PrimitiveParts<P>,
   slot: S,
@@ -194,7 +208,13 @@ type Children = ReadonlyArray<Child<unknown, unknown>>
 type PartConfig<P extends Primitive, S extends SlotName<P>, T extends HtmlTag, CN> =
   { readonly tag: T } & PartCallOptions<T, PropsOf<P, S>, CN>
 
-/** Renders a primitive slot as a `TemplateElement`. */
+/**
+ * Renders a primitive slot as a `TemplateElement` of the given tag, with the part's
+ * attributes, handlers and ref merged into the author's `attrs`.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export const partEl = <
   P extends Primitive,
   S extends SlotName<P>,
@@ -224,7 +244,13 @@ const drawLinked = (
   return ui.el(merged.href === undefined ? tags.unlinked : tags.linked, merged, ...children)
 }
 
-/** Renders a primitive slot only when `present(part)` is true. */
+/**
+ * Renders a primitive slot only when `present(part)` is true, such as a dialog's content while
+ * it is open.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export const whenPart = <
   P extends Primitive,
   S extends SlotName<P>,
@@ -244,8 +270,24 @@ export const whenPart = <
 
 // `createParts` factory --------------------------------------------------------------
 
+/**
+ * The name of an HTML element, such as `"button"`.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type HtmlTag = keyof HTMLElementTagNameMap
 
+/**
+ * How `createParts` draws a slot: a tag, or a tag with options.
+ *
+ * `optional` draws the part only while the primitive says it is present, `defaultAttrs` are
+ * attributes the author's `attrs` override, `as` lists other elements a call may choose, and
+ * `unlinked` is drawn instead of `tag` while the part has no `href`.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type SlotSpec =
   | HtmlTag
   | {
@@ -260,7 +302,12 @@ export type SlotSpec =
 
 const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
 
-/** A heading part drawn at `tag` unless a call picks another level with `as`. */
+/**
+ * A heading part drawn at `tag` unless a call picks another level with `as`.
+ *
+ * @since 0.2.0
+ * @category Parts
+ */
 export const heading = <T extends (typeof headingLevels)[number]>(tag: T) => ({ tag, as: headingLevels })
 
 type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S
@@ -274,6 +321,13 @@ type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
   ? `${Capitalize<Head>}${PascalCase<Tail>}`
   : Capitalize<S>
 
+/**
+ * The options of a part call: the element's `attrs` and the slot's `slotProps`, which are
+ * required when the slot has a required prop.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, CN = never> =
   & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> | undefined }
   & ({} extends Props ? { readonly slotProps?: Props | undefined } : { readonly slotProps: Props })
@@ -286,6 +340,12 @@ type PartArguments<T extends HtmlTag, Props, CN, C extends Children, Alternates 
   ? [options?: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
   : [options: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
 
+/**
+ * A part function that always draws its element: `(ui, handle, options, ...children)`.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type RequiredPartFn<
   P extends Primitive,
   T extends HtmlTag,
@@ -301,6 +361,13 @@ export type RequiredPartFn<
   ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
+/**
+ * A part function that draws its element only while the primitive says the part is present,
+ * such as a dialog's content while it is open.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type OptionalPartFn<
   P extends Primitive,
   T extends HtmlTag,
@@ -316,6 +383,13 @@ export type OptionalPartFn<
   ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
 ) => TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>>
 
+/**
+ * The part functions `createParts` returns: one per slot, named in PascalCase, so the slot
+ * `group-label` becomes `GroupLabel`.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
 export type PartsMap<P extends Primitive, S extends Readonly<Record<string, SlotSpec>>> = {
   readonly [K in keyof S & SlotName<P> as PascalCase<K>]: IsOptionalSlot<S[K]> extends true
     ? OptionalPartFn<P, SlotTagOf<S[K]>, K, AlternateTagOf<S[K]>>
@@ -329,8 +403,31 @@ const toPascal = (slot: string): string =>
     .join("")
 
 /**
- * Generates typed, white-label PascalCase part builders from any headless primitive
- * and a slot-to-HTML-tag map.
+ * Generates typed, white-label PascalCase part builders from any headless primitive and a
+ * slot-to-HTML-tag map.
+ *
+ * The map must name every slot of the primitive: a slot left out is a part nobody can draw.
+ *
+ * @example
+ * ```ts
+ * import { switchPrimitive, type SwitchOptions } from "@ui-sdk/core/switch"
+ * import { createParts, localPrimitive, makePrimitive, type PrimitiveInit } from "@adeptus/ui/primitive"
+ *
+ * const parts = createParts(switchPrimitive, {
+ *   root: { tag: "button", defaultAttrs: { type: "button" } },
+ *   thumb: "span",
+ *   input: "input",
+ * })
+ *
+ * export const Toggle = {
+ *   make: (options: PrimitiveInit<SwitchOptions>) => makePrimitive(switchPrimitive, options),
+ *   local: (options: PrimitiveInit<SwitchOptions>) => localPrimitive(switchPrimitive, options),
+ *   ...parts,
+ * }
+ * ```
+ *
+ * @since 0.1.0
+ * @category Parts
  */
 export function createParts<
   P extends Primitive,
