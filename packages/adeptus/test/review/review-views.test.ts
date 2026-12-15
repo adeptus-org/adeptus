@@ -2,7 +2,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../../src"
-import { Navigation } from "../../src/advanced"
+import * as Navigation from "../../src/navigation"
 import { Dom, Outlet, Views } from "../../src/web/advanced"
 import { valueQuery } from "../support/value-query"
 import { dom } from "../../src/web"

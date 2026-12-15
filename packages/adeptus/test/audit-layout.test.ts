@@ -3,7 +3,7 @@
 import { Effect, Layer, Scope, Exit } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { Page, WebRouter } from "../src/web"
 import type { Draw } from "../src/web"
 import { routerOf } from "./support/router"

@@ -1,5 +1,5 @@
 import { Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
-import { matchesPrefix } from "../http/Prefix"
+import { matchesPrefix } from "./Prefix"
 import { Accept, listed } from "../server/HeaderLists"
 
 const callable = <F extends (...args: Array<never>) => unknown>() =>
@@ -22,6 +22,12 @@ const Entry = /*#__PURE__*/ Schema.Struct({
 export type ServerEntry = typeof Entry.Type
 export const serverModule = /*#__PURE__*/ Schema.decodeUnknownSync(Entry)
 
+/**
+ * How a host splits its requests between the app's endpoints and its documents.
+ *
+ * @since 0.2.0
+ * @category node
+ */
 export interface DispatchOptions {
   /** Endpoint mounts, checked before asset extensions and Accept. Replaces ["/api", "/_data"]. */
   readonly apiPrefixes?: ReadonlyArray<string>
@@ -91,7 +97,12 @@ export const respond = async (request: Request, entry: ServerEntry, template: ()
     }),
   })
 
-/** Dispatch application endpoints first. Load the HTML shell only if the response needs it. */
+/**
+ * Dispatch application endpoints first. Load the HTML shell only if the response needs it.
+ *
+ * @since 0.2.0
+ * @category node
+ */
 export function dispatch(request: Request, entry: ServerEntry, template: () => Promise<string>, options: DispatchOptions = {}): Promise<Response> {
   return respond(request, entry, template, targetFor(new URL(request.url), request.method, request.headers.get("accept"), options, entry))
 }

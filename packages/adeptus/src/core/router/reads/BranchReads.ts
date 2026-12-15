@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
+import { keyOf } from "../../query/Key"
 import { fromPorts, remainingAt } from "../../store/Store"
 import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
@@ -91,7 +92,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const beginRefresh = (yield* RefreshReads.make)([])
 
   const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
-    const otherKey = Query.keyOf(otherQuery.definition, otherArgs)
+    const otherKey = keyOf(otherQuery.definition, otherArgs)
     if (otherKey === null) return Option.none()
     return Option.flatMap(store.peek(otherKey), (held) =>
       Schema.decodeUnknownOption(Schema.toType(otherQuery.definition.success))(held.data))

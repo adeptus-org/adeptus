@@ -5,7 +5,7 @@
 import { Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { Dom, start, WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { layerMemory } from "./support/defaults"

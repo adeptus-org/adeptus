@@ -1,6 +1,6 @@
 import { Match, Option } from "effect"
 import { queryNameOfKey } from "../../query/Key"
-import { tagOf } from "../../query/Query"
+import { tagOf } from "../../query/Key"
 import type { Received } from "./Arrival"
 
 /** Inputs arrive in stages. An earlier invalidation still counts when a

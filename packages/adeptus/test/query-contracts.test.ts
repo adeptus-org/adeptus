@@ -1,7 +1,9 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { QueryContractMismatch, read as readQuery } from "../src/core/query/Read"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Cache from "../src/core/cache/Cache"
 import * as Loads from "../src/core/loads/Loads"
 import { sessions } from "./support/caches"
@@ -27,11 +29,11 @@ it("preserves the argument, error and service types at each query entry point", 
   expectTypeOf(entry.invalidate).parameters.toEqualTypeOf<[value: { readonly name: string }]>()
   expectTypeOf(entry.invalidateAll).toMatchTypeOf<Effect.Effect<void, never, Store.Ports>>()
   // @ts-expect-error Lifetime is owned by the fetcher and cannot be disabled by a caller.
-  Query.read(entry.definition, { name: "alice" }, () => Effect.succeed(0), { force: false, lends: false })
+  readQuery(entry.definition, { name: "alice" }, () => Effect.succeed(0), { force: false, lends: false })
   const args = { name: "alice" }
   const raw = Effect.flatMap(entry.fetcher, (fetch) => fetch(args, options))
   expectTypeOf<Effect.Services<typeof raw>>().toEqualTypeOf<Database | Scope.Scope>()
-  const read = Query.read(entry.definition, args, () => Effect.map(Database, (db) => db.value))
+  const read = readQuery(entry.definition, args, () => Effect.map(Database, (db) => db.value))
   expectTypeOf<Effect.Services<typeof read>>().toEqualTypeOf<Database | Store.Ports>()
   const get = entry.get(args)
   expectTypeOf<Effect.Services<typeof get>>().toEqualTypeOf<Database | Store.Ports>()
@@ -65,7 +67,7 @@ it("checks each reader's expected error when it joins another query's fetch", as
   }).pipe(Effect.provide(layerMemory)))
   expect(result.producer).toMatchObject({ _tag: "Failure", failure: "offline" })
   expect(result.fetched).toBe(false)
-  expect(Exit.isFailure(result.reader) && Cause.squash(result.reader.cause)).toBeInstanceOf(Query.QueryContractMismatch)
+  expect(Exit.isFailure(result.reader) && Cause.squash(result.reader.cause)).toBeInstanceOf(QueryContractMismatch)
 })
 
 it("keeps an ordinary loader's error with its producer when two routes share a value schema", async () => {

@@ -2,7 +2,7 @@ import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, S
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Journal, Route, Router, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { drawsNothing, headless } from "./support/headless"
 

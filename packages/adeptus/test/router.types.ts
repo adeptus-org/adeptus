@@ -221,7 +221,7 @@ import type { Platform, PlatformError, PlatformOptions } from "../src/web"
 import type { InvalidRoutes } from "../src"
 import { Session, Router } from "../src"
 import type { TreeEntry, ValidEntries } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 
 // Each app names its router: a service of its own, typed by its tree.
 let made = 0

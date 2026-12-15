@@ -3,7 +3,7 @@ import * as ActionState from "../src/core/router/actions/ActionState"
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

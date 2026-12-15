@@ -4,7 +4,7 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import { routerOf } from "./support/router"

@@ -1,6 +1,7 @@
 import { Deferred, Effect, Layer } from "effect"
 import { Route, Router, Session } from "@adeptus/core"
-import { Navigation, Renderer, Store } from "@adeptus/core/advanced"
+import { Renderer, Store } from "@adeptus/core/advanced"
+import * as Navigation from "@adeptus/core/navigation"
 import * as Templates from "@adeptus/core/renderer/template"
 import * as Cache from "@adeptus/core/cache"
 

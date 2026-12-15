@@ -1,6 +1,7 @@
 import { Deferred, Effect, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
+import { tagOf } from "../src/core/query/Key"
 import { Store } from "../src/advanced"
 import { LateEntry, ServerPayload } from "../src/core/ServerPayload"
 import { ViewRenderer } from "../src/renderer"
@@ -66,7 +67,7 @@ it("does not give a late read the dependencies and reuse window of a later revis
   expect(late.result).toEqual({ _tag: "Success", value: "same" })
   // Its own reuse window and dependencies, as its read told them: never the later revision's.
   expect(late.lifetime).toEqual({ freshFor: 0, usableFor: null })
-  expect(late.builtFrom ?? []).toEqual([Query.tagOf(original.definition.name)])
+  expect(late.builtFrom ?? []).toEqual([tagOf(original.definition.name)])
 })
 
 it("ships the data that decided a ready branch when another level's encoder lets a replacement commit", async () => {

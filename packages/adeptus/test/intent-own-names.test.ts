@@ -2,7 +2,7 @@ import { Effect, Layer, Result } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
 

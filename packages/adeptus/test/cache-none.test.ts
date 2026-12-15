@@ -3,7 +3,8 @@
 import { Deferred, Effect, Exit, Fiber, Layer, MutableRef, Option, PubSub, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Freshness from "../src/core/cache/Freshness"
 import { headless } from "./support/headless"
 

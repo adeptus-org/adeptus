@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse, type UrlParams } from "effect/http"
-import { withFetchOptions } from "@adeptus/core/http"
+import { Query } from "@adeptus/core"
 import {
   AirQuality,
   aqiCategory,
@@ -310,8 +310,8 @@ const requireCity = (slug: string) => Option.match(Option.fromUndefinedOr(cityBy
 })
 
 export const weatherReads = Layer.mergeAll(
-  CitiesOverview.toLayer((_, ctx) => withFetchOptions(ctx, readOverview())),
-  CityWeatherQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readCityWeather))),
-  ExtendedForecastQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readExtended))),
-  AirQualityQuery.toLayer(({ slug }, ctx) => withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readAir))),
+  CitiesOverview.toLayer((_, ctx) => Query.withFetchOptions(ctx, readOverview())),
+  CityWeatherQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readCityWeather))),
+  ExtendedForecastQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readExtended))),
+  AirQualityQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readAir))),
 ).pipe(Layer.provide(FetchHttpClient.layer))

@@ -3,10 +3,13 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { read } from "../src/core/query/Read"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Caches from "../src/cache"
 import { ownState } from "../src/core/router/history/Entry"
-import { ServerPayload, ServerRouter } from "../src/server"
+import { ServerRouter } from "../src/server"
+import { ServerPayload } from "../src/internal"
 import { Page, WebRouter } from "../src/web"
 import { payloadText } from "./support/html"
 import { routerOf } from "./support/router"
@@ -51,7 +54,7 @@ it.each([["none", Store.none], ["memory", Store.ports(Caches.memory)]] as const)
         yield* TestClock.adjust("3 seconds")
         return value
       }) })
-      const answer = yield* Query.read(parent.definition, {}, yield* parent.fetcher)
+      const answer = yield* read(parent.definition, {}, yield* parent.fetcher)
       expect(answer.lifetime).toEqual({ freshFor: 0, usableFor: 0 })
     }).pipe(Effect.scoped, Effect.provide(cache), Effect.provide(TestClock.layer()))))
 

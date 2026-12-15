@@ -3,7 +3,7 @@
 import { Effect, Exit, Layer, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Caches from "../src/cache"
 import { ServerRouter } from "../src/server"
 import { InvalidPublicConfig, Page, PublicConfig, WebRouter } from "../src/web"

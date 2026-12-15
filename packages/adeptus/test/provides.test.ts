@@ -5,7 +5,7 @@
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import { layerMemory, testCache } from "./support/defaults"

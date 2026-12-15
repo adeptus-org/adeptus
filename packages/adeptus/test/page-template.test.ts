@@ -2,7 +2,7 @@
 import { Context, Effect, Option, Result, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import type { ReadyProps } from "../src/web"

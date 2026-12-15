@@ -1,5 +1,5 @@
 import { Boolean as Bool } from "effect"
-import { matchesPrefix } from "../../http/Prefix"
+import { matchesPrefix } from "../../host/Prefix"
 
 export { queryRoute, type Authorize } from "./QueryRoute"
 export { eventRoute, type EventRequest, type EventRouteOptions, type ServerEvent } from "./EventRoute"

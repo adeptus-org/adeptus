@@ -1,6 +1,8 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Result, Schema } from "effect"
 import * as FetchStatus from "../../inspector/FetchStatus"
-import * as Query from "../../query/Query"
+import { checkedFailure } from "../../query/Read"
+import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
+import type { LoadTiming } from "../../query/Timing"
 import { fromPorts } from "../../store/Store"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
 import type { CacheRead } from "../../store/Store"
@@ -57,7 +59,7 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
       Query: ({ definition }) => ({
         claim: Effect.void,
         evidence: { [cacheOwner]: definition.success.ast, schema: definition.success },
-        checkFailure: (error: unknown) => Query.checkedFailure(definition, error),
+        checkFailure: (error: unknown) => checkedFailure(definition, error),
       }),
       Loader: ({ schema }) => ({
         claim: Option.match(schema, {
@@ -102,12 +104,12 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
     // Each load timed by itself: by what its response says (for a route that goes by
     // HTTP) and by what the queries it read allow, if it read any. A query's entry
     // is timed as its query reads it (`whenStale`).
-    const timed = Query.timedLoad(key, Option.match(query, {
-      onNone: (): Query.LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
-      onSome: Query.queryTiming,
+    const timed = timedLoad(key, Option.match(query, {
+      onNone: (): LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
+      onSome: queryTiming,
     }))
     // A load of data memory has held is a revalidation.
-    const cache = Query.revalidating(force || store.knows(key))
+    const cache = revalidating(force || store.knows(key))
     const codec = dataCodecOf(found)
     /** What a replay recorded for this key, as its loader answered it then: in as long. */
     const recorded = (signal: AbortSignal) =>

@@ -1,6 +1,6 @@
 import { Effect, Match, Result } from "effect"
 import { constVoid } from "effect/Function"
-import * as Query from "../query/Query"
+import { entryKey } from "../query/Key"
 import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { Prepared, Source } from "./Queries"
 import type { DirectLoad, LoadContext } from "./Spec"
@@ -27,7 +27,7 @@ export const direct = (source: Source) => (input: DirectLoad) => Effect.suspend(
     Effect: ({ load }) => load(context),
     Query: ({ query }) => {
       const asked = query({ params, search, url })
-      return Effect.flatMap(Effect.orDie(Query.entryKey(asked.source.definition, asked.args)), () => fetch(asked, context))
+      return Effect.flatMap(Effect.orDie(entryKey(asked.source.definition, asked.args)), () => fetch(asked, context))
     },
   })
 })

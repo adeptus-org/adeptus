@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"
 import { parseHTML } from "./support/html"

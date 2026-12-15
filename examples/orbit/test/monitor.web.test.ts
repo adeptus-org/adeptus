@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, SubscriptionRef } from "effect"
 import { Route, Router } from "@adeptus/core"
-import { Navigation } from "@adeptus/core/advanced"
+import * as Navigation from "@adeptus/core/navigation"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "vitest"
 import type { Globe } from "../src/globe"

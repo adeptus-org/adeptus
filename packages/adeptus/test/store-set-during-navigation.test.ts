@@ -4,7 +4,8 @@
 import { Schema, Deferred, Effect, Fiber, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

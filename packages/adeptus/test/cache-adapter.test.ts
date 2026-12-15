@@ -1,12 +1,16 @@
-// A cache of the app's own, written against the public API alone: `@adeptus/core` and
-// `@adeptus/core/advanced`. It keeps what is set or updated by key, typed by the key
-// and checked against the contract its reader claimed, over the cache that keeps
-// nothing for everything else.
+// A cache of the app's own, written against the public API alone: `@adeptus/core`,
+// `@adeptus/core/advanced` and the port in `@adeptus/core/cache`. It keeps what is set
+// or updated by key, typed by the key and checked against the contract its reader
+// claimed, over the cache that keeps nothing for everything else.
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Cache, Navigation, Store } from "../src/advanced"
-import { ServerPayload, ServerRouter } from "../src/server"
+import { tagOf } from "../src/core/query/Key"
+import { Store } from "../src/advanced"
+import * as Cache from "../src/cache"
+import * as Navigation from "../src/navigation"
+import { ServerRouter } from "../src/server"
+import { ServerPayload } from "../src/internal"
 import { Page, WebRouter } from "../src/web"
 import { DocumentShell, served } from "./support/served"
 import { payloadText } from "./support/html"
@@ -94,6 +98,6 @@ it.each([
   const handle = served(ServerRouter.handler(app, { cache }), shell)
   const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(await response.text()))
-  expect(payload.entries[0]?.builtFrom).toEqual(queries.map(Query.tagOf))
+  expect(payload.entries[0]?.builtFrom).toEqual(queries.map(tagOf))
   expect(payload.initialData).toBeUndefined()
 })

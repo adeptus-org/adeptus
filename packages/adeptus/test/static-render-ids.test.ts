@@ -2,7 +2,8 @@
 // writes the same document, and two pages never share an id.
 import { Layer } from "effect"
 import { expect, it } from "vitest"
-import { addressRenderIds, createServerEntry, RenderIds } from "../src/server"
+import { createServerEntry } from "../src/server"
+import { addressRenderIds, RenderIds } from "../src/internal"
 import { App, Page } from "../src/web"
 import { serverModule } from "../src/vite/Entries"
 import { parseAst } from "vite"

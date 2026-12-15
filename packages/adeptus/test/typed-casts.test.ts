@@ -2,7 +2,7 @@ import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
 import { InvalidRoutes, Route, Router } from "../src"
 import type { AnyRoute, RouteTree } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

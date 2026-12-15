@@ -2,7 +2,7 @@
 // `start`'s app holds a blocker until the function it gives back is called, and lets go
 // of every one it holds when it is disposed.
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 it("refuses navigations while a blocker is held, and not once it is let go of", async () => {

@@ -3,7 +3,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { FormAction, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { createServerEntry, ServerActions } from "../src/server"
 import { App, Page } from "../src/web"
 import { layerMemory } from "./support/defaults"

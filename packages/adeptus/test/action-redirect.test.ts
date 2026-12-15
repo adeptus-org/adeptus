@@ -1,7 +1,7 @@
 import { Effect, Fiber, Layer, PubSub, Schema } from "effect"
 import { afterEach, expect, it, vi } from "vite-plus/test"
 import { FormAction, FormRequestError, Query, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { createServerEntry, ServerActions } from "../src/server"
 import { App, Page } from "../src/web"
 import { memoryCache } from "./support/defaults"

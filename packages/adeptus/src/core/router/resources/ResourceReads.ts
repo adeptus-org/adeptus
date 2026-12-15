@@ -1,5 +1,6 @@
 import { Cause, Context, Effect, Layer, Option, Result } from "effect"
-import * as Query from "../../query/Query"
+import { entryKey } from "../../query/Key"
+import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
 import { LoadDefect, ResourceNotAQuery } from "../../errors"
 import type { Resource } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
@@ -34,7 +35,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       onSome: (asked) => Effect.succeed(asked),
     })
     const query = asked.source.definition
-    const encodedKey = yield* Effect.result(Query.entryKey(query, asked.args))
+    const encodedKey = yield* Effect.result(entryKey(query, asked.args))
     const key = Result.getOrElse(encodedKey, () => resourceKeyOf(dataKeyOf(owner, url), name))
     // Retention must precede claim, which can suspend and allow eviction.
     const valid = Result.getSuccess(encodedKey)
@@ -42,7 +43,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       if (Option.isSome(retained)) retained.value.add(valid.value)
       yield* store.claim(valid.value, query.success.ast, query.success)
     }
-    const timed = Query.timedLoad(key, Query.queryTiming(query))
+    const timed = timedLoad(key, queryTiming(query))
     const read: ResourceRead = {
       owner,
       key,
@@ -56,7 +57,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       // A forced read (a refresh after an action) asks the HTTP cache to check with the
       // server, as one of a key a cache remembers does.
       load: (signal, force) => timed.attempt((respond) =>
-        asked.fetch({ signal, cache: Query.revalidating(force || store.knows(key)), respond })),
+        asked.fetch({ signal, cache: revalidating(force || store.knows(key)), respond })),
     }
     return read
   })

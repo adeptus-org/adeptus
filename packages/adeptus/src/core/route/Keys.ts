@@ -4,7 +4,7 @@ import type { CacheKey } from "../store/Store"
 import { key as schemaKey, routeKey } from "../cache/CacheKey"
 import { AsyncQueryKey, QueryKeyDefect, ReservedDataKey } from "../errors"
 import type { InvalidQueryArgs } from "../errors"
-import * as Query from "../query/Query"
+import { entryKey } from "../query/Key"
 import { synchronousResult } from "../effect/synchronous"
 import type { MountPoint } from "./Mount"
 import type { SearchSchema, Values } from "./Schemas"
@@ -105,7 +105,7 @@ export const make = (deps: {
         Effect: () => Effect.succeed(ownKey(ownName(id, params, url, search, atAddress))),
         Query: ({ query }) => {
           const asked = query({ params, search, url })
-          return Effect.map(Query.entryKey(asked.source.definition, asked.args), (name) => schemaKey(name, asked.source.definition.success))
+          return Effect.map(entryKey(asked.source.definition, asked.args), (name) => schemaKey(name, asked.source.definition.success))
         },
       }))
 
