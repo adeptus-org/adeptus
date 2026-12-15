@@ -5,7 +5,7 @@ import { Deferred, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -84,19 +84,13 @@ const open = (w: World, services: Layer.Layer<Store.Store | Store.Ports | Sessio
   })
 
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Drawing>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      return yield* body
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)),
-      Effect.provide(TestClock.layer()),
-    ),
-  )
+  Effect.gen(function* () {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    return yield* body
+  }).pipe(Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)))
 
 describe("two routers over one store and one session", () => {
-  it("both move to Bob's data when he signs in, with their loads for him in flight", () =>
+  it.effect("both move to Bob's data when he signs in, with their loads for him in flight", () =>
     run(
       Effect.gen(function* () {
         const w = yield* world
@@ -126,9 +120,10 @@ describe("two routers over one store and one session", () => {
         // One load for both: the store moved to Bob once, and kept what the first loaded.
         expect(w.fetches).toEqual(["alice", "bob"])
       }),
-    ))
+    ),
+  )
 
-  it("a store moved to the identity it already has keeps what it holds", () =>
+  it.effect("a store moved to the identity it already has keeps what it holds", () =>
     run(
       Effect.gen(function* () {
         const store = yield* Store.Store
@@ -140,7 +135,8 @@ describe("two routers over one store and one session", () => {
         yield* store.rotate("bob")
         expect(Option.isNone(store.peek(inbox.name))).toBe(true)
       }).pipe(Effect.provide(storeLayer)),
-    ))
+    ),
+  )
 })
 
 describe("a server's request", () => {
@@ -156,36 +152,36 @@ describe("a server's request", () => {
       (html) => Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html)).identity,
     )
 
-  it("renders for the session its request Layer gives, before the caller's", async () => {
-    const handle = served(
-      ServerRouter.handler(site, {
-        cache: testCache,
-        requestLayer: () => Layer.merge(Session.fixed("alice"), drawsNothing),
-      }),
-      DocumentShell.layerDom({ template: template, parse: parseHTML }),
-    )
-    const identity = await Effect.runPromise(
-      handle(new Request("https://app.test/")).pipe(
+  it.effect("renders for the session its request Layer gives, before the caller's", () =>
+    Effect.gen(function* () {
+      const handle = served(
+        ServerRouter.handler(site, {
+          cache: testCache,
+          requestLayer: () => Layer.merge(Session.fixed("alice"), drawsNothing),
+        }),
+        DocumentShell.layerDom({ template: template, parse: parseHTML }),
+      )
+      const identity = yield* handle(new Request("https://app.test/")).pipe(
         Effect.provide(Layer.merge(Session.fixed("bob"), drawsNothing)),
         Effect.flatMap(identityOf),
-      ),
-    )
-    expect(identity).toBe("alice")
-  })
+      )
+      expect(identity).toBe("alice")
+    }),
+  )
 
-  it("renders for the caller's session when its request Layer gives none", async () => {
-    const handle = served(
-      ServerRouter.handler(site, { cache: testCache }),
-      DocumentShell.layerDom({ template: template, parse: parseHTML }),
-    )
-    const identity = await Effect.runPromise(
-      handle(new Request("https://app.test/")).pipe(
+  it.effect("renders for the caller's session when its request Layer gives none", () =>
+    Effect.gen(function* () {
+      const handle = served(
+        ServerRouter.handler(site, { cache: testCache }),
+        DocumentShell.layerDom({ template: template, parse: parseHTML }),
+      )
+      const identity = yield* handle(new Request("https://app.test/")).pipe(
         Effect.provide(Layer.merge(Session.fixed("bob"), drawsNothing)),
         Effect.flatMap(identityOf),
-      ),
-    )
-    expect(identity).toBe("bob")
-  })
+      )
+      expect(identity).toBe("bob")
+    }),
+  )
 
   it("asks the caller for a session when its request Layer gives none", () => {
     const handle = served(

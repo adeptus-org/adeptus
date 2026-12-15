@@ -3,7 +3,7 @@
 // beside it the graph asks for it still and cannot run; `start` follows the one it is
 // given, and an app with none is anonymous.
 import { Effect, Layer, Schema, SubscriptionRef } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Query, Route, Session } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Dom, start, WebRouter } from "../../src/web"
@@ -45,35 +45,33 @@ const inboxApp = Effect.gen(function* () {
 
 const shows = (root: HTMLElement, text: string) => Effect.promise(() => expect.poll(() => root.textContent).toBe(text))
 
-it("the session given to the router's Layer is followed: Bob never sees Alice's inbox", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const w = yield* inboxApp
-      yield* Layer.build(w.mounted.pipe(Layer.provide(w.session)))
-      yield* shows(w.root, "inbox of alice")
-      yield* SubscriptionRef.set(w.signedIn, "bob")
-      yield* shows(w.root, "inbox of bob")
-    }).pipe(Effect.scoped),
-  ))
+it.live("the session given to the router's Layer is followed: Bob never sees Alice's inbox", () =>
+  Effect.gen(function* () {
+    const w = yield* inboxApp
+    yield* Layer.build(w.mounted.pipe(Layer.provide(w.session)))
+    yield* shows(w.root, "inbox of alice")
+    yield* SubscriptionRef.set(w.signedIn, "bob")
+    yield* shows(w.root, "inbox of bob")
+  }),
+)
 
-it("the same session left beside the router's Layer leaves the router asking for one", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const w = yield* inboxApp
-      const given = w.mounted.pipe(Layer.provide(w.session))
-      const beside = Layer.merge(w.mounted, w.session)
-      // Given, nothing is left to provide. Beside, the router still asks for it: the
-      // graph does not run until it is given to the router.
-      expectTypeOf(given).toExtend<Layer.Layer<InboxRouter, unknown, never>>()
-      expectTypeOf(beside).not.toExtend<Layer.Layer<unknown, unknown, never>>()
-      expectTypeOf(beside).toExtend<
-        Layer.Layer<InboxRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>
-      >()
-      // @ts-expect-error The router's session is still asked for.
-      const run = (): Promise<unknown> => Effect.runPromise(Effect.scoped(Layer.build(beside)))
-      expect(run).toBeTypeOf("function")
-    }),
-  ))
+it.effect("the same session left beside the router's Layer leaves the router asking for one", () =>
+  Effect.gen(function* () {
+    const w = yield* inboxApp
+    const given = w.mounted.pipe(Layer.provide(w.session))
+    const beside = Layer.merge(w.mounted, w.session)
+    // Given, nothing is left to provide. Beside, the router still asks for it: the
+    // graph does not run until it is given to the router.
+    expectTypeOf(given).toExtend<Layer.Layer<InboxRouter, unknown, never>>()
+    expectTypeOf(beside).not.toExtend<Layer.Layer<unknown, unknown, never>>()
+    expectTypeOf(beside).toExtend<
+      Layer.Layer<InboxRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>
+    >()
+    // @ts-expect-error The router's session is still asked for.
+    const run = (): Promise<unknown> => Effect.runPromise(Effect.scoped(Layer.build(beside)))
+    expect(run).toBeTypeOf("function")
+  }),
+)
 
 it("`start` follows the session it is given", async () => {
   const w = await Effect.runPromise(inboxApp)

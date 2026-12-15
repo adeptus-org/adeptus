@@ -5,7 +5,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML, payloadText } from "../support/html"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import * as Navigation from "../../src/navigation"
@@ -87,50 +87,52 @@ const handle = served(
 )
 
 const render = (path: string) =>
-  Effect.runPromise(
+  Effect.gen(function* () {
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(
+      Effect.provide(Layer.merge(services, headless)),
+    )
+    const html = yield* Effect.promise(() => response.text())
+    const raw = payloadText(html)
+    return {
+      status: response.status,
+      html,
+      payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw),
+    }
+  })
+
+describe("a query built from others, on a server's render", () => {
+  it.effect("is drawn on the server, which ships only its own entry, with what it was built from", () =>
     Effect.gen(function* () {
-      const response = yield* handle(new Request(`https://app.test${path}`)).pipe(
-        Effect.provide(Layer.merge(services, headless)),
-      )
-      const html = yield* Effect.promise(() => response.text())
-      const raw = payloadText(html)
-      return {
-        status: response.status,
-        html,
-        payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw),
-      }
+      const { html, payload, status } = yield* render("/projects/1")
+      expect(status).toBe(200)
+      expect(payload).toMatchObject({ screen: "Ready", rendered: true })
+      expect(html).toContain("Project 1 by Owner o-1")
+      expect(payload.entries).toHaveLength(1)
+      expect(payload.entries[0]).toMatchObject({
+        query: "test/composite/ProjectDetail",
+        result: { _tag: "Success", value: { title: "Project 1", owner: "Owner o-1" } },
+        builtFrom: [tagOf(ProjectById.definition.name), tagOf(OwnerOf.definition.name)],
+      })
+      expect(payload.entries[0]?.builtFrom).not.toContain(OwnerOf.keyOf({ id: "o-1" }))
+      expect(html).not.toContain("do not ship")
+      expect(html).not.toContain("private@example.test")
     }),
   )
 
-describe("a query built from others, on a server's render", () => {
-  it("is drawn on the server, which ships only its own entry, with what it was built from", async () => {
-    const { html, payload, status } = await render("/projects/1")
-    expect(status).toBe(200)
-    expect(payload).toMatchObject({ screen: "Ready", rendered: true })
-    expect(html).toContain("Project 1 by Owner o-1")
-    expect(payload.entries).toHaveLength(1)
-    expect(payload.entries[0]).toMatchObject({
-      query: "test/composite/ProjectDetail",
-      result: { _tag: "Success", value: { title: "Project 1", owner: "Owner o-1" } },
-      builtFrom: [tagOf(ProjectById.definition.name), tagOf(OwnerOf.definition.name)],
-    })
-    expect(payload.entries[0]?.builtFrom).not.toContain(OwnerOf.keyOf({ id: "o-1" }))
-    expect(html).not.toContain("do not ship")
-    expect(html).not.toContain("private@example.test")
-  })
+  it.effect("is shipped for no longer than the shortest-lived part it read", () =>
+    Effect.gen(function* () {
+      const { payload } = yield* render("/projects/2")
+      const freshFor = payload.entries[0]!.lifetime.freshFor
+      expect(freshFor).toBeLessThanOrEqual(5000)
+      expect(freshFor).toBeGreaterThan(4000)
+    }),
+  )
 
-  it("is shipped for no longer than the shortest-lived part it read", async () => {
-    const { payload } = await render("/projects/2")
-    const freshFor = payload.entries[0]!.lifetime.freshFor
-    expect(freshFor).toBeLessThanOrEqual(5000)
-    expect(freshFor).toBeGreaterThan(4000)
-  })
-
-  it("is adopted by the client, drawn at once without loading, and a change to a part there reaches it", async () => {
-    const { payload } = await render("/projects/3")
-    const before = { ...counts }
-    const seen = await Effect.runPromise(
-      Effect.provide(
+  it.effect("is adopted by the client, drawn at once without loading, and a change to a part there reaches it", () =>
+    Effect.gen(function* () {
+      const { payload } = yield* render("/projects/3")
+      const before = { ...counts }
+      const seen = yield* Effect.provide(
         Effect.gen(function* () {
           yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
           const memory = yield* Navigation.makeMemory("https://app.test/projects/3")
@@ -144,20 +146,16 @@ describe("a query built from others, on a server's render", () => {
           yield* OwnerOf.invalidate({ id: "o-3" })
           yield* Effect.sleep("20 millis")
           return { first, drawnWithout, after: router.snapshot().screen }
-        }).pipe(
-          Effect.provide(Layer.mergeAll(layerMemory, services)),
-          Effect.provide(TestClock.layer()),
-          Effect.scoped,
-        ),
+        }).pipe(Effect.provide(Layer.mergeAll(layerMemory, services))),
         headless,
-      ),
-    )
-    expect(seen.first).toMatchObject({
-      _tag: "Ready",
-      routeId: "detail",
-      data: { title: "Project 3", owner: "Owner o-3" },
-    })
-    expect(seen.drawnWithout).toEqual(before)
-    expect(seen.after).toMatchObject({ _tag: "Ready", data: { title: "Project 3", owner: "Someone else" } })
-  })
+      )
+      expect(seen.first).toMatchObject({
+        _tag: "Ready",
+        routeId: "detail",
+        data: { title: "Project 3", owner: "Owner o-3" },
+      })
+      expect(seen.drawnWithout).toEqual(before)
+      expect(seen.after).toMatchObject({ _tag: "Ready", data: { title: "Project 3", owner: "Someone else" } })
+    }),
+  )
 })

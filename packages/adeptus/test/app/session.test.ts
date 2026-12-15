@@ -4,7 +4,7 @@ import { Deferred, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import * as Navigation from "../../src/navigation"
@@ -73,15 +73,13 @@ const open = (w: Effect.Success<typeof world>, start: string, state?: unknown) =
   })
 
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      return yield* body
-    }).pipe(Effect.scoped, Effect.provide(KeyValueStore.layerMemory), Effect.provide(TestClock.layer())),
-  )
+  Effect.gen(function* () {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    return yield* body
+  }).pipe(Effect.provide(KeyValueStore.layerMemory))
 
 describe("the session's identity", () => {
-  it("Bob signed in where Alice was, without a navigation: Alice's late answer is never written nor shown", () =>
+  it.effect("Bob signed in where Alice was, without a navigation: Alice's late answer is never written nor shown", () =>
     run(
       Effect.gen(function* () {
         const w = yield* world
@@ -102,9 +100,10 @@ describe("the session's identity", () => {
         yield* Effect.sleep("20 millis")
         expect(shown(router)).toBe("inbox of bob")
       }),
-    ))
+    ),
+  )
 
-  it("an inbox on screen for Alice becomes Bob's in place when he signs in", () =>
+  it.effect("an inbox on screen for Alice becomes Bob's in place when he signs in", () =>
     run(
       Effect.gen(function* () {
         const w = yield* world
@@ -122,9 +121,10 @@ describe("the session's identity", () => {
         yield* settle(router)
         expect(shown(router)).toBe("inbox of bob")
       }),
-    ))
+    ),
+  )
 
-  it("F5 for Bob drops the entry's snapshot taken for Alice, and her storage", () =>
+  it.effect("F5 for Bob drops the entry's snapshot taken for Alice, and her storage", () =>
     run(
       Effect.gen(function* () {
         const w = yield* world
@@ -138,5 +138,6 @@ describe("the session's identity", () => {
         expect(shown(reloaded.router)).toBe("inbox of bob")
         expect(w.fetches.length).toBeGreaterThan(fetched)
       }),
-    ))
+    ),
+  )
 })
