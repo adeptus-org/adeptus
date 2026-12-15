@@ -1,3 +1,12 @@
+/**
+ * The router's own queries: data loaded by its arguments and shared, kept in the
+ * router's store. `define` makes one whose fetch is its own, `Service` one whose
+ * fetcher a Layer provides, and `endpoint` serves one over HTTP.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
+
 import { argumentCodec } from "./Arguments"
 import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Schema, Tracer } from "effect"
 import { Scope } from "effect"

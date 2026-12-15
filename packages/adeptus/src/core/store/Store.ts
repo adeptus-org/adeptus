@@ -1,3 +1,11 @@
+/**
+ * The router's data store: a `Cache` read through the loads in flight (`Loads`), its
+ * keys, and the Layers that build it over its ports.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
+
 import { Context, Effect, Layer } from "effect"
 import { Cache, none as CacheNone } from "../cache/Cache"
 import type { CacheShape } from "../cache/CachePort"

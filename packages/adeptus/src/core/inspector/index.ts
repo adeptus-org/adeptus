@@ -1,3 +1,12 @@
+/**
+ * The way into a router for a tool (devtools): the inspector that takes each router's
+ * handle, the snapshots it reads of it, and the chaos rules that slow, hold or fail its
+ * loaders and actions.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
+
 export {
   CacheEntryInfo,
   OptimisticOverlayInfo,

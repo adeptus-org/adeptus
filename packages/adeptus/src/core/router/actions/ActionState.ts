@@ -2,7 +2,11 @@
  * What a source (a button, a form) shows of the actions it sent: the latest run of
  * each, read from the router's state. Functions over the state and its changes, not
  * members of the router: any code that reads the state reads this too.
+ *
+ * @since 0.1.0
+ * @category Actions
  */
+
 import { Array as Arr, Effect, MutableRef, Option } from "effect"
 
 /** A state with the runs of its actions, each sent from a source. */
