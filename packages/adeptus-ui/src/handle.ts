@@ -77,9 +77,11 @@ const isBrowser = () => typeof document !== "undefined"
 
 // The SDK's generic components declare their options in terms of this["T"].
 // Specialize the callback parameters with the same value type as their wrapper.
-type SdkOptions<P extends Primitive, T> = [T] extends [never] ? OptionsOf<P>
-  : P extends { generic?: infer G extends { options: object } } ? (G & { T: T })["options"]
-  : never
+type SdkOptions<P extends Primitive, T> = [T] extends [never]
+  ? OptionsOf<P>
+  : P extends { generic?: infer G extends { options: object } }
+    ? (G & { T: T })["options"]
+    : never
 export type PrimitiveOptions<P extends Primitive, T> = EffectCallbacks<SdkOptions<P, T>>
 
 const renderer = <P extends Primitive, T>(
@@ -139,7 +141,9 @@ const renderer = <P extends Primitive, T>(
       if (publish !== undefined) waiting = true
       return publish !== undefined
     },
-    get [handoff]() { return publish },
+    get [handoff]() {
+      return publish
+    },
   }
 }
 
@@ -160,7 +164,7 @@ export const localPrimitive = <P extends Primitive, T = never>(
 ): LocalPrimitive<P, T> => {
   let mounted = 0
   let current = Option.none<{ readonly runner: Runner; readonly scope: Scope.Closeable }>()
-  const mount = Effect.gen(function*() {
+  const mount = Effect.gen(function* () {
     mounted += 1
     if (Option.isSome(current)) return
     const scope = yield* Scope.make()
@@ -184,7 +188,8 @@ export const localPrimitive = <P extends Primitive, T = never>(
       constFalse,
       () => Option.map(current, ({ runner }) => runner),
       constVoid,
-    ))
+    ),
+  )
   const { instance } = parts
   return parts
 }
@@ -202,7 +207,7 @@ export const makePrimitive = <P extends Primitive, T = never>(
   primitive: P,
   options: PrimitiveInit<SdkOptions<P, T>>,
 ): Effect.Effect<PrimitiveHandle<P, T>, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const initial = { ...options, id: options.id }
     let destroyed = false
     const runner = yield* makeRunner
@@ -222,12 +227,13 @@ export const makePrimitive = <P extends Primitive, T = never>(
     // instance also lets the SDK drop dynamic parts when their DOM refs detach.
     const unsubscribe = Bool.match(isBrowser(), {
       onFalse: () => constVoid,
-      onTrue: () => instance.subscribe((liveOnly = false, delivered = false) => {
-        if (!(destroyed || liveOnly || delivered)) {
-          runner.report(SubscriptionRef.update(tick, (n) => n + 1))
-          watch.changed()
-        }
-      }),
+      onTrue: () =>
+        instance.subscribe((liveOnly = false, delivered = false) => {
+          if (!(destroyed || liveOnly || delivered)) {
+            runner.report(SubscriptionRef.update(tick, (n) => n + 1))
+            watch.changed()
+          }
+        }),
     })
 
     const destroy = () => {

@@ -23,12 +23,24 @@ export interface ResourceRead extends KeyRead {
 export interface ResourceReads {
   readonly resourceRead: (found: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
   /** The same, its key added to `keys` (retained) before it is claimed. */
-  readonly retainedRead: (found: Found, url: URL, name: string, resource: Resource, keys: Set<string>) => Effect.Effect<ResourceRead>
+  readonly retainedRead: (
+    found: Found,
+    url: URL,
+    name: string,
+    resource: Resource,
+    keys: Set<string>,
+  ) => Effect.Effect<ResourceRead>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const store = yield* fromPorts
-  const prepare = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained: Option.Option<Set<string>>) {
+  const prepare = Effect.fnUntraced(function* (
+    owner: Found,
+    url: URL,
+    name: string,
+    resource: Resource,
+    retained: Option.Option<Set<string>>,
+  ) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
     const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
       onNone: () => Effect.die(new ResourceNotAQuery({ routeId: owner.route.id, resource: name })),
@@ -47,7 +59,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const read: ResourceRead = {
       owner,
       key,
-      keyError: Option.map(Result.getFailure(encodedKey), (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) })),
+      keyError: Option.map(
+        Result.getFailure(encodedKey),
+        (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) }),
+      ),
       staleMillis: query.staleMillis,
       contract: ReadContract.Query({ definition: query }),
       codec: query.success,
@@ -56,8 +71,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       freshness: timed.freshness,
       // A forced read (a refresh after an action) asks the HTTP cache to check with the
       // server, as one of a key a cache remembers does.
-      load: (signal, force) => timed.attempt((respond) =>
-        asked.fetch({ signal, cache: revalidating(force || store.knows(key)), respond })),
+      load: (signal, force) =>
+        timed.attempt((respond) => asked.fetch({ signal, cache: revalidating(force || store.knows(key)), respond })),
     }
     return read
   })
@@ -68,6 +83,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** How a resource of a mounted match is read. */
-export class ResourceReading extends /*#__PURE__*/ Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
+export class ResourceReading
+  extends /*#__PURE__*/ Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ResourceReading, make())

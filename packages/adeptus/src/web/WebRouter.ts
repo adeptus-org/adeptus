@@ -58,9 +58,11 @@ export type NavigationMode = typeof NavigationMode.Type
  * @since 0.1.0
  * @category Errors
  */
-export class RootNotFound extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>()("RootNotFound", {
-  selector: Schema.String,
-}) {
+export class RootNotFound
+  extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>()("RootNotFound", {
+    selector: Schema.String,
+  })
+{
   override get message() {
     return `No element matches ${this.selector}: there is nowhere to draw the router.`
   }
@@ -74,8 +76,7 @@ export class RootNotFound extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>
  * @category Hosting
  */
 export interface Options<Routes extends AnyRoute>
-  extends Pick<OutletOptions, "onScreen" | "pendingAfter">, Transitions.TransitionOptions
-{
+  extends Pick<OutletOptions, "onScreen" | "pendingAfter">, Transitions.TransitionOptions {
   /** Where the screens are drawn: the element, or a selector for it in the `Dom`'s document. */
   readonly root: string | HTMLElement
   /** Adopt the server's query results and offer matching DOM nodes to the view renderer for the initial
@@ -155,7 +156,13 @@ export type PlatformError = typeof PlatformError.Type
  * @since 0.1.0
  * @category Errors
  */
-export const StartError = /*#__PURE__*/ Schema.Union([NavigationUnsupported, NoDocument, Page.InvalidPages, InvalidRoutes, RootNotFound])
+export const StartError = /*#__PURE__*/ Schema.Union([
+  NavigationUnsupported,
+  NoDocument,
+  Page.InvalidPages,
+  InvalidRoutes,
+  RootNotFound,
+])
 export type StartError = typeof StartError.Type
 
 /** What the open mount asks the app's graph for besides the routes' services.
@@ -169,7 +176,11 @@ export type Platform = Navigation.Navigation | Cache | Loads | Dom | ViewRendere
 const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<HTMLElement, RootNotFound> =>
   Match.value(root).pipe(
     Match.when(Match.string, (selector) =>
-      Effect.mapError(Effect.fromNullishOr(document.querySelector<HTMLElement>(selector)), () => new RootNotFound({ selector }))),
+      Effect.mapError(
+        Effect.fromNullishOr(document.querySelector<HTMLElement>(selector)),
+        () => new RootNotFound({ selector }),
+      ),
+    ),
     Match.orElse((element) => Effect.succeed(element)),
   )
 
@@ -205,7 +216,11 @@ const platformOver = <H, CE, CR>(
   // builds two platforms (one MemoMap) would otherwise hand both the first's.
   const cache: Layer.Layer<Cache, CE, CR | Loads> = options.cache ?? memory
   const store = Layer.fresh(Store.ports(cache))
-  return Layer.mergeAll(domOf(document, Option.fromNullishOr(options.base)), store, options.views ?? TemplateRenderer.layer).pipe(Layer.provideMerge(history))
+  return Layer.mergeAll(
+    domOf(document, Option.fromNullishOr(options.base)),
+    store,
+    options.views ?? TemplateRenderer.layer,
+  ).pipe(Layer.provideMerge(history))
 }
 
 /** The document the platform draws in: the one given, else the page's. */
@@ -224,25 +239,39 @@ const documentOf = (options: Pick<PlatformOptions, "document">): Effect.Effect<D
 function platform<CE = never, CR = never>(
   options?: PlatformOptions<CE, CR> & { readonly navigation?: undefined },
 ): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, Exclude<CR, Loads>>
-function platform<CE = never, CR = never>(options: PlatformOptions<CE, CR>): Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>>
+function platform<CE = never, CR = never>(
+  options: PlatformOptions<CE, CR>,
+): Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>>
 function platform<CE, CR>(
   options: PlatformOptions<CE, CR> = {},
-): Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, Exclude<CR, Loads>> | Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>> {
+):
+  | Layer.Layer<Platform | BrowserNavigation, PlatformError | CE, Exclude<CR, Loads>>
+  | Layer.Layer<Platform, PlatformError | CE, Exclude<CR, Loads>> {
   return Option.match(Option.fromNullishOr(options.navigation), {
     onNone: () =>
-      Layer.unwrap(Effect.map(documentOf(options), (document) =>
-        platformOver(
-          document,
-          options,
-          Browser.layerBrowser(preferred[options.navigationMode ?? "auto"], Option.getOrUndefined(Option.fromNullishOr(document.defaultView))),
-        ))),
-    onSome: (navigation) => Layer.unwrap(Effect.map(documentOf(options), (document) => platformOver(document, options, navigation))),
+      Layer.unwrap(
+        Effect.map(documentOf(options), (document) =>
+          platformOver(
+            document,
+            options,
+            Browser.layerBrowser(
+              preferred[options.navigationMode ?? "auto"],
+              Option.getOrUndefined(Option.fromNullishOr(document.defaultView)),
+            ),
+          ),
+        ),
+      ),
+    onSome: (navigation) =>
+      Layer.unwrap(Effect.map(documentOf(options), (document) => platformOver(document, options, navigation))),
   })
 }
 
 /** What the screen on display draws: its routes, and the state its page is in. */
 const targetOf = (screen: ScreenData): Target => ({
-  routeIds: [...layoutsOf(screen).map((layout) => layout.routeId), ...(screen.routeId === null ? [] : [screen.routeId])],
+  routeIds: [
+    ...layoutsOf(screen).map((layout) => layout.routeId),
+    ...(screen.routeId === null ? [] : [screen.routeId]),
+  ],
   state: Match.valueTags(screen, {
     Ready: () => "ready" as const,
     Loading: () => "loading" as const,
@@ -298,7 +327,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
   options: Options<Routes>,
 ): Layer.Layer<Self | HotPages, MountError, Platform | SessionIdentity | Services | PR> =>
   Layer.effectContext(
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const dom = yield* Dom
       const navigation = yield* Navigation.Navigation
       // One table for the mount: the outlet and the renderer read the same lazy imports,
@@ -308,7 +337,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const requestedPayload = payloadId(options.hydrate)
       const payload = yield* Option.match(requestedPayload, {
         onNone: () => Effect.succeed(Option.none<ServerPayload>()),
-        onSome: id => initialPayload(dom.document, navigation.currentUrl, id, options.root),
+        onSome: (id) => initialPayload(dom.document, navigation.currentUrl, id, options.root),
       })
       const root = yield* rootIn(dom.document, options.root)
       const transitions = yield* Transitions.make(views, { focus: options.focus }, Option.some(root))
@@ -322,40 +351,64 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const clientJournal = yield* RouterJournal
       if (clientJournal.enabled && Option.isSome(payload)) recordShipped(clientJournal, payload.value.journal ?? [])
       // A server's render: the entries it shipped go in the store before the first screen is decided.
-      const router = yield* Router.make({ routes: app.tree, ...(yield* hydration(dom.document, payload, identity)) }).pipe(
-        Effect.provideService(Renderer.Renderer, renderer),
-      )
+      const router = yield* Router.make({
+        routes: app.tree,
+        ...(yield* hydration(dom.document, payload, identity)),
+      }).pipe(Effect.provideService(Renderer.Renderer, renderer))
       // The server's HTML is adopted only if it drew the screen, for this session.
       const timing = yield* RouterTiming.make
-      const adopt = yield* Option.match(Option.filter(payload, (shipped) => shipped.rendered), {
-        onNone: () => Effect.succeedNone,
-        onSome: (shipped) => timing.measure(
-          Effect.map(session.current, (current) => Option.filter(Option.some(shipped), (one) => one.identity === current)),
-          "hydration-check",
-        ).pipe(resumeStartup(router)),
-      })
+      const adopt = yield* Option.match(
+        Option.filter(payload, (shipped) => shipped.rendered),
+        {
+          onNone: () => Effect.succeedNone,
+          onSome: (shipped) =>
+            timing
+              .measure(
+                Effect.map(session.current, (current) =>
+                  Option.filter(Option.some(shipped), (one) => one.identity === current),
+                ),
+                "hydration-check",
+              )
+              .pipe(resumeStartup(router)),
+        },
+      )
       if (Option.isSome(requestedPayload) && clientJournal.enabled) {
         const at = yield* Clock.currentTimeMillis
         const sample = { _tag: "HydrationDecided", seq: 0, at, origin: "client", ...operationOf(router) } as const
-        clientJournal.record(Option.match(payload, {
-          onNone: () => {
-            const currentUrl = navigation.currentUrl()
-            const href = currentUrl.pathname + currentUrl.search
-            return { ...sample, render: "", href, adopted: false, reason: "no-payload", entries: 0, pending: 0 } as const
-          },
-          onSome: (shipped) => {
-            const adopted = Option.isSome(adopt)
-            const reason = Match.value({ adopted, rendered: shipped.rendered }).pipe(
-              Match.when({ adopted: true }, () => "adopted" as const),
-              Match.when({ rendered: false }, () => "not-rendered" as const),
-              Match.orElse(() => "session-mismatch" as const),
-            )
-            return {
-              ...sample, render: shipped.render, href: shipped.href, adopted, reason,
-              entries: shipped.entries.length, pending: shipped.pending.length,
-            }
-          },
-        }))
+        clientJournal.record(
+          Option.match(payload, {
+            onNone: () => {
+              const currentUrl = navigation.currentUrl()
+              const href = currentUrl.pathname + currentUrl.search
+              return {
+                ...sample,
+                render: "",
+                href,
+                adopted: false,
+                reason: "no-payload",
+                entries: 0,
+                pending: 0,
+              } as const
+            },
+            onSome: (shipped) => {
+              const adopted = Option.isSome(adopt)
+              const reason = Match.value({ adopted, rendered: shipped.rendered }).pipe(
+                Match.when({ adopted: true }, () => "adopted" as const),
+                Match.when({ rendered: false }, () => "not-rendered" as const),
+                Match.orElse(() => "session-mismatch" as const),
+              )
+              return {
+                ...sample,
+                render: shipped.render,
+                href: shipped.href,
+                adopted,
+                reason,
+                entries: shipped.entries.length,
+                pending: shipped.pending.length,
+              }
+            },
+          }),
+        )
       }
       const drawn = yield* Outlet.mount(router, root, views, {
         adopt: Option.getOrUndefined(adopt),
@@ -376,7 +429,11 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
             history.capture(router.snapshot())
             return router.subscribe(history.capture)
           }),
-          (stop) => Effect.sync(() => { stop(); history.close() }),
+          (stop) =>
+            Effect.sync(() => {
+              stop()
+              history.close()
+            }),
         )
         yield* inspector.attachPainter({
           paint: (seq) => history.show(Option.getOrElse(router.stateAt(seq), router.snapshot)),
@@ -387,11 +444,13 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const pagesNeed = yield* Effect.context<PR>()
       const contract = contractOf(app.tree)
       const sameApp = (next: unknown): next is typeof app =>
-        Predicate.isTagged(next, "WebRouterDefinition") && Predicate.hasProperty(next, "tree") &&
-        next.tree instanceof MountedTree && contractOf(next.tree) === contract
+        Predicate.isTagged(next, "WebRouterDefinition") &&
+        Predicate.hasProperty(next, "tree") &&
+        next.tree instanceof MountedTree &&
+        contractOf(next.tree) === contract
       const replace = (next: unknown): Effect.Effect<Replaced> => {
         if (!sameApp(next)) return Effect.succeed("reload")
-        return Effect.gen(function*() {
+        return Effect.gen(function* () {
           const replaced = yield* tableOf(app.tree, yield* next.pages)
           // The code of the screen's views is here before any is drawn.
           yield* replaced.prepare(targetOf(router.snapshot().screen))
@@ -401,7 +460,11 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
         }).pipe(
           Effect.provide(pagesNeed),
           Effect.catchCause((cause) =>
-            Effect.as(Effect.logWarning("The app's new pages could not be drawn in place: the page loads again.", cause), "reload" as const)),
+            Effect.as(
+              Effect.logWarning("The app's new pages could not be drawn in place: the page loads again.", cause),
+              "reload" as const,
+            ),
+          ),
         )
       }
       return Context.make(app.router, router).pipe(Context.add(HotPages, { replace }))

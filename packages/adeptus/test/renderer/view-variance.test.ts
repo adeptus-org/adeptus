@@ -52,18 +52,22 @@ it("a route view is drawn with what its loader returns", async () => {
   })
   const tree = Route.tree([{ path: "/", route: fits }])
   const views = Views.make(tree, { p: { view: { ready: named } } })
-  await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const backend = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: tree }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
-    )
-    yield* router.firstScreen
-    const host = document.createElement("div")
-    yield* Outlet.mount(router, host, views, {
-      notFound: dom(() => document.createTextNode("not found")),
-      errorView: dom(() => document.createTextNode("error")),
-      loadingView: dom(() => document.createTextNode("loading")),
-    }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
-    expect(host.textContent).toBe("ATLAS")
-  })).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const backend = yield* Navigation.makeMemory("https://app.test/")
+        const router = yield* Router.make({ routes: tree }).pipe(
+          Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
+        )
+        yield* router.firstScreen
+        const host = document.createElement("div")
+        yield* Outlet.mount(router, host, views, {
+          notFound: dom(() => document.createTextNode("not found")),
+          errorView: dom(() => document.createTextNode("error")),
+          loadingView: dom(() => document.createTextNode("loading")),
+        }).pipe(Effect.provide(Dom.layer({ document, base: () => new URL("https://app.test/") })))
+        expect(host.textContent).toBe("ATLAS")
+      }),
+    ).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+  )
 })

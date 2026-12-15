@@ -30,17 +30,20 @@ const rejection = (cause: Cause.Cause<NavigationCancelled>): unknown =>
  * @since 0.1.0
  * @category Navigation
  */
-export const handlerOf = (fork: <A, E>(effect: Effect.Effect<A, E>, options?: Effect.RunOptions) => Fiber.Fiber<A, E>) =>
-(effect: Effect.Effect<void, NavigationCancelled>, signal: AbortSignal = unaborted) =>
-(): Promise<void> =>
-  Bool.match(signal.aborted, {
-    onTrue: () => Promise.reject(cancelled()),
-    onFalse: () =>
-      Effect.runPromise(Fiber.await(fork(effect, { signal }))).then(Exit.match({
-        onSuccess: () => undefined,
-        onFailure: (cause) => Promise.reject(rejection(cause)),
-      })),
-  })
+export const handlerOf =
+  (fork: <A, E>(effect: Effect.Effect<A, E>, options?: Effect.RunOptions) => Fiber.Fiber<A, E>) =>
+  (effect: Effect.Effect<void, NavigationCancelled>, signal: AbortSignal = unaborted) =>
+  (): Promise<void> =>
+    Bool.match(signal.aborted, {
+      onTrue: () => Promise.reject(cancelled()),
+      onFalse: () =>
+        Effect.runPromise(Fiber.await(fork(effect, { signal }))).then(
+          Exit.match({
+            onSuccess: () => undefined,
+            onFailure: (cause) => Promise.reject(rejection(cause)),
+          }),
+        ),
+    })
 
 /** A DOM event listener for as long as the scope lasts. */
 export const listening = <K extends keyof NavigationEventMap>(

@@ -12,7 +12,13 @@ import { Owners } from "../router/session/Owners"
 import { RouterChaos } from "./Chaos"
 import { record } from "./Frames"
 import { RouterInspector } from "./Inspector"
-import type { OptimisticOverlayInfo, OriginInfo, RouteLevelInfo, RouterHandle, RouterInspectionSnapshot } from "./Inspector"
+import type {
+  OptimisticOverlayInfo,
+  OriginInfo,
+  RouteLevelInfo,
+  RouterHandle,
+  RouterInspectionSnapshot,
+} from "./Inspector"
 
 type Controls = Pick<RouterHandle, "back" | "forward" | "reload"> & {
   readonly navigate: (href: string) => Effect.Effect<unknown, unknown>
@@ -29,16 +35,23 @@ const disabled: Inspection = { stateAt: Option.none, attach: () => Effect.void }
  * buffer, or handle is installed then. */
 export const make = (servicesFor: (at: Found) => Context.Context<never>) =>
   Effect.flatMap(RouterInspector, (inspector) =>
-    inspector.enabled && inspector.inspection !== undefined ? inspector.inspection(servicesFor) : Effect.succeed(disabled))
+    inspector.enabled && inspector.inspection !== undefined
+      ? inspector.inspection(servicesFor)
+      : Effect.succeed(disabled),
+  )
 
 const serviceKeysOf = (ctx: Context.Context<never>) =>
-  Array.from(ctx.mapUnsafe.keys()).filter(key => typeof key === "string" && !key.startsWith("effect/") && !key.startsWith("adeptus/")).sort()
+  Array.from(ctx.mapUnsafe.keys())
+    .filter((key) => typeof key === "string" && !key.startsWith("effect/") && !key.startsWith("adeptus/"))
+    .sort()
 
 const describeOverlay = ([key, overlay]: readonly [string, Overlay]): OptimisticOverlayInfo => {
   const base = Option.getOrUndefined(Json.encode(Option.none(), overlay.base))
   const shown = Option.getOrUndefined(Json.encode(Option.none(), overlay.shown))
   return {
-    key, epoch: overlay.epoch, depth: overlay.changes.length,
+    key,
+    epoch: overlay.epoch,
+    depth: overlay.changes.length,
     runs: overlay.changes.map(({ id, kept }) => ({ id, kept })),
     ...(base !== undefined ? { base } : {}),
     ...(shown !== undefined ? { shown } : {}),
@@ -46,13 +59,16 @@ const describeOverlay = ([key, overlay]: readonly [string, Overlay]): Optimistic
 }
 
 const describeOrigin = (origin: NonNullable<State["origin"]>): OriginInfo => ({
-  id: origin.id, phase: origin.phase, href: origin.href, key: origin.key,
+  id: origin.id,
+  phase: origin.phase,
+  href: origin.href,
+  key: origin.key,
   error: origin.error === null ? null : { _tag: origin.error._tag, message: origin.error.message },
 })
 
 /** A live snapshot reads the current screen independently of recorded history.
  * Overlay serialization and cache inspection only run on demand. */
-const snapshot = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
+const snapshot = /*#__PURE__*/ Effect.fnUntraced(function* (servicesFor: (at: Found) => Context.Context<never>) {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
   const { routes } = yield* EngineConfig
@@ -62,22 +78,26 @@ const snapshot = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Fou
   const level = (part: Part, kind: RouteLevelInfo["kind"]): RouteLevelInfo => {
     const owner = liveOwner(part)
     return {
-      routeId: part.routeId, kind, key: part.key,
+      routeId: part.routeId,
+      kind,
+      key: part.key,
       guarded: Option.exists(owner, ({ found }) => Option.isSome(found.route.guard)),
       scoped: Option.exists(owner, ({ found }) => Option.isSome(found.route.provides)),
       serviceKeys: Option.match(owner, { onNone: () => [], onSome: ({ found }) => serviceKeysOf(servicesFor(found)) }),
     }
   }
-  return Effect.gen(function*(): Effect.fn.Return<RouterInspectionSnapshot> {
+  return Effect.gen(function* (): Effect.fn.Return<RouterInspectionSnapshot> {
     const router = now()
     const current = router.screen
     const levels = [
-      ...layoutsOf(current).map(layout => level(layout, "layout")),
-      ...Option.toArray(pageOf(current)).map(page => level(page, "page")),
+      ...layoutsOf(current).map((layout) => level(layout, "layout")),
+      ...Option.toArray(pageOf(current)).map((page) => level(page, "page")),
     ]
     return {
-      href: current.href, screen: current._tag,
-      pending: router.pending === null ? null : { id: router.pending.id, href: router.pending.href, key: router.pending.key },
+      href: current.href,
+      screen: current._tag,
+      pending:
+        router.pending === null ? null : { id: router.pending.id, href: router.pending.href, key: router.pending.key },
       origin: router.origin === null ? null : describeOrigin(router.origin),
       levels,
       routes: flatten(routes).map(({ id, path }) => ({ id, path })),
@@ -96,7 +116,9 @@ const snapshot = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Fou
  * @since 0.1.0
  * @category Inspection
  */
-export const inspection = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor: (at: Found) => Context.Context<never>) {
+export const inspection = /*#__PURE__*/ Effect.fnUntraced(function* (
+  servicesFor: (at: Found) => Context.Context<never>,
+) {
   const inspector = yield* RouterInspector
   const { stateAt, diffAt } = yield* record
   const inspect = yield* snapshot(servicesFor)
@@ -104,12 +126,17 @@ export const inspection = /*#__PURE__*/ Effect.fnUntraced(function*(servicesFor:
   const chaos = yield* RouterChaos
   return {
     stateAt,
-    attach: (controls) => inspector.attach({
-      invalidate: (keys) => Effect.asVoid(cache.expire(keys)),
-      navigate: (href) => Effect.ignore(controls.navigate(href)),
-      back: controls.back, forward: controls.forward, reload: controls.reload,
-      inspect, diffAt, chaos,
-      simulateInvalidate: (keys) => cache.dependentsOf?.(keys) ?? Effect.succeed([...keys]),
-    }),
+    attach: (controls) =>
+      inspector.attach({
+        invalidate: (keys) => Effect.asVoid(cache.expire(keys)),
+        navigate: (href) => Effect.ignore(controls.navigate(href)),
+        back: controls.back,
+        forward: controls.forward,
+        reload: controls.reload,
+        inspect,
+        diffAt,
+        chaos,
+        simulateInvalidate: (keys) => cache.dependentsOf?.(keys) ?? Effect.succeed([...keys]),
+      }),
   } satisfies Inspection
 })

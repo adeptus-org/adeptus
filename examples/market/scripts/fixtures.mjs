@@ -17,7 +17,10 @@ export async function startProvider() {
     calls.push(url.pathname)
     try {
       const result = await override(url)
-      res.writeHead(result?.status ?? 200, { "content-type": "application/json", "cache-control": "public, max-age=120" })
+      res.writeHead(result?.status ?? 200, {
+        "content-type": "application/json",
+        "cache-control": "public, max-age=120",
+      })
       res.end(JSON.stringify(result?.json ?? wireResponse(url)))
     } catch (error) {
       res.writeHead(500).end(String(error))
@@ -26,9 +29,10 @@ export async function startProvider() {
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   return {
-    origin: "http://127.0.0.1:" + server.address().port, fixtures,
+    origin: "http://127.0.0.1:" + server.address().port,
+    fixtures,
     close() {
-      const closed = new Promise(resolve => server.close(resolve))
+      const closed = new Promise((resolve) => server.close(resolve))
       server.closeAllConnections()
       return closed
     },

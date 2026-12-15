@@ -16,16 +16,26 @@ export function inBrowsers(cases, { liveProvider = false } = {}) {
     if (!liveProvider) provider = await startProvider()
     server = await createServer({
       define: provider ? { "import.meta.env.VITE_MARKET_REST_ORIGIN": JSON.stringify(provider.origin) } : {},
-      cacheDir: "node_modules/.vite-public-e2e", server: { host: "127.0.0.1", port: 0 }, logLevel: "error" })
+      cacheDir: "node_modules/.vite-public-e2e",
+      server: { host: "127.0.0.1", port: 0 },
+      logLevel: "error",
+    })
     await server.listen()
   })
-  after(async () => { await server?.close(); await provider?.close() })
+  after(async () => {
+    await server?.close()
+    await provider?.close()
+  })
 
   for (const engine of engines) {
     describe(engine.name(), () => {
       let browser, page, errors
-      before(async () => { browser = await engine.launch() })
-      after(async () => { await browser?.close() })
+      before(async () => {
+        browser = await engine.launch()
+      })
+      after(async () => {
+        await browser?.close()
+      })
       beforeEach(async () => {
         provider?.fixtures()
         page = await browser.newPage({ viewport: { width: 1000, height: 800 } })

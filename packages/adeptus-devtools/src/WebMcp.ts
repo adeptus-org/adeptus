@@ -39,9 +39,14 @@ const isModelContext = (value: unknown): value is ModelContext =>
 
 // Feature detection can itself throw, e.g. in a restricted frame.
 const modelContext = Option.liftThrowable((host: unknown) =>
-  Option.match(Option.liftPredicate(host, (host) => Predicate.hasProperty(host, "modelContext")), {
-    onNone: () => undefined, onSome: (host) => host.modelContext,
-  }))
+  Option.match(
+    Option.liftPredicate(host, (host) => Predicate.hasProperty(host, "modelContext")),
+    {
+      onNone: () => undefined,
+      onSome: (host) => host.modelContext,
+    },
+  ),
+)
 const detect = (host: unknown) => Option.filter(modelContext(host), isModelContext)
 
 const register = (context: ModelContext, tool: Tool, signal: AbortSignal) => {
@@ -50,10 +55,11 @@ const register = (context: ModelContext, tool: Tool, signal: AbortSignal) => {
   const remove = Option.liftThrowable(() => {
     void Promise.resolve(context.unregisterTool?.(tool.name)).catch(constVoid)
   })
-  const registered = () => Bool.match(signal.aborted, {
-    onTrue: remove,
-    onFalse: () => signal.addEventListener("abort", remove, { once: true }),
-  })
+  const registered = () =>
+    Bool.match(signal.aborted, {
+      onTrue: remove,
+      onFalse: () => signal.addEventListener("abort", remove, { once: true }),
+    })
   const attempt = Option.liftThrowable(() => context.registerTool(tool, { signal }))
   const pending = attempt()
   if (Option.isNone(pending)) return
@@ -73,45 +79,66 @@ const register = (context: ModelContext, tool: Tool, signal: AbortSignal) => {
 export const makeJournal = (
   document: Document,
   options?: { readonly size?: number },
-): Effect.Effect<Journal.Kept, never, Scope.Scope> => Effect.gen(function*() {
-  const storage = yield* Journal.make(options)
-  let cursor = 0
-  const kept: Journal.Kept = {
-    ...storage,
-    record: event => {
-      storage.record(withoutActionFields(event))
-      cursor++
-    },
-  }
-  const available = Option.orElse(detect(document), () => detect(document.defaultView?.navigator))
-  return yield* Option.match(available, {
-    onNone: () => Effect.succeed(kept),
-    onSome: (context) => Effect.gen(function*() {
-      const controller = yield* Effect.acquireRelease(
-        Effect.sync(() => new (document.defaultView?.AbortController ?? AbortController)()),
-        (controller) => Effect.sync(() => controller.abort()),
-      )
-      const { signal } = controller
-      const metadata = makeMetadata()
-      for (const [name, { description, parameters }] of Record.toEntries(readTools)) {
-        register(context, {
-          name, description,
-          inputSchema: { type: "object", ...Schema.toJsonSchemaDocument(parameters).schema, additionalProperties: false },
-          annotations: { readOnlyHint: true, debugging: true, untrustedContentHint: true },
-          execute: (args = {}) => Bool.match(signal.aborted, {
-            onTrue: () => Promise.resolve({ error: "DevTools session closed" }),
-            onFalse: () => Effect.runPromise(Effect.map(kept.events, (events) =>
-              readQuery({
-                getEvents: () => events.map(metadata),
-                readJournal: (after, limit) => {
-                  const page = journalPage(events, cursor, after, limit)
-                  return { ...page, events: page.events.map(metadata) }
+): Effect.Effect<Journal.Kept, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const storage = yield* Journal.make(options)
+    let cursor = 0
+    const kept: Journal.Kept = {
+      ...storage,
+      record: (event) => {
+        storage.record(withoutActionFields(event))
+        cursor++
+      },
+    }
+    const available = Option.orElse(detect(document), () => detect(document.defaultView?.navigator))
+    return yield* Option.match(available, {
+      onNone: () => Effect.succeed(kept),
+      onSome: (context) =>
+        Effect.gen(function* () {
+          const controller = yield* Effect.acquireRelease(
+            Effect.sync(() => new (document.defaultView?.AbortController ?? AbortController)()),
+            (controller) => Effect.sync(() => controller.abort()),
+          )
+          const { signal } = controller
+          const metadata = makeMetadata()
+          for (const [name, { description, parameters }] of Record.toEntries(readTools)) {
+            register(
+              context,
+              {
+                name,
+                description,
+                inputSchema: {
+                  type: "object",
+                  ...Schema.toJsonSchemaDocument(parameters).schema,
+                  additionalProperties: false,
                 },
-              }, name, args)), { signal }).catch(() => ({ error: "Unable to read the journal" })),
-          }),
-        }, signal)
-      }
-      return kept
-    }),
+                annotations: { readOnlyHint: true, debugging: true, untrustedContentHint: true },
+                execute: (args = {}) =>
+                  Bool.match(signal.aborted, {
+                    onTrue: () => Promise.resolve({ error: "DevTools session closed" }),
+                    onFalse: () =>
+                      Effect.runPromise(
+                        Effect.map(kept.events, (events) =>
+                          readQuery(
+                            {
+                              getEvents: () => events.map(metadata),
+                              readJournal: (after, limit) => {
+                                const page = journalPage(events, cursor, after, limit)
+                                return { ...page, events: page.events.map(metadata) }
+                              },
+                            },
+                            name,
+                            args,
+                          ),
+                        ),
+                        { signal },
+                      ).catch(() => ({ error: "Unable to read the journal" })),
+                  }),
+              },
+              signal,
+            )
+          }
+          return kept
+        }),
+    })
   })
-})

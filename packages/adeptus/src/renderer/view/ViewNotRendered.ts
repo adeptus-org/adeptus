@@ -5,9 +5,11 @@ import { Schema } from "effect"
  * @since 0.1.0
  * @category Errors
  */
-export class ViewNotRendered extends /*#__PURE__*/ Schema.TaggedError<ViewNotRendered>()("ViewNotRendered", {
-  family: Schema.String,
-}) {
+export class ViewNotRendered
+  extends /*#__PURE__*/ Schema.TaggedError<ViewNotRendered>()("ViewNotRendered", {
+    family: Schema.String,
+  })
+{
   override get message() {
     return `Mount views of ${this.family} with the ViewRenderer layer that draws them`
   }

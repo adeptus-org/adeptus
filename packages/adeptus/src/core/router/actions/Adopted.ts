@@ -27,20 +27,28 @@ const errorOf = (chain: Chain, shipped: ShippedAction): Effect.Effect<Option.Opt
     ),
     {
       onNone: () => Effect.succeedNone,
-      onSome: (action) => Match.valueTags(shipped.outcome, {
-        Invalid: ({ issues }) => Effect.succeedSome<ActionError<unknown>>(new InvalidActionInput({
-          intent: shipped.intent,
-          issue: issues.map((issue) => issue.message).join("\n"),
-          issues,
-        })),
-        Refused: ({ error }) => Option.match(Option.fromUndefinedOr(action[contractOf]), {
-          onNone: () => Effect.succeedNone,
-          onSome: (contract) => Effect.option(Effect.map(
-            Schema.decodeUnknownEffect(Schema.toCodecJson(contract.error))(error),
-            (decoded): ActionError<unknown> => new ActionFailed({ intent: shipped.intent, error: decoded }),
-          )),
+      onSome: (action) =>
+        Match.valueTags(shipped.outcome, {
+          Invalid: ({ issues }) =>
+            Effect.succeedSome<ActionError<unknown>>(
+              new InvalidActionInput({
+                intent: shipped.intent,
+                issue: issues.map((issue) => issue.message).join("\n"),
+                issues,
+              }),
+            ),
+          Refused: ({ error }) =>
+            Option.match(Option.fromUndefinedOr(action[contractOf]), {
+              onNone: () => Effect.succeedNone,
+              onSome: (contract) =>
+                Effect.option(
+                  Effect.map(
+                    Schema.decodeUnknownEffect(Schema.toCodecJson(contract.error))(error),
+                    (decoded): ActionError<unknown> => new ActionFailed({ intent: shipped.intent, error: decoded }),
+                  ),
+                ),
+            }),
         }),
-      }),
     },
   )
 
@@ -49,7 +57,12 @@ const errorOf = (chain: Chain, shipped: ShippedAction): Effect.Effect<Option.Opt
  * latest run on the page at `url`, for the session the render was for: a later run of
  * the same intent is told after it, and replaces it once it ends.
  */
-export const adopt = /*#__PURE__*/ Effect.fnUntraced(function*(chain: Chain, url: URL, shipped: ShippedAction, identity: string) {
+export const adopt = /*#__PURE__*/ Effect.fnUntraced(function* (
+  chain: Chain,
+  url: URL,
+  shipped: ShippedAction,
+  identity: string,
+) {
   const session = yield* SessionIdentity
   const { identity: current, generation } = yield* Lifetimes
   if ((yield* session.current) !== identity || current() !== identity) return

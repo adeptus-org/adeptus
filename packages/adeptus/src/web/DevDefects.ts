@@ -16,11 +16,15 @@ import type { RouterState } from "../core/router/screen/State"
  * @since 0.2.0
  * @category DevTools
  */
-export const defectsOf = (state: RouterState<AnyRoute>): ReadonlyArray<{ readonly href: string; readonly defect: LoadDefect }> =>
+export const defectsOf = (
+  state: RouterState<AnyRoute>,
+): ReadonlyArray<{ readonly href: string; readonly defect: LoadDefect }> =>
   [
     state.screen._tag === "Failed" ? { href: state.screen.href, error: state.screen.error } : undefined,
     state.linkFailure === null ? undefined : { href: state.linkFailure.href, error: state.linkFailure.error },
-  ].flatMap((found) => found !== undefined && found.error instanceof LoadDefect ? [{ href: found.href, defect: found.error }] : [])
+  ].flatMap((found) =>
+    found !== undefined && found.error instanceof LoadDefect ? [{ href: found.href, defect: found.error }] : [],
+  )
 
 /** The custom HMR event a development client sends a loader's defect on.
  *

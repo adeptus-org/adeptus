@@ -2,7 +2,14 @@ import { Effect, Match, Schema } from "effect"
 import { FormAction, Route, type QueryContext } from "@adeptus/core"
 import { App, Page, RouterStatus, type ErrorViewProps } from "@adeptus/core/web"
 import { catalogView } from "./catalog.view"
-import { marketDetailEndpoint, MarketDetail, marketListEndpoint, MarketList, marketTradesEndpoint, MarketTrades } from "./data"
+import {
+  marketDetailEndpoint,
+  MarketDetail,
+  marketListEndpoint,
+  MarketList,
+  marketTradesEndpoint,
+  MarketTrades,
+} from "./data"
 import { detailView, tradesBranches } from "./detail.view"
 import { LiveFeed } from "./live"
 import { liveView } from "./live.view"
@@ -36,30 +43,47 @@ export const catalog = Page.define({
   commit: "immediate",
   errorStatus: marketStatus,
   head: () => title("USD markets"),
-  view: (page, ui): Page.TemplateRoot => catalogView(ui, page.data, page.search.q ?? "", {
-    filter: page.hrefSelf(),
-    detail: id => page.href(detail, { id }),
-    live: id => page.href(live, { id }),
-  }),
+  view: (page, ui): Page.TemplateRoot =>
+    catalogView(ui, page.data, page.search.q ?? "", {
+      filter: page.hrefSelf(),
+      detail: (id) => page.href(detail, { id }),
+      live: (id) => page.href(live, { id }),
+    }),
 })
 
-const RefreshFeedback = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ refresh: status.action(detail, "refresh") }),
-}, ({ intent }: { readonly intent: { readonly name: string; readonly value: string } }, _, { el }, { refresh }) =>
-  el("span", { class: "refresh-feedback" },
-    el("span", { class: "action-feedback", role: "status", "data-testid": "action-feedback", "data-state": refresh._tag },
-      Match.valueTags(refresh, {
-        Idle: () => "",
-        Pending: () => "Refreshing…",
-        Invalid: () => "The refresh was not valid.",
-        Refused: ({ error }) => error.message,
-        Failed: ({ message }) => message,
-        Succeeded: () => "",
-      })),
-    el("button", {
-      ...intent, class: "secondary", hidden: refresh._tag !== "Refused" && refresh._tag !== "Failed", "data-testid": "retry-action",
-    }, "Retry")))
+const RefreshFeedback = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ refresh: status.action(detail, "refresh") }),
+  },
+  ({ intent }: { readonly intent: { readonly name: string; readonly value: string } }, _, { el }, { refresh }) =>
+    el(
+      "span",
+      { class: "refresh-feedback" },
+      el(
+        "span",
+        { class: "action-feedback", role: "status", "data-testid": "action-feedback", "data-state": refresh._tag },
+        Match.valueTags(refresh, {
+          Idle: () => "",
+          Pending: () => "Refreshing…",
+          Invalid: () => "The refresh was not valid.",
+          Refused: ({ error }) => error.message,
+          Failed: ({ message }) => message,
+          Succeeded: () => "",
+        }),
+      ),
+      el(
+        "button",
+        {
+          ...intent,
+          class: "secondary",
+          hidden: refresh._tag !== "Refused" && refresh._tag !== "Failed",
+          "data-testid": "retry-action",
+        },
+        "Retry",
+      ),
+    ),
+)
 
 export const detail = Page.define({
   path: "/public-demo/item/:id",
@@ -78,14 +102,15 @@ export const detail = Page.define({
   errorStatus: marketStatus,
   // Typed by what it reads: inferring it from the page would hide the callback actions' data.
   head: (page: { readonly data: MarketDetails }) => title(page.data.market.id),
-  view: (page, ui): Page.TemplateRoot<RouterStatus> => detailView(ui, page.data, {
-    catalog: page.href(catalog),
-    live: page.href(live, { id: page.data.market.id }),
-    self: page.hrefSelf(),
-    refresh: ui.el("button", { ...page.intent("refresh"), class: "secondary" }, "Refresh quote"),
-    feedback: RefreshFeedback(ui, { intent: page.intent("refresh") }),
-    trades: ui.stream(page.resources.trades, tradesBranches(ui, page.data.market), { "data-testid": "trades" }),
-  }),
+  view: (page, ui): Page.TemplateRoot<RouterStatus> =>
+    detailView(ui, page.data, {
+      catalog: page.href(catalog),
+      live: page.href(live, { id: page.data.market.id }),
+      self: page.hrefSelf(),
+      refresh: ui.el("button", { ...page.intent("refresh"), class: "secondary" }, "Refresh quote"),
+      feedback: RefreshFeedback(ui, { intent: page.intent("refresh") }),
+      trades: ui.stream(page.resources.trades, tradesBranches(ui, page.data.market), { "data-testid": "trades" }),
+    }),
 })
 
 export const live = Page.define({
@@ -95,11 +120,12 @@ export const live = Page.define({
   load: ({ params }) => Effect.succeed(params.id),
   commit: "immediate",
   provides: LiveFeed.layer,
-  head: page => title(`${page.data} live`),
-  view: (page, ui): Page.TemplateRoot<LiveFeed, LiveFeed> => liveView(ui, page.data, {
-    catalog: page.href(catalog),
-    summary: page.href(detail, { id: page.data }),
-  }),
+  head: (page) => title(`${page.data} live`),
+  view: (page, ui): Page.TemplateRoot<LiveFeed, LiveFeed> =>
+    liveView(ui, page.data, {
+      catalog: page.href(catalog),
+      summary: page.href(detail, { id: page.data }),
+    }),
 })
 
 // The catalog has one address. Its older ones keep the filter and send the reader there.
@@ -111,7 +137,9 @@ const canonical = Page.define({ path: "/public-demo", guard: toCatalog, view: op
 export const app = App.define({
   pages: [root, canonical, catalog, detail, live],
   screens: {
-    error: Page.screen<ErrorViewProps<MarketError>>((page, ui) => errorView(ui, page.error, page.retry, page.href(catalog))),
+    error: Page.screen<ErrorViewProps<MarketError>>((page, ui) =>
+      errorView(ui, page.error, page.retry, page.href(catalog)),
+    ),
     loading: Page.screen((_, ui) => loadingView(ui)),
     notFound: Page.screen((page, ui) => notFoundView(ui, page.href(catalog))),
   },

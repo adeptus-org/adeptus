@@ -11,7 +11,9 @@ const problem = (status: number, message: string, headers?: Record<string, strin
   HttpServerResponse.text(message, { status, headers: { "cache-control": "no-store", ...headers } })
 
 // A signal aborted before handler startup can precede the host's listener.
-const clientAbort = /*#__PURE__*/ Effect.failCauseSync(() => Cause.annotate(Cause.interrupt(), HttpServerError.ClientAbort.annotation))
+const clientAbort = /*#__PURE__*/ Effect.failCauseSync(() =>
+  Cause.annotate(Cause.interrupt(), HttpServerError.ClientAbort.annotation),
+)
 
 type RequestNeeds<R> = HttpRouter.Request.From<"Requires", Exclude<R, Ports | HttpRouter.Provided>>
 
@@ -22,33 +24,38 @@ function queryResponse<Args, A, E, Acquire, Run>(
   query: Source<Args, A, E, Acquire, Run>,
   status?: (error: E) => number,
 ) {
-  const params = HttpServerRequest.schemaSearchParams(Schema.Struct({
-    args: Schema.fromJsonString(Schema.toCodecJson(query.args)),
-  }))
+  const params = HttpServerRequest.schemaSearchParams(
+    Schema.Struct({
+      args: Schema.fromJsonString(Schema.toCodecJson(query.args)),
+    }),
+  )
   const encodeValue = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(query.success)))
   const encodeError = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(query.error)))
   const checkError = Schema.decodeUnknownEffect(Schema.toType(query.error))
 
-  const serve = Effect.fnUntraced(function*(request: Request, args: Args) {
+  const serve = Effect.fnUntraced(function* (request: Request, args: Args) {
     const fetch = yield* query.fetcher
     return yield* read(query.definition, args, fetch, { force: false, signal: request.signal }).pipe(
       Effect.matchEffect({
-        onFailure: error => Effect.gen(function*() {
-          const checked = yield* checkError(error)
-          return queryFailure(yield* encodeError(checked), status?.(checked))
-        }),
-        onSuccess: result => Effect.gen(function*() {
-          const body = yield* encodeValue(result.data)
-          return yield* querySuccess(body, result, request.headers.get("if-none-match"))
-        }),
+        onFailure: (error) =>
+          Effect.gen(function* () {
+            const checked = yield* checkError(error)
+            return queryFailure(yield* encodeError(checked), status?.(checked))
+          }),
+        onSuccess: (result) =>
+          Effect.gen(function* () {
+            const body = yield* encodeValue(result.data)
+            return yield* querySuccess(body, result, request.headers.get("if-none-match"))
+          }),
       }),
     )
   })
 
-  return (request: Request) => Effect.matchEffect(params, {
-    onFailure: () => Effect.succeed(problem(400, "Invalid query arguments")),
-    onSuccess: ({ args }) => serve(request, args),
-  })
+  return (request: Request) =>
+    Effect.matchEffect(params, {
+      onFailure: () => Effect.succeed(problem(400, "Invalid query arguments")),
+      onSuccess: ({ args }) => serve(request, args),
+    })
 }
 
 /**
@@ -62,25 +69,36 @@ function queryResponse<Args, A, E, Acquire, Run>(
  */
 export type Authorize<R> = (request: Request) => Effect.Effect<void, unknown, R>
 
-const guarded = <A, E, R, AR>(
-  authorize: Authorize<AR> | undefined,
-  respond: (request: Request) => Effect.Effect<A, E, R>,
-  refused: () => A,
-) => (request: Request): Effect.Effect<A, E, R | AR> =>
-  authorize === undefined ? respond(request) : authorize(request).pipe(
-    Effect.matchEffect({ onFailure: () => Effect.succeed(refused()), onSuccess: () => respond(request) }),
-  )
+const guarded =
+  <A, E, R, AR>(
+    authorize: Authorize<AR> | undefined,
+    respond: (request: Request) => Effect.Effect<A, E, R>,
+    refused: () => A,
+  ) =>
+  (request: Request): Effect.Effect<A, E, R | AR> =>
+    authorize === undefined
+      ? respond(request)
+      : authorize(request).pipe(
+          Effect.matchEffect({ onFailure: () => Effect.succeed(refused()), onSuccess: () => respond(request) }),
+        )
 
 /** A server entry has already built the request's private store and scope. */
-export function queryHandler<Args, A, E, R, AR = never>(query: Source<Args, A, E, R, R>, status?: (error: E) => number, authorize?: Authorize<AR>) {
+export function queryHandler<Args, A, E, R, AR = never>(
+  query: Source<Args, A, E, R, R>,
+  status?: (error: E) => number,
+  authorize?: Authorize<AR>,
+) {
   const respond = guarded(authorize, queryResponse(query, status), () => problem(403, "Access denied"))
   return (request: Request) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return Effect.succeed(HttpServerResponse.toWeb(methodNotAllowed()))
     }
     return respond(request).pipe(
-      Effect.provideService(HttpServerRequest.ParsedSearchParams, HttpServerRequest.searchParamsFromURL(new URL(request.url))),
-      Effect.map(response => HttpServerResponse.toWeb(response, { withoutBody: request.method === "HEAD" })),
+      Effect.provideService(
+        HttpServerRequest.ParsedSearchParams,
+        HttpServerRequest.searchParamsFromURL(new URL(request.url)),
+      ),
+      Effect.map((response) => HttpServerResponse.toWeb(response, { withoutBody: request.method === "HEAD" })),
     )
   }
 }
@@ -99,18 +117,28 @@ export function queryRoute<Args, A, E, Acquire, Run, AR = never>(
     readonly authorize?: Authorize<AR>
   } = {},
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | RequestNeeds<Acquire | Run | AR>> {
-  const respond = guarded(options.authorize, queryResponse(endpoint.query, options.status), () => problem(403, "Access denied"))
-  const handle = Effect.fnUntraced(function*(incoming: HttpServerRequest.HttpServerRequest) {
-    const request = yield* HttpServerRequest.toWeb(incoming)
-    yield* Effect.when(clientAbort, Effect.succeed(request.signal.aborted))
-    return yield* withRequest(request, respond(request))
-  }, Effect.orDie, Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {
-    onTrue: () => Effect.failCause(cause),
-    onFalse: () => Effect.as(Effect.logError(cause), problem(500, "Query failed")),
-  })))
+  const respond = guarded(options.authorize, queryResponse(endpoint.query, options.status), () =>
+    problem(403, "Access denied"),
+  )
+  const handle = Effect.fnUntraced(
+    function* (incoming: HttpServerRequest.HttpServerRequest) {
+      const request = yield* HttpServerRequest.toWeb(incoming)
+      yield* Effect.when(clientAbort, Effect.succeed(request.signal.aborted))
+      return yield* withRequest(request, respond(request))
+    },
+    Effect.orDie,
+    Effect.catchCause((cause) =>
+      Bool.match(Cause.hasInterruptsOnly(cause), {
+        onTrue: () => Effect.failCause(cause),
+        onFalse: () => Effect.as(Effect.logError(cause), problem(500, "Query failed")),
+      }),
+    ),
+  )
 
-  return HttpRouter.add("*", endpoint.path, incoming => Match.value(incoming.method).pipe(
-    Match.whenOr("GET", "HEAD", () => handle(incoming)),
-    Match.orElse(() => Effect.succeed(methodNotAllowed())),
-  ))
+  return HttpRouter.add("*", endpoint.path, (incoming) =>
+    Match.value(incoming.method).pipe(
+      Match.whenOr("GET", "HEAD", () => handle(incoming)),
+      Match.orElse(() => Effect.succeed(methodNotAllowed())),
+    ),
+  )
 }

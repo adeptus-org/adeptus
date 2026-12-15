@@ -36,14 +36,18 @@ function entry(configured: boolean) {
   return `import { createServerEntry, type ServerCheck } from "@adeptus/core/server"
 import * as source from "../app"
 import { actions } from "./actions.server"
-${configured ? `import * as server from "../app.server"
+${
+  configured
+    ? `import * as server from "../app.server"
 import { Layer } from "effect"
 
 const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, dispose: (): void | Promise<void> => undefined }
 const { appLayer, services, options, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
 type Provided = Layer.Success<typeof appLayer> | Layer.Success<ReturnType<typeof requestLayer>>
-` : "type Provided = never\n"}
+`
+    : "type Provided = never\n"
+}
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
 const target = app ?? main
@@ -60,8 +64,12 @@ const entry = createServerEntry(target, {
   ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
 export const { render, handleRequest, apiPrefixes, pages, revalidate } = entry
-${configured ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
-export const dispose = () => entry.dispose().finally(release)` : "export const dispose = entry.dispose"}
+${
+  configured
+    ? `/** Releases the application's services, then runs the app's own \`dispose\`. */
+export const dispose = () => entry.dispose().finally(release)`
+    : "export const dispose = entry.dispose"
+}
 `
 }
 

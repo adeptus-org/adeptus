@@ -14,10 +14,12 @@ export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
  * @since 0.2.0
  * @category Cache
  */
-export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
-  key: Schema.String,
-  issue: Schema.String,
-}) {
+export class InvalidCacheWrite
+  extends /*#__PURE__*/ Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
+    key: Schema.String,
+    issue: Schema.String,
+  })
+{
   override get message() {
     return `The value for ${this.key} does not match its schema:\n${this.issue}`
   }
@@ -35,14 +37,19 @@ export class CacheKey<in out A> {
     owner: object,
     readonly schema: Schema.Codec<unknown, unknown> | undefined,
     private readonly decode: (value: unknown) => Effect.Effect<A>,
-  ) { this[cacheOwner] = owner }
+  ) {
+    this[cacheOwner] = owner
+  }
 
   readonly [cacheOwner]: object
 
   static fromSchema<S extends Schema.Codec<unknown, unknown>>(name: string, schema: S): CacheKey<S["Type"]> {
     const decode = Schema.decodeUnknownEffect(Schema.toType(schema))
     return new CacheKey(DataKey.make(name), schema.ast, schema, (value) =>
-      decode(value).pipe(Effect.catch((issue) => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message })))))
+      decode(value).pipe(
+        Effect.catch((issue) => Effect.die(new InvalidCacheWrite({ key: name, issue: issue.message }))),
+      ),
+    )
   }
 
   /** A loader without a codec owns its entries exclusively; its descriptor witnesses A. */
@@ -54,7 +61,9 @@ export class CacheKey<in out A> {
     return owner === this[cacheOwner] ? this.decode(value) : Effect.die(contractMismatch(this.name))
   }
 
-  toString(): string { return this.name }
+  toString(): string {
+    return this.name
+  }
 }
 
 /** A key for a value of the app's own in the store: named `name`, its value decoded
@@ -68,7 +77,11 @@ export const key = <S extends Schema.Codec<unknown, unknown>>(name: string, sche
 export const routeKey = (name: DataKey, descriptor: object): CacheKey<unknown> => CacheKey.fromRoute(name, descriptor)
 
 export const contractMismatch = (name: string) =>
-  new InvalidCacheWrite({ key: name, issue: "This name is already in use with a different cache contract. Routes sharing data must use the same data schema." })
+  new InvalidCacheWrite({
+    key: name,
+    issue:
+      "This name is already in use with a different cache contract. Routes sharing data must use the same data schema.",
+  })
 
 // For a cache of one's own (the `Cache` port): what a key and a read carry, read
 // without the symbols the router writes them with, and a value checked against them.
@@ -79,8 +92,10 @@ export const contractMismatch = (name: string) =>
  * @since 0.2.0
  * @category Cache
  */
-export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; readonly schema: Codec | undefined } =>
-  ({ owner: key[cacheOwner], schema: key.schema })
+export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; readonly schema: Codec | undefined } => ({
+  owner: key[cacheOwner],
+  schema: key.schema,
+})
 
 /**
  * The owner a read claims for its key: its reader's, else its schema's.

@@ -40,21 +40,34 @@ function fixture() {
     }),
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-  return { server, failNext, routes: Route.tree([{ path: "/counter", route: counter }, { path: "/", route: home }]) }
+  return {
+    server,
+    failNext,
+    routes: Route.tree([
+      { path: "/counter", route: counter },
+      { path: "/", route: home },
+    ]),
+  }
 }
 type F = ReturnType<typeof fixture>
 type R = RoutesOfTree<F["routes"]>
 
 const run = <A>(body: (router: RouterService<R>, f: F) => Effect.Effect<A, unknown>) => {
   const f = fixture()
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/counter")
-    const router = yield* Router.make({ routes: f.routes }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    const router = yield* Router.make({ routes: f.routes }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
     yield* Effect.sleep("80 millis")
     return yield* body(router, f)
   })
-  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(
+    Layer.provideMerge(KeyValueStore.layerMemory),
+    Layer.merge(headless),
+    Layer.provideMerge(TestClock.layer()),
+  )
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
@@ -71,7 +84,7 @@ const shown = (router: RouterService<R>) => {
 describe("an action's invalidates, over a key on screen", () => {
   it("two saves in a row: the screen and the next visit show the second", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         expect(shown(router)).toBe(0)
         yield* router.submit("/counter", bump())
         // The first save's load is under way, with the server at 1, when the second is saved.
@@ -84,11 +97,12 @@ describe("an action's invalidates, over a key on screen", () => {
         yield* router.navigate("/counter")
         yield* Effect.sleep("150 millis")
         expect(shown(router)).toBe(2)
-      })))
+      }),
+    ))
 
   it("a save whose refresh fails: the next visit loads again", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         f.failNext.load = true
         yield* router.submit("/counter", bump())
         yield* Effect.sleep("150 millis")
@@ -96,7 +110,8 @@ describe("an action's invalidates, over a key on screen", () => {
         yield* router.navigate("/counter")
         yield* Effect.sleep("150 millis")
         expect(shown(router)).toBe(1)
-      })))
+      }),
+    ))
 })
 
 describe("the screen refresh after a save", () => {
@@ -108,21 +123,31 @@ describe("the screen refresh after a save", () => {
   // What an action names is what loads again, of what is on screen: each key once. One
   // that names nothing cannot say what it changed, and the whole screen loads again.
   it.each([
-    { reason: "invalidates the page and layout keys", names: Option.some([shellTag, pageTag]), loaded: ["page", "shell"] },
+    {
+      reason: "invalidates the page and layout keys",
+      names: Option.some([shellTag, pageTag]),
+      loaded: ["page", "shell"],
+    },
     { reason: "invalidates a shared tag", names: Option.some([collectionTag]), loaded: ["page", "shell"] },
     { reason: "invalidates a visible resource's tag", names: Option.some([detailsTag]), loaded: ["detail"] },
     { reason: "invalidates a visible no-store key", names: Option.some([pageTag]), noStore: true, loaded: ["page"] },
     { reason: "invalidates a tag with no visible entry", names: Option.some([elsewhereTag]), loaded: [] },
     { reason: "names nothing", names: Option.none(), loaded: ["detail", "page", "shell"] },
   ])("loads again what it made old on screen when the action $reason", ({ names, noStore, loaded }) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
       const loads: Array<string> = []
       const detail = Query.define("test/action-invalidation/detail", {
-        success: Schema.String, tags: () => [detailsTag], staleTime: "1 hour", fetch: () => Effect.sync(() => (loads.push("detail"), "detail")),
+        success: Schema.String,
+        tags: () => [detailsTag],
+        staleTime: "1 hour",
+        fetch: () => Effect.sync(() => (loads.push("detail"), "detail")),
       })
       const shell = Route.define({
-        id: "shell", key: () => "shell", tags: () => [shellTag, collectionTag], staleTime: "1 hour",
+        id: "shell",
+        key: () => "shell",
+        tags: () => [shellTag, collectionTag],
+        staleTime: "1 hour",
         load: () => Effect.sync(() => (loads.push("shell"), "shell")),
       })
       const page = Route.define({
@@ -130,25 +155,27 @@ describe("the screen refresh after a save", () => {
         key: () => "page",
         tags: () => [pageTag, collectionTag],
         freshness: "http",
-        load: ({ respond }) => Effect.sync(() => {
-          respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))
-          loads.push("page")
-          return "page"
-        }),
+        load: ({ respond }) =>
+          Effect.sync(() => {
+            respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))
+            loads.push("page")
+            return "page"
+          }),
         resources: () => ({ detail: Route.query(detail, {}) }),
         actions: ({ action }) => ({
-          save: action(Option.match(names, {
-            onNone: () => ({ run: () => Effect.succeed("saved") }),
-            onSome: (names) => ({ run: () => Effect.succeed("saved"), invalidates: () => names }),
-          })),
+          save: action(
+            Option.match(names, {
+              onNone: () => ({ run: () => Effect.succeed("saved") }),
+              onSome: (names) => ({ run: () => Effect.succeed("saved"), invalidates: () => names }),
+            }),
+          ),
         }),
       })
       const store = yield* Store.Store
       const memory = yield* Navigation.makeMemory("https://app.test/s/p")
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]) }).pipe(
-        Store.provide(store),
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
+      const router = yield* Router.make({
+        routes: Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }]),
+      }).pipe(Store.provide(store), Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* Effect.sleep("20 millis")
       if (noStore) expect(Option.isNone(router.store.peek("page"))).toBe(true)
       loads.length = 0
@@ -159,7 +186,14 @@ describe("the screen refresh after a save", () => {
       expect(loads.toSorted()).toEqual(loaded)
     }).pipe(
       Effect.scoped,
-      Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
+      Effect.provide(
+        storeLayer.pipe(
+          Layer.provideMerge(KeyValueStore.layerMemory),
+          Layer.merge(headless),
+          Layer.provideMerge(TestClock.layer()),
+        ),
+      ),
       Effect.runPromise,
-    ))
+    ),
+  )
 })

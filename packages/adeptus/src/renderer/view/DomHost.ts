@@ -98,4 +98,5 @@ export type ViewRendererShape = Rendering.ViewRendererShape<ViewTools>
  * @since 0.1.0
  * @category Ports
  */
-export class ViewRenderer extends /*#__PURE__*/ Context.Service<ViewRenderer, ViewRendererShape>()("adeptus/ViewRenderer") {}
+export class ViewRenderer
+  extends /*#__PURE__*/ Context.Service<ViewRenderer, ViewRendererShape>()("adeptus/ViewRenderer") {}

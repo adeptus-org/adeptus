@@ -12,45 +12,93 @@ const decodePage = Schema.decodeUnknownSync(Schema.toCodecJson(RunPage))
 
 const cityKey = Store.DataKey.make("private-city")
 const loading = (at: number): Journal.RouterEvent => ({
-  _tag: "LoaderStarted", seq: 0, at, route: "weather", key: cityKey,
+  _tag: "LoaderStarted",
+  seq: 0,
+  at,
+  route: "weather",
+  key: cityKey,
 })
 const sensitive: ReadonlyArray<Journal.RouterEvent> = [
   {
-    _tag: "ActionRun", seq: 1, at: 1, run: RunId.make(1), route: "weather", status: "pending",
-    intent: "save", href: "/account?token=private-query", fields: { password: "private-password" },
+    _tag: "ActionRun",
+    seq: 1,
+    at: 1,
+    run: RunId.make(1),
+    route: "weather",
+    status: "pending",
+    intent: "save",
+    href: "/account?token=private-query",
+    fields: { password: "private-password" },
     operationId: "private-run-1",
   },
   {
-    _tag: "GuardEvaluated", seq: 2, at: 2, route: "weather", href: "/private-account", outcome: "redirect",
+    _tag: "GuardEvaluated",
+    seq: 2,
+    at: 2,
+    route: "weather",
+    href: "/private-account",
+    outcome: "redirect",
     target: "/private-sign-in",
   },
   {
-    _tag: "LoaderEnded", seq: 3, at: 3, route: "weather", key: cityKey, outcome: "failure", millis: 1,
-    data: { name: "private-user" }, error: "private-error", cause: [{ kind: "die", message: "private-message", stack: "private-stack" }],
-    operationId: "load-3", parentIds: ["private-run-1"],
+    _tag: "LoaderEnded",
+    seq: 3,
+    at: 3,
+    route: "weather",
+    key: cityKey,
+    outcome: "failure",
+    millis: 1,
+    data: { name: "private-user" },
+    error: "private-error",
+    cause: [{ kind: "die", message: "private-message", stack: "private-stack" }],
+    operationId: "load-3",
+    parentIds: ["private-run-1"],
   },
   { _tag: "KeysExpired", seq: 4, at: 4, cause: "explicit", keys: ["private-city", "private-other"] },
   {
-    _tag: "RenderPhaseRecorded", seq: 0, at: 5, phase: "dom-patch", label: "private-label", millis: 2,
-    plan: "update", patches: 12, mutations: 0,
+    _tag: "RenderPhaseRecorded",
+    seq: 0,
+    at: 5,
+    phase: "dom-patch",
+    label: "private-label",
+    millis: 2,
+    plan: "update",
+    patches: 12,
+    mutations: 0,
   },
   {
-    _tag: "ScreenIdentityRecorded", seq: 0, at: 6, navigation: NavigationId.make(2),
-    previousRoute: "weather", nextRoute: "weather", previousScreenId: ScreenId.make(2), screenId: ScreenId.make(3),
-    previousKey: cityKey, nextKey: Store.DataKey.make("private-other"), reason: "key-changed",
+    _tag: "ScreenIdentityRecorded",
+    seq: 0,
+    at: 6,
+    navigation: NavigationId.make(2),
+    previousRoute: "weather",
+    nextRoute: "weather",
+    previousScreenId: ScreenId.make(2),
+    screenId: ScreenId.make(3),
+    previousKey: cityKey,
+    nextKey: Store.DataKey.make("private-other"),
+    reason: "key-changed",
   },
   {
-    _tag: "ActionRun", seq: 5, at: 9, run: RunId.make(1), route: "weather", status: "done",
-    intent: "save", href: "/account?token=private-query", operationId: "private-run-1",
+    _tag: "ActionRun",
+    seq: 5,
+    at: 9,
+    run: RunId.make(1),
+    route: "weather",
+    status: "done",
+    intent: "save",
+    href: "/account?token=private-query",
+    operationId: "private-run-1",
     server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
   },
 ]
-const record = (events: ReadonlyArray<Journal.RouterEvent>) => Effect.gen(function*() {
-  const journal = yield* Journal.RouterJournal
-  expect(journal.enabled).toBe(true)
-  for (const event of events) journal.record(event)
-  return "rendered"
-})
+const record = (events: ReadonlyArray<Journal.RouterEvent>) =>
+  Effect.gen(function* () {
+    const journal = yield* Journal.RouterJournal
+    expect(journal.enabled).toBe(true)
+    for (const event of events) journal.record(event)
+    return "rendered"
+  })
 const postSpy = () => {
   const requests: Array<{ request: Request; payload: unknown }> = []
   const send = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -61,7 +109,9 @@ const postSpy = () => {
   return { requests, send }
 }
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe("Headless router journal", () => {
   it("defers delivery until scope closure and sends only redacted metadata with bearer authentication", async () => {
@@ -87,7 +137,8 @@ describe("Headless router journal", () => {
     expect(batch.events[4]).toMatchObject({ patches: 12, mutations: 0, label: "dom-patch" })
     expect(batch.events[5]).toMatchObject({ previousKey: "key-1", nextKey: "key-2", reason: "key-changed" })
     expect(batch.events[6]).toMatchObject({
-      operationId: "op-1", server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
+      operationId: "op-1",
+      server: { totalMs: 5, phases: [{ phase: "handler", startMs: 1, durationMs: 3.25 }] },
     })
     expect(Headless.popoutUrl(options)).toBe("http://localhost:5173/__adeptus/devtools/popout?run=ssr-weather")
     expect(sensitive[2]).toMatchObject({ key: "private-city", error: "private-error" })
@@ -108,13 +159,14 @@ describe("Headless router journal", () => {
   })
 
   it("keeps transport and reporting failures out of the renderer", async () => {
-    const send = vi.spyOn(globalThis, "fetch")
+    const send = vi
+      .spyOn(globalThis, "fetch")
       .mockRejectedValueOnce(new Error("private-network-error"))
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
     const errors: Array<Headless.DeliveryError> = []
     const layer = Headless.layer({
       ...options,
-      onError: error => {
+      onError: (error) => {
         errors.push(error)
         throw new Error("broken reporter")
       },
@@ -123,8 +175,8 @@ describe("Headless router journal", () => {
       await expect(Effect.runPromise(Effect.provide(record(batch), layer))).resolves.toBe("rendered")
     }
     expect(send).toHaveBeenCalledTimes(2)
-    expect(errors.map(error => error._tag)).toEqual(["DevtoolsDeliveryError", "DevtoolsDeliveryError"])
-    expect(errors.map(error => error.dropped)).toEqual([1, sensitive.length])
+    expect(errors.map((error) => error._tag)).toEqual(["DevtoolsDeliveryError", "DevtoolsDeliveryError"])
+    expect(errors.map((error) => error.dropped)).toEqual([1, sensitive.length])
     expect(errors[0].message).not.toContain("private-network-error")
     expect(errors[1].message).toContain("401")
   })
@@ -133,7 +185,7 @@ describe("Headless router journal", () => {
     const { send, requests } = postSpy()
     send.mockResolvedValueOnce(new Response(null, { status: 503 }))
     const onError = vi.fn()
-    const render = Effect.gen(function*() {
+    const render = Effect.gen(function* () {
       yield* record([loading(1), loading(2)])
       yield* Effect.promise(() => vi.waitFor(() => expect(onError).toHaveBeenCalledOnce(), { interval: 10 }))
       yield* record([loading(3)])
@@ -176,15 +228,24 @@ describe("Headless run storage", () => {
     expect(read("run=b").cursor).toBe(sensitive.length)
     expect(runs.accept({ ...batch, events: [loading(3)] })).toBe(true)
     expect(read("run=a&cursor=2&writer=first")).toMatchObject({
-      cursor: 3, truncated: false, dropped: 4, events: [{ at: 3, seq: 0 }],
+      cursor: 3,
+      truncated: false,
+      dropped: 4,
+      events: [{ at: 3, seq: 0 }],
     })
     expect(read("run=a&cursor=3&writer=first").events).toEqual([])
     expect(read("run=a&cursor=0&writer=first")).toMatchObject({
-      cursor: 3, truncated: true, events: [{ at: 2 }, { at: 3 }],
+      cursor: 3,
+      truncated: true,
+      events: [{ at: 2 }, { at: 3 }],
     })
     expect(runs.accept({ ...batch, writer: "next", events: [loading(7)] })).toBe(true)
     expect(read("run=a&cursor=3&writer=first")).toMatchObject({
-      writer: "next", cursor: 1, truncated: true, dropped: 2, events: [{ at: 7 }],
+      writer: "next",
+      cursor: 1,
+      truncated: true,
+      dropped: 2,
+      events: [{ at: 7 }],
     })
     expect(read("run=b").writer).toBe("first")
   })

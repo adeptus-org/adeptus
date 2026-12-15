@@ -31,38 +31,71 @@ const account = Page.define({
   path: "/account",
   actions: { signIn },
   view: (page, ui): Page.TemplateRoot<RouterStatus> =>
-    ui.el("form", { method: "post" }, ByPage(ui, {}), ByContract(ui, {}), ui.el("button", page.intent("signIn"), "Sign in")),
+    ui.el(
+      "form",
+      { method: "post" },
+      ByPage(ui, {}),
+      ByContract(ui, {}),
+      ui.el("button", page.intent("signIn"), "Sign in"),
+    ),
 })
 
-const ByPage = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.action(account, "signIn") }),
-}, (_, __, ui, { action }) => {
-  const email = Form.field(action, { name: "email", id: "email" })
-  return ui.el("div", { id: "by-page", "data-status": action._tag },
-    ui.el("input", { ...email.control, name: "email", value: action._tag === "Idle" ? "" : action.input["email"] ?? "" }),
-    ui.el("input", { name: "password", type: "password", value: action._tag === "Idle" ? "" : action.input["password"] ?? "" }),
-    ui.el("p", { id: email.messageId }, email.issues.map((issue) => issue.message).join(" ")),
-    ui.el("p", { role: "alert" }, action._tag === "Refused" ? action.error.message : ""))
-})
+const ByPage = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.action(account, "signIn") }),
+  },
+  (_, __, ui, { action }) => {
+    const email = Form.field(action, { name: "email", id: "email" })
+    return ui.el(
+      "div",
+      { id: "by-page", "data-status": action._tag },
+      ui.el("input", {
+        ...email.control,
+        name: "email",
+        value: action._tag === "Idle" ? "" : (action.input["email"] ?? ""),
+      }),
+      ui.el("input", {
+        name: "password",
+        type: "password",
+        value: action._tag === "Idle" ? "" : (action.input["password"] ?? ""),
+      }),
+      ui.el("p", { id: email.messageId }, email.issues.map((issue) => issue.message).join(" ")),
+      ui.el("p", { role: "alert" }, action._tag === "Refused" ? action.error.message : ""),
+    )
+  },
+)
 
-const ByContract = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.form(signIn) }),
-}, (_props: {}, _services, ui, { action }) =>
-  ui.el("p", { id: "by-contract", "data-status": action._tag }, action._tag === "Refused" ? action.error.email : ""))
+const ByContract = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.form(signIn) }),
+  },
+  (_props: {}, _services, ui, { action }) =>
+    ui.el("p", { id: "by-contract", "data-status": action._tag }, action._tag === "Refused" ? action.error.email : ""),
+)
 
 const app = App.define({ pages: [account] })
 const origin = "https://accounts.test"
 const shell = async () =>
   '<!doctype html><html><head></head><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>'
 const entry = createServerEntry(app, {
-  actions: [ServerActions.bind(account, "signIn", ({ input }) =>
-    input.email === "atlas@books.test" ? Effect.fail(new Locked({ email: input.email })) : Effect.succeed(input.email), { fields: ["email"] })],
+  actions: [
+    ServerActions.bind(
+      account,
+      "signIn",
+      ({ input }) =>
+        input.email === "atlas@books.test"
+          ? Effect.fail(new Locked({ email: input.email }))
+          : Effect.succeed(input.email),
+      { fields: ["email"] },
+    ),
+  ],
 })
 const post = (email: string, password: string) => {
   const request = new Request(origin + "/account", {
-    method: "POST", body: new URLSearchParams({ intent: "signIn", email, password }),
+    method: "POST",
+    body: new URLSearchParams({ intent: "signIn", email, password }),
   })
   // The DOM's Request drops a forbidden header given to its constructor.
   request.headers.set("origin", origin)
@@ -94,13 +127,22 @@ it("ships the fields the input schema refused, and only the echoed fields of wha
     expect(statusOf("by-page")).toBe("Invalid")
     expect(statusOf("by-contract")).toBe("Invalid")
     expect(document.querySelector("#by-page input[name=email]")?.getAttribute("aria-invalid")).toBe("true")
-    expect(running.snapshot().actions["/account#signIn"]).toMatchObject({ status: "error", input: { email: "ab" }, error: { _tag: "InvalidActionInput" } })
+    expect(running.snapshot().actions["/account#signIn"]).toMatchObject({
+      status: "error",
+      input: { email: "ab" },
+      error: { _tag: "InvalidActionInput" },
+    })
     expect(document.documentElement.outerHTML).not.toContain("hunter2")
 
     // A later submission replaces it.
-    vi.stubGlobal("fetch", async () => Response.json({ _tag: "Success", value: "ada@books.test" }, {
-      headers: { "content-type": "application/vnd.adeptus.action+json" },
-    }))
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { _tag: "Success", value: "ada@books.test" },
+        {
+          headers: { "content-type": "application/vnd.adeptus.action+json" },
+        },
+      ),
+    )
     await running.act(account, "signIn", "/account", { email: "ada@books.test", password: "long enough" })
     await expect.poll(() => statusOf("by-page")).toBe("Succeeded")
     expect(statusOf("by-contract")).toBe("Succeeded")

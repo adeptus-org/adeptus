@@ -33,9 +33,17 @@ const wait = (millis: number) => new Promise((resolve) => setTimeout(resolve, mi
 afterEach(() => document.body.replaceChildren())
 
 it("intent: the pointer resting on a link warms its destination, and a click draws it from the store", async () => {
-  const { loaded, app } = setup([["/items/1", {}], ["/items/2", {}], ["/items/3", { "data-router-prefetch": "none" }]])
+  const { loaded, app } = setup([
+    ["/items/1", {}],
+    ["/items/2", {}],
+    ["/items/3", { "data-router-prefetch": "none" }],
+  ])
   document.body.innerHTML = '<div id="view"></div>'
-  const running = await start(app, { root: "#view", prefetch: "intent", navigation: Navigation.layerMemory("https://example.org/") })
+  const running = await start(app, {
+    root: "#view",
+    prefetch: "intent",
+    navigation: Navigation.layerMemory("https://example.org/"),
+  })
   try {
     await expect.poll(() => document.querySelectorAll("a").length).toBe(3)
     // Passing over: left before it rests there.
@@ -63,17 +71,25 @@ it("viewport: a link marked so warms its destination once it is on screen", asyn
     constructor(callback: IntersectionObserverCallback) {
       observed.push({ callback, targets: this.targets })
     }
-    observe(target: Element) { this.targets.push(target) }
+    observe(target: Element) {
+      this.targets.push(target)
+    }
     unobserve() {}
     disconnect() {}
   } as unknown as typeof IntersectionObserver
-  const { loaded, app } = setup([["/items/4", { "data-router-prefetch": "viewport" }], ["/items/5", {}]])
+  const { loaded, app } = setup([
+    ["/items/4", { "data-router-prefetch": "viewport" }],
+    ["/items/5", {}],
+  ])
   document.body.innerHTML = '<div id="view"></div>'
   const running = await start(app, { root: "#view", navigation: Navigation.layerMemory("https://example.org/") })
   try {
     await expect.poll(() => observed.flatMap((one) => one.targets).length).toBe(1)
     for (const { callback, targets } of observed) {
-      callback(targets.map((target) => ({ isIntersecting: true, target }) as unknown as IntersectionObserverEntry), {} as IntersectionObserver)
+      callback(
+        targets.map((target) => ({ isIntersecting: true, target }) as unknown as IntersectionObserverEntry),
+        {} as IntersectionObserver,
+      )
     }
     await expect.poll(() => loaded).toEqual(["4"])
   } finally {

@@ -24,7 +24,7 @@ const page = Route.define({
 /** Runs the actions at once, with fibers that yield every `budget` operations, and
  * counts the draws that were handed a state that was no longer the router's. */
 const staleDraws = (budget: number) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* router.firstScreen
     let stale = 0
@@ -33,9 +33,8 @@ const staleDraws = (budget: number) =>
       last = state
       if (state !== router.snapshot()) stale++
     })
-    const runs = yield* Effect.forEach(
-      ["a", "b", "c", "a", "b", "c"] as const,
-      (intent) => Effect.forkChild(router.act(page, intent, "/")),
+    const runs = yield* Effect.forEach(["a", "b", "c", "a", "b", "c"] as const, (intent) =>
+      Effect.forkChild(router.act(page, intent, "/")),
     )
     yield* Effect.forEach(runs, Fiber.join, { discard: true })
     yield* Effect.repeat(Effect.yieldNow, { times: 50 })

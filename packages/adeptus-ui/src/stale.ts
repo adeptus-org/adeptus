@@ -16,15 +16,16 @@ export const makeStaleWatch = (id: string, runner: Runner) => {
   let checking = false
   let warned = false
 
-  const check = (before: number) => Effect.suspend(() => {
-    checking = false
-    if (draws !== before || mounted === 0) return Effect.void
-    warned = true
-    return Effect.logWarning(
-      `The control "${id}" changed, but nothing drew it again, so the page shows its old state. ` +
-        `Follow its tick in the Page.component that draws it, for example follows: () => ({ control: handle.tick }).`,
-    )
-  })
+  const check = (before: number) =>
+    Effect.suspend(() => {
+      checking = false
+      if (draws !== before || mounted === 0) return Effect.void
+      warned = true
+      return Effect.logWarning(
+        `The control "${id}" changed, but nothing drew it again, so the page shows its old state. ` +
+          `Follow its tick in the Page.component that draws it, for example follows: () => ({ control: handle.tick }).`,
+      )
+    })
 
   return {
     /** A part of the control was drawn. */

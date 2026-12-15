@@ -60,39 +60,60 @@ export type Given<R, G, Needs = LevelServicesOf<R>> = R & {
 }
 
 type DeclaredGiven<R> = R extends unknown
-  ? "~given" extends keyof R ? R extends { readonly "~given"?: (given: infer G) => void } ? G : never : never
+  ? "~given" extends keyof R
+    ? R extends { readonly "~given"?: (given: infer G) => void }
+      ? G
+      : never
+    : never
   : never
 type MissingGiven<R, Possible> = R extends unknown ? Exclude<Possible, DeclaredGiven<R>> : never
-type Named<Routes, Id> = Routes extends unknown ? IdOf<Routes> extends Id ? Routes : never : never
+type Named<Routes, Id> = Routes extends unknown ? (IdOf<Routes> extends Id ? Routes : never) : never
 /** What a tree's routes of that id are given, in every place it mounts one: a route
  * of no tree, or one mounted where it is given less, is given the least of them.
  *
  * @since 0.1.0
  * @category Routing
  */
-export type GivenAt<Routes, Id> = Named<Routes, Id> extends infer R
-  ? [R] extends [never] ? never : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
-  : never
+export type GivenAt<Routes, Id> =
+  Named<Routes, Id> extends infer R
+    ? [R] extends [never]
+      ? never
+      : Exclude<DeclaredGiven<R>, MissingGiven<R, DeclaredGiven<R>>>
+    : never
 
 /** A server action runs guards and builds Layers through its owner. Each level can
  * use what a parent gave, but a parent's own requirements stay visible. */
 type BranchNeeds<R, Above, Needs> = Needs | Exclude<LevelServicesOf<R>, Above>
 type Placed<R, Above, Needs, Search> = R extends unknown
-  ? Given<R, Above | GivesOf<R>, BranchNeeds<R, Above, Needs>> & ([keyof Search] extends [never] ? {} : { readonly "~layoutSearch"?: () => Search })
+  ? Given<R, Above | GivesOf<R>, BranchNeeds<R, Above, Needs>> &
+      ([keyof Search] extends [never] ? {} : { readonly "~layoutSearch"?: () => Search })
   : never
 
 /** A tree supplies the missing literal without changing the shared declaration. */
 type At<R, Id extends string> = R extends { readonly id: undefined } ? R & { readonly "~mountedId"?: Id } : R
 
-type EntryRoutes<E, Above = never, Needs = never, Search = {}, Prefix extends string = ""> =
-  E extends RouteEntry ? Placed<At<E["route"], Join<Prefix, E["path"]>>, Above, Needs, Search>
-  : E extends LayoutEntry ? LayoutEntry extends E ? AnyRoute
-    : Join<Prefix, E["path"]> extends infer Path extends string ?
-      | Placed<At<E["layout"], `layout:${Path}`>, Above, Needs, Search>
-      | Placed<At<IndexOfEntry<E>, Path>, Above | GivesOf<E["layout"]>, BranchNeeds<E["layout"], Above, Needs>, Search & SearchOf<E["layout"]>>
-      | EntryRoutes<ChildOfEntry<E>, Above | GivesOf<E["layout"]>, BranchNeeds<E["layout"], Above, Needs>, Search & SearchOf<E["layout"]>, Path>
+type EntryRoutes<E, Above = never, Needs = never, Search = {}, Prefix extends string = ""> = E extends RouteEntry
+  ? Placed<At<E["route"], Join<Prefix, E["path"]>>, Above, Needs, Search>
+  : E extends LayoutEntry
+    ? LayoutEntry extends E
+      ? AnyRoute
+      : Join<Prefix, E["path"]> extends infer Path extends string
+        ? | Placed<At<E["layout"], `layout:${Path}`>, Above, Needs, Search>
+          | Placed<
+              At<IndexOfEntry<E>, Path>,
+              Above | GivesOf<E["layout"]>,
+              BranchNeeds<E["layout"], Above, Needs>,
+              Search & SearchOf<E["layout"]>
+            >
+          | EntryRoutes<
+              ChildOfEntry<E>,
+              Above | GivesOf<E["layout"]>,
+              BranchNeeds<E["layout"], Above, Needs>,
+              Search & SearchOf<E["layout"]>,
+              Path
+            >
+        : never
     : never
-  : never
 
 /** Every route of a tree's entries, its layouts and the routes under them included.
  *
@@ -102,7 +123,8 @@ type EntryRoutes<E, Above = never, Needs = never, Search = {}, Prefix extends st
 export type RoutesOf<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryRoutes<Entries[number]>, AnyRoute>
 
 type EntryLayouts<E, Prefix extends string = ""> = E extends LayoutEntry
-  ? LayoutEntry extends E ? AnyRoute
+  ? LayoutEntry extends E
+    ? AnyRoute
     : At<E["layout"], `layout:${Join<Prefix, E["path"]>}`> | EntryLayouts<ChildOfEntry<E>, Join<Prefix, E["path"]>>
   : never
 
@@ -113,11 +135,13 @@ export type LayoutsIn<Entries extends ReadonlyArray<TreeEntry>> = Extract<EntryL
  * on screen by this mark (`LayoutsOf`), and nothing else does. Types only. */
 export type AsLayout<L extends AnyRoute> = L & { readonly "~layout": true }
 
-type EntryNeeds<E> = E extends { readonly route: infer R } ? ServicesOf<R>
-  : E extends { readonly layout: infer L } ? unknown extends ServicesOf<L> ? unknown :
-      | ServicesOf<L>
-      | Exclude<ServicesOf<IndexOfEntry<E>> | EntryNeeds<ChildOfEntry<E>>, GivesOf<L>>
-  : never
+type EntryNeeds<E> = E extends { readonly route: infer R }
+  ? ServicesOf<R>
+  : E extends { readonly layout: infer L }
+    ? unknown extends ServicesOf<L>
+      ? unknown
+      : ServicesOf<L> | Exclude<ServicesOf<IndexOfEntry<E>> | EntryNeeds<ChildOfEntry<E>>, GivesOf<L>>
+    : never
 
 /** A handler runs guards and builds Layers on every branch. Only a complete branch of public
  * contracts can also run its loads and resources. Carry those needs to the leaf. */
@@ -125,17 +149,21 @@ type CanRender<R> = [R] extends [{ readonly "~types": { readonly server: false }
 type LeafReads<R, Given, Loads> = R extends AnyRoute
   ? Exclude<LevelServicesOf<R>, Given> | (CanRender<R> extends true ? Loads | Exclude<ReadServicesOf<R>, Given> : never)
   : never
-type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true> =
-  E extends RouteEntry ? Enabled extends true ? LeafReads<E["route"], Given, Loads> : Exclude<LevelServicesOf<E["route"]>, Given>
-  : E extends LayoutEntry ? LayoutEntry extends E ? unknown
-    : Exclude<LevelServicesOf<E["layout"]>, Given>
-      | ServerNeeds<
-        { path: ""; route: IndexOfEntry<E> } | ChildOfEntry<E>,
-        Given | GivesOf<E["layout"]>,
-        Loads | Exclude<ReadServicesOf<E["layout"]>, Given>,
-        Enabled extends true ? CanRender<E["layout"]> : false
-      >
-  : never
+type ServerNeeds<E, Given = never, Loads = never, Enabled extends boolean = true> = E extends RouteEntry
+  ? Enabled extends true
+    ? LeafReads<E["route"], Given, Loads>
+    : Exclude<LevelServicesOf<E["route"]>, Given>
+  : E extends LayoutEntry
+    ? LayoutEntry extends E
+      ? unknown
+      : | Exclude<LevelServicesOf<E["layout"]>, Given>
+        | ServerNeeds<
+            { path: ""; route: IndexOfEntry<E> } | ChildOfEntry<E>,
+            Given | GivesOf<E["layout"]>,
+            Loads | Exclude<ReadServicesOf<E["layout"]>, Given>,
+            Enabled extends true ? CanRender<E["layout"]> : false
+          >
+    : never
 
 /** Services the application must supply after accounting for branch Layers.
  *
@@ -151,28 +179,40 @@ export type ServicesIn<Entries extends ReadonlyArray<TreeEntry>> = EntryNeeds<En
 export type ReadServicesIn<Entries extends ReadonlyArray<TreeEntry>> = ServerNeeds<Entries[number]>
 
 type ParamName<Part extends string> = Part extends `:${infer Key}` ? Key : never
-type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}` ? ParamName<First> | PathKeys<Rest>
+type PathKeys<Path extends string> = Path extends `${infer First}/${infer Rest}`
+  ? ParamName<First> | PathKeys<Rest>
   : ParamName<Path>
 /** A path under a prefix: a child's, relative to its layout's. */
-type Join<Prefix extends string, Path extends string> = Path extends "" ? Prefix
-  : Prefix extends "" ? Path
-  : Prefix extends "/" ? `/${Path}`
-  : `${Prefix}/${Path}`
+type Join<Prefix extends string, Path extends string> = Path extends ""
+  ? Prefix
+  : Prefix extends ""
+    ? Path
+    : Prefix extends "/"
+      ? `/${Path}`
+      : `${Prefix}/${Path}`
 
 /** Unknown when the path's params are the route's; otherwise what says they are not. */
-export type ParamsAt<Path extends string, Rt> = string extends Path | keyof ParamsOf<Rt> ? unknown
-  : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never] ? unknown
-  : { readonly "the params of its path are not the route's": { readonly path: Path; readonly path_params: PathKeys<Path>; readonly route_params: keyof ParamsOf<Rt> } }
+export type ParamsAt<Path extends string, Rt> = string extends Path | keyof ParamsOf<Rt>
+  ? unknown
+  : [Exclude<PathKeys<Path>, keyof ParamsOf<Rt>> | Exclude<keyof ParamsOf<Rt>, PathKeys<Path>>] extends [never]
+    ? unknown
+    : {
+        readonly "the params of its path are not the route's": {
+          readonly path: Path
+          readonly path_params: PathKeys<Path>
+          readonly route_params: keyof ParamsOf<Rt>
+        }
+      }
 
-type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R } ?
-  E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
-  : E extends { readonly path: infer P extends string; readonly layout: infer L } ?
-      & E
-      & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> }
-      & (Extract<"index" | "children", keyof E> extends never ? { readonly "a layout must declare its index or children": true } : unknown)
-      & (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown)
-      & (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
-  : E
+type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P extends string; readonly route: infer R }
+  ? E & { readonly route: R & ParamsAt<Join<Prefix, P>, R> }
+  : E extends { readonly path: infer P extends string; readonly layout: infer L }
+    ? E & { readonly layout: L & ParamsAt<Join<Prefix, P>, L> } & (Extract<"index" | "children", keyof E> extends never
+          ? { readonly "a layout must declare its index or children": true }
+          : unknown) &
+        (E extends { readonly index: infer I } ? { readonly index: I & ParamsAt<Join<Prefix, P>, I> } : unknown) &
+        (E extends { readonly children: infer C } ? { readonly children: ValidEntries<C, Join<Prefix, P>> } : unknown)
+    : E
 
 /** The entries, each route checked against the path it is mounted at, its layouts'
  * included: a param of the path the route's schema does not name, or one it names
@@ -181,7 +221,9 @@ type ValidEntry<E, Prefix extends string> = E extends { readonly path: infer P e
  * @since 0.1.0
  * @category Routing
  */
-export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in keyof Entries]: ValidEntry<Entries[K], Prefix> }
+export type ValidEntries<Entries, Prefix extends string = ""> = {
+  readonly [K in keyof Entries]: ValidEntry<Entries[K], Prefix>
+}
 
 /**
  * The app's routes, each at its path: what the router matches, loads and links. One
@@ -192,7 +234,12 @@ export type ValidEntries<Entries, Prefix extends string = ""> = { readonly [K in
  * @since 0.1.0
  * @category Routing
  */
-export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> extends MountedTree {
+export interface RouteTree<
+  Routes extends AnyRoute = AnyRoute,
+  Services = unknown,
+  Reads = unknown,
+  Layouts extends AnyRoute = AnyRoute,
+> extends MountedTree {
   readonly _tag: "RouteTree"
   /** A route's address in this tree, from its params and `{ search }`. Synchronous,
    * since a view calls it as it draws: it throws what `hrefResult` says, a route this
@@ -209,7 +256,12 @@ export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknow
    * history, store or session. */
   readonly match: (url: URL) => Effect.Effect<TreeMatch<Routes, Layouts>>
   /** Types only. */
-  readonly "~types"?: { readonly routes: Routes; readonly services: Services; readonly reads: Reads; readonly layouts: Layouts }
+  readonly "~types"?: {
+    readonly routes: Routes
+    readonly services: Services
+    readonly reads: Reads
+    readonly layouts: Layouts
+  }
 }
 
 /** A route an address goes through, its params and query decoded by its schemas.
@@ -217,12 +269,13 @@ export interface RouteTree<Routes extends AnyRoute = AnyRoute, Services = unknow
  * @since 0.1.0
  * @category Routing
  */
-export type LayoutMatch<R> = R extends AnyRoute ? {
-    readonly routeId: IdOf<R>
-    readonly route: R
-    readonly params: ParamsOf<R>
-    readonly search: SearchOf<R>
-  }
+export type LayoutMatch<R> = R extends AnyRoute
+  ? {
+      readonly routeId: IdOf<R>
+      readonly route: R
+      readonly params: ParamsOf<R>
+      readonly search: SearchOf<R>
+    }
   : never
 
 /** An address a page of the tree takes, its params and query decoded, under the
@@ -231,10 +284,11 @@ export type LayoutMatch<R> = R extends AnyRoute ? {
  * @since 0.1.0
  * @category Routing
  */
-export type Matched<Routes, Layouts> = Routes extends AnyRoute ? LayoutMatch<Routes> & {
-    readonly _tag: "Matched"
-    readonly layouts: ReadonlyArray<LayoutMatch<Layouts>>
-  }
+export type Matched<Routes, Layouts> = Routes extends AnyRoute
+  ? LayoutMatch<Routes> & {
+      readonly _tag: "Matched"
+      readonly layouts: ReadonlyArray<LayoutMatch<Layouts>>
+    }
   : never
 
 /** An address a route of the tree takes, but whose params or query its schemas do

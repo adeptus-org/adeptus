@@ -4,7 +4,9 @@ const loopbackAddress = (ip: string | undefined) =>
   ip === "::1" || ip === "::ffff:127.0.0.1" || (ip?.startsWith("127.") ?? false)
 
 const loopbackName = (hostname: string) =>
-  hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" ||
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  hostname === "[::1]" ||
   /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
 
 const forwarded = (name: string) => name === "forwarded" || name === "via" || name.startsWith("x-forwarded-")

@@ -4,13 +4,19 @@ import { Option, Schema, SchemaGetter } from "effect"
 // Schema: a header that is missing, or does not decode, lists nothing.
 
 /** Each member of a comma-separated list, trimmed; empty members are left out. */
-const members = (text: string) => text.split(",").map((member) => member.trim()).filter((member) => member !== "")
+const members = (text: string) =>
+  text
+    .split(",")
+    .map((member) => member.trim())
+    .filter((member) => member !== "")
 
 const listOf = (member: (text: string) => string) =>
-  Schema.String.pipe(Schema.decodeTo(Schema.Array(Schema.String), {
-    decode: SchemaGetter.transform((text: string) => members(text).map(member)),
-    encode: SchemaGetter.transform((items: ReadonlyArray<string>) => items.join(", ")),
-  }))
+  Schema.String.pipe(
+    Schema.decodeTo(Schema.Array(Schema.String), {
+      decode: SchemaGetter.transform((text: string) => members(text).map(member)),
+      encode: SchemaGetter.transform((items: ReadonlyArray<string>) => items.join(", ")),
+    }),
+  )
 
 /** The media types an `Accept` header asks for, without their parameters (`;q=0.9`)
  * and lower-cased: a media type is case-insensitive (RFC 9110 §8.3.1). */

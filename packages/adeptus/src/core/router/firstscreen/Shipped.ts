@@ -48,7 +48,7 @@ export interface Shipped extends InitialAnswers.InitialAnswers, Reservations.Res
 
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const store = yield* fromPorts
   const journal = yield* Effect.serviceOption(JournalWriter)
   const adoption = yield* Adoption.make(store)
@@ -58,33 +58,55 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     return Match.valueTags(entry.result, {
       Omitted: () => Effect.succeed(missing),
       Defect: () => Effect.succeed(missing),
-      Once: datum => Effect.map(adoption.once(key, asked, datum, version, active), Option.match({
-        onNone: () => missing,
-        onSome: (value): LateDecision => ({ _tag: "Once", value }),
-      })),
-      Failure: ({ error }) => Effect.map(adoption.failure(key, asked, error, version, current), Option.match({
-        onNone: () => missing,
-        onSome: (error): LateDecision => ({ _tag: "Failed", error }),
-      })),
-      Success: ({ value }) => Effect.map(adoption.retain(key, asked, received, value, version, current), Option.match({
-        onNone: () => missing,
-        onSome: (taken): LateDecision => Bool.match(taken.kept, {
-          onTrue: () => ({ _tag: "Adopted", ...firstRead(entry) }),
-          onFalse: () => ({ _tag: "Delivered", value: taken.value, lifetime: entry.lifetime, at: taken.at, ...firstRead(entry) }),
-        }),
-      })),
+      Once: (datum) =>
+        Effect.map(
+          adoption.once(key, asked, datum, version, active),
+          Option.match({
+            onNone: () => missing,
+            onSome: (value): LateDecision => ({ _tag: "Once", value }),
+          }),
+        ),
+      Failure: ({ error }) =>
+        Effect.map(
+          adoption.failure(key, asked, error, version, current),
+          Option.match({
+            onNone: () => missing,
+            onSome: (error): LateDecision => ({ _tag: "Failed", error }),
+          }),
+        ),
+      Success: ({ value }) =>
+        Effect.map(
+          adoption.retain(key, asked, received, value, version, current),
+          Option.match({
+            onNone: () => missing,
+            onSome: (taken): LateDecision =>
+              Bool.match(taken.kept, {
+                onTrue: () => ({ _tag: "Adopted", ...firstRead(entry) }),
+                onFalse: () => ({
+                  _tag: "Delivered",
+                  value: taken.value,
+                  lifetime: entry.lifetime,
+                  at: taken.at,
+                  ...firstRead(entry),
+                }),
+              }),
+          }),
+        ),
     })
   }
   return ShippedAnswers.of({
     ...initial,
-    ...Reservations.make(store, take, info => Option.match(journal, {
-      onNone: () => Effect.void,
-      onSome: writer => writer.write({ _tag: "LateEntrySettled", ...info }),
-    })),
+    ...Reservations.make(store, take, (info) =>
+      Option.match(journal, {
+        onNone: () => Effect.void,
+        onSome: (writer) => writer.write({ _tag: "LateEntrySettled", ...info }),
+      }),
+    ),
   })
 })
 
 /** What a server's render shipped, as the engine asks it. */
-export class ShippedAnswers extends /*#__PURE__*/ Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
+export class ShippedAnswers
+  extends /*#__PURE__*/ Context.Service<ShippedAnswers, Shipped>()("adeptus/router/ShippedAnswers") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ShippedAnswers, make())

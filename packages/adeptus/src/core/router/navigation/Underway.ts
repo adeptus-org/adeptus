@@ -50,11 +50,15 @@ export const make = (): Underway => {
         Effect.flatMap((decided) =>
           Matching.valueTags(decided, {
             Commit: (commit): Effect.Effect<Decision> =>
-              Effect.succeed({ ...commit, render: Effect.ensuring(commit.render, done), abandon: Effect.andThen(done, commit.abandon) }),
+              Effect.succeed({
+                ...commit,
+                render: Effect.ensuring(commit.render, done),
+                abandon: Effect.andThen(done, commit.abandon),
+              }),
             Cancel: (cancelled): Effect.Effect<Decision> => Effect.as(done, cancelled),
             // The navigation it leads to is another, counted when it starts.
             Redirect: (redirect): Effect.Effect<Decision> => Effect.as(done, redirect),
-          })
+          }),
         ),
         Effect.onError(() => done),
       )
@@ -64,6 +68,7 @@ export const make = (): Underway => {
 }
 
 /** The navigations under way: how they are numbered, and whether any is still deciding. */
-export class NavigationsUnderway extends /*#__PURE__*/ Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
+export class NavigationsUnderway
+  extends /*#__PURE__*/ Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
 
 export const layer = /*#__PURE__*/ Layer.sync(NavigationsUnderway, make)

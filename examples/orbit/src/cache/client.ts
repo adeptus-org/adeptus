@@ -39,7 +39,8 @@ const control = Effect.fn("Orbit.cache.control")(function* (path: string, option
   const response = yield* request(prefix + path, { ...options, cache: "no-store" })
   return yield* Bool.match(response.ok, {
     onTrue: () => read(response, Report),
-    onFalse: () => Effect.fail(new ProbeError({ message: "Session expired. Reset the experiment to start a new session." })),
+    onFalse: () =>
+      Effect.fail(new ProbeError({ message: "Session expired. Reset the experiment to start a new session." })),
   })
 })
 

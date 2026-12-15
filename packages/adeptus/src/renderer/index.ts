@@ -1,7 +1,13 @@
 /** Rendering route views on the web and on the server. The names a web renderer uses
  * (`ViewTools`, `ViewRenderer`, `ViewRendererShape`) are the DOM host's; a renderer
  * for another host starts from `Host`, `HostViewTools` and `HostRendererShape`. */
-export { rendererViews, ServerViewInput, ServerViewTarget, ViewNotRendered, ViewRenderFailed } from "./view/ViewRenderer"
+export {
+  rendererViews,
+  ServerViewInput,
+  ServerViewTarget,
+  ViewNotRendered,
+  ViewRenderFailed,
+} from "./view/ViewRenderer"
 export type { RegionWriter, RenderedView, ServerView, ServerViewField, ViewRenderError } from "./view/ViewRenderer"
 export type { ViewRendererShape as HostRendererShape } from "./view/ViewRenderer"
 export { ViewRenderer } from "./view/DomHost"

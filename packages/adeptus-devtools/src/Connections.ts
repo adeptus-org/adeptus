@@ -72,73 +72,90 @@ export const attemptKey = (record: Sample) => `${connectionKey(record)}:attempt:
 const measured = (records: ReadonlyArray<TransportRecord>, field: "messages" | "replayed" | "missing") =>
   Arr.match(records, {
     onEmpty: constUndefined,
-    onNonEmpty: rows => Option.getOrUndefined(Option.map(
-      Option.all(rows.map(row => Option.fromUndefinedOr(row[field]))),
-      Num.sumAll,
-    )),
+    onNonEmpty: (rows) =>
+      Option.getOrUndefined(Option.map(Option.all(rows.map((row) => Option.fromUndefinedOr(row[field]))), Num.sumAll)),
   })
 
 export const connectionCounts = (records: ReadonlyArray<TransportRecord>) => {
-  const windows = records.filter(r => r.phase === "activity")
+  const windows = records.filter((r) => r.phase === "activity")
   return {
-    records, windows,
+    records,
+    windows,
     messages: measured(windows, "messages"),
     replayed: measured(windows, "replayed"),
-    missing: measured(records.filter(r => r.phase === "gap"), "missing"),
+    missing: measured(
+      records.filter((r) => r.phase === "gap"),
+      "missing",
+    ),
   }
 }
 
 const elapsed = (start: number | undefined, end: number | undefined) =>
-  Option.getOrUndefined(Option.filter(
-    Option.zipWith(Option.fromUndefinedOr(start), Option.fromUndefinedOr(end), (from, to) => to - from),
-    ms => ms >= 0,
-  ))
+  Option.getOrUndefined(
+    Option.filter(
+      Option.zipWith(Option.fromUndefinedOr(start), Option.fromUndefinedOr(end), (from, to) => to - from),
+      (ms) => ms >= 0,
+    ),
+  )
 
 const lifecycle = (record: TransportRecord) => record.phase !== "activity" && record.phase !== "gap"
 const observedState = (records: ReadonlyArray<TransportRecord>, last: TransportRecord): ConnectionState => {
-  const state = records.findLast(r => r.index <= last.index && r.attempt === last.attempt && lifecycle(r))
+  const state = records.findLast((r) => r.index <= last.index && r.attempt === last.attempt && lifecycle(r))
   return Match.value(state?.phase).pipe(
     Match.whenOr(undefined, "gap", "activity", () => "unknown" as const),
-    Match.orElse(phase => phase),
+    Match.orElse((phase) => phase),
   )
 }
 
 const attemptOf = (records: Arr.NonEmptyReadonlyArray<TransportRecord>, previous: Attempt | undefined): Attempt => {
   const first = records[0]
   const { attempt } = first
-  const start = Option.liftPredicate(first, r => r.phase === "connecting" || r.phase === "reconnecting")
-  const startAt = Option.getOrUndefined(Option.map(start, r => r.at))
-  const open = records.find(r => r.phase === "open")
-  const close = records.find(r => r.phase === "closed")
+  const start = Option.liftPredicate(first, (r) => r.phase === "connecting" || r.phase === "reconnecting")
+  const startAt = Option.getOrUndefined(Option.map(start, (r) => r.at))
+  const open = records.find((r) => r.phase === "open")
+  const close = records.find((r) => r.phase === "closed")
   const retryMs = Bool.match(first.phase === "reconnecting" && previous?.attempt === attempt - 1, {
     onTrue: () => elapsed(previous?.closeAt, startAt),
     onFalse: constUndefined,
   })
   return {
     ...connectionCounts(records),
-    key: attemptKey(first), attempt,
-    startAt, openAt: open?.at, closeAt: close?.at, timeToOpenMs: open?.elapsedMs, retryMs,
+    key: attemptKey(first),
+    attempt,
+    startAt,
+    openAt: open?.at,
+    closeAt: close?.at,
+    timeToOpenMs: open?.elapsedMs,
+    retryMs,
     // A failed attempt can close before it ever opens. Its elapsed time is
     // connection setup, not time spent open.
     openMs: Bool.match(open !== undefined, { onTrue: () => close?.elapsedMs, onFalse: constUndefined }),
     state: observedState(records, Arr.lastNonEmpty(records)),
-    partial: Option.isNone(start) || (open === undefined && records.some(r => !lifecycle(r))),
+    partial: Option.isNone(start) || (open === undefined && records.some((r) => !lifecycle(r))),
   }
 }
 
 const channelOf = (records: Arr.NonEmptyReadonlyArray<TransportRecord>): Connection => {
   const { origin = "client", scopeId, channelId, route, transport } = records[0]
   const attempts: Array<Attempt> = []
-  for (const rows of Object.values(Arr.groupBy(records, r => `attempt:${r.attempt}`))) {
+  for (const rows of Object.values(Arr.groupBy(records, (r) => `attempt:${r.attempt}`))) {
     attempts.push(attemptOf(rows, attempts.at(-1)))
   }
   // Every attempt but the last one closed before the next began.
-  const partial = attempts.some((a, i) => a.partial || a.attempt !== i + 1) ||
+  const partial =
+    attempts.some((a, i) => a.partial || a.attempt !== i + 1) ||
     attempts.slice(0, -1).some((a) => a.closeAt === undefined)
   return {
     ...connectionCounts(records),
-    key: connectionKey(records[0]), mountKey: `${origin}:mount:${scopeId}:${route}`,
-    origin, scopeId, channelId, route, transport, attempts, partial,
+    key: connectionKey(records[0]),
+    mountKey: `${origin}:mount:${scopeId}:${route}`,
+    origin,
+    scopeId,
+    channelId,
+    route,
+    transport,
+    attempts,
+    partial,
     state: attempts.at(-1)?.state ?? "unknown",
     reconnects: Bool.match(partial, { onTrue: constUndefined, onFalse: () => attempts.length - 1 }),
   }
@@ -147,14 +164,23 @@ const channelOf = (records: Arr.NonEmptyReadonlyArray<TransportRecord>): Connect
 // The recorder assigns seq 0 to every sample. A commit and a close can also
 // share a timestamp, so compare their capture positions on the same writer.
 export const stateAtCommit = (channel: Connection, commit: Commit): ConnectionState | "not-started" => {
-  const latest = channel.records.findLast(r => r.index < commit.index)
-  const notStarted = Option.exists(Arr.head(channel.records), (first) => first.attempt === 1 && first.phase === "connecting")
+  const latest = channel.records.findLast((r) => r.index < commit.index)
+  const notStarted = Option.exists(
+    Arr.head(channel.records),
+    (first) => first.attempt === 1 && first.phase === "connecting",
+  )
   return Match.value(latest).pipe(
-    Match.when(() => channel.origin !== commit.origin, () => "unknown" as const),
-    Match.when(undefined, () => Bool.match(notStarted, {
-      onTrue: () => "not-started" as const, onFalse: () => "unknown" as const,
-    })),
-    Match.orElse(r => observedState(channel.records, r)),
+    Match.when(
+      () => channel.origin !== commit.origin,
+      () => "unknown" as const,
+    ),
+    Match.when(undefined, () =>
+      Bool.match(notStarted, {
+        onTrue: () => "not-started" as const,
+        onFalse: () => "unknown" as const,
+      }),
+    ),
+    Match.orElse((r) => observedState(channel.records, r)),
   )
 }
 
@@ -163,7 +189,7 @@ export const stateAtCommit = (channel: Connection, commit: Commit): ConnectionSt
 export const buildConnections = (entries: ReadonlyArray<TimelineEntry>, through?: TimelineEntry): ConnectionModel => {
   const snapshot = Option.match(Option.fromUndefinedOr(through), {
     onNone: () => entries,
-    onSome: entry => entries.slice(0, entries.indexOf(entry) + 1),
+    onSome: (entry) => entries.slice(0, entries.indexOf(entry) + 1),
   })
   const records: Array<TransportRecord> = []
   const commits: Array<Commit> = []
@@ -172,17 +198,26 @@ export const buildConnections = (entries: ReadonlyArray<TimelineEntry>, through?
     `${origin}:nav:${navigation}`
   snapshot.forEach((entry, index) => {
     Match.value(entry.raw).pipe(
-      Match.when({ _tag: "TransportRecorded" }, raw => {
+      Match.when({ _tag: "TransportRecorded" }, (raw) => {
         const key = `${connectionKey(raw)}:record:${entry.captureId ?? index}`
         records.push({ ...raw, entry, index, key })
       }),
-      Match.when({ _tag: "NavigationStarted" }, raw => { starts.set(navKey(raw), raw) }),
-      Match.when({ _tag: "NavigationEnded", outcome: "committed" }, raw => {
+      Match.when({ _tag: "NavigationStarted" }, (raw) => {
+        starts.set(navKey(raw), raw)
+      }),
+      Match.when({ _tag: "NavigationEnded", outcome: "committed" }, (raw) => {
         const key = navKey(raw)
         const start = starts.get(key)
         commits.push({
-          key, index, entry, at: raw.at, navigation: raw.navigation, screen: raw.screen, origin: raw.origin ?? "client",
-          href: start?.href, durationMs: elapsed(start?.at, raw.at),
+          key,
+          index,
+          entry,
+          at: raw.at,
+          navigation: raw.navigation,
+          screen: raw.screen,
+          origin: raw.origin ?? "client",
+          href: start?.href,
+          durationMs: elapsed(start?.at, raw.at),
         })
         starts.delete(key)
       }),
@@ -191,8 +226,11 @@ export const buildConnections = (entries: ReadonlyArray<TimelineEntry>, through?
   })
   const channels = Object.values(Arr.groupBy(records, connectionKey)).map(channelOf)
   return {
-    records, channels, commits,
-    startAt: snapshot[0]?.at ?? 0, endAt: snapshot.at(-1)?.at ?? 0,
-    partial: channels.some(channel => channel.partial),
+    records,
+    channels,
+    commits,
+    startAt: snapshot[0]?.at ?? 0,
+    endAt: snapshot.at(-1)?.at ?? 0,
+    partial: channels.some((channel) => channel.partial),
   }
 }

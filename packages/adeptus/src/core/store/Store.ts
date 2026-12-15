@@ -17,7 +17,17 @@ import type { StoreShape } from "./Service"
 export { DataKey } from "../Ids"
 export { InvalidCacheWrite, key } from "../cache/CacheKey"
 export type { CacheKey } from "../cache/CacheKey"
-export { CacheRead, CacheSource, IncompatibleLoadFailure, Lifetime, ReadTiming, remainingAt, SnapshotStamp, spent, VersionToken } from "../cache/CacheContract"
+export {
+  CacheRead,
+  CacheSource,
+  IncompatibleLoadFailure,
+  Lifetime,
+  ReadTiming,
+  remainingAt,
+  SnapshotStamp,
+  spent,
+  VersionToken,
+} from "../cache/CacheContract"
 export type { Codec, ReadOptions } from "../cache/CacheContract"
 export { Store } from "./Service"
 export type { StoreShape } from "./Service"
@@ -46,7 +56,8 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
     interruptLoads: loads.interruptLoads,
     // Every load of the session it leaves ends with it: its answer, however late, is
     // never written.
-    rotate: (identity) => Effect.flatMap(rotate(identity), (moved) => Effect.when(loads.rotate, Effect.succeed(moved))).pipe(Effect.asVoid),
+    rotate: (identity) =>
+      Effect.flatMap(rotate(identity), (moved) => Effect.when(loads.rotate, Effect.succeed(moved))).pipe(Effect.asVoid),
     ports: { cache, loads },
   }
   return store
@@ -57,8 +68,10 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
  * @since 0.1.0
  * @category Cache
  */
-export const fromPorts: Effect.Effect<StoreShape, never, Cache | Loads.Loads> =
-  /*#__PURE__*/ Effect.map(/*#__PURE__*/ Effect.all([Cache, Loads.Loads]), ([cache, loads]) => over(cache, loads))
+export const fromPorts: Effect.Effect<StoreShape, never, Cache | Loads.Loads> = /*#__PURE__*/ Effect.map(
+  /*#__PURE__*/ Effect.all([Cache, Loads.Loads]),
+  ([cache, loads]) => over(cache, loads),
+)
 
 /** A store as the cache and the loads it is made of, and as itself.
  *
@@ -73,9 +86,10 @@ export const context = (store: StoreShape): Context.Context<Cache | Loads.Loads 
  * @since 0.1.0
  * @category Cache
  */
-export const provide = (store: StoreShape) =>
-<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Cache | Loads.Loads | Store>> =>
-  Effect.provide(effect, context(store))
+export const provide =
+  (store: StoreShape) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Cache | Loads.Loads | Store>> =>
+    Effect.provide(effect, context(store))
 
 /** The store over the cache and the loads provided, as a Layer.
  *

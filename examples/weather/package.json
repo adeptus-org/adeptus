@@ -13,10 +13,10 @@
     "test:browser": "node test/controls.browser.mjs"
   },
   "dependencies": {
-    "effect": "4.2.0",
     "@adeptus/core": "0.1.3",
     "@adeptus/devtools": "0.1.3",
-    "@adeptus/ui": "0.1.3"
+    "@adeptus/ui": "0.1.3",
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -12,8 +12,10 @@ export type VersionedRead = CacheRead & { readonly version: string }
 /** A revocation still needs its own version for snapshots and hydration. Its
  * predecessor travels only with the local read, including to joined readers. */
 const replaced = Symbol("adeptus/cache/replaced")
-export const revocation = ({ previous, token }: { readonly previous: VersionToken; readonly token: VersionToken }) =>
-  ({ version: token, [replaced]: previous })
+export const revocation = ({ previous, token }: { readonly previous: VersionToken; readonly token: VersionToken }) => ({
+  version: token,
+  [replaced]: previous,
+})
 
 export const revokes = (read: VersionedRead, version: VersionToken) =>
   !read.storable && Predicate.hasProperty(read, replaced) && read[replaced] === version

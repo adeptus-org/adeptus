@@ -37,13 +37,14 @@ export const ShippedEntry = /*#__PURE__*/ Schema.Struct({
 })
 export type ShippedEntry = typeof ShippedEntry.Type
 
-
 /** Exact keys that already occur in this document, and only query names for
  * other inputs. Both kinds of first-screen answer can observe invalidations. */
-const Observes = /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Struct({
-  keys: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
-  queries: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
-}))
+const Observes = /*#__PURE__*/ Schema.optionalKey(
+  /*#__PURE__*/ Schema.Struct({
+    keys: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
+    queries: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
+  }),
+)
 const datum = { key: DataKey, query: Schema.String, value: Schema.Unknown, observes: Observes }
 
 /** Initial data with an explicit lifetime follows the receiving cache's policy.

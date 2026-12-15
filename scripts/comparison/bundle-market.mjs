@@ -32,7 +32,7 @@ function addBytes(totals, name, bytes) {
 // vp pack marks the original TypeScript modules inside its published JS files.
 function routerSections(content) {
   let current = "(package glue)"
-  return (content ?? "").split("\n").map(line => {
+  return (content ?? "").split("\n").map((line) => {
     const match = /^\/\/ (src\/[^ ]+\.ts)$/.exec(line)
     if (match) current = match[1]
     return current
@@ -45,7 +45,8 @@ function attribute(chunk, totals, routerFiles, outDir) {
   const payload = JSON.parse(chunk.map.toString())
   const sourceMap = new SourceMap(payload)
   const mapDirectory = dirname(resolve(outDir, chunk.fileName))
-  const sourceNames = new Map(), sections = new Map()
+  const sourceNames = new Map(),
+    sections = new Map()
   for (const [index, source] of payload.sources.entries()) {
     const name = sourceName(source, mapDirectory)
     sourceNames.set(source, name)
@@ -76,25 +77,31 @@ try {
   browser = await chromium.launch()
   const page = await browser.newPage()
   const responses = new Map()
-  page.on("response", response => responses.set(response.url(), response))
+  page.on("response", (response) => responses.set(response.url(), response))
   const route = "/public-demo/item/BTC-USD"
   const document = await page.goto(site.origin + route)
   assert.equal(document.status(), 200)
   await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
   await page.locator('[data-trade-id="97"]').waitFor()
-  const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
-    .filter(r => /javascript/i.test(r.contentType) || /\.[cm]?js$/.test(new URL(r.name).pathname))
-    .map(r => ({ url: r.name, decodedBytes: r.decodedBodySize, encodedBytes: r.encodedBodySize })))
+  const scripts = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((r) => /javascript/i.test(r.contentType) || /\.[cm]?js$/.test(new URL(r.name).pathname))
+      .map((r) => ({ url: r.name, decodedBytes: r.decodedBodySize, encodedBytes: r.encodedBodySize })),
+  )
   assert.ok(scripts.length > 0)
 
   const outDir = resolve("examples/market/dist/client")
   const result = await build({
-    root: resolve("examples/market"), logLevel: "warn",
+    root: resolve("examples/market"),
+    logLevel: "warn",
     define: { "import.meta.env.VITE_MARKET_REST_ORIGIN": JSON.stringify(provider.origin) },
     build: { write: false, sourcemap: "hidden", outDir },
   })
-  const chunks = new Map(result.output.filter(f => f.type === "chunk").map(f => ["/" + f.fileName, f]))
-  const sources = new Map(), routerFiles = new Map(), assets = []
+  const chunks = new Map(result.output.filter((f) => f.type === "chunk").map((f) => ["/" + f.fileName, f]))
+  const sources = new Map(),
+    routerFiles = new Map(),
+    assets = []
   for (const { url, decodedBytes, encodedBytes } of scripts) {
     const path = new URL(url).pathname
     const response = responses.get(url)
@@ -105,7 +112,11 @@ try {
     assert.equal(sha256(body), sha256(chunk.code), "source map describes different bytes from the network")
     attribute(chunk, sources, routerFiles, outDir)
     assets.push({
-      path, sha256: sha256(body), decodedBytes, encodedBytes, contentEncoding: response.headers()["content-encoding"] ?? "identity",
+      path,
+      sha256: sha256(body),
+      decodedBytes,
+      encodedBytes,
+      contentEncoding: response.headers()["content-encoding"] ?? "identity",
       gzip6Bytes: gzipSync(body, { level: 6 }).length,
       brotli11Bytes: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,
     })
@@ -116,14 +127,39 @@ try {
     byOwner[key] = (byOwner[key] ?? 0) + bytes
   }
   const decodedBytes = assets.reduce((total, asset) => total + asset.decodedBytes, 0)
-  assert.equal(Object.values(byOwner).reduce((total, bytes) => total + bytes, 0), decodedBytes)
-  assert.equal([...routerFiles.values()].reduce((total, bytes) => total + bytes, 0), byOwner.router ?? 0)
+  assert.equal(
+    Object.values(byOwner).reduce((total, bytes) => total + bytes, 0),
+    decodedBytes,
+  )
+  assert.equal(
+    [...routerFiles.values()].reduce((total, bytes) => total + bytes, 0),
+    byOwner.router ?? 0,
+  )
   const sorted = (totals) => Object.fromEntries([...totals].sort((a, b) => b[1] - a[1]))
-  console.log(JSON.stringify({
-    route, node: process.version, chromium: browser.version(), assets, decodedBytes, byOwner,
-    sources: sorted(sources), routerFiles: sorted(routerFiles),
-  }, null, 2))
+  console.log(
+    JSON.stringify(
+      {
+        route,
+        node: process.version,
+        chromium: browser.version(),
+        assets,
+        decodedBytes,
+        byOwner,
+        sources: sorted(sources),
+        routerFiles: sorted(routerFiles),
+      },
+      null,
+      2,
+    ),
+  )
 } finally {
-  try { await browser?.close() }
-  finally { try { await site?.close() } finally { await provider.close() } }
+  try {
+    await browser?.close()
+  } finally {
+    try {
+      await site?.close()
+    } finally {
+      await provider.close()
+    }
+  }
 }

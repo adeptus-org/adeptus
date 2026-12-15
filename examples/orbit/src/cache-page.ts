@@ -7,11 +7,7 @@ export const cacheView = Page.template(cacheLab, (_, ui) =>
   ui.el(
     "article",
     {},
-    heading(
-      ui,
-      "HTTP cache lab",
-      "Compare what the browser receives with the requests that reach the origin.",
-    ),
+    heading(ui, "HTTP cache lab", "Compare what the browser receives with the requests that reach the origin."),
     CacheLab(ui, {}),
   ),
 )

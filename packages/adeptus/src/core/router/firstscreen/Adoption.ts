@@ -19,36 +19,68 @@ export interface Taken {
  * version the store had, and dropped (None) when it lost a race. */
 export interface Adoption {
   /** A shipped value, put in the store at the version it was shipped against. */
-  readonly retain: (key: string, asked: DataContract, received: Received, raw: unknown, version: string, current: () => boolean) => Effect.Effect<Option.Option<Taken>>
+  readonly retain: (
+    key: string,
+    asked: DataContract,
+    received: Received,
+    raw: unknown,
+    version: string,
+    current: () => boolean,
+  ) => Effect.Effect<Option.Option<Taken>>
   /** A `no-store` value: it replaces earlier copies without entering the store. */
-  readonly once: (key: string, asked: DataContract, datum: Pick<InitialDatum, "observes" | "value">, version: string, active: Effect.Effect<boolean>) => Effect.Effect<Option.Option<unknown>>
+  readonly once: (
+    key: string,
+    asked: DataContract,
+    datum: Pick<InitialDatum, "observes" | "value">,
+    version: string,
+    active: Effect.Effect<boolean>,
+  ) => Effect.Effect<Option.Option<unknown>>
   /** A shipped failure, decoded with its query's error schema. */
-  readonly failure: (key: string, asked: DataContract, raw: unknown, version: string, current: () => boolean) => Effect.Effect<Option.Option<unknown>>
+  readonly failure: (
+    key: string,
+    asked: DataContract,
+    raw: unknown,
+    version: string,
+    current: () => boolean,
+  ) => Effect.Effect<Option.Option<unknown>>
 }
 
 /** The same rules apply to inline and streamed data. A codec can suspend.
  * Check ownership after every operation that can yield, and commit against
  * the version observed before decoding. A lost race is a cache miss. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape): Effect.fn.Return<Adoption> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (store: StoreShape): Effect.fn.Return<Adoption> {
   const clock = yield* Clock.Clock
   const journal = yield* Effect.serviceOption(JournalWriter)
   const now = () => clock.currentTimeMillisUnsafe()
-  const retain = Effect.fnUntraced(function*(
-    key: string, asked: DataContract, received: Received, raw: unknown, version: string, current: () => boolean,
+  const retain = Effect.fnUntraced(function* (
+    key: string,
+    asked: DataContract,
+    received: Received,
+    raw: unknown,
+    version: string,
+    current: () => boolean,
   ) {
     const { entry, receivedAt } = received
     const codec = asked.source.definition.success
     const start = now()
-    const at = Math.min(start, Option.getOrElse(receivedAt, () => start))
+    const at = Math.min(
+      start,
+      Option.getOrElse(receivedAt, () => start),
+    )
     const usable = () => current() && remainingAt(entry.lifetime, at, now()).usableFor !== 0
-    const unchanged = Effect.filterOrFail(store.version(key), latest => latest === version && usable())
+    const unchanged = Effect.filterOrFail(store.version(key), (latest) => latest === version && usable())
     const answer = yield* decoded(Schema.toCodecJson(codec), raw)
     if (Option.isSome(journal)) {
-      yield* journal.value.write({ _tag: "RenderPhaseRecorded", phase: "decode", label: key, millis: Math.max(0, now() - start) })
+      yield* journal.value.write({
+        _tag: "RenderPhaseRecorded",
+        phase: "decode",
+        label: key,
+        millis: Math.max(0, now() - start),
+      })
     }
     const value = yield* Effect.fromOption(answer)
     yield* unchanged
-    yield* Effect.filterOrFail(claimSnapshot(store, key, codec), claimed => claimed && usable())
+    yield* Effect.filterOrFail(claimSnapshot(store, key, codec), (claimed) => claimed && usable())
     const kept = yield* store.adopt(key, value, {
       lifetime: entry.lifetime,
       receivedAt: at,
@@ -67,27 +99,38 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape)
   }, Effect.option)
 
   /** A private value replaces earlier copies without itself entering the store. */
-  const once = Effect.fnUntraced(function*(
-    key: string, asked: DataContract, datum: Pick<InitialDatum, "value" | "observes">,
-    version: string, active: Effect.Effect<boolean>,
+  const once = Effect.fnUntraced(function* (
+    key: string,
+    asked: DataContract,
+    datum: Pick<InitialDatum, "value" | "observes">,
+    version: string,
+    active: Effect.Effect<boolean>,
   ) {
     const codec = asked.source.definition.success
     const owns = Effect.filterOrFail(active, Boolean)
     const value = yield* Effect.fromOption(yield* decoded(Schema.toCodecJson(codec), datum.value))
     yield* owns
-    yield* Effect.filterOrFail(store.version(key), latest => latest === version)
+    yield* Effect.filterOrFail(store.version(key), (latest) => latest === version)
     yield* Effect.filterOrFail(claimSnapshot(store, key, codec), Boolean)
     yield* owns
-    yield* Effect.filterOrFail(store.revoke(key, version, { ...datum.observes, tags: answerTags(asked, value) }), Boolean)
+    yield* Effect.filterOrFail(
+      store.revoke(key, version, { ...datum.observes, tags: answerTags(asked, value) }),
+      Boolean,
+    )
     yield* owns
     return value
   }, Effect.option)
 
-  const failure = Effect.fnUntraced(function*(key: string, asked: DataContract, raw: unknown, version: string, current: () => boolean) {
+  const failure = Effect.fnUntraced(function* (
+    key: string,
+    asked: DataContract,
+    raw: unknown,
+    version: string,
+    current: () => boolean,
+  ) {
     const error = yield* decoded(Schema.toCodecJson(asked.source.definition.error), raw)
     const latest = yield* store.version(key)
     return Option.filter(error, () => current() && latest === version)
   })
   return { retain, once, failure }
 })
-

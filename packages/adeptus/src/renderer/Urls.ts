@@ -7,14 +7,25 @@
 
 /** Attributes whose value the browser loads, follows or submits to. */
 const followed: ReadonlySet<string> = new Set([
-  "href", "src", "action", "formaction", "xlink:href", "data", "poster", "cite", "background", "codebase", "manifest",
+  "href",
+  "src",
+  "action",
+  "formaction",
+  "xlink:href",
+  "data",
+  "poster",
+  "cite",
+  "background",
+  "codebase",
+  "manifest",
 ])
 
 /** What an address that would run script is written as. */
 export const inertUrl = "about:blank#blocked"
 
 /** `data:` media an element shows and never runs. */
-const shownData = /^data:(?:image\/(?:png|gif|jpe?g|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|video\/[\w.+-]+|audio\/[\w.+-]+)[;,]/i
+const shownData =
+  /^data:(?:image\/(?:png|gif|jpe?g|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|video\/[\w.+-]+|audio\/[\w.+-]+)[;,]/i
 /** An SVG image runs no script inside an `<img>`; inside an `<object>` or a frame it does. */
 const svgData = /^data:image\/svg\+xml[;,]/i
 

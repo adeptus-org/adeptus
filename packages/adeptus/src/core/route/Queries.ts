@@ -33,12 +33,18 @@ export type Prepared = Result.Result<Loader | PreparedQuery, LoadDefect>
 export const prepare = (source: Source, address: QueryContext, routeId: RouteId): Effect.Effect<Prepared> =>
   Match.valueTags(source, {
     Effect: (loader) => Effect.succeed(Result.succeed(loader)),
-    Query: ({ query }) => Effect.try({ try: () => query(address), catch: identity }).pipe(
-      Effect.flatMap((asked) => Effect.map(entryKey(asked.source.definition, asked.args),
-        (key): PreparedQuery => ({ _tag: "Query", query: asked, key }))),
-      Effect.mapError((error) => new LoadDefect({ routeId, cause: Cause.die(error) })),
-      Effect.result,
-    ),
+    Query: ({ query }) =>
+      Effect.try({ try: () => query(address), catch: identity }).pipe(
+        Effect.flatMap((asked) =>
+          Effect.map(entryKey(asked.source.definition, asked.args), (key): PreparedQuery => ({
+            _tag: "Query",
+            query: asked,
+            key,
+          })),
+        ),
+        Effect.mapError((error) => new LoadDefect({ routeId, cause: Cause.die(error) })),
+        Effect.result,
+      ),
   })
 
 export const bindingOf = (prepared: Prepared) =>

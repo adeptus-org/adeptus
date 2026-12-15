@@ -7,7 +7,18 @@
 
 import { initialConnections } from "./ConnectionSelection"
 import { RunShell } from "./ui/RunShell"
-import { Boolean as Bool, Clock, Context, Effect, FiberSet, Layer, Match, Option, Result, SubscriptionRef } from "effect"
+import {
+  Boolean as Bool,
+  Clock,
+  Context,
+  Effect,
+  FiberSet,
+  Layer,
+  Match,
+  Option,
+  Result,
+  SubscriptionRef,
+} from "effect"
 import { constVoid } from "effect/Function"
 import type { Scope } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
@@ -92,12 +103,16 @@ export interface PanelOptions {
 
 // Document-level listeners see the shadow host as the target. Protect editing,
 // selection and roving focus even when the innermost widget is at its boundary.
-const ownsKeys = (event: KeyboardEvent) => event.composedPath().some((target) => {
-  const el = htmlElement(target)
-  return el?.isContentEditable || el?.matches(
-    'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="slider"],[role="separator"],[role="tree"],[role="tablist"],[role="toolbar"],[role="radiogroup"],[role="listbox"],[role="menu"],[role="dialog"]',
-  )
-})
+const ownsKeys = (event: KeyboardEvent) =>
+  event.composedPath().some((target) => {
+    const el = htmlElement(target)
+    return (
+      el?.isContentEditable ||
+      el?.matches(
+        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="slider"],[role="separator"],[role="tree"],[role="tablist"],[role="toolbar"],[role="radiogroup"],[role="listbox"],[role="menu"],[role="dialog"]',
+      )
+    )
+  })
 
 /**
  * A panel's services: its shell, the recording of `size` events, what is picked on
@@ -134,24 +149,29 @@ export const mount = (
   controls: DevtoolsControls,
   options: PanelOptions = {},
 ): Effect.Effect<Panel, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const mode = options.mode ?? "docked"
     const run = yield* FiberSet.makeRuntime<never>()
-    const context = yield* Layer.build(services({
-      document,
-      mode,
-      initialOpen: options.open ?? false,
-      size: options.size ?? 5_000,
-      controls,
-      redaction: options.redact ?? [],
-    }))
+    const context = yield* Layer.build(
+      services({
+        document,
+        mode,
+        initialOpen: options.open ?? false,
+        size: options.size ?? 5_000,
+        controls,
+        redaction: options.redact ?? [],
+      }),
+    )
     const store = Context.get(context, DevtoolsStore)
     const timeline = Context.get(context, Timeline)
     const selection = Context.get(context, Selection)
     const lab = Context.get(context, Lab)
 
     const ui = uiIn(context)
-    const rootTree = Bool.match(controls.runId !== undefined, { onTrue: () => RunShell(ui, {}), onFalse: () => DevtoolsShell(ui, {}) })
+    const rootTree = Bool.match(controls.runId !== undefined, {
+      onTrue: () => RunShell(ui, {}),
+      onFalse: () => DevtoolsShell(ui, {}),
+    })
     const described = Result.getOrThrow(
       describe(rootTree, { render: Option.none(), prefix: "dt", cache: Option.none() }),
     )
@@ -198,7 +218,9 @@ export const mount = (
             document,
             signal: controller.signal,
             services: context,
-            run: (eff: Effect.Effect<unknown, never, never>) => { void run(eff) },
+            run: (eff: Effect.Effect<unknown, never, never>) => {
+              void run(eff)
+            },
             navigate: () => {},
             back: () => {},
             forward: () => {},
@@ -226,29 +248,66 @@ export const mount = (
         }
         const canTravel = (e: KeyboardEvent) => !dialog.isOpen() && !ownsKeys(e)
         const canHideHighlight = (e: KeyboardEvent) =>
-          !dialog.isOpen() && selection.hasActiveHighlight() &&
-          (!ownsKeys(e) || e.composedPath().some(node => htmlElement(node)?.classList.contains("anc-tree")))
-        const onKeyDown = (e: KeyboardEvent) => Match.value(e.key).pipe(
-          Match.when(() => controls.runId !== undefined || e.defaultPrevented || e.isComposing || SubscriptionRef.getUnsafe(store.claimed), constVoid),
-          Match.when(key => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "k" &&
-            SubscriptionRef.getUnsafe(store.open) && (e.composedPath().includes(host) || !ownsKeys(e)), () => {
-            e.preventDefault()
-            if (!e.repeat) dialog.toggle()
-          }),
-          Match.when(key => key === "Escape" && canTravel(e) && SubscriptionRef.getUnsafe(store.open) &&
-            store.mainTabs.instance.api.getValue() === "connections" && SubscriptionRef.getUnsafe(store.connections).commit !== undefined,
-            () => travel(e, SubscriptionRef.set(store.connections, initialConnections))),
-          Match.when(key => key === "Escape" && SubscriptionRef.getUnsafe(timeline.travelling) !== undefined && canTravel(e),
-            () => travel(e, timeline.travelTo(undefined))),
-          Match.when(key => key === "Escape" && canHideHighlight(e), () => {
-            e.preventDefault()
-            void run(selection.setHighlightEnabled(false))
-          }),
-          Match.when(key => (key === "ArrowLeft" || key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
-            (e.altKey || mode === "popout") && SubscriptionRef.getUnsafe(store.open) && canTravel(e),
-            key => travel(e, timeline.stepTravel(Bool.match(key === "ArrowLeft", { onTrue: () => -1, onFalse: () => 1 })))),
-          Match.orElse(constVoid),
-        )
+          !dialog.isOpen() &&
+          selection.hasActiveHighlight() &&
+          (!ownsKeys(e) || e.composedPath().some((node) => htmlElement(node)?.classList.contains("anc-tree")))
+        const onKeyDown = (e: KeyboardEvent) =>
+          Match.value(e.key).pipe(
+            Match.when(
+              () =>
+                controls.runId !== undefined ||
+                e.defaultPrevented ||
+                e.isComposing ||
+                SubscriptionRef.getUnsafe(store.claimed),
+              constVoid,
+            ),
+            Match.when(
+              (key) =>
+                (e.metaKey || e.ctrlKey) &&
+                !e.altKey &&
+                !e.shiftKey &&
+                key.toLowerCase() === "k" &&
+                SubscriptionRef.getUnsafe(store.open) &&
+                (e.composedPath().includes(host) || !ownsKeys(e)),
+              () => {
+                e.preventDefault()
+                if (!e.repeat) dialog.toggle()
+              },
+            ),
+            Match.when(
+              (key) =>
+                key === "Escape" &&
+                canTravel(e) &&
+                SubscriptionRef.getUnsafe(store.open) &&
+                store.mainTabs.instance.api.getValue() === "connections" &&
+                SubscriptionRef.getUnsafe(store.connections).commit !== undefined,
+              () => travel(e, SubscriptionRef.set(store.connections, initialConnections)),
+            ),
+            Match.when(
+              (key) => key === "Escape" && SubscriptionRef.getUnsafe(timeline.travelling) !== undefined && canTravel(e),
+              () => travel(e, timeline.travelTo(undefined)),
+            ),
+            Match.when(
+              (key) => key === "Escape" && canHideHighlight(e),
+              () => {
+                e.preventDefault()
+                void run(selection.setHighlightEnabled(false))
+              },
+            ),
+            Match.when(
+              (key) =>
+                (key === "ArrowLeft" || key === "ArrowRight") &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                (e.altKey || mode === "popout") &&
+                SubscriptionRef.getUnsafe(store.open) &&
+                canTravel(e),
+              (key) =>
+                travel(e, timeline.stepTravel(Bool.match(key === "ArrowLeft", { onTrue: () => -1, onFalse: () => 1 }))),
+            ),
+            Match.orElse(constVoid),
+          )
         document.addEventListener("keydown", onKeyDown)
         return { host, surface, controller, onKeyDown }
       }),
@@ -262,19 +321,22 @@ export const mount = (
     )
 
     return {
-      setRunStatus: message => void run(SubscriptionRef.set(store.runStatus, message)),
+      setRunStatus: (message) => void run(SubscriptionRef.set(store.runStatus, message)),
       event: (event) => {
-        (pending ??= startBatch()).push(event)
+        ;(pending ??= startBatch()).push(event)
       },
       changed: (elements) => {
         flush()
         void run(timeline.recordDomChange(elements))
       },
-      snapshot: (snap) => void run(Effect.gen(function*() {
-        yield* lab.observe(snap)
-        yield* SubscriptionRef.set(store.snapshotAt, yield* Clock.currentTimeMillis)
-        yield* SubscriptionRef.set(store.snapshot, snap)
-      })),
+      snapshot: (snap) =>
+        void run(
+          Effect.gen(function* () {
+            yield* lab.observe(snap)
+            yield* SubscriptionRef.set(store.snapshotAt, yield* Clock.currentTimeMillis)
+            yield* SubscriptionRef.set(store.snapshot, snap)
+          }),
+        ),
       impacted: (keys) => void run(SubscriptionRef.set(store.impactedKeys, new Set(keys))),
       replaceEvents: (events) => {
         pending = undefined
@@ -285,29 +347,35 @@ export const mount = (
         if (claimed && dialog.isOpen()) dialog.close()
         void run(SubscriptionRef.set(store.claimed, claimed))
       },
-      setInspectionTools: tools => void run(selection.setInspectionTools(tools)),
-      setInstances: snapshot => {
-        const branches = new Set(snapshot?.nodes.flatMap(node => Option.toArray(Option.fromUndefinedOr(node.parent))))
+      setInspectionTools: (tools) => void run(selection.setInspectionTools(tools)),
+      setInstances: (snapshot) => {
+        const branches = new Set(snapshot?.nodes.flatMap((node) => Option.toArray(Option.fromUndefinedOr(node.parent))))
         store.instanceTree.instance.api.setExpanded([...branches])
         void run(SubscriptionRef.set(store.instances, snapshot))
       },
       setTabs: (tabs, selectedTabId, connected, lastSeen) =>
-        void run(Effect.gen(function*() {
-          const previous = yield* SubscriptionRef.get(store.popoutTabs)
-          const selected = tabs.find(tab => tab.tabId === selectedTabId)
-          const tools = Match.value({ connected, changed: selectedTabId !== previous.selectedTabId }).pipe(
-            Match.when({ connected: false }, () => ({ picking: false, xray: false })),
-            Match.when({ changed: true }, () => selected?.inspectionTools ?? { picking: false, xray: false }),
-            Match.orElse(() => selected?.inspectionTools),
-          )
-          yield* Option.match(Option.fromUndefinedOr(tools), { onSome: selection.setInspectionTools, onNone: () => Effect.void })
-          // A pack saved here withholds what the selected app withholds.
-          if (selected !== undefined) yield* SubscriptionRef.set(store.redaction, fromRules(selected.redact ?? []))
-          yield* SubscriptionRef.set(store.popoutTabs, { tabs, selectedTabId, connected, lastSeen })
-          const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
-          yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))
-          if (changed && connected && store.mainTabs.instance.api.getValue() === "instances") controls.requestInstances()
-        })),
+        void run(
+          Effect.gen(function* () {
+            const previous = yield* SubscriptionRef.get(store.popoutTabs)
+            const selected = tabs.find((tab) => tab.tabId === selectedTabId)
+            const tools = Match.value({ connected, changed: selectedTabId !== previous.selectedTabId }).pipe(
+              Match.when({ connected: false }, () => ({ picking: false, xray: false })),
+              Match.when({ changed: true }, () => selected?.inspectionTools ?? { picking: false, xray: false }),
+              Match.orElse(() => selected?.inspectionTools),
+            )
+            yield* Option.match(Option.fromUndefinedOr(tools), {
+              onSome: selection.setInspectionTools,
+              onNone: () => Effect.void,
+            })
+            // A pack saved here withholds what the selected app withholds.
+            if (selected !== undefined) yield* SubscriptionRef.set(store.redaction, fromRules(selected.redact ?? []))
+            yield* SubscriptionRef.set(store.popoutTabs, { tabs, selectedTabId, connected, lastSeen })
+            const changed = selectedTabId !== previous.selectedTabId || connected !== previous.connected
+            yield* Effect.when(SubscriptionRef.set(store.instances, null), Effect.succeed(changed))
+            if (changed && connected && store.mainTabs.instance.api.getValue() === "instances")
+              controls.requestInstances()
+          }),
+        ),
       refreshDiff: () => void run(SubscriptionRef.update(timeline.diffRevision, (revision) => revision + 1)),
       setPicking: (active) => void run(SubscriptionRef.set(selection.picking, active)),
       setHighlightStatus: (handleId, status) => void run(selection.setHighlightStatus(handleId, status)),
@@ -317,7 +385,8 @@ export const mount = (
         if (info?.focusId !== undefined || (info !== null && !info.ancestors?.length)) {
           for (const viewport of surface.querySelectorAll(
             ".xray-card, .detail-col .ui-scroll-viewport, .ui-tabs-root.docked .ui-tab-panel:has(.main-col)",
-          )) viewport.scrollTop = 0
+          ))
+            viewport.scrollTop = 0
         }
         void run(selection.setPicked(info))
       },

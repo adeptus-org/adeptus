@@ -27,10 +27,12 @@ export interface Generations {
 
 /** The router's generations, each a scope under the router's own: the current one
  * ready at once, and a new one made for each change of session. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialIdentity: string): Effect.fn.Return<Generations, never, Scope.Scope> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
+  initialIdentity: string,
+): Effect.fn.Return<Generations, never, Scope.Scope> {
   const scope = yield* Scope.Scope
   const identity = MutableRef.make(initialIdentity)
-  const newGeneration: Effect.Effect<Generation> = Effect.gen(function*() {
+  const newGeneration: Effect.Effect<Generation> = Effect.gen(function* () {
     return {
       scope: yield* Scope.fork(scope, "parallel"),
       display: yield* Ref.make(Option.none<Scope.Closeable>()),
@@ -40,7 +42,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(initialIdentity: s
   const generations = MutableRef.make(yield* newGeneration)
   const generation = () => MutableRef.get(generations)
   yield* Deferred.succeed(generation().ready, undefined)
-  const follow = Effect.fnUntraced(function*(next: string) {
+  const follow = Effect.fnUntraced(function* (next: string) {
     MutableRef.set(identity, next)
     const fresh = yield* newGeneration
     return { previous: MutableRef.getAndSet(generations, fresh), next: fresh }

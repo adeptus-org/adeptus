@@ -9,9 +9,12 @@ import { Route, Session } from "@adeptus/core"
  * chooses which screens to draw and whose cache to use. Every read and write is still
  * authorized by the server with the signed cookie, so editing this one shows nothing.
  */
-export class Viewer extends Context.Service<Viewer, {
-  readonly current: Effect.Effect<Option.Option<string>>
-}>()("tasks/Viewer") {}
+export class Viewer extends Context.Service<
+  Viewer,
+  {
+    readonly current: Effect.Effect<Option.Option<string>>
+  }
+>()("tasks/Viewer") {}
 
 /** The readable cookie that names the signed-in account to the browser. */
 export const viewerCookie = "tasks_user"
@@ -23,10 +26,13 @@ const named = (header: string) =>
 export const signedIn = Effect.flatMap(Viewer, (viewer) => viewer.current)
 
 /** Private pages: send a visitor who is not signed in to the sign-in page. */
-export const requireViewer = Effect.flatMap(signedIn, Option.match({
-  onNone: () => Route.redirect("/login"),
-  onSome: () => Effect.void,
-}))
+export const requireViewer = Effect.flatMap(
+  signedIn,
+  Option.match({
+    onNone: () => Route.redirect("/login"),
+    onSome: () => Effect.void,
+  }),
+)
 
 /** The browser's view of the session: the readable cookie, read again after each
  * navigation, since signing in or out ends with one. When it names someone else, the
@@ -35,7 +41,10 @@ export const browserSession = Layer.sync(Session.SessionIdentity, () => {
   const current = Effect.sync(() => Option.getOrElse(named(document.cookie), () => ""))
   return {
     current,
-    changes: Stream.fromEventListener(navigation, "navigatesuccess").pipe(Stream.mapEffect(() => current), Stream.changes),
+    changes: Stream.fromEventListener(navigation, "navigatesuccess").pipe(
+      Stream.mapEffect(() => current),
+      Stream.changes,
+    ),
   }
 })
 

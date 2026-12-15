@@ -82,20 +82,27 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
     void bridge.dispose()
   })
   printMcpUrl(server)
-  for (const name of [BRIDGE_EVENTS.event, BRIDGE_EVENTS.snapshot, BRIDGE_EVENTS.console, BRIDGE_EVENTS.reply, BRIDGE_EVENTS.disconnect]) {
+  for (const name of [
+    BRIDGE_EVENTS.event,
+    BRIDGE_EVENTS.snapshot,
+    BRIDGE_EVENTS.console,
+    BRIDGE_EVENTS.reply,
+    BRIDGE_EVENTS.disconnect,
+  ]) {
     server.ws.on(name, (payload: unknown, client) => sessions.receive(client, name, payload))
   }
 
   /** Answers one request for the bridge or MCP, from this machine only. */
-  const answer = Effect.fnUntraced(function*(incoming: IncomingMessage, request: Request, isMcp: boolean) {
+  const answer = Effect.fnUntraced(function* (incoming: IncomingMessage, request: Request, isMcp: boolean) {
     const refused = refusal(incoming)
     if (refused !== null) {
-      return jsonResponse(403, { error: `The devtools bridge only answers this machine's own pages and tools (${refused}).` })
+      return jsonResponse(403, {
+        error: `The devtools bridge only answers this machine's own pages and tools (${refused}).`,
+      })
     }
     if (!isMcp) return yield* Effect.promise(() => bridge.handler(request))
-    const body = request.method === "POST"
-      ? yield* boundedText(HttpServerRequest.fromWeb(request))
-      : Option.some(undefined)
+    const body =
+      request.method === "POST" ? yield* boundedText(HttpServerRequest.fromWeb(request)) : Option.some(undefined)
     if (Option.isNone(body)) {
       return jsonResponse(413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Payload too large" } })
     }

@@ -57,8 +57,7 @@ const inspect = (ui: Page.TemplateUI, id: CaseId, childFirst: boolean) => {
       step(ui, "first", "Initial template", initial),
       Option.match(dynamic, {
         onSome: (result) => step(ui, "patch", "Late patch", result),
-        onNone: () =>
-          ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "No patch · no region created"),
+        onNone: () => ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "No patch · no region created"),
       }),
       step(ui, "settled", "Template with data", ready),
     ),

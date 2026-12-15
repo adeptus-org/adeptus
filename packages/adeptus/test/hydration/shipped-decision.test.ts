@@ -13,21 +13,25 @@ import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
 // A decoder the test can hold: set to a barrier to suspend the next decode.
-let hold: Option.Option<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }> = Option.none()
-const held = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-  decode: SchemaGetter.transformEffect((text) =>
-    Option.match(hold, {
-      onNone: () => Effect.succeed(text),
-      onSome: ({ entered, release }) =>
-        Effect.andThen(
-          Effect.sync(() => {
-            hold = Option.none()
-          }),
-          Effect.andThen(Deferred.succeed(entered, undefined), Effect.as(Deferred.await(release), text)),
-        ),
-    })),
-  encode: SchemaGetter.transform((text) => text),
-}))
+let hold: Option.Option<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }> =
+  Option.none()
+const held = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transformEffect((text) =>
+      Option.match(hold, {
+        onNone: () => Effect.succeed(text),
+        onSome: ({ entered, release }) =>
+          Effect.andThen(
+            Effect.sync(() => {
+              hold = Option.none()
+            }),
+            Effect.andThen(Deferred.succeed(entered, undefined), Effect.as(Deferred.await(release), text)),
+          ),
+      }),
+    ),
+    encode: SchemaGetter.transform((text) => text),
+  }),
+)
 
 const fetches: Array<string> = []
 const itemQ = Query.define("test/shipped-decision/item", {
@@ -49,14 +53,16 @@ const tree = [{ path: "/i/:slug", layout: frame, index: page }] as const
 const App = routerOf(tree)
 const key = itemQ.keyOf({ slug: "a" })!
 
-const shippedWith = (result: { readonly _tag: "Success"; readonly value: unknown } | { readonly _tag: "Failure"; readonly error: unknown }) => ({
+const shippedWith = (
+  result: { readonly _tag: "Success"; readonly value: unknown } | { readonly _tag: "Failure"; readonly error: unknown },
+) => ({
   identity: "",
   entries: [{ key, query: "test/shipped-decision/item", lifetime: { freshFor: 60_000, usableFor: null }, result }],
 })
 
 /** A router hydrating the shipped result, with a local write made while its first decode is held. */
 const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const store = yield* Caches.make
     const memory = yield* Navigation.makeMemory("https://app.test/i/a")
     const entered = yield* Deferred.make<void>()
@@ -75,7 +81,11 @@ const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
     const router = yield* Fiber.join(making)
     yield* router.firstScreen
     return { store, router }
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), Effect.runPromise)
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))),
+    Effect.runPromise,
+  )
 
 describe("an entry a layout and its page both read", () => {
   it("refused once, because a write was made while it was decoded: refused for the page too", async () => {

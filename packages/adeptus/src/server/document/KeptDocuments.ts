@@ -27,14 +27,25 @@ interface Lifetime {
 const lifetimeOf = (response: Response): Option.Option<Lifetime> => {
   if (response.status !== 200 || response.headers.has("set-cookie")) return Option.none()
   const vary = response.headers.get("vary")
-  if (vary !== null && vary.split(",").some((name) => name.trim().toLowerCase() !== "accept-encoding")) return Option.none()
-  return Option.flatMap(decodeControl(Object.fromEntries(directivesOf(response.headers.get("cache-control") ?? ""))), (control) => {
-    if (control.public !== true || control.private !== undefined || control["no-store"] !== undefined || control["no-cache"] !== undefined) {
-      return Option.none()
-    }
-    const fresh = control["s-maxage"] ?? control["max-age"] ?? 0
-    return fresh > 0 ? Option.some({ fresh: fresh * 1000, stale: (control["stale-while-revalidate"] ?? 0) * 1000 }) : Option.none()
-  })
+  if (vary !== null && vary.split(",").some((name) => name.trim().toLowerCase() !== "accept-encoding"))
+    return Option.none()
+  return Option.flatMap(
+    decodeControl(Object.fromEntries(directivesOf(response.headers.get("cache-control") ?? ""))),
+    (control) => {
+      if (
+        control.public !== true ||
+        control.private !== undefined ||
+        control["no-store"] !== undefined ||
+        control["no-cache"] !== undefined
+      ) {
+        return Option.none()
+      }
+      const fresh = control["s-maxage"] ?? control["max-age"] ?? 0
+      return fresh > 0
+        ? Option.some({ fresh: fresh * 1000, stale: (control["stale-while-revalidate"] ?? 0) * 1000 })
+        : Option.none()
+    },
+  )
 }
 
 /** A document as it was sent, and when. */
@@ -102,66 +113,78 @@ export interface MemoryOptions {
 
 /** Keeps documents in this process's memory, for as long as the server lives: a
  * drawing behind a stale one runs in the server's scope, never a request's. */
-export const memory = (options: MemoryOptions) => Layer.effect(KeptDocuments, Effect.gen(function*() {
-  const scope = yield* Scope.Scope
-  const kept = yield* Ref.make(HashMap.empty<string, Kept>())
-  const drawing = yield* Ref.make(HashSet.empty<string>())
+export const memory = (options: MemoryOptions) =>
+  Layer.effect(
+    KeptDocuments,
+    Effect.gen(function* () {
+      const scope = yield* Scope.Scope
+      const kept = yield* Ref.make(HashMap.empty<string, Kept>())
+      const drawing = yield* Ref.make(HashSet.empty<string>())
 
-  const keep = Effect.fnUntraced(function*(key: string, response: Response, lifetime: Lifetime) {
-    const body = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))
-    const at = yield* Clock.currentTimeMillis
-    const entry: Kept = { status: response.status, headers: [...response.headers], body, at, lifetime }
-    yield* Ref.update(kept, (all) => {
-      const added = HashMap.set(all, key, entry)
-      if (HashMap.size(added) <= options.entries) return added
-      const oldest = HashMap.reduce(added, Option.none<readonly [string, number]>(), (found, one, name) =>
-        Option.isSome(found) && found.value[1] <= one.at ? found : Option.some([name, one.at] as const))
-      return Option.match(oldest, { onNone: () => added, onSome: ([name]) => HashMap.remove(added, name) })
-    })
-    return responseOf(entry, at)
-  })
+      const keep = Effect.fnUntraced(function* (key: string, response: Response, lifetime: Lifetime) {
+        const body = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))
+        const at = yield* Clock.currentTimeMillis
+        const entry: Kept = { status: response.status, headers: [...response.headers], body, at, lifetime }
+        yield* Ref.update(kept, (all) => {
+          const added = HashMap.set(all, key, entry)
+          if (HashMap.size(added) <= options.entries) return added
+          const oldest = HashMap.reduce(added, Option.none<readonly [string, number]>(), (found, one, name) =>
+            Option.isSome(found) && found.value[1] <= one.at ? found : Option.some([name, one.at] as const),
+          )
+          return Option.match(oldest, { onNone: () => added, onSome: ([name]) => HashMap.remove(added, name) })
+        })
+        return responseOf(entry, at)
+      })
 
-  /** Draws the document and keeps it if it may be kept. */
-  const drawn = Effect.fnUntraced(function*<E, R>(key: string, request: Request, draw: Draw<E, R>) {
-    const response = yield* draw(request)
-    return yield* Option.match(lifetimeOf(response), {
-      onNone: () => Effect.succeed(response),
-      onSome: (lifetime) => keep(key, response, lifetime),
-    })
-  })
+      /** Draws the document and keeps it if it may be kept. */
+      const drawn = Effect.fnUntraced(function* <E, R>(key: string, request: Request, draw: Draw<E, R>) {
+        const response = yield* draw(request)
+        return yield* Option.match(lifetimeOf(response), {
+          onNone: () => Effect.succeed(response),
+          onSome: (lifetime) => keep(key, response, lifetime),
+        })
+      })
 
-  /** Draws it again behind the stale one, once at a time per address, for nobody's request. */
-  const redraw = Effect.fnUntraced(function*<E, R>(key: string, url: URL, draw: Draw<E, R>) {
-    const first = yield* Ref.modify(drawing, (now) => [!HashSet.has(now, key), HashSet.add(now, key)])
-    if (!first) return
-    // What the request that found it stale was served with: the application's services.
-    const services = yield* Effect.context<R>()
-    yield* drawn(key, new Request(url, { method: "GET" }), draw).pipe(
-      Effect.flatMap((response) => Effect.promise(() => response.body?.cancel() ?? Promise.resolve())),
-      Effect.ensuring(Ref.update(drawing, HashSet.remove(key))),
-      Effect.catchCause((cause) => Effect.logWarning("A stale document could not be drawn again; it is drawn for its next request.", cause)),
-      Effect.provide(services),
-      Effect.forkIn(scope),
-    )
-  })
+      /** Draws it again behind the stale one, once at a time per address, for nobody's request. */
+      const redraw = Effect.fnUntraced(function* <E, R>(key: string, url: URL, draw: Draw<E, R>) {
+        const first = yield* Ref.modify(drawing, (now) => [!HashSet.has(now, key), HashSet.add(now, key)])
+        if (!first) return
+        // What the request that found it stale was served with: the application's services.
+        const services = yield* Effect.context<R>()
+        yield* drawn(key, new Request(url, { method: "GET" }), draw).pipe(
+          Effect.flatMap((response) => Effect.promise(() => response.body?.cancel() ?? Promise.resolve())),
+          Effect.ensuring(Ref.update(drawing, HashSet.remove(key))),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("A stale document could not be drawn again; it is drawn for its next request.", cause),
+          ),
+          Effect.provide(services),
+          Effect.forkIn(scope),
+        )
+      })
 
-  return identity<KeptDocumentsShape>({
-    serve: <E, R>(request: Request, draw: Draw<E, R>) => Effect.gen(function*() {
-      if (request.method !== "GET" && request.method !== "HEAD") return yield* draw(request)
-      const url = new URL(request.url)
-      const key = keyOf(url)
-      const now = yield* Clock.currentTimeMillis
-      const found = HashMap.get(yield* Ref.get(kept), key)
-      if (Option.isSome(found)) {
-        const age = now - found.value.at
-        if (age < found.value.lifetime.fresh) return responseOf(found.value, now)
-        if (age < found.value.lifetime.fresh + found.value.lifetime.stale) {
-          yield* redraw(key, url, draw)
-          return responseOf(found.value, now)
-        }
-      }
-      return request.method === "GET" ? yield* drawn(key, request, draw) : yield* draw(request)
+      return identity<KeptDocumentsShape>({
+        serve: <E, R>(request: Request, draw: Draw<E, R>) =>
+          Effect.gen(function* () {
+            if (request.method !== "GET" && request.method !== "HEAD") return yield* draw(request)
+            const url = new URL(request.url)
+            const key = keyOf(url)
+            const now = yield* Clock.currentTimeMillis
+            const found = HashMap.get(yield* Ref.get(kept), key)
+            if (Option.isSome(found)) {
+              const age = now - found.value.at
+              if (age < found.value.lifetime.fresh) return responseOf(found.value, now)
+              if (age < found.value.lifetime.fresh + found.value.lifetime.stale) {
+                yield* redraw(key, url, draw)
+                return responseOf(found.value, now)
+              }
+            }
+            return request.method === "GET" ? yield* drawn(key, request, draw) : yield* draw(request)
+          }),
+        revalidate: (paths) =>
+          Ref.update(
+            kept,
+            HashMap.filter((_, key) => !paths.includes(new URL(key, "http://kept").pathname)),
+          ),
+      })
     }),
-    revalidate: (paths) => Ref.update(kept, HashMap.filter((_, key) => !paths.includes(new URL(key, "http://kept").pathname))),
-  })
-}))
+  )

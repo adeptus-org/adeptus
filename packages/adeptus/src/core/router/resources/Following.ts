@@ -31,7 +31,7 @@ export interface Following {
 
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now, modify, behindScreen } = yield* ScreenState
   const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
@@ -48,19 +48,36 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** A part of the screen as a key's new value leaves it: its data, if the key is
    * its own (its resources then follow from the data, bound again), and each of its
    * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(part: P, key: DataKey, data: unknown, raw: unknown, plans: ReadonlyMap<MatchToken, BindingUpdate>) => {
+  const told = <P extends Part>(
+    part: P,
+    key: DataKey,
+    data: unknown,
+    raw: unknown,
+    plans: ReadonlyMap<MatchToken, BindingUpdate>,
+  ) => {
     const owner = liveOwner(part)
-    const arrived = Option.toArray(owner).flatMap(({ resources }) => Array.from(resources))
-      .filter(([name, entry]) =>
-        Option.isNone(entry.keyError) && entry.key === key && !blocksPrevious(key, entry.asked, raw) && !showsReady(part.resources[name], raw))
+    const arrived = Option.toArray(owner)
+      .flatMap(({ resources }) => Array.from(resources))
+      .filter(
+        ([name, entry]) =>
+          Option.isNone(entry.keyError) &&
+          entry.key === key &&
+          !blocksPrevious(key, entry.asked, raw) &&
+          !showsReady(part.resources[name], raw),
+      )
       .map(([name, read]) => [name, showRead(read, { _tag: "Ready", value: raw })] as const)
-    const resources = Option.map(Option.liftPredicate(arrived, entries => entries.length > 0),
-      entries => ({ ...part.resources, ...Object.fromEntries(entries) }))
-    const plan = Option.filter(Option.fromUndefinedOr(plans.get(matchOf(part))), plan =>
-      part.key === key && !Object.is(part.data, data) && Option.exists(owner, active => active === plan.owner))
+    const resources = Option.map(
+      Option.liftPredicate(arrived, (entries) => entries.length > 0),
+      (entries) => ({ ...part.resources, ...Object.fromEntries(entries) }),
+    )
+    const plan = Option.filter(
+      Option.fromUndefinedOr(plans.get(matchOf(part))),
+      (plan) =>
+        part.key === key && !Object.is(part.data, data) && Option.exists(owner, (active) => active === plan.owner),
+    )
     return Option.match(plan, {
-      onNone: () => Option.map(resources, next => ({ part: { ...part, resources: next }, jobs: [] })),
-      onSome: plan => {
+      onNone: () => Option.map(resources, (next) => ({ part: { ...part, resources: next }, jobs: [] })),
+      onSome: (plan) => {
         const changed = { ...part, data, resources: Option.getOrElse(resources, () => part.resources) }
         const update = plan.apply(changed)
         return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
@@ -68,7 +85,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     })
   }
 
-  const onChange = Effect.fn("Router.onChange")(function*(key: DataKey) {
+  const onChange = Effect.fn("Router.onChange")(function* (key: DataKey) {
     const peeked = store.peek(key)
     if (Option.isNone(peeked)) return
     const held = peeked.value
@@ -78,7 +95,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const shown = now().screen
     const url = new URL(shown.href, backend.currentUrl())
     const plans = new Map<MatchToken, BindingUpdate>()
-    const preparePart = Effect.fnUntraced(function*(part: Part, page: Option.Option<ScreenId>) {
+    const preparePart = Effect.fnUntraced(function* (part: Part, page: Option.Option<ScreenId>) {
       if (part.key !== key || Object.is(part.data, data)) return
       const owner = liveOwner(part)
       if (Option.isSome(owner)) {
@@ -89,15 +106,23 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const shownPage = pageOf(shown)
     if (Option.isSome(shownPage)) yield* preparePart(shownPage.value, Option.some(shownPage.value.screenId))
     yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-      if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data))) return [[], Option.none()]
+      if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data)))
+        return [[], Option.none()]
       const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, data, held.data, plans) }))
       const page = Option.flatMap(pageOf(screen), (page) => told(page, key, data, held.data, plans))
       const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
       if (!changes.length) return [[], Option.none()]
-      return [changes.flatMap(({ jobs }) => jobs), Option.some({ screen: {
-        ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
-        layouts: layouts.map(({ layout, change }) => Option.match(change, { onNone: () => layout, onSome: ({ part }) => part })),
-      } })]
+      return [
+        changes.flatMap(({ jobs }) => jobs),
+        Option.some({
+          screen: {
+            ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
+            layouts: layouts.map(({ layout, change }) =>
+              Option.match(change, { onNone: () => layout, onSome: ({ part }) => part }),
+            ),
+          },
+        }),
+      ]
     }, startJobs).pipe(operations.resume(operationOf(held)))
   }, Effect.scoped)
   // An asynchronous argument encoder for one key must not block subsequent writes
@@ -109,12 +134,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const parts: ReadonlyArray<Part> = [...Option.toArray(pageOf(screen)), ...layoutsOf(screen)]
     // After a POST each resource has its own forced read to deliver. The
     // previous cached answer must not replace Loading while that read runs.
-    const keys = new Set(parts.flatMap((part) => afterAction ? [part.key] : [part.key, ...boundKeys(part)]))
+    const keys = new Set(parts.flatMap((part) => (afterAction ? [part.key] : [part.key, ...boundKeys(part)])))
     return Effect.forEach(keys, followChange, { discard: true })
   }
   const changes = yield* store.changes
   const changed = Effect.map(PubSub.take(changes), (name) => DataKey.make(name))
-  yield* Effect.forkIn(detached(Effect.forever(Effect.flatMap(changed, (key) => Effect.andThen(arrived(key), followChange(key))))), scope)
+  yield* Effect.forkIn(
+    detached(Effect.forever(Effect.flatMap(changed, (key) => Effect.andThen(arrived(key), followChange(key))))),
+    scope,
+  )
   yield* store.retainWhile(visibleKey)
 
   return ScreenFollowing.of({ catchUp })
@@ -122,6 +150,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 
 /** The screen following what its keys hold: every change reaches what shows it, and a
  * screen just committed catches up with what changed since it was read. */
-export class ScreenFollowing extends /*#__PURE__*/ Context.Service<ScreenFollowing, Following>()("adeptus/router/ScreenFollowing") {}
+export class ScreenFollowing
+  extends /*#__PURE__*/ Context.Service<ScreenFollowing, Following>()("adeptus/router/ScreenFollowing") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ScreenFollowing, make())

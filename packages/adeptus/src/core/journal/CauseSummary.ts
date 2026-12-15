@@ -47,5 +47,5 @@ export const summarizeCause = (cause: Cause.Cause<unknown>): ReadonlyArray<Cause
         kind: "interrupt" as const,
         message: fiberId !== undefined ? `Interrupted (fiber #${String(fiberId)})` : "Interrupted",
       }),
-    })
+    }),
   )

@@ -7,7 +7,8 @@ import type {
   ActionErrorOf,
   ActionFailureOf,
   ActionResultOf,
-  AnyRoute, IdOf,
+  AnyRoute,
+  IdOf,
   DataOf,
   DecodedMatch,
   ErrorOf,
@@ -58,13 +59,17 @@ export type LayoutScreen = typeof LayoutScreen.Type
  * @since 0.1.0
  * @category Navigation
  */
-export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
-    readonly routeId: IdOf<R>
-    readonly params: ParamsOf<R>
-    readonly search: SearchOf<R>
-    readonly data: DataOf<R>
-    readonly resources: ResourcesOf<R>
-  }>
+export type LayoutScreenOf<R> = R extends AnyRoute
+  ? Typed<
+      LayoutScreen,
+      {
+        readonly routeId: IdOf<R>
+        readonly params: ParamsOf<R>
+        readonly search: SearchOf<R>
+        readonly data: DataOf<R>
+        readonly resources: ResourcesOf<R>
+      }
+    >
   : never
 
 /** The routes of the tree that are layouts, as its tree marks them (`AsLayout`): any
@@ -73,7 +78,8 @@ export type LayoutScreenOf<R> = R extends AnyRoute ? Typed<LayoutScreen, {
  * @since 0.1.0
  * @category Navigation
  */
-export type LayoutsOf<Rt> = [Extract<Rt, { readonly "~layout": true }>] extends [never] ? Rt
+export type LayoutsOf<Rt> = [Extract<Rt, { readonly "~layout": true }>] extends [never]
+  ? Rt
   : Extract<Rt, { readonly "~layout": true }>
 
 /** A layout of the tree on screen: typed by its route, or erased for a router of
@@ -168,9 +174,13 @@ export const NotFoundScreen = /*#__PURE__*/ Schema.TaggedStruct("NotFound", {
  * @since 0.1.0
  * @category Navigation
  */
-export const Screen = /*#__PURE__*/ Schema.Union([LoadingScreen, ReadyScreen, FailedScreen, InvalidScreen, NotFoundScreen]).pipe(
-  /*#__PURE__*/ Schema.toTaggedUnion("_tag"),
-)
+export const Screen = /*#__PURE__*/ Schema.Union([
+  LoadingScreen,
+  ReadyScreen,
+  FailedScreen,
+  InvalidScreen,
+  NotFoundScreen,
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 
 /** The layouts around a screen's page, outermost first: only a screen whose layouts
  * loaded has any, or a loading one those it kept. The one place that says which
@@ -183,28 +193,37 @@ export const layoutsOf: (screen: typeof Screen.Type) => ReadonlyArray<LayoutScre
   NotFound: () => [],
 })
 
-type ScreenOf<Rt, All> = Rt extends AnyRoute ?
-    | Typed<typeof LoadingScreen.Type, {
-      readonly routeId: IdOf<Rt>
-      readonly params: ParamsOf<Rt>
-      readonly search: SearchOf<Rt>
-      readonly layouts: ReadonlyArray<LayoutEntry<All>>
-    }>
-    | Typed<typeof ReadyScreen.Type, {
-      readonly routeId: IdOf<Rt>
-      readonly params: ParamsOf<Rt>
-      readonly search: SearchOf<Rt>
-      readonly data: DataOf<Rt>
-      readonly layouts: ReadonlyArray<LayoutEntry<All>>
-      readonly resources: ResourcesOf<Rt>
-    }>
-    | Typed<typeof FailedScreen.Type, {
-      readonly routeId: IdOf<Rt>
-      readonly params: ParamsOf<Rt>
-      readonly search: SearchOf<Rt>
-      readonly error: (LoadError<ErrorOf<Rt>> & LoadError<ErrorOf<All>>) | ViewUnavailable
-      readonly layouts: ReadonlyArray<LayoutEntry<All>>
-    }>
+type ScreenOf<Rt, All> = Rt extends AnyRoute
+  ? | Typed<
+        typeof LoadingScreen.Type,
+        {
+          readonly routeId: IdOf<Rt>
+          readonly params: ParamsOf<Rt>
+          readonly search: SearchOf<Rt>
+          readonly layouts: ReadonlyArray<LayoutEntry<All>>
+        }
+      >
+    | Typed<
+        typeof ReadyScreen.Type,
+        {
+          readonly routeId: IdOf<Rt>
+          readonly params: ParamsOf<Rt>
+          readonly search: SearchOf<Rt>
+          readonly data: DataOf<Rt>
+          readonly layouts: ReadonlyArray<LayoutEntry<All>>
+          readonly resources: ResourcesOf<Rt>
+        }
+      >
+    | Typed<
+        typeof FailedScreen.Type,
+        {
+          readonly routeId: IdOf<Rt>
+          readonly params: ParamsOf<Rt>
+          readonly search: SearchOf<Rt>
+          readonly error: (LoadError<ErrorOf<Rt>> & LoadError<ErrorOf<All>>) | ViewUnavailable
+          readonly layouts: ReadonlyArray<LayoutEntry<All>>
+        }
+      >
     | Typed<typeof InvalidScreen.Type, { readonly routeId: IdOf<Rt> }>
   : never
 
@@ -342,17 +361,24 @@ export type ActionRun<E> = Typed<typeof ActionRun.Type, { readonly error: Action
  * @since 0.1.0
  * @category Actions
  */
-export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown } ? {
-    readonly [K in IntentOf<Rt>]: Typed<typeof ActionRun.Type, {
-      readonly routeId: IdOf<Rt>
-      readonly intent: K
-      readonly error: ActionError<ActionFailureOf<Rt, K>> | null
-    }> & (
-      | { readonly status: "done"; readonly result: ActionResultOf<Rt, K> }
-      | { readonly status: "pending" | "error"; readonly result?: never }
-    )
-  }[IntentOf<Rt>]
-  : Rt extends AnyRoute ? typeof ActionRun.Type : never
+export type ActionRunOf<Rt> = Rt extends AnyRoute & { readonly "~types": unknown }
+  ? {
+      readonly [K in IntentOf<Rt>]: Typed<
+        typeof ActionRun.Type,
+        {
+          readonly routeId: IdOf<Rt>
+          readonly intent: K
+          readonly error: ActionError<ActionFailureOf<Rt, K>> | null
+        }
+      > &
+        (
+          | { readonly status: "done"; readonly result: ActionResultOf<Rt, K> }
+          | { readonly status: "pending" | "error"; readonly result?: never }
+        )
+    }[IntentOf<Rt>]
+  : Rt extends AnyRoute
+    ? typeof ActionRun.Type
+    : never
 
 /** The router's state, as a schema: what decodes it from outside (a devtool, a
  * test), the routes' own types `unknown` (their params and query, `Values`).
@@ -377,8 +403,9 @@ export const RouterState = /*#__PURE__*/ Schema.Struct({
  * @since 0.1.0
  * @category Navigation
  */
-export interface RouterState<Rt extends AnyRoute> extends
-  Typed<typeof RouterState.Type, {
+export interface RouterState<Rt extends AnyRoute> extends Typed<
+  typeof RouterState.Type,
+  {
     /** The actions sent from each page, by `${pathname}#${intent}`: the latest run of
      * that intent there, whatever sent it. Several run at once. */
     readonly actions: Readonly<Record<string, ActionRun<ActionErrorOf<Rt>>>>
@@ -392,8 +419,8 @@ export interface RouterState<Rt extends AnyRoute> extends
     readonly linkFailure: LinkFailure<ErrorOf<Rt>> | null
     /** The navigation under way from where it started, by its phase. */
     readonly origin: Origin<ErrorOf<Rt>> | null
-  }>
-{}
+  }
+> {}
 
 /** How a link to an address is doing: nothing under way, loading, or failed at its
  * origin, with what it failed with.

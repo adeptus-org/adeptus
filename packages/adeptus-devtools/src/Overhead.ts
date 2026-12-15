@@ -33,7 +33,15 @@ export interface Meter {
 }
 
 export const initialMeter: Meter = {
-  events: 0, batches: 0, millis: 0, lastMillis: 0, kept: 0, bytesPerEvent: 0, draws: 0, drawMillis: 0, lastDrawMillis: 0,
+  events: 0,
+  batches: 0,
+  millis: 0,
+  lastMillis: 0,
+  kept: 0,
+  bytesPerEvent: 0,
+  draws: 0,
+  drawMillis: 0,
+  lastDrawMillis: 0,
 }
 
 export const idle: OverheadReading = { eventsPerSecond: 0, kept: 0, keptBytes: 0, batchMillis: 0, drawMillis: 0 }
@@ -44,13 +52,19 @@ const jsonLength = Option.liftThrowable((value: unknown) => JSON.stringify(value
 const weigh = (meter: Meter, sample: Option.Option<unknown>) =>
   Option.match(Option.flatMap(sample, jsonLength), {
     onNone: () => meter.bytesPerEvent,
-    onSome: bytes => meter.bytesPerEvent === 0 ? bytes : meter.bytesPerEvent * 0.9 + bytes * 0.1,
+    onSome: (bytes) => (meter.bytesPerEvent === 0 ? bytes : meter.bytesPerEvent * 0.9 + bytes * 0.1),
   })
 
 /** The meter after one change of the recording. */
 export const count = (meter: Meter, change: TimelineChange): Meter => {
   const millis = Duration.toMillis(change.took)
-  const timed = { ...meter, batches: meter.batches + 1, millis: meter.millis + millis, lastMillis: millis, kept: change.kept }
+  const timed = {
+    ...meter,
+    batches: meter.batches + 1,
+    millis: meter.millis + millis,
+    lastMillis: millis,
+    kept: change.kept,
+  }
   return Match.value(change).pipe(
     Match.tag("Appended", ({ events }) => ({
       ...timed,
@@ -63,13 +77,17 @@ export const count = (meter: Meter, change: TimelineChange): Meter => {
 }
 
 /** The meter after the panel drew its views again in `millis`. */
-export const drew = (meter: Meter, millis: number): Meter =>
-  ({ ...meter, draws: meter.draws + 1, drawMillis: meter.drawMillis + millis, lastDrawMillis: millis })
+export const drew = (meter: Meter, millis: number): Meter => ({
+  ...meter,
+  draws: meter.draws + 1,
+  drawMillis: meter.drawMillis + millis,
+  lastDrawMillis: millis,
+})
 
 /** What the meter counted over `elapsedMillis`, and the meter that starts the next reading. */
 export const read = (meter: Meter, elapsedMillis: number): readonly [OverheadReading, Meter] => [
   {
-    eventsPerSecond: elapsedMillis > 0 ? Math.round(meter.events * 1000 / elapsedMillis) : 0,
+    eventsPerSecond: elapsedMillis > 0 ? Math.round((meter.events * 1000) / elapsedMillis) : 0,
     kept: meter.kept,
     keptBytes: Math.round(meter.kept * meter.bytesPerEvent),
     batchMillis: meter.batches > 0 ? meter.millis / meter.batches : meter.lastMillis,
@@ -79,20 +97,25 @@ export const read = (meter: Meter, elapsedMillis: number): readonly [OverheadRea
 ]
 
 const same = (a: OverheadReading, b: OverheadReading) =>
-  a.eventsPerSecond === b.eventsPerSecond && a.kept === b.kept && a.keptBytes === b.keptBytes &&
-  a.batchMillis === b.batchMillis && a.drawMillis === b.drawMillis
+  a.eventsPerSecond === b.eventsPerSecond &&
+  a.kept === b.kept &&
+  a.keptBytes === b.keptBytes &&
+  a.batchMillis === b.batchMillis &&
+  a.drawMillis === b.drawMillis
 
 const second = Duration.seconds(1)
 
-const make = Effect.gen(function*() {
+const make = Effect.gen(function* () {
   const timeline = yield* Timeline
   const meter = yield* Ref.make(initialMeter)
   const reading = yield* SubscriptionRef.make(idle)
   const changes = yield* timeline.changes
-  yield* Effect.forkScoped(Stream.runForEach(changes, change => Ref.update(meter, current => count(current, change))))
+  yield* Effect.forkScoped(
+    Stream.runForEach(changes, (change) => Ref.update(meter, (current) => count(current, change))),
+  )
   // A reading a second: following it redraws no more often than that, however busy the page.
-  const publish = Effect.gen(function*() {
-    const next = yield* Ref.modify(meter, current => read(current, Duration.toMillis(second)))
+  const publish = Effect.gen(function* () {
+    const next = yield* Ref.modify(meter, (current) => read(current, Duration.toMillis(second)))
     if (!same(next, yield* SubscriptionRef.get(reading))) yield* SubscriptionRef.set(reading, next)
   })
   yield* Effect.forkScoped(Effect.forever(Effect.delay(publish, second)))
@@ -100,13 +123,13 @@ const make = Effect.gen(function*() {
   // Views changed together are drawn again in one task, from the first view drawn to
   // the last element patched: a task queued as the first view draws runs once it is done.
   const drawing = yield* Ref.make(Option.none<bigint>())
-  const settle = Effect.gen(function*() {
+  const settle = Effect.gen(function* () {
     const started = yield* Ref.getAndSet(drawing, Option.none())
     if (Option.isNone(started)) return
     const millis = Number((yield* Clock.currentTimeNanos) - started.value) / 1_000_000
     yield* Ref.update(meter, (current) => drew(current, millis))
   })
-  const start = Effect.gen(function*() {
+  const start = Effect.gen(function* () {
     if (Option.isSome(yield* Ref.get(drawing))) return
     yield* Ref.set(drawing, Option.some(yield* Clock.currentTimeNanos))
     // A browser task: the edge where the drawing's end enters the meter.
@@ -122,10 +145,13 @@ const make = Effect.gen(function*() {
  * @since 0.2.0
  * @category DevTools
  */
-export class Overhead extends Context.Service<Overhead, {
-  readonly reading: SubscriptionRef.SubscriptionRef<OverheadReading>
-  /** Called as a view that follows the recording starts to draw: times the drawing it is part of. */
-  readonly redrawing: () => void
-}>()("adeptus-devtools/Overhead") {
+export class Overhead extends Context.Service<
+  Overhead,
+  {
+    readonly reading: SubscriptionRef.SubscriptionRef<OverheadReading>
+    /** Called as a view that follows the recording starts to draw: times the drawing it is part of. */
+    readonly redrawing: () => void
+  }
+>()("adeptus-devtools/Overhead") {
   static readonly layer: Layer.Layer<Overhead, never, Timeline> = Layer.effect(Overhead, make)
 }

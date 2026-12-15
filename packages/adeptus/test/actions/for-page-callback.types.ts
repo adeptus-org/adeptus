@@ -6,7 +6,11 @@ import { FormAction } from "../../src"
 import { ServerActions } from "../../src/server"
 import { Page } from "../../src/web"
 
-const rename = FormAction.define({ input: Schema.Struct({ title: Schema.String }), success: Schema.String, error: Schema.String })
+const rename = FormAction.define({
+  input: Schema.Struct({ title: Schema.String }),
+  success: Schema.String,
+  error: Schema.String,
+})
 const home = Page.define({
   path: "/",
   load: () => Effect.succeed("x"),

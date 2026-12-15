@@ -11,7 +11,17 @@ import type { LayoutScreen, Screen } from "../../src/core/router/screen/State"
 import type { ViewRendererShape } from "../../src/dom/DomView"
 import { renderer as templateRenderer } from "../../src/renderer/template"
 import { Views } from "../../src/web/advanced"
-import { changed, frameOf, FramePlan, keptLayouts, Mounted as MountedSchema, pageOf, Plan, plan, told } from "../../src/dom/outlet/OutletPlan"
+import {
+  changed,
+  frameOf,
+  FramePlan,
+  keptLayouts,
+  Mounted as MountedSchema,
+  pageOf,
+  Plan,
+  plan,
+  told,
+} from "../../src/dom/outlet/OutletPlan"
 import type { Lookup, Mounted, PageKit } from "../../src/dom/outlet/OutletPlan"
 import type { Fallbacks } from "../../src/dom/DomView"
 import { templateRenderer as template } from "../../src/renderer/template/adapter"
@@ -25,7 +35,8 @@ type ScreenData = typeof Screen.Type
 
 const text = (value: string): Node => document.createTextNode(value)
 const named = (name: string) => () => text(name)
-const retried = (props: ErrorViewProps<unknown>) => Option.match(props.retry, { onNone: () => "final", onSome: () => "retry" })
+const retried = (props: ErrorViewProps<unknown>) =>
+  Option.match(props.retry, { onNone: () => "final", onSome: () => "retry" })
 const fallbacks: Fallbacks = {
   notFound: dom(named("app:notFound")),
   errorView: dom((props: ErrorViewProps<unknown>) => text(`app:error:${props.error._tag}:${retried(props)}`)),
@@ -37,45 +48,106 @@ const tools: ViewTools = {
   document,
   services: Context.empty(),
   linkState: () => undefined,
-  navigate: () => undefined, back: () => undefined, forward: () => undefined, urlAt: () => Option.none(),
+  navigate: () => undefined,
+  back: () => undefined,
+  forward: () => undefined,
+  urlAt: () => Option.none(),
   href: () => "/",
   actionState: () => undefined,
   submitState: () => undefined,
-  onPage: () => undefined, beforePage: () => undefined,
-  retryResource: () => undefined, run: () => undefined, follow: () => undefined, store: { update: () => undefined, invalidate: () => undefined },
+  onPage: () => undefined,
+  beforePage: () => undefined,
+  retryResource: () => undefined,
+  run: () => undefined,
+  follow: () => undefined,
+  store: { update: () => undefined, invalidate: () => undefined },
 }
-const kit: PageKit = { dataKey: (part) => cacheKey(part.key, Schema.Unknown), tools, reload: () => undefined, onUpdate: () => undefined, adopt: Option.none(), services: () => Context.empty() }
+const kit: PageKit = {
+  dataKey: (part) => cacheKey(part.key, Schema.Unknown),
+  tools,
+  reload: () => undefined,
+  onUpdate: () => undefined,
+  adopt: Option.none(),
+  services: () => Context.empty(),
+}
 const drawn = (node: Node) => node.textContent
 
 const table = (entries: Readonly<Record<string, AnyRouteView>>): Lookup => {
   const views = new Map(Object.entries(entries).map(([id, view]) => [id, drawnSlots(id, view)]))
-  return id => Option.fromNullishOr(views.get(id))
+  return (id) => Option.fromNullishOr(views.get(id))
 }
 const never = Views.lazy<never>(() => new Promise<never>(() => undefined))
 
 // Screens ----------------------------------------------------------------------
 
-const layout = (routeId: string, key = routeId, data: unknown = routeId, scoped = false, search: Record<string, unknown> = {}): LayoutScreen =>
-  ({ routeId, key: DataKey.make(key), params: {}, search, data, resources: {}, scoped })
+const layout = (
+  routeId: string,
+  key = routeId,
+  data: unknown = routeId,
+  scoped = false,
+  search: Record<string, unknown> = {},
+): LayoutScreen => ({ routeId, key: DataKey.make(key), params: {}, search, data, resources: {}, scoped })
 const search = {}
 const resources = {}
-const ready = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = [], data: unknown = "data"): ScreenData =>
-  ({ _tag: "Ready", screenId: ScreenId.make(screenId), href: `/${routeId}`, key: DataKey.make(routeId), routeId, params: {}, search, data, layouts, resources })
-const loading = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = []): ScreenData =>
-  ({ _tag: "Loading", screenId: ScreenId.make(screenId), href: `/${routeId}`, routeId, params: {}, search, layouts })
-const notFound: ScreenData = { _tag: "NotFound", screenId: ScreenId.make(9), href: "/nowhere", routeId: null, error: new RouteNotFound({ href: "/nowhere" }) }
+const ready = (
+  screenId: number,
+  routeId: string,
+  layouts: ReadonlyArray<LayoutScreen> = [],
+  data: unknown = "data",
+): ScreenData => ({
+  _tag: "Ready",
+  screenId: ScreenId.make(screenId),
+  href: `/${routeId}`,
+  key: DataKey.make(routeId),
+  routeId,
+  params: {},
+  search,
+  data,
+  layouts,
+  resources,
+})
+const loading = (screenId: number, routeId: string, layouts: ReadonlyArray<LayoutScreen> = []): ScreenData => ({
+  _tag: "Loading",
+  screenId: ScreenId.make(screenId),
+  href: `/${routeId}`,
+  routeId,
+  params: {},
+  search,
+  layouts,
+})
+const notFound: ScreenData = {
+  _tag: "NotFound",
+  screenId: ScreenId.make(9),
+  href: "/nowhere",
+  routeId: null,
+  error: new RouteNotFound({ href: "/nowhere" }),
+}
 const invalid: ScreenData = {
-  _tag: "Invalid", screenId: ScreenId.make(8), href: "/page/x", routeId: "page",
+  _tag: "Invalid",
+  screenId: ScreenId.make(8),
+  href: "/page/x",
+  routeId: "page",
   error: new InvalidRouteParams({ path: "/page/:id", fields: ["id"] }),
 }
 
 const nothing: Mounted = { levels: [], page: Option.none(), frame: Option.none() }
-const level = (routeId: string, standIn = false, scoped = false, search: Record<string, unknown> = {}) =>
-  ({ routeId, key: DataKey.make(routeId), standIn, scoped, params: {}, search })
+const level = (routeId: string, standIn = false, scoped = false, search: Record<string, unknown> = {}) => ({
+  routeId,
+  key: DataKey.make(routeId),
+  standIn,
+  scoped,
+  params: {},
+  search,
+})
 const content = (screen: ScreenData) =>
-  screen._tag === "Ready" ? Option.some({ key: screen.key, data: screen.data, resources: screen.resources, search: screen.search }) : Option.none()
-const showing = (screen: ScreenData, levels: Mounted["levels"] = []): Mounted =>
-  ({ levels, page: Option.some({ screenId: screen.screenId, content: content(screen) }), frame: Option.none() })
+  screen._tag === "Ready"
+    ? Option.some({ key: screen.key, data: screen.data, resources: screen.resources, search: screen.search })
+    : Option.none()
+const showing = (screen: ScreenData, levels: Mounted["levels"] = []): Mounted => ({
+  levels,
+  page: Option.some({ screenId: screen.screenId, content: content(screen) }),
+  frame: Option.none(),
+})
 
 describe("which layouts stay", () => {
   const views = table({ app: { ready: named("app") }, team: { ready: named("team") }, later: { ready: never } })
@@ -94,7 +166,13 @@ describe("which layouts stay", () => {
     expect(keptLayouts([current], [next], views)).toBe(1)
     expect(keptLayouts([current], [{ ...next, params: { org: "other" } }], views)).toBe(0)
     // One that holds none stays while its key does, whatever its query.
-    expect(keptLayouts([level("app", false, false, { tab: "a" })], [layout("app", "app", "app", false, { tab: "b" })], views)).toBe(1)
+    expect(
+      keptLayouts(
+        [level("app", false, false, { tab: "a" })],
+        [layout("app", "app", "app", false, { tab: "b" })],
+        views,
+      ),
+    ).toBe(1)
   })
 
   it("keeps a stand-in only while its view is still not there", () => {
@@ -130,12 +208,24 @@ describe("what a view is told", () => {
 
 describe("what draws a page", () => {
   const views = table({
-    page: { ready: named("page:ready"), loading: named("page:loading"), error: (props: ErrorViewProps<unknown>) => text(`page:error:${retried(props)}`) },
+    page: {
+      ready: named("page:ready"),
+      loading: named("page:loading"),
+      error: (props: ErrorViewProps<unknown>) => text(`page:error:${retried(props)}`),
+    },
     bare: { ready: named("bare:ready") },
     lazy: { ready: never, loading: never, error: never },
   })
-  const failed = (routeId: string): ScreenData =>
-    ({ _tag: "Failed", screenId: ScreenId.make(7), href: `/${routeId}`, routeId, params: {}, search, layouts: [], error: new LoadFailedSchema({ routeId, error: "offline" }) })
+  const failed = (routeId: string): ScreenData => ({
+    _tag: "Failed",
+    screenId: ScreenId.make(7),
+    href: `/${routeId}`,
+    routeId,
+    params: {},
+    search,
+    layouts: [],
+    error: new LoadFailedSchema({ routeId, error: "offline" }),
+  })
 
   it("draws each kind of screen with the route's view of that state", () => {
     expect(drawn(pageOf(ready(1, "page"), views, fallbacks, template)(kit))).toBe("page:ready")
@@ -167,8 +257,16 @@ describe("what draws a page", () => {
         return adopt
       },
     }
-    for (const screen of [ready(1, "page"), loading(2, "page"), failed("page"), invalid, notFound,
-      loading(3, "bare"), failed("bare"), ready(4, "lazy")]) {
+    for (const screen of [
+      ready(1, "page"),
+      loading(2, "page"),
+      failed("page"),
+      invalid,
+      notFound,
+      loading(3, "bare"),
+      failed("bare"),
+      ready(4, "lazy"),
+    ]) {
       const result = plan(nothing, screen, views, fallbacks, renderer)
       expect(result._tag === "Mount" && result.draw({ ...kit, adopt: Option.some(adopt) })).toBe(adopt)
     }
@@ -181,20 +279,40 @@ describe("what draws a page", () => {
 
 describe("the route's frame", () => {
   const frame = (props: AnyFrameProps) => text(`frame:${Object.keys(props.params).length}`)
-  const views = table({ framed: { ready: named("ready"), frame }, plain: { ready: named("ready") }, page: { ready: named("ready"), frame } })
+  const views = table({
+    framed: { ready: named("ready"), frame },
+    plain: { ready: named("ready") },
+    page: { ready: named("ready"), frame },
+  })
 
   it("is drawn for a route's own screen, and kept at the same address", () => {
-    expect(frameOf(loading(1, "framed"), Option.none(), views, template)).toMatchObject({ _tag: "Mount", routeId: "framed", href: "/framed" })
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed" }), views, template)._tag).toBe("Keep")
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed?other" }), views, template)._tag).toBe("Mount")
-    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "page", href: "/framed" }), views, template)._tag).toBe("Mount")
+    expect(frameOf(loading(1, "framed"), Option.none(), views, template)).toMatchObject({
+      _tag: "Mount",
+      routeId: "framed",
+      href: "/framed",
+    })
+    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed" }), views, template)._tag).toBe(
+      "Keep",
+    )
+    expect(
+      frameOf(ready(2, "framed"), Option.some({ routeId: "framed", href: "/framed?other" }), views, template)._tag,
+    ).toBe("Mount")
+    expect(frameOf(ready(2, "framed"), Option.some({ routeId: "page", href: "/framed" }), views, template)._tag).toBe(
+      "Mount",
+    )
   })
 
   it("is drawn again around a page that stays at another address of the same screen", () => {
     const screen = ready(2, "framed")
     const at = (href: string): Mounted => ({ ...showing(screen), frame: Option.some({ routeId: "framed", href }) })
-    expect(plan(at("/framed"), screen, views, fallbacks, template)).toMatchObject({ _tag: "Keep", frame: { _tag: "Keep" } })
-    expect(plan(at("/framed?tab=a"), screen, views, fallbacks, template)).toMatchObject({ _tag: "Keep", frame: { _tag: "Mount", href: "/framed" } })
+    expect(plan(at("/framed"), screen, views, fallbacks, template)).toMatchObject({
+      _tag: "Keep",
+      frame: { _tag: "Keep" },
+    })
+    expect(plan(at("/framed?tab=a"), screen, views, fallbacks, template)).toMatchObject({
+      _tag: "Keep",
+      frame: { _tag: "Mount", href: "/framed" },
+    })
   })
 
   it("mounts a frame with the selected renderer on both a new page and a retained one", () => {
@@ -202,7 +320,8 @@ describe("the route's frame", () => {
     const screen = ready(2, "framed")
     const renderer: ViewRendererShape = {
       ...templateRenderer,
-      mount: (view, props, existing) => Option.getOrElse(existing, () => templateRenderer.mount(view, props, Option.none())),
+      mount: (view, props, existing) =>
+        Option.getOrElse(existing, () => templateRenderer.mount(view, props, Option.none())),
     }
     for (const mounted of [nothing, showing(screen)]) {
       const result = plan(mounted, screen, views, fallbacks, renderer)
@@ -218,7 +337,11 @@ describe("the route's frame", () => {
 })
 
 describe("the plan", () => {
-  const views = table({ app: { ready: named("app") }, page: { ready: named("page") }, other: { ready: named("other") } })
+  const views = table({
+    app: { ready: named("app") },
+    page: { ready: named("page") },
+    other: { ready: named("other") },
+  })
 
   it("mounts the first screen under its layouts", () => {
     const first = plan(nothing, ready(1, "page", [layout("app")]), views, fallbacks, template)
@@ -230,7 +353,9 @@ describe("the plan", () => {
     const mounted = showing(screen, [level("app")])
     expect(Schema.is(MountedSchema)(mounted)).toBe(true)
     expect(Schema.is(Plan)(plan(nothing, screen, views, fallbacks, template))).toBe(true)
-    expect(Schema.is(Plan)(plan(mounted, ready(1, "page", [layout("app")], "newer"), views, fallbacks, template))).toBe(true)
+    expect(Schema.is(Plan)(plan(mounted, ready(1, "page", [layout("app")], "newer"), views, fallbacks, template))).toBe(
+      true,
+    )
     expect(Schema.is(FramePlan)(frameOf(screen, Option.none(), views, template))).toBe(true)
     // What decides nothing is no plan.
     expect(Schema.is(Plan)({ _tag: "Mount", kept: 0 })).toBe(false)
@@ -253,20 +378,44 @@ describe("the plan", () => {
   })
 
   it("mounts another screen under the layouts that stay", () => {
-    const next = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), ready(2, "other", [layout("app")]), views, fallbacks, template)
+    const next = plan(
+      showing(ready(1, "page", [layout("app")]), [level("app")]),
+      ready(2, "other", [layout("app")]),
+      views,
+      fallbacks,
+      template,
+    )
     expect(next).toMatchObject({ _tag: "Mount", kept: 1 })
   })
 
   it("draws a loading screen under the layouts it kept, and its page under them after", () => {
-    const loads = plan(showing(ready(1, "page", [layout("app")]), [level("app")]), loading(2, "other", [layout("app")]), views, fallbacks, template)
+    const loads = plan(
+      showing(ready(1, "page", [layout("app")]), [level("app")]),
+      loading(2, "other", [layout("app")]),
+      views,
+      fallbacks,
+      template,
+    )
     expect(loads).toMatchObject({ _tag: "Mount", kept: 1 })
-    const arrives = plan(showing(loading(2, "other", [layout("app")]), [level("app")]), ready(3, "other", [layout("app")]), views, fallbacks, template)
+    const arrives = plan(
+      showing(loading(2, "other", [layout("app")]), [level("app")]),
+      ready(3, "other", [layout("app")]),
+      views,
+      fallbacks,
+      template,
+    )
     expect(arrives).toMatchObject({ _tag: "Mount", kept: 1 })
   })
 
   it("mounts the same screen again when a layout around it changed", () => {
     const screen = ready(1, "page", [layout("app")])
-    const moved = plan(showing(screen, [level("app")]), ready(1, "page", [layout("app", "another key")]), views, fallbacks, template)
+    const moved = plan(
+      showing(screen, [level("app")]),
+      ready(1, "page", [layout("app", "another key")]),
+      views,
+      fallbacks,
+      template,
+    )
     expect(moved).toMatchObject({ _tag: "Mount", kept: 0 })
     const gone = plan(showing(screen, [level("app")]), ready(1, "page", []), views, fallbacks, template)
     expect(gone).toMatchObject({ _tag: "Mount", kept: 0 })
@@ -275,8 +424,15 @@ describe("the plan", () => {
   it("does not keep a frame under a layout that changed", () => {
     const framed = table({ app: { ready: named("app") }, page: { ready: named("page"), frame: named("frame") } })
     const screen = ready(1, "page", [layout("app")])
-    const mounted: Mounted = { ...showing(screen, [level("app")]), frame: Option.some({ routeId: "page", href: "/page" }) }
-    expect(plan(mounted, ready(2, "page", [layout("app")]), framed, fallbacks, template)).toMatchObject({ frame: { _tag: "Keep" } })
-    expect(plan(mounted, ready(2, "page", [layout("app", "another key")]), framed, fallbacks, template)).toMatchObject({ frame: { _tag: "Mount" } })
+    const mounted: Mounted = {
+      ...showing(screen, [level("app")]),
+      frame: Option.some({ routeId: "page", href: "/page" }),
+    }
+    expect(plan(mounted, ready(2, "page", [layout("app")]), framed, fallbacks, template)).toMatchObject({
+      frame: { _tag: "Keep" },
+    })
+    expect(plan(mounted, ready(2, "page", [layout("app", "another key")]), framed, fallbacks, template)).toMatchObject({
+      frame: { _tag: "Mount" },
+    })
   })
 })

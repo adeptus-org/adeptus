@@ -13,7 +13,7 @@ export const welcome: Article = {
       title: "Why Adeptus is different",
       body: "Most frontend routers stop at matching a path and rendering a component. Everything that actually breaks in production—cancelling stale fetches, preventing spinner flicker, keeping layouts mounted, restoring scroll containers, wiring server-only secrets, and rolling back concurrent form writes—gets pushed onto your components.\n\nAdeptus moves those problems into the router itself, backed by Effect's structured concurrency, `Scope`, `Layer`, and `Schema`:",
       list: [
-        "**[Screen-first architecture](/docs/screen-first)**: A route never swaps to `Ready` until both its essential data and lazy view module have loaded. Failed clicks can stay on the origin page (`onLoadError: \"origin\"`) without losing user context.",
+        '**[Screen-first architecture](/docs/screen-first)**: A route never swaps to `Ready` until both its essential data and lazy view module have loaded. Failed clicks can stay on the origin page (`onLoadError: "origin"`) without losing user context.',
         "**[Two navigation drivers](/docs/navigation-drivers)**: Run on the browser's native **Navigation API** (with real precommit, Stop-button fiber interruption, and zero-JS SSR fallback) or run **completely in memory** (`layerMemory`) for SSR, millisecond Effect tests, and embedded hosts.",
         "**[Effect-native lifetimes](/docs/services)**: Route `provides` layers are reference-counted with `RcMap` and tied to Effect `Scope`s—shared layouts never tear down on sibling clicks, and missing services are caught by TypeScript at compile time.",
         "**[Automatic query graph & RFC 9111 HTTP freshness](/docs/cache)**: Calling one query inside another tracks dependencies, propagates `no-store`, and clamps cache lifetimes automatically.",
@@ -32,7 +32,7 @@ export const welcome: Article = {
       id: "match-a-url",
       subsection: true,
       title: "Match a URL",
-      body: "Pass `/trails/Calima?view=map` into `tree.match` and you get back `{ name: \"Calima\" }` and `{ view: \"map\" }`, already validated. Because decoding happens up front, your loaders never have to guess whether a parameter is missing or malformed.",
+      body: 'Pass `/trails/Calima?view=map` into `tree.match` and you get back `{ name: "Calima" }` and `{ view: "map" }`, already validated. Because decoding happens up front, your loaders never have to guess whether a parameter is missing or malformed.',
       demo: "route",
       note: "Try `/trails/Calima?view=list` above: the path matches, but `list` isn't a valid view, so Adeptus returns `Invalid`. A path like `/places/Calima` matches nothing at all and returns `NotFound`.",
     },

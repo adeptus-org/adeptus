@@ -7,12 +7,20 @@ import { isElement } from "../../renderer/Nodes"
  * handler cancelled, one of another button or with a modifier (a new tab or window), a
  * link to another browsing context, or a download. */
 export const pressedLink = (event: MouseEvent, document: Document): Option.Option<URL> => {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return Option.none()
-  const link = Arr.findFirst(event.composedPath(), (node): node is Element =>
-    isElement(node) && (node.localName === "a" || node.localName === "area") && node.hasAttribute("href"))
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return Option.none()
+  const link = Arr.findFirst(
+    event.composedPath(),
+    (node): node is Element =>
+      isElement(node) && (node.localName === "a" || node.localName === "area") && node.hasAttribute("href"),
+  )
   return link.pipe(
-    Option.filter((element) => ["", "_self"].includes(element.getAttribute("target") ?? "") && !element.hasAttribute("download")),
-    Option.flatMap((element) => Option.liftThrowable(() => new URL(element.getAttribute("href") ?? "", document.baseURI))()),
+    Option.filter(
+      (element) => ["", "_self"].includes(element.getAttribute("target") ?? "") && !element.hasAttribute("download"),
+    ),
+    Option.flatMap((element) =>
+      Option.liftThrowable(() => new URL(element.getAttribute("href") ?? "", document.baseURI))(),
+    ),
   )
 }
 
@@ -40,7 +48,7 @@ export interface Departures {
 const FORGOTTEN_AFTER = "1 second"
 
 /** Each start is forgotten on the app's clock, by a fiber of the scope it is made in. */
-export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
+export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
   const starting = MutableRef.make(false)
   const later = yield* detached(FiberSet.makeRuntime<never>())
   return {
@@ -48,7 +56,12 @@ export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/
       MutableRef.set(starting, true)
       // A navigation the browser did not go on with (a link a handler cancelled after
       // this) tells no event: forgotten all the same.
-      later(Effect.delay(Effect.sync(() => MutableRef.set(starting, false)), FORGOTTEN_AFTER))
+      later(
+        Effect.delay(
+          Effect.sync(() => MutableRef.set(starting, false)),
+          FORGOTTEN_AFTER,
+        ),
+      )
     },
     settle: () => MutableRef.set(starting, false),
     taken: () => MutableRef.getAndSet(starting, false),

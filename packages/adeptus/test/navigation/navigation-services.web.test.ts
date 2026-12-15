@@ -14,17 +14,14 @@ import { headless } from "../support/headless"
 import { DocumentShell, served } from "../support/served"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(layer, scope)
     return { context, close: Scope.close(scope, Exit.void) }
   })
 
 const platformAt = (href: string) =>
-  Layer.mergeAll(
-    WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory(href) }),
-    headless,
-  )
+  Layer.mergeAll(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory(href) }), headless)
 
 it("Navigator navigates from declarative event handlers without Page.ref or extra Layers", async () => {
   const root = document.createElement("div")
@@ -33,10 +30,8 @@ it("Navigator navigates from declarative event handlers without Page.ref or extr
   const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
   const about = Route.define({ id: "about", load: () => Effect.succeed("About") })
 
-  const GoAbout = Page.component(
-    { uses: { nav: Navigator } },
-    (_props: {}, { nav }, { el }) =>
-      el("button", { type: "button", "data-go-about": "", on: { click: () => nav.go("/about") } }, "About"),
+  const GoAbout = Page.component({ uses: { nav: Navigator } }, (_props: {}, { nav }, { el }) =>
+    el("button", { type: "button", "data-go-about": "", on: { click: () => nav.go("/about") } }, "About"),
   )
 
   const GoBack = Page.component(
@@ -57,7 +52,10 @@ it("Navigator navigates from declarative event handlers without Page.ref or extr
   )
 
   const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: home }, { path: "/about", route: about }]),
+    router: routerOf([
+      { path: "/", route: home },
+      { path: "/about", route: about },
+    ]),
     pages: {
       home: { views: { ready: Page.template(home, (_p, ui) => ui.el("main", {}, GoAbout(ui, {}))) } },
       about: { views: { ready: Page.template(about, (_p, ui) => ui.el("main", {}, GoBack(ui, {}))) } },
@@ -172,14 +170,24 @@ it("RouterStatus.navigation shows a page-wide progress for any navigation under 
     { uses: { status: RouterStatus }, follows: ({ status }) => ({ nav: status.navigation }) },
     (_props: {}, _services, { el }, { nav }) => {
       seen.push(nav._tag === "Pending" ? `${nav.href}:${nav.phase}` : "Idle")
-      return el("div", { role: "progressbar", hidden: nav._tag === "Idle", "data-href": nav._tag === "Pending" ? nav.href : "" })
+      return el("div", {
+        role: "progressbar",
+        hidden: nav._tag === "Idle",
+        "data-href": nav._tag === "Pending" ? nav.href : "",
+      })
     },
   )
 
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: home, children: [{ path: "slow", route: slow }] }]),
     pages: {
-      layout: { views: { ready: Page.template(layout, (_p, ui) => ui.el("div", {}, Progress(ui, {}), ui.el("main", { "data-router-outlet": "" }))) } },
+      layout: {
+        views: {
+          ready: Page.template(layout, (_p, ui) =>
+            ui.el("div", {}, Progress(ui, {}), ui.el("main", { "data-router-outlet": "" })),
+          ),
+        },
+      },
       home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
       slow: { views: { ready: Page.template(slow, (p, { el }) => el("p", {}, p.data)) } },
     },
@@ -231,7 +239,11 @@ it("RouterStatus.action tracks form submission Pending and Succeeded declarative
       el(
         "div",
         {},
-        el("button", { type: "submit", disabled: save._tag === "Pending", "data-save-btn": "" }, save._tag === "Pending" ? "Saving…" : "Save"),
+        el(
+          "button",
+          { type: "submit", disabled: save._tag === "Pending", "data-save-btn": "" },
+          save._tag === "Pending" ? "Saving…" : "Save",
+        ),
         el("span", { "data-save-status": "" }, save._tag),
       ),
   )
@@ -328,21 +340,31 @@ it("keeps results scoped to the declared route even when intents or IDs coincide
     id: "editor",
     actions: ({ action }) => ({ save: action({ run: () => Effect.succeed(false) }) }),
   })
-  const Feedback = Page.component({
-    uses: { status: RouterStatus },
-    follows: ({ status }) => ({
-      issue: status.action(editor, "save"),
-      number: status.action(other, "save"),
-      unmounted: status.action(foreign, "save"),
-    }),
-  }, (_props: {}, _services, ui, { issue, number, unmounted }) =>
-    ui.el("p", {}, [
-      issue._tag === "Succeeded" ? issue.result.id : issue._tag,
-      number._tag === "Succeeded" ? number.result.toFixed() : number._tag,
-      unmounted._tag,
-    ].join("|")))
+  const Feedback = Page.component(
+    {
+      uses: { status: RouterStatus },
+      follows: ({ status }) => ({
+        issue: status.action(editor, "save"),
+        number: status.action(other, "save"),
+        unmounted: status.action(foreign, "save"),
+      }),
+    },
+    (_props: {}, _services, ui, { issue, number, unmounted }) =>
+      ui.el(
+        "p",
+        {},
+        [
+          issue._tag === "Succeeded" ? issue.result.id : issue._tag,
+          number._tag === "Succeeded" ? number.result.toFixed() : number._tag,
+          unmounted._tag,
+        ].join("|"),
+      ),
+  )
   const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: editor }, { path: "/other", route: other }]),
+    router: routerOf([
+      { path: "/", route: editor },
+      { path: "/other", route: other },
+    ]),
     pages: {
       editor: { views: { ready: Page.template(editor, (_, ui) => Feedback(ui, {})) } },
       other: { views: { ready: Page.template(other, (_, ui) => Feedback(ui, {})) } },
@@ -373,19 +395,38 @@ it("resets only the submitting form on success and preserves edits made in fligh
     id: "editor",
     actions: ({ action }) => ({
       save: action({
-        run: ({ input }) => input.title === "refuse" ? Effect.fail("invalid")
-          : input.title === "wait" ? Deferred.await(gate) : Effect.void,
+        run: ({ input }) =>
+          input.title === "refuse"
+            ? Effect.fail("invalid")
+            : input.title === "wait"
+              ? Deferred.await(gate)
+              : Effect.void,
         invalidates: () => [],
       }),
     }),
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: editor }]),
-    pages: { editor: { views: { ready: Page.template(editor, (page, ui) =>
-      ui.el("div", {}, ...["one", "two"].map(name =>
-        ui.el("form", { id: name },
-          ui.el("input", { name: "title", value: "initial" }),
-          ui.el("button", { ...page.intent("save"), ref: Form.resetOnSuccess() }, "Save"))))) } } },
+    pages: {
+      editor: {
+        views: {
+          ready: Page.template(editor, (page, ui) =>
+            ui.el(
+              "div",
+              {},
+              ...["one", "two"].map((name) =>
+                ui.el(
+                  "form",
+                  { id: name },
+                  ui.el("input", { name: "title", value: "initial" }),
+                  ui.el("button", { ...page.intent("save"), ref: Form.resetOnSuccess() }, "Save"),
+                ),
+              ),
+            ),
+          ),
+        },
+      },
+    },
   })
   const mounted = await Effect.runPromise(
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
@@ -433,12 +474,18 @@ it("reports the new path's action on the first read when mounting another instan
   const received: Array<string> = []
   const app = WebRouter.define({
     router: routerOf([{ path: "/issues/:id", route: issue }]),
-    pages: { issue: { views: { ready: props => {
-      props.actionState(issue, "save", state => {
-        received.push(props.params.id + "/" + (state._tag === "Succeeded" ? state.result : state._tag))
-      })
-      return document.createElement("p")
-    } } } },
+    pages: {
+      issue: {
+        views: {
+          ready: (props) => {
+            props.actionState(issue, "save", (state) => {
+              received.push(props.params.id + "/" + (state._tag === "Succeeded" ? state.result : state._tag))
+            })
+            return document.createElement("p")
+          },
+        },
+      },
+    },
   })
   const root = document.createElement("main")
   const mounted = await Effect.runPromise(

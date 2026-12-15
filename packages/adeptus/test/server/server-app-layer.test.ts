@@ -16,21 +16,33 @@ class Label extends Query.Service<Label>()("appLayer/Label", { success: Schema.S
 it("builds the application's services once, shares them with each request and releases them on dispose", async () => {
   const events: Array<string> = []
   let opened = 0
-  const pool = Layer.effect(Pool, Effect.acquireRelease(
-    Effect.sync(() => {
-      events.push("open pool")
-      return { id: ++opened }
-    }),
-    () => Effect.sync(() => { events.push("close pool") }),
-  ))
+  const pool = Layer.effect(
+    Pool,
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        events.push("open pool")
+        return { id: ++opened }
+      }),
+      () =>
+        Effect.sync(() => {
+          events.push("close pool")
+        }),
+    ),
+  )
   // A request's Layer that names the same pool: built over the one the application holds.
-  const repo = Layer.effect(Repo, Effect.acquireRelease(
-    Effect.map(Pool, ({ id }) => {
-      events.push("open repo")
-      return { label: "pool " + id }
-    }),
-    () => Effect.sync(() => { events.push("close repo") }),
-  )).pipe(Layer.provide(pool))
+  const repo = Layer.effect(
+    Repo,
+    Effect.acquireRelease(
+      Effect.map(Pool, ({ id }) => {
+        events.push("open repo")
+        return { label: "pool " + id }
+      }),
+      () =>
+        Effect.sync(() => {
+          events.push("close repo")
+        }),
+    ),
+  ).pipe(Layer.provide(pool))
   const read = Label.toLayer(() => Effect.map(Repo, ({ label }) => label))
   const home = Route.define({ id: "home", query: () => Route.query(Label, {}) })
   const app = WebRouter.define({

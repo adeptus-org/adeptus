@@ -9,7 +9,10 @@ import type { PrimitiveParts } from "./handle"
  * context: a function that returns the other control's api. A template has no context, so
  * a control is given the other's handle and reads its api from there.
  */
-export const apiOf = <P extends Primitive>(parts: PrimitiveParts<P>) => (): ReturnType<P>["api"] => parts.instance.api
+export const apiOf =
+  <P extends Primitive>(parts: PrimitiveParts<P>) =>
+  (): ReturnType<P>["api"] =>
+    parts.instance.api
 
 /**
  * A control in a toolbar, such as a toggle, joins the toolbar's tab stop and arrow keys

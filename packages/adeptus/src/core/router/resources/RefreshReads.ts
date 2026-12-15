@@ -22,15 +22,15 @@ export interface RefreshRead {
 }
 /** The page, layouts and resource bindings of one refresh share the same read of a key.
  * Discard the answers with this refresh, including when its screen is replaced. */
-export const make = /*#__PURE__*/ Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function* () {
   const loads = yield* Loads
   const { operations } = yield* JournalWriter
-  return Effect.fnUntraced(function*(batch: Batch): Effect.fn.Return<RefreshRead> {
+  return Effect.fnUntraced(function* (batch: Batch): Effect.fn.Return<RefreshRead> {
     const before = Option.some(loads.current().pending())
     const during = yield* operations.refresh(batch)
     const answers = MutableHashMap.empty<DataKey, Read>()
     const superseded = MutableHashSet.empty<DataKey>()
-    const first = Effect.fnUntraced(function*(key: DataKey, load: Read) {
+    const first = Effect.fnUntraced(function* (key: DataKey, load: Read) {
       const answer = yield* Effect.cached(Effect.provideService(load, BeforeRefresh, before))
       // Creating a memoized read may yield. Install just one winner before
       // either reader starts its producer.

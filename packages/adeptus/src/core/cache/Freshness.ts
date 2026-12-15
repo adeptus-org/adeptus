@@ -82,7 +82,7 @@ export type CacheControl = typeof CacheControl.Type
 
 // The grammar of RFC 9111 §5.2, as it is written there.
 const TOKEN = "[!#$%&'*+\\-.^_`|~0-9A-Za-z]+"
-const QUOTED = "\"((?:[^\"\\\\]|\\\\[\\s\\S])*)\""
+const QUOTED = '"((?:[^"\\\\]|\\\\[\\s\\S])*)"'
 /** Up to the next comma outside quotes: a comma inside a quoted string is part of its
  * value, and a string never closed takes the rest of the header. */
 const UP_TO_COMMA = /(?:[^",]|"(?:[^"\\]|\\[\s\S]?)*"?)*(?:,|$)/g
@@ -95,13 +95,19 @@ const unquoted = (text: string): string => text.replace(/\\([\s\S])/g, "$1")
 /** One directive of the header, if it fits the grammar: its name, and its value (a
  * directive with no value is `true`; a value is its text, unquoted). */
 const directiveIn = (text: string): Option.Option<readonly [string, string | true]> =>
-  Option.map(Option.fromNullishOr(DIRECTIVE.exec(text)), ([, name = "", token, quoted]): readonly [string, string | true] => [
-    name.toLowerCase(),
-    Option.getOrElse(
-      Option.firstSomeOf<string | true>([Option.fromNullishOr(token), Option.map(Option.fromNullishOr(quoted), unquoted)]),
-      (): true => true,
-    ),
-  ])
+  Option.map(
+    Option.fromNullishOr(DIRECTIVE.exec(text)),
+    ([, name = "", token, quoted]): readonly [string, string | true] => [
+      name.toLowerCase(),
+      Option.getOrElse(
+        Option.firstSomeOf<string | true>([
+          Option.fromNullishOr(token),
+          Option.map(Option.fromNullishOr(quoted), unquoted),
+        ]),
+        (): true => true,
+      ),
+    ],
+  )
 
 /**
  * The header's directives, as RFC 9111 §5.2 writes them: `token [ "=" ( token /
@@ -126,14 +132,16 @@ export const directivesOf = (header: string): ReadonlyMap<string, string | true>
 const controlOf = (header: string): CacheControl => {
   const raw = directivesOf(header)
   // Each field decoded by its own schema; the whole is then what CacheControl says.
-  const decoded: unknown = Object.fromEntries(Arr.getSomes(
-    Object.entries(CacheControl.fields).map(([name, field]) =>
-      Option.fromNullishOr(raw.get(name)).pipe(
-        Option.flatMap(Schema.decodeUnknownOption(field)),
-        Option.map((value) => [name, value] as const),
-      )
+  const decoded: unknown = Object.fromEntries(
+    Arr.getSomes(
+      Object.entries(CacheControl.fields).map(([name, field]) =>
+        Option.fromNullishOr(raw.get(name)).pipe(
+          Option.flatMap(Schema.decodeUnknownOption(field)),
+          Option.map((value) => [name, value] as const),
+        ),
+      ),
     ),
-  ))
+  )
   return Option.getOrElse(Option.liftPredicate(decoded, Schema.is(CacheControl)), () => ({}))
 }
 
@@ -144,7 +152,11 @@ const ageOf = (headers: Headers): number =>
   Option.getOrElse(Option.flatMap(Option.fromNullishOr(headers.get("age")), Schema.decodeUnknownOption(Age)), () => 0)
 
 /** The timing `max-age` and `stale-while-revalidate` give at this age, if either is said. */
-const windows = (control: CacheControl, age: number, staleFor: (seconds: number) => number): Option.Option<Freshness> => {
+const windows = (
+  control: CacheControl,
+  age: number,
+  staleFor: (seconds: number) => number,
+): Option.Option<Freshness> => {
   const maxAge = Option.fromNullishOr(control["max-age"])
   const swr = Option.fromNullishOr(control["stale-while-revalidate"])
   const fresh = Option.getOrElse(maxAge, () => 0)
@@ -152,11 +164,14 @@ const windows = (control: CacheControl, age: number, staleFor: (seconds: number)
   return Bool.match(Option.isSome(maxAge) || Option.isSome(swr), {
     // must-revalidate alone: fresh for the route's staleTime, never drawn stale after it.
     onFalse: () =>
-      Option.map(Option.liftPredicate(control, (said) => said["must-revalidate"] === true), (): Freshness => ({
-        freshFor: null,
-        staleFor: 0,
-        keep: true,
-      })),
+      Option.map(
+        Option.liftPredicate(control, (said) => said["must-revalidate"] === true),
+        (): Freshness => ({
+          freshFor: null,
+          staleFor: 0,
+          keep: true,
+        }),
+      ),
     onTrue: () =>
       Option.some({
         freshFor: Math.max(0, fresh - age) * 1000,
@@ -178,13 +193,15 @@ export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
       const control = controlOf(header)
       // must-revalidate: once stale it may not be used without asking the server first,
       // whatever stale-while-revalidate says.
-      const staleFor = (seconds: number) => Bool.match(control["must-revalidate"] === true, { onTrue: () => 0, onFalse: () => seconds })
+      const staleFor = (seconds: number) =>
+        Bool.match(control["must-revalidate"] === true, { onTrue: () => 0, onFalse: () => seconds })
       return Match.value(control).pipe(
         Match.when({ "no-store": true }, () => Option.some<Freshness>({ freshFor: 0, staleFor: 0, keep: false })),
         // no-cache: stale at once, and drawn while it is asked again behind it (a
         // decision of the app's, NOTES.md: frescura por HTTP).
         Match.when({ "no-cache": true }, () =>
-          Option.some<Freshness>({ freshFor: 0, staleFor: staleFor(Number.POSITIVE_INFINITY), keep: true })),
+          Option.some<Freshness>({ freshFor: 0, staleFor: staleFor(Number.POSITIVE_INFINITY), keep: true }),
+        ),
         Match.orElse((said) => windows(said, ageOf(headers), staleFor)),
       )
     }),
@@ -197,10 +214,12 @@ export const fromHeaders = (headers: Headers): Option.Option<Freshness> =>
  * @category Cache
  */
 export const fromResponse = (response: Response | Headers): Option.Option<Freshness> =>
-  fromHeaders(Match.value(response).pipe(
-    Match.when(isResponse, (whole) => whole.headers),
-    Match.orElse((headers) => headers),
-  ))
+  fromHeaders(
+    Match.value(response).pipe(
+      Match.when(isResponse, (whole) => whole.headers),
+      Match.orElse((headers) => headers),
+    ),
+  )
 
 const isResponse = (given: Response | Headers): given is Response => given instanceof Response
 
@@ -214,7 +233,9 @@ const isResponse = (given: Response | Headers): given is Response => given insta
 export const shortest = (a: Freshness, b: Freshness): Freshness => {
   const said = Arr.getSomes([Option.fromNullishOr(a.freshFor), Option.fromNullishOr(b.freshFor)])
   return {
-    freshFor: Option.getOrNull(Option.map(Option.liftPredicate(said, Arr.isReadonlyArrayNonEmpty), (each) => Math.min(...each))),
+    freshFor: Option.getOrNull(
+      Option.map(Option.liftPredicate(said, Arr.isReadonlyArrayNonEmpty), (each) => Math.min(...each)),
+    ),
     staleFor: Math.min(a.staleFor, b.staleFor),
     keep: a.keep && b.keep,
   }

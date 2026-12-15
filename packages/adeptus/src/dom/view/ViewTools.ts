@@ -16,8 +16,11 @@ import type { Listeners, Watch } from "./ViewListeners"
 import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 
 /** What each view is handed: the router's tools, with the document of `Dom`. */
-export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends AnyRoute>(
-  router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store"> & {
+export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends AnyRoute>(
+  router: Pick<
+    Router<Rt>,
+    "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store"
+  > & {
     readonly services: Context.Context<RouterStatus>
   },
   run: (job: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) => unknown,
@@ -27,10 +30,18 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
   /** Runs what a view asks for. Nobody waits for its fiber, so its failure (a change
    * that throws, say) is logged instead of lost. */
   const ask = (message: string, effect: Effect.Effect<unknown, unknown>, options?: Effect.RunOptions) =>
-    run(Effect.tapCauseIf(effect, (cause) => !Cause.hasInterruptsOnly(cause), (cause) => Effect.logError(message, cause)), options)
+    run(
+      Effect.tapCauseIf(
+        effect,
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) => Effect.logError(message, cause),
+      ),
+      options,
+    )
   const tools = (href: string, own: Listeners<Rt>, signal = own.lifetime.signal): ViewTools => {
     /** Until the view ends, or the element these tools were handed to, or `until`. */
-    const during = (until?: AbortSignal) => lifetime(own.lifetime.signal, [signal, ...Option.toArray(Option.fromNullishOr(until))])
+    const during = (until?: AbortSignal) =>
+      lifetime(own.lifetime.signal, [signal, ...Option.toArray(Option.fromNullishOr(until))])
     const whole = during()
     /** A watch is told now and at each state after, while it lasts. One that has
      * ended is never told. */
@@ -38,12 +49,16 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
       life.while(() => {
         own.watches.add(watch)
         watch.tell(router.snapshot())
-        life.onEnd(() => { own.watches.delete(watch) })
+        life.onEnd(() => {
+          own.watches.delete(watch)
+        })
       })
     /** An Effect of the view's, interrupted when what it is for ends. Passing `signal`
      * directly avoids a `raceFirst` fork so synchronous setup runs in the current tick. */
     const whileLasts = (life: Lifetime, message: string, effect: Effect.Effect<unknown, unknown>) =>
-      life.while(() => { ask(message, effect, { signal: life.signal }) })
+      life.while(() => {
+        ask(message, effect, { signal: life.signal })
+      })
     // The address of the screen on display, as it is asked for: the same URL while the
     // screen stays at it. A view drawn before its screen is published reads its own.
     const at = MutableRef.make(new URL(href, dom.base()))
@@ -59,13 +74,20 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
       const now = SubscriptionRef.getUnsafe(ref)
       const life = during(options?.until)
       life.while(() => listener(now))
-      whileLasts(life, "A listener a view follows a service with died",
-        Stream.runForEach(followedAfter(router.services, ref, now, life.signal), (value) => Effect.sync(() => listener(value))))
+      whileLasts(
+        life,
+        "A listener a view follows a service with died",
+        Stream.runForEach(followedAfter(router.services, ref, now, life.signal), (value) =>
+          Effect.sync(() => listener(value)),
+        ),
+      )
     }
     return {
       [withLifetime]: (until) => tools(href, own, until),
       [whenPlaced]: (run) => oncePlaced(own, run),
-      [viewSwaps]: (swap) => { own.swaps.push(swap) },
+      [viewSwaps]: (swap) => {
+        own.swaps.push(swap)
+      },
       get url() {
         return here()
       },
@@ -73,23 +95,27 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
       signal,
       services: router.services,
       submitState: (element, listener: (state: SubmitStatus) => void) => {
-        follow(watching((state) => {
-          const sent = Option.fromNullishOr(ActionState.of(state, element))
-          const shown = actionStatus(sent)
-          return {
-            // The run it is about, by its id: a second one that goes the same way is said again.
-            key: { shown, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
-            said: submitStatus(shown, element),
-          }
-        }, listener))
+        follow(
+          watching((state) => {
+            const sent = Option.fromNullishOr(ActionState.of(state, element))
+            const shown = actionStatus(sent)
+            return {
+              // The run it is about, by its id: a second one that goes the same way is said again.
+              key: { shown, run: Option.getOrNull(Option.map(sent, (run) => run.id)) },
+              said: submitStatus(shown, element),
+            }
+          }, listener),
+        )
       },
-      actionState: (route, intent, listener) =>
-        listen(status.action(route, intent), listener),
+      actionState: (route, intent, listener) => listen(status.action(route, intent), listener),
       linkState: (to, listener, options) => {
-        follow(watching((state) => {
-          const shown = linkStatus(router.link(state, to, options?.key))
-          return { key: shown, said: shown }
-        }, listener), during(options?.until))
+        follow(
+          watching((state) => {
+            const shown = linkStatus(router.link(state, to, options?.key))
+            return { key: shown, said: shown }
+          }, listener),
+          during(options?.until),
+        )
       },
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
       back: () => run(router.back),
@@ -101,20 +127,28 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
         whole.while(() => {
           const tell = (page: Parameters<typeof listener>[0]) => listener(page)
           own.pages.add(tell)
-          whole.onEnd(() => { own.pages.delete(tell) })
+          whole.onEnd(() => {
+            own.pages.delete(tell)
+          })
           listener(pageInfoOf(router.snapshot().screen))
         }),
       beforePage: (listener) =>
         whole.while(() => {
           const tell = (page: Parameters<typeof listener>[0]) => listener(page)
           own.leaves.add(tell)
-          whole.onEnd(() => { own.leaves.delete(tell) })
+          whole.onEnd(() => {
+            own.leaves.delete(tell)
+          })
         }),
       retryResource: (query, args) =>
         whole.while(() => {
           // Its key may take a while to say: asked again by then, the view may be gone.
-          ask("A view could not retry its resource", Effect.flatMap(query.keyOfEffect(args), (key) =>
-            Effect.when(router.retryResource(key), Effect.sync(whole.lasts))))
+          ask(
+            "A view could not retry its resource",
+            Effect.flatMap(query.keyOfEffect(args), (key) =>
+              Effect.when(router.retryResource(key), Effect.sync(whole.lasts)),
+            ),
+          )
         }),
       follow: listen,
       run: (effect) => whileLasts(whole, "An Effect a view ran died", effect),

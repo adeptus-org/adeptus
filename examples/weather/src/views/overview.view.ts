@@ -96,4 +96,5 @@ export const overviewView = Page.template(overview, (page, ui) =>
       cities: page.data,
       hrefFor: (slug) => page.href(city, { slug }),
     }),
-  ))
+  ),
+)

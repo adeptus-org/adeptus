@@ -70,7 +70,10 @@ export interface ParamsSchema extends Schema.ConstraintCodec<Values, Readonly<Re
  * whose text is a list (`Schema.Array(Schema.String)`) takes every value of its name,
  * and a link repeats the name for each. Names the schema does not have are ignored.
  * Like the params', it needs no services. */
-export interface SearchSchema extends Schema.ConstraintCodec<Values, Readonly<Record<string, string | ReadonlyArray<string> | undefined>>> {
+export interface SearchSchema extends Schema.ConstraintCodec<
+  Values,
+  Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+> {
   readonly fields: Readonly<Record<string, Schema.Top>>
 }
 

@@ -20,7 +20,12 @@ export function checkProjectLinks(validatedId: ProjectId, unvalidatedId: string)
   links.href(project, { id: unvalidatedId })
   const url = new URL("https://localhost/")
   const signal = new AbortController().signal
-  const loaded: Effect.Effect<ProjectId, unknown> = project.load({ params: { id: validatedId }, search: {}, url, signal })
+  const loaded: Effect.Effect<ProjectId, unknown> = project.load({
+    params: { id: validatedId },
+    search: {},
+    url,
+    signal,
+  })
   // @ts-expect-error Manually invoking the loader has the same input contract as building a link.
   project.load({ params: { id: unvalidatedId }, search: {}, url, signal })
   // @ts-expect-error The route's params are named id.
@@ -34,7 +39,11 @@ export function checkProjectLinks(validatedId: ProjectId, unvalidatedId: string)
   Route.tree([{ path: "/projects", route: named }])
   // Inherited: a child's path is its layout's and its own, and its schema names both.
   const team = Route.define({ id: "team", params: Schema.Struct({ team: Schema.String }), load: () => Effect.void })
-  const member = Route.define({ id: "member", params: Schema.Struct({ team: Schema.String, id: ProjectId }), load: () => Effect.void })
+  const member = Route.define({
+    id: "member",
+    params: Schema.Struct({ team: Schema.String, id: ProjectId }),
+    load: () => Effect.void,
+  })
   Route.tree([{ path: "/teams/:team", layout: team, children: [{ path: "members/:id", route: member }] }])
   // @ts-expect-error The child under it names only its own, not its layout's `team`.
   Route.tree([{ path: "/teams/:team", layout: team, children: [{ path: "members/:id", route: named }] }])
@@ -64,10 +73,22 @@ export function checkPageLinks() {
 
 // Errors and services are typed from the loader to the screen.
 import { Context, Data } from "effect"
-import type { DataOf, ErrorOf, Given, GivenAt, RouteTree, RoutesOfTree, Screen, ServicesOf, ServicesOfTree } from "../../src"
+import type {
+  DataOf,
+  ErrorOf,
+  Given,
+  GivenAt,
+  RouteTree,
+  RoutesOfTree,
+  Screen,
+  ServicesOf,
+  ServicesOfTree,
+} from "../../src"
 
 class NotThere extends Data.TaggedError("NotThere")<{ readonly where: "origin" | "destination" }> {}
-class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()("Catalog") {}
+class Catalog extends Context.Service<Catalog, { readonly find: (id: ProjectId) => Effect.Effect<string, NotThere> }>()(
+  "Catalog",
+) {}
 
 const typed = Route.define({
   id: "typed",
@@ -107,8 +128,14 @@ export function readScreen(screen: Screen<typeof typed | typeof page>) {
 import type { ReadServicesOf, ResourceDelivery, ResourcesOf, RouteQuery, RouterService } from "../../src"
 
 class Gone extends Schema.TaggedError<Gone>()("Gone", { where: Schema.Literals(["origin", "destination"]) }) {}
-class LengthOf extends Query.Service<LengthOf>()("types/LengthOf", { args: { title: Schema.String }, success: Schema.Number }) {}
-class OwnerOfExtras extends Query.Service<OwnerOfExtras>()("types/OwnerOfExtras", { success: Schema.String, error: Gone }) {}
+class LengthOf extends Query.Service<LengthOf>()("types/LengthOf", {
+  args: { title: Schema.String },
+  success: Schema.Number,
+}) {}
+class OwnerOfExtras extends Query.Service<OwnerOfExtras>()("types/OwnerOfExtras", {
+  success: Schema.String,
+  error: Gone,
+}) {}
 const withDelivery = Route.define({
   id: "delivery",
   resources: () => ({
@@ -117,7 +144,8 @@ const withDelivery = Route.define({
   }),
 })
 const explicitAuto = Route.define({
-  id: "explicit-auto", resources: () => ({ owner: Route.query(OwnerOfExtras, {}, { delivery: "auto" }) }),
+  id: "explicit-auto",
+  resources: () => ({ owner: Route.query(OwnerOfExtras, {}, { delivery: "auto" }) }),
 })
 export const readsAuto = (owner: OwnerOfExtras): ReadServicesOf<typeof explicitAuto> => owner
 export const acceptsClientService = (owner: OwnerOfExtras): ServicesOf<typeof withDelivery> => owner
@@ -135,8 +163,11 @@ Route.query(OwnerOfExtras, {}, { delivery: "once" })
 Route.query(OwnerOfExtras, {}, {})
 // @ts-expect-error A single literal cannot be combined with a second policy.
 Route.query(OwnerOfExtras, {}, { delivery: "client", hydrateNoStore: true })
-// @ts-expect-error Hydration consent only applies to deferred resources.
-Route.define({ id: "not-a-resource-either", query: () => Route.query(OwnerOfExtras, {}, { delivery: "hydrate-no-store" }) })
+Route.define({
+  id: "not-a-resource-either",
+  // @ts-expect-error Hydration consent only applies to deferred resources.
+  query: () => Route.query(OwnerOfExtras, {}, { delivery: "hydrate-no-store" }),
+})
 
 // A runtime policy may still read on the server. Only a statically known
 // SSR opt-out can remove the service from the server's requirements.
@@ -153,27 +184,37 @@ const withExtras = Route.define({
   id: "extras",
   params,
   load: ({ params }) => Effect.succeed({ title: String(params.id) }),
-  resources: ({ data }) => ({ length: Route.query(LengthOf, { title: data.title }), owner: Route.query(OwnerOfExtras, {}) }),
+  resources: ({ data }) => ({
+    length: Route.query(LengthOf, { title: data.title }),
+    owner: Route.query(OwnerOfExtras, {}),
+  }),
 })
-// @ts-expect-error A resource is a query's entry (Route.query), never a bare Effect.
-Route.define({ id: "extras-effect", params, load: () => Effect.succeed({ title: "t" }), resources: () => ({ count: Effect.succeed(1) }) })
+Route.define({
+  id: "extras-effect",
+  params,
+  load: () => Effect.succeed({ title: "t" }),
+  // @ts-expect-error A resource is a query's entry (Route.query), never a bare Effect.
+  resources: () => ({ count: Effect.succeed(1) }),
+})
 
 // The web views of a route are typed by it too, in the table that holds them.
 export const extrasViews = Views.make(Route.tree([{ path: "/:id", route: withExtras }]), {
   extras: {
-    view: { ready: (props) => {
-      const title: string = props.data.title
-      if (props.resources.length._tag === "Ready") {
-        const length: number = props.resources.length.value
-        return document.createTextNode(`${title} ${length}`)
-      }
-      if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
-        const where: "origin" | "destination" = props.resources.owner.error.error.where
-        return document.createTextNode(where)
-      }
-      // @ts-expect-error No resource is named `missing`.
-      return props.resources.missing
-    } },
+    view: {
+      ready: (props) => {
+        const title: string = props.data.title
+        if (props.resources.length._tag === "Ready") {
+          const length: number = props.resources.length.value
+          return document.createTextNode(`${title} ${length}`)
+        }
+        if (props.resources.owner._tag === "Failed" && props.resources.owner.error._tag === "LoadFailed") {
+          const where: "origin" | "destination" = props.resources.owner.error.error.where
+          return document.createTextNode(where)
+        }
+        // @ts-expect-error No resource is named `missing`.
+        return props.resources.missing
+      },
+    },
   },
 })
 export const extrasResources: ResourcesOf<typeof withExtras>["length"]["_tag"] = "Loading"
@@ -186,8 +227,13 @@ Route.define({
   resources: ({ data }) => ({ length: Route.query(LengthOf, { title: String(data) }) }),
   persist: true,
 })
-// @ts-expect-error No schemas in the route: a load of its own is not kept.
-Route.define({ id: "persisted-schema", params, load: () => Effect.succeed({ title: "t" }), persist: { data: Schema.Struct({ title: Schema.String }) } })
+Route.define({
+  id: "persisted-schema",
+  params,
+  load: () => Effect.succeed({ title: "t" }),
+  // @ts-expect-error No schemas in the route: a load of its own is not kept.
+  persist: { data: Schema.Struct({ title: Schema.String }) },
+})
 
 // Actions: the input is what the schema decodes, the data is the route's, the error is the run's.
 const projectTag = Query.tag("project", { id: ProjectId })
@@ -216,7 +262,16 @@ Route.define({
 
 // The app: one page per route of the tree, by its id, typed by it -------------
 import { Layer } from "effect"
-import { BrowserNavigation, InvalidPages, NavigationUnsupported, NoDocument, Page, RootNotFound, start, WebRouter } from "../../src/web"
+import {
+  BrowserNavigation,
+  InvalidPages,
+  NavigationUnsupported,
+  NoDocument,
+  Page,
+  RootNotFound,
+  start,
+  WebRouter,
+} from "../../src/web"
 import type { Platform, PlatformError, PlatformOptions } from "../../src/web"
 import type { InvalidRoutes } from "../../src"
 import { Session, Router } from "../../src"
@@ -232,7 +287,10 @@ const routerOf = <const Entries extends ReadonlyArray<TreeEntry>>(entries: Entri
 
 const inner = Route.define({ id: "inner", params, load: () => Effect.succeed(1) })
 const shell = Route.define({ id: "shell", params, load: () => Effect.succeed({ name: "s" }) })
-const tree = [{ path: "/extras/:id", layout: shell, children: [{ path: "inner", route: inner }] }, { path: "/typed/:id", route: typed }] as const
+const tree = [
+  { path: "/extras/:id", layout: shell, children: [{ path: "inner", route: inner }] },
+  { path: "/typed/:id", route: typed },
+] as const
 class App extends Router.Service<App>()("types/App", Route.tree(tree)) {}
 
 // Inline: the props come from the route, the data, the params and the typed error.
@@ -282,16 +340,26 @@ const app = WebRouter.define({
 const shellReady: Page.View<typeof shell, "ready"> = (props) => document.createTextNode(props.data.name)
 const innerReady: Page.View<typeof inner> = (props) => document.createTextNode(String(props.data))
 const typedReady: Page.View<typeof typed> = (props) => document.createTextNode(props.data)
-const pages = { shell: { views: { ready: shellReady } }, inner: { views: { ready: innerReady } }, typed: { views: { ready: typedReady } } }
+const pages = {
+  shell: { views: { ready: shellReady } },
+  inner: { views: { ready: innerReady } },
+  typed: { views: { ready: typedReady } },
+}
 WebRouter.define({ router: App, pages })
-WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } } } })
+WebRouter.define({
+  router: App,
+  pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(shellReady)) } } },
+})
 
 // A view that asks for what the loader does not give is refused, given at once or lazily.
 const wantsTitle = (props: { readonly data: { readonly title: string } }) => document.createTextNode(props.data.title)
 // @ts-expect-error `shell` gives { name }, not { title }.
 WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: wantsTitle } } } })
-// @ts-expect-error The same, through a module loaded later.
-WebRouter.define({ router: App, pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } } } })
+WebRouter.define({
+  router: App,
+  // @ts-expect-error The same, through a module loaded later.
+  pages: { ...pages, shell: { views: { ready: Page.lazy(() => Promise.resolve(wantsTitle)) } } },
+})
 // @ts-expect-error Another route's view, whose props are not this route's.
 WebRouter.define({ router: App, pages: { ...pages, inner: { views: { ready: typedReady } } } })
 
@@ -323,15 +391,25 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   const ok = WebRouter.layer(app, { root: "#view" }).pipe(Layer.provide(WebRouter.platform()))
   // The layer needs what the loaders need and the session it follows, and fails with
   // what starting can fail with.
-  const services: Layer.Layer<App, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound, Catalog | Session.SessionIdentity> = ok
+  const services: Layer.Layer<
+    App,
+    NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound,
+    Catalog | Session.SessionIdentity
+  > = ok
   // @ts-expect-error Without Catalog it is not a whole app.
   const whole: Layer.Layer<App, NavigationUnsupported | NoDocument | InvalidPages | InvalidRoutes | RootNotFound> = ok
   // Pages made by an Effect: what they ask for is asked of the mount too.
-  const withLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
+  const withLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog | Language> =
+    WebRouter.layer(localized, { root: "#view" })
   // @ts-expect-error Language is asked for.
-  const withoutLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog> = WebRouter.layer(localized, { root: "#view" })
+  const withoutLanguage: Layer.Layer<App, MountErrors, Platform | Session.SessionIdentity | Catalog> = WebRouter.layer(
+    localized,
+    { root: "#view" },
+  )
   // @ts-expect-error The session is asked for: a router never follows one by default.
-  const withoutSession: Layer.Layer<App, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, { root: "#view" })
+  const withoutSession: Layer.Layer<App, MountErrors, Platform | Catalog | Language> = WebRouter.layer(localized, {
+    root: "#view",
+  })
 
   // start: the loaders' and the pages' services are required, and typed.
   void start(app, { root: "#view", provide: catalog })
@@ -341,10 +419,16 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   // @ts-expect-error The pages need Language.
   void start(localized, { root: "#view", provide: catalog })
   // A tree that needs nothing needs no `provide`.
-  void start(WebRouter.define({ router: routerOf([{ path: "/pages/:page", route: page }]), pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } } }), { root: "#view" })
+  void start(
+    WebRouter.define({
+      router: routerOf([{ path: "/pages/:page", route: page }]),
+      pages: { page: { views: { ready: (props) => document.createTextNode(props.data) } } },
+    }),
+    { root: "#view" },
+  )
 
   // The service is the router's own class, typed by its tree: no page is imported.
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     const router = yield* App
     const screen = router.snapshot().screen
     if (screen._tag === "Ready" && screen.routeId === "inner") {
@@ -367,11 +451,18 @@ type MountErrors = InvalidPages | InvalidRoutes | RootNotFound
 
 // The platform says how the browser's history commits only when it is the browser's.
 export function platforms(options: PlatformOptions) {
-  const browser: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({ cache: Caches.memory, navigationMode: "native" })
+  const browser: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({
+    cache: Caches.memory,
+    navigationMode: "native",
+  })
   const byDefault: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform()
-  const memory: Layer.Layer<Platform, PlatformError> = WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })
+  const memory: Layer.Layer<Platform, PlatformError> = WebRouter.platform({
+    navigation: Navigation.layerMemory("https://app.test/"),
+  })
   // @ts-expect-error A history of the app's own says nothing of how the browser's commits.
-  const memoryMode: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({ navigation: Navigation.layerMemory("https://app.test/") })
+  const memoryMode: Layer.Layer<Platform | BrowserNavigation, PlatformError> = WebRouter.platform({
+    navigation: Navigation.layerMemory("https://app.test/"),
+  })
   // Options known only when it runs: the platform, never more.
   const given: Layer.Layer<Platform, PlatformError> = WebRouter.platform(options)
   // @ts-expect-error Its history may be the app's own.
@@ -436,7 +527,10 @@ Route.define({
   id: "numbers",
   load: () => Effect.succeed(1),
   actions: ({ action }) => ({
-    fine: action({ input: Schema.Struct({ count: Schema.FiniteFromString }), run: ({ input }) => Effect.succeed(input.count) }),
+    fine: action({
+      input: Schema.Struct({ count: Schema.FiniteFromString }),
+      run: ({ input }) => Effect.succeed(input.count),
+    }),
     // @ts-expect-error A form field is never a number before it is decoded.
     wrong: action({ input: Schema.Struct({ count: Schema.Number }), run: () => Effect.void }),
   }),
@@ -445,17 +539,36 @@ Route.define({
 // A view that asks for a resource its route does not declare is refused.
 import type { ResourceState } from "../../src"
 import type { ViewProps as Props } from "../../src/web"
-const wantsOwner = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, { readonly owner: ResourceState<string, never> }>) =>
-  document.createTextNode(props.resources.owner._tag)
-// @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
-WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: wantsOwner } } } })
-const wantsExtra = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }>) =>
-  document.createTextNode(props.resources.extra._tag)
-// @ts-expect-error No resource is named `extra`.
-WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: wantsExtra } } } })
+const wantsOwner = (
+  props: Props<
+    { readonly id: ProjectId },
+    { readonly title: string },
+    { readonly owner: ResourceState<string, never> }
+  >,
+) => document.createTextNode(props.resources.owner._tag)
+WebRouter.define({
+  router: routerOf([{ path: "/extras/:id", route: withExtras }]),
+  // @ts-expect-error `extras` declares `length` and `owner` (which can fail), not an `owner` that cannot.
+  pages: { extras: { views: { ready: wantsOwner } } },
+})
+const wantsExtra = (
+  props: Props<
+    { readonly id: ProjectId },
+    { readonly title: string },
+    ResourcesOf<typeof withExtras> & { readonly extra: ResourceState<number, never> }
+  >,
+) => document.createTextNode(props.resources.extra._tag)
+WebRouter.define({
+  router: routerOf([{ path: "/extras/:id", route: withExtras }]),
+  // @ts-expect-error No resource is named `extra`.
+  pages: { extras: { views: { ready: wantsExtra } } },
+})
 const exact = (props: Props<{ readonly id: ProjectId }, { readonly title: string }, ResourcesOf<typeof withExtras>>) =>
   document.createTextNode(props.data.title)
-WebRouter.define({ router: routerOf([{ path: "/extras/:id", route: withExtras }]), pages: { extras: { views: { ready: exact } } } })
+WebRouter.define({
+  router: routerOf([{ path: "/extras/:id", route: withExtras }]),
+  pages: { extras: { views: { ready: exact } } },
+})
 
 // The layouts around a page are typed by their routes.
 import type { RoutesOfApp } from "../../src/web"
@@ -483,7 +596,8 @@ const acting = Route.define({
   actions: ({ action }) => ({
     rename: action({
       input: Schema.Struct({ title: Schema.String }),
-      run: ({ input }) => input.title ? Effect.succeed(input.title.length) : Effect.fail(new NotThere({ where: "origin" })),
+      run: ({ input }) =>
+        input.title ? Effect.succeed(input.title.length) : Effect.fail(new NotThere({ where: "origin" })),
     }),
   }),
 })
@@ -496,7 +610,7 @@ const links = Route.tree([
   { path: "/acting/:id", route: acting },
 ])
 export const acted = (router: RouterService<typeof acting | typeof page>, id: ProjectId) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const length: number = yield* router.act(acting, "rename", links.href(acting, { id }), { title: "x" })
     return length
   }).pipe(
@@ -548,12 +662,21 @@ export function checkRouteQuery() {
   Route.define({ id: "extra", params, query: ({ params }) => Route.query(ItemById, { id: params.id, slug: "x" }) })
   // @ts-expect-error The key is the query's entry.
   Route.define({ id: "keyed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), key: () => "x" })
-  // @ts-expect-error How long it is fresh is the query's staleTime.
-  Route.define({ id: "timed", params, query: ({ params }) => Route.query(ItemById, { id: params.id }), staleTime: "1 second" })
+  Route.define({
+    id: "timed",
+    params,
+    // @ts-expect-error How long it is fresh is the query's staleTime.
+    query: ({ params }) => Route.query(ItemById, { id: params.id }),
+    staleTime: "1 second",
+  })
   return [data, error, services]
 }
 
-const NamedItem = Query.define("types/named-item", { args: { id: Schema.Number }, success: Schema.String, fetch: () => Effect.succeed("item") })
+const NamedItem = Query.define("types/named-item", {
+  args: { id: Schema.Number },
+  success: Schema.String,
+  fetch: () => Effect.succeed("item"),
+})
 
 // Keep data, errors and services identical so the delivery policy alone decides assignability.
 const annotated: RouteQuery<string, never, never> = Route.query(NamedItem, { id: 1 })
@@ -566,7 +689,8 @@ export const widenedQuery: RouteQuery<string, never, never> = Route.query(NamedI
 // arguments that are not that query's, do not compile.
 const itemsTag = Query.tag("items")
 Route.define({
-  id: "names-queries", load: () => Effect.void,
+  id: "names-queries",
+  load: () => Effect.void,
   actions: ({ action }) => ({
     byQuery: action({ run: () => Effect.void, invalidates: () => [NamedItem] }),
     byEntry: action({ run: () => Effect.void, invalidates: () => [Route.query(NamedItem, { id: 1 })] }),
@@ -595,11 +719,22 @@ class Viewer extends Context.Service<Viewer, string>()("types/Viewer") {}
 const giveViewer = Layer.succeed(Viewer, "viewer")
 const readsViewer = Route.define({
   id: "reads-viewer",
-  load: () => Effect.gen(function*() { return yield* Viewer }),
+  load: () =>
+    Effect.gen(function* () {
+      return yield* Viewer
+    }),
 })
 const guardedLayout = Route.define({ id: "guarded", load: () => Effect.void, provides: giveViewer })
-const unguarded = Route.define({ id: "alone", load: () => Effect.gen(function*() { return yield* Viewer }) })
-const guardedTree = Route.tree([{ path: "/guarded", layout: guardedLayout, children: [{ path: "child", route: readsViewer }] }])
+const unguarded = Route.define({
+  id: "alone",
+  load: () =>
+    Effect.gen(function* () {
+      return yield* Viewer
+    }),
+})
+const guardedTree = Route.tree([
+  { path: "/guarded", layout: guardedLayout, children: [{ path: "child", route: readsViewer }] },
+])
 export const branchGiven: [Viewer] extends [ServicesOfTree<typeof guardedTree>] ? false : true = true
 export const siblingAsks: [Viewer] extends [ServicesOf<typeof unguarded>] ? true : false = true
 
@@ -613,33 +748,57 @@ const trayFromStore: Layer.Layer<Tray, TrayDown, TrayStore> = Layer.effect(Tray,
 const readsTray = Route.define({ id: "reads-tray", load: () => Effect.map(Tray, (tray) => tray.open) })
 const trayLayout = Route.define({ id: "tray-layout", load: () => Effect.void, provides: trayLayer })
 // A Layer written in place infers as well as a named one, and a route with none asks for nothing.
-const inlineTray = Route.define({ id: "inline-tray", load: () => Effect.void, provides: Layer.succeed(Tray, { open: false }) })
-export const inlineGives: [Tray] extends [typeof inlineTray["~types"]["gives"]] ? true : false = true
+const inlineTray = Route.define({
+  id: "inline-tray",
+  load: () => Effect.void,
+  provides: Layer.succeed(Tray, { open: false }),
+})
+export const inlineGives: [Tray] extends [(typeof inlineTray)["~types"]["gives"]] ? true : false = true
 export const noneAsked: [unknown] extends [ServicesOf<typeof readsViewer>] ? false : true = true
 const trayTree = Route.tree([{ path: "/tray", layout: trayLayout, children: [{ path: "child", route: readsTray }] }])
 export const providedToChildren: [Tray] extends [ServicesOfTree<typeof trayTree>] ? false : true = true
 const storedTrayLayout = Route.define({ id: "stored-tray", load: () => Effect.void, provides: trayFromStore })
-const storedTrayTree = Route.tree([{ path: "/tray", layout: storedTrayLayout, children: [{ path: "child", route: readsTray }] }])
+const storedTrayTree = Route.tree([
+  { path: "/tray", layout: storedTrayLayout, children: [{ path: "child", route: readsTray }] },
+])
 export const layerNeedsAsked: [TrayStore] extends [ServicesOfTree<typeof storedTrayTree>] ? true : false = true
 export const layerErrorIsLayouts: [TrayDown] extends [ErrorOf<typeof storedTrayLayout>] ? true : false = true
 const giveStore = Layer.succeed(TrayStore, "kept")
-const guardedTrayLayout = Route.define({ id: "guarded-tray", load: () => Effect.void, provides: trayFromStore.pipe(Layer.provideMerge(giveStore)) })
-const guardedTrayTree = Route.tree([{ path: "/tray", layout: guardedTrayLayout, children: [{ path: "child", route: readsTray }] }])
+const guardedTrayLayout = Route.define({
+  id: "guarded-tray",
+  load: () => Effect.void,
+  provides: trayFromStore.pipe(Layer.provideMerge(giveStore)),
+})
+const guardedTrayTree = Route.tree([
+  { path: "/tray", layout: guardedTrayLayout, children: [{ path: "child", route: readsTray }] },
+])
 export const layerComposition: [TrayStore] extends [ServicesOfTree<typeof guardedTrayTree>] ? false : true = true
 // The tree marks each route with what its place gives it: the layouts above it, and
 // its own Layer. A layout sees its own; a page outside it, nothing; a route of no
 // tree, or of a tree typed wide, nothing either.
 type TrayRoutes = RoutesOfTree<typeof guardedTrayTree>
-export const childGiven: [GivenAt<TrayRoutes, "reads-tray">] extends [Tray | TrayStore] ? ([Tray | TrayStore] extends [GivenAt<TrayRoutes, "reads-tray">] ? true : false) : false = true
+export const childGiven: [GivenAt<TrayRoutes, "reads-tray">] extends [Tray | TrayStore]
+  ? [Tray | TrayStore] extends [GivenAt<TrayRoutes, "reads-tray">]
+    ? true
+    : false
+  : false = true
 export const layoutGivenItsOwn: [Tray | TrayStore] extends [GivenAt<TrayRoutes, "guarded-tray">] ? true : false = true
-const outsideTree = Route.tree([{ path: "/tray", layout: trayLayout, children: [{ path: "child", route: readsTray }] }, { path: "/alone", route: unguarded }])
-export const outsideGivenNothing: [GivenAt<RoutesOfTree<typeof outsideTree>, "alone">] extends [never] ? true : false = true
+const outsideTree = Route.tree([
+  { path: "/tray", layout: trayLayout, children: [{ path: "child", route: readsTray }] },
+  { path: "/alone", route: unguarded },
+])
+export const outsideGivenNothing: [GivenAt<RoutesOfTree<typeof outsideTree>, "alone">] extends [never] ? true : false =
+  true
 export const insideGiven: [Tray] extends [GivenAt<RoutesOfTree<typeof outsideTree>, "reads-tray">] ? true : false = true
 export const unmarkedGivenNothing: [GivenAt<typeof readsTray, "reads-tray">] extends [never] ? true : false = true
 export const unknownIdGivenNothing: [GivenAt<TrayRoutes, "no-such-route">] extends [never] ? true : false = true
 export const wideTreeGivenNothing: [GivenAt<RoutesOfTree<RouteTree>, string>] extends [never] ? true : false = true
 // One id in two places: given only what both places give.
-export const everyPlace: [GivenAt<Given<typeof readsTray, Tray> | Given<typeof readsTray, Tray | TrayStore>, "reads-tray">] extends [Tray] ? true : false = true
+export const everyPlace: [
+  GivenAt<Given<typeof readsTray, Tray> | Given<typeof readsTray, Tray | TrayStore>, "reads-tray">,
+] extends [Tray]
+  ? true
+  : false = true
 // A route given more goes where one given less is expected, never the other way.
 export const moreForLess: Given<typeof readsTray, Tray> = null as unknown as Given<typeof readsTray, Tray | TrayStore>
 // @ts-expect-error A route given only Tray is not one given Tray and TrayStore.
@@ -647,7 +806,8 @@ export const lessForMore: Given<typeof readsTray, Tray | TrayStore> = null as un
 const trayPage = Route.define({ id: "tray-page", load: () => Effect.void, provides: trayLayer })
 const directTray = Route.tree([{ path: "/tray", route: trayPage }])
 const indexTray = Route.tree([{ path: "/tray", layout: trayLayout, index: trayPage }])
-export const directProvided: [Tray] extends [GivenAt<RoutesOfTree<typeof directTray>, "tray-page">] ? true : false = true
+export const directProvided: [Tray] extends [GivenAt<RoutesOfTree<typeof directTray>, "tray-page">] ? true : false =
+  true
 export const indexProvided: [Tray] extends [GivenAt<RoutesOfTree<typeof indexTray>, "tray-page">] ? true : false = true
 
 // A cache of the app's own: what building it fails with and needs are the platform's
@@ -657,10 +817,13 @@ import type { CacheShape } from "../../src/core/cache/Cache"
 import { ServerRouter } from "../../src/server"
 class KvDown extends Data.TaggedError("KvDown") {}
 class Kv extends Context.Service<Kv, { readonly url: string }>()("types/Kv") {}
-const failingKv: Layer.Layer<KeyValueStore.KeyValueStore, KvDown, Kv> = Layer.effect(KeyValueStore.KeyValueStore,
-  Effect.flatMap(Kv, () => Effect.fail(new KvDown())))
-export const ownCache: Layer.Layer<Platform | BrowserNavigation, PlatformError | KvDown, Kv> =
-  WebRouter.platform({ cache: Caches.storage(failingKv) })
+const failingKv: Layer.Layer<KeyValueStore.KeyValueStore, KvDown, Kv> = Layer.effect(
+  KeyValueStore.KeyValueStore,
+  Effect.flatMap(Kv, () => Effect.fail(new KvDown())),
+)
+export const ownCache: Layer.Layer<Platform | BrowserNavigation, PlatformError | KvDown, Kv> = WebRouter.platform({
+  cache: Caches.storage(failingKv),
+})
 const handled = ServerRouter.handler(app, { cache: Caches.storage(failingKv) })
 export const handlerNeeds: [Kv] extends [Effect.Services<ReturnType<typeof handled>>] ? true : false = true
 type SymbolKeys = Extract<keyof CacheShape, symbol>
@@ -687,16 +850,17 @@ export const guardReadsAsksNothing: [ServicesOf<typeof movedItem>] extends [neve
 class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", {}) {}
 const viewerPage = Route.define({
   id: "viewer",
-  guard: ({ url }) => Effect.gen(function*() {
-    const viewer = yield* Viewer
-    yield* Effect.when(Route.redirect("/"), Effect.succeed(url.pathname === "/moved"))
-    yield* Effect.when(Effect.fail(new AccessDenied()), Effect.succeed(viewer.length === 0))
-  }),
+  guard: ({ url }) =>
+    Effect.gen(function* () {
+      const viewer = yield* Viewer
+      yield* Effect.when(Route.redirect("/"), Effect.succeed(url.pathname === "/moved"))
+      yield* Effect.when(Effect.fail(new AccessDenied()), Effect.succeed(viewer.length === 0))
+    }),
 })
 const viewerTree = Route.tree([{ path: "/", layout: guardedLayout, index: viewerPage }])
 export const guardNeedsViewer: [Viewer] extends [ServicesOf<typeof viewerPage>] ? true : false = true
 export const parentFeedsGuard: [ServicesOfTree<typeof viewerTree>] extends [never] ? true : false = true
-export const guardGivesNothing: [typeof viewerPage["~types"]["gives"]] extends [never] ? true : false = true
+export const guardGivesNothing: [(typeof viewerPage)["~types"]["gives"]] extends [never] ? true : false = true
 export const guardTypedError: ErrorOf<typeof viewerPage> = new AccessDenied()
 export const guardHidesRedirect: [ErrorOf<typeof viewerPage>] extends [AccessDenied] ? true : false = true
 // @ts-expect-error Guards have no branch scope.

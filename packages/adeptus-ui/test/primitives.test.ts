@@ -13,7 +13,7 @@ describe("headless UI primitives", () => {
   it("creates scoped handles and cleans up automatically on Scope close", async () => {
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const tabs = yield* Tabs.make({ id: "tabs-1", defaultValue: "a" })
           expect(tabs.instance.api.getValue()).toBe("a")
           tabs.instance.api.setValue("b")

@@ -14,7 +14,7 @@ async function begin(page, origin) {
 }
 
 async function start(page) {
-  await page.locator("#start-client").evaluate(button => button.click())
+  await page.locator("#start-client").evaluate((button) => button.click())
   await page.locator('html[data-market-client="mounted"]').waitFor({ state: "attached" })
 }
 
@@ -31,8 +31,11 @@ async function focusedControl(browser, origin) {
     await begin(page, origin)
     const button = await page.locator(submit).elementHandle()
     await button.focus()
-    const stillFocused = () => button.evaluate((element, selector) =>
-      element === document.activeElement && element === document.querySelector(selector), submit)
+    const stillFocused = () =>
+      button.evaluate(
+        (element, selector) => element === document.activeElement && element === document.querySelector(selector),
+        submit,
+      )
     assert.ok(await stillFocused())
     await start(page)
     assert.ok(await stillFocused(), "The Outlet must keep the focused button when mounting the market summary")
@@ -51,10 +54,10 @@ async function leavePendingMarket(browser, origin) {
   const ethPending = Promise.withResolvers()
   const reads = []
   const errors = []
-  page.on("pageerror", error => errors.push(error.message))
+  page.on("pageerror", (error) => errors.push(error.message))
   try {
     const response = await begin(page, origin)
-    await page.route("**/public-demo/_data/**", async route => {
+    await page.route("**/public-demo/_data/**", async (route) => {
       const url = new URL(route.request().url())
       const name = url.pathname.split("/").at(-1)
       const { id } = JSON.parse(url.searchParams.get("args"))
@@ -64,20 +67,21 @@ async function leavePendingMarket(browser, origin) {
     })
     await start(page)
     const initialDocument = await page.evaluateHandle(() => document)
-    await page.locator('[data-testid=detail] a[data-router-link="markets"]').evaluate(link => link.click())
-    await page.locator(`a.pair[href="${eth}"]`).evaluate(link => link.click())
+    await page.locator('[data-testid=detail] a[data-router-link="markets"]').evaluate((link) => link.click())
+    await page.locator(`a.pair[href="${eth}"]`).evaluate((link) => link.click())
     await page.waitForFunction(() => document.querySelector("[data-testid=detail] h1")?.textContent === "ETH-USD")
     assert.equal(new URL(page.url()).pathname, eth)
-    assert.ok(await initialDocument.evaluate(initial => initial === document && document.readyState === "loading"))
+    assert.ok(await initialDocument.evaluate((initial) => initial === document && document.readyState === "loading"))
     assert.equal(await page.locator(region).getAttribute("data-state"), "Loading")
-    const observed = await page.locator(region).evaluateHandle(element => {
+    const observed = await page.locator(region).evaluateHandle((element) => {
       const insertedIds = []
-      const observer = new MutationObserver(records => {
-        for (const record of records) for (const node of record.addedNodes) {
-          if (node.nodeType !== 1) continue
-          const rows = node.matches("tr[data-trade-id]") ? [node] : node.querySelectorAll("tr[data-trade-id]")
-          insertedIds.push(...Array.from(rows, row => row.dataset.tradeId))
-        }
+      const observer = new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1) continue
+            const rows = node.matches("tr[data-trade-id]") ? [node] : node.querySelectorAll("tr[data-trade-id]")
+            insertedIds.push(...Array.from(rows, (row) => row.dataset.tradeId))
+          }
       })
       observer.observe(element, { subtree: true, childList: true })
       return { element, insertedIds }
@@ -90,12 +94,19 @@ async function leavePendingMarket(browser, origin) {
     assert.equal(await page.locator(`${region} tr[data-trade-id]`).count(), 0)
     ethPending.resolve()
     await page.locator(`${region}[data-state="Ready"] tr[data-trade-id="202"]`).waitFor()
-    assert.deepEqual(await observed.evaluate(({ element, insertedIds }) => ({
-      stillMounted: element === document.querySelector("[data-testid=trades]"),
-      insertedIds,
-      displayedIds: Array.from(element.querySelectorAll("tr[data-trade-id]"), row => row.dataset.tradeId),
-    })), { stillMounted: true, insertedIds: ["202"], displayedIds: ["202"] })
-    assert.deepEqual(reads, [["list", null], ["detail", "ETH-USD"], ["trades", "ETH-USD"]])
+    assert.deepEqual(
+      await observed.evaluate(({ element, insertedIds }) => ({
+        stillMounted: element === document.querySelector("[data-testid=trades]"),
+        insertedIds,
+        displayedIds: Array.from(element.querySelectorAll("tr[data-trade-id]"), (row) => row.dataset.tradeId),
+      })),
+      { stillMounted: true, insertedIds: ["202"], displayedIds: ["202"] },
+    )
+    assert.deepEqual(reads, [
+      ["list", null],
+      ["detail", "ETH-USD"],
+      ["trades", "ETH-USD"],
+    ])
     assert.deepEqual(errors, [])
   } finally {
     ethPending.resolve()

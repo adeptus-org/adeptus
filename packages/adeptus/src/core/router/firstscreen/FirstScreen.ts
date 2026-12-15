@@ -13,7 +13,7 @@ import { ShippedAnswers } from "./Shipped"
 import { LevelAvailability } from "../reads/Availability"
 
 /** Decides the document's first screen, and says when it is drawn. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   /** Numbered before the history was listened to: whatever came after it is newer. */
   firstId: NavigationId,
   chain: Option.Option<Chain>,
@@ -39,11 +39,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
   const first = decideAs(request, firstId, "initial", Effect.succeed(chain)).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
-    Effect.onExit((exit) => Effect.gen(function*() {
-      shippedFirst.end()
-      yield* releaseUnused
-      yield* Deferred.done(firstDrawn, exit)
-    })),
+    Effect.onExit((exit) =>
+      Effect.gen(function* () {
+        shippedFirst.end()
+        yield* releaseUnused
+        yield* Deferred.done(firstDrawn, exit)
+      }),
+    ),
   )
   // At hand: in the entry, in memory or the store's storage, or shipped by a server's
   // render, and not a read this activation forces to the network (`Availability`, as
@@ -52,26 +54,35 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
   // is not, and the router is handed over at once.
   const { atHand, held } = yield* LevelAvailability
   const decoded = Option.flatMap(chain, ({ layouts, page }) =>
-    Option.map(Option.liftPredicate(page, isDecoded), (page) => ({ layouts, page })))
-  const kept = yield* timing.measure(Option.match(decoded, {
-    onNone: () => Effect.succeed(false),
-    onSome: ({ layouts, page }) =>
-      Effect.gen(function*() {
-        // The page: also what its history entry kept of it, which a page that
-        // persists draws through a reload.
-        const restored = yield* fromEntry(page, initialUrl, backend.currentState())
-        const inEntry = Option.isSome(restored)
-        const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
-        const activation = { reloads: request.kind === "reload", keeps, first: true }
-        // A layout under the page's own key is drawn from the entry too.
-        const levels = yield* Effect.forEach(layouts, (at) =>
-          Bool.match(Option.exists(restored, (restored) => restored.key === dataKeyOf(at, initialUrl)), {
-            onTrue: () => Effect.succeed(true),
-            onFalse: () => atHand(at, initialUrl, activation),
-          }))
-        return (inEntry || (yield* atHand(page, initialUrl, activation))) && levels.every((ready) => ready)
-      }),
-  }), "first-screen-check", firstId)
+    Option.map(Option.liftPredicate(page, isDecoded), (page) => ({ layouts, page })),
+  )
+  const kept = yield* timing.measure(
+    Option.match(decoded, {
+      onNone: () => Effect.succeed(false),
+      onSome: ({ layouts, page }) =>
+        Effect.gen(function* () {
+          // The page: also what its history entry kept of it, which a page that
+          // persists draws through a reload.
+          const restored = yield* fromEntry(page, initialUrl, backend.currentState())
+          const inEntry = Option.isSome(restored)
+          const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
+          const activation = { reloads: request.kind === "reload", keeps, first: true }
+          // A layout under the page's own key is drawn from the entry too.
+          const levels = yield* Effect.forEach(layouts, (at) =>
+            Bool.match(
+              Option.exists(restored, (restored) => restored.key === dataKeyOf(at, initialUrl)),
+              {
+                onTrue: () => Effect.succeed(true),
+                onFalse: () => atHand(at, initialUrl, activation),
+              },
+            ),
+          )
+          return (inEntry || (yield* atHand(page, initialUrl, activation))) && levels.every((ready) => ready)
+        }),
+    }),
+    "first-screen-check",
+    firstId,
+  )
   yield* Bool.match(kept, {
     onTrue: () => first,
     // Not waited for: it outlives the span the router is made under.

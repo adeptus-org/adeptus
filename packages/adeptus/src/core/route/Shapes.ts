@@ -2,7 +2,15 @@ import type { Effect, Layer, Option, Result, Scope } from "effect"
 import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
-import type { AsyncQueryKey, HrefEncoderError, InvalidQueryArgs, InvalidRouteParams, InvalidSearch, LoadFailed, QueryKeyDefect } from "../errors"
+import type {
+  AsyncQueryKey,
+  HrefEncoderError,
+  InvalidQueryArgs,
+  InvalidRouteParams,
+  InvalidSearch,
+  LoadFailed,
+  QueryKeyDefect,
+} from "../errors"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Loads } from "../loads/Loads"
 import type { ResourceState } from "../ResourceState"
@@ -60,7 +68,11 @@ export interface MountedRoute {
   readonly keyOf: (params: Values, url: URL, search: Values) => DataKey
   readonly tagsOf: (params: Values, data: unknown, search: Values) => ReadonlyArray<string>
   readonly actionsOf: ActionsFor<Values, unknown, Values>
-  readonly resourcesOf: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
+  readonly resourcesOf: (context: {
+    readonly data: unknown
+    readonly params: Values
+    readonly search: Values
+  }) => Resources
   readonly role: MountRole
   readonly children: ReadonlyArray<MountedRoute>
   readonly guard: Option.Option<MountedGuard>
@@ -68,11 +80,14 @@ export interface MountedRoute {
   readonly source: Source
   /** Its address, from its params and `{ search }`, as `HrefArgs` say. */
   readonly link: (...args: ReadonlyArray<unknown>) => Effect.Effect<string, InvalidRouteParams | InvalidSearch>
-  readonly hrefResult: (...args: ReadonlyArray<unknown>) => Result.Result<string, InvalidRouteParams | InvalidSearch | HrefEncoderError>
+  readonly hrefResult: (
+    ...args: ReadonlyArray<unknown>
+  ) => Result.Result<string, InvalidRouteParams | InvalidSearch | HrefEncoderError>
 }
 
-export type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } &
-  ([keyof S] extends [never] ? { readonly search?: {} } : { readonly search: S })
+export type CacheKeyContext<P, S> = { readonly params: P; readonly url: URL } & ([keyof S] extends [never]
+  ? { readonly search?: {} }
+  : { readonly search: S })
 
 /** A level cannot satisfy its own guard or Layer dependencies. Only reads and
  * actions happen after the Layer has provided its services. */
@@ -82,8 +97,11 @@ type Needs<R, GR, P extends Layer.Any> = External<Exclude<R, Provided<P>>> | Lev
 
 /** The literal name a tree gives a descriptor. A descriptor can be mounted
  * at different paths in different trees, so only a placement knows that name. */
-export type IdOf<R> = R extends { readonly id: infer Id extends RouteId } ? Id
-  : R extends { readonly "~mountedId"?: infer Id extends RouteId } ? Id : RouteId
+export type IdOf<R> = R extends { readonly id: infer Id extends RouteId }
+  ? Id
+  : R extends { readonly "~mountedId"?: infer Id extends RouteId }
+    ? Id
+    : RouteId
 
 /** A route as `Route.define` returns it, typed by what it declares: its params and
  * search schemas, its id, its data and error, the services it needs, its resources
@@ -127,18 +145,24 @@ export type DefinedRoute<
     readonly actions: Acts
     readonly resources: ResourceStates<Res>
   }
-} & (Id extends RouteId ? {
-  /** The key for this route's data, for synchronous codecs: its query's entry, its own
-   * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
-   * AsyncQueryKey if the query arguments require asynchronous encoding,
-   * InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. A view's
-   * own is `props.dataKey`, which is also right for a layout with no key. */
-  readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
-  /** The same as a Result, for code that is not an Effect and will not throw. */
-  readonly cacheKeyResult: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Result.Result<CacheKey<Data>, CacheKeyError>
-  /** The canonical key for store reads and writes, including asynchronous codecs. */
-  readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
-} : {})
+} & (Id extends RouteId
+    ? {
+        /** The key for this route's data, for synchronous codecs: its query's entry, its own
+         * `key`, or else the address it was loaded at. Throws what `cacheKeyResult` says:
+         * AsyncQueryKey if the query arguments require asynchronous encoding,
+         * InvalidQueryArgs if they are invalid, QueryKeyDefect if their codec died. A view's
+         * own is `props.dataKey`, which is also right for a layout with no key. */
+        readonly cacheKey: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => CacheKey<Data>
+        /** The same as a Result, for code that is not an Effect and will not throw. */
+        readonly cacheKeyResult: (
+          context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>,
+        ) => Result.Result<CacheKey<Data>, CacheKeyError>
+        /** The canonical key for store reads and writes, including asynchronous codecs. */
+        readonly cacheKeyEffect: (
+          context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>,
+        ) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
+      }
+    : {})
 
 /** A route's path params, as its schema decodes them; `Values` for a route of no known types.
  *
@@ -185,7 +209,9 @@ export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly read
  * @since 0.1.0
  * @category Routing
  */
-export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : Readonly<Record<string, ResourceState<unknown, unknown>>>
+export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } }
+  ? X
+  : Readonly<Record<string, ResourceState<unknown, unknown>>>
 type DeclaredGives<Rt> = Rt extends { readonly "~types": { readonly gives: infer G } } ? G : never
 type MissingGives<Rt, Possible> = Rt extends unknown ? Exclude<Possible, DeclaredGives<Rt>> : never
 /** Only services provided by every possible descriptor may be removed from a child's requirements. */

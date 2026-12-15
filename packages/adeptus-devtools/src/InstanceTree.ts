@@ -30,31 +30,36 @@ const byUrgency = ({ health: a }: InstanceBranch, { health: b }: InstanceBranch)
 
 /** Keep the path to each match and the original totals for the entire branch. */
 export const instanceTree = (nodes: ReadonlyArray<InstanceNode>, query: string) => {
-  const byParent = Map.groupBy(nodes, node => node.parent)
+  const byParent = Map.groupBy(nodes, (node) => node.parent)
   const seen = new Set<string>()
   const search = query.trim().toLowerCase()
   const matches = (node: InstanceNode) =>
-    [node.name, node.kind, node.id, node.state, ...node.services ?? [], ...node.follows ?? []]
-      .some(text => text?.toLowerCase().includes(search))
+    [node.name, node.kind, node.id, node.state, ...(node.services ?? []), ...(node.follows ?? [])].some((text) =>
+      text?.toLowerCase().includes(search),
+    )
 
   const visit = (parent?: string): Array<InstanceBranch & { visible: boolean }> =>
-    (byParent.get(parent) ?? []).flatMap(node => Bool.match(seen.has(node.id), {
-      onTrue: () => [],
-      onFalse: () => {
-        seen.add(node.id)
-        const all = visit(node.id)
-        const children = all.filter(child => child.visible)
-        const health = all.reduce(add, {
-          failed: Number(node.state === "Failed"),
-          interrupted: Number(node.state === "Interrupted"),
-          loading: Number(node.state === "Loading"),
-          ready: Number(node.state === "Ready"),
-          subscriptions: node.follows?.length ?? 0,
-          redraws: node.redraws ?? 0,
-        })
-        return [{ node, children, health, visible: children.length > 0 || matches(node) }]
-      },
-    })).sort(byUrgency)
+    (byParent.get(parent) ?? [])
+      .flatMap((node) =>
+        Bool.match(seen.has(node.id), {
+          onTrue: () => [],
+          onFalse: () => {
+            seen.add(node.id)
+            const all = visit(node.id)
+            const children = all.filter((child) => child.visible)
+            const health = all.reduce(add, {
+              failed: Number(node.state === "Failed"),
+              interrupted: Number(node.state === "Interrupted"),
+              loading: Number(node.state === "Loading"),
+              ready: Number(node.state === "Ready"),
+              subscriptions: node.follows?.length ?? 0,
+              redraws: node.redraws ?? 0,
+            })
+            return [{ node, children, health, visible: children.length > 0 || matches(node) }]
+          },
+        }),
+      )
+      .sort(byUrgency)
 
-  return visit().filter(branch => branch.visible)
+  return visit().filter((branch) => branch.visible)
 }

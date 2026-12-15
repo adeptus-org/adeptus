@@ -12,8 +12,18 @@ import { project } from "../src/app/projects/routes"
 it("reconciles catalog membership and row subscriptions across updates", () => {
   const id = Schema.decodeUnknownSync(ProjectId)
   const atlas: ProjectCard = { id: atlasId, title: "Atlas", artwork: "atlas", discipline: "Atlas" }
-  const orbit: ProjectCard = { id: id("aaada226-9e99-4df9-9448-c613bdd6b3c9"), title: "Orbit", artwork: "orbita", discipline: "Orbit" }
-  const prism: ProjectCard = { id: id("19da2070-e637-420d-8aa3-92d5c2554914"), title: "Prism", artwork: "prisma", discipline: "Prism" }
+  const orbit: ProjectCard = {
+    id: id("aaada226-9e99-4df9-9448-c613bdd6b3c9"),
+    title: "Orbit",
+    artwork: "orbita",
+    discipline: "Orbit",
+  }
+  const prism: ProjectCard = {
+    id: id("19da2070-e637-420d-8aa3-92d5c2554914"),
+    title: "Prism",
+    artwork: "prisma",
+    discipline: "Prism",
+  }
   const lifetime = new AbortController()
   const signals = new Map<string, AbortSignal>()
   let update!: Parameters<Page.Props<typeof catalog, "ready">["onUpdate"]>[0]
@@ -21,17 +31,43 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
   const at = new URL("https://app.test")
   const dataKey = catalog.cacheKey({ params: {}, search: {}, url: new URL("https://app.test/") })
   const host = document.createElement("main")
-  host.append(templateRenderer.mount(catalogView, {
-    url: new URL("https://app.test"), signal: lifetime.signal, document, data: [atlas, orbit],
-    params: {}, resources: {}, search: {}, routeId: catalog.id, dataKey, navigate: noop,
-    // The demo app's own links: the view draws them where it mounts its routes.
-    href: app.href as ViewTools["href"],
-    linkState: (href, _notify, options) => signals.set(href, options!.until!),
-    actionState: noop, submitState: noop, onPage: noop, beforePage: noop, back: noop, forward: noop, urlAt: () => Option.none(),
-    under: { routeId: catalog.id, href: "/", params: {} }, retryResource: noop,
-    run: (job) => void Effect.runFork(job, { signal: lifetime.signal }), follow: noop, services: Context.empty(), store: { update: noop, invalidate: noop },
-    onUpdate: (notify) => { update = notify },
-  }, Option.none()))
+  host.append(
+    templateRenderer.mount(
+      catalogView,
+      {
+        url: new URL("https://app.test"),
+        signal: lifetime.signal,
+        document,
+        data: [atlas, orbit],
+        params: {},
+        resources: {},
+        search: {},
+        routeId: catalog.id,
+        dataKey,
+        navigate: noop,
+        // The demo app's own links: the view draws them where it mounts its routes.
+        href: app.href as ViewTools["href"],
+        linkState: (href, _notify, options) => signals.set(href, options!.until!),
+        actionState: noop,
+        submitState: noop,
+        onPage: noop,
+        beforePage: noop,
+        back: noop,
+        forward: noop,
+        urlAt: () => Option.none(),
+        under: { routeId: catalog.id, href: "/", params: {} },
+        retryResource: noop,
+        run: (job) => void Effect.runFork(job, { signal: lifetime.signal }),
+        follow: noop,
+        services: Context.empty(),
+        store: { update: noop, invalidate: noop },
+        onUpdate: (notify) => {
+          update = notify
+        },
+      },
+      Option.none(),
+    ),
+  )
   const row = host.querySelector('[data-project="atlas"]')!
   const titles = () => Array.from(host.querySelectorAll(".project-title"), (n) => n.textContent)
   update({ data: [prism, { ...atlas, title: "Atlas II" }], resources: {}, search: {}, url: at, dataKey })

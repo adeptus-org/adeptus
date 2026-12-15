@@ -59,9 +59,11 @@ export function mountMutation(form: HTMLElement, tools: ViewTools) {
       for (const control of buttons)
         control.disabled = state._tag === "Pending" || control.dataset.unavailable === "true"
       status.textContent = SubmitStatus.match(state, {
-        Idle: () => "", Pending: () => "Updating bag…", Succeeded: () => "",
+        Idle: () => "",
+        Pending: () => "Updating bag…",
+        Succeeded: () => "",
         Invalid: () => "Check the line.",
-        Refused: ({ error }) => Schema.is(SupplyError)(error) ? error.message : "The bag could not be updated.",
+        Refused: ({ error }) => (Schema.is(SupplyError)(error) ? error.message : "The bag could not be updated."),
         Failed: ({ message }) => message,
       })
     })

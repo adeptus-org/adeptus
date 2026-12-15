@@ -7,9 +7,12 @@ import type { Freshness } from "../cache/Freshness"
  * a server's request provides one, and reads it before it writes its headers. It is
  * set even by a fetch that later fails, and stays set. None where nobody asks.
  */
-export const NoStoreSeen = /*#__PURE__*/ Context.Reference<Option.Option<MutableRef.MutableRef<boolean>>>("adeptus/NoStoreSeen", {
-  defaultValue: () => Option.none(),
-})
+export const NoStoreSeen = /*#__PURE__*/ Context.Reference<Option.Option<MutableRef.MutableRef<boolean>>>(
+  "adeptus/NoStoreSeen",
+  {
+    defaultValue: () => Option.none(),
+  },
+)
 
 /** Marks it, where it is provided. Synchronous: a fetch's `respond` is. */
 export const markNoStore = (seen: Option.Option<MutableRef.MutableRef<boolean>>) => {
@@ -30,7 +33,11 @@ export interface Read {
 
 /** Every timed invocation provides fresh collectors. Child fetches inherit them
  * until a nested Store read starts its own attempt. Direct calls have no Store. */
-export class QueryAttempt extends /*#__PURE__*/ Context.Service<QueryAttempt, {
-  readonly reads: Ref.Ref<ReadonlyMap<string, Read>>
-  readonly remote: Ref.Ref<Option.Option<Freshness>>
-}>()("adeptus/QueryAttempt") {}
+export class QueryAttempt
+  extends /*#__PURE__*/ Context.Service<
+    QueryAttempt,
+    {
+      readonly reads: Ref.Ref<ReadonlyMap<string, Read>>
+      readonly remote: Ref.Ref<Option.Option<Freshness>>
+    }
+  >()("adeptus/QueryAttempt") {}

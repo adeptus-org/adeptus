@@ -17,9 +17,12 @@ import { withPublicJournal, type BuiltPayload } from "./PublicJournal"
 import { CurrentRequest } from "../Request"
 
 /** Where each render's id comes from: a random UUID unless a test says otherwise. */
-export const RenderIds = /*#__PURE__*/ Context.Reference<{ readonly next: Effect.Effect<RenderId> }>("adeptus/server/RenderIds", {
-  defaultValue: () => ({ next: Effect.sync(() => RenderId.make(crypto.randomUUID())) }),
-})
+export const RenderIds = /*#__PURE__*/ Context.Reference<{ readonly next: Effect.Effect<RenderId> }>(
+  "adeptus/server/RenderIds",
+  {
+    defaultValue: () => ({ next: Effect.sync(() => RenderId.make(crypto.randomUUID())) }),
+  },
+)
 
 /**
  * Render ids named by the address drawn: the same page gives the same document each
@@ -28,7 +31,8 @@ export const RenderIds = /*#__PURE__*/ Context.Reference<{ readonly next: Effect
  */
 export const addressRenderIds: { readonly next: Effect.Effect<RenderId> } = {
   next: /*#__PURE__*/ Effect.map(CurrentRequest, (request) =>
-    RenderId.make("page:" + Option.match(request, { onNone: () => "/", onSome: ({ url }) => new URL(url).pathname }))),
+    RenderId.make("page:" + Option.match(request, { onNone: () => "/", onSome: ({ url }) => new URL(url).pathname })),
+  ),
 }
 
 /** The payload's JSON, safe in a `<script>`, with only what the page may see of the
@@ -39,8 +43,7 @@ export const serializeDocument = (payload: BuiltPayload): string =>
 export const serializePayload: (payload: BuiltPayload) => string = serializeDocument
 
 /** A late entry's JSON, as safe in a `<script>` as the payload's. */
-export const serializeLate = (entry: LateEntry): string =>
-  inScript(JSON.stringify(Schema.encodeSync(LateEntry)(entry)))
+export const serializeLate = (entry: LateEntry): string => inScript(JSON.stringify(Schema.encodeSync(LateEntry)(entry)))
 
 /** A matched level with a public payload contract. */
 export interface Queried {
@@ -59,12 +62,21 @@ export const secret = (query: DataContract) => {
 }
 
 /** Says once, for each handler, which queries hold a `Schema.Redacted`. */
-export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, queries: ReadonlyArray<DataContract>) => Effect.suspend(() => {
-  const news = Arr.dedupe(queries.map((query) => query.source.definition.name)).filter((name) => !MutableHashSet.has(said, name))
-  news.forEach((name) => MutableHashSet.add(said, name))
-  return Effect.forEach(news, (name) =>
-    Effect.logWarning(`The query ${name} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`), { discard: true })
-})
+export const tellRedacted = (said: MutableHashSet.MutableHashSet<string>, queries: ReadonlyArray<DataContract>) =>
+  Effect.suspend(() => {
+    const news = Arr.dedupe(queries.map((query) => query.source.definition.name)).filter(
+      (name) => !MutableHashSet.has(said, name),
+    )
+    news.forEach((name) => MutableHashSet.add(said, name))
+    return Effect.forEach(
+      news,
+      (name) =>
+        Effect.logWarning(
+          `The query ${name} holds a Schema.Redacted: it is never shipped from the server, and the client loads it.`,
+        ),
+      { discard: true },
+    )
+  })
 
 /** Says why a value broke the contract that ships it: a bug in the app, which the
  * browser would otherwise meet as a screen it cannot draw, with nothing logged. */
@@ -76,10 +88,12 @@ const tellUnshippable = (query: DataContract, schema: "success" | "error") => (e
 /** A value the first screen was drawn with that its own contract cannot ship. The
  * browser could not adopt that screen: the document is a server error, as it is when
  * a cache refuses to keep the value. */
-export class UnshippableValue extends /*#__PURE__*/ Schema.TaggedError<UnshippableValue>()("UnshippableValue", {
-  query: Schema.String,
-  issue: Schema.String,
-}) {
+export class UnshippableValue
+  extends /*#__PURE__*/ Schema.TaggedError<UnshippableValue>()("UnshippableValue", {
+    query: Schema.String,
+    issue: Schema.String,
+  })
+{
   override get message() {
     return `The ${this.query} query's value does not match its success schema, so the server cannot ship the screen drawn from it:\n${this.issue}`
   }
@@ -91,16 +105,15 @@ const encodeSuccess = (query: DataContract, data: unknown) =>
 /** A query's value encoded with its JSON codec (`success`), for an answer that follows
  * the first screen. None if it does not encode: the client loads it. */
 export const encodedSuccess = (query: DataContract, data: unknown): Effect.Effect<Option.Option<unknown>> =>
-  encodeSuccess(query, data).pipe(
-    Effect.tapError(tellUnshippable(query, "success")),
-    Effect.option,
-  )
+  encodeSuccess(query, data).pipe(Effect.tapError(tellUnshippable(query, "success")), Effect.option)
 
 /** A value the first screen holds, encoded with its JSON codec (`success`). One that
  * does not encode is a defect (`UnshippableValue`). */
 export const screenSuccess = (query: DataContract, data: unknown): Effect.Effect<unknown> =>
   encodeSuccess(query, data).pipe(
-    Effect.catch((error) => Effect.die(new UnshippableValue({ query: query.source.definition.name, issue: error.message }))),
+    Effect.catch((error) =>
+      Effect.die(new UnshippableValue({ query: query.source.definition.name, issue: error.message })),
+    ),
   )
 
 const asSuccess = (value: unknown): ShippedEntry["result"] => ({ _tag: "Success", value })
@@ -114,7 +127,11 @@ export const failureOf = (query: DataContract, error: unknown): Effect.Effect<Op
   )
 
 export const entryOf = (
-  key: DataKey, query: DataContract, lifetime: Store.Lifetime, result: ShippedEntry["result"], builtFrom: ReadonlyArray<string>,
+  key: DataKey,
+  query: DataContract,
+  lifetime: Store.Lifetime,
+  result: ShippedEntry["result"],
+  builtFrom: ReadonlyArray<string>,
 ): ShippedEntry => ({
   key,
   query: query.source.definition.name,
@@ -133,62 +150,82 @@ const readEntry = (key: DataKey, query: DataContract, answer: Store.CacheRead, v
 /** Prepare a late answer's encoded value now and keep the read's timing until it is
  * emitted. None if it does not encode. */
 export const shipped = (
-  key: DataKey, query: DataContract, answer: Store.CacheRead,
+  key: DataKey,
+  query: DataContract,
+  answer: Store.CacheRead,
 ): Effect.Effect<Option.Option<EncodedRead>> =>
-  Effect.map(encodedSuccess(query, answer.data), Option.map((value) => readEntry(key, query, answer, value)))
+  Effect.map(
+    encodedSuccess(query, answer.data),
+    Option.map((value) => readEntry(key, query, answer, value)),
+  )
 
 /** The same for an answer that goes with the first screen: a defect if it does not encode. */
-export const shippedWithScreen = (key: DataKey, query: DataContract, answer: Store.CacheRead): Effect.Effect<EncodedRead> =>
+export const shippedWithScreen = (
+  key: DataKey,
+  query: DataContract,
+  answer: Store.CacheRead,
+): Effect.Effect<EncodedRead> =>
   Effect.map(screenSuccess(query, answer.data), (value) => readEntry(key, query, answer, value))
 
 /** A shared key must identify a single revision and value. All readers
  * contribute their own storage restrictions and remaining lifetime. */
 export const sharedReads = (reads: ReadonlyArray<LevelRead>) => {
-  const groups = Arr.groupBy(reads, read => read.key)
-  return Record.filter(groups, group => {
+  const groups = Arr.groupBy(reads, (read) => read.key)
+  return Record.filter(groups, (group) => {
     const [first] = group
-    return group.every(read =>
-      read.version === first.version && Object.is(read.data, first.data))
+    return group.every((read) => read.version === first.version && Object.is(read.data, first.data))
   })
 }
 
 type SharedReads = ReturnType<typeof sharedReads>
 
 /** Each response must permit reuse, independently of what SSR retained. */
-const storable = (readers: Arr.NonEmptyReadonlyArray<LevelRead>) => readers.every(read => read.storable)
+const storable = (readers: Arr.NonEmptyReadonlyArray<LevelRead>) => readers.every((read) => read.storable)
 
-export const branchEntry = (reads: SharedReads) =>
+export const branchEntry =
+  (reads: SharedReads) =>
   ({ key, query }: { readonly key: DataKey; readonly query: DataContract }) =>
     Option.match(Option.filter(Record.get(reads, key), storable), {
       onNone: () => Effect.succeedNone,
-      onSome: readers => Effect.gen(function*() {
-        const [first] = readers
-        const encoded = yield* screenSuccess(query, first.data)
-        const timing = sharedTiming(readers, yield* Clock.currentTimeMillis)
-        const dependencies = Arr.dedupe(readers.flatMap(read => read.inputs))
-        return Option.some({
-          entry: { ...entryOf(key, query, timing.lifetime, asSuccess(encoded), dependencies), ...timing },
-          data: first.data,
-        })
-      }),
+      onSome: (readers) =>
+        Effect.gen(function* () {
+          const [first] = readers
+          const encoded = yield* screenSuccess(query, first.data)
+          const timing = sharedTiming(readers, yield* Clock.currentTimeMillis)
+          const dependencies = Arr.dedupe(readers.flatMap((read) => read.inputs))
+          return Option.some({
+            entry: { ...entryOf(key, query, timing.lifetime, asSuccess(encoded), dependencies), ...timing },
+            data: first.data,
+          })
+        }),
     })
 
 /** Encode private answers and observations without exposing hidden arguments. */
-export const onceAnswers = /*#__PURE__*/ Effect.fnUntraced(function*(
-  reads: SharedReads, branch: ReadonlyArray<Queried>, payload: Pick<ServerPayload, "entries" | "pending">,
+export const onceAnswers = /*#__PURE__*/ Effect.fnUntraced(function* (
+  reads: SharedReads,
+  branch: ReadonlyArray<Queried>,
+  payload: Pick<ServerPayload, "entries" | "pending">,
 ): Effect.fn.Return<ReadonlyArray<InitialDatum>> {
-  const cached = new Set(payload.entries.map(entry => entry.key))
-  const candidates = Object.values(reads).filter(group => !storable(group) && !cached.has(group[0].key))
-  const answers = Arr.getSomes(yield* Effect.forEach(candidates, readers => {
-    const [first] = readers
-    return Option.match(Arr.findFirst(branch, level => level.at.route.id === first.routeId), {
-      onNone: () => Effect.succeedNone,
-      onSome: ({ query }) => Effect.map(screenSuccess(query, first.data), value => Option.some({
-        datum: { key: first.key, query: query.source.definition.name, value },
-        inputs: Arr.dedupe(readers.flatMap(read => read.inputs)),
-      })),
-    })
-  }))
+  const cached = new Set(payload.entries.map((entry) => entry.key))
+  const candidates = Object.values(reads).filter((group) => !storable(group) && !cached.has(group[0].key))
+  const answers = Arr.getSomes(
+    yield* Effect.forEach(candidates, (readers) => {
+      const [first] = readers
+      return Option.match(
+        Arr.findFirst(branch, (level) => level.at.route.id === first.routeId),
+        {
+          onNone: () => Effect.succeedNone,
+          onSome: ({ query }) =>
+            Effect.map(screenSuccess(query, first.data), (value) =>
+              Option.some({
+                datum: { key: first.key, query: query.source.definition.name, value },
+                inputs: Arr.dedupe(readers.flatMap((read) => read.inputs)),
+              }),
+            ),
+        },
+      )
+    }),
+  )
 
   const disclosed = disclosedKeys(payload)
   for (const { datum } of answers) disclosed.add(datum.key)

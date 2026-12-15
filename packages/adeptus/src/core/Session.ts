@@ -34,10 +34,14 @@ export type Identity = typeof Identity.Type
  * @since 0.1.0
  * @category Session
  */
-export class SessionIdentity extends /*#__PURE__*/ Context.Service<SessionIdentity, {
-  readonly current: Effect.Effect<Identity>
-  readonly changes: Stream.Stream<Identity>
-}>()("adeptus/SessionIdentity") {}
+export class SessionIdentity
+  extends /*#__PURE__*/ Context.Service<
+    SessionIdentity,
+    {
+      readonly current: Effect.Effect<Identity>
+      readonly changes: Stream.Stream<Identity>
+    }
+  >()("adeptus/SessionIdentity") {}
 
 /** What a session's identity is: the service's own shape, derived from it.
  *

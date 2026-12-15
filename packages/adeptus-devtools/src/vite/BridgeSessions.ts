@@ -3,7 +3,12 @@ import { Boolean as Bool, Deferred, Effect, Exit, Match, MutableRef, Option, Sch
 import { constFalse } from "effect/Function"
 import { Inspector, Journal, type Replay } from "@adeptus/core"
 import {
-  BRIDGE_EVENTS, BridgeFrame, BridgeReply, ConsoleEntry, type BridgeCommand, type BridgeQuery,
+  BRIDGE_EVENTS,
+  BridgeFrame,
+  BridgeReply,
+  ConsoleEntry,
+  type BridgeCommand,
+  type BridgeQuery,
 } from "../BridgeProtocol"
 import { journalEvents, journalPage } from "../JournalPage"
 import { withoutActionFields } from "../Metadata"
@@ -103,7 +108,8 @@ export const createBridgeStore = (options: BridgeStoreOptions = {}) => {
       onSome: ({ id, result }) => {
         replies.set(id, result)
         // Answers nobody waits for any more are dropped oldest first.
-        for (const stale of Array.from(replies.keys()).slice(0, Math.max(0, replies.size - maxReplies))) replies.delete(stale)
+        for (const stale of Array.from(replies.keys()).slice(0, Math.max(0, replies.size - maxReplies)))
+          replies.delete(stale)
         return accepted()
       },
     })
@@ -144,8 +150,20 @@ export const createBridgeStore = (options: BridgeStoreOptions = {}) => {
   }
 
   return {
-    pushEvent, setSnapshot, pushConsole, setReply, waitFor, takeReply,
-    getEvents, readJournal, getSnapshot, snapshotCount, position, getConsole, getRecording, clear,
+    pushEvent,
+    setSnapshot,
+    pushConsole,
+    setReply,
+    waitFor,
+    takeReply,
+    getEvents,
+    readJournal,
+    getSnapshot,
+    snapshotCount,
+    position,
+    getConsole,
+    getRecording,
+    clear,
   }
 }
 

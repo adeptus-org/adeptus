@@ -9,11 +9,13 @@ const mounted = start(app, {
   hydrate: true,
   cache: Cache.memory,
   provide: weatherClient,
-  devtools: import.meta.env.DEV ? Devtools.layer({
-    root: "#view",
-    bridge: import.meta.hot,
-    webMcp: import.meta.env.VITE_ROUTER_WEBMCP === "true",
-  }) : undefined,
+  devtools: import.meta.env.DEV
+    ? Devtools.layer({
+        root: "#view",
+        bridge: import.meta.hot,
+        webMcp: import.meta.env.VITE_ROUTER_WEBMCP === "true",
+      })
+    : undefined,
 })
 
 mounted.then(
@@ -29,5 +31,10 @@ mounted.then(
 
 if (import.meta.hot) {
   import.meta.hot.accept()
-  import.meta.hot.dispose(() => mounted.then((running) => running.dispose(), () => undefined))
+  import.meta.hot.dispose(() =>
+    mounted.then(
+      (running) => running.dispose(),
+      () => undefined,
+    ),
+  )
 }

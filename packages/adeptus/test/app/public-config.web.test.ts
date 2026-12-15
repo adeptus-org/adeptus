@@ -12,76 +12,102 @@ import { headless } from "../support/headless"
 import { routerOf } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
-class AppConfig extends PublicConfig.Service<AppConfig>()("test/public-config/AppConfig", Schema.Struct({
-  apiOrigin: Schema.String,
-  region: Schema.Literals(["us", "eu"]),
-})) {}
+class AppConfig extends PublicConfig.Service<AppConfig>()(
+  "test/public-config/AppConfig",
+  Schema.Struct({
+    apiOrigin: Schema.String,
+    region: Schema.Literals(["us", "eu"]),
+  }),
+) {}
 
-class FeatureFlags extends PublicConfig.Service<FeatureFlags>()("test/public-config/FeatureFlags", Schema.Struct({
-  beta: Schema.Boolean,
-})) {}
+class FeatureFlags extends PublicConfig.Service<FeatureFlags>()(
+  "test/public-config/FeatureFlags",
+  Schema.Struct({
+    beta: Schema.Boolean,
+  }),
+) {}
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(layer, scope)
     return { context, close: Scope.close(scope, Exit.void) }
   })
 
 it("ships Schema-encoded config in SSR payload and provides it as a Layer on the client", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    const labelQ = Query.define("test/public-config/label", { success: Schema.String, fetch: () => Effect.succeed("ok") })
-    const home = Route.define({ id: "home", query: () => Route.query(labelQ, {}) })
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const labelQ = Query.define("test/public-config/label", {
+        success: Schema.String,
+        fetch: () => Effect.succeed("ok"),
+      })
+      const home = Route.define({ id: "home", query: () => Route.query(labelQ, {}) })
 
-    const OriginBadge = Page.component({ uses: { config: AppConfig, flags: FeatureFlags } }, (_props: {}, { config, flags }, ui) =>
-      ui.el("span", { "data-origin": config.apiOrigin, "data-beta": String(flags.beta) }, `${config.region}:${config.apiOrigin}`))
+      const OriginBadge = Page.component(
+        { uses: { config: AppConfig, flags: FeatureFlags } },
+        (_props: {}, { config, flags }, ui) =>
+          ui.el(
+            "span",
+            { "data-origin": config.apiOrigin, "data-beta": String(flags.beta) },
+            `${config.region}:${config.apiOrigin}`,
+          ),
+      )
 
-    const site = WebRouter.define({
-      router: routerOf([{ path: "/", route: home }]),
-      pages: {
-        home: { views: { ready: Page.template(home, (_page, ui) => ui.el("div", {}, OriginBadge(ui, {}))) } },
-      },
-    })
+      const site = WebRouter.define({
+        router: routerOf([{ path: "/", route: home }]),
+        pages: {
+          home: { views: { ready: Page.template(home, (_page, ui) => ui.el("div", {}, OriginBadge(ui, {}))) } },
+        },
+      })
 
-    const handle = served(
-      ServerRouter.handler(site, {
-        cache: testCache,
-        requestLayer: () => Layer.mergeAll(
-          AppConfig.layer({ apiOrigin: "https://api.example.com", region: "eu" }),
-          FeatureFlags.layer({ beta: true }),
+      const handle = served(
+        ServerRouter.handler(site, {
+          cache: testCache,
+          requestLayer: () =>
+            Layer.mergeAll(
+              AppConfig.layer({ apiOrigin: "https://api.example.com", region: "eu" }),
+              FeatureFlags.layer({ beta: true }),
+            ),
+          config: (request) => [
+            AppConfig.encode({ apiOrigin: `https://api.${new URL(request.url).host}`, region: "eu" }),
+            FeatureFlags.encode({ beta: true }),
+          ],
+        }),
+        DocumentShell.layer(
+          "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>",
         ),
-        config: (request) => [
-          AppConfig.encode({ apiOrigin: `https://api.${new URL(request.url).host}`, region: "eu" }),
-          FeatureFlags.encode({ beta: true }),
-        ],
-      }),
-      DocumentShell.layer("<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
-    )
+      )
 
-    const response = yield* Effect.provide(handle(new Request("https://app.test/")), headless)
-    const html = yield* Effect.promise(() => response.text())
-    const parsed = new DOMParser().parseFromString(html, "text/html")
-    document.body.innerHTML = parsed.body.innerHTML
-    const root = document.querySelector("main")!
+      const response = yield* Effect.provide(handle(new Request("https://app.test/")), headless)
+      const html = yield* Effect.promise(() => response.text())
+      const parsed = new DOMParser().parseFromString(html, "text/html")
+      document.body.innerHTML = parsed.body.innerHTML
+      const root = document.querySelector("main")!
 
-    // Client decodes both configs directly from the document's SSR payload as standard Effect Layers.
-    const mounted = yield* built(Layer.provide(
-      WebRouter.layer(site, { root, hydrate: true }).pipe(
-        Layer.provide(Layer.mergeAll(
-          PublicConfig.fromDocument(AppConfig),
-          PublicConfig.fromDocument(FeatureFlags),
-        )),
-        Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") })),
-      ),
-      headless,
-    ))
+      // Client decodes both configs directly from the document's SSR payload as standard Effect Layers.
+      const mounted = yield* built(
+        Layer.provide(
+          WebRouter.layer(site, { root, hydrate: true }).pipe(
+            Layer.provide(
+              Layer.mergeAll(PublicConfig.fromDocument(AppConfig), PublicConfig.fromDocument(FeatureFlags)),
+            ),
+            Layer.provide(
+              WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
+            ),
+          ),
+          headless,
+        ),
+      )
 
-    yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-origin]")?.textContent).toBe("eu:https://api.app.test"))
-    expect(root.querySelector("[data-origin]")?.getAttribute("data-beta")).toBe("true")
+      yield* Effect.promise(() =>
+        expect.poll(() => root.querySelector("[data-origin]")?.textContent).toBe("eu:https://api.app.test"),
+      )
+      expect(root.querySelector("[data-origin]")?.getAttribute("data-beta")).toBe("true")
 
-    yield* mounted.close
-    document.body.replaceChildren()
-  })))
+      yield* mounted.close
+      document.body.replaceChildren()
+    }),
+  ))
 
 it("ships public config on 404 client-only responses too", async () => {
   const home = Route.define({ id: "home", load: () => Effect.succeed("ok") })
@@ -118,9 +144,11 @@ it("fails with typed InvalidPublicConfig when missing or invalid against its Sch
   }
 
   // Invalid shape against Schema (`region: "mars"` is not in `"us" | "eu"`)
-  const badExit = await Effect.runPromiseExit(AppConfig.fromPayload({
-    config: { [AppConfig.key]: { apiOrigin: "https://api.test", region: "mars" } },
-  }))
+  const badExit = await Effect.runPromiseExit(
+    AppConfig.fromPayload({
+      config: { [AppConfig.key]: { apiOrigin: "https://api.test", region: "mars" } },
+    }),
+  )
   expect(Exit.isFailure(badExit)).toBe(true)
   if (Exit.isFailure(badExit)) {
     const err = badExit.cause.reasons[0]
@@ -138,5 +166,7 @@ it("round-trips public configuration through JSON, including bigint and null", a
   const { value } = await Effect.runPromise(Limits.encodeEffect(9007199254740993n))
   expect(value).toBe("9007199254740993")
   expect(await Effect.runPromise(Limits.fromPayload({ config: { [Limits.key]: value } }))).toBe(9007199254740993n)
-  expect(await Effect.runPromise(Optional.fromPayload({ config: { [Optional.key]: Optional.encode(null).value } }))).toBeNull()
+  expect(
+    await Effect.runPromise(Optional.fromPayload({ config: { [Optional.key]: Optional.encode(null).value } })),
+  ).toBeNull()
 })

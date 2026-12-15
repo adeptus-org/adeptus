@@ -9,7 +9,13 @@ export { Motion, MotionInput, MotionSchema, Side, Timing } from "../screen/page/
 export * as Page from "../dom/Page"
 export * as Form from "../dom/Form"
 export { InvalidPublicConfig, PublicConfig } from "./PublicConfig"
-export type { ConfigInput, ConfigSchema, ConfigServiceClass, EncodedPublicConfig, ReadDocumentOptions } from "./PublicConfig"
+export type {
+  ConfigInput,
+  ConfigSchema,
+  ConfigServiceClass,
+  EncodedPublicConfig,
+  ReadDocumentOptions,
+} from "./PublicConfig"
 export { ForeignViews, InvalidPages } from "../screen/page/Page"
 export { BrowserNavigation, CommitMode, NavigationUnsupported } from "../navigation/browser/BrowserMode"
 export { resubmit } from "../dom/view/ViewStatus"

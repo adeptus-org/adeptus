@@ -23,13 +23,14 @@ export class PlaygroundCatalog extends DurableObject<Env> {
     }
     return projectsApi(request, {
       read: () => this.ctx.storage.kv.get<Array<Stored>>("projects") ?? initialProjects(),
-      write: projects => this.ctx.storage.kv.put("projects", projects),
+      write: (projects) => this.ctx.storage.kv.put("projects", projects),
     })
   }
 }
 
 const cookieName = "__Host-playground"
-const identity = /(?:^|;\s*)__Host-playground=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(?:;|$)/
+const identity =
+  /(?:^|;\s*)__Host-playground=([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(?:;|$)/
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -38,7 +39,8 @@ export default {
     if (read && (url.pathname.startsWith("/assets/") || /\.[^/]+$/.test(url.pathname))) return env.ASSETS.fetch(request)
     if (!read) {
       const origin = request.headers.get("origin")
-      if (request.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== url.origin)) return new Response(null, { status: 403 })
+      if (request.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== url.origin))
+        return new Response(null, { status: 403 })
       if (request.method !== "POST") return new Response(null, { status: 405 })
     }
     const visitor = identity.exec(request.headers.get("cookie") ?? "")?.[1]
@@ -46,14 +48,19 @@ export default {
     const catalog = env.CATALOGS.getByName(id)
     // A Durable Object has no browser HTTP cache. Forward the request without RequestCache.
     const transport = (target: string, init?: RequestInit) =>
-      catalog.fetch(new Request(target, {
-        method: init?.method, headers: init?.headers, body: init?.body, signal: init?.signal,
-      }))
+      catalog.fetch(
+        new Request(target, {
+          method: init?.method,
+          headers: init?.headers,
+          body: init?.body,
+          signal: init?.signal,
+        }),
+      )
     let response: Response
     if (url.pathname.startsWith("/api/")) {
       response = await catalog.fetch(request)
     } else if (!read) {
-      response = await entryFor(transport).handleRequest(request) ?? new Response(null, { status: 405 })
+      response = (await entryFor(transport).handleRequest(request)) ?? new Response(null, { status: 405 })
     } else {
       const asset = await env.ASSETS.fetch(new URL("/index.html", url).href)
       if (!asset.ok) return new Response("HTML template unavailable", { status: 500 })

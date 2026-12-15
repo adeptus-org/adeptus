@@ -8,7 +8,7 @@ type Feed = Pick<Channel.PopoutCallbacks, "onTabsChanged" | "onHistory" | "onEve
 /** BroadcastChannel delivers each event in a separate task. A microtask per
  * message would repaint the whole timeline between two application fibers.
  * Keep recording immediately, then publish a bounded batch to the UI. */
-export const popoutFeed = Effect.fnUntraced(function*(
+export const popoutFeed = Effect.fnUntraced(function* (
   panel: Pick<Panel, "event" | "replaceEvents" | "snapshot" | "setTabs">,
   initialTabId?: string,
 ) {
@@ -23,7 +23,7 @@ export const popoutFeed = Effect.fnUntraced(function*(
     scheduled = undefined
     if (tabs !== undefined) panel.setTabs(...tabs)
     if (history) panel.replaceEvents(events)
-    else events.forEach(event => panel.event(event))
+    else events.forEach((event) => panel.event(event))
     if (snapshot !== undefined) panel.snapshot(snapshot)
     events = []
     history = false
@@ -34,7 +34,10 @@ export const popoutFeed = Effect.fnUntraced(function*(
     // Throttle from the first message so a busy stream cannot starve the panel.
     scheduled ??= run(Effect.delay(flush, "50 millis"))
   }
-  const replaceHistory = (list: ReadonlyArray<Journal.RouterEvent>, current: Inspector.RouterInspectionSnapshot | null) => {
+  const replaceHistory = (
+    list: ReadonlyArray<Journal.RouterEvent>,
+    current: Inspector.RouterInspectionSnapshot | null,
+  ) => {
     events = [...list]
     history = true
     snapshot = current ?? undefined
@@ -50,11 +53,11 @@ export const popoutFeed = Effect.fnUntraced(function*(
       replaceHistory(list, current)
       schedule()
     },
-    onEvent: event => {
+    onEvent: (event) => {
       events.push(event)
       schedule()
     },
-    onSnapshot: current => {
+    onSnapshot: (current) => {
       snapshot = current
       schedule()
     },

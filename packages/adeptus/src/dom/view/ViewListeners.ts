@@ -56,7 +56,15 @@ export interface Listeners<Rt extends AnyRoute> {
   readonly placing: MutableRef.MutableRef<Option.Option<Array<() => void>>>
 }
 
-const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set(), swaps: [], placing: MutableRef.make(Option.some<Array<() => void>>([])) })
+const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({
+  lifetime: new AbortController(),
+  updates: [],
+  pages: new Set(),
+  leaves: new Set(),
+  watches: new Set(),
+  swaps: [],
+  placing: MutableRef.make(Option.some<Array<() => void>>([])),
+})
 
 /** The view is in the document: what waited for it runs, and nothing waits again. */
 export const placed = <Rt extends AnyRoute>(own: Listeners<Rt>): void => {
@@ -87,7 +95,9 @@ export const end = <Rt extends AnyRoute>(views: Iterable<{ readonly own: Listene
  * failed mount ends what it subscribed to here, and nothing of it is told anything
  * afterwards.
  */
-export const mountWithListeners = <Rt extends AnyRoute, A>(mount: (own: Listeners<Rt>) => Result.Result<A, unknown>): Result.Result<A, unknown> => {
+export const mountWithListeners = <Rt extends AnyRoute, A>(
+  mount: (own: Listeners<Rt>) => Result.Result<A, unknown>,
+): Result.Result<A, unknown> => {
   const own = listeners<Rt>()
   return Result.mapError(mount(own), (error) => {
     own.lifetime.abort()

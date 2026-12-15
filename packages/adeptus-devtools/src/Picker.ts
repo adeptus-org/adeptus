@@ -23,7 +23,10 @@ const { sanitizeValue } = Inspect
 const describeElement = (el: Element): string => {
   const tag = el.tagName.toLowerCase()
   const id = Bool.match(el.id.length > 0, { onTrue: () => `#${el.id}`, onFalse: () => "" })
-  const cls = Array.from(el.classList).slice(0, 2).map((name) => `.${name}`).join("")
+  const cls = Array.from(el.classList)
+    .slice(0, 2)
+    .map((name) => `.${name}`)
+    .join("")
   return `${tag}${id}${cls}`
 }
 
@@ -57,178 +60,193 @@ export const resolveElement = (
   current: RouterInspectionSnapshot | null,
   events: ReadonlyArray<RouterEvent>,
   inspection?: Inspection,
-): PickedElementInfo | null => Option.getOrNull(Option.gen(function*() {
-  const snapshot = yield* Option.filter(Option.fromNullOr(current), () => root.contains(target))
-  const depth = outletDepth(root, target)
-  const level = yield* Arr.get(snapshot.levels, Math.min(depth, snapshot.levels.length - 1))
-  const buildSourceForLevel = (lvl: RouterInspectionSnapshot["levels"][number]): PickedLevelSource => {
-    const entry = snapshot.cache.find((c) => c.key === lvl.key)
-    const load = events.findLast((e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> =>
-      e._tag === "LoaderEnded" && e.key === lvl.key && e.route === lvl.routeId)
-    return {
-      routeId: lvl.routeId,
-      levelKind: lvl.kind,
-      key: lvl.key,
-      guarded: lvl.guarded,
-      serviceKeys: [...lvl.serviceKeys],
-      ...Option.match(Option.fromUndefinedOr(entry), {
-        onNone: () => ({}),
-        onSome: ({ stale, freshLeftMillis }) => ({ stale, freshLeftMillis }),
-      }),
-      builtFrom: entry?.builtFrom ?? [],
-      dependents: entry?.dependents ?? [],
-      ...Option.match(Option.fromUndefinedOr(load), {
-        onNone: () => ({}),
-        onSome: (last) => ({
-          lastLoadMillis: Math.round(last.millis),
-          lastLoadOrigin: last.origin ?? "client",
-          lastLoadSeq: last.seq,
-          blockedCommit: events.findLastIndex((e) => e._tag === "NavigationEnded") > events.lastIndexOf(last),
-        }),
-      }),
-    }
-  }
+): PickedElementInfo | null =>
+  Option.getOrNull(
+    Option.gen(function* () {
+      const snapshot = yield* Option.filter(Option.fromNullOr(current), () => root.contains(target))
+      const depth = outletDepth(root, target)
+      const level = yield* Arr.get(snapshot.levels, Math.min(depth, snapshot.levels.length - 1))
+      const buildSourceForLevel = (lvl: RouterInspectionSnapshot["levels"][number]): PickedLevelSource => {
+        const entry = snapshot.cache.find((c) => c.key === lvl.key)
+        const load = events.findLast(
+          (e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> =>
+            e._tag === "LoaderEnded" && e.key === lvl.key && e.route === lvl.routeId,
+        )
+        return {
+          routeId: lvl.routeId,
+          levelKind: lvl.kind,
+          key: lvl.key,
+          guarded: lvl.guarded,
+          serviceKeys: [...lvl.serviceKeys],
+          ...Option.match(Option.fromUndefinedOr(entry), {
+            onNone: () => ({}),
+            onSome: ({ stale, freshLeftMillis }) => ({ stale, freshLeftMillis }),
+          }),
+          builtFrom: entry?.builtFrom ?? [],
+          dependents: entry?.dependents ?? [],
+          ...Option.match(Option.fromUndefinedOr(load), {
+            onNone: () => ({}),
+            onSome: (last) => ({
+              lastLoadMillis: Math.round(last.millis),
+              lastLoadOrigin: last.origin ?? "client",
+              lastLoadSeq: last.seq,
+              blockedCommit: events.findLastIndex((e) => e._tag === "NavigationEnded") > events.lastIndexOf(last),
+            }),
+          }),
+        }
+      }
 
-  const domInsp: ResolvedDomInspection = inspection?.inspectElement(root, target) ?? {
-    component: Option.none(), ref: Option.none(), region: Option.none(), screen: Option.none(),
-    template: Option.none(), regions: [], ancestors: [],
-  }
-  const screenRouteId = Option.match(domInsp.screen, { onNone: () => null, onSome: (s) => s.getRouteId() })
-  const toTemplateInfo = (tpl: Inspect.TemplateHandle) => ({
-    handleId: tpl.id,
-    routeId: tpl.routeId,
-    data: sanitizeValue(tpl.getData()),
-    originalData: sanitizeValue(tpl.getOriginalData()),
-    hasDataOverride: tpl.hasDataOverride(),
-    params: sanitizeValue(tpl.getParams()),
-    search: sanitizeValue(tpl.getSearch()),
-  })
-  const toComponentInfo = (cmp: Inspect.ComponentHandle) => {
-    const rawFollows = cmp.getFollows()
-    const follows: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(rawFollows)) {
-      follows[k] = sanitizeValue(v)
-    }
-    return {
-      handleId: cmp.id,
-      ...(cmp.identity && { identity: cmp.identity }),
-      uses: [...cmp.uses],
-      props: sanitizeValue(cmp.getProps()),
-      originalProps: sanitizeValue(cmp.getOriginalProps()),
-      hasPropOverride: cmp.hasPropOverride(),
-      follows,
-    }
-  }
-  const template = Option.match(domInsp.template, {
-    onNone: () => ({}),
-    onSome: (tpl) => ({ template: toTemplateInfo(tpl) }),
-  })
-  const component = Option.match(domInsp.component, {
-    onNone: () => ({}),
-    onSome: (cmp) => ({ component: toComponentInfo(cmp) }),
-  })
-  const ref = Option.match(domInsp.ref, {
-    onNone: () => ({}),
-    onSome: (r) => ({
-      ref: {
-        handleId: r.id,
-        capture: sanitizeValue(r.capture),
-        active: r.isActive(),
-      },
-    }),
-  })
-  const toRegionInfo = (reg: RegionHandle) => {
-    const hidden = reg.element.getClientRects().length === 0
-    return {
-      handleId: reg.id,
-      regionId: reg.regionId,
-      name: reg.name,
-      realState: reg.getRealState(),
-      override: reg.getOverride(),
-      ...(hidden && { hidden }),
-    }
-  }
-  const region = Option.match(domInsp.region, {
-    onNone: () => ({}),
-    onSome: (reg) => ({ region: toRegionInfo(reg) }),
-  })
-  const regions = domInsp.regions.length > 0 && { regions: domInsp.regions.map(toRegionInfo) }
-  const screen = Option.match(domInsp.screen, {
-    onNone: () => ({}),
-    onSome: (scr) => ({
-      screen: {
-        handleId: scr.id,
-        routeId: scr.getRouteId(),
-        realScreen: scr.getRealScreen(),
-        override: scr.getOverride(),
-      },
-    }),
-  })
-
-  // Build outer-to-inner ancestor tree matching 11-popout-element-xray.png
-  const ancestors: Array<PickedAncestor> = domInsp.ancestors.map((anc) =>
-    Match.valueTags(anc, {
-      Template: ({ handle, regions: ownRegs }): PickedAncestor => {
-        const matchedLevel = snapshot.levels.find((l) => l.routeId === handle.routeId)
-        const details = Option.match(Option.fromUndefinedOr(matchedLevel), {
-          onNone: () => ({}),
-          onSome: (level) => {
-            const key = parseReadableKey(level.key)
-            return { hint: [key.name, ...key.chips.slice(0, 1)].join(" · "), source: buildSourceForLevel(level) }
+      const domInsp: ResolvedDomInspection = inspection?.inspectElement(root, target) ?? {
+        component: Option.none(),
+        ref: Option.none(),
+        region: Option.none(),
+        screen: Option.none(),
+        template: Option.none(),
+        regions: [],
+        ancestors: [],
+      }
+      const screenRouteId = Option.match(domInsp.screen, { onNone: () => null, onSome: (s) => s.getRouteId() })
+      const toTemplateInfo = (tpl: Inspect.TemplateHandle) => ({
+        handleId: tpl.id,
+        routeId: tpl.routeId,
+        data: sanitizeValue(tpl.getData()),
+        originalData: sanitizeValue(tpl.getOriginalData()),
+        hasDataOverride: tpl.hasDataOverride(),
+        params: sanitizeValue(tpl.getParams()),
+        search: sanitizeValue(tpl.getSearch()),
+      })
+      const toComponentInfo = (cmp: Inspect.ComponentHandle) => {
+        const rawFollows = cmp.getFollows()
+        const follows: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(rawFollows)) {
+          follows[k] = sanitizeValue(v)
+        }
+        return {
+          handleId: cmp.id,
+          ...(cmp.identity && { identity: cmp.identity }),
+          uses: [...cmp.uses],
+          props: sanitizeValue(cmp.getProps()),
+          originalProps: sanitizeValue(cmp.getOriginalProps()),
+          hasPropOverride: cmp.hasPropOverride(),
+          follows,
+        }
+      }
+      const template = Option.match(domInsp.template, {
+        onNone: () => ({}),
+        onSome: (tpl) => ({ template: toTemplateInfo(tpl) }),
+      })
+      const component = Option.match(domInsp.component, {
+        onNone: () => ({}),
+        onSome: (cmp) => ({ component: toComponentInfo(cmp) }),
+      })
+      const ref = Option.match(domInsp.ref, {
+        onNone: () => ({}),
+        onSome: (r) => ({
+          ref: {
+            handleId: r.id,
+            capture: sanitizeValue(r.capture),
+            active: r.isActive(),
           },
-        })
+        }),
+      })
+      const toRegionInfo = (reg: RegionHandle) => {
+        const hidden = reg.element.getClientRects().length === 0
         return {
-          id: handle.id,
-          kind: matchedLevel?.kind ?? "template",
-          label: handle.routeId,
-          ownsScreen: handle.routeId === screenRouteId,
-          ...details,
-          template: toTemplateInfo(handle),
-          regions: ownRegs.map(toRegionInfo),
+          handleId: reg.id,
+          regionId: reg.regionId,
+          name: reg.name,
+          realState: reg.getRealState(),
+          override: reg.getOverride(),
+          ...(hidden && { hidden }),
         }
-      },
-      Region: ({ handle }): PickedAncestor => ({
-        id: handle.id,
-        kind: "stream",
-        label: handle.name,
-        hint: handle.getRealState(),
-        ownsScreen: false,
-        regions: [toRegionInfo(handle)],
-      }),
-      Component: ({ handle }): PickedAncestor => {
-        const cmpInfo = toComponentInfo(handle)
-        const propKeys = Option.match(Option.liftPredicate(cmpInfo.props, Predicate.isObject), {
-          onNone: () => [],
-          onSome: (props) => Object.keys(props).slice(0, 2).map((k) => `prop.${k}`),
-        })
-        const followKeys = Object.keys(cmpInfo.follows).slice(0, 2).map((k) => `ref.${k}`)
-        const hintParts = [...propKeys, ...followKeys]
-        return {
-          id: handle.id,
-          kind: "component",
-          label: handle.name || describeElement(handle.element),
-          ...(hintParts.length > 0 && { hint: hintParts.join(", ") }),
-          ownsScreen: false,
-          component: cmpInfo,
-          regions: [],
-        }
-      },
+      }
+      const region = Option.match(domInsp.region, {
+        onNone: () => ({}),
+        onSome: (reg) => ({ region: toRegionInfo(reg) }),
+      })
+      const regions = domInsp.regions.length > 0 && { regions: domInsp.regions.map(toRegionInfo) }
+      const screen = Option.match(domInsp.screen, {
+        onNone: () => ({}),
+        onSome: (scr) => ({
+          screen: {
+            handleId: scr.id,
+            routeId: scr.getRouteId(),
+            realScreen: scr.getRealScreen(),
+            override: scr.getOverride(),
+          },
+        }),
+      })
+
+      // Build outer-to-inner ancestor tree matching 11-popout-element-xray.png
+      const ancestors: Array<PickedAncestor> = domInsp.ancestors.map((anc) =>
+        Match.valueTags(anc, {
+          Template: ({ handle, regions: ownRegs }): PickedAncestor => {
+            const matchedLevel = snapshot.levels.find((l) => l.routeId === handle.routeId)
+            const details = Option.match(Option.fromUndefinedOr(matchedLevel), {
+              onNone: () => ({}),
+              onSome: (level) => {
+                const key = parseReadableKey(level.key)
+                return { hint: [key.name, ...key.chips.slice(0, 1)].join(" · "), source: buildSourceForLevel(level) }
+              },
+            })
+            return {
+              id: handle.id,
+              kind: matchedLevel?.kind ?? "template",
+              label: handle.routeId,
+              ownsScreen: handle.routeId === screenRouteId,
+              ...details,
+              template: toTemplateInfo(handle),
+              regions: ownRegs.map(toRegionInfo),
+            }
+          },
+          Region: ({ handle }): PickedAncestor => ({
+            id: handle.id,
+            kind: "stream",
+            label: handle.name,
+            hint: handle.getRealState(),
+            ownsScreen: false,
+            regions: [toRegionInfo(handle)],
+          }),
+          Component: ({ handle }): PickedAncestor => {
+            const cmpInfo = toComponentInfo(handle)
+            const propKeys = Option.match(Option.liftPredicate(cmpInfo.props, Predicate.isObject), {
+              onNone: () => [],
+              onSome: (props) =>
+                Object.keys(props)
+                  .slice(0, 2)
+                  .map((k) => `prop.${k}`),
+            })
+            const followKeys = Object.keys(cmpInfo.follows)
+              .slice(0, 2)
+              .map((k) => `ref.${k}`)
+            const hintParts = [...propKeys, ...followKeys]
+            return {
+              id: handle.id,
+              kind: "component",
+              label: handle.name || describeElement(handle.element),
+              ...(hintParts.length > 0 && { hint: hintParts.join(", ") }),
+              ownsScreen: false,
+              component: cmpInfo,
+              regions: [],
+            }
+          },
+        }),
+      )
+
+      return {
+        selector: describeElement(target),
+        tagName: target.tagName.toLowerCase(),
+        ...buildSourceForLevel(level),
+        ...template,
+        ...component,
+        ...ref,
+        ...region,
+        ...regions,
+        ...screen,
+        ...(ancestors.length > 0 && { ancestors }),
+      }
     }),
   )
-
-  return {
-    selector: describeElement(target),
-    tagName: target.tagName.toLowerCase(),
-    ...buildSourceForLevel(level),
-    ...template,
-    ...component,
-    ...ref,
-    ...region,
-    ...regions,
-    ...screen,
-    ...(ancestors.length > 0 && { ancestors }),
-  }
-}))
 
 /**
  * What the picker reads as the pointer moves, where it looks, and what it calls when a
@@ -292,7 +310,8 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
         tip.style.left = `${left}px`
         tip.style.top = `${top}px`
         const origin = Bool.match(info.lastLoadOrigin === "server", {
-          onTrue: () => ({ name: "SSR", className: "s" }), onFalse: () => ({ name: "client", className: "m" }),
+          onTrue: () => ({ name: "SSR", className: "s" }),
+          onFalse: () => ({ name: "client", className: "m" }),
         })
         const timing = Option.match(Option.fromUndefinedOr(info.lastLoadMillis), {
           onNone: () => "",
@@ -340,7 +359,7 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
             // template data and live subscriptions until the actual pick.
             const { snapshot, events } = read()
             const info = resolveElement(root, element, snapshot, events)
-            return Option.map(Option.fromNullOr(info), info => showTip(info, rect))
+            return Option.map(Option.fromNullOr(info), (info) => showTip(info, rect))
           },
         })
         if (Option.isNone(preview)) tip.style.display = "none"
@@ -349,13 +368,15 @@ export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.
       const onClick = (e: MouseEvent) => {
         // Click targets work across windows, touch and keyboard activation.
         // A previous pointermove may refer to a completely different node.
-        const target = Option.liftPredicate(e.target, (node): node is Element =>
-          node !== null && "nodeType" in node && node.nodeType === 1)
-        if (!Option.exists(target, node => !!node.closest("[data-adeptus-devtools]"))) {
+        const target = Option.liftPredicate(
+          e.target,
+          (node): node is Element => node !== null && "nodeType" in node && node.nodeType === 1,
+        )
+        if (!Option.exists(target, (node) => !!node.closest("[data-adeptus-devtools]"))) {
           e.preventDefault()
           e.stopPropagation()
-          const picked = Option.gen(function*() {
-            const element = yield* Option.filter(target, node => root.contains(node))
+          const picked = Option.gen(function* () {
+            const element = yield* Option.filter(target, (node) => root.contains(node))
             const { snapshot, events } = read()
             const info = yield* Option.fromNullOr(resolveElement(root, element, snapshot, events, options.inspection))
             return { info, element }

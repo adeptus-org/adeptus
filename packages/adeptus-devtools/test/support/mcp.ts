@@ -17,7 +17,10 @@ export const messages = async (response: Response): Promise<ReadonlyArray<unknow
   const text = await response.text()
   if (text === "") return []
   if (!response.headers.get("content-type")?.includes("text/event-stream")) return [JSON.parse(text)]
-  return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)))
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)))
 }
 
 /** An MCP client over the endpoint's web handler, with no HTTP server in between. */
@@ -26,25 +29,31 @@ export const connect = async (sessions: BridgeSessions, protocolVersion = "2025-
   let session: string | undefined
   let id = 0
   const post = (body: unknown, headers: Record<string, string> = {}) =>
-    handler(new Request(`http://localhost${BRIDGE_PATHS.mcp}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        ...(session !== undefined && { "mcp-session-id": session, "mcp-protocol-version": protocolVersion }),
-        ...headers,
-      },
-      body: JSON.stringify(body),
-    }))
+    handler(
+      new Request(`http://localhost${BRIDGE_PATHS.mcp}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(session !== undefined && { "mcp-session-id": session, "mcp-protocol-version": protocolVersion }),
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      }),
+    )
   const initialized = await post({
-    jsonrpc: "2.0", id: ++id, method: "initialize",
+    jsonrpc: "2.0",
+    id: ++id,
+    method: "initialize",
     params: { protocolVersion, capabilities: {}, clientInfo: { name: "test", version: "1" } },
   })
   session = initialized.headers.get("mcp-session-id") ?? undefined
   const [hello] = await messages(initialized)
   await post({ jsonrpc: "2.0", method: "notifications/initialized" })
   const rpc = async (method: string, params?: unknown) => {
-    const [reply] = await messages(await post({ jsonrpc: "2.0", id: ++id, method, ...(params !== undefined && { params }) }))
+    const [reply] = await messages(
+      await post({ jsonrpc: "2.0", id: ++id, method, ...(params !== undefined && { params }) }),
+    )
     return reply
   }
   /** Calls a tool, checks whether it failed as expected, and parses its JSON text. */

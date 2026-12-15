@@ -3,9 +3,15 @@ import type { ViteDevServer } from "vite"
 
 /** What the plugin asks of `@adeptus/devtools/vite`: its bridge to attach to the dev server. */
 const BridgeModule = /*#__PURE__*/ Schema.Struct({
-  attachDevtoolsBridge: /*#__PURE__*/ Schema.declare<(server: ViteDevServer, options: { readonly headless?: { readonly token: string } | undefined }) => unknown>(
-    (value): value is (server: ViteDevServer, options: { readonly headless?: { readonly token: string } | undefined }) => unknown =>
-      Predicate.isFunction(value),
+  attachDevtoolsBridge: /*#__PURE__*/ Schema.declare<
+    (server: ViteDevServer, options: { readonly headless?: { readonly token: string } | undefined }) => unknown
+  >(
+    (
+      value,
+    ): value is (
+      server: ViteDevServer,
+      options: { readonly headless?: { readonly token: string } | undefined },
+    ) => unknown => Predicate.isFunction(value),
   ),
 })
 export type BridgeModule = typeof BridgeModule.Type

@@ -81,9 +81,15 @@ export const Title = Query.define("trails/Title", {
         table: {
           headers: ["Delivery mode", "How the server and browser handle it"],
           rows: [
-            ["`\"auto\"` (default)", "Streams on the server and hydrates in the browser; if the response says `no-store`, the browser fetches its own copy."],
-            ["`\"client\"`", "Skips the server read entirely and loads the resource in the browser."],
-            ["`\"hydrate-no-store\"`", "Embeds a `no-store` answer in the initial private HTML for the first render without saving it in cache or history."],
+            [
+              '`"auto"` (default)',
+              "Streams on the server and hydrates in the browser; if the response says `no-store`, the browser fetches its own copy.",
+            ],
+            ['`"client"`', "Skips the server read entirely and loads the resource in the browser."],
+            [
+              '`"hydrate-no-store"`',
+              "Embeds a `no-store` answer in the initial private HTML for the first render without saving it in cache or history.",
+            ],
           ],
         },
         callout: {
@@ -217,9 +223,18 @@ curl -NsS http://localhost:5174/`,
             ["Document: a guard or load redirects", "`302` with `Location`"],
             ["Document: a load fails", "`500`, or the page's `errorStatus` for a declared error"],
             ["Document: the first screen takes longer than `firstScreenTimeout` (30 s)", "`504`"],
-            ["Query endpoint: success / missing or bad `args` / declared error / refused by `authorize`", "`200` / `400` / `422` (or `queryStatus`) / `403`"],
-            ["Form action, native: saved / invalid / refused / another origin / too large", "`303` / `422` / `422` or the binding's `errorStatus` / `403` / `413`"],
-            ["Form action, enhanced: saved / invalid or refused", "`200` with the result and an optional `Location` / `422` with the failure"],
+            [
+              "Query endpoint: success / missing or bad `args` / declared error / refused by `authorize`",
+              "`200` / `400` / `422` (or `queryStatus`) / `403`",
+            ],
+            [
+              "Form action, native: saved / invalid / refused / another origin / too large",
+              "`303` / `422` / `422` or the binding's `errorStatus` / `403` / `413`",
+            ],
+            [
+              "Form action, enhanced: saved / invalid or refused",
+              "`200` with the result and an optional `Location` / `422` with the failure",
+            ],
           ],
         },
       },
@@ -233,7 +248,7 @@ curl -NsS http://localhost:5174/`,
         id: "public-cache",
         subsection: true,
         title: "Cache public documents",
-        body: "Documents are `private, no-store` by default, because they can hold a reader's data. A page that is the same for everyone can say otherwise with the `headers` option: `headers: () => ({ \"cache-control\": \"public, max-age=60\" })`. The server still sends `private, no-store` when the render read a `no-store` answer or set a cookie, and logs a warning. Browsers may keep `no-store` pages out of their back/forward cache; the router restores its own screens from the store or from `persist` either way.",
+        body: 'Documents are `private, no-store` by default, because they can hold a reader\'s data. A page that is the same for everyone can say otherwise with the `headers` option: `headers: () => ({ "cache-control": "public, max-age=60" })`. The server still sends `private, no-store` when the render read a `no-store` answer or set a cookie, and logs a warning. Browsers may keep `no-store` pages out of their back/forward cache; the router restores its own screens from the store or from `persist` either way.',
       },
     ],
   },
@@ -286,7 +301,7 @@ export const titleEndpoint = Query.endpoint(Title, {
       {
         id: "verify-the-endpoint",
         title: "Check the request boundary",
-        body: "Restart the dev server on port 5174 and probe the endpoint with `curl`. A valid call returns the JSON string `\"Trail notes\"`, missing `args` returns HTTP 400, and an unknown path under `/_data` returns 404. Then open `/map` in your browser, open the Network panel, and click **Back to notes** to watch the client fetch `/_data/title` on demand.",
+        body: 'Restart the dev server on port 5174 and probe the endpoint with `curl`. A valid call returns the JSON string `"Trail notes"`, missing `args` returns HTTP 400, and an unknown path under `/_data` returns 404. Then open `/map` in your browser, open the Network panel, and click **Back to notes** to watch the client fetch `/_data/title` on demand.',
         file: "Terminal",
         code: `curl -i 'http://localhost:5174/_data/title?args=%7B%7D'
 curl -i http://localhost:5174/_data/title
@@ -463,7 +478,7 @@ curl -i http://127.0.0.1:3000/missing`,
       {
         id: "static-hosts",
         title: "Publish static documents",
-        body: "For a known set of public pages, set `output: \"static\"` in the [starter config](/docs/quick-start#add-an-outlet), run `npm run build`, and publish `dist/`. For dynamic paths, export `pagePaths` from `src/app.ts`. Use the same collection for the links and the generated documents. The static template already does this. When upgrading from a fixed `prerender` list, remove that option from the Vite config so it no longer overrides `pagePaths`. Static HTML ships without client JavaScript by default. Set `hydrate: true` for browser interactions. Dynamic sessions, actions, per-request nonces, and HTTP endpoints need a live runtime.\n\nFor a custom pipeline, see `examples/docs/prerender.mjs`. This site calls `render` for each path, checks HTTP status, and writes the HTML files alongside a `404.html`. From the repo root you can run `npm run build:docs` followed by `npm run preview:docs`.",
+        body: 'For a known set of public pages, set `output: "static"` in the [starter config](/docs/quick-start#add-an-outlet), run `npm run build`, and publish `dist/`. For dynamic paths, export `pagePaths` from `src/app.ts`. Use the same collection for the links and the generated documents. The static template already does this. When upgrading from a fixed `prerender` list, remove that option from the Vite config so it no longer overrides `pagePaths`. Static HTML ships without client JavaScript by default. Set `hydrate: true` for browser interactions. Dynamic sessions, actions, per-request nonces, and HTTP endpoints need a live runtime.\n\nFor a custom pipeline, see `examples/docs/prerender.mjs`. This site calls `render` for each path, checks HTTP status, and writes the HTML files alongside a `404.html`. From the repo root you can run `npm run build:docs` followed by `npm run preview:docs`.',
         file: "src/app.ts · static template",
         code: `export const pagePaths = [
   app.href(home),
@@ -473,7 +488,7 @@ curl -i http://127.0.0.1:3000/missing`,
       {
         id: "spa",
         title: "Choose a browser-only build",
-        body: "In the starter use `adeptus({ output: \"spa\" })` and publish `dist/` with a fallback to `index.html` for document paths. Route API paths and static assets before your SPA fallback. If you maintain your own browser entry, call `start` without `hydrate`. With a custom build pipeline, `routerPlugin({ ssr: false })` can still serve local API routes during development.",
+        body: 'In the starter use `adeptus({ output: "spa" })` and publish `dist/` with a fallback to `index.html` for document paths. Route API paths and static assets before your SPA fallback. If you maintain your own browser entry, call `start` without `hydrate`. With a custom build pipeline, `routerPlugin({ ssr: false })` can still serve local API routes during development.',
       },
     ],
   },
@@ -489,7 +504,7 @@ curl -i http://127.0.0.1:3000/missing`,
       {
         id: "test-urls",
         title: "Test URLs without loading data",
-        body: "Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. A route without an `id` is named by its full path pattern, so the map's `routeId` is `\"/map\"`. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.",
+        body: 'Using the app from [Server rendering](/docs/server-rendering), create a `test/` folder and start by testing your route tree directly. `app.tree.match` decodes paths and search schemas without touching guards or loaders, and running it with `Effect.runPromise` works for async codecs too. A route without an `id` is named by its full path pattern, so the map\'s `routeId` is `"/map"`. When a route has typed params or search fields, add a test for bad input and assert `Invalid`.',
         file: "test/routes.test.ts",
         code: `import { Effect } from "effect"
 import { expect, test } from "vite-plus/test"

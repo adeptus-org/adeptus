@@ -18,5 +18,6 @@ export const dom = <Props>(draw: Draw<Props>): DomView<Props> => ({ _tag: "DomVi
  * @category Views
  */
 export const described = <Props, Description>(
-  family: RendererFamily, describe: (page: Props) => Description,
+  family: RendererFamily,
+  describe: (page: Props) => Description,
 ): DescribedView<Props, Description> => ({ _tag: "DescribedView", family, describe })

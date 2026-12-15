@@ -3,7 +3,12 @@ import type { LateEntry } from "../../core/ServerPayload"
 import type { ResourceState } from "../../core/route/Route"
 import { escapeAttribute } from "../../renderer/Html"
 import {
-  applyPatchScript, endQueueScript, lateQueueScript, patchQueueScript, PAYLOAD_ID, takeEntryScript,
+  applyPatchScript,
+  endQueueScript,
+  lateQueueScript,
+  patchQueueScript,
+  PAYLOAD_ID,
+  takeEntryScript,
 } from "../../screen/Transport"
 import { serializeLate } from "./RenderPayload"
 
@@ -28,8 +33,10 @@ const nonceAttribute = (nonce: string | undefined) =>
 export const initial = (payload: string, tail: Tail, nonce?: string) => {
   const attr = nonceAttribute(nonce)
   const code = tailScripts[tail]
-  return (code && `<script${attr}>${code}</script>`) +
+  return (
+    (code && `<script${attr}>${code}</script>`) +
     `<script type="application/json" id="${PAYLOAD_ID}"${attr}>${payload}</script>`
+  )
 }
 
 /** The same bootstrap in a shell drawn through a server DOM. */
@@ -48,10 +55,11 @@ export const appendInitial = (document: Document, payload: string, tail: Tail, n
   document.body.append(data)
 }
 
-export const end = (tail: Tail, nonce?: string) => Bool.match(tail === "None", {
-  onTrue: () => "",
-  onFalse: () => `<script${nonceAttribute(nonce)}>${endQueueScript}</script>`,
-})
+export const end = (tail: Tail, nonce?: string) =>
+  Bool.match(tail === "None", {
+    onTrue: () => "",
+    onFalse: () => `<script${nonceAttribute(nonce)}>${endQueueScript}</script>`,
+  })
 
 /** Every patch precedes the data that wakes its readers. Only JSON and
  * attributes carry dynamic values. The executable scripts are constant. */

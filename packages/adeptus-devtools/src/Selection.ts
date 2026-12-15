@@ -36,9 +36,14 @@ export interface SelectionShape {
 }
 
 const setChanged = <A>(ref: SubscriptionRef.SubscriptionRef<A>, value: A) =>
-  Effect.asVoid(Effect.when(SubscriptionRef.set(ref, value), Effect.map(SubscriptionRef.get(ref), current => current !== value)))
+  Effect.asVoid(
+    Effect.when(
+      SubscriptionRef.set(ref, value),
+      Effect.map(SubscriptionRef.get(ref), (current) => current !== value),
+    ),
+  )
 
-const make = Effect.gen(function*() {
+const make = Effect.gen(function* () {
   const store = yield* DevtoolsStore
   const { travelling } = yield* Timeline
   const picked = yield* SubscriptionRef.make<ChannelProtocol.PickedElementInfo | null>(null)
@@ -56,7 +61,7 @@ const make = Effect.gen(function*() {
     mode: store.mode,
   })
 
-  const setPicked = Effect.fnUntraced(function*(info: ChannelProtocol.PickedElementInfo | null) {
+  const setPicked = Effect.fnUntraced(function* (info: ChannelProtocol.PickedElementInfo | null) {
     yield* renderStates.update(info)
     yield* SubscriptionRef.set(picked, info)
     yield* SubscriptionRef.set(picking, false)
@@ -67,7 +72,7 @@ const make = Effect.gen(function*() {
     } else store.inspectorTabs.instance.api.setValue("event")
   })
 
-  const setInspectionTools = Effect.fnUntraced(function*(tools: InspectionTools) {
+  const setInspectionTools = Effect.fnUntraced(function* (tools: InspectionTools) {
     yield* setChanged(picking, tools.picking)
     yield* setChanged(xrayActive, tools.xray)
   })

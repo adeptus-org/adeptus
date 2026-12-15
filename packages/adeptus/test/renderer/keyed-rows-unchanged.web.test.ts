@@ -13,7 +13,11 @@ interface Row {
   readonly id: number
   readonly label: string
 }
-const route = Route.define({ id: "rows", dataSchema: Schema.Array(Schema.Struct({ id: Schema.Number, label: Schema.String })), load: () => Effect.succeed([]) })
+const route = Route.define({
+  id: "rows",
+  dataSchema: Schema.Array(Schema.Struct({ id: Schema.Number, label: Schema.String })),
+  load: () => Effect.succeed([]),
+})
 type Props = ReadyProps<typeof route>
 
 const fixture = (data: ReadonlyArray<Row>) => {
@@ -21,13 +25,33 @@ const fixture = (data: ReadonlyArray<Row>) => {
   const url = new URL("https://fixture.test/")
   let update: Parameters<Props["onUpdate"]>[0] = () => {}
   const props: Props = {
-    data, params: {}, search: {}, document, url, services: Context.empty(), signal: controller.signal,
+    data,
+    params: {},
+    search: {},
+    document,
+    url,
+    services: Context.empty(),
+    signal: controller.signal,
     resources: {},
-    routeId: route.id, dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
-    href: () => "/", onUpdate: (listener) => { update = listener },
-    linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(),
-    actionState: () => {}, submitState: () => {}, onPage: () => {}, beforePage: () => {}, retryResource: () => {},
-    run: (effect) => void Effect.runFork(effect, { signal: controller.signal }), follow: () => {},
+    routeId: route.id,
+    dataKey: route.cacheKey({ params: {}, url }),
+    under: { routeId: route.id, href: "/", params: {} },
+    href: () => "/",
+    onUpdate: (listener) => {
+      update = listener
+    },
+    linkState: () => {},
+    navigate: () => {},
+    back: () => {},
+    forward: () => {},
+    urlAt: () => Option.none(),
+    actionState: () => {},
+    submitState: () => {},
+    onPage: () => {},
+    beforePage: () => {},
+    retryResource: () => {},
+    run: (effect) => void Effect.runFork(effect, { signal: controller.signal }),
+    follow: () => {},
     store: { update: () => {}, invalidate: () => {} },
   }
   const host = document.createElement("main")
@@ -38,24 +62,32 @@ const fixture = (data: ReadonlyArray<Row>) => {
   })
   return {
     host,
-    mount: (view: Page.TemplateView<Props, unknown, unknown>) => host.append(renderer.mount(view, props, Option.none())),
+    mount: (view: Page.TemplateView<Props, unknown, unknown>) =>
+      host.append(renderer.mount(view, props, Option.none())),
     redraw: (next: ReadonlyArray<Row>) => update({ ...props, data: next }),
   }
 }
 
-const rowsOf = (count: number): ReadonlyArray<Row> => Array.from({ length: count }, (_, id) => ({ id, label: `Row ${id}` }))
+const rowsOf = (count: number): ReadonlyArray<Row> =>
+  Array.from({ length: count }, (_, id) => ({ id, label: `Row ${id}` }))
 /** Every tenth row given anew, the rest the very same objects. */
 const everyTenth = (rows: ReadonlyArray<Row>, mark: string) =>
-  rows.map((row) => row.id % 10 === 0 ? { ...row, label: `${row.label} ${mark}` } : row)
+  rows.map((row) => (row.id % 10 === 0 ? { ...row, label: `${row.label} ${mark}` } : row))
 
 const table = () => {
   let drawn = 0
   const RowView = Page.component({ uses: {} }, ({ row }: { row: Row }, _, ui) => {
     drawn++
-    return ui.el("tr", { class: "row" }, ui.el("td", {}, String(row.id)), ui.el("td", {}, ui.el("a", { href: `#${row.id}` }, row.label)))
+    return ui.el(
+      "tr",
+      { class: "row" },
+      ui.el("td", {}, String(row.id)),
+      ui.el("td", {}, ui.el("a", { href: `#${row.id}` }, row.label)),
+    )
   })
   const view = Page.template(route, (page, ui) =>
-    ui.el("table", {}, ui.el("tbody", {}, ...page.data.map((row) => RowView(ui, { key: row.id, row })))))
+    ui.el("table", {}, ui.el("tbody", {}, ...page.data.map((row) => RowView(ui, { key: row.id, row })))),
+  )
   return { view, drawn: () => drawn }
 }
 
@@ -68,7 +100,9 @@ it("draws again only the rows given anew, and leaves the others' elements alone"
   const before = Array.from(page.host.querySelectorAll("tr"))
   const next = everyTenth(rows, "updated")
   const writes: Array<string> = []
-  const observer = new MutationObserver((records) => { for (const record of records) writes.push(record.type) })
+  const observer = new MutationObserver((records) => {
+    for (const record of records) writes.push(record.type)
+  })
   observer.observe(page.host, { subtree: true, childList: true, attributes: true, characterData: true })
   page.redraw(next)
   expect(drawn()).toBe(1_100)
@@ -82,16 +116,24 @@ it("keeps what a kept row's own components drew since, and draws a row given ane
   const rows = rowsOf(3)
   const page = fixture(rows)
   const Counter = Page.component({ state: () => 0 }, (_props: {}, _services, ui) =>
-    ui.el("button", { type: "button", on: { click: () => ui.state.update((n) => n + 1) } }, String(ui.state.value)))
+    ui.el("button", { type: "button", on: { click: () => ui.state.update((n) => n + 1) } }, String(ui.state.value)),
+  )
   const RowView = Page.component({ uses: {} }, ({ row }: { row: Row }, _, ui) =>
-    ui.el("li", {}, ui.el("span", {}, row.label), Counter(ui, {})))
-  page.mount(Page.template(route, (p, ui) => ui.el("ul", {}, ...p.data.map((row) => RowView(ui, { key: row.id, row })))))
+    ui.el("li", {}, ui.el("span", {}, row.label), Counter(ui, {})),
+  )
+  page.mount(
+    Page.template(route, (p, ui) => ui.el("ul", {}, ...p.data.map((row) => RowView(ui, { key: row.id, row })))),
+  )
   const buttons = () => Array.from(page.host.querySelectorAll("button"), (button) => button.textContent)
   page.host.querySelectorAll("button")[1]?.click()
   await expect.poll(buttons).toEqual(["0", "1", "0"])
-  page.redraw(rows.map((row) => row.id === 2 ? { ...row, label: "renamed" } : row))
+  page.redraw(rows.map((row) => (row.id === 2 ? { ...row, label: "renamed" } : row)))
   expect(buttons()).toEqual(["0", "1", "0"])
-  expect(Array.from(page.host.querySelectorAll("span"), (span) => span.textContent)).toEqual(["Row 0", "Row 1", "renamed"])
+  expect(Array.from(page.host.querySelectorAll("span"), (span) => span.textContent)).toEqual([
+    "Row 0",
+    "Row 1",
+    "renamed",
+  ])
 })
 
 it("updates a tenth of a thousand rows in well under the time it takes to draw them all", { timeout: 60_000 }, () => {
@@ -102,7 +144,10 @@ it("updates a tenth of a thousand rows in well under the time it takes to draw t
     const { view } = table()
     page.mount(view)
     // Every row given anew: what a list whose inputs all changed costs.
-    const all = timedRedraw(rows.map((row) => ({ ...row, label: `${row.label} all ${run}` })), page)
+    const all = timedRedraw(
+      rows.map((row) => ({ ...row, label: `${row.label} all ${run}` })),
+      page,
+    )
     const first = rows.map((row) => ({ ...row }))
     page.redraw(first)
     const tenth = timedRedraw(everyTenth(first, `tenth ${run}`), page)

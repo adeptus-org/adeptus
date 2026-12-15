@@ -18,7 +18,7 @@ const install = ["install", "--prefer-offline", "--no-fund", "--no-audit"]
 // script with the environment a user's shell would give it.
 const shell = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_ENV"))
 const npm = (cwd, ...args) => npmSync(args, { cwd, stdio: "inherit", env: shell() })
-const text = file => readFile(file, "utf8")
+const text = (file) => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.
 const clientBudget = 149_600
@@ -32,8 +32,8 @@ async function exercise(project, template, mode) {
   const page = await browser.newPage({ javaScriptEnabled: !site })
   page.setDefaultTimeout(15_000)
   const errors = []
-  page.on("pageerror", error => errors.push(error.message))
-  page.on("console", message => {
+  page.on("pageerror", (error) => errors.push(error.message))
+  page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text())
   })
   try {
@@ -62,7 +62,9 @@ async function exercise(project, template, mode) {
     }
     if (!site) {
       await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
-      await page.evaluate(() => { window.currentDocument = document })
+      await page.evaluate(() => {
+        window.currentDocument = document
+      })
     }
     await page.getByRole("link", { name: "All trails" }).click()
     await page.getByRole("link", { name: "Dapa" }).click()
@@ -108,10 +110,17 @@ async function checkMcp(page, origin) {
     const text = await response.text()
     if (text === "") return undefined
     if (!response.headers()["content-type"]?.includes("text/event-stream")) return JSON.parse(text)
-    return JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6))
+    return JSON.parse(
+      text
+        .split("\n")
+        .find((line) => line.startsWith("data: "))
+        .slice(6),
+    )
   }
   await mcp({
-    jsonrpc: "2.0", id: ++id, method: "initialize",
+    jsonrpc: "2.0",
+    id: ++id,
+    method: "initialize",
     params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "qa-starters", version: "1" } },
   })
   await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })
@@ -129,11 +138,12 @@ async function checkMcp(page, origin) {
 
 function checkClientBudget(project) {
   const assets = join(project, "dist/client/assets")
-  const files = readdirSync(assets).filter(file => file.endsWith(".js"))
+  const files = readdirSync(assets).filter((file) => file.endsWith(".js"))
   const size = files.reduce((total, file) => total + gzipSync(readFileSync(join(assets, file))).length, 0)
   console.log("Client JavaScript", size, "bytes gzipped")
   assert.ok(size <= clientBudget, "The app client grew to " + size + " gzipped bytes")
-  for (const file of files) assert.doesNotMatch(readFileSync(join(assets, file), "utf8"), /__adeptus\/mcp|adeptus-devtools/)
+  for (const file of files)
+    assert.doesNotMatch(readFileSync(join(assets, file), "utf8"), /__adeptus\/mcp|adeptus-devtools/)
 }
 
 function rejectBuild(project, expected) {
@@ -201,14 +211,17 @@ async function verifyStatic(project) {
     await page.close()
     await server.close()
   }
-  await writeFile(join(project, "src/entry.server.ts"), `
+  await writeFile(
+    join(project, "src/entry.server.ts"),
+    `
     import { createServerEntry } from "@adeptus/core/server"
     import { app } from "./app"
     export { pagePaths } from "./app"
     export const { render } = createServerEntry(app, {
       headers: () => ({ "cache-control": "private, no-store" }),
     })
-  `)
+  `,
+  )
   rejectBuild(project, /Cannot publish a private response/)
 }
 
@@ -230,13 +243,21 @@ async function verifyFetch(project) {
   npm(project, "run", "build")
   // In a process of its own, as a Worker or another host loads it: this one already
   // loaded (and the closed preview disposed) the server entry at the same URL.
-  const answered = execFileSync(process.execPath, ["--input-type=module", "-e", `
+  const answered = execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
     const host = await import(${JSON.stringify(pathToFileURL(join(project, "dist/server/fetch.mjs")).href)})
     const page = await host.fetch(new Request(${JSON.stringify("https://example.org" + deep)}))
     const head = await host.fetch(new Request("https://example.org/", { method: "HEAD" }))
     console.log(JSON.stringify({ status: page.status, html: await page.text(), headBody: head.body !== null }))
     process.exit(0)
-  `], { cwd: project, encoding: "utf8" })
+  `,
+    ],
+    { cwd: project, encoding: "utf8" },
+  )
   const { status, html, headBody } = JSON.parse(answered.trim().split("\n").at(-1))
   assert.equal(status, 200)
   assert.match(html, /<h1[^>]*>Notes for Calima<\/h1>/)
@@ -247,16 +268,28 @@ async function verifyWorkerActions(project) {
   const worker = join(project, ".cloudflare/output/v1/workers/default")
   const file = join(project, "src/app.ts")
   const source = await text(file)
-  await writeFile(file, 'import { FormAction } from "@adeptus/core"\n' + source.replace("const home = Page.define({", `export const home = Page.define({
+  await writeFile(
+    file,
+    'import { FormAction } from "@adeptus/core"\n' +
+      source.replace(
+        "const home = Page.define({",
+        `export const home = Page.define({
     actions: { save: FormAction.define({
       input: Schema.Struct({ title: Schema.String }), success: Schema.String, error: Schema.Never,
-    }) },`))
-  await writeFile(join(project, "src/app.server.ts"), `
+    }) },`,
+      ),
+  )
+  await writeFile(
+    join(project, "src/app.server.ts"),
+    `
     import { Context, Layer } from "effect"
     export class Prefix extends Context.Service<Prefix, string>()("worker/Prefix") {}
     export const services = Layer.succeed(Prefix, "worker-")
-  `)
-  await writeFile(join(project, "src/save.actions.server.ts"), `
+  `,
+  )
+  await writeFile(
+    join(project, "src/save.actions.server.ts"),
+    `
     import { Effect } from "effect"
     import { ServerActions } from "@adeptus/core/server"
     import { home } from "./app"
@@ -265,24 +298,29 @@ async function verifyWorkerActions(project) {
     export default ServerActions.forPage(home, {
       save: ({ input }) => Effect.map(Prefix, value => value + input.title),
     })
-  `)
+  `,
+  )
   npm(project, "run", "typecheck")
   npm(project, "run", "build")
   const bundle = pathToFileURL(join(worker, "bundle/index.js"))
   const { default: generated } = await import(bundle)
-  const post = () => new Request("https://example.org/", {
-    method: "POST",
-    headers: { origin: "https://example.org", accept: "application/vnd.adeptus.action+json" },
-    body: new URLSearchParams({ intent: "save", title: "saved" }),
-  })
+  const post = () =>
+    new Request("https://example.org/", {
+      method: "POST",
+      headers: { origin: "https://example.org", accept: "application/vnd.adeptus.action+json" },
+      body: new URLSearchParams({ intent: "save", title: "saved" }),
+    })
   const response = await generated.fetch(post(), {}, {})
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { _tag: "Success", value: "worker-saved" })
 
-  await writeFile(join(project, "src/entry.server.ts"), `
+  await writeFile(
+    join(project, "src/entry.server.ts"),
+    `
     export const render = async () => new Response("manual")
     export const handleRequest = async () => new Response("manual")
-  `)
+  `,
+  )
   npm(project, "run", "typecheck")
   npm(project, "run", "build")
   bundle.search = "manual"
@@ -291,12 +329,16 @@ async function verifyWorkerActions(project) {
 }
 
 try {
-  const packages = process.env.ADEPTUS_RELEASE_DIR ? releaseArchives(process.env.ADEPTUS_RELEASE_DIR) : packRelease(sandbox)
+  const packages = process.env.ADEPTUS_RELEASE_DIR
+    ? releaseArchives(process.env.ADEPTUS_RELEASE_DIR)
+    : packRelease(sandbox)
   await writeFile(join(sandbox, "package.json"), JSON.stringify({ private: true }))
   npm(sandbox, ...install, packages["create-adeptus"])
   // The generator's own entry, as its bin runs it: a .bin shim is a batch file on Windows.
   const create = (...args) =>
-    execFileSync(process.execPath, [join(sandbox, "node_modules/create-adeptus/index.mjs"), ...args], { encoding: "utf8" })
+    execFileSync(process.execPath, [join(sandbox, "node_modules/create-adeptus/index.mjs"), ...args], {
+      encoding: "utf8",
+    })
   const help = create("--help")
   assert.doesNotMatch(help, /--core/)
   assert.match(help, /Node\.js/)
@@ -312,7 +354,8 @@ try {
     const agents = await text(join(project, "AGENTS.md"))
     assert.match(agents, /node_modules\/@adeptus\/core\/AGENTS\.md/)
     assert.match(agents, /skills\/adeptus-core\/SKILL\.md/)
-    for (const command of ["npm run dev", "npm run typecheck", "npm test", "npm run build"]) assert.ok(agents.includes(command))
+    for (const command of ["npm run dev", "npm run typecheck", "npm test", "npm run build"])
+      assert.ok(agents.includes(command))
     assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
     const manifest = JSON.parse(await text(join(project, "package.json")))
     assert.match(manifest.engines.node, /^\^22\./)
@@ -323,7 +366,10 @@ try {
       const mcp = JSON.parse(await text(join(project, ".mcp.json")))
       assert.equal(mcp.mcpServers.adeptus.url, "http://localhost:5173/__adeptus/mcp")
     }
-    assert.equal(readdirSync(join(project, "src")).includes("app.server.ts"), template === "app" || template === "cloudflare")
+    assert.equal(
+      readdirSync(join(project, "src")).includes("app.server.ts"),
+      template === "app" || template === "cloudflare",
+    )
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)

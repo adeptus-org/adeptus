@@ -27,8 +27,11 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
   const component = (element: Element, next: ElementDescription) => {
     const meta = next.inspected?.component
     if (meta === undefined) return inspection.unregisterComponent(element)
-    const current = () => Option.exists(hooks.previous(element),
-      (description) => description.inspected?.component?.getProps === meta.getProps)
+    const current = () =>
+      Option.exists(
+        hooks.previous(element),
+        (description) => description.inspected?.component?.getProps === meta.getProps,
+      )
     inspection.registerComponent(element, {
       name: meta.name,
       identity: inspectionIdentity(next),
@@ -39,7 +42,7 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
       setProps: meta.setProps,
       resetProps: meta.resetProps,
       getFollows: meta.getFollows,
-      setFollow: (name, value) => current() ? meta.setFollow(name, value) : Effect.void,
+      setFollow: (name, value) => (current() ? meta.setFollow(name, value) : Effect.void),
       redraw: () => {
         if (!current()) return
         hooks.drawAgain(element, meta.again)
@@ -61,7 +64,13 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
       getParams: meta.getParams,
       getSearch: meta.getSearch,
       redraw: () => {
-        if (!Option.exists(hooks.previous(element), (description) => templateOf(element, description)?.getData === meta.getData)) return
+        if (
+          !Option.exists(
+            hooks.previous(element),
+            (description) => templateOf(element, description)?.getData === meta.getData,
+          )
+        )
+          return
         hooks.drawAgain(element, meta.again)
         hooks.flush()
       },
@@ -71,7 +80,9 @@ export const observeMount = (inspection: InspectionTables, hooks: MountHooks): M
   const ref = (element: Element, next: ElementDescription) => {
     if (Option.isNone(next.ref)) return inspection.unregisterRef(element)
     const bound = next.ref.value
-    const isActive = (): boolean => hooks.bound(element) && Option.isSome(inspection.getRefById(handle.id)) &&
+    const isActive = (): boolean =>
+      hooks.bound(element) &&
+      Option.isSome(inspection.getRefById(handle.id)) &&
       Option.exists(hooks.previous(element), (description) => sameRef(next.ref, description.ref))
     const handle = inspection.registerRef(element, {
       capture: bound.capture,

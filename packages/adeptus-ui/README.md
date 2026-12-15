@@ -4,9 +4,9 @@ Use headless controls inside Adeptus templates. Each component exposes a scoped 
 
 > **Experimental.** The behavior of every control (its state, ARIA, focus and keys) comes from [`@ui-sdk/core`](https://www.npmjs.com/package/@ui-sdk/core), a third-party library licensed under Apache-2.0 that is still in beta. `@adeptus/ui` adapts it to Adeptus templates: it chooses each part's element, wires its attributes, handlers and refs, and ties its lifetime to an Effect `Scope`. Because the SDK can change between betas, `@adeptus/ui` pins one exact version and moves to a new one only with a release of its own, after its part catalog and keyboard pattern tests pass. Expect breaking changes until the SDK reaches 1.0, which `@adeptus/ui` will then depend on with a caret range.
 
-| `@adeptus/ui` | `@ui-sdk/core` | `@adeptus/core` | `effect` |
-| --- | --- | --- | --- |
-| 0.1.3 | 0.1.0-beta.25 (exact) | 0.1.3 | ^4.2.0 |
+| `@adeptus/ui` | `@ui-sdk/core`        | `@adeptus/core` | `effect` |
+| ------------- | --------------------- | --------------- | -------- |
+| 0.1.3         | 0.1.0-beta.25 (exact) | 0.1.3           | ^4.2.0   |
 
 Install the controls alongside Adeptus and Effect.
 
@@ -28,45 +28,68 @@ Pass HTML attributes, listeners and refs in the part's `attrs` option. Use `slot
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
-export const Compact = Page.component({
-  state: () => ({
-    checked: false,
-    toggle: Switch.local({ id: "compact", checked: false }),
-  }),
-}, (_, __, ui) => {
-  const { checked, toggle } = ui.state.value
-  return toggle.render({
-    checked,
-    onCheckedChange: value =>
-      ui.state.update(s => ({ ...s, checked: value })),
-  }, () => Switch.Root(ui, toggle,
-    { attrs: { class: "density", "aria-label": "Compact mode" } },
-    Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
-  ))
-})
+export const Compact = Page.component(
+  {
+    state: () => ({
+      checked: false,
+      toggle: Switch.local({ id: "compact", checked: false }),
+    }),
+  },
+  (_, __, ui) => {
+    const { checked, toggle } = ui.state.value
+    return toggle.render(
+      {
+        checked,
+        onCheckedChange: (value) => ui.state.update((s) => ({ ...s, checked: value })),
+      },
+      () =>
+        Switch.Root(
+          ui,
+          toggle,
+          { attrs: { class: "density", "aria-label": "Compact mode" } },
+          Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
+        ),
+    )
+  },
+)
 ```
 
 Render `Compact(ui, {})` in the page. The button has `role="switch"`, `data-slot="switch"` and `aria-checked="true"` or `"false"`. Its thumb has `data-slot="switch-thumb"`. Both parts carry either `data-checked` or `data-unchecked` as an empty attribute, so use a presence selector like `[data-checked]`. The switch emits no `data-state` attribute.
 
 ```css
-.density { display: inline-flex; padding: 0.2rem 1.2rem 0.2rem 0.2rem; border: 0; border-radius: 1rem; background: #52606d; }
-.density[aria-checked="true"] { background: #09664b; }
-.density .thumb { width: 1rem; height: 1rem; background: white; border-radius: 50%; }
-.density .thumb[data-checked] { transform: translateX(1rem); }
+.density {
+  display: inline-flex;
+  padding: 0.2rem 1.2rem 0.2rem 0.2rem;
+  border: 0;
+  border-radius: 1rem;
+  background: #52606d;
+}
+.density[aria-checked="true"] {
+  background: #09664b;
+}
+.density .thumb {
+  width: 1rem;
+  height: 1rem;
+  background: white;
+  border-radius: 50%;
+}
+.density .thumb[data-checked] {
+  transform: translateX(1rem);
+}
 ```
 
 Set `disabled`, `readOnly` or `required` to add `data-disabled`, `data-readonly` or `data-required` to both parts. The button also exposes the matching `aria-disabled`, `aria-readonly` or `aria-required` attribute with the value `"true"`.
 
 ## Find selectors for other parts
 
-| Part | ARIA selector | State selectors |
-| --- | --- | --- |
-| `Checkbox.Root` | `[aria-checked="true"]` or `[aria-checked="mixed"]` | `[data-checked]`, `[data-unchecked]`, `[data-indeterminate]` |
-| `SegmentedControl.Item` | `[aria-checked="true"]` | `[data-checked]`, `[data-unchecked]` |
-| `Toggle.Root` | `[aria-pressed="true"]` | `[data-pressed]` |
-| `Tabs.Tab` | `[aria-selected="true"]` | `[data-selected]` |
-| `Accordion.Trigger`, `Collapsible.Trigger` | `[aria-expanded="true"]` | `[data-open]`, `[data-closed]` |
-| `Dialog.Trigger` | `[aria-haspopup="dialog"]` | `[data-open]`, `[data-closed]` |
+| Part                                       | ARIA selector                                       | State selectors                                              |
+| ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------ |
+| `Checkbox.Root`                            | `[aria-checked="true"]` or `[aria-checked="mixed"]` | `[data-checked]`, `[data-unchecked]`, `[data-indeterminate]` |
+| `SegmentedControl.Item`                    | `[aria-checked="true"]`                             | `[data-checked]`, `[data-unchecked]`                         |
+| `Toggle.Root`                              | `[aria-pressed="true"]`                             | `[data-pressed]`                                             |
+| `Tabs.Tab`                                 | `[aria-selected="true"]`                            | `[data-selected]`                                            |
+| `Accordion.Trigger`, `Collapsible.Trigger` | `[aria-expanded="true"]`                            | `[data-open]`, `[data-closed]`                               |
+| `Dialog.Trigger`                           | `[aria-haspopup="dialog"]`                          | `[data-open]`, `[data-closed]`                               |
 
 For any other part, locate its `data-slot` in the browser's Elements panel and watch its attributes as you interact. The installed SDK describes the naming conventions under “Naming” in `node_modules/@ui-sdk/core/docs/core.md`.
 
@@ -100,11 +123,11 @@ const bold = Toggle.local({ id: "bold", toolbar: format })
 
 ## Choose a local or a scoped control
 
-| | `X.local({ id, … })` | `X.make({ id, … })` |
-| --- | --- | --- |
-| Lives | in one `Page.component`'s `state` | in a layer, for as long as its `Scope` |
-| Draws again | when its component's state changes | where a component follows `handle.tick` |
-| Use for | a control only that component reads | a control several components or a service read |
+|             | `X.local({ id, … })`                | `X.make({ id, … })`                            |
+| ----------- | ----------------------------------- | ---------------------------------------------- |
+| Lives       | in one `Page.component`'s `state`   | in a layer, for as long as its `Scope`         |
+| Draws again | when its component's state changes  | where a component follows `handle.tick`        |
+| Use for     | a control only that component reads | a control several components or a service read |
 
 Draw a scoped control in a `Page.component` that follows its tick, such as `follows: ({ settings }) => ({ invite: settings.invite.tick })`.
 
@@ -120,67 +143,67 @@ Each part draws a fixed element that matches its role, listed below. A part with
 
 Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so. A part inside another part of the same control takes the props it shares with it from that part, as the SDK's adapters do: an accordion's header, trigger and panel take the `value` of the item they sit in, a toast's title, close button and progress bar take the toast's id, a tree item takes the item around it as its `parent`, a menu's radio item takes its radio group's `name`, and a select's or a combobox's item indicator takes its item's `value`. A part inside another control takes what the SDK says that control gives: a select's trigger inside a `Field`'s root leaves naming itself to the field's label. A prop given in `slotProps` wins. The SDK also keys each of a field's descriptions and errors by a value its adapters make for each one; give each of several `Field.Description` or `Field.Error` parts its own `value` in `slotProps`, since a key made from where a part is drawn would pass to another error once one before it is drawn or not.
 
-| Control | Parts |
-| --- | --- |
-| `Accordion` | Header `h3`, Item `div`, Panel, Root `div`, Trigger `button` |
-| `AlertDialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `span`, Title `h3`, Trigger `button` |
-| `Autocomplete` | Arrow `span`, Clear `button`, Content, Empty `div`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, Label `label`, List `div`, Separator `hr`, Status `div`, Trigger `button`, Viewport |
-| `Avatar` | Fallback `div`, Image `img`, Root `div` |
-| `Button` | Root `button` |
-| `Calendar` | Day, Grid `div`, Heading `h3`, MonthSelect `select`, Next `button`, Previous `button`, Root `div`, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
-| `Carousel` | Content `div`, Indicator `span`, IndicatorGroup `div`, Item `div`, Next `button`, PlayToggle `button`, Previous `button`, Root `div`, Viewport `div` |
-| `Checkbox` | Indicator `span`, Input `input`, Root `button` |
-| `CheckboxGroup` | Group `div`, GroupInput `input` |
-| `Collapsible` | Panel `div`, Root `div`, Trigger `button` |
-| `ColorPicker` | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div` |
-| `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
-| `Command` | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div` |
-| `DateInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
-| `DatePicker` | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
-| `Dialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport |
-| `Drawer` | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport |
-| `Field` | Control `input`, Description `p`, Error `div`, Label `label`, Root `div` |
-| `FieldGroup` | Group `div` |
-| `FieldSet` | Description `p`, Legend `legend`, Set `fieldset` |
-| `FileInput` | Dropzone `div`, Input `input`, Item `div`, ItemRemove, List `div`, Root `div`, Trigger `button` |
-| `HoverCard` | Arrow `span`, Content, Trigger `button` |
-| `ImageCropper` | Flip `button`, Grid `div`, Handle `div`, Image `img`, Root `div`, Rotate `button`, Selection `div`, Viewport `div`, Zoom `button` |
-| `Input` | Root `input` |
-| `InputGroup` | Clear `button`, Group `div` |
-| `Label` | Root `label` |
-| `Listbox` | FormInput `input`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `div`, Root `div`, Separator `hr`, ValueInput `input` |
-| `Menu` | Arrow `span`, CheckboxItem `div`, Content, ContextTrigger `div`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator, RadioGroup `div`, RadioItem `div`, Separator `hr`, Shortcut `span`, Trigger `button`, Viewport |
-| `Menubar` | Root `div` |
-| `Meter` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
-| `NavigationMenu` | Content, Indicator `span`, Item `li`, Link `a`, LinkIcon `span`, List `ul`, Root `nav`, Trigger `button`, Viewport `div` |
-| `NumberInput` | Control `input`, Decrement `button`, Group `div`, HiddenInput `input`, Increment `button`, Root `div`, ScrubArea `div`, ScrubAreaCursor `div` |
-| `OtpInput` | Control `input`, Group `div`, Root `div`, Separator `hr`, Slot `div` |
-| `Pagination` | Ellipsis `span`, First `a` or `button`, Item `div`, Last `a` or `button`, Link `a` or `button`, List `div`, Next `a` or `button`, Previous `a` or `button`, Root `nav` |
-| `PasswordInput` | Control `input`, Root `div`, Toggle `button` |
-| `Popover` | Arrow `span`, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h3`, Trigger `button`, Viewport |
-| `Progress` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
-| `RadioGroup` | Group `div`, Indicator `span`, Input `input`, Root `button` |
-| `Rating` | Input `input`, Item `div`, Radio `input`, Root `div` |
-| `Resizable` | Handle `div`, Panel `div`, Root `div` |
-| `ScrollArea` | Content `div`, Corner `div`, Root `div`, ScrollToEnd `button`, Scrollbar `div`, Thumb `span`, Viewport `div` |
-| `SegmentedControl` | Indicator `span`, Input `input`, Item `button`, Root `div` |
-| `Select` | Arrow `span`, Clear `button`, Content, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, ScrollDownArrow `div`, ScrollUpArrow `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `div`, ValueIcon `span`, ValueInput `input`, Viewport |
-| `Separator` | Root `div` |
-| `Slider` | Control `div`, Indicator `div`, Input `input`, Root `div`, Thumb `div`, ThumbInput `input`, Track `div`, Value `output` |
-| `Switch` | Input `input`, Root `button`, Thumb `span` |
-| `Tabs` | Indicator `span`, List `div`, Panel `div`, Root `div`, Tab `button`, TabIcon `span` |
-| `Textarea` | Root `textarea` |
-| `TimeInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
-| `Timeline` | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3` |
-| `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress, Region `div`, Root `div`, Title `h3` |
-| `Toggle` | Icon `span`, Root `button` |
-| `ToggleGroup` | Group `div` |
-| `TokenInput` | Editor `div`, FormInput `input`, Root `div`, Token `div`, TokenRemove `button` |
-| `Toolbar` | Button `button`, Group `div`, Input `input`, Link `a`, Root `div`, Separator `hr` |
-| `Tooltip` | Arrow `span`, Content `div`, Shortcut `kbd`, Trigger `button` |
-| `Tree` | Checkbox `div`, Group `div`, Indicator `span`, Item `div`, Label `label`, Root `div` |
-| `TriggerMenu` | Content, Empty `div`, Group `div`, GroupLabel `div`, Hint `div`, Input `input`, Item `div`, ItemIcon `span`, List `div`, Separator `hr`, Status `div` |
-| `Waterfall` | Axis `div`, Bar `div`, Cell `div`, ColumnHeader `div`, HeaderRow `div`, Indicator `span`, Mark `div`, Root `div`, Row `div`, RowHeader `div`, Tick `div` |
+| Control            | Parts                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Accordion`        | Header `h3`, Item `div`, Panel, Root `div`, Trigger `button`                                                                                                                                                                                                                                                                                                                                                                               |
+| `AlertDialog`      | Backdrop, Close `button`, Content, Description `p`, Shortcut `span`, Title `h3`, Trigger `button`                                                                                                                                                                                                                                                                                                                                          |
+| `Autocomplete`     | Arrow `span`, Clear `button`, Content, Empty `div`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, Label `label`, List `div`, Separator `hr`, Status `div`, Trigger `button`, Viewport                                                                                                                                                                                           |
+| `Avatar`           | Fallback `div`, Image `img`, Root `div`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Button`           | Root `button`                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `Calendar`         | Day, Grid `div`, Heading `h3`, MonthSelect `select`, Next `button`, Previous `button`, Root `div`, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select`                                                                                                                                                                                                                                                                          |
+| `Carousel`         | Content `div`, Indicator `span`, IndicatorGroup `div`, Item `div`, Next `button`, PlayToggle `button`, Previous `button`, Root `div`, Viewport `div`                                                                                                                                                                                                                                                                                       |
+| `Checkbox`         | Indicator `span`, Input `input`, Root `button`                                                                                                                                                                                                                                                                                                                                                                                             |
+| `CheckboxGroup`    | Group `div`, GroupInput `input`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `Collapsible`      | Panel `div`, Root `div`, Trigger `button`                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ColorPicker`      | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div`                                                                                                                                                                                                            |
+| `Combobox`         | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
+| `Command`          | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div`                                                                                                                                                                                                                                                  |
+| `DateInput`        | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments                                                                                                                                                                                                                                                                                                                                                  |
+| `DatePicker`       | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select`                                                                                                                                                    |
+| `Dialog`           | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport                                                                                                                                                                                                                                                                                                                                 |
+| `Drawer`           | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport                                                                                                                                                                                                                                                                                                    |
+| `Field`            | Control `input`, Description `p`, Error `div`, Label `label`, Root `div`                                                                                                                                                                                                                                                                                                                                                                   |
+| `FieldGroup`       | Group `div`                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `FieldSet`         | Description `p`, Legend `legend`, Set `fieldset`                                                                                                                                                                                                                                                                                                                                                                                           |
+| `FileInput`        | Dropzone `div`, Input `input`, Item `div`, ItemRemove, List `div`, Root `div`, Trigger `button`                                                                                                                                                                                                                                                                                                                                            |
+| `HoverCard`        | Arrow `span`, Content, Trigger `button`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `ImageCropper`     | Flip `button`, Grid `div`, Handle `div`, Image `img`, Root `div`, Rotate `button`, Selection `div`, Viewport `div`, Zoom `button`                                                                                                                                                                                                                                                                                                          |
+| `Input`            | Root `input`                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `InputGroup`       | Clear `button`, Group `div`                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Label`            | Root `label`                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Listbox`          | FormInput `input`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator `div`, Root `div`, Separator `hr`, ValueInput `input`                                                                                                                                                                                                                                                                                         |
+| `Menu`             | Arrow `span`, CheckboxItem `div`, Content, ContextTrigger `div`, Group `div`, GroupLabel `div`, Item `div`, ItemIcon `span`, ItemIndicator, RadioGroup `div`, RadioItem `div`, Separator `hr`, Shortcut `span`, Trigger `button`, Viewport                                                                                                                                                                                                 |
+| `Menubar`          | Root `div`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `Meter`            | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div`                                                                                                                                                                                                                                                                                                                                                                      |
+| `NavigationMenu`   | Content, Indicator `span`, Item `li`, Link `a`, LinkIcon `span`, List `ul`, Root `nav`, Trigger `button`, Viewport `div`                                                                                                                                                                                                                                                                                                                   |
+| `NumberInput`      | Control `input`, Decrement `button`, Group `div`, HiddenInput `input`, Increment `button`, Root `div`, ScrubArea `div`, ScrubAreaCursor `div`                                                                                                                                                                                                                                                                                              |
+| `OtpInput`         | Control `input`, Group `div`, Root `div`, Separator `hr`, Slot `div`                                                                                                                                                                                                                                                                                                                                                                       |
+| `Pagination`       | Ellipsis `span`, First `a` or `button`, Item `div`, Last `a` or `button`, Link `a` or `button`, List `div`, Next `a` or `button`, Previous `a` or `button`, Root `nav`                                                                                                                                                                                                                                                                     |
+| `PasswordInput`    | Control `input`, Root `div`, Toggle `button`                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Popover`          | Arrow `span`, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h3`, Trigger `button`, Viewport                                                                                                                                                                                                                                                                                                                             |
+| `Progress`         | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div`                                                                                                                                                                                                                                                                                                                                                                      |
+| `RadioGroup`       | Group `div`, Indicator `span`, Input `input`, Root `button`                                                                                                                                                                                                                                                                                                                                                                                |
+| `Rating`           | Input `input`, Item `div`, Radio `input`, Root `div`                                                                                                                                                                                                                                                                                                                                                                                       |
+| `Resizable`        | Handle `div`, Panel `div`, Root `div`                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `ScrollArea`       | Content `div`, Corner `div`, Root `div`, ScrollToEnd `button`, Scrollbar `div`, Thumb `span`, Viewport `div`                                                                                                                                                                                                                                                                                                                               |
+| `SegmentedControl` | Indicator `span`, Input `input`, Item `button`, Root `div`                                                                                                                                                                                                                                                                                                                                                                                 |
+| `Select`           | Arrow `span`, Clear `button`, Content, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator, ItemText `span`, Label `label`, List `div`, Root `div`, ScrollDownArrow `div`, ScrollUpArrow `div`, SelectAll, Separator `hr`, Status `div`, Trigger `button`, Value `div`, ValueIcon `span`, ValueInput `input`, Viewport                                                |
+| `Separator`        | Root `div`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `Slider`           | Control `div`, Indicator `div`, Input `input`, Root `div`, Thumb `div`, ThumbInput `input`, Track `div`, Value `output`                                                                                                                                                                                                                                                                                                                    |
+| `Switch`           | Input `input`, Root `button`, Thumb `span`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `Tabs`             | Indicator `span`, List `div`, Panel `div`, Root `div`, Tab `button`, TabIcon `span`                                                                                                                                                                                                                                                                                                                                                        |
+| `Textarea`         | Root `textarea`                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `TimeInput`        | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments                                                                                                                                                                                                                                                                                                                                                  |
+| `Timeline`         | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3`                                                                                                                                                                                                                                                                                                                                           |
+| `Toast`            | Action `button`, Close `button`, Description `p`, List `div`, Progress, Region `div`, Root `div`, Title `h3`                                                                                                                                                                                                                                                                                                                               |
+| `Toggle`           | Icon `span`, Root `button`                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ToggleGroup`      | Group `div`                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `TokenInput`       | Editor `div`, FormInput `input`, Root `div`, Token `div`, TokenRemove `button`                                                                                                                                                                                                                                                                                                                                                             |
+| `Toolbar`          | Button `button`, Group `div`, Input `input`, Link `a`, Root `div`, Separator `hr`                                                                                                                                                                                                                                                                                                                                                          |
+| `Tooltip`          | Arrow `span`, Content `div`, Shortcut `kbd`, Trigger `button`                                                                                                                                                                                                                                                                                                                                                                              |
+| `Tree`             | Checkbox `div`, Group `div`, Indicator `span`, Item `div`, Label `label`, Root `div`                                                                                                                                                                                                                                                                                                                                                       |
+| `TriggerMenu`      | Content, Empty `div`, Group `div`, GroupLabel `div`, Hint `div`, Input `input`, Item `div`, ItemIcon `span`, List `div`, Separator `hr`, Status `div`                                                                                                                                                                                                                                                                                      |
+| `Waterfall`        | Axis `div`, Bar `div`, Cell `div`, ColumnHeader `div`, HeaderRow `div`, Indicator `span`, Mark `div`, Root `div`, Row `div`, RowHeader `div`, Tick `div`                                                                                                                                                                                                                                                                                   |
 
 See the [trajectory switch](https://github.com/adeptus-org/adeptus/tree/main/examples/orbit/src/map.ts) and [metric selector](https://github.com/adeptus-org/adeptus/tree/main/examples/orbit/src/telemetry.ts) in Orbit.
 

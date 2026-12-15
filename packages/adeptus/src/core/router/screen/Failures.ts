@@ -20,7 +20,10 @@ export const loadErrorOf = (routeId: RouteId, cause: Cause.Cause<unknown>): Load
 /** The redirect a load of its own failed with (`Route.redirect`), if it is one: the
  * router follows it, as it does a guard's, and never draws it. */
 export const redirectIn = (error: OriginErrorData): Option.Option<Redirect> =>
-  Option.liftPredicate(error, (one): one is Extract<OriginErrorData, { readonly _tag: "LoadFailed" }> => one._tag === "LoadFailed").pipe(
+  Option.liftPredicate(
+    error,
+    (one): one is Extract<OriginErrorData, { readonly _tag: "LoadFailed" }> => one._tag === "LoadFailed",
+  ).pipe(
     Option.map((failed) => failed.error),
     Option.filter(Schema.is(Redirect)),
   )
@@ -42,7 +45,11 @@ export const asLoadError = (routeId: RouteId) => (cause: Cause.Cause<unknown>) =
   })
 
 /** A producer's expected failure, as the receiving resource may expose it. */
-export const resourceFailure = (error: unknown, routeId: RouteId, query: Query.Metadata): Effect.Effect<LoadErrorData> =>
+export const resourceFailure = (
+  error: unknown,
+  routeId: RouteId,
+  query: Query.Metadata,
+): Effect.Effect<LoadErrorData> =>
   Effect.flip(checkedFailure(query, error).pipe(Effect.catchCause(asLoadError(routeId))))
 
 /** A shared resource is delivered under the receiving route's id and error schema. */

@@ -33,7 +33,10 @@ const Notes = Schema.Trim.check(Schema.isMaxLength(500, { message: "Keep the not
 const Done = Schema.Literals(["true", "false"]).pipe(
   Schema.decodeTo(
     Schema.Boolean,
-    SchemaTransformation.transform({ decode: (value) => value === "true", encode: (done) => (done ? "true" : "false") }),
+    SchemaTransformation.transform({
+      decode: (value) => value === "true",
+      encode: (done) => (done ? "true" : "false"),
+    }),
   ),
 )
 

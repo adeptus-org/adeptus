@@ -11,8 +11,13 @@ The current screen stays interactive while the next one loads. The element that 
 - `"failed"` when the load fails and the error stays at the origin.
 
 ```css
-a[data-navigation="pending"] { opacity: 0.6; cursor: progress; }
-a[data-navigation="failed"] { text-decoration: line-through; }
+a[data-navigation="pending"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+a[data-navigation="failed"] {
+  text-decoration: line-through;
+}
 ```
 
 `onLoadError` chooses where a failed load is shown. `"origin"` keeps the current screen. `"destination"` moves to the new URL and renders the page's `screens.error`. A function chooses per error. In `Page.define`, annotate the function's parameter when the loader reads `params`, because the error type is not inferred there yet.
@@ -26,7 +31,9 @@ import { Effect, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
 class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
-  get message() { return this.trail + " is closed" }
+  get message() {
+    return this.trail + " is closed"
+  }
 }
 const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
   if (name === "Dapa") return yield* new Closed({ trail: name })
@@ -36,7 +43,7 @@ const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
   load: ({ params }) => loadTrail(params.name),
-  onLoadError: (error: Closed) => error.trail === "Dapa" ? "destination" : "origin",
+  onLoadError: (error: Closed) => (error.trail === "Dapa" ? "destination" : "origin"),
   errorStatus: () => 404,
   screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
@@ -60,13 +67,21 @@ export const app = App.define({ pages: [trail, report] })
 ```ts
 import { Page, RouterStatus } from "@adeptus/core/web"
 
-export const Link = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }, { href }: { href: string; label: string }) =>
-    ({ link: status.link(href), current: status.page }),
-}, ({ href, label }, _, ui, { link, current }) =>
-  ui.el("a", { href, "aria-current": current.href === href ? "page" : undefined },
-    link._tag === "Loading" ? "Opening…" : label))
+export const Link = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }, { href }: { href: string; label: string }) => ({
+      link: status.link(href),
+      current: status.page,
+    }),
+  },
+  ({ href, label }, _, ui, { link, current }) =>
+    ui.el(
+      "a",
+      { href, "aria-current": current.href === href ? "page" : undefined },
+      link._tag === "Loading" ? "Opening…" : label,
+    ),
+)
 ```
 
 ## Test it

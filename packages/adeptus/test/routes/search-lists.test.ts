@@ -21,7 +21,8 @@ const match = (path: string) => Effect.runPromise(tree.match(new URL(path, "http
 
 it("decodes every value of a list field, and the first of any other", async () => {
   expect(await match("/issues?label=bug&q=first&label=ui&size=2&q=second&size=3")).toMatchObject({
-    _tag: "Matched", search: { label: ["bug", "ui"], size: [2, 3], q: "first" },
+    _tag: "Matched",
+    search: { label: ["bug", "ui"], size: [2, 3], q: "first" },
   })
   // A required list with no value in the URL is empty; an optional one stays absent.
   const empty = await match("/issues")

@@ -16,7 +16,10 @@ const shell = "<html><body><main><!--router-view--></main><!--router-tail--></bo
 it("writes the same document for the same page in two builds", async () => {
   const build = async (path: string) => {
     // As the static entry the plugin generates: public documents, ids by address.
-    const entry = createServerEntry(app, { headers: () => ({ "cache-control": "public, max-age=0" }), appLayer: Layer.succeed(RenderIds, addressRenderIds) })
+    const entry = createServerEntry(app, {
+      headers: () => ({ "cache-control": "public, max-age=0" }),
+      appLayer: Layer.succeed(RenderIds, addressRenderIds),
+    })
     const html = await (await entry.render(new Request("http://prerender.local" + path), shell)).text()
     await entry.dispose()
     // When the page was built stays: the browser ages the entries it shipped by it.

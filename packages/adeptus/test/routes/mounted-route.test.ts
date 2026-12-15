@@ -28,10 +28,14 @@ it("looks up a placement by descriptor identity and retains its declared types",
   expect(mount.role).toBe("Page")
   expect(mount.params).toBe(page.params)
   expect(mount.search).toBe(page.search)
-  const data = Effect.runSync(mount.descriptor.load({
-    params: { slug: "atlas" }, search: { page: 1 }, url: new URL("https://app.test/library/atlas?page=1"),
-    signal: new AbortController().signal,
-  }))
+  const data = Effect.runSync(
+    mount.descriptor.load({
+      params: { slug: "atlas" },
+      search: { page: 1 },
+      url: new URL("https://app.test/library/atlas?page=1"),
+      signal: new AbortController().signal,
+    }),
+  )
   expectTypeOf(data).toEqualTypeOf<string>()
   expect(data).toBe("ATLAS")
 

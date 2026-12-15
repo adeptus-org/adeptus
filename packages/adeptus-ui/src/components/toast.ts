@@ -8,7 +8,14 @@ import {
   type ToastRegionOptions as SdkToastOptions,
 } from "@ui-sdk/core/toast"
 import { Cause, Effect, Exit } from "effect"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Toast.make` returns. Parts take it, or a `Toast.local` handle, as their second
@@ -113,7 +120,9 @@ export interface Toasts<Content> {
    * @since 0.2.0
    * @category Controls
    */
-  readonly track: <A>(messages: ToastTrack<Content, A>) => <E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly track: <A>(
+    messages: ToastTrack<Content, A>,
+  ) => <E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   /**
    * Changes the message or options of the toast with this id, and succeeds with `true` once
    * it is changed.
@@ -138,8 +147,10 @@ export interface Toasts<Content> {
   readonly dismissAll: Effect.Effect<void>
 }
 
-const show = <Content>(add: (message: Message<Content>, options?: ToastMessageOptions<Content>) => string): Show<Content> =>
-  (message, options) => Effect.sync(() => add(message, options))
+const show =
+  <Content>(add: (message: Message<Content>, options?: ToastMessageOptions<Content>) => string): Show<Content> =>
+  (message, options) =>
+    Effect.sync(() => add(message, options))
 
 const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
   toaster,
@@ -152,17 +163,24 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
   // The toaster settles the toast from a Promise. This one only reports how the
   // Effect ended, so the queue keeps its own rules, such as a toast dismissed
   // while loading staying closed.
-  track: <A>(messages: ToastTrack<Content, A>) => <E, R>(effect: Effect.Effect<A, E, R>) => Effect.suspend(() => {
-    const settled = Promise.withResolvers<A>()
-    settled.promise.catch(() => undefined)
-    toaster.promise(settled.promise, messages)
-    return Effect.onExit(effect, exit => Effect.sync(() => Exit.match(exit, {
-      onSuccess: settled.resolve,
-      onFailure: cause => settled.reject(Cause.squash(cause)),
-    })))
-  }),
+  track:
+    <A>(messages: ToastTrack<Content, A>) =>
+    <E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.suspend(() => {
+        const settled = Promise.withResolvers<A>()
+        settled.promise.catch(() => undefined)
+        toaster.promise(settled.promise, messages)
+        return Effect.onExit(effect, (exit) =>
+          Effect.sync(() =>
+            Exit.match(exit, {
+              onSuccess: settled.resolve,
+              onFailure: (cause) => settled.reject(Cause.squash(cause)),
+            }),
+          ),
+        )
+      }),
   update: (id, options) => Effect.sync(() => toaster.update(id, options)),
-  dismiss: id => Effect.sync(() => toaster.dismiss(id)),
+  dismiss: (id) => Effect.sync(() => toaster.dismiss(id)),
   dismissAll: Effect.sync(() => toaster.dismiss()),
 })
 

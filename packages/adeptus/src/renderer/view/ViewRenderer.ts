@@ -2,7 +2,17 @@ import { Option, Schema } from "effect"
 import type { Effect, Scope } from "effect"
 import type { ResourceState } from "../../core/route/Route"
 import { RendererFamily, viewFamily } from "./View"
-import type { DescribedView, DomView, ElementOf, NodeOf, ServerProps, ServerViewInput, ServerViewTarget, View, ViewTools } from "./View"
+import type {
+  DescribedView,
+  DomView,
+  ElementOf,
+  NodeOf,
+  ServerProps,
+  ServerViewInput,
+  ServerViewTarget,
+  View,
+  ViewTools,
+} from "./View"
 import type { RegionId } from "../Markers"
 
 export { ServerViewInput, ServerViewTarget } from "./View"
@@ -35,9 +45,10 @@ export interface RenderedView<E = ViewRenderFailed> {
  * @since 0.1.0
  * @category Errors
  */
-export class ViewRenderFailed extends /*#__PURE__*/ Schema.TaggedError<ViewRenderFailed>()("ViewRenderFailed", {
-  cause: /*#__PURE__*/ Schema.Defect(),
-}) {}
+export class ViewRenderFailed
+  extends /*#__PURE__*/ Schema.TaggedError<ViewRenderFailed>()("ViewRenderFailed", {
+    cause: /*#__PURE__*/ Schema.Defect(),
+  }) {}
 
 /** A renderer keeps the specific reason for failure in the cause.
  *
@@ -71,10 +82,11 @@ export type ServerView<Input> = DomView<never> | DescribedView<Input>
 export interface ViewRendererShape<T extends ViewTools = ViewTools> {
   readonly mount: <P extends T>(view: View<P>, props: P, adopt: Option.Option<ElementOf<T>>) => NodeOf<T>
   readonly render: <Input extends ServerViewInput>(
-    view: ServerView<NoInfer<Input>>, input: Input, target: ServerViewTarget,
+    view: ServerView<NoInfer<Input>>,
+    input: Input,
+    target: ServerViewTarget,
   ) => Effect.Effect<Option.Option<RenderedView>, ViewRenderError, Scope.Scope>
 }
-
 
 /**
  * Views of another library, described for its renderer: `view(describe)` makes a
@@ -101,7 +113,9 @@ export const rendererViews = <Description>(family: string) => {
   const members = viewFamily<Description>(name)
   return {
     family: name,
-    view<P extends ViewTools>(describe: (page: ServerProps<P>) => Description): DescribedView<ServerProps<P>, Description, never, never> {
+    view<P extends ViewTools>(
+      describe: (page: ServerProps<P>) => Description,
+    ): DescribedView<ServerProps<P>, Description, never, never> {
       return members.view(describe)
     },
     get<P>(view: ServerView<P>, input: NoInfer<P>): Option.Option<Description> {

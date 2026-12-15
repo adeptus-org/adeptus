@@ -10,13 +10,20 @@ export const milestones = (ui: TemplateUI, timing: ReturnType<typeof timelineTim
       "div",
       { class: "timeline-milestones" },
       ...timing.milestones.map((point) =>
-        ui.el("span", { class: `milestone ${point.kind}` }, `${point.label} +${timeLabel(point.atMs)}`)),
-      ui.when(timing.afterCommitMs > 0, () => ui.el(
-        "span",
-        { class: "after-commit", title: "Union of measured intervals after logical commit, excluding time between samples." },
-        `Measured after commit · ${timeLabel(timing.afterCommitMs)}`,
-      )),
-    ))
+        ui.el("span", { class: `milestone ${point.kind}` }, `${point.label} +${timeLabel(point.atMs)}`),
+      ),
+      ui.when(timing.afterCommitMs > 0, () =>
+        ui.el(
+          "span",
+          {
+            class: "after-commit",
+            title: "Union of measured intervals after logical commit, excluding time between samples.",
+          },
+          `Measured after commit · ${timeLabel(timing.afterCommitMs)}`,
+        ),
+      ),
+    ),
+  )
 
 /** List all gaps under the track, including intervals too narrow to see at
  * the shared scale. They come from the complete trace even while filtering. */
@@ -33,13 +40,22 @@ export const gapSummary = (ui: TemplateUI, gaps: CollapsedTrace["gaps"], scaleMs
     }))
     return ui.el(
       "details",
-      { class: "gap-summary", title: "Time without a measured span during navigation or initial adoption. Calculated before filters. The trace does not identify the cause." },
+      {
+        class: "gap-summary",
+        title:
+          "Time without a measured span during navigation or initial adoption. Calculated before filters. The trace does not identify the cause.",
+      },
       ui.el(
         "summary",
         { class: "ruler-row" },
         ui.el("span", { class: "gap-label" }, `Unattributed · ${count}`),
-        ui.el("span", { class: "gap-track" }, ...intervals.map(({ left, width, label }) =>
-          ui.el("span", { class: "gap-segment", style: `left:${left}%;width:${width}%`, title: label }))),
+        ui.el(
+          "span",
+          { class: "gap-track" },
+          ...intervals.map(({ left, width, label }) =>
+            ui.el("span", { class: "gap-segment", style: `left:${left}%;width:${width}%`, title: label }),
+          ),
+        ),
         ui.el("span", { class: "gap-total" }, timeLabel(total)),
       ),
       ui.el("div", { class: "gap-list" }, ...intervals.map(({ label }) => ui.el("span", {}, label))),

@@ -50,7 +50,8 @@ function make(name: string, part: "old" | "new", keyframes: string, { duration =
     // Between two pages of one layout the router names the layout's outlet
     // router-outlet and marks the root data-router-scope="outlet": the motion then
     // moves the outlet alone, and the layout around it stands still.
-    css: `@keyframes er-${id} { ${keyframes} }\n` +
+    css:
+      `@keyframes er-${id} { ${keyframes} }\n` +
       `html:not([data-router-scope="outlet"]):active-view-transition-type(${id})::view-transition-${part}(root), ` +
       `html[data-router-scope="outlet"]:active-view-transition-type(${id})::view-transition-${part}(router-outlet) ` +
       `{ animation: ${duration}ms ${easing} both er-${id}; }`,

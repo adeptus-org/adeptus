@@ -27,7 +27,7 @@ export interface Expired {
   readonly turn: () => number
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
   const { releaseExpired: expired } = yield* ShippedAnswers
@@ -50,18 +50,29 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** The keys made old from now on, for as long as the scope lasts. */
   const listenBeforeCommit = PubSub.subscribe(madeOld)
   const next = PubSub.takeAll(yield* store.expirations)
-  const released = Effect.flatMap(next, (batch) => Effect.forEach(batch, (event) => Effect.gen(function*() {
-    const operation = yield* journal.operations.expiration(event)
-    return yield* Effect.map(expired(event.keys), (pending) => ({ ...event, operation, keys: [...event.keys, ...pending] })).pipe(
-      Effect.tap(({ cause, keys }) => journal.write({ _tag: "KeysExpired", cause, keys })),
-      journal.operations.resume(operation),
-    )
-  })))
+  const released = Effect.flatMap(next, (batch) =>
+    Effect.forEach(batch, (event) =>
+      Effect.gen(function* () {
+        const operation = yield* journal.operations.expiration(event)
+        return yield* Effect.map(expired(event.keys), (pending) => ({
+          ...event,
+          operation,
+          keys: [...event.keys, ...pending],
+        })).pipe(
+          Effect.tap(({ cause, keys }) => journal.write({ _tag: "KeysExpired", cause, keys })),
+          journal.operations.resume(operation),
+        )
+      }),
+    ),
+  )
   const tellCommitting = (batch: Batch) =>
     Effect.suspend(() => {
       // What the screen showed as the batch was heard, with it.
       const shown = shownNow()
-      return PubSub.publishAll(madeOld, batch.map(({ keys, operation }) => ({ keys, operation, turn: turn(), shown })))
+      return PubSub.publishAll(
+        madeOld,
+        batch.map(({ keys, operation }) => ({ keys, operation, turn: turn(), shown })),
+      )
     })
   const refreshBatch = Effect.flatMap(released, (batch) => {
     // What the screen shows of it is judged as the batch is heard, before anyone else runs.
@@ -83,6 +94,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** The keys made old, as the navigations still being decided hear them. */
-export class ExpiriesHeard extends /*#__PURE__*/ Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
+export class ExpiriesHeard
+  extends /*#__PURE__*/ Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ExpiriesHeard, make())

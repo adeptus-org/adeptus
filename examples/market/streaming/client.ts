@@ -22,8 +22,8 @@ async function mountClient() {
 
 let started: Promise<void> | undefined
 export function startClient() {
-  return started ??= mountClient().catch((error: unknown) => {
+  return (started ??= mountClient().catch((error: unknown) => {
     notify("error", error instanceof Error ? error.message : String(error))
     throw error
-  })
+  }))
 }

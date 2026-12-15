@@ -63,37 +63,39 @@ export const openBroadcast = (
 ): Effect.Effect<Option.Option<ChannelPort>, never, Scope.Scope> =>
   Option.match(Option.fromUndefinedOr(host.BroadcastChannel), {
     onNone: () => Effect.succeed(Option.none()),
-    onSome: (Ctor) => Effect.gen(function*() {
-      const pubsub = yield* PubSub.unbounded<ChannelMessage>()
-      const channel = yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const bc = new Ctor(name)
-          const onMessage = (event: { readonly data: unknown }) => {
-            const message = decodeMessage(event.data)
-            if (Option.isSome(message)) PubSub.publishUnsafe(pubsub, message.value)
-          }
-          bc.addEventListener("message", onMessage)
-          return { bc, onMessage }
-        }),
-        ({ bc, onMessage }) =>
+    onSome: (Ctor) =>
+      Effect.gen(function* () {
+        const pubsub = yield* PubSub.unbounded<ChannelMessage>()
+        const channel = yield* Effect.acquireRelease(
           Effect.sync(() => {
-            bc.removeEventListener("message", onMessage)
-            bc.close()
-          }),
-      )
-      return Option.some<ChannelPort>({
-        send: (message) =>
-          Effect.sync(() => {
-            try {
-              channel.bc.postMessage(encodeMessage(message))
-            } catch (error) {
-              // Only ignore InvalidStateError when channel is already closed during unload.
-              if (!(error instanceof DOMException && error.name === "InvalidStateError")) console.warn("[adeptus-devtools] Failed to post BroadcastChannel message:", message._tag, error)
+            const bc = new Ctor(name)
+            const onMessage = (event: { readonly data: unknown }) => {
+              const message = decodeMessage(event.data)
+              if (Option.isSome(message)) PubSub.publishUnsafe(pubsub, message.value)
             }
+            bc.addEventListener("message", onMessage)
+            return { bc, onMessage }
           }),
-        subscribe: Effect.map(PubSub.subscribe(pubsub), Stream.fromSubscription),
-      })
-    }),
+          ({ bc, onMessage }) =>
+            Effect.sync(() => {
+              bc.removeEventListener("message", onMessage)
+              bc.close()
+            }),
+        )
+        return Option.some<ChannelPort>({
+          send: (message) =>
+            Effect.sync(() => {
+              try {
+                channel.bc.postMessage(encodeMessage(message))
+              } catch (error) {
+                // Only ignore InvalidStateError when channel is already closed during unload.
+                if (!(error instanceof DOMException && error.name === "InvalidStateError"))
+                  console.warn("[adeptus-devtools] Failed to post BroadcastChannel message:", message._tag, error)
+              }
+            }),
+          subscribe: Effect.map(PubSub.subscribe(pubsub), Stream.fromSubscription),
+        })
+      }),
   })
 
 /**
@@ -103,19 +105,23 @@ export const openBroadcast = (
  * @since 0.1.0
  * @category DevTools
  */
-export const makeMemoryHub = Effect.gen(function*() {
+export const makeMemoryHub = Effect.gen(function* () {
   const bus = yield* PubSub.unbounded<{ readonly sender: symbol; readonly raw: unknown }>()
   const peer = (): ChannelPort => {
     const id = Symbol("peer")
     return {
       send: (message) => PubSub.publish(bus, { sender: id, raw: encodeMessage(message) }).pipe(Effect.asVoid),
-      subscribe: Effect.map(PubSub.subscribe(bus), (subscription) => Stream.fromSubscription(subscription).pipe(
-        Stream.filter((envelope) => envelope.sender !== id),
-        Stream.filterMap((envelope) => Option.match(decodeMessage(envelope.raw), {
-          onNone: () => Result.failVoid,
-          onSome: Result.succeed,
-        })),
-      )),
+      subscribe: Effect.map(PubSub.subscribe(bus), (subscription) =>
+        Stream.fromSubscription(subscription).pipe(
+          Stream.filter((envelope) => envelope.sender !== id),
+          Stream.filterMap((envelope) =>
+            Option.match(decodeMessage(envelope.raw), {
+              onNone: () => Result.failVoid,
+              onSome: Result.succeed,
+            }),
+          ),
+        ),
+      ),
     }
   }
   return { peer }
@@ -154,16 +160,20 @@ export interface AppTabOptions {
 export const attachAppTab = (
   port: ChannelPort,
   options: AppTabOptions,
-): Effect.Effect<{
-  readonly tabId: string
-  readonly announce: Effect.Effect<void>
-  readonly sendEvent: (event: RouterEvent) => Effect.Effect<void>
-  readonly sendSnapshot: (snapshot: RouterInspectionSnapshot) => Effect.Effect<void>
-  readonly sendPicked: (info: PickedElementInfo) => Effect.Effect<void>
-  readonly sendVisibility: (handleId: string, status: HighlightStatus) => Effect.Effect<void>
-  readonly dockBack: Effect.Effect<void>
-}, never, Scope.Scope> =>
-  Effect.gen(function*() {
+): Effect.Effect<
+  {
+    readonly tabId: string
+    readonly announce: Effect.Effect<void>
+    readonly sendEvent: (event: RouterEvent) => Effect.Effect<void>
+    readonly sendSnapshot: (snapshot: RouterInspectionSnapshot) => Effect.Effect<void>
+    readonly sendPicked: (info: PickedElementInfo) => Effect.Effect<void>
+    readonly sendVisibility: (handleId: string, status: HighlightStatus) => Effect.Effect<void>
+    readonly dockBack: Effect.Effect<void>
+  },
+  never,
+  Scope.Scope
+> =>
+  Effect.gen(function* () {
     const scope = yield* Scope.Scope
     const claimants = MutableRef.make(new Set<string>())
     const updateClaimed = () => options.onClaimedChange(MutableRef.get(claimants).size > 0)
@@ -176,26 +186,34 @@ export const attachAppTab = (
       targets.delete(popoutId)
       if (active) options.highlightAncestor?.(Array.from(targets.values()).at(-1) ?? { _tag: "Clear" })
     }
-    const highlight = (popoutId: string, request: HighlightRequest) => Match.valueTags(request, {
-      Show: target => {
-        targets.delete(popoutId)
-        targets.set(popoutId, target)
-        options.highlightAncestor?.(target)
-      },
-      ScrollIntoView: target => { if (owner() === popoutId) options.highlightAncestor?.(target) },
-      Clear: () => releaseHighlight(popoutId),
-    })
+    const highlight = (popoutId: string, request: HighlightRequest) =>
+      Match.valueTags(request, {
+        Show: (target) => {
+          targets.delete(popoutId)
+          targets.set(popoutId, target)
+          options.highlightAncestor?.(target)
+        },
+        ScrollIntoView: (target) => {
+          if (owner() === popoutId) options.highlightAncestor?.(target)
+        },
+        Clear: () => releaseHighlight(popoutId),
+      })
     const sendVisibility = (handleId: string, status: HighlightStatus) =>
       Option.match(Option.fromUndefinedOr(owner()), {
         onNone: () => Effect.void,
-        onSome: popoutId => port.send({ _tag: "AncestorVisibility", tabId: options.tabId, popoutId, handleId, status }),
+        onSome: (popoutId) =>
+          port.send({ _tag: "AncestorVisibility", tabId: options.tabId, popoutId, handleId, status }),
       })
 
-    const announce: Effect.Effect<void> = Effect.flatMap(options.getSummary(), (tab) => port.send({ _tag: "Hello", tab }))
-    const sendEvent = (event: RouterEvent) => port.send({ _tag: "Event", tabId: options.tabId, event: withoutActionFields(event) })
-    const sendSnapshot = (snapshot: RouterInspectionSnapshot) => port.send({ _tag: "Snapshot", tabId: options.tabId, snapshot })
+    const announce: Effect.Effect<void> = Effect.flatMap(options.getSummary(), (tab) =>
+      port.send({ _tag: "Hello", tab }),
+    )
+    const sendEvent = (event: RouterEvent) =>
+      port.send({ _tag: "Event", tabId: options.tabId, event: withoutActionFields(event) })
+    const sendSnapshot = (snapshot: RouterInspectionSnapshot) =>
+      port.send({ _tag: "Snapshot", tabId: options.tabId, snapshot })
     const sendPicked = (info: PickedElementInfo) => port.send({ _tag: "ElementPicked", tabId: options.tabId, info })
-    const dockBack = Effect.gen(function*() {
+    const dockBack = Effect.gen(function* () {
       targets.clear()
       MutableRef.set(claimants, new Set())
       updateClaimed()
@@ -206,21 +224,28 @@ export const attachAppTab = (
       Option.match(options.getHandle(), {
         onNone: () => Effect.void,
         onSome: (handle) =>
-          Commands.run(handle, options.tools)(command).pipe(
+          Commands.run(
+            handle,
+            options.tools,
+          )(command).pipe(
             Effect.andThen(
               Option.match(Option.fromUndefinedOr(handle.inspect), {
                 onNone: () => Effect.void,
-                onSome: (inspect) => Effect.flatMap(inspect, (snapshot) => {
-                  options.onCommandSnapshot?.(snapshot)
-                  return sendSnapshot(snapshot)
-                }),
+                onSome: (inspect) =>
+                  Effect.flatMap(inspect, (snapshot) => {
+                    options.onCommandSnapshot?.(snapshot)
+                    return sendSnapshot(snapshot)
+                  }),
               }),
             ),
             Effect.andThen(announce),
           ),
       })
 
-    const incoming = Stream.filter(yield* port.subscribe, (message) => !("tabId" in message) || message.tabId === options.tabId)
+    const incoming = Stream.filter(
+      yield* port.subscribe,
+      (message) => !("tabId" in message) || message.tabId === options.tabId,
+    )
     yield* Effect.forkScoped(
       Stream.runForEach(incoming, (message) =>
         Match.valueTags(message, {
@@ -243,7 +268,7 @@ export const attachAppTab = (
             })
           },
           RequestHistory: () => {
-            return Effect.gen(function*() {
+            return Effect.gen(function* () {
               const snapshot = yield* Option.match(options.getHandle(), {
                 onNone: () => Effect.succeed<RouterInspectionSnapshot | null>(null),
                 onSome: (handle) => handle.inspect ?? Effect.succeed<RouterInspectionSnapshot | null>(null),
@@ -251,17 +276,24 @@ export const attachAppTab = (
               // Events sent while inspection was suspended must also be in
               // the replacement history the receiver is about to install.
               const events = yield* options.getEvents()
-              yield* port.send({ _tag: "History", tabId: options.tabId, events: events.map(withoutActionFields), snapshot })
+              yield* port.send({
+                _tag: "History",
+                tabId: options.tabId,
+                events: events.map(withoutActionFields),
+                snapshot,
+              })
             })
           },
           InstanceRequest: ({ tabId, popoutId }) =>
             Effect.flatMap(options.getInstances ?? Effect.succeed(null), (snapshot) =>
-              port.send({ _tag: "InstanceResponse", tabId, popoutId, snapshot })),
+              port.send({ _tag: "InstanceResponse", tabId, popoutId, snapshot }),
+            ),
           RevealInstance: ({ handleId }) => Effect.sync(() => options.revealInstance?.(handleId)),
-          HighlightAncestor: ({ popoutId, request }) => Effect.when(
-            Effect.sync(() => highlight(popoutId, request)),
-            Effect.sync(() => MutableRef.get(claimants).has(popoutId)),
-          ),
+          HighlightAncestor: ({ popoutId, request }) =>
+            Effect.when(
+              Effect.sync(() => highlight(popoutId, request)),
+              Effect.sync(() => MutableRef.get(claimants).has(popoutId)),
+            ),
           AncestorVisibility: () => Effect.void,
           InstanceResponse: () => Effect.void,
           DiffRequest: ({ requestId, fromSeq, toSeq }) => {
@@ -275,19 +307,20 @@ export const attachAppTab = (
             return Option.match(options.getHandle(), {
               onNone: () => port.send({ _tag: "SimulateResponse", tabId: options.tabId, requestId, impacted: [] }),
               onSome: (handle) =>
-                Effect.flatMap(
-                  handle.simulateInvalidate?.(keys) ?? Effect.succeed([...keys]),
-                  (impacted) => port.send({ _tag: "SimulateResponse", tabId: options.tabId, requestId, impacted: [...impacted] }),
+                Effect.flatMap(handle.simulateInvalidate?.(keys) ?? Effect.succeed([...keys]), (impacted) =>
+                  port.send({ _tag: "SimulateResponse", tabId: options.tabId, requestId, impacted: [...impacted] }),
                 ),
             })
           },
           // A when-ready navigation can be held indefinitely. Keep processing
           // highlights, releases and Lab controls while the router is waiting.
-          Command: ({ command }) => Match.value(command).pipe(
-            Match.tag("Navigate", "Reload", "Back", "Forward", navigation =>
-              Effect.asVoid(Effect.forkIn(runCommand(navigation), scope, { startImmediately: true }))),
-            Match.orElse(runCommand),
-          ),
+          Command: ({ command }) =>
+            Match.value(command).pipe(
+              Match.tag("Navigate", "Reload", "Back", "Forward", (navigation) =>
+                Effect.asVoid(Effect.forkIn(runCommand(navigation), scope, { startImmediately: true })),
+              ),
+              Match.orElse(runCommand),
+            ),
           Hello: () => Effect.void,
           Bye: () => Effect.void,
           DockBack: () => Effect.void,
@@ -297,7 +330,8 @@ export const attachAppTab = (
           DiffResponse: () => Effect.void,
           SimulateResponse: () => Effect.void,
           ElementPicked: () => Effect.void,
-        })),
+        }),
+      ),
     )
 
     yield* announce
@@ -314,7 +348,12 @@ export const attachAppTab = (
  * @category DevTools
  */
 export interface PopoutCallbacks {
-  readonly onTabsChanged: (tabs: ReadonlyArray<TabSummary>, selectedTabId: string | undefined, connected: boolean, lastSeen: number | undefined) => void
+  readonly onTabsChanged: (
+    tabs: ReadonlyArray<TabSummary>,
+    selectedTabId: string | undefined,
+    connected: boolean,
+    lastSeen: number | undefined,
+  ) => void
   readonly onHistory: (events: ReadonlyArray<RouterEvent>, snapshot: RouterInspectionSnapshot | null) => void
   readonly onEvent: (event: RouterEvent) => void
   readonly onSnapshot: (snapshot: RouterInspectionSnapshot) => void
@@ -356,20 +395,28 @@ const withoutEntry = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> =
 export const attachPopout = (
   port: ChannelPort,
   callbacks: PopoutCallbacks,
-  options: { readonly popoutId: string; readonly initialTabId?: string | undefined; readonly followFocused?: boolean | undefined },
-): Effect.Effect<{
-  readonly selectTab: (tabId: string) => Effect.Effect<void>
-  readonly setFollowFocused: (follow: boolean) => Effect.Effect<void>
-  readonly sendCommand: (command: BridgeCommand) => Effect.Effect<void>
-  readonly requestDiff: (fromSeq: number, toSeq: number) => Effect.Effect<void>
-  readonly requestInstances: Effect.Effect<void>
-  readonly revealInstance: (handleId: string) => Effect.Effect<void>
-  readonly highlightAncestor: (request: HighlightRequest) => Effect.Effect<void>
-  readonly requestSimulate: (keys: ReadonlyArray<string>) => Effect.Effect<void>
-  readonly release: Effect.Effect<void>
-  readonly selectedTabId: Effect.Effect<Option.Option<string>>
-}, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  options: {
+    readonly popoutId: string
+    readonly initialTabId?: string | undefined
+    readonly followFocused?: boolean | undefined
+  },
+): Effect.Effect<
+  {
+    readonly selectTab: (tabId: string) => Effect.Effect<void>
+    readonly setFollowFocused: (follow: boolean) => Effect.Effect<void>
+    readonly sendCommand: (command: BridgeCommand) => Effect.Effect<void>
+    readonly requestDiff: (fromSeq: number, toSeq: number) => Effect.Effect<void>
+    readonly requestInstances: Effect.Effect<void>
+    readonly revealInstance: (handleId: string) => Effect.Effect<void>
+    readonly highlightAncestor: (request: HighlightRequest) => Effect.Effect<void>
+    readonly requestSimulate: (keys: ReadonlyArray<string>) => Effect.Effect<void>
+    readonly release: Effect.Effect<void>
+    readonly selectedTabId: Effect.Effect<Option.Option<string>>
+  },
+  never,
+  Scope.Scope
+> =>
+  Effect.gen(function* () {
     const state = yield* Ref.make<PopoutState>({
       tabs: new Map(),
       selectedTabId: options.initialTabId,
@@ -382,12 +429,16 @@ export const attachPopout = (
     const update = (f: (current: PopoutState) => Partial<PopoutState>) =>
       Ref.update(state, (current) => ({ ...current, ...f(current) }))
 
-    const notifyTabs = Effect.flatMap(Ref.get(state), ({ tabs, selectedTabId, connected, lastSeen }) => Effect.sync(() => {
-      const list = Array.from(tabs.values()).sort((a, b) => Number(b.focused) - Number(a.focused) || b.lastSeen - a.lastSeen)
-      callbacks.onTabsChanged(list, selectedTabId, connected, lastSeen)
-    }))
+    const notifyTabs = Effect.flatMap(Ref.get(state), ({ tabs, selectedTabId, connected, lastSeen }) =>
+      Effect.sync(() => {
+        const list = Array.from(tabs.values()).sort(
+          (a, b) => Number(b.focused) - Number(a.focused) || b.lastSeen - a.lastSeen,
+        )
+        callbacks.onTabsChanged(list, selectedTabId, connected, lastSeen)
+      }),
+    )
 
-    const claim = Effect.fnUntraced(function*(tabId: string) {
+    const claim = Effect.fnUntraced(function* (tabId: string) {
       yield* port.send({ _tag: "PopoutClaim", popoutId: options.popoutId, tabId })
       yield* port.send({ _tag: "RequestHistory", popoutId: options.popoutId, tabId })
     })
@@ -396,7 +447,7 @@ export const attachPopout = (
       Effect.flatMap(selectedTabId, Option.match({ onNone: () => Effect.void, onSome: send }))
     const release = withSelected((tabId) => port.send({ _tag: "PopoutRelease", popoutId: options.popoutId, tabId }))
 
-    const selectTab = Effect.fnUntraced(function*(tabId: string) {
+    const selectTab = Effect.fnUntraced(function* (tabId: string) {
       const current = yield* Ref.get(state)
       if (current.selectedTabId !== tabId) yield* release
       yield* update(({ tabs }) => ({
@@ -411,41 +462,63 @@ export const attachPopout = (
 
     /** Runs `effect` only for a message from the selected tab. */
     const whenSelected = <A>(tabId: string, effect: Effect.Effect<A>): Effect.Effect<void> =>
-      Effect.flatMap(Ref.get(state), (current) => current.selectedTabId === tabId ? Effect.asVoid(effect) : Effect.void)
+      Effect.flatMap(Ref.get(state), (current) =>
+        current.selectedTabId === tabId ? Effect.asVoid(effect) : Effect.void,
+      )
     /** Runs `effect` for the selected tab while it is connected. */
     const whenConnected = (effect: Effect.Effect<void>) =>
-      Effect.flatMap(Ref.get(state), (current) => current.connected ? effect : Effect.void)
+      Effect.flatMap(Ref.get(state), (current) => (current.connected ? effect : Effect.void))
     const nextRequest = (kind: string) =>
-      Ref.modify(state, (current) => [`${options.popoutId}:${kind}-${current.requests + 1}`, { ...current, requests: current.requests + 1 }] as const)
+      Ref.modify(
+        state,
+        (current) =>
+          [
+            `${options.popoutId}:${kind}-${current.requests + 1}`,
+            { ...current, requests: current.requests + 1 },
+          ] as const,
+      )
 
     const sendCommand = (command: BridgeCommand) =>
       withSelected((tabId) => port.send({ _tag: "Command", tabId, command }))
 
-    const requestDiff = (fromSeq: number, toSeq: number) => withSelected((tabId) => Effect.gen(function*() {
-      const requestId = yield* nextRequest("diff")
-      yield* update(({ pendingDiffs }) => ({ pendingDiffs: withEntry(pendingDiffs, requestId, { fromSeq, toSeq }) }))
-      yield* port.send({ _tag: "DiffRequest", popoutId: options.popoutId, tabId, requestId, fromSeq, toSeq })
-    }))
+    const requestDiff = (fromSeq: number, toSeq: number) =>
+      withSelected((tabId) =>
+        Effect.gen(function* () {
+          const requestId = yield* nextRequest("diff")
+          yield* update(({ pendingDiffs }) => ({
+            pendingDiffs: withEntry(pendingDiffs, requestId, { fromSeq, toSeq }),
+          }))
+          yield* port.send({ _tag: "DiffRequest", popoutId: options.popoutId, tabId, requestId, fromSeq, toSeq })
+        }),
+      )
 
-    const requestSimulate = (keys: ReadonlyArray<string>) => withSelected((tabId) =>
-      Effect.flatMap(nextRequest("sim"), (requestId) =>
-        port.send({ _tag: "SimulateRequest", popoutId: options.popoutId, tabId, requestId, keys: [...keys] })))
+    const requestSimulate = (keys: ReadonlyArray<string>) =>
+      withSelected((tabId) =>
+        Effect.flatMap(nextRequest("sim"), (requestId) =>
+          port.send({ _tag: "SimulateRequest", popoutId: options.popoutId, tabId, requestId, keys: [...keys] }),
+        ),
+      )
 
-    const connect = (tabId: string, at: Option.Option<number>) => whenSelected(tabId, update(({ lastSeen }) => ({
-      connected: true,
-      lastSeen: Option.getOrElse(at, () => lastSeen),
-    })))
+    const connect = (tabId: string, at: Option.Option<number>) =>
+      whenSelected(
+        tabId,
+        update(({ lastSeen }) => ({
+          connected: true,
+          lastSeen: Option.getOrElse(at, () => lastSeen),
+        })),
+      )
 
     yield* Effect.forkScoped(
       Stream.runForEach(yield* port.subscribe, (message) =>
         Match.valueTags(message, {
           Hello: ({ tab }) =>
-            Effect.gen(function*() {
+            Effect.gen(function* () {
               const current = yield* Ref.get(state)
               const wasSameDisconnected = tab.tabId === current.selectedTabId && !current.connected
               // While discovering tabs, another app can answer before the opener.
               // Only replace a missing target after a real disconnection.
-              const shouldAutoReconnect = !current.connected && current.lastSeen !== undefined && current.tabs.size === 0
+              const shouldAutoReconnect =
+                !current.connected && current.lastSeen !== undefined && current.tabs.size === 0
               yield* update(({ tabs }) => ({ tabs: withEntry(tabs, tab.tabId, tab) }))
               const follow = current.followFocused && tab.focused && tab.tabId !== current.selectedTabId
               if (current.selectedTabId === undefined || shouldAutoReconnect || wasSameDisconnected || follow) {
@@ -455,34 +528,68 @@ export const attachPopout = (
               yield* notifyTabs
             }),
           Bye: ({ tabId }) =>
-            Effect.gen(function*() {
+            Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
               yield* update(({ tabs }) => ({ tabs: withoutEntry(tabs, tabId) }))
-              yield* whenSelected(tabId, update(() => ({ connected: false, lastSeen: now, pendingDiffs: new Map() })))
+              yield* whenSelected(
+                tabId,
+                update(() => ({ connected: false, lastSeen: now, pendingDiffs: new Map() })),
+              )
               yield* notifyTabs
             }),
-          DockBack: ({ tabId }) => whenSelected(tabId, Effect.sync(() => callbacks.onDockBack())),
+          DockBack: ({ tabId }) =>
+            whenSelected(
+              tabId,
+              Effect.sync(() => callbacks.onDockBack()),
+            ),
           History: ({ tabId, events, snapshot }) =>
-            whenSelected(tabId, Effect.andThen(
-              connect(tabId, Option.none()),
-              Effect.andThen(Effect.sync(() => callbacks.onHistory(events, snapshot)), notifyTabs),
-            )),
+            whenSelected(
+              tabId,
+              Effect.andThen(
+                connect(tabId, Option.none()),
+                Effect.andThen(
+                  Effect.sync(() => callbacks.onHistory(events, snapshot)),
+                  notifyTabs,
+                ),
+              ),
+            ),
           Event: ({ tabId, event }) =>
-            whenSelected(tabId, Effect.andThen(connect(tabId, Option.none()), Effect.sync(() => callbacks.onEvent(event)))),
+            whenSelected(
+              tabId,
+              Effect.andThen(
+                connect(tabId, Option.none()),
+                Effect.sync(() => callbacks.onEvent(event)),
+              ),
+            ),
           Snapshot: ({ tabId, snapshot }) =>
-            whenSelected(tabId, Effect.andThen(connect(tabId, Option.none()), Effect.sync(() => callbacks.onSnapshot(snapshot)))),
+            whenSelected(
+              tabId,
+              Effect.andThen(
+                connect(tabId, Option.none()),
+                Effect.sync(() => callbacks.onSnapshot(snapshot)),
+              ),
+            ),
           DiffResponse: ({ tabId, requestId, diffs }) =>
-            whenSelected(tabId, Effect.gen(function*() {
-              const request = (yield* Ref.get(state)).pendingDiffs.get(requestId)
-              yield* update(({ pendingDiffs }) => ({ pendingDiffs: withoutEntry(pendingDiffs, requestId) }))
-              if (request !== undefined) callbacks.onDiff(request.fromSeq, request.toSeq, diffs)
-            })),
+            whenSelected(
+              tabId,
+              Effect.gen(function* () {
+                const request = (yield* Ref.get(state)).pendingDiffs.get(requestId)
+                yield* update(({ pendingDiffs }) => ({ pendingDiffs: withoutEntry(pendingDiffs, requestId) }))
+                if (request !== undefined) callbacks.onDiff(request.fromSeq, request.toSeq, diffs)
+              }),
+            ),
           SimulateResponse: ({ tabId, requestId, impacted }) =>
-            whenSelected(tabId, Effect.sync(() => {
-              if (requestId.startsWith(`${options.popoutId}:sim-`)) callbacks.onImpacted(impacted)
-            })),
+            whenSelected(
+              tabId,
+              Effect.sync(() => {
+                if (requestId.startsWith(`${options.popoutId}:sim-`)) callbacks.onImpacted(impacted)
+              }),
+            ),
           ElementPicked: ({ tabId, info }) =>
-            whenSelected(tabId, Effect.sync(() => callbacks.onPicked?.(info))),
+            whenSelected(
+              tabId,
+              Effect.sync(() => callbacks.onPicked?.(info)),
+            ),
           Discover: () => Effect.void,
           PopoutClaim: () => Effect.void,
           PopoutRelease: () => Effect.void,
@@ -491,17 +598,28 @@ export const attachPopout = (
           RevealInstance: () => Effect.void,
           HighlightAncestor: () => Effect.void,
           AncestorVisibility: ({ tabId, popoutId, handleId, status }) =>
-            whenSelected(tabId, whenConnected(Effect.sync(() => {
-              if (popoutId === options.popoutId) callbacks.onVisibility?.(handleId, status)
-            }))),
+            whenSelected(
+              tabId,
+              whenConnected(
+                Effect.sync(() => {
+                  if (popoutId === options.popoutId) callbacks.onVisibility?.(handleId, status)
+                }),
+              ),
+            ),
           InstanceResponse: ({ tabId, popoutId, snapshot }) =>
-            whenSelected(tabId, whenConnected(Effect.sync(() => {
-              if (popoutId === options.popoutId) callbacks.onInstances?.(snapshot)
-            }))),
+            whenSelected(
+              tabId,
+              whenConnected(
+                Effect.sync(() => {
+                  if (popoutId === options.popoutId) callbacks.onInstances?.(snapshot)
+                }),
+              ),
+            ),
           DiffRequest: () => Effect.void,
           SimulateRequest: () => Effect.void,
           Command: () => Effect.void,
-        })),
+        }),
+      ),
     )
 
     yield* port.send({ _tag: "Discover", popoutId: options.popoutId })
@@ -510,12 +628,18 @@ export const attachPopout = (
 
     return {
       selectTab,
-      setFollowFocused: (follow: boolean) => Effect.andThen(update(() => ({ followFocused: follow })), notifyTabs),
+      setFollowFocused: (follow: boolean) =>
+        Effect.andThen(
+          update(() => ({ followFocused: follow })),
+          notifyTabs,
+        ),
       sendCommand,
-      highlightAncestor: request => withSelected(tabId =>
-        port.send({ _tag: "HighlightAncestor", tabId, popoutId: options.popoutId, request })),
+      highlightAncestor: (request) =>
+        withSelected((tabId) => port.send({ _tag: "HighlightAncestor", tabId, popoutId: options.popoutId, request })),
       requestDiff,
-      requestInstances: withSelected((tabId) => port.send({ _tag: "InstanceRequest", tabId, popoutId: options.popoutId })),
+      requestInstances: withSelected((tabId) =>
+        port.send({ _tag: "InstanceRequest", tabId, popoutId: options.popoutId }),
+      ),
       revealInstance: (handleId) => withSelected((tabId) => port.send({ _tag: "RevealInstance", tabId, handleId })),
       requestSimulate,
       release,

@@ -9,9 +9,16 @@ export const Arrival = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Once", { value: Schema.Unknown }),
   // A no-cache response already answered this request. Its next read
   // revalidates even when the screen was restored from history.
-  /*#__PURE__*/ Schema.TaggedStruct("Adopted", { staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Adopted", {
+    staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
+  }),
   /*#__PURE__*/ Schema.TaggedStruct("Expired", {}),
-  /*#__PURE__*/ Schema.TaggedStruct("Delivered", { value: Schema.Unknown, lifetime: Lifetime, at: Schema.Number, staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Delivered", {
+    value: Schema.Unknown,
+    lifetime: Lifetime,
+    at: Schema.Number,
+    staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
+  }),
   /*#__PURE__*/ Schema.TaggedStruct("Failed", { error: LoadError }),
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type Arrival = typeof Arrival.Type
@@ -31,4 +38,6 @@ export interface Received {
 }
 
 /** Only the decoded query error is shared. Its route belongs to each reader. */
-export type LateDecision = Exclude<Arrival, { readonly _tag: "Failed" }> | { readonly _tag: "Failed"; readonly error: unknown }
+export type LateDecision =
+  | Exclude<Arrival, { readonly _tag: "Failed" }>
+  | { readonly _tag: "Failed"; readonly error: unknown }

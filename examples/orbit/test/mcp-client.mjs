@@ -7,7 +7,10 @@ async function messages(response) {
   const text = await response.text()
   if (text === "") return []
   if (!response.headers.get("content-type")?.includes("text/event-stream")) return [JSON.parse(text)]
-  return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)))
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)))
 }
 
 /** Calls the DevTools MCP tools of a running dev server over one MCP session. */
@@ -15,19 +18,22 @@ export function toolsAt(base) {
   const endpoint = new URL("/__adeptus/mcp", base)
   let requestId = 0
   let session
-  const post = (body) => fetch(endpoint, {
-    signal: AbortSignal.timeout(5000),
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...(session !== undefined && { "mcp-session-id": session, "mcp-protocol-version": protocolVersion }),
-    },
-    body: JSON.stringify(body),
-  })
+  const post = (body) =>
+    fetch(endpoint, {
+      signal: AbortSignal.timeout(5000),
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(session !== undefined && { "mcp-session-id": session, "mcp-protocol-version": protocolVersion }),
+      },
+      body: JSON.stringify(body),
+    })
   async function open() {
     const hello = await post({
-      jsonrpc: "2.0", id: ++requestId, method: "initialize",
+      jsonrpc: "2.0",
+      id: ++requestId,
+      method: "initialize",
       params: { protocolVersion, capabilities: {}, clientInfo: { name: "orbit-test", version: "1" } },
     })
     assert.ok(hello.ok, `initialize HTTP ${hello.status}. Start the dev server on ${base}`)
@@ -38,7 +44,12 @@ export function toolsAt(base) {
   let opened
   return async function call(name, args = {}) {
     await (opened ??= open())
-    const response = await post({ jsonrpc: "2.0", id: ++requestId, method: "tools/call", params: { name, arguments: args } })
+    const response = await post({
+      jsonrpc: "2.0",
+      id: ++requestId,
+      method: "tools/call",
+      params: { name, arguments: args },
+    })
     assert.ok(response.ok, `${name} HTTP ${response.status}. Start the dev server on ${base}`)
     const [{ result, error }] = await messages(response)
     assert.ok(!error, JSON.stringify(error))

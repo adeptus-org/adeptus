@@ -15,7 +15,10 @@ export type ProjectSection = typeof ProjectSection.Type
 /** Which sections are open, in the URL as `?open=notes,members`: a link keeps them,
  * the server draws them open, and Back and Forward find them as they were left. */
 const OpenSections = Schema.String.pipe(
-  Schema.decodeTo(Schema.Array(Schema.String), { decode: SchemaGetter.split(), encode: SchemaGetter.transform((open) => open.join(",")) }),
+  Schema.decodeTo(Schema.Array(Schema.String), {
+    decode: SchemaGetter.split(),
+    encode: SchemaGetter.transform((open) => open.join(",")),
+  }),
   Schema.decodeTo(Schema.Array(ProjectSection)),
 )
 
@@ -79,13 +82,14 @@ export const projectEdit = Route.define({
       ...renameForm,
       optimistic: ({ data, input }) => ({ ...data, title: input.title }),
       // Only the panel's deliberate failure uses the simulated client transport.
-      run: at => Effect.gen(function* () {
-        const scenario = yield* NextScenario
-        if ((yield* Ref.get(scenario)) === "action") {
-          return yield* (yield* ProjectApi).rename(at.params.id, at.input.title)
-        }
-        return yield* renameForm.run(at)
-      }),
+      run: (at) =>
+        Effect.gen(function* () {
+          const scenario = yield* NextScenario
+          if ((yield* Ref.get(scenario)) === "action") {
+            return yield* (yield* ProjectApi).rename(at.params.id, at.input.title)
+          }
+          return yield* renameForm.run(at)
+        }),
       // The title is in every list of projects too: those load again before they show.
       invalidates: () => [projectsTag],
     }),

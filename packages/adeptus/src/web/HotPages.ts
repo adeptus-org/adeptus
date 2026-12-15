@@ -23,7 +23,9 @@ const said = (value: unknown, depth: number, seen: Set<object>): string => {
   seen.add(value)
   const fields = Array.isArray(value)
     ? value.map((item) => said(item, depth - 1, seen))
-    : Object.keys(value).sort().map((name) => name + "=" + said(Reflect.get(value, name), depth - 1, seen))
+    : Object.keys(value)
+        .sort()
+        .map((name) => name + "=" + said(Reflect.get(value, name), depth - 1, seen))
   seen.delete(value)
   return "{" + fields.join(",") + "}"
 }
@@ -40,8 +42,7 @@ const routeContract = ({ children, ...route }: MountedRoute): string =>
  * them alone have the same contract, and the running router serves the second. What a
  * function reads from outside itself (a constant of its module) is not compared.
  */
-export const contractOf = (tree: MountedTree): string =>
-  rootsOf(tree).map(routeContract).join("\n")
+export const contractOf = (tree: MountedTree): string => rootsOf(tree).map(routeContract).join("\n")
 
 /** What a mounted app answers when asked to draw another load's pages. */
 export type Replaced =
@@ -52,8 +53,12 @@ export type Replaced =
 
 /** The pages a mounted app draws with: replaced by another load of the same app's
  * (`App.define` run again once its code changed), in development. */
-export class HotPages extends /*#__PURE__*/ Context.Service<HotPages, {
-  /** Draws the screen on display with `next`'s pages, when its routes keep the same
-   * contract (`contractOf`); says `reload` otherwise, or when they cannot be drawn. */
-  readonly replace: (next: unknown) => Effect.Effect<Replaced>
-}>()("adeptus/web/HotPages") {}
+export class HotPages
+  extends /*#__PURE__*/ Context.Service<
+    HotPages,
+    {
+      /** Draws the screen on display with `next`'s pages, when its routes keep the same
+       * contract (`contractOf`); says `reload` otherwise, or when they cannot be drawn. */
+      readonly replace: (next: unknown) => Effect.Effect<Replaced>
+    }
+  >()("adeptus/web/HotPages") {}

@@ -85,7 +85,12 @@ describe("tasks", () => {
     expect(created.headers.get("location")).toBe("/tasks")
     expect(await (await ada.get("/tasks")).text()).toContain("Proofread note G")
 
-    const edited = await ada.post("/tasks/6", { intent: "edit", title: "Proofread notes F and G", notes: "Before Friday", due: "" })
+    const edited = await ada.post("/tasks/6", {
+      intent: "edit",
+      title: "Proofread notes F and G",
+      notes: "Before Friday",
+      due: "",
+    })
     expect(edited.status).toBe(303)
     expect(edited.headers.get("location")).toBe("/tasks/6")
     const detail = await (await ada.get("/tasks/6")).text()
@@ -108,7 +113,10 @@ describe("tasks", () => {
     const created = await ada.post("/tasks", { intent: "create", title: "Draw the diagram", due: "" }, true)
     expect(created.status).toBe(200)
     expect(created.headers.get("location")).toBeNull()
-    expect(await created.json()).toMatchObject({ _tag: "Success", value: { id: "6", title: "Draw the diagram", done: false } })
+    expect(await created.json()).toMatchObject({
+      _tag: "Success",
+      value: { id: "6", title: "Draw the diagram", done: false },
+    })
     expect((await ada.post("/tasks", { intent: "create", title: "", due: "" }, true)).status).toBe(422)
   })
 
@@ -132,11 +140,13 @@ describe("tasks", () => {
   it("refuses a form posted from another site", async () => {
     const ada = visitor()
     await ada.signIn("ada", "lovelace-1815")
-    const response = await entry.handleRequest(new Request("http://tasks.test/tasks", {
-      method: "POST",
-      headers: { origin: "https://elsewhere.test", cookie: ada.cookie },
-      body: new URLSearchParams({ intent: "create", title: "Injected", due: "" }),
-    }))
+    const response = await entry.handleRequest(
+      new Request("http://tasks.test/tasks", {
+        method: "POST",
+        headers: { origin: "https://elsewhere.test", cookie: ada.cookie },
+        body: new URLSearchParams({ intent: "create", title: "Injected", due: "" }),
+      }),
+    )
     expect(response?.status).toBe(403)
   })
 })

@@ -40,7 +40,9 @@ export const withPublicJournal = (payload: BuiltPayload): DocumentPayload => {
   }
   const project = (event: RouterEvent): ReadonlyArray<RouterEvent> => {
     const time = {
-      seq: event.seq, at: event.at, origin: "server" as const,
+      seq: event.seq,
+      at: event.at,
+      origin: "server" as const,
       ...Option.match(Option.fromUndefinedOr(event.operationId), {
         onNone: () => ({}),
         onSome: (id) => ({ operationId: alias(id), parentIds: (event.parentIds ?? []).map(alias) }),
@@ -48,16 +50,30 @@ export const withPublicJournal = (payload: BuiltPayload): DocumentPayload => {
     }
     const keep = (event: RouterEvent) => [event]
     return Match.value(event).pipe(
-      Match.tag("NavigationStarted", ({ _tag, navigation, kind, by }) => keep({ ...time, _tag, navigation, kind, by, href: payload.href })),
-      Match.tag("NavigationEnded", ({ _tag, navigation, outcome }) => keep({ ...time, _tag, navigation, outcome, screen: payload.screen })),
+      Match.tag("NavigationStarted", ({ _tag, navigation, kind, by }) =>
+        keep({ ...time, _tag, navigation, kind, by, href: payload.href }),
+      ),
+      Match.tag("NavigationEnded", ({ _tag, navigation, outcome }) =>
+        keep({ ...time, _tag, navigation, outcome, screen: payload.screen }),
+      ),
       Match.tag("LoaderStarted", ({ _tag, route, key }) => keep({ ...time, _tag, route, key: publicKey(key) })),
-      Match.tag("LoaderEnded", ({ _tag, route, key, millis, outcome }) => keep({ ...time, _tag, route, key: publicKey(key), millis, outcome })),
-      Match.tag("CacheHit", ({ _tag, route, key, stale }) => keep({ ...time, _tag, route, key: publicKey(key), stale })),
+      Match.tag("LoaderEnded", ({ _tag, route, key, millis, outcome }) =>
+        keep({ ...time, _tag, route, key: publicKey(key), millis, outcome }),
+      ),
+      Match.tag("CacheHit", ({ _tag, route, key, stale }) =>
+        keep({ ...time, _tag, route, key: publicKey(key), stale }),
+      ),
       Match.tag("KeysExpired", ({ _tag, cause, keys }) => keep({ ...time, _tag, cause, keys: keys.map(publicKey) })),
-      Match.tag("GuardEvaluated", ({ _tag, route, outcome }) => keep({ ...time, _tag, route, outcome, href: payload.href })),
-      Match.tag("ScopeChanged", ({ _tag, route, action, millis }) => keep({ ...time, _tag, route, action, ...(millis !== undefined ? { millis } : {}) })),
+      Match.tag("GuardEvaluated", ({ _tag, route, outcome }) =>
+        keep({ ...time, _tag, route, outcome, href: payload.href }),
+      ),
+      Match.tag("ScopeChanged", ({ _tag, route, action, millis }) =>
+        keep({ ...time, _tag, route, action, ...(millis !== undefined ? { millis } : {}) }),
+      ),
       Match.tag("ModuleLoaded", ({ _tag, route, millis }) => keep({ ...time, _tag, route, millis })),
-      Match.tag("RenderPhaseRecorded", ({ _tag, phase, millis }) => keep({ ...time, _tag, phase, millis, label: phase })),
+      Match.tag("RenderPhaseRecorded", ({ _tag, phase, millis }) =>
+        keep({ ...time, _tag, phase, millis, label: phase }),
+      ),
       Match.orElse(() => []),
     )
   }

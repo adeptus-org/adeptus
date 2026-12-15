@@ -18,11 +18,12 @@ const idle: Shown = { _tag: "Idle" }
 const ended = (input: Run["input"], error: Run["error"]): Shown =>
   Option.match(Option.fromNullOr(error), {
     onNone: (): Shown => ({ _tag: "Failed", input, message: "" }),
-    onSome: (error) => Match.value(error).pipe(
-      Match.tag("InvalidActionInput", ({ issues }): Shown => ({ _tag: "Invalid", input, issues })),
-      Match.tag("ActionFailed", (refused): Shown => ({ _tag: "Refused", input, error: refused.error })),
-      Match.orElse(({ message }): Shown => ({ _tag: "Failed", input, message })),
-    ),
+    onSome: (error) =>
+      Match.value(error).pipe(
+        Match.tag("InvalidActionInput", ({ issues }): Shown => ({ _tag: "Invalid", input, issues })),
+        Match.tag("ActionFailed", (refused): Shown => ({ _tag: "Refused", input, error: refused.error })),
+        Match.orElse(({ message }): Shown => ({ _tag: "Failed", input, message })),
+      ),
   })
 
 /** What a run says to who shows it, by its status: its fields while it runs or once it
@@ -62,7 +63,9 @@ const sending = (source: Element): Option.Option<() => void> =>
   Option.firstSomeOf([
     Option.map(Option.liftPredicate(source, isForm), (form) => () => form.requestSubmit()),
     Option.liftPredicate(source, isSubmitter).pipe(
-      Option.flatMap((submitter) => Option.map(Option.fromNullishOr(submitter.form), (form) => () => form.requestSubmit(submitter))),
+      Option.flatMap((submitter) =>
+        Option.map(Option.fromNullishOr(submitter.form), (form) => () => form.requestSubmit(submitter)),
+      ),
     ),
   ])
 
@@ -87,4 +90,4 @@ export const linkStatus = (found: typeof LinkState.Type): LinkStatus =>
   })
 
 /** The screen the router shows, as its schema has it. */
-export type ScreenShown = typeof RouterState.Type["screen"]
+export type ScreenShown = (typeof RouterState.Type)["screen"]

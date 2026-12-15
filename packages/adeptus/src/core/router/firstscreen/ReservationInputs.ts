@@ -10,17 +10,18 @@ export const make = (key: string, query: string) => {
   const expired = new Set<string>()
   const observedQueries = new Set<string>()
   const affectsInput = (name: string) =>
-    observedQueries.size > 0 && Option.exists(queryNameOfKey(name), query => observedQueries.has(query))
+    observedQueries.size > 0 && Option.exists(queryNameOfKey(name), (query) => observedQueries.has(query))
 
   const expire = (keys: ReadonlyArray<string>) => {
     for (const name of keys) expired.add(name)
-    return keys.some(name => names.has(name) || affectsInput(name))
+    return keys.some((name) => names.has(name) || affectsInput(name))
   }
   const observe = (more: ReadonlyArray<string>) => {
     for (const name of more) names.add(name)
-    return more.some(name => expired.has(name))
+    return more.some((name) => expired.has(name))
   }
-  const invalidated = ({ entry }: Received) => observe(entry.builtFrom ?? []) ||
+  const invalidated = ({ entry }: Received) =>
+    observe(entry.builtFrom ?? []) ||
     Match.value(entry.result).pipe(
       Match.tag("Once", ({ observes }) => {
         const { keys = [], queries = [] } = observes ?? {}

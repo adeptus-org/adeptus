@@ -21,7 +21,10 @@ try {
   const before = await page.evaluate(() => performance.timeOrigin)
   await writeFile(view, original.replace("USD markets", "USD markets · Alchemy test"))
   await page.getByRole("heading", { name: "USD markets · Alchemy test" }).waitFor({ timeout: 15000 })
-  await page.getByText("D1 · " + revision).first().waitFor()
+  await page
+    .getByText("D1 · " + revision)
+    .first()
+    .waitFor()
   assert.equal(await page.evaluate(() => performance.timeOrigin), before, "HMR reloaded the document")
   const updated = await fetch(url)
   assert.equal(updated.status, 200)

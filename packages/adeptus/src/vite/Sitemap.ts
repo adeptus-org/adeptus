@@ -8,7 +8,13 @@ export interface SitemapOptions {
 /** The site's public origin, checked once: an `https:` or `http:` origin, nothing after it. */
 export const siteOrigin = (options: SitemapOptions): string => {
   const url = URL.parse(options.origin)
-  if (url === null || (url.protocol !== "https:" && url.protocol !== "http:") || url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+  if (
+    url === null ||
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
     throw new Error("sitemap.origin must be the site's public origin, such as https://example.com: " + options.origin)
   }
   return url.origin

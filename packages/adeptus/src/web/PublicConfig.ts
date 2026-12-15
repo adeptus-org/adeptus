@@ -35,7 +35,10 @@ export const read = <Self, Id extends string, S extends ConfigSchema>(
     const doc = options?.document ?? (typeof globalThis.document === "undefined" ? undefined : globalThis.document)
     const id = options?.payloadId ?? PAYLOAD_ID
     const text = doc?.getElementById(id)?.textContent
-    const decoded = Option.flatMap(Option.fromNullishOr(text), Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload)))
+    const decoded = Option.flatMap(
+      Option.fromNullishOr(text),
+      Schema.decodeUnknownOption(Schema.fromJsonString(ServerPayload)),
+    )
     return Option.match(decoded, {
       onNone: () => Effect.fail(new InvalidPublicConfig({ key: service.key, reason: "Missing" })),
       onSome: (payload) => service.fromPayload(payload),
@@ -50,8 +53,7 @@ export const read = <Self, Id extends string, S extends ConfigSchema>(
 export const fromDocument = <Self, Id extends string, S extends ConfigSchema>(
   service: ConfigServiceClass<Self, Id, S>,
   options?: ReadDocumentOptions,
-): Layer.Layer<Self, InvalidPublicConfig> =>
-  Layer.effect(service, read(service, options))
+): Layer.Layer<Self, InvalidPublicConfig> => Layer.effect(service, read(service, options))
 
 /** Typed configuration the server ships to the browser in its payload: one `Schema`
  * declares the service (`Service`), the server encodes its value, and the browser

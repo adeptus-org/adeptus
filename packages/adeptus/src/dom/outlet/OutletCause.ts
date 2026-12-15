@@ -25,8 +25,14 @@ const contentChanges = (changes: Array<string>, before: Part, after: Part, prefi
 
 const screenChanges = (changes: Array<string>, previous: State["screen"], next: State["screen"]) => {
   Match.value({ previous, next }).pipe(
-    Match.when(() => previous._tag !== next._tag, () => changes.push(`screen ${previous._tag} → ${next._tag}`)),
-    Match.when(() => previous.screenId !== next.screenId, () => changes.push(`screen ${next._tag}`)),
+    Match.when(
+      () => previous._tag !== next._tag,
+      () => changes.push(`screen ${previous._tag} → ${next._tag}`),
+    ),
+    Match.when(
+      () => previous.screenId !== next.screenId,
+      () => changes.push(`screen ${next._tag}`),
+    ),
     Match.when({ previous: { _tag: "Ready" }, next: { _tag: "Ready" } }, ({ previous, next }) => {
       contentChanges(changes, previous, next)
       if (!sameEntries(previous.params, next.params)) changes.push("params")
@@ -37,24 +43,38 @@ const screenChanges = (changes: Array<string>, previous: State["screen"], next: 
   const layouts = layoutsOf(previous)
   for (const [index, layout] of layoutsOf(next).entries()) {
     const prior = layouts[index]
-    if (prior && prior !== layout && prior.routeId === layout.routeId && prior.key === layout.key) contentChanges(changes, prior, layout, `layout ${layout.routeId} `)
+    if (prior && prior !== layout && prior.routeId === layout.routeId && prior.key === layout.key)
+      contentChanges(changes, prior, layout, `layout ${layout.routeId} `)
   }
 }
 
-const navigationPhase = (state: State) => state.origin?.phase ?? Match.value(state).pipe(
-  Match.when((s) => Boolean(s.pending), () => "pending"),
-  Match.when((s) => Boolean(s.linkFailure), () => "failed"),
-  Match.orElse(() => "settled"),
-)
+const navigationPhase = (state: State) =>
+  state.origin?.phase ??
+  Match.value(state).pipe(
+    Match.when(
+      (s) => Boolean(s.pending),
+      () => "pending",
+    ),
+    Match.when(
+      (s) => Boolean(s.linkFailure),
+      () => "failed",
+    ),
+    Match.orElse(() => "settled"),
+  )
 
 /** A publication may settle a navigation and change several inputs together. */
 const causeOf = (before: State, after: State): string => {
   const changes: Array<string> = []
   if (before.screen !== after.screen) screenChanges(changes, before.screen, after.screen)
   Match.value(after).pipe(
-    Match.when((s) => before.origin !== s.origin || before.pending !== s.pending || before.linkFailure !== s.linkFailure,
-      () => changes.push(`navigation ${navigationPhase(after)}`)),
-    Match.when((s) => before.navigation !== s.navigation, () => changes.push("navigation committed")),
+    Match.when(
+      (s) => before.origin !== s.origin || before.pending !== s.pending || before.linkFailure !== s.linkFailure,
+      () => changes.push(`navigation ${navigationPhase(after)}`),
+    ),
+    Match.when(
+      (s) => before.navigation !== s.navigation,
+      () => changes.push("navigation committed"),
+    ),
     Match.orElse(constVoid),
   )
   if (!sameEntries(before.actions, after.actions) || !sameEntries(before.runs, after.runs)) changes.push("actions")

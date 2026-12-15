@@ -15,9 +15,14 @@ import { memoryCache } from "../support/defaults"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
-const words = Query.define("test/template/words", { args: {}, success: Schema.Array(Schema.String), fetch: () => Effect.succeed([]) })
+const words = Query.define("test/template/words", {
+  args: {},
+  success: Schema.Array(Schema.String),
+  fetch: () => Effect.succeed([]),
+})
 const route = Route.define({
-  id: "template", load: () => Effect.succeed("title"),
+  id: "template",
+  load: () => Effect.succeed("title"),
   resources: () => ({ left: Route.query(words, {}), right: Route.query(words, {}) }),
 })
 type Props = ReadyProps<typeof route>
@@ -27,22 +32,54 @@ const fixture = (resources: Props["resources"]) => {
   let update: Update
   const url = new URL("https://fixture.test/")
   const props: Props = {
-    data: "title", resources, params: {}, search: {}, document, url, signal: controller.signal,
-    routeId: route.id, dataKey: route.cacheKey({ params: {}, url }), under: { routeId: route.id, href: "/", params: {} },
-    href: () => "/", onUpdate: (run) => { update = run },
-    linkState: () => {}, navigate: () => {}, back: () => {}, forward: () => {}, urlAt: () => Option.none(), actionState: () => {}, submitState: () => {}, onPage: () => {}, beforePage: () => undefined,
-    retryResource: () => undefined, run: (effect) => void Effect.runFork(effect, { signal: controller.signal }), follow: () => undefined, services: Context.empty(), store: { update: () => {}, invalidate: () => {} },
+    data: "title",
+    resources,
+    params: {},
+    search: {},
+    document,
+    url,
+    signal: controller.signal,
+    routeId: route.id,
+    dataKey: route.cacheKey({ params: {}, url }),
+    under: { routeId: route.id, href: "/", params: {} },
+    href: () => "/",
+    onUpdate: (run) => {
+      update = run
+    },
+    linkState: () => {},
+    navigate: () => {},
+    back: () => {},
+    forward: () => {},
+    urlAt: () => Option.none(),
+    actionState: () => {},
+    submitState: () => {},
+    onPage: () => {},
+    beforePage: () => undefined,
+    retryResource: () => undefined,
+    run: (effect) => void Effect.runFork(effect, { signal: controller.signal }),
+    follow: () => undefined,
+    services: Context.empty(),
+    store: { update: () => {}, invalidate: () => {} },
   }
-  return { props, update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }), close: () => controller.abort() }
+  return {
+    props,
+    update: (next: Props["resources"], data = props.data) => update({ ...props, data, resources: next }),
+    close: () => controller.abort(),
+  }
 }
 const loading = { _tag: "Loading" } as const
 /** A template written by a server's render, as the server router asks for it. */
-const rendered = <P>(view: TemplateView<P, unknown, unknown>, props: P, render: string) => Result.getOrThrow(renderTemplate(view, props, {
-  render: RenderId.make(render), scope: viewScope("page", Option.some("template")),
-  slots: { outlet: Option.none(), frame: Option.none() },
-}))
+const rendered = <P>(view: TemplateView<P, unknown, unknown>, props: P, render: string) =>
+  Result.getOrThrow(
+    renderTemplate(view, props, {
+      render: RenderId.make(render),
+      scope: viewScope("page", Option.some("template")),
+      slots: { outlet: Option.none(), frame: Option.none() },
+    }),
+  )
 /** A template adopting the element its server wrote. */
-const adopted = <P extends Props>(view: TemplateView<P>, props: P, root: Element) => templateRenderer.mount(view, props, Option.some(root))
+const adopted = <P extends Props>(view: TemplateView<P>, props: P, root: Element) =>
+  templateRenderer.mount(view, props, Option.some(root))
 const ready = (value: readonly string[]) => ({ _tag: "Ready" as const, value })
 
 it("infers streamable keys and branch values from the route's resource queries", () => {
@@ -51,17 +88,21 @@ it("infers streamable keys and branch values from the route's resource queries",
     expectTypeOf(page.data).not.toMatchTypeOf<typeof page.resources.left>()
     expect(Reflect.set(page.resources, "left", page.resources.right)).toBe(false)
     expect(Reflect.set(page, "resources", {})).toBe(false)
-    return el("section", {}, stream(page.resources.left, {
-      loading: () => "pending",
-      ready(words) {
-        expectTypeOf(words).toEqualTypeOf<readonly string[]>()
-        return words.join(" ")
-      },
-      error(problem) {
-        expectTypeOf(problem).toEqualTypeOf<Extract<Props["resources"]["left"], { _tag: "Failed" }>["error"]>()
-        return problem.message
-      },
-    }))
+    return el(
+      "section",
+      {},
+      stream(page.resources.left, {
+        loading: () => "pending",
+        ready(words) {
+          expectTypeOf(words).toEqualTypeOf<readonly string[]>()
+          return words.join(" ")
+        },
+        error(problem) {
+          expectTypeOf(problem).toEqualTypeOf<Extract<Props["resources"]["left"], { _tag: "Failed" }>["error"]>()
+          return problem.message
+        },
+      }),
+    )
   })
   const client = fixture({ left: ready(["hello", "world"]), right: loading })
   expect(rendered(view, client.props, "typed").html).toContain("hello world")
@@ -71,16 +112,30 @@ it("infers streamable keys and branch values from the route's resource queries",
 it("preserves sibling branch work, keyed nodes and edited controls during hydration and updates", () => {
   let leftDraws = 0
   const clicked = vi.fn()
-  const view = Page.template(route, (page, { el, stream }) => el("section", {},
-    el("input", { name: "note", value: "server" }),
-    stream(page.resources.left, {
-      loading: () => "…", error: error => error.message, ready: values => {
-        leftDraws++
-        return el("ul", {}, ...values.map((value, index) => el("li", { key: value, on: { click: () => clicked(index) } }, value)))
-      },
-    }),
-    stream(page.resources.right, { loading: () => "…", error: error => error.message, ready: values => values.join(",") }),
-  ))
+  const view = Page.template(route, (page, { el, stream }) =>
+    el(
+      "section",
+      {},
+      el("input", { name: "note", value: "server" }),
+      stream(page.resources.left, {
+        loading: () => "…",
+        error: (error) => error.message,
+        ready: (values) => {
+          leftDraws++
+          return el(
+            "ul",
+            {},
+            ...values.map((value, index) => el("li", { key: value, on: { click: () => clicked(index) } }, value)),
+          )
+        },
+      }),
+      stream(page.resources.right, {
+        loading: () => "…",
+        error: (error) => error.message,
+        ready: (values) => values.join(","),
+      }),
+    ),
+  )
   const left = ready(["a", "b", "c"])
   const client = fixture({ left, right: loading })
   const server = rendered(view, client.props, "test")
@@ -100,7 +155,12 @@ it("preserves sibling branch work, keyed nodes and edited controls during hydrat
   row.click()
   expect(clicked).toHaveBeenLastCalledWith(1)
   expect(root.querySelector("input")).toBe(input)
-  expect([document.activeElement, input.value, input.selectionStart, input.selectionEnd]).toEqual([input, "my draft", 1, 4])
+  expect([document.activeElement, input.value, input.selectionStart, input.selectionEnd]).toEqual([
+    input,
+    "my draft",
+    1,
+    4,
+  ])
   client.close()
   row.click()
   expect(clicked).toHaveBeenCalledTimes(1)
@@ -108,26 +168,62 @@ it("preserves sibling branch work, keyed nodes and edited controls during hydrat
 
 it("escapes the payload of a late region, and rejects unsupported nested stream regions", () => {
   const client = fixture({ left: loading, right: loading })
-  const view = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
-    loading: () => "…", error: error => error.message, ready: values => el("p", { title: values[0] }, values[0]),
-  })))
+  const view = Page.template(route, (page, { el, stream }) =>
+    el(
+      "section",
+      {},
+      stream(page.resources.left, {
+        loading: () => "…",
+        error: (error) => error.message,
+        ready: (values) => el("p", { title: values[0] }, values[0]),
+      }),
+    ),
+  )
   const region = rendered(view, client.props, "test").regions[0]!
-  expect(Effect.runSync(region.html(ready(['a < b & "x"'])))).toBe('<p title="a &lt; b &amp; &quot;x&quot;">a &lt; b &amp; "x"</p>')
-  const nested = Page.template(route, (page, { el, stream }) => el("section", {}, stream(page.resources.left, {
-    loading: () => "…", error: () => "", ready: () => el("p", {}, stream(page.resources.right, {
-      loading: () => "…", error: () => "", ready: () => "",
-    })),
-  })))
-  expect(Effect.runSync(Effect.flip(rendered(nested, client.props, "test").regions[0]!.html(ready([])))))
-    .toMatchObject({ _tag: "InvalidTemplate", reason: "NestedRegion" })
+  expect(Effect.runSync(region.html(ready(['a < b & "x"'])))).toBe(
+    '<p title="a &lt; b &amp; &quot;x&quot;">a &lt; b &amp; "x"</p>',
+  )
+  const nested = Page.template(route, (page, { el, stream }) =>
+    el(
+      "section",
+      {},
+      stream(page.resources.left, {
+        loading: () => "…",
+        error: () => "",
+        ready: () =>
+          el(
+            "p",
+            {},
+            stream(page.resources.right, {
+              loading: () => "…",
+              error: () => "",
+              ready: () => "",
+            }),
+          ),
+      }),
+    ),
+  )
+  expect(Effect.runSync(Effect.flip(rendered(nested, client.props, "test").regions[0]!.html(ready([]))))).toMatchObject(
+    { _tag: "InvalidTemplate", reason: "NestedRegion" },
+  )
 })
 
 it("repairs stale attributes, preserves a draft until its declared value changes, and replaces ref callbacks", () => {
   const calls: string[] = []
   const client = fixture({ left: loading, right: loading })
   const onChange = Page.ref<HTMLInputElement, string>()((node, value, _tools, signal) =>
-    Effect.sync(() => { node.addEventListener("change", () => calls.push(value), { signal }) }))
-  const view = Page.template(route, (page, { el }) => el("div", {}, el("input", { type: "search", value: page.data, ref: onChange(page.data) }), el("input", { type: "checkbox", checked: page.data === "new" })))
+    Effect.sync(() => {
+      node.addEventListener("change", () => calls.push(value), { signal })
+    }),
+  )
+  const view = Page.template(route, (page, { el }) =>
+    el(
+      "div",
+      {},
+      el("input", { type: "search", value: page.data, ref: onChange(page.data) }),
+      el("input", { type: "checkbox", checked: page.data === "new" }),
+    ),
+  )
   document.body.innerHTML = rendered(view, client.props, "test").html
   const root = document.body.firstElementChild!
   const input = root.querySelector<HTMLInputElement>("input[type=search]")!
@@ -150,30 +246,59 @@ it("repairs stale attributes, preserves a draft until its declared value changes
 })
 
 it("waits for a split payload, adopts a nested layout, frame and page, and keeps the edited layout on navigation", async () => {
-  const query = Query.define("test/template-adopt/layout", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("layout") })
-  const title = Query.define("test/template-adopt/page", { staleTime: "1 minute", success: Schema.String, fetch: () => Effect.succeed("page") })
+  const query = Query.define("test/template-adopt/layout", {
+    staleTime: "1 minute",
+    success: Schema.String,
+    fetch: () => Effect.succeed("layout"),
+  })
+  const title = Query.define("test/template-adopt/page", {
+    staleTime: "1 minute",
+    success: Schema.String,
+    fetch: () => Effect.succeed("page"),
+  })
   const layout = Route.define({ id: "outer", query: () => Route.query(query, {}) })
   const page = Route.define({ id: "detail", query: () => Route.query(title, {}) })
   const sibling = Route.define({ id: "settings", load: () => Effect.succeed("settings") })
   const announced: string[] = []
   const announce = Page.ref<HTMLElement, string>()((_node, value, tools) =>
-    Effect.sync(() => { tools.onPage(info => announced.push(value + ":" + info.routeId)) }))
+    Effect.sync(() => {
+      tools.onPage((info) => announced.push(value + ":" + info.routeId))
+    }),
+  )
   const app = WebRouter.define({
     router: routerOf([{ path: "/", layout, index: page, children: [{ path: "settings", route: sibling }] }]),
     pages: {
-      outer: { views: { ready: Page.template(layout, (p, { el, when }) =>
-        el("section", { ref: announce(p.data) },
-          el("textarea", {}), when(p.data === "updated", () => el("main", {}, "updated")), el("main", { "data-router-outlet": "" }))) } },
-      detail: { views: {
-        frame: Page.screen((_, { el }) => el("article", { "data-router-slot": "" })),
-        ready: Page.template(page, (p, { el }) => el("h1", {}, p.data)),
-      } },
+      outer: {
+        views: {
+          ready: Page.template(layout, (p, { el, when }) =>
+            el(
+              "section",
+              { ref: announce(p.data) },
+              el("textarea", {}),
+              when(p.data === "updated", () => el("main", {}, "updated")),
+              el("main", { "data-router-outlet": "" }),
+            ),
+          ),
+        },
+      },
+      detail: {
+        views: {
+          frame: Page.screen((_, { el }) => el("article", { "data-router-slot": "" })),
+          ready: Page.template(page, (p, { el }) => el("h1", {}, p.data)),
+        },
+      },
       settings: { views: { ready: Page.template(sibling, (p, { el }) => el("h2", {}, p.data)) } },
     },
   })
   const href = "https://app.test/"
-  const template = '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))(new Request(href)), headless))
+  const template =
+    '<!doctype html><html><body><div id="host"> <!--router-view--> </div><!--router-tail--></body></html>'
+  const response = await Effect.runPromise(
+    Effect.provide(
+      served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(template))(new Request(href)),
+      headless,
+    ),
+  )
   const parsed = new DOMParser().parseFromString(await response.text(), "text/html")
   document.body.innerHTML = parsed.body.innerHTML
   const state = document.getElementById("router-state")!
@@ -188,9 +313,14 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
   draft.value = "pre-hydration"
   draft.focus()
   const parsing = vi.spyOn(document, "readyState", "get").mockReturnValue("loading")
-  const boot = start(app, { root: "#host", hydrate: "custom-state", cache: Caches.memory, navigation: Navigation.layerMemory(href) })
+  const boot = start(app, {
+    root: "#host",
+    hydrate: "custom-state",
+    cache: Caches.memory,
+    navigation: Navigation.layerMemory(href),
+  })
   try {
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(announced).toEqual([])
     state.firstChild!.textContent += payload.slice(-1)
     const mounted = await boot
@@ -199,7 +329,9 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
       expect(host.querySelector("article")).toBe(frame)
       expect(host.querySelector("h1")).toBe(heading)
       expect(document.activeElement).toBe(draft)
-      await Effect.runPromise(mounted.router.store.update(layout.cacheKey({ params: {}, url: new URL(href) }), () => "updated"))
+      await Effect.runPromise(
+        mounted.router.store.update(layout.cacheKey({ params: {}, url: new URL(href) }), () => "updated"),
+      )
       await expect.poll(() => announced).toContain("updated:detail")
       expect(host.querySelector("h1")).toBe(heading)
       announced.length = 0
@@ -209,7 +341,9 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
       expect(draft.value).toBe("pre-hydration")
       expect(host.querySelector("article")).toBeNull()
       expect(host.querySelector("h2")?.textContent).toBe("settings")
-    } finally { await mounted.dispose() }
+    } finally {
+      await mounted.dispose()
+    }
   } finally {
     parsing.mockRestore()
     document.body.replaceChildren()
@@ -218,15 +352,25 @@ it("waits for a split payload, adopts a nested layout, frame and page, and keeps
 
 it("rejects an incompatible late patch before running the route's branch", () => {
   const renderedValues = vi.fn()
-  const view = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
-    loading: () => "pending",
-    error: e => e.message,
-    ready: values => { renderedValues(values); return values.join(",") },
-  })))
+  const view = Page.template(route, (page, ui) =>
+    ui.el(
+      "p",
+      {},
+      ui.stream(page.resources.left, {
+        loading: () => "pending",
+        error: (e) => e.message,
+        ready: (values) => {
+          renderedValues(values)
+          return values.join(",")
+        },
+      }),
+    ),
+  )
   const client = fixture({ left: loading, right: loading })
   const writer = rendered(view, client.props, "foreign-value").regions[0]!
   expect(Effect.runSync(Effect.flip(writer.html({ _tag: "Ready", value: 42 })))).toMatchObject({
-    _tag: "InvalidTemplate", reason: "InvalidResource",
+    _tag: "InvalidTemplate",
+    reason: "InvalidResource",
   })
   expect(renderedValues).toHaveBeenCalledTimes(0)
   expect(Effect.runSync(writer.html(ready(["correct"])))).toBe("correct")
@@ -235,11 +379,21 @@ it("rejects an incompatible late patch before running the route's branch", () =>
 })
 
 it("refuses a copied resource with another name before registering a stream region", () => {
-  const view = Page.template(route, (page, ui) => ui.el("p", {},
-    // @ts-expect-error A plain object cannot provide a reference issued for this resource.
-    ui.stream({ ...page.resources.left, name: "right" }, {
-      loading: () => "pending", error: () => "failed", ready: () => "ready",
-    })))
+  const view = Page.template(route, (page, ui) =>
+    ui.el(
+      "p",
+      {},
+      ui.stream(
+        // @ts-expect-error A plain object cannot provide a reference issued for this resource.
+        { ...page.resources.left, name: "right" },
+        {
+          loading: () => "pending",
+          error: () => "failed",
+          ready: () => "ready",
+        },
+      ),
+    ),
+  )
   const client = fixture({ left: loading, right: loading })
   expect(() => rendered(view, client.props, "foreign-name")).toThrow("UnknownResource")
   client.close()
@@ -254,17 +408,23 @@ export function readyScreenOnlyReadsServerProps() {
 }
 
 it("renders a ready Page.screen using its server props", async () => {
-  const query = Query.define("test/template/screen-data", { success: Schema.String, fetch: () => Effect.succeed("server title") })
+  const query = Query.define("test/template/screen-data", {
+    success: Schema.String,
+    fetch: () => Effect.succeed("server title"),
+  })
   const page = Route.define({ id: "title", query: () => Route.query(query, {}) })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: page }]),
-    pages: { title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } } },
+    pages: {
+      title: { views: { ready: Page.screen<ReadyProps<typeof page>>((props, ui) => ui.el("h1", {}, props.data)) } },
+    },
   })
-  const shell = '<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>'
+  const shell = "<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"
   const response = await Effect.runPromise(
-    served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layer(shell))(new Request("https://template.test/")).pipe(
-      Effect.provide(headless),
-    ),
+    served(
+      ServerRouter.handler(app, { cache: memoryCache }),
+      DocumentShell.layer(shell),
+    )(new Request("https://template.test/")).pipe(Effect.provide(headless)),
   )
   const doc = new DOMParser().parseFromString(await response.text(), "text/html")
   expect(doc.querySelector("main h1")?.textContent).toBe("server title")
@@ -273,41 +433,73 @@ it("renders a ready Page.screen using its server props", async () => {
 
 it("rejects a region from a previous draw even when that page has a resource with the same name", () => {
   const client = fixture({ left: loading, right: loading })
-  const original = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
-    loading: () => "pending", error: e => e.message, ready: values => values.join(","),
-  }))).describe(client.props)
+  const original = Page.template(route, (page, ui) =>
+    ui.el(
+      "p",
+      {},
+      ui.stream(page.resources.left, {
+        loading: () => "pending",
+        error: (e) => e.message,
+        ready: (values) => values.join(","),
+      }),
+    ),
+  ).describe(client.props)
   const reused = Page.template(route, () => original)
   expect(() => rendered(reused, client.props, "old-region")).toThrow("UnknownResource")
   client.close()
 })
 
-const otherWords = Route.define({ id: "other-words", load: () => Effect.succeed("other"), resources: () => ({ left: Route.query(words, {}) }) })
+const otherWords = Route.define({
+  id: "other-words",
+  load: () => Effect.succeed("other"),
+  resources: () => ({ left: Route.query(words, {}) }),
+})
 export const sharedWordsView = <R extends typeof route | typeof otherWords>(member: R) =>
   Page.template(member, (page, ui) => {
     const current = ui.read(page.resources.left)
-    return ui.el("p", {}, current._tag === "Ready" ? current.value.join(",") : "pending",
-      ui.stream(page.resources.left, { loading: () => "", error: e => e.message, ready: values => values.join(",") }))
+    return ui.el(
+      "p",
+      {},
+      current._tag === "Ready" ? current.value.join(",") : "pending",
+      ui.stream(page.resources.left, {
+        loading: () => "",
+        error: (e) => e.message,
+        ready: (values) => values.join(","),
+      }),
+    )
   })
 
 it("keeps template failures as the renderer's cause for both an initial write and a streamed region", () => {
   const client = fixture({ left: loading, right: loading })
-  const view = Page.template(route, (page, ui) => ui.el("p", {}, ui.stream(page.resources.left, {
-    loading: () => "pending", error: () => "failed", ready: values => values.join(","),
-  })))
+  const view = Page.template(route, (page, ui) =>
+    ui.el(
+      "p",
+      {},
+      ui.stream(page.resources.left, {
+        loading: () => "pending",
+        error: () => "failed",
+        ready: (values) => values.join(","),
+      }),
+    ),
+  )
   const input = { ...client.props, _tag: "Ready" as const }
   const target = { render: RenderId.make("adapter"), scope: viewScope("page", Option.some("template")) }
   const missing = templateRenderer.render(view, input, {
-    ...target, slots: { outlet: Option.some("child"), frame: Option.none() },
+    ...target,
+    slots: { outlet: Option.some("child"), frame: Option.none() },
   })
   expect(Effect.runSync(Effect.scoped(Effect.flip(missing)))).toMatchObject({
-    _tag: "ViewRenderFailed", cause: { _tag: "InvalidTemplate", reason: "MissingSlot" },
+    _tag: "ViewRenderFailed",
+    cause: { _tag: "InvalidTemplate", reason: "MissingSlot" },
   })
   const rendered = templateRenderer.render(view, input, {
-    ...target, slots: { outlet: Option.none(), frame: Option.none() },
+    ...target,
+    slots: { outlet: Option.none(), frame: Option.none() },
   })
   const { regions } = Option.getOrThrow(Effect.runSync(Effect.scoped(rendered)))
   expect(Effect.runSync(Effect.flip(regions[0]!.html({ _tag: "Ready", value: 42 })))).toMatchObject({
-    _tag: "ViewRenderFailed", cause: { _tag: "InvalidTemplate", reason: "InvalidResource" },
+    _tag: "ViewRenderFailed",
+    cause: { _tag: "InvalidTemplate", reason: "InvalidResource" },
   })
   client.close()
 })
@@ -315,11 +507,19 @@ it("keeps template failures as the renderer's cause for both an initial write an
 it("adopts and updates SVG refs in their own namespace, replacing an HTML namesake", () => {
   const client = fixture({ left: loading, right: loading })
   const mounted: Array<SVGCircleElement> = []
-  const track = Page.ref<SVGCircleElement>()((circle) => Effect.sync(() => { mounted.push(circle) }))
-  const view = Page.template(route, (page, ui) => ui.svg("svg", { viewBox: "0 0 100 100" },
-    ui.svg("circle", { ref: track(), r: page.data === "small" ? 10 : 25 }),
-    ui.svg("a", { href: "#link" }),
-  ))
+  const track = Page.ref<SVGCircleElement>()((circle) =>
+    Effect.sync(() => {
+      mounted.push(circle)
+    }),
+  )
+  const view = Page.template(route, (page, ui) =>
+    ui.svg(
+      "svg",
+      { viewBox: "0 0 100 100" },
+      ui.svg("circle", { ref: track(), r: page.data === "small" ? 10 : 25 }),
+      ui.svg("a", { href: "#link" }),
+    ),
+  )
   document.body.innerHTML = rendered(view, client.props, "svg").html
   const root = document.body.firstElementChild!
   const circle = root.querySelector("circle")

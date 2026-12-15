@@ -23,7 +23,13 @@ import type { Found, LayoutScreen, LoadErrorData, Source } from "../screen/State
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
-  routeId, key, data: answer.data, storable: answer.storable, version: answer.version, lifetime: answer.lifetime, at: answer.at,
+  routeId,
+  key,
+  data: answer.data,
+  storable: answer.storable,
+  version: answer.version,
+  lifetime: answer.lifetime,
+  at: answer.at,
   inputs: inputsOfRead(answer),
 })
 
@@ -78,7 +84,7 @@ export interface Chains {
 }
 
 /** Load a page and its layouts concurrently, keeping each result and resource bound to its match. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
   const store = yield* fromPorts
@@ -95,20 +101,37 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const otherKey = keyOf(otherQuery.definition, otherArgs)
     if (otherKey === null) return Option.none()
     return Option.flatMap(store.peek(otherKey), (held) =>
-      Schema.decodeUnknownOption(Schema.toType(otherQuery.definition.success))(held.data))
+      Schema.decodeUnknownOption(Schema.toType(otherQuery.definition.success))(held.data),
+    )
   }
 
-  const placeholderFor = (at: Found, key: DataKey, force: boolean, formData: Option.Option<FormData>): Option.Option<BranchAnswer> =>
+  const placeholderFor = (
+    at: Found,
+    key: DataKey,
+    force: boolean,
+    formData: Option.Option<FormData>,
+  ): Option.Option<BranchAnswer> =>
     queryAt(at).pipe(
-      Option.filter((query) => delivers && !force && Option.isNone(formData) &&
-        query.source.definition.whenStale !== "wait" && Option.isNone(store.peek(key))),
+      Option.filter(
+        (query) =>
+          delivers &&
+          !force &&
+          Option.isNone(formData) &&
+          query.source.definition.whenStale !== "wait" &&
+          Option.isNone(store.peek(key)),
+      ),
       Option.flatMap((query) => query.placeholder(peekInStore)),
       Option.map((data): BranchAnswer => ({
-        data, source: "placeholder", keep: false, storable: false,
-        lifetime: { freshFor: 0, usableFor: 0 }, at: 0, builtFrom: [],
+        data,
+        source: "placeholder",
+        keep: false,
+        storable: false,
+        lifetime: { freshFor: 0, usableFor: 0 },
+        at: 0,
+        builtFrom: [],
       })),
     )
-  const loadChain = Effect.fn("Router.loadChain")(function*(branch: BranchRead) {
+  const loadChain = Effect.fn("Router.loadChain")(function* (branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
     // A level and any resource using the same aged SSR answer share its
@@ -123,75 +146,123 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
       const asked = Bool.match(first, { onTrue: () => contractAt(at), onFalse: () => Option.none() })
-      const shipped = Option.flatMap(asked, (query) => Option.map(shippedFirst.onceOf(key, query), (answer) =>
-        ({ ...answer, schema: query.source.definition.success })))
-      return Effect.result(
-        Option.match(Option.flatMap(asked, (query) => shippedFirst.failureOf(key, query, at.route.id)), {
-          onSome: (failure) => Effect.fail(failure),
-          onNone: () =>
-            Option.match(Option.filter(shipped, () => Option.isNone(formData)), {
-              onSome: ({ value, storable, lifetime, at: told, schema, staleOnArrival }) => store.claim(key, schema.ast, schema).pipe(
-                Effect.as<CacheRead>({
-                  data: value, keep: false, storable, lifetime, at: told, builtFrom: [],
-                  source: storable && !staleOnArrival && remainingAt(lifetime, told, clock.currentTimeMillisUnsafe()).freshFor === 0
-                    ? "stale-cache" : "network",
-                }),
-                Effect.catchCause(asLoadError(at.route.id)),
-              ),
-              onNone: () =>
-                // What memory holds of the key is as new as the entry's, or newer: the
-                // entry is drawn only where there is nothing else to draw.
-                Option.match(Option.filter(branch.restored, (restored) =>
-                  restored.key === key && !force && Option.isNone(formData) && Option.isNone(store.peek(key))), {
-                  onSome: (restored) => Effect.succeed(restored.answer),
-                  onNone: () =>
-                    Option.match(placeholderFor(at, key, force, formData), {
-                      onSome: Effect.succeed,
-                      onNone: () => {
-                        const job = read(at, url, formData, force)
-                        return Option.match(early.afterAction, { onNone: () => job, onSome: (shared) => shared.read(key, job) })
-                      },
-                    }),
-                }),
-            }),
-        }),
-      ).pipe(
-        Effect.map(Result.map((answer): BranchAnswer =>
-          Bool.match(answer.source === "stale-cache" && Option.exists(asked, (query) =>
-            shippedFirst.answersFirstRead(key, query, answer.data)), {
-            onTrue: () => ({ ...answer, source: "cache" as const }),
-            onFalse: () => answer,
-          })
-        )),
-        Effect.tap(Result.match({
-          onFailure: () => Effect.void,
-          onSuccess: (answer) => Effect.andThen(branch.received(key), Effect.suspend(() => {
-            const start = () => startResources(at, url, answer.data, early)
-            const stale = answer.source === "stale-cache" && !revalidations.has(key) &&
-              (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
-            return Bool.match(stale, {
-              onFalse: start,
-              onTrue: () => Effect.flatMap(beginRefresh, (refresh) => {
-                // A sibling may have installed this same key while the refresh was created.
-                revalidations.set(key, revalidations.get(key) ?? refresh)
-                return start()
-              }),
-            })
-          })),
+      const shipped = Option.flatMap(asked, (query) =>
+        Option.map(shippedFirst.onceOf(key, query), (answer) => ({
+          ...answer,
+          schema: query.source.definition.success,
         })),
+      )
+      return Effect.result(
+        Option.match(
+          Option.flatMap(asked, (query) => shippedFirst.failureOf(key, query, at.route.id)),
+          {
+            onSome: (failure) => Effect.fail(failure),
+            onNone: () =>
+              Option.match(
+                Option.filter(shipped, () => Option.isNone(formData)),
+                {
+                  onSome: ({ value, storable, lifetime, at: told, schema, staleOnArrival }) =>
+                    store.claim(key, schema.ast, schema).pipe(
+                      Effect.as<CacheRead>({
+                        data: value,
+                        keep: false,
+                        storable,
+                        lifetime,
+                        at: told,
+                        builtFrom: [],
+                        source:
+                          storable &&
+                          !staleOnArrival &&
+                          remainingAt(lifetime, told, clock.currentTimeMillisUnsafe()).freshFor === 0
+                            ? "stale-cache"
+                            : "network",
+                      }),
+                      Effect.catchCause(asLoadError(at.route.id)),
+                    ),
+                  onNone: () =>
+                    // What memory holds of the key is as new as the entry's, or newer: the
+                    // entry is drawn only where there is nothing else to draw.
+                    Option.match(
+                      Option.filter(
+                        branch.restored,
+                        (restored) =>
+                          restored.key === key && !force && Option.isNone(formData) && Option.isNone(store.peek(key)),
+                      ),
+                      {
+                        onSome: (restored) => Effect.succeed(restored.answer),
+                        onNone: () =>
+                          Option.match(placeholderFor(at, key, force, formData), {
+                            onSome: Effect.succeed,
+                            onNone: () => {
+                              const job = read(at, url, formData, force)
+                              return Option.match(early.afterAction, {
+                                onNone: () => job,
+                                onSome: (shared) => shared.read(key, job),
+                              })
+                            },
+                          }),
+                      },
+                    ),
+                },
+              ),
+          },
+        ),
+      ).pipe(
+        Effect.map(
+          Result.map((answer): BranchAnswer =>
+            Bool.match(
+              answer.source === "stale-cache" &&
+                Option.exists(asked, (query) => shippedFirst.answersFirstRead(key, query, answer.data)),
+              {
+                onTrue: () => ({ ...answer, source: "cache" as const }),
+                onFalse: () => answer,
+              },
+            ),
+          ),
+        ),
+        Effect.tap(
+          Result.match({
+            onFailure: () => Effect.void,
+            onSuccess: (answer) =>
+              Effect.andThen(
+                branch.received(key),
+                Effect.suspend(() => {
+                  const start = () => startResources(at, url, answer.data, early)
+                  const stale =
+                    answer.source === "stale-cache" &&
+                    !revalidations.has(key) &&
+                    (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
+                  return Bool.match(stale, {
+                    onFalse: start,
+                    onTrue: () =>
+                      Effect.flatMap(beginRefresh, (refresh) => {
+                        // A sibling may have installed this same key while the refresh was created.
+                        revalidations.set(key, revalidations.get(key) ?? refresh)
+                        return start()
+                      }),
+                  })
+                }),
+              ),
+          }),
+        ),
       )
     }
 
     /** A layout whose data is here: its part of the screen, and what starts once
      * it is drawn (a no-store result has no cache notification to replay, so each
      * resource starts only once its layout can receive the result). */
-    const layoutLevel = Effect.fnUntraced(function*(layout: Found, answer: BranchAnswer, early: Started) {
+    const layoutLevel = Effect.fnUntraced(function* (layout: Found, answer: BranchAnswer, early: Started) {
       const key = dataKeyOf(layout, url)
       // Drawn with the changes still pending over it: never the base first.
       const data = yield* shownOver(key, answer.data)
       const { resources, loads } = yield* bindResources(layout, url, data, Option.none(), early)
       const screen: LayoutScreen = {
-        routeId: layout.route.id, key, params: layout.params, search: layout.search, data, resources,
+        routeId: layout.route.id,
+        key,
+        params: layout.params,
+        search: layout.search,
+        data,
+        resources,
         scoped: Option.isSome(layout.route.provides),
       }
       return { screen, jobs: loads, layout, source: answer.source }
@@ -210,36 +281,51 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       }),
       loads: new Map(),
       revalidations,
-      keys, received: branch.received,
+      keys,
+      received: branch.received,
       kept: Option.match(branch.restored, { onNone: () => new Map(), onSome: (restored) => restored.resources }),
     }
-    const [layoutReads, pageRead] = yield* Effect.all([
-      Effect.forEach(
-        layouts,
-        // A layout under the page's own key reads it as the page does: from the store too.
-        (layout) =>
-          Effect.map(reading(layout, Option.none(), layoutForce(layout), early), Result.mapBoth({
-            onSuccess: (answer) => ({ layout, answer }),
-            onFailure: (error) => ({ at: layout, error }),
-          })),
-        { concurrency: "unbounded" },
-      ),
-      reading(found, branch.formData, pageForce, early),
-    ], { concurrency: "unbounded" })
+    const [layoutReads, pageRead] = yield* Effect.all(
+      [
+        Effect.forEach(
+          layouts,
+          // A layout under the page's own key reads it as the page does: from the store too.
+          (layout) =>
+            Effect.map(
+              reading(layout, Option.none(), layoutForce(layout), early),
+              Result.mapBoth({
+                onSuccess: (answer) => ({ layout, answer }),
+                onFailure: (error) => ({ at: layout, error }),
+              }),
+            ),
+          { concurrency: "unbounded" },
+        ),
+        reading(found, branch.formData, pageForce, early),
+      ],
+      { concurrency: "unbounded" },
+    )
     // The layouts that loaded, down to the first that did not.
     const loaded = Arr.takeWhile(layoutReads, Result.isSuccess)
     const levels = yield* Effect.forEach(loaded, ({ success }) => layoutLevel(success.layout, success.answer, early))
     return {
       /** The read each layout drawn was drawn with. */
-      reads: loaded.map(({ success: { layout, answer } }) => levelRead(layout.route.id, dataKeyOf(layout, url), answer)),
+      reads: loaded.map(({ success: { layout, answer } }) =>
+        levelRead(layout.route.id, dataKeyOf(layout, url), answer),
+      ),
       held: levels.map((level) => level.screen),
       /** Confirmation starts only once a failure can be drawn at this level. */
       recheck: levels.filter(({ source }) => loadedAgain[source]),
-      startLayouts: Effect.forEach(levels.flatMap((level) => level.jobs), (job) => behindScreen(job), { discard: true }),
+      startLayouts: Effect.forEach(
+        levels.flatMap((level) => level.jobs),
+        (job) => behindScreen(job),
+        { discard: true },
+      ),
       early,
       // A layout under the same key may have been the read that found it in the
       // store; the page then says where its data came from, not that memory had it.
-      storedByLayout: Arr.getSuccesses(layoutReads).some(({ layout, answer }) => answer.source === "stored" && dataKeyOf(layout, url) === pageKey),
+      storedByLayout: Arr.getSuccesses(layoutReads).some(
+        ({ layout, answer }) => answer.source === "stored" && dataKeyOf(layout, url) === pageKey,
+      ),
       /** The page's data, or the first level that failed, outermost first. */
       outcome: Option.match(Arr.findFirst(layoutReads, Result.isFailure), {
         onSome: (broken) => Result.fail(broken.failure),

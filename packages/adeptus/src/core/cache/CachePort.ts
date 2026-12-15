@@ -27,8 +27,6 @@ export interface Landed {
   readonly builtFrom: ReadonlyArray<string>
 }
 
-
-
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response
  * said of its timing.
@@ -101,7 +99,9 @@ export interface CacheEntrySnapshot {
 export interface CacheReads {
   readonly current: () => CacheSession
   readonly claim: (name: string, owner: object, schema?: Codec) => Effect.Effect<void>
-  readonly peek: (key: string) => Option.Option<{ readonly data: unknown; readonly stale: boolean; readonly lifetime: Lifetime }>
+  readonly peek: (
+    key: string,
+  ) => Option.Option<{ readonly data: unknown; readonly stale: boolean; readonly lifetime: Lifetime }>
   readonly knows: (key: string) => boolean
   readonly holds: (key: string, schema?: Codec) => Effect.Effect<boolean>
   readonly version: (key: string) => Effect.Effect<string>
@@ -133,8 +133,27 @@ export interface CacheWrites {
  */
 export interface CacheHydration {
   readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
-  readonly adopt: (key: string, data: unknown, options: { readonly lifetime: Lifetime; readonly receivedAt?: number | undefined; readonly schema?: Codec | undefined; readonly tags?: ReadonlyArray<string>; readonly ifVersion?: string; readonly builtFrom?: ReadonlyArray<string> | undefined }) => Effect.Effect<boolean>
-  readonly revoke: (key: string, ifVersion: string, observed?: { readonly tags?: ReadonlyArray<string>; readonly keys?: ReadonlyArray<string>; readonly queries?: ReadonlyArray<string> }) => Effect.Effect<boolean>
+  readonly adopt: (
+    key: string,
+    data: unknown,
+    options: {
+      readonly lifetime: Lifetime
+      readonly receivedAt?: number | undefined
+      readonly schema?: Codec | undefined
+      readonly tags?: ReadonlyArray<string>
+      readonly ifVersion?: string
+      readonly builtFrom?: ReadonlyArray<string> | undefined
+    },
+  ) => Effect.Effect<boolean>
+  readonly revoke: (
+    key: string,
+    ifVersion: string,
+    observed?: {
+      readonly tags?: ReadonlyArray<string>
+      readonly keys?: ReadonlyArray<string>
+      readonly queries?: ReadonlyArray<string>
+    },
+  ) => Effect.Effect<boolean>
 }
 
 /**

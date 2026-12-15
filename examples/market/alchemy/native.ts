@@ -20,9 +20,13 @@ const revision = Page.define({
   view: (page, { el }) => el("h1", {}, "D1 · " + page.data),
 })
 const app = App.define({ pages: [revision] })
-const platform = Layer.mergeAll(Session.anonymous, Templates.layer, DocumentShell.layer(
-  '<!doctype html><html lang="en"><head><title>Catalog</title></head><body><main><!--router-view--></main><!--router-tail--></body></html>',
-))
+const platform = Layer.mergeAll(
+  Session.anonymous,
+  Templates.layer,
+  DocumentShell.layer(
+    '<!doctype html><html lang="en"><head><title>Catalog</title></head><body><main><!--router-view--></main><!--router-tail--></body></html>',
+  ),
+)
 
 /** This Worker renders a single HTML document directly in Alchemy's Effect runtime. */
 export default class Native extends Cloudflare.Worker<Native>()(
@@ -31,12 +35,16 @@ export default class Native extends Cloudflare.Worker<Native>()(
   Effect.gen(function* () {
     const db = yield* Cloudflare.D1.QueryDatabase(database)
     const handle = ServerRouter.handler(app, {
-      requestLayer: () => Revision.toLayer(() =>
-        db.prepare("SELECT revision FROM catalog_revision").first("revision").pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.String)),
-          Effect.mapError(() => "Missing catalog revision"),
+      requestLayer: () =>
+        Revision.toLayer(() =>
+          db
+            .prepare("SELECT revision FROM catalog_revision")
+            .first("revision")
+            .pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Schema.String)),
+              Effect.mapError(() => "Missing catalog revision"),
+            ),
         ),
-      ),
     })
     return {
       fetch: Effect.gen(function* () {

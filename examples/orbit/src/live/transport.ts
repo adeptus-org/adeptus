@@ -13,71 +13,82 @@ const open = <A>(create: () => A) => Effect.try({ try: create, catch: (cause) =>
 
 // Only callbacks cross the imperative boundary. The consumer applies changes
 // serially, inside the view's scope. Interrupting a generation closes its socket.
-export const events = (
-  link: SubscriptionRef.SubscriptionRef<Link>,
-  onFrame: (frame: Frame) => Effect.Effect<Option.Option<number>>,
-) =>
-  (observer: Transport.Observer) => Stream.callback<Work, LinkUnavailable>(
-    Effect.fnUntraced(function* (queue) {
-      const { sequence } = yield* SubscriptionRef.get(link)
-      const feed = yield* Effect.acquireRelease(
-        open(() => new EventSource(eventsPath + "?after=" + sequence)),
-        (source) => Effect.sync(() => {
-          source.onopen = source.onmessage = source.onerror = null
-          source.close()
-        }),
-      )
-      const state = (sse: Link["sse"]) => SubscriptionRef.update(link, (was) => ({ ...was, sse }))
-      feed.onopen = () => Queue.offerUnsafe(queue, Effect.sync(observer.open).pipe(Effect.andThen(state("online"))))
-      // A duplicate yields None. Some(0) is an accepted, contiguous frame.
-      const apply = (frame: Frame) => Effect.map(onFrame(frame), (missing) => {
-        if (Option.isSome(missing)) observer.sequenced({ sequence: frame.sequence, replayed: frame.replay, missing: missing.value })
-      })
-      feed.onmessage = (event) =>
-        Option.match(decodeFrame(event.data), {
-          onSome: (frame) => Queue.offerUnsafe(queue, apply(frame)),
-          onNone: () => Queue.endUnsafe(queue),
-        })
-      feed.onerror = () => {
-        // A transient error lets EventSource reconnect with Last-Event-ID.
-        Queue.offerUnsafe(queue, state("offline"))
-        if (feed.readyState === EventSource.CLOSED) Queue.endUnsafe(queue)
-        else Queue.offerUnsafe(queue, Effect.sync(() => {
-          observer.closed()
-          observer.connecting()
-        }))
-      }
-    }),
-    { bufferSize: 32, strategy: "sliding" },
-  )
+export const events =
+  (link: SubscriptionRef.SubscriptionRef<Link>, onFrame: (frame: Frame) => Effect.Effect<Option.Option<number>>) =>
+  (observer: Transport.Observer) =>
+    Stream.callback<Work, LinkUnavailable>(
+      Effect.fnUntraced(function* (queue) {
+        const { sequence } = yield* SubscriptionRef.get(link)
+        const feed = yield* Effect.acquireRelease(
+          open(() => new EventSource(eventsPath + "?after=" + sequence)),
+          (source) =>
+            Effect.sync(() => {
+              source.onopen = source.onmessage = source.onerror = null
+              source.close()
+            }),
+        )
+        const state = (sse: Link["sse"]) => SubscriptionRef.update(link, (was) => ({ ...was, sse }))
+        feed.onopen = () => Queue.offerUnsafe(queue, Effect.sync(observer.open).pipe(Effect.andThen(state("online"))))
+        // A duplicate yields None. Some(0) is an accepted, contiguous frame.
+        const apply = (frame: Frame) =>
+          Effect.map(onFrame(frame), (missing) => {
+            if (Option.isSome(missing))
+              observer.sequenced({ sequence: frame.sequence, replayed: frame.replay, missing: missing.value })
+          })
+        feed.onmessage = (event) =>
+          Option.match(decodeFrame(event.data), {
+            onSome: (frame) => Queue.offerUnsafe(queue, apply(frame)),
+            onNone: () => Queue.endUnsafe(queue),
+          })
+        feed.onerror = () => {
+          // A transient error lets EventSource reconnect with Last-Event-ID.
+          Queue.offerUnsafe(queue, state("offline"))
+          if (feed.readyState === EventSource.CLOSED) Queue.endUnsafe(queue)
+          else
+            Queue.offerUnsafe(
+              queue,
+              Effect.sync(() => {
+                observer.closed()
+                observer.connecting()
+              }),
+            )
+        }
+      }),
+      { bufferSize: 32, strategy: "sliding" },
+    )
 
-export const operations = (active: MutableRef.MutableRef<WebSocket | undefined>, onUpdate: (update: Update) => Work) =>
-  (observer: Transport.Observer) => Stream.callback<Work, LinkUnavailable>(
-    Effect.fnUntraced(function* (queue) {
-      const socket = yield* Effect.acquireRelease(
-        open(() => {
-          const address = new URL(socketPath, location.href)
-          address.protocol = Bool.match(location.protocol === "https:", { onTrue: () => "wss:", onFalse: () => "ws:" })
-          return new WebSocket(address)
-        }),
-        (peer) =>
-          Effect.sync(() => {
-            MutableRef.compareAndSet(active, peer, undefined)
-            peer.onopen = peer.onmessage = peer.onclose = null
-            peer.close()
+export const operations =
+  (active: MutableRef.MutableRef<WebSocket | undefined>, onUpdate: (update: Update) => Work) =>
+  (observer: Transport.Observer) =>
+    Stream.callback<Work, LinkUnavailable>(
+      Effect.fnUntraced(function* (queue) {
+        const socket = yield* Effect.acquireRelease(
+          open(() => {
+            const address = new URL(socketPath, location.href)
+            address.protocol = Bool.match(location.protocol === "https:", {
+              onTrue: () => "wss:",
+              onFalse: () => "ws:",
+            })
+            return new WebSocket(address)
           }),
-      )
-      MutableRef.set(active, socket)
-      socket.onopen = observer.open
-      socket.onmessage = (event) =>
-        Option.match(decodeUpdate(event.data), {
-          onSome: (update) => Queue.offerUnsafe(queue, Effect.map(onUpdate(update), observer.message)),
-          onNone: () => Queue.endUnsafe(queue),
-        })
-      socket.onclose = () => Queue.endUnsafe(queue)
-    }),
-    { bufferSize: 32, strategy: "sliding" },
-  )
+          (peer) =>
+            Effect.sync(() => {
+              MutableRef.compareAndSet(active, peer, undefined)
+              peer.onopen = peer.onmessage = peer.onclose = null
+              peer.close()
+            }),
+        )
+        MutableRef.set(active, socket)
+        socket.onopen = observer.open
+        socket.onmessage = (event) =>
+          Option.match(decodeUpdate(event.data), {
+            onSome: (update) => Queue.offerUnsafe(queue, Effect.map(onUpdate(update), observer.message)),
+            onNone: () => Queue.endUnsafe(queue),
+          })
+        socket.onclose = () => Queue.endUnsafe(queue)
+      }),
+      { bufferSize: 32, strategy: "sliding" },
+    )
 
 export const channel = Effect.fnUntraced(function* (
   source: (observer: Transport.Observer) => Stream.Stream<Work, LinkUnavailable>,
@@ -91,7 +102,7 @@ export const channel = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         yield* state("connecting")
         observer.connecting()
-        yield* Stream.runForEach(input, work => work).pipe(
+        yield* Stream.runForEach(input, (work) => work).pipe(
           Effect.catchTag("LinkUnavailable", () => Effect.void),
           Effect.ensuring(Effect.sync(observer.closed)),
         )

@@ -7,10 +7,12 @@ import { Context, Option, Record, Schema, SubscriptionRef } from "effect"
  * @since 0.1.0
  * @category Errors
  */
-export class ServiceNotProvided extends /*#__PURE__*/ Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
-  /** The service's key. */
-  service: Schema.String,
-}) {
+export class ServiceNotProvided
+  extends /*#__PURE__*/ Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
+    /** The service's key. */
+    service: Schema.String,
+  })
+{
   override get message() {
     return `A component uses ${this.service}, which no layout above its page provides, nor the app.`
   }
@@ -48,9 +50,10 @@ export type Now<F> = { readonly [K in keyof F]: HeldBy<F[K]> }
 /** What each of a component's refs holds now, under its name. */
 export const heldNow = <F extends Follows<F>>(refs: F | undefined): Now<F> => {
   const now: { [K in keyof F]?: HeldBy<F[K]> } = {}
-  if (refs) for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
-    now[name] = SubscriptionRef.getUnsafe<HeldBy<F[typeof name]>>(refs[name])
-  }
+  if (refs)
+    for (const name of Object.keys(refs).filter((key): key is Extract<keyof F, string> => key in refs)) {
+      now[name] = SubscriptionRef.getUnsafe<HeldBy<F[typeof name]>>(refs[name])
+    }
   // Every name of the refs was given its value just above.
   return now as Now<F>
 }

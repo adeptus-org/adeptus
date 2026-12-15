@@ -12,21 +12,49 @@ import * as Vite from "../../src/vite"
 
 it("keeps the payload's wire format and the render ids out of the server entry", () => {
   for (const name of [
-    "serializePayload", "serializeLate", "PAYLOAD_ID", "RenderIds", "addressRenderIds", "ServerPayload",
-    "LateEntry", "ShippedEntry", "InitialDatum", "DocumentParts", "publicConfigService",
+    "serializePayload",
+    "serializeLate",
+    "PAYLOAD_ID",
+    "RenderIds",
+    "addressRenderIds",
+    "ServerPayload",
+    "LateEntry",
+    "ShippedEntry",
+    "InitialDatum",
+    "DocumentParts",
+    "publicConfigService",
   ]) {
     expect(Server, name).not.toHaveProperty(name)
   }
   expect(Object.keys(Internal).toSorted()).toEqual([
-    "DocumentParts", "InitialDatum", "LateEntry", "PAYLOAD_ID", "RenderIds", "ServerPayload", "ShippedEntry",
-    "addressRenderIds", "serializeLate", "serializePayload",
+    "DocumentParts",
+    "InitialDatum",
+    "LateEntry",
+    "PAYLOAD_ID",
+    "RenderIds",
+    "ServerPayload",
+    "ShippedEntry",
+    "addressRenderIds",
+    "serializeLate",
+    "serializePayload",
   ])
 })
 
 it("keeps how a query keys, reads and times its loads out of the Query namespace", () => {
   for (const name of [
-    "read", "checkedFailure", "QueryContractMismatch", "entryKey", "keyOf", "tagOf", "timingOf", "queryTiming",
-    "timedLoad", "shorterLifetime", "boundByReads", "revalidating", "ownMillisOf",
+    "read",
+    "checkedFailure",
+    "QueryContractMismatch",
+    "entryKey",
+    "keyOf",
+    "tagOf",
+    "timingOf",
+    "queryTiming",
+    "timedLoad",
+    "shorterLifetime",
+    "boundByReads",
+    "revalidating",
+    "ownMillisOf",
   ]) {
     expect(Query, name).not.toHaveProperty(name)
   }

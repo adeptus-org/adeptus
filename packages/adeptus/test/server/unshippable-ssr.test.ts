@@ -20,29 +20,44 @@ const price = Route.define({
   dataSchema: Schema.Struct({ amount: Schema.Finite }),
 })
 const text = (document: Document, value: string) => document.createTextNode(value)
-const app = WebRouter.define({ router: routerOf([{ path: "/price", route: price }]), pages: {
-  price: { views: { ready: (props) => text(props.document, String(props.data.amount)) } },
-} })
-const shell = DocumentShell.layerDom({ template: `<!doctype html><html><body><main></main></body></html>`, parse: (html) => parseHTML(html) })
+const app = WebRouter.define({
+  router: routerOf([{ path: "/price", route: price }]),
+  pages: {
+    price: { views: { ready: (props) => text(props.document, String(props.data.amount)) } },
+  },
+})
+const shell = DocumentShell.layerDom({
+  template: `<!doctype html><html><body><main></main></body></html>`,
+  parse: (html) => parseHTML(html),
+})
 const handlers = {
   "a cache": served(ServerRouter.handler(app, { cache: memoryCache }), shell),
   "no cache": served(ServerRouter.handler(app, { cache: Store.none }), shell),
 }
 
-it.each(Object.entries(handlers))("answers 500 and logs the schema's issue when a value cannot be shipped, with %s", async (_, handle) => {
-  const errors: Array<string> = []
-  const status = await Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request("https://app.test/price")).pipe(Effect.orDie)
-    yield* Effect.promise(() => response.text())
-    return response.status
-  }).pipe(
-    Effect.provide(Layer.merge(layerMemory, headless)),
-    Effect.provide(Logger.layer([Logger.make(({ message, logLevel, cause }) => {
-      if (logLevel === "Error") errors.push(`${String(message)}\n${Cause.pretty(cause)}`)
-    })])),
-  ))
-  expect(status).toBe(500)
-  const logged = errors.join("\n")
-  expect(logged).toMatch(/does not match its (success )?schema/)
-  expect(logged).toContain("amount")
-})
+it.each(Object.entries(handlers))(
+  "answers 500 and logs the schema's issue when a value cannot be shipped, with %s",
+  async (_, handle) => {
+    const errors: Array<string> = []
+    const status = await Effect.runPromise(
+      Effect.gen(function* () {
+        const response = yield* handle(new Request("https://app.test/price")).pipe(Effect.orDie)
+        yield* Effect.promise(() => response.text())
+        return response.status
+      }).pipe(
+        Effect.provide(Layer.merge(layerMemory, headless)),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ message, logLevel, cause }) => {
+              if (logLevel === "Error") errors.push(`${String(message)}\n${Cause.pretty(cause)}`)
+            }),
+          ]),
+        ),
+      ),
+    )
+    expect(status).toBe(500)
+    const logged = errors.join("\n")
+    expect(logged).toMatch(/does not match its (success )?schema/)
+    expect(logged).toContain("amount")
+  },
+)

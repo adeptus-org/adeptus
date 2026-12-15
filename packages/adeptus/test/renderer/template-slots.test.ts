@@ -27,15 +27,31 @@ for (const [mode, shell] of [
     const app = WebRouter.define({
       router: routerOf([{ path: "/", layout: parent, index: page }]),
       pages: {
-        outer: { views: { ready: Page.template(parent, (layout, ui) => ui.el("section", { title: layout.data },
-          ui.el("input", { "data-router-outlet": "" }),
-          ui.el("nav", { "data-router-slot": "" }, ui.el("div", { "data-router-outlet": "" }, ui.el("i", { "data-router-outlet": "" }))),
-          ui.el("aside", { "data-router-outlet": "" }, ui.el("p", {}, "Layout help")))) } },
-        inner: { views: {
-          frame: Page.screen((_, ui) => ui.el("article", {},
-            ui.el("div", both), ui.el("div", both, ui.el("small", {}, "Frame help")))),
-          ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
-        } },
+        outer: {
+          views: {
+            ready: Page.template(parent, (layout, ui) =>
+              ui.el(
+                "section",
+                { title: layout.data },
+                ui.el("input", { "data-router-outlet": "" }),
+                ui.el(
+                  "nav",
+                  { "data-router-slot": "" },
+                  ui.el("div", { "data-router-outlet": "" }, ui.el("i", { "data-router-outlet": "" })),
+                ),
+                ui.el("aside", { "data-router-outlet": "" }, ui.el("p", {}, "Layout help")),
+              ),
+            ),
+          },
+        },
+        inner: {
+          views: {
+            frame: Page.screen((_, ui) =>
+              ui.el("article", {}, ui.el("div", both), ui.el("div", both, ui.el("small", {}, "Frame help"))),
+            ),
+            ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
+          },
+        },
       },
     })
     const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)
@@ -48,14 +64,23 @@ for (const [mode, shell] of [
     expect(document.querySelector("aside > p")?.textContent).toBe("Layout help")
     expect(document.querySelector("article > div:nth-child(2) > small")?.textContent).toBe("Frame help")
     if (mode === "marked") {
-      const running = await start(app, { root: "#view", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href) })
+      const running = await start(app, {
+        root: "#view",
+        hydrate: true,
+        cache: Caches.memory,
+        navigation: Navigation.layerMemory(href),
+      })
       try {
-        await Effect.runPromise(running.router.store.update(parent.cacheKey({ params: {}, url: new URL(href) }), () => "Updated"))
+        await Effect.runPromise(
+          running.router.store.update(parent.cacheKey({ params: {}, url: new URL(href) }), () => "Updated"),
+        )
         await expect.poll(() => document.querySelector("#view section")?.getAttribute("title")).toBe("Updated")
         expect(document.querySelector("aside > p")?.textContent).toBe("Layout help")
         expect(document.querySelector("#view h1")).toBe(heading)
         expect(document.querySelectorAll("h1")).toHaveLength(1)
-      } finally { await running.dispose() }
+      } finally {
+        await running.dispose()
+      }
     }
   })
 
@@ -64,10 +89,12 @@ for (const [mode, shell] of [
       router: routerOf([{ path: "/", layout: parent, index: page }]),
       pages: {
         outer: { views: { ready: Page.template(parent, (_, ui) => ui.el("section", both, ui.el("div", both))) } },
-        inner: { views: {
-          frame: Page.screen((_, ui) => ui.el("article", both, ui.el("div", both))),
-          ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
-        } },
+        inner: {
+          views: {
+            frame: Page.screen((_, ui) => ui.el("article", both, ui.el("div", both))),
+            ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)),
+          },
+        },
       },
     })
     const handle = served(ServerRouter.handler(app, { cache: memoryCache }), shell)

@@ -9,10 +9,13 @@ type Counter = "patches" | "mutations" | "listenerChanges" | "refChanges"
 // Missing counters in legacy events or custom renderers are unknown.
 const sumCounter = (draws: ReadonlyArray<PhaseEvent>, field: Counter) => {
   const values = draws.map((draw) => draw[field]).filter(Predicate.isNotUndefined)
-  return Option.match(Option.liftPredicate(values, (counts) => counts.length > 0 && counts.length === draws.length), {
-    onSome: Num.sumAll,
-    onNone: constUndefined,
-  })
+  return Option.match(
+    Option.liftPredicate(values, (counts) => counts.length > 0 && counts.length === draws.length),
+    {
+      onSome: Num.sumAll,
+      onNone: constUndefined,
+    },
+  )
 }
 
 /** A transition includes the outlet draw. Assign each measured interval to
@@ -57,11 +60,18 @@ export const renderStats = (events: ReadonlyArray<Journal.RouterEvent>) => {
 
 /** A measured client update of a screen that observed no mutation. */
 export const unchangedUpdate = (event: Journal.RouterEvent): event is PhaseEvent =>
-  event._tag === "RenderPhaseRecorded" && event.phase === "dom-patch" && event.plan === "update" &&
-  event.origin !== "server" && event.navigation !== undefined && event.screenId !== undefined &&
-  event.millis > 0 && (event.patches ?? 0) > 0 && event.mutations === 0
+  event._tag === "RenderPhaseRecorded" &&
+  event.phase === "dom-patch" &&
+  event.plan === "update" &&
+  event.origin !== "server" &&
+  event.navigation !== undefined &&
+  event.screenId !== undefined &&
+  event.millis > 0 &&
+  (event.patches ?? 0) > 0 &&
+  event.mutations === 0
 
 /** Of `updates`, all unchanged, those repeated in a single navigation and screen. */
 export const repeatedOf = (updates: ReadonlyArray<PhaseEvent>) =>
-  Object.values(Arr.groupBy(updates, (event) => `${event.navigation}:${event.screenId}:${event.label}`))
-    .filter((passes) => passes.length >= 2)
+  Object.values(Arr.groupBy(updates, (event) => `${event.navigation}:${event.screenId}:${event.label}`)).filter(
+    (passes) => passes.length >= 2,
+  )

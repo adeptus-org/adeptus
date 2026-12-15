@@ -41,13 +41,13 @@ const segment = (part: string): HrefSegment =>
  * @category DevTools
  */
 export const formatHrefSegments = (href: string): ReadonlyArray<HrefSegment> => {
-  const start = Option.liftPredicate(href.indexOf("?"), index => index >= 0)
+  const start = Option.liftPredicate(href.indexOf("?"), (index) => index >= 0)
   const pathname = href.slice(0, Option.getOrUndefined(start))
   const path = Arr.intersperse(pathname.split("/").map(segment), plain("/"))
-  const search = Option.toArray(start).map(index => plain(href.slice(index)))
+  const search = Option.toArray(start).map((index) => plain(href.slice(index)))
   return Arr.match([...path.filter(({ text }) => text.length > 0), ...search], {
     onEmpty: () => [plain("/")],
-    onNonEmpty: parts => parts,
+    onNonEmpty: (parts) => parts,
   })
 }
 
@@ -64,8 +64,8 @@ export interface ReadableKey {
 
 const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))
 const formatArgument = Match.type<Schema.Json>().pipe(
-  Match.when(Match.string, value => shortenId(value)),
-  Match.orElse(value => JSON.stringify(value)),
+  Match.when(Match.string, (value) => shortenId(value)),
+  Match.orElse((value) => JSON.stringify(value)),
 )
 
 /**
@@ -83,16 +83,16 @@ export const parseReadableKey = (key: string): ReadableKey =>
     onTrue: (): ReadableKey => {
       const query = key.slice("query:".length)
       const split = Option.orElse(
-        Option.liftPredicate(query.indexOf(":{"), index => index >= 0),
-        () => Option.liftPredicate(query.indexOf(":"), index => index >= 0),
+        Option.liftPredicate(query.indexOf(":{"), (index) => index >= 0),
+        () => Option.liftPredicate(query.indexOf(":"), (index) => index >= 0),
       )
       const name = query.slice(0, Option.getOrUndefined(split))
-      const args = Option.flatMap(split, index => decodeArgs(query.slice(index + 1)))
+      const args = Option.flatMap(split, (index) => decodeArgs(query.slice(index + 1)))
       return {
         name: name.slice(name.lastIndexOf("/") + 1),
         chips: Option.match(args, {
           onNone: () => [],
-          onSome: values => Object.entries(values).map(([k, value]) => `${k} ${formatArgument(value)}`),
+          onSome: (values) => Object.entries(values).map(([k, value]) => `${k} ${formatArgument(value)}`),
         }),
       }
     },
@@ -112,10 +112,16 @@ const seconds = (ms: number) => {
  */
 export const formatMs = Match.type<number>().pipe(
   Match.when(0, () => "0"),
-  Match.when(ms => ms > 0 && ms < 1, ms => `${ms.toFixed(1)}ms`),
-  Match.when(ms => ms < 1000, ms => `${Math.round(ms)}ms`),
+  Match.when(
+    (ms) => ms > 0 && ms < 1,
+    (ms) => `${ms.toFixed(1)}ms`,
+  ),
+  Match.when(
+    (ms) => ms < 1000,
+    (ms) => `${Math.round(ms)}ms`,
+  ),
   Match.orElse(seconds),
 )
 
 /** Keep submillisecond phases readable without rounding a small positive sample to zero. */
-export const serverMillis = (ms: number) => ms > 0 && ms < 0.001 ? "<0.001ms" : `${Number(ms.toFixed(3))}ms`
+export const serverMillis = (ms: number) => (ms > 0 && ms < 0.001 ? "<0.001ms" : `${Number(ms.toFixed(3))}ms`)

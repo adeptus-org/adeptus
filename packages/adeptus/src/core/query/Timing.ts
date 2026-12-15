@@ -11,14 +11,20 @@ import type { Lifetime } from "../cache/CacheContract"
 
 /** An entry's timing as its query reads it: what the response said (or its
  * `staleTime`), never drawn stale when the query waits (`whenStale: "wait"`). */
-export const timingOf = (definition: Metadata, said: Option.Option<Freshness.Freshness>): Option.Option<Freshness.Freshness> =>
-  whenStale[definition.whenStale](said)
+export const timingOf = (
+  definition: Metadata,
+  said: Option.Option<Freshness.Freshness>,
+): Option.Option<Freshness.Freshness> => whenStale[definition.whenStale](said)
 
 /** A response that says nothing of its timing, for a query that waits: kept, and
  * fresh for the query's own time. */
 const unsaid: Freshness.Freshness = { freshFor: null, staleFor: 0, keep: true }
 
-const whenStale: { readonly [W in Metadata["whenStale"]]: (said: Option.Option<Freshness.Freshness>) => Option.Option<Freshness.Freshness> } = {
+const whenStale: {
+  readonly [W in Metadata["whenStale"]]: (
+    said: Option.Option<Freshness.Freshness>,
+  ) => Option.Option<Freshness.Freshness>
+} = {
   draw: (said) => said,
   wait: (said) => Option.some({ ...Option.getOrElse(said, () => unsaid), staleFor: 0 }),
 }
@@ -82,7 +88,7 @@ export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
   }
   return {
     attempt: (run) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const owner = yield* LoadAttempt
         const seen = yield* NoStoreSeen
         // Heard by itself: an attempt writes what it hears where only it does.
@@ -93,13 +99,18 @@ export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
           // timing, but a `no-store` it always takes: what nobody may keep is never kept.
           const said = Freshness.fromResponse(response)
           if (Option.exists(said, (policy) => !policy.keep)) markNoStore(seen)
-          MutableRef.update(mine.said, (prior) => Freshness.combined(prior,
-            Option.filter(said, (policy) => timing.mode === "http" || !policy.keep)))
+          MutableRef.update(mine.said, (prior) =>
+            Freshness.combined(
+              prior,
+              Option.filter(said, (policy) => timing.mode === "http" || !policy.keep),
+            ),
+          )
         }
         const { bound, data, revisions, inputs } = yield* capture(timing.ownMillis, run(respond))
         MutableRef.set(mine.bound, bound)
         // Told to the store's load of this key, which commits it with what it read.
-        if (owner !== undefined && owner.key === key) owner.complete({ reads: revisions, inputs, freshness: freshness(mine) })
+        if (owner !== undefined && owner.key === key)
+          owner.complete({ reads: revisions, inputs, freshness: freshness(mine) })
         return data
       }),
     freshness: () => freshness(MutableRef.get(latest)),
@@ -110,18 +121,31 @@ export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
  * usable for as long as nothing replaces it (`null`) leaves it to the other. */
 export const shorterLifetime = (a: Lifetime, b: Lifetime): Lifetime => ({
   freshFor: Math.min(a.freshFor, b.freshFor),
-  usableFor: Option.getOrNull(Option.map(
-    Option.liftPredicate(Arr.getSomes([Option.fromNullOr(a.usableFor), Option.fromNullOr(b.usableFor)]), Arr.isReadonlyArrayNonEmpty),
-    (each) => Math.min(...each),
-  )),
+  usableFor: Option.getOrNull(
+    Option.map(
+      Option.liftPredicate(
+        Arr.getSomes([Option.fromNullOr(a.usableFor), Option.fromNullOr(b.usableFor)]),
+        Arr.isReadonlyArrayNonEmpty,
+      ),
+      (each) => Math.min(...each),
+    ),
+  ),
 })
 
 /** How long what was built from these reads may be reused, at `now`: no longer than
  * its own time or than what each entry it read has left by then, and not at all past
  * one `no-store`. */
-export const boundByReads = (read: ReadonlyMap<string, Read>, ownMillis: number, now: number): Option.Option<Freshness.Freshness> => {
+export const boundByReads = (
+  read: ReadonlyMap<string, Read>,
+  ownMillis: number,
+  now: number,
+): Option.Option<Freshness.Freshness> => {
   const reads = [...read.values()]
-  return bound(reads, reads.map((one) => remainingAt(one.lifetime, one.at, now)), ownMillis)
+  return bound(
+    reads,
+    reads.map((one) => remainingAt(one.lifetime, one.at, now)),
+    ownMillis,
+  )
 }
 
 /** Read from one entry that may not be kept: neither is what was built from it. */
@@ -137,7 +161,10 @@ const bound = (
   Option.map(Option.liftPredicate(reads, Arr.isReadonlyArrayNonEmpty), (some) => {
     if (some.some((read) => !read.keep)) return notKept
     const fresh = Math.min(ownMillis, ...lifetimes.map((lifetime) => lifetime.freshFor))
-    const usable = Math.min(Number.POSITIVE_INFINITY, ...Arr.getSomes(lifetimes.map((lifetime) => Option.fromNullishOr(lifetime.usableFor))))
+    const usable = Math.min(
+      Number.POSITIVE_INFINITY,
+      ...Arr.getSomes(lifetimes.map((lifetime) => Option.fromNullishOr(lifetime.usableFor))),
+    )
     return { freshFor: fresh, staleFor: Math.max(0, usable - fresh), keep: true }
   })
 
@@ -147,7 +174,7 @@ const bound = (
  * old, and its timing is bounded by theirs. `ownMillis`: its own time, if it has one.
  */
 const capture = <A, E, R>(ownMillis: number, run: Effect.Effect<A, E, R>) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const reads = yield* Ref.make<ReadonlyMap<string, Read>>(new Map())
     const remote = yield* Ref.make(Option.none<Freshness.Freshness>())
     const data = yield* Effect.provideService(run, QueryAttempt, { reads, remote })

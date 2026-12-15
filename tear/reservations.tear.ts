@@ -18,13 +18,27 @@ const reservationsHost = host<ReservationsApp, Act, ReservationsView, Reservatio
   open: (ctx) => ReservationsApp.open(ctx.bug),
   async act(app, a) {
     switch (a.op) {
-      case "read": app.read(a.k); break
-      case "interrupt": app.interrupt(a.id); break
-      case "arrive": await app.arrive(a.k, a.ok); break
-      case "expire": await app.expire(a.k); break
-      case "write": app.write(a.k); break
-      case "release": await app.release(); break
-      case "end": await app.end(); break
+      case "read":
+        app.read(a.k)
+        break
+      case "interrupt":
+        app.interrupt(a.id)
+        break
+      case "arrive":
+        await app.arrive(a.k, a.ok)
+        break
+      case "expire":
+        await app.expire(a.k)
+        break
+      case "write":
+        app.write(a.k)
+        break
+      case "release":
+        await app.release()
+        break
+      case "end":
+        await app.end()
+        break
     }
     await drain()
     return app.view()
@@ -64,11 +78,14 @@ export default test<Act, { ended: boolean }, { app: typeof reservationsHost }>({
       expect(v.settled.filter((s) => s.key === key).length, "settles-once").toEqual(1)
     }
     for (const r of v.reads) {
-      if (r.startedAfter.expired) assert(r.result !== "Delivered", "no-delivery-after-expire", `read ${r.id} of ${r.key}`)
-      if (r.startedAfter.written) assert(r.result !== "Delivered", "no-delivery-over-local-write", `read ${r.id} of ${r.key}`)
+      if (r.startedAfter.expired)
+        assert(r.result !== "Delivered", "no-delivery-after-expire", `read ${r.id} of ${r.key}`)
+      if (r.startedAfter.written)
+        assert(r.result !== "Delivered", "no-delivery-over-local-write", `read ${r.id} of ${r.key}`)
     }
     if (v.released || w.state.ended) {
-      for (const r of v.reads) assert(r.result !== null, "no-read-waits-after-the-response-ends", `read ${r.id} of ${r.key} still waiting`)
+      for (const r of v.reads)
+        assert(r.result !== null, "no-read-waits-after-the-response-ends", `read ${r.id} of ${r.key} still waiting`)
     }
     if (v.released) expect(v.settled.length, "every-reservation-settles").toEqual(KEYS.length)
   },

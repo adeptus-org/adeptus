@@ -16,7 +16,7 @@ import { headless } from "../support/headless"
 class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
 
 const run = (prepareMillis: number) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const feed = Route.define({
@@ -28,10 +28,20 @@ const run = (prepareMillis: number) =>
     const renderer: Renderer.RendererShape = {
       show: (_, apply) => apply,
       prepare: (target) =>
-        Effect.andThen(Effect.sleep(`${prepareMillis} millis`), Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.sync(() => prepared.push(`${target.state}:${target.routeIds.join("/")}@${now}`)))),
+        Effect.andThen(
+          Effect.sleep(`${prepareMillis} millis`),
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            Effect.sync(() => prepared.push(`${target.state}:${target.routeIds.join("/")}@${now}`)),
+          ),
+        ),
     }
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }]) }).pipe(
+    const router = yield* Router.make({
+      routes: Route.tree([
+        { path: "/", route: home },
+        { path: "/feed", route: feed },
+      ]),
+    }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provide(Renderer.layer(renderer)),
     )
@@ -48,7 +58,13 @@ const run = (prepareMillis: number) =>
     return { screens, prepared }
   }).pipe(
     Effect.scoped,
-    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(
+      storeLayer.pipe(
+        Layer.provideMerge(KeyValueStore.layerMemory),
+        Layer.merge(headless),
+        Layer.provideMerge(TestClock.layer()),
+      ),
+    ),
     Effect.provide(headless),
     Effect.runPromise,
   )
@@ -70,23 +86,39 @@ describe("immediate commit: views ready before data that fails", () => {
 })
 
 /** A router whose renderer cannot have the ready view of `missing`, on the test's clock. */
-const withMissingView = <A>(missing: string, start: string, body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown>) =>
-  Effect.gen(function*() {
+const withMissingView = <A>(
+  missing: string,
+  start: string,
+  body: (router: RouterService<AnyRoute>) => Effect.Effect<A, unknown>,
+) =>
+  Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-    const feed = Route.define({ id: "feed", load: () => Effect.as(Effect.sleep("10 millis"), "feed"), commit: "immediate" })
+    const feed = Route.define({
+      id: "feed",
+      load: () => Effect.as(Effect.sleep("10 millis"), "feed"),
+      commit: "immediate",
+    })
     const member = Route.define({ id: "member", load: () => Effect.succeed("member") })
     const team = Route.define({ id: "team", load: () => Effect.succeed("team") })
     const renderer: Renderer.RendererShape = {
       show: (_, apply) => apply,
       prepare: (target) =>
         Effect.when(
-          Effect.fail(new ViewUnavailable({ routeId: RouteId.make(missing), reason: "offline", cause: new Error("offline") })),
+          Effect.fail(
+            new ViewUnavailable({ routeId: RouteId.make(missing), reason: "offline", cause: new Error("offline") }),
+          ),
           Effect.sync(() => target.state === "ready" && target.routeIds.includes(RouteId.make(missing))),
         ).pipe(Effect.asVoid),
     }
     const memory = yield* Navigation.makeMemory(`https://app.test${start}`)
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }, { path: "/team", layout: team, children: [{ path: "member", route: member }] }]) }).pipe(
+    const router = yield* Router.make({
+      routes: Route.tree([
+        { path: "/", route: home },
+        { path: "/feed", route: feed },
+        { path: "/team", layout: team, children: [{ path: "member", route: member }] },
+      ]),
+    }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       Effect.provide(Renderer.layer(renderer)),
     )
@@ -94,38 +126,53 @@ const withMissingView = <A>(missing: string, start: string, body: (router: Route
     return yield* body(router as RouterService<AnyRoute>)
   }).pipe(
     Effect.scoped,
-    Effect.provide(storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))),
+    Effect.provide(
+      storeLayer.pipe(
+        Layer.provideMerge(KeyValueStore.layerMemory),
+        Layer.merge(headless),
+        Layer.provideMerge(TestClock.layer()),
+      ),
+    ),
     (program) => Effect.runPromise(program),
   )
 
 describe("a Ready screen has its views", () => {
   it("an immediate commit whose page view cannot be had is a failure, with its cause", async () => {
     const screen = await withMissingView("feed", "/", (router) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.navigate("/feed")
         yield* Effect.sleep("30 millis")
         return router.snapshot().screen
-      }))
-    expect(screen).toMatchObject({ _tag: "Failed", routeId: "feed", error: { _tag: "ViewUnavailable", routeId: "feed" } })
-    expect(screen._tag === "Failed" && screen.error._tag === "ViewUnavailable" && screen.error.cause).toBeInstanceOf(Error)
+      }),
+    )
+    expect(screen).toMatchObject({
+      _tag: "Failed",
+      routeId: "feed",
+      error: { _tag: "ViewUnavailable", routeId: "feed" },
+    })
+    expect(screen._tag === "Failed" && screen.error._tag === "ViewUnavailable" && screen.error.cause).toBeInstanceOf(
+      Error,
+    )
   })
   it("a reload whose page view cannot be had is a failure too, not a Ready screen", async () => {
     // Started there: a navigation to it would be held at its origin instead.
     const screen = await withMissingView("member", "/team/member", (router) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.reload
         yield* Effect.sleep("30 millis")
         return router.snapshot().screen
-      }))
+      }),
+    )
     expect(screen).toMatchObject({ _tag: "Failed", routeId: "member", error: { _tag: "ViewUnavailable" } })
   })
   it("a layout whose view cannot be had stands aside: the screen is Ready", async () => {
     const screen = await withMissingView("team", "/team/member", (router) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.reload
         yield* Effect.sleep("30 millis")
         return router.snapshot().screen
-      }))
+      }),
+    )
     expect(screen).toMatchObject({ _tag: "Ready", routeId: "member" })
   })
 })

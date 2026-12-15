@@ -4,8 +4,7 @@ export const interfaces: ReadonlyArray<Article> = [
   {
     slug: "components",
     title: "Components and state",
-    summary:
-      "Build a small voting board, flip its row order, and keep every vote attached to the right project.",
+    summary: "Build a small voting board, flip its row order, and keep every vote attached to the right project.",
     group: "User interface",
     sections: [
       {
@@ -98,7 +97,7 @@ export const app = WebRouter.define({
       {
         id: "browser-refs",
         title: "Attach browser behavior with a ref",
-        body: 'When you need a real DOM element—to attach a `ResizeObserver`, measure layout, or wire up a third-party widget—declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel—`WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.',
+        body: "When you need a real DOM element—to attach a `ResizeObserver`, measure layout, or wire up a third-party widget—declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel—`WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.",
         file: "src/width.ts",
         code: `import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
@@ -233,7 +232,7 @@ export const app = WebRouter.define({
       {
         id: "style-and-test",
         title: "Style the checked state",
-        body: "Import `@adeptus/ui/layer.css` at the top of your stylesheet, then drive your styles directly off `aria-checked=\"true\"` so the visual thumb can never drift out of sync with the accessible state. Run `npm run dev`, press **Tab** to focus *Show archived*, and press **Space**—the thumb slides over, `aria-checked` flips to `true`, and Beacon appears.",
+        body: 'Import `@adeptus/ui/layer.css` at the top of your stylesheet, then drive your styles directly off `aria-checked="true"` so the visual thumb can never drift out of sync with the accessible state. Run `npm run dev`, press **Tab** to focus *Show archived*, and press **Space**—the thumb slides over, `aria-checked` flips to `true`, and Beacon appears.',
         file: "src/filters.css",
         code: `@import "@adeptus/ui/layer.css";
 
@@ -288,13 +287,13 @@ export const Invite = Page.component({
         id: "form-controls",
         subsection: true,
         title: "Submit a control with a form",
-        body: "A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form's `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: \"newsletter\", name: \"newsletter\" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control's parts and the element each one draws.",
+        body: 'A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form\'s `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: "newsletter", name: "newsletter" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control\'s parts and the element each one draws.',
       },
       {
         id: "toasts",
         subsection: true,
         title: "Show a toast",
-        body: "Draw a toast region once with `Toast.make` and its parts, then show toasts from any Effect: `Toast.success(\"Saved\")`, `Toast.error(...)`, `Toast.dismiss(id)`. `Toast.track({ loading: \"Saving\", success: \"Saved\", error: \"Not saved\" })` follows an Effect from a loading toast to its outcome without changing its result.",
+        body: 'Draw a toast region once with `Toast.make` and its parts, then show toasts from any Effect: `Toast.success("Saved")`, `Toast.error(...)`, `Toast.dismiss(id)`. `Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" })` follows an Effect from a loading toast to its outcome without changing its result.',
         file: "src/save.ts",
         code: `import { Effect } from "effect"
 import { Toast } from "@adeptus/ui/toast"
@@ -309,16 +308,25 @@ export const save = (write: Effect.Effect<void, string>) =>
         table: {
           headers: ["Category", "Subpaths"],
           rows: [
-            ["**Inputs & Forms**", "`button`, `checkbox`, `color-picker`, `date-input`, `date-picker`, `field`, `file-input`, `input`, `label`, `number-input`, `otp-input`, `password-input`, `radio`, `rating`, `segmented-control`, `slider`, `switch`, `time-input`, `toggle`, `token-input`"],
+            [
+              "**Inputs & Forms**",
+              "`button`, `checkbox`, `color-picker`, `date-input`, `date-picker`, `field`, `file-input`, `input`, `label`, `number-input`, `otp-input`, `password-input`, `radio`, `rating`, `segmented-control`, `slider`, `switch`, `time-input`, `toggle`, `token-input`",
+            ],
             ["**Selection & Search**", "`autocomplete`, `combobox`, `command`, `listbox`, `select`"],
-            ["**Overlays & Menus**", "`alert-dialog`, `dialog`, `drawer`, `hover-card`, `menu`, `menubar`, `popover`, `toast`, `tooltip`, `trigger-menu`"],
-            ["**Navigation & Layout**", "`accordion`, `carousel`, `collapsible`, `navigation-menu`, `pagination`, `resizable`, `scroll-area`, `separator`, `tabs`, `toolbar`, `tree`"],
+            [
+              "**Overlays & Menus**",
+              "`alert-dialog`, `dialog`, `drawer`, `hover-card`, `menu`, `menubar`, `popover`, `toast`, `tooltip`, `trigger-menu`",
+            ],
+            [
+              "**Navigation & Layout**",
+              "`accordion`, `carousel`, `collapsible`, `navigation-menu`, `pagination`, `resizable`, `scroll-area`, `separator`, `tabs`, `toolbar`, `tree`",
+            ],
             ["**Data & Media**", "`avatar`, `calendar`, `image-cropper`, `meter`, `progress`, `timeline`, `waterfall`"],
           ],
         },
         callout: {
           kind: "tip",
-          body: "Put `@import \"@adeptus/ui/layer.css\";` before your own CSS so base positioning and accessibility rules stay in a lower cascade layer and are effortless to override.",
+          body: 'Put `@import "@adeptus/ui/layer.css";` before your own CSS so base positioning and accessibility rules stay in a lower cascade layer and are effortless to override.',
         },
       },
     ],
@@ -403,9 +411,18 @@ import.meta.hot?.dispose(() => running.dispose())`,
           rows: [
             ["`root`", "The selector of the element the app draws in, as given to `start`."],
             ["`bridge`", "`import.meta.hot`: connects the tab to the Vite bridge, so the pop-out and MCP can see it."],
-            ["`open`, `size`, `mode`", "Whether the drawer starts open, its height in pixels, and `\"docked\"` or `\"popout\"`."],
-            ["`webMcp`", "Registers four read-only, redacted trace tools in browsers with WebMCP for the layer's lifetime. Off by default."],
-            ["`actionTimings`", "Asks the local Vite server for per-phase timings of enhanced form submissions. The generated client sets it from `devtools: { actions: true }`."],
+            [
+              "`open`, `size`, `mode`",
+              'Whether the drawer starts open, its height in pixels, and `"docked"` or `"popout"`.',
+            ],
+            [
+              "`webMcp`",
+              "Registers four read-only, redacted trace tools in browsers with WebMCP for the layer's lifetime. Off by default.",
+            ],
+            [
+              "`actionTimings`",
+              "Asks the local Vite server for per-phase timings of enhanced form submissions. The generated client sets it from `devtools: { actions: true }`.",
+            ],
             ["`channel`", "The `BroadcastChannel` name the pop-out uses to reach this tab, or `false` for none."],
           ],
         },
@@ -429,14 +446,26 @@ import.meta.hot?.dispose(() => running.dispose())`,
       {
         id: "automation",
         title: "MCP server, Chaos Lab, and Replay",
-        body: "The core router emits structured `Journal` events (`operationId` + `origin: \"client\" | \"server\"`) and exposes `Inspector` and `Replay` from `@adeptus/core`. The bridge serves them over MCP at `/__adeptus/mcp`, so coding agents can drive and inspect the running tab. [Connect your agent](/docs/agents) lists every tool and a verification loop.",
+        body: 'The core router emits structured `Journal` events (`operationId` + `origin: "client" | "server"`) and exposes `Inspector` and `Replay` from `@adeptus/core`. The bridge serves them over MCP at `/__adeptus/mcp`, so coding agents can drive and inspect the running tab. [Connect your agent](/docs/agents) lists every tool and a verification loop.',
         table: {
           headers: ["Capability", "What you can do"],
           rows: [
-            ["**MCP inspection** (`/__adeptus/mcp`)", "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_hydration_report`, `get_console` and `get_dom`."],
-            ["**Chaos Lab** (`RouterChaos` / MCP)", "Inject live delays, failures, or holds on specific routes/queries (`set_chaos_rule`, `release_all_held`) to test `when-ready`, pending states, and race conditions without editing code."],
-            ["**Session Replay** (`Replay.toVitest`, `export_vitest`)", "Export any recorded `Journal` session directly into runnable Vitest test code."],
-            ["**Headless SSR & test tracing**", "Provide `@adeptus/devtools/headless` with `adeptus({ devtools: { headless: { token } } })` and a server-only token to stream server or Vitest traces into the visual popout RunViewer."],
+            [
+              "**MCP inspection** (`/__adeptus/mcp`)",
+              "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_hydration_report`, `get_console` and `get_dom`.",
+            ],
+            [
+              "**Chaos Lab** (`RouterChaos` / MCP)",
+              "Inject live delays, failures, or holds on specific routes/queries (`set_chaos_rule`, `release_all_held`) to test `when-ready`, pending states, and race conditions without editing code.",
+            ],
+            [
+              "**Session Replay** (`Replay.toVitest`, `export_vitest`)",
+              "Export any recorded `Journal` session directly into runnable Vitest test code.",
+            ],
+            [
+              "**Headless SSR & test tracing**",
+              "Provide `@adeptus/devtools/headless` with `adeptus({ devtools: { headless: { token } } })` and a server-only token to stream server or Vitest traces into the visual popout RunViewer.",
+            ],
           ],
         },
         callout: {
@@ -453,7 +482,10 @@ import.meta.hot?.dispose(() => running.dispose())`,
           headers: ["Endpoint", "What it answers"],
           rows: [
             ["`GET /tabs`", "The connected tabs."],
-            ["`GET /snapshot`, `GET /journal`", "A tab's latest snapshot, and a page of its journal (`cursor`, `limit`)."],
+            [
+              "`GET /snapshot`, `GET /journal`",
+              "A tab's latest snapshot, and a page of its journal (`cursor`, `limit`).",
+            ],
             ["`DELETE /journal`", "Forgets a tab's retained events."],
             ["`GET /recording`, `GET /test`", "The recording as `Replay.Recording` JSON, or as a Vitest file."],
             ["`POST /command`", "Sends a command to a tab: navigate, invalidate, a chaos rule."],

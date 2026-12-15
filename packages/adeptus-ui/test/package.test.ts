@@ -12,7 +12,9 @@ const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
 )
 
 it("resolves every entry for import, require-style default and its manifest", () => {
-  const components = readdirSync(new URL("../src/components", import.meta.url)).map(file => `./${file.replace(/\.ts$/, "")}`)
+  const components = readdirSync(new URL("../src/components", import.meta.url)).map(
+    (file) => `./${file.replace(/\.ts$/, "")}`,
+  )
   const subpaths = [".", "./primitive", ...components]
   expect(Object.keys(manifest.exports)).toEqual(expect.arrayContaining([...subpaths, "./package.json", "./layer.css"]))
   for (const subpath of subpaths) {

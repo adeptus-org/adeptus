@@ -5,12 +5,16 @@ import * as Navigation from "../../src/navigation"
 import { App, Form, Page, start } from "../../src/web"
 
 const Editor = Page.component({ state: () => "draft" }, (_, __, { el, state }) =>
-  el("form", { on: { reset: () => state.set("") } },
+  el(
+    "form",
+    { on: { reset: () => state.set("") } },
     el("textarea", { name: "body", value: state.value }),
     el("output", {}, state.value),
     el("input", { name: "reset", value: "initial" }),
     el("button", { name: "intent", value: "save" }, "Keep editing"),
-    el("input", { name: "intent", type: "submit", value: "save", ref: Form.resetOnSuccess() })))
+    el("input", { name: "intent", type: "submit", value: "save", ref: Form.resetOnSuccess() }),
+  ),
+)
 
 async function mount() {
   const gate = Effect.runSync(Deferred.make<void>())
@@ -27,7 +31,8 @@ async function mount() {
   const root = document.createElement("main")
   document.body.append(root)
   const app = await start(App.define({ pages: [editor] }), {
-    root, navigation: Navigation.layerMemory("https://example.test/"),
+    root,
+    navigation: Navigation.layerMemory("https://example.test/"),
   })
   onTestFinished(async () => {
     await app.dispose()
@@ -41,7 +46,10 @@ async function mount() {
     return app.router.submit("/", form, source)
   }
   return {
-    root, submit, gate, actionState: app.actionState,
+    root,
+    submit,
+    gate,
+    actionState: app.actionState,
     keep: root.querySelector("button")!,
     clear: root.querySelector<HTMLInputElement>('input[type="submit"]')!,
     field: root.querySelector("input")!,
@@ -65,7 +73,7 @@ it("preserves changes handled by the field itself while its submitter is pending
   const sent = Effect.runFork(submit(clear, "yes"))
   await expect.poll(() => clear.getAttribute("aria-busy")).toBe("true")
   field.value = "a later edit"
-  field.addEventListener("change", event => event.stopPropagation(), { once: true })
+  field.addEventListener("change", (event) => event.stopPropagation(), { once: true })
   field.dispatchEvent(new Event("change", { bubbles: true }))
   await Effect.runPromise(Deferred.succeed(gate, undefined))
   await Effect.runPromise(Fiber.join(sent))

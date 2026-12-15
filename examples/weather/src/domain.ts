@@ -130,12 +130,9 @@ export const CITIES: ReadonlyArray<CityMeta> = [
   },
 ] as const
 
-export const cityBySlug = (slug: string): CityMeta | undefined =>
-  CITIES.find((city) => city.slug === slug)
+export const cityBySlug = (slug: string): CityMeta | undefined => CITIES.find((city) => city.slug === slug)
 
-export const CitySlug = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9-]+$/),
-)
+export const CitySlug = Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/))
 export type CitySlug = typeof CitySlug.Type
 
 export class WeatherError extends Schema.TaggedError<WeatherError>()("WeatherError", {
@@ -144,12 +141,13 @@ export class WeatherError extends Schema.TaggedError<WeatherError>()("WeatherErr
 }) {}
 
 /** The HTTP status a failed read answers with, for a page or a data endpoint. */
-export const weatherStatus = ({ kind }: WeatherError) => Match.value(kind).pipe(
-  Match.when("not-found", () => 404),
-  Match.when("timeout", () => 504),
-  Match.when("upstream", () => 502),
-  Match.exhaustive,
-)
+export const weatherStatus = ({ kind }: WeatherError) =>
+  Match.value(kind).pipe(
+    Match.when("not-found", () => 404),
+    Match.when("timeout", () => 504),
+    Match.when("upstream", () => 502),
+    Match.exhaustive,
+  )
 
 export const HourlyPoint = Schema.Struct({
   hourIndex: Schema.Number,
@@ -260,8 +258,7 @@ export const describeWeather = (code: number, isDay: boolean): WeatherDescriptor
 export const convertTemp = (tempC: number, unit: TempUnit): number =>
   unit === "F" ? Math.round((tempC * 9) / 5 + 32) : Math.round(tempC)
 
-export const formatTemp = (tempC: number, unit: TempUnit): string =>
-  `${convertTemp(tempC, unit)}°${unit}`
+export const formatTemp = (tempC: number, unit: TempUnit): string => `${convertTemp(tempC, unit)}°${unit}`
 
 export const formatWind = (kmh: number, unit: TempUnit): string =>
   unit === "F" ? `${Math.round(kmh * 0.621371)} mph` : `${Math.round(kmh)} km/h`

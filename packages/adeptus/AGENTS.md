@@ -23,14 +23,14 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 ## Stop before translating a React or Next.js pattern
 
-| Avoid | Use instead |
-| --- | --- |
-| fetch on component mount | A page `load`, `query` or `resources` |
-| Shareable tab or filter in `ui.state` | A `search` schema and typed links |
-| Mock `window.history` or happy-dom for navigation | `layerMemory` and `TestClock` |
-| A loading spinner component | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"` |
-| Mutate the store for instant feedback | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
-| Browser service in a loader | `Page.ref` for client-only ClientNeeds |
+| Avoid                                             | Use instead                                                                   |
+| ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| fetch on component mount                          | A page `load`, `query` or `resources`                                         |
+| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                             |
+| Mock `window.history` or happy-dom for navigation | `layerMemory` and `TestClock`                                                 |
+| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`   |
+| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
+| Browser service in a loader                       | `Page.ref` for client-only ClientNeeds                                        |
 
 ## Public imports
 
@@ -62,7 +62,7 @@ const project = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
   query: ({ params }) => Route.query(Project, params),
-  head: page => ({ title: page.data }),
+  head: (page) => ({ title: page.data }),
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
 const home = Page.define({
@@ -83,7 +83,9 @@ import { Effect, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
 class Closed extends Schema.TaggedError<Closed>()("Closed", { trail: Schema.String }) {
-  get message() { return this.trail + " is closed" }
+  get message() {
+    return this.trail + " is closed"
+  }
 }
 const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
   if (name === "Dapa") return yield* new Closed({ trail: name })
@@ -93,7 +95,7 @@ const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
   load: ({ params }) => loadTrail(params.name),
-  onLoadError: (error: Closed) => error.trail === "Dapa" ? "destination" : "origin",
+  onLoadError: (error: Closed) => (error.trail === "Dapa" ? "destination" : "origin"),
   screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
@@ -135,17 +137,19 @@ const app = App.define({ pages: [home, trail] })
 const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
 
 test("keeps the trail list until the notes arrive", () =>
-  Effect.runPromise(Effect.gen(function* () {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
-    const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
-    yield* TestClock.adjust("500 millis")
-    expect((yield* router.state).screen.href).toBe("/")
-    expect((yield* router.state).origin?.phase).toBe("pending")
-    yield* TestClock.adjust("500 millis")
-    yield* Fiber.join(task)
-    expect((yield* router.state).screen.href).toBe("/trails/Calima")
-  }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer()))))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
+      yield* TestClock.adjust("500 millis")
+      expect((yield* router.state).screen.href).toBe("/")
+      expect((yield* router.state).origin?.phase).toBe("pending")
+      yield* TestClock.adjust("500 millis")
+      yield* Fiber.join(task)
+      expect((yield* router.state).screen.href).toBe("/trails/Calima")
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer())),
+  ))
 ```
 
 ## Save a form on the server
@@ -184,10 +188,13 @@ export const editor = Page.define({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
   view: (page, { el }) =>
-    el("form", { method: "post" },
+    el(
+      "form",
+      { method: "post" },
       el("h1", {}, page.data.title),
       el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename")),
+      el("button", page.intent("rename"), "Rename"),
+    ),
 })
 export const app = App.define({ pages: [editor] })
 ```
@@ -198,9 +205,7 @@ import { Effect } from "effect"
 import { ServerActions } from "@adeptus/core/server"
 import { editor, rename } from "./app"
 
-export default [
-  ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title)),
-]
+export default [ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title))]
 ```
 
 The optimistic data shows at once and is withdrawn if the server refuses. Add `invalidates` to the action to say which other reads the change made stale. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
@@ -234,7 +239,9 @@ import { Route, Router } from "@adeptus/core"
 import { Motion, Page, WebRouter } from "@adeptus/core/web"
 
 const home = Route.define({
-  id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home"),
+  id: "home",
+  dataSchema: Schema.String,
+  load: () => Effect.succeed("Home"),
 })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
@@ -256,7 +263,7 @@ export const app = WebRouter.define({
 import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 
-const focus = Page.ref<HTMLHeadingElement>()(node => Effect.sync(() => node.focus()))
+const focus = Page.ref<HTMLHeadingElement>()((node) => Effect.sync(() => node.focus()))
 
 export const detail = Page.define({
   path: "/details",

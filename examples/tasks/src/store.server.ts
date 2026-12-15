@@ -10,38 +10,59 @@ export type Change = Partial<Omit<Task, "id">>
  * server's memory; a database Layer (D1, SQLite, Postgres) with the same interface
  * replaces it without touching a page or an action.
  */
-export class TaskStore extends Context.Service<TaskStore, {
-  readonly list: (owner: string) => Effect.Effect<ReadonlyArray<Task>>
-  readonly find: (owner: string, id: string) => Effect.Effect<Task, TaskNotFound>
-  readonly create: (owner: string, draft: { readonly title: string; readonly due: string }) => Effect.Effect<Task>
-  readonly update: (owner: string, id: string, change: Change) => Effect.Effect<Task, TaskNotFound>
-  readonly remove: (owner: string, id: string) => Effect.Effect<string, TaskNotFound>
-}>()("tasks/TaskStore") {
+export class TaskStore extends Context.Service<
+  TaskStore,
+  {
+    readonly list: (owner: string) => Effect.Effect<ReadonlyArray<Task>>
+    readonly find: (owner: string, id: string) => Effect.Effect<Task, TaskNotFound>
+    readonly create: (owner: string, draft: { readonly title: string; readonly due: string }) => Effect.Effect<Task>
+    readonly update: (owner: string, id: string, change: Change) => Effect.Effect<Task, TaskNotFound>
+    readonly remove: (owner: string, id: string) => Effect.Effect<string, TaskNotFound>
+  }
+>()("tasks/TaskStore") {
   /** Tasks kept in memory for as long as the server runs, starting from `seed`. */
-  static readonly memory = (seed: ReadonlyArray<Owned>) => Layer.effect(TaskStore, Effect.gen(function*() {
-    const state = yield* SynchronizedRef.make<State>({ next: seed.length + 1, tasks: seed })
-    const owned = (owner: string, id: string) => (entry: Owned) => entry.owner === owner && entry.task.id === id
-    const located = (tasks: ReadonlyArray<Owned>, owner: string, id: string) =>
-      Effect.fromOption(Arr.findFirstIndex(tasks, owned(owner, id))).pipe(Effect.mapError(() => new TaskNotFound({ id })))
+  static readonly memory = (seed: ReadonlyArray<Owned>) =>
+    Layer.effect(
+      TaskStore,
+      Effect.gen(function* () {
+        const state = yield* SynchronizedRef.make<State>({ next: seed.length + 1, tasks: seed })
+        const owned = (owner: string, id: string) => (entry: Owned) => entry.owner === owner && entry.task.id === id
+        const located = (tasks: ReadonlyArray<Owned>, owner: string, id: string) =>
+          Effect.fromOption(Arr.findFirstIndex(tasks, owned(owner, id))).pipe(
+            Effect.mapError(() => new TaskNotFound({ id })),
+          )
 
-    return TaskStore.of({
-      list: (owner) => Effect.map(SynchronizedRef.get(state), ({ tasks }) =>
-        tasks.filter((entry) => entry.owner === owner).map((entry) => entry.task)),
-      find: (owner, id) => Effect.flatMap(SynchronizedRef.get(state), ({ tasks }) =>
-        Effect.map(located(tasks, owner, id), (index) => tasks[index].task)),
-      create: (owner, draft) => SynchronizedRef.modify(state, ({ next, tasks }): [Task, State] => {
-        const task: Task = { id: String(next), title: draft.title, notes: "", due: draft.due, done: false }
-        return [task, { next: next + 1, tasks: [...tasks, { owner, task }] }]
+        return TaskStore.of({
+          list: (owner) =>
+            Effect.map(SynchronizedRef.get(state), ({ tasks }) =>
+              tasks.filter((entry) => entry.owner === owner).map((entry) => entry.task),
+            ),
+          find: (owner, id) =>
+            Effect.flatMap(SynchronizedRef.get(state), ({ tasks }) =>
+              Effect.map(located(tasks, owner, id), (index) => tasks[index].task),
+            ),
+          create: (owner, draft) =>
+            SynchronizedRef.modify(state, ({ next, tasks }): [Task, State] => {
+              const task: Task = { id: String(next), title: draft.title, notes: "", due: draft.due, done: false }
+              return [task, { next: next + 1, tasks: [...tasks, { owner, task }] }]
+            }),
+          update: (owner, id, change) =>
+            SynchronizedRef.modifyEffect(state, ({ next, tasks }) =>
+              Effect.map(located(tasks, owner, id), (index): [Task, State] => {
+                const task = { ...tasks[index].task, ...change }
+                return [task, { next, tasks: tasks.map((entry, at) => (at === index ? { owner, task } : entry)) }]
+              }),
+            ),
+          remove: (owner, id) =>
+            SynchronizedRef.modifyEffect(state, ({ next, tasks }) =>
+              Effect.map(located(tasks, owner, id), (index): [string, State] => [
+                id,
+                { next, tasks: Arr.remove(tasks, index) },
+              ]),
+            ),
+        })
       }),
-      update: (owner, id, change) => SynchronizedRef.modifyEffect(state, ({ next, tasks }) =>
-        Effect.map(located(tasks, owner, id), (index): [Task, State] => {
-          const task = { ...tasks[index].task, ...change }
-          return [task, { next, tasks: tasks.map((entry, at) => (at === index ? { owner, task } : entry)) }]
-        })),
-      remove: (owner, id) => SynchronizedRef.modifyEffect(state, ({ next, tasks }) =>
-        Effect.map(located(tasks, owner, id), (index): [string, State] => [id, { next, tasks: Arr.remove(tasks, index) }])),
-    })
-  }))
+    )
 }
 
 interface Owned {
@@ -55,11 +76,17 @@ interface State {
 
 /** The tasks each demo account starts with. */
 export const demoTasks: ReadonlyArray<Owned> = [
-  { owner: "ada", task: { id: "1", title: "Annotate the Menabrea paper", notes: "Notes A to G.", due: "2026-12-31", done: false } },
+  {
+    owner: "ada",
+    task: { id: "1", title: "Annotate the Menabrea paper", notes: "Notes A to G.", due: "2026-12-31", done: false },
+  },
   { owner: "ada", task: { id: "2", title: "Tabulate Bernoulli numbers", notes: "", due: "", done: false } },
   { owner: "ada", task: { id: "3", title: "Write to Babbage", notes: "", due: "", done: true } },
   { owner: "grace", task: { id: "4", title: "Find the moth in relay 70", notes: "Panel F.", due: "", done: false } },
-  { owner: "grace", task: { id: "5", title: "Draft the A-0 compiler manual", notes: "", due: "2027-01-15", done: false } },
+  {
+    owner: "grace",
+    task: { id: "5", title: "Draft the A-0 compiler manual", notes: "", due: "2027-01-15", done: false },
+  },
 ]
 
 /**
@@ -67,17 +94,26 @@ export const demoTasks: ReadonlyArray<Owned> = [
  * self-contained; a real app looks the account up in its database and compares a
  * password hash (scrypt or Argon2), never a stored password.
  */
-export class Accounts extends Context.Service<Accounts, {
-  readonly check: (name: string, password: string) => Effect.Effect<string, SignInRefused>
-}>()("tasks/Accounts") {
+export class Accounts extends Context.Service<
+  Accounts,
+  {
+    readonly check: (name: string, password: string) => Effect.Effect<string, SignInRefused>
+  }
+>()("tasks/Accounts") {
   static readonly demo = Layer.sync(Accounts, () => {
-    const passwords: ReadonlyMap<string, string> = new Map([["ada", "lovelace-1815"], ["grace", "hopper-1906"]])
+    const passwords: ReadonlyMap<string, string> = new Map([
+      ["ada", "lovelace-1815"],
+      ["grace", "hopper-1906"],
+    ])
     return Accounts.of({
       check: (name, password) =>
-        Option.match(Option.filter(Option.fromUndefinedOr(passwords.get(name)), (expected) => expected === password), {
-          onNone: () => Effect.fail(new SignInRefused()),
-          onSome: () => Effect.succeed(name),
-        }),
+        Option.match(
+          Option.filter(Option.fromUndefinedOr(passwords.get(name)), (expected) => expected === password),
+          {
+            onNone: () => Effect.fail(new SignInRefused()),
+            onSome: () => Effect.succeed(name),
+          },
+        ),
     })
   })
 }
@@ -88,10 +124,13 @@ export class Accounts extends Context.Service<Accounts, {
  * development key when it is not set.
  */
 export class SessionSecret extends Context.Service<SessionSecret, Redacted.Redacted<string>>()("tasks/SessionSecret") {
-  static readonly layer = Layer.effect(SessionSecret, Effect.gen(function*() {
-    const configured = Config.Redacted("SESSION_SECRET")
-    return yield* (import.meta.env.PROD
-      ? configured
-      : configured.pipe(Config.withDefault(Redacted.make("development-only key, never used by a production build"))))
-  }))
+  static readonly layer = Layer.effect(
+    SessionSecret,
+    Effect.gen(function* () {
+      const configured = Config.Redacted("SESSION_SECRET")
+      return yield* import.meta.env.PROD
+        ? configured
+        : configured.pipe(Config.withDefault(Redacted.make("development-only key, never used by a production build")))
+    }),
+  )
 }

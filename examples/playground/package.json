@@ -17,10 +17,10 @@
     "deploy": "vp run build:worker && cf deploy --prebuilt"
   },
   "dependencies": {
-    "effect": "4.2.0",
     "@adeptus/core": "0.1.3",
     "@adeptus/devtools": "0.1.3",
-    "@adeptus/ui": "0.1.3"
+    "@adeptus/ui": "0.1.3",
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",

@@ -6,7 +6,18 @@ import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } fr
 import { RouteId } from "../../core/Ids"
 import { ActionStatus } from "../../core/route/Route"
 import { Values } from "../../core/route/Schemas"
-import type { ActionFailureOf, ActionResultOf, AnyRoute, DataOf, HrefBuilder, IntentOf, LinkStatus, ParamsOf, ResourcesOf, SearchOf } from "../../core/route/Route"
+import type {
+  ActionFailureOf,
+  ActionResultOf,
+  AnyRoute,
+  DataOf,
+  HrefBuilder,
+  IntentOf,
+  LinkStatus,
+  ParamsOf,
+  ResourcesOf,
+  SearchOf,
+} from "../../core/route/Route"
 import { RenderId, ViewScope } from "../Markers"
 
 /**
@@ -96,7 +107,10 @@ export interface ViewTools<out H extends Host = Host> {
   readonly linkState: (href: string, listener: (state: LinkStatus) => void, options?: LinkStateOptions) => void
   /** `history: "replace"` takes the current entry's place: what a page's own state in
    * its query (`?open=notes`) wants, so Back does not walk through every change. */
-  readonly navigate: (href: string, options?: { readonly key?: string; readonly history?: "auto" | "push" | "replace" }) => void
+  readonly navigate: (
+    href: string,
+    options?: { readonly key?: string; readonly history?: "auto" | "push" | "replace" },
+  ) => void
   /** Back and Forward, as the reader's own. */
   readonly back: () => void
   readonly forward: () => void
@@ -107,7 +121,9 @@ export interface ViewTools<out H extends Host = Host> {
   readonly urlAt: (delta: number) => Option.Option<URL>
   /** Follow the route's action on the current path. For one button, use submitState. */
   readonly actionState: <R extends AnyRoute, K extends IntentOf<R>>(
-    route: R, intent: K, listener: (state: ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>) => void,
+    route: R,
+    intent: K,
+    listener: (state: ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>) => void,
   ) => void
   /** A route's address in the app this view is mounted in, from its params and
    * `{ search }`, typed by the route: `props.href(project, { id })`. The route may be
@@ -126,7 +142,10 @@ export interface ViewTools<out H extends Host = Host> {
    * focus), whatever started the navigation: a link, Back, the app. Not called now. */
   readonly beforePage: (listener: (next: PageInfo) => void) => void
   /** Re-read a mounted resource without reloading its route or sibling resources. */
-  readonly retryResource: <Args>(query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">, args: NoInfer<Args>) => void
+  readonly retryResource: <Args>(
+    query: Pick<Source<Args, unknown, unknown, never>, "keyOfEffect">,
+    args: NoInfer<Args>,
+  ) => void
   /** The services this view is drawn with: the app's, for a view of a state that has no
    * level (a route still loading, one that failed, an address no route has); its
    * level's, for a ready view (`ViewData.services`). For a renderer, which hands a
@@ -138,7 +157,11 @@ export interface ViewTools<out H extends Host = Host> {
    * service (`dialog.showModal()`, a focus, a canvas drawn again). A value equal to
    * the one before is not told twice. It draws nothing again: what the page shows of
    * a value is in its template. */
-  readonly follow: <A>(ref: SubscriptionRef.SubscriptionRef<A>, listener: (value: A) => void, options?: FollowOptions) => void
+  readonly follow: <A>(
+    ref: SubscriptionRef.SubscriptionRef<A>,
+    listener: (value: A) => void,
+    options?: FollowOptions,
+  ) => void
   /** Runs an Effect a view starts (a click that changes a service of its level), for
    * as long as the view, or the element ref receiving these tools, is on screen: it is
    * interrupted when that goes. Its failures are handled before it is handed over:
@@ -168,8 +191,11 @@ export const PageInfo = /*#__PURE__*/ Schema.Struct({
 export type PageInfo = typeof PageInfo.Type
 
 /** The page a screen shows, as the views around it are told of it. */
-export const pageInfoOf = (screen: { readonly routeId: RouteId | null; readonly href: string; readonly params?: Values }): PageInfo =>
-  ({ routeId: screen.routeId, href: screen.href, params: screen.params ?? {} })
+export const pageInfoOf = (screen: {
+  readonly routeId: RouteId | null
+  readonly href: string
+  readonly params?: Values
+}): PageInfo => ({ routeId: screen.routeId, href: screen.href, params: screen.params ?? {} })
 
 /**
  * The params of the page under a layout, when it is `route`'s, typed by it:
@@ -187,7 +213,10 @@ export const pageInfoOf = (screen: { readonly routeId: RouteId | null; readonly 
  * @since 0.1.0
  * @category Views
  */
-export const paramsOf = <P extends Schema.Top>(under: PageInfo, route: { readonly id: string; readonly params: P }): Option.Option<P["Type"]> =>
+export const paramsOf = <P extends Schema.Top>(
+  under: PageInfo,
+  route: { readonly id: string; readonly params: P },
+): Option.Option<P["Type"]> =>
   Option.filter(Option.liftPredicate(under.params, Schema.is(route.params)), () => under.routeId === route.id)
 
 /** Sends a form again as it was sent. A function, which a schema can only tell is one. */
@@ -258,17 +287,20 @@ export interface ViewData<in out Params, in out Data, in out Res, in out Search 
    * loaded again or changed, or only its query changed (`?open=notes`), which keeps
    * the screen, its focus and its scroll, even when its data is read from that query.
    * `url` is the screen's address by then, and `dataKey` the store key of its data then. */
-  readonly onUpdate: (listener: (next: {
-    readonly data: Data
-    readonly dataKey: CacheKey<Data>
-    readonly resources: Res
-    readonly search: Search
-    readonly url: URL
-  }) => void) => void
+  readonly onUpdate: (
+    listener: (next: {
+      readonly data: Data
+      readonly dataKey: CacheKey<Data>
+      readonly resources: Res
+      readonly search: Search
+      readonly url: URL
+    }) => void,
+  ) => void
 }
 
 /** What a `ready` view is given: a host's tools, with its route's input. */
-export type ViewProps<Params, Data, Res, Search = {}, T extends ViewTools = ViewTools> = T & ViewData<Params, Data, Res, Search>
+export type ViewProps<Params, Data, Res, Search = {}, T extends ViewTools = ViewTools> = T &
+  ViewData<Params, Data, Res, Search>
 
 /** Why a route failed, as its `error` view is told. */
 export interface ErrorData<out E> {
@@ -356,8 +388,14 @@ export const viewFamily = <Description>(family: RendererFamily) => {
   const members = new WeakSet<object>()
   return {
     /** `Needs` and `ClientNeeds` are the family's to say: none, unless its views say which services they use. */
-    view<Props, Needs = never, ClientNeeds = never>(draw: (input: Props) => Description): DescribedView<Props, Description, Needs, ClientNeeds> {
-      const view: DescribedView<Props, Description, Needs, ClientNeeds> = Object.freeze({ _tag: "DescribedView", family, describe: draw })
+    view<Props, Needs = never, ClientNeeds = never>(
+      draw: (input: Props) => Description,
+    ): DescribedView<Props, Description, Needs, ClientNeeds> {
+      const view: DescribedView<Props, Description, Needs, ClientNeeds> = Object.freeze({
+        _tag: "DescribedView",
+        family,
+        describe: draw,
+      })
       members.add(view)
       return view
     },
@@ -379,9 +417,18 @@ export const viewOf = <Props>(given: View<Props> | Draw<Props>): View<Props> =>
   )
 
 /** What a route's `ready` view is given. */
-export type ReadyProps<R extends AnyRoute, T extends ViewTools = ViewTools> = ViewProps<ParamsOf<R>, DataOf<R>, ResourcesOf<R>, SearchOf<R>, T>
+export type ReadyProps<R extends AnyRoute, T extends ViewTools = ViewTools> = ViewProps<
+  ParamsOf<R>,
+  DataOf<R>,
+  ResourcesOf<R>,
+  SearchOf<R>,
+  T
+>
 /** What its `loading` and `frame` views are given: its params and query, before any data. */
-export type FrameProps<R extends AnyRoute, T extends ViewTools = ViewTools> = T & { readonly params: ParamsOf<R>; readonly search: SearchOf<R> }
+export type FrameProps<R extends AnyRoute, T extends ViewTools = ViewTools> = T & {
+  readonly params: ParamsOf<R>
+  readonly search: SearchOf<R>
+}
 
 /** What any route's `ready` view is given, as the outlet hands it: the router's state
  * holds every route's data and resources as `unknown`, its params and query as `Values`. */
@@ -420,7 +467,11 @@ export const ServerViewInput = /*#__PURE__*/ Schema.Union([
     under: PageInfo,
   }),
   /*#__PURE__*/ Schema.TaggedStruct("Frame", { ...common, params: Schema.Unknown, search: Schema.Unknown }),
-  /*#__PURE__*/ Schema.TaggedStruct("Failed", { ...common, error: Schema.Unknown, retry: /*#__PURE__*/ Schema.Option(Fn<() => void>()) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", {
+    ...common,
+    error: Schema.Unknown,
+    retry: /*#__PURE__*/ Schema.Option(Fn<() => void>()),
+  }),
   /*#__PURE__*/ Schema.TaggedStruct("NotFound", { ...common, error: Schema.Unknown }),
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type ServerViewInput = typeof ServerViewInput.Type
@@ -430,7 +481,11 @@ export type ServerViewInput = typeof ServerViewInput.Type
  * @since 0.1.0
  * @category Server
  */
-export type ServerViewField = ServerViewInput extends infer Input ? Input extends unknown ? keyof Input : never : never
+export type ServerViewField = ServerViewInput extends infer Input
+  ? Input extends unknown
+    ? keyof Input
+    : never
+  : never
 
 /** Where a view is written in a server's render.
  *
@@ -443,7 +498,9 @@ export const ServerViewTarget = /*#__PURE__*/ Schema.Struct({
   /** This layout, frame, or page within the render. */
   scope: ViewScope,
   /** Already written HTML for the outlet or the frame's slot, if the view holds one. */
-  slots: /*#__PURE__*/ Schema.Struct({ outlet: /*#__PURE__*/ Schema.Option(Schema.String), frame: /*#__PURE__*/ Schema.Option(Schema.String) }),
+  slots: /*#__PURE__*/ Schema.Struct({
+    outlet: /*#__PURE__*/ Schema.Option(Schema.String),
+    frame: /*#__PURE__*/ Schema.Option(Schema.String),
+  }),
 })
 export type ServerViewTarget = typeof ServerViewTarget.Type
-

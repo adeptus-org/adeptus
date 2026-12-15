@@ -10,9 +10,15 @@ import { app } from "./app"
 const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
 
 test("opens a trail from the list", () =>
-  Effect.runPromise(Effect.gen(function* () {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
-    yield* router.navigate("/trails/Calima")
-    expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/trails/Calima", data: "Notes for Calima" })
-  }).pipe(Effect.scoped, Effect.provide(services))))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      yield* router.navigate("/trails/Calima")
+      expect((yield* router.state).screen).toMatchObject({
+        _tag: "Ready",
+        href: "/trails/Calima",
+        data: "Notes for Calima",
+      })
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ))

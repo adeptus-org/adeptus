@@ -16,9 +16,11 @@ const reserved = new Set(["cache-control", "content-length", "content-type", "lo
  * @since 0.2.0
  * @category Server
  */
-export class ReservedHeader extends /*#__PURE__*/ Schema.TaggedError<ReservedHeader>()("ReservedHeader", {
-  name: Schema.String,
-}) {
+export class ReservedHeader
+  extends /*#__PURE__*/ Schema.TaggedError<ReservedHeader>()("ReservedHeader", {
+    name: Schema.String,
+  })
+{
   override get message() {
     return `The ${this.name} header is written by Adeptus. Use setCookie for cookies, and the action's redirect for its destination.`
   }
@@ -29,10 +31,12 @@ export class ReservedHeader extends /*#__PURE__*/ Schema.TaggedError<ReservedHea
  * @since 0.2.0
  * @category Server
  */
-export class InvalidCookie extends /*#__PURE__*/ Schema.TaggedError<InvalidCookie>()("InvalidCookie", {
-  name: Schema.String,
-  reason: Schema.String,
-}) {
+export class InvalidCookie
+  extends /*#__PURE__*/ Schema.TaggedError<InvalidCookie>()("InvalidCookie", {
+    name: Schema.String,
+    reason: Schema.String,
+  })
+{
   override get message() {
     return `The cookie ${this.name} cannot be set: ${this.reason}.`
   }
@@ -60,14 +64,21 @@ export class InvalidCookie extends /*#__PURE__*/ Schema.TaggedError<InvalidCooki
  * @since 0.2.0
  * @category Server
  */
-export class ResponseHeaders extends /*#__PURE__*/ Context.Service<ResponseHeaders, {
-  /** Add a header. The framework's own (content type, caching, location, cookies) are refused. */
-  readonly append: (name: string, value: string) => Effect.Effect<void, ReservedHeader>
-  /** Set a cookie, replacing one of the same name, domain and path set earlier in this request. */
-  readonly setCookie: (name: string, value: string, options?: CookieOptions) => Effect.Effect<void, InvalidCookie>
-  /** Tell the browser to forget a cookie. Give the path and domain it was set with. */
-  readonly expireCookie: (name: string, options?: Pick<CookieOptions, "domain" | "path">) => Effect.Effect<void, InvalidCookie>
-}>()("adeptus/server/ResponseHeaders") {}
+export class ResponseHeaders
+  extends /*#__PURE__*/ Context.Service<
+    ResponseHeaders,
+    {
+      /** Add a header. The framework's own (content type, caching, location, cookies) are refused. */
+      readonly append: (name: string, value: string) => Effect.Effect<void, ReservedHeader>
+      /** Set a cookie, replacing one of the same name, domain and path set earlier in this request. */
+      readonly setCookie: (name: string, value: string, options?: CookieOptions) => Effect.Effect<void, InvalidCookie>
+      /** Tell the browser to forget a cookie. Give the path and domain it was set with. */
+      readonly expireCookie: (
+        name: string,
+        options?: Pick<CookieOptions, "domain" | "path">,
+      ) => Effect.Effect<void, InvalidCookie>
+    }
+  >()("adeptus/server/ResponseHeaders") {}
 
 interface Said {
   readonly headers: ReadonlyArray<readonly [string, string]>
@@ -99,15 +110,20 @@ export const make: Effect.Effect<Collected> = /*#__PURE__*/ Effect.map(
           : Ref.update(said, ({ headers, cookies }) => ({ headers: [...headers, [name, value] as const], cookies })),
       setCookie: (name, value, options) =>
         Effect.flatMap(cookie(name, Cookies.makeCookie(name, value, options)), (made) =>
-          Ref.update(said, ({ headers, cookies }) => ({ headers, cookies: Cookies.setCookie(cookies, made) }))),
+          Ref.update(said, ({ headers, cookies }) => ({ headers, cookies: Cookies.setCookie(cookies, made) })),
+        ),
       expireCookie: (name, options) =>
-        Effect.flatMap(cookie(name, Cookies.makeCookie(name, "", { ...options, maxAge: 0, expires: new Date(0) })), (made) =>
-          Ref.update(said, ({ headers, cookies }) => ({ headers, cookies: Cookies.setCookie(cookies, made) }))),
+        Effect.flatMap(
+          cookie(name, Cookies.makeCookie(name, "", { ...options, maxAge: 0, expires: new Date(0) })),
+          (made) =>
+            Ref.update(said, ({ headers, cookies }) => ({ headers, cookies: Cookies.setCookie(cookies, made) })),
+        ),
     }),
     setsCookies: Effect.map(Ref.get(said), ({ cookies }) => !Cookies.isEmpty(cookies)),
-    writeTo: (target) => Effect.map(Ref.get(said), ({ headers, cookies }) => {
-      for (const [name, value] of headers) target.append(name, value)
-      for (const line of Cookies.toSetCookieHeaders(cookies)) target.append("set-cookie", line)
-    }),
+    writeTo: (target) =>
+      Effect.map(Ref.get(said), ({ headers, cookies }) => {
+        for (const [name, value] of headers) target.append(name, value)
+        for (const line of Cookies.toSetCookieHeaders(cookies)) target.append("set-cookie", line)
+      }),
   }),
 )

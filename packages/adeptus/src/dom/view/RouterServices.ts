@@ -67,7 +67,11 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   // A ref handed out may never be followed: finding its entry from the ref must not
   // keep either alive once nobody holds the ref.
   const entries = new WeakMap<object, LinkEntry>()
-  const inputsOf = (state: RouterState<Rt>): LinkInputs => ({ pending: state.pending, linkFailure: state.linkFailure, href: state.screen.href })
+  const inputsOf = (state: RouterState<Rt>): LinkInputs => ({
+    pending: state.pending,
+    linkFailure: state.linkFailure,
+    href: state.screen.href,
+  })
   let lastInputs = inputsOf(initial)
 
   const readLink = (state: RouterState<Rt>, to: string, key?: string): LinkStatus =>
@@ -96,10 +100,14 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
         if (!links.has(entry.cacheKey)) links.set(entry.cacheKey, entry)
         refresh(entry, router.snapshot())
       }
-      until.addEventListener("abort", () => {
-        entry.holders--
-        if (entry.holders === 0) letGo(entry)
-      }, { once: true })
+      until.addEventListener(
+        "abort",
+        () => {
+          entry.holders--
+          if (entry.holders === 0) letGo(entry)
+        },
+        { once: true },
+      )
     },
   })
 
@@ -149,12 +157,18 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
       Effect.runSync(SubscriptionRef.set(pageRef, nextPage))
     }
     const navigation = navigationOf(state)
-    if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation)) Effect.runSync(SubscriptionRef.set(navigationRef, navigation))
+    if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation))
+      Effect.runSync(SubscriptionRef.set(navigationRef, navigation))
     actions.sync(state)
     // A link reads only the pending navigation, the last one that failed, and the
     // address it is resolved against: a state that moves none of them moves no link.
     const inputs = inputsOf(state)
-    if (inputs.pending === lastInputs.pending && inputs.linkFailure === lastInputs.linkFailure && inputs.href === lastInputs.href) return
+    if (
+      inputs.pending === lastInputs.pending &&
+      inputs.linkFailure === lastInputs.linkFailure &&
+      inputs.href === lastInputs.href
+    )
+      return
     lastInputs = inputs
     for (const entry of Array.from(kept)) {
       if (entry.holders === 0) letGo(entry)

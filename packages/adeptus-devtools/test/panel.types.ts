@@ -9,7 +9,7 @@ import type { Selection, SelectionShape } from "../src/Selection"
 import type { Timeline, TimelineShape } from "../src/Timeline"
 import type { TimelineIndex } from "../src/TimelineIndex"
 
-type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 // What a panel, its controls and a tab's tools offer is always there: a member a
 // host forgot to wire does not compile, rather than doing nothing at run time.
@@ -26,7 +26,10 @@ export const selectionNeeds: Same<Needs<typeof Selection.layer>, DevtoolsStore |
 export const labNeeds: Same<Needs<typeof Lab.layer>, DevtoolsStore> = true
 export const overheadNeeds: Same<Needs<typeof Overhead.layer>, Timeline> = true
 export const indexNeeds: Same<Needs<typeof TimelineIndex.layer>, Timeline> = true
-export const panelServices: Same<Panel.PanelServices, DevtoolsStore | Timeline | TimelineIndex | Selection | Lab | Overhead> = true
+export const panelServices: Same<
+  Panel.PanelServices,
+  DevtoolsStore | Timeline | TimelineIndex | Selection | Lab | Overhead
+> = true
 export const shellOnly: Same<
   Extract<keyof DevtoolsStoreShape, keyof TimelineShape | keyof SelectionShape | keyof LabShape>,
   never

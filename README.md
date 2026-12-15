@@ -49,18 +49,13 @@ const trail = Page.define({
   load: ({ params }) => Effect.succeed("Notes for " + params.name),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
-  view: (page, { el }) =>
-    el("article", {},
-      el("h1", {}, page.data),
-      el("a", { href: "/" }, "All trails"),
-    ),
+  head: (page) => ({ title: page.data }),
+  view: (page, { el }) => el("article", {}, el("h1", {}, page.data), el("a", { href: "/" }, "All trails")),
 })
 
 const home = Page.define({
   path: "/",
-  view: (page, { el }) =>
-    el("a", { href: page.href(trail, { name: "Calima" }) }, "Calima"),
+  view: (page, { el }) => el("a", { href: page.href(trail, { name: "Calima" }) }, "Calima"),
 })
 
 export const app = App.define({ pages: [home, trail] })
@@ -76,12 +71,12 @@ What this gives you out of the box:
 
 Pass a template name to `--template`, or run `npm create adeptus@latest` to pick interactively:
 
-| Template | What you get | After `npm run build` |
-| --- | --- | --- |
-| `app` | Server-rendered pages with client-side navigation | Run `npm start` on Node.js |
-| `static` | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host |
-| `spa` | Browser-only application | Serve `dist/` with an `index.html` fallback |
-| `cloudflare` | Cloudflare Worker with static assets | Check the Worker name and run `npm run deploy` |
+| Template     | What you get                                          | After `npm run build`                          |
+| ------------ | ----------------------------------------------------- | ---------------------------------------------- |
+| `app`        | Server-rendered pages with client-side navigation     | Run `npm start` on Node.js                     |
+| `static`     | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host               |
+| `spa`        | Browser-only application                              | Serve `dist/` with an `index.html` fallback    |
+| `cloudflare` | Cloudflare Worker with static assets                  | Check the Worker name and run `npm run deploy` |
 
 Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
@@ -89,35 +84,35 @@ Every template includes `npm run typecheck` and `npm run preview`. Already using
 
 Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
 
-| Skill | Use it when |
-| --- | --- |
-| `adeptus-core` | Adding pages, routes, queries, links, navigation policy or components |
-| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries |
-| `adeptus-verify` | Testing navigation, or inspecting a running app through the DevTools MCP |
-| `adeptus-ui` | Composing `@adeptus/ui` controls |
+| Skill               | Use it when                                                              |
+| ------------------- | ------------------------------------------------------------------------ |
+| `adeptus-core`      | Adding pages, routes, queries, links, navigation policy or components    |
+| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries   |
+| `adeptus-verify`    | Testing navigation, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui`        | Composing `@adeptus/ui` controls                                         |
 
 Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
 
 ## Packages
 
-| Package | Description |
-| --- | --- |
-| [`@adeptus/core`](packages/adeptus) | Core router, typed pages, SSR, streaming, caching, template renderer, and Vite plugin. |
-| [`@adeptus/ui`](packages/adeptus-ui) | Headless, accessible UI controls built for Adeptus templates. |
+| Package                                          | Description                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| [`@adeptus/core`](packages/adeptus)              | Core router, typed pages, SSR, streaming, caching, template renderer, and Vite plugin.   |
+| [`@adeptus/ui`](packages/adeptus-ui)             | Headless, accessible UI controls built for Adeptus templates.                            |
 | [`@adeptus/devtools`](packages/adeptus-devtools) | Development panel for inspecting navigation, data loading, and server-to-browser traces. |
-| [`create-adeptus`](packages/create-adeptus) | CLI scaffolder for new Adeptus projects. |
+| [`create-adeptus`](packages/create-adeptus)      | CLI scaffolder for new Adeptus projects.                                                 |
 
 ## Examples
 
-| Example | What it demonstrates | Declared with |
-| --- | --- | --- |
-| [Tasks](examples/tasks) | Sign-in with a signed session cookie, create, edit and delete forms that name each refused field, optimistic changes, and a single-page build. | `Page.define` |
-| [Market](examples/market) | Stream live trades into a page after the initial HTML arrives, and refresh a quote with or without JavaScript. | `Page.define` |
-| [Supply](examples/supply) | End-to-end storefront request from the browser to a Cloudflare API. | `Page.define` |
-| [Playground](examples/playground) | Edit a project and preserve draft state while navigating between pages. | `Route.define` and `WebRouter.define` |
-| [Orbit](examples/orbit) | Caching policies, streaming, and interactive controls. | `Route.define` and `WebRouter.define` |
-| [Weather](examples/weather) | Full-stack request tracing across server and browser with DevTools. | `Route.define` and `WebRouter.define` |
-| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides. | `Route.define` and `WebRouter.define` |
+| Example                             | What it demonstrates                                                                                                                           | Declared with                         |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| [Tasks](examples/tasks)             | Sign-in with a signed session cookie, create, edit and delete forms that name each refused field, optimistic changes, and a single-page build. | `Page.define`                         |
+| [Market](examples/market)           | Stream live trades into a page after the initial HTML arrives, and refresh a quote with or without JavaScript.                                 | `Page.define`                         |
+| [Supply](examples/supply)           | End-to-end storefront request from the browser to a Cloudflare API.                                                                            | `Page.define`                         |
+| [Playground](examples/playground)   | Edit a project and preserve draft state while navigating between pages.                                                                        | `Route.define` and `WebRouter.define` |
+| [Orbit](examples/orbit)             | Caching policies, streaming, and interactive controls.                                                                                         | `Route.define` and `WebRouter.define` |
+| [Weather](examples/weather)         | Full-stack request tracing across server and browser with DevTools.                                                                            | `Route.define` and `WebRouter.define` |
+| [Documentation site](examples/docs) | Searchable static site with pre-rendered guides.                                                                                               | `Route.define` and `WebRouter.define` |
 
 Start with the `Page.define` examples. The others declare their routes apart from their views, the lower-level style described in [Define a route and its page separately](packages/adeptus/README.md#define-a-route-and-its-page-separately). Each example's README explains how to run it locally. [examples/infra](examples/infra) deploys Market, Supply, Playground and the documentation site to Cloudflare.
 

@@ -83,23 +83,34 @@ export const eventRoute = <E, R>(
   events: (opened: EventRequest) => Stream.Stream<ServerEvent, E, R>,
   options: EventRouteOptions = {},
 ) =>
-  HttpRouter.use((router) => Effect.gen(function*() {
-    // Disposing the router ends the streams still open, instead of waiting for readers.
-    const disposed = yield* Deferred.make<void>()
-    yield* Effect.addFinalizer(() => Deferred.succeed(disposed, undefined))
-    const retry = Sse.encoder.write(new Sse.Retry({ duration: Duration.fromInputUnsafe(options.retry ?? "1 second"), lastEventId: undefined }))
-    const heartbeat = Stream.tick(options.heartbeat ?? "15 seconds").pipe(Stream.drop(1), Stream.map(() => ":\n\n"))
-    yield* router.add("GET", path, (request) => Effect.map(Effect.context<R>(), (services) => {
-      const lastEventId = Option.fromUndefinedOr(request.headers["last-event-id"])
-      const body = events({ request, lastEventId }).pipe(
-        Stream.map(write),
-        Stream.catchCause((cause) => Stream.fromEffectDrain(Effect.logError("An event stream failed; its readers reconnect.", cause))),
-        Stream.merge(heartbeat, { haltStrategy: "left" }),
-        (written) => Stream.concat(Stream.make(retry), written),
-        Stream.interruptWhen(Deferred.await(disposed)),
-        Stream.encodeText,
-        Stream.provideContext(services),
+  HttpRouter.use((router) =>
+    Effect.gen(function* () {
+      // Disposing the router ends the streams still open, instead of waiting for readers.
+      const disposed = yield* Deferred.make<void>()
+      yield* Effect.addFinalizer(() => Deferred.succeed(disposed, undefined))
+      const retry = Sse.encoder.write(
+        new Sse.Retry({ duration: Duration.fromInputUnsafe(options.retry ?? "1 second"), lastEventId: undefined }),
       )
-      return HttpServerResponse.stream(body, { contentType: "text/event-stream; charset=utf-8", headers: HEADERS })
-    }))
-  }))
+      const heartbeat = Stream.tick(options.heartbeat ?? "15 seconds").pipe(
+        Stream.drop(1),
+        Stream.map(() => ":\n\n"),
+      )
+      yield* router.add("GET", path, (request) =>
+        Effect.map(Effect.context<R>(), (services) => {
+          const lastEventId = Option.fromUndefinedOr(request.headers["last-event-id"])
+          const body = events({ request, lastEventId }).pipe(
+            Stream.map(write),
+            Stream.catchCause((cause) =>
+              Stream.fromEffectDrain(Effect.logError("An event stream failed; its readers reconnect.", cause)),
+            ),
+            Stream.merge(heartbeat, { haltStrategy: "left" }),
+            (written) => Stream.concat(Stream.make(retry), written),
+            Stream.interruptWhen(Deferred.await(disposed)),
+            Stream.encodeText,
+            Stream.provideContext(services),
+          )
+          return HttpServerResponse.stream(body, { contentType: "text/event-stream; charset=utf-8", headers: HEADERS })
+        }),
+      )
+    }),
+  )

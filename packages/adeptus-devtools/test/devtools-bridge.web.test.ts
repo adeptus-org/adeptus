@@ -12,9 +12,26 @@ import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "..
 import { connect } from "./support/mcp"
 
 const { RouterChaos, RouterInspector } = Inspector
-const snapshot = (href: string) => ({ href, screen: "Ready", pending: null, origin: null, levels: [], cache: [], optimistic: [], held: [], rules: [] })
-const start = (href: string, at: number, seq = 1) =>
-  ({ _tag: "NavigationStarted", seq, at, navigation: 1, href, kind: "push", by: "user" })
+const snapshot = (href: string) => ({
+  href,
+  screen: "Ready",
+  pending: null,
+  origin: null,
+  levels: [],
+  cache: [],
+  optimistic: [],
+  held: [],
+  rules: [],
+})
+const start = (href: string, at: number, seq = 1) => ({
+  _tag: "NavigationStarted",
+  seq,
+  at,
+  navigation: 1,
+  href,
+  kind: "push",
+  by: "user",
+})
 
 const browser = (sessions: BridgeSessions) => {
   const callbacks = new Map<string, (data: unknown) => void>()
@@ -22,14 +39,20 @@ const browser = (sessions: BridgeSessions) => {
   const client = {
     socket: {
       readyState: 1,
-      once: (_name: string, callback: () => void) => { closed.push(callback) },
+      once: (_name: string, callback: () => void) => {
+        closed.push(callback)
+      },
     },
     send: vi.fn((event: string, payload: unknown) => callbacks.get(event)?.(payload)),
   }
   const hot: Bridge.ViteHotLike = {
     send: (event, payload) => sessions.receive(client, event, payload),
-    on: (event, callback) => { callbacks.set(event, callback) },
-    off: (event) => { callbacks.delete(event) },
+    on: (event, callback) => {
+      callbacks.set(event, callback)
+    },
+    off: (event) => {
+      callbacks.delete(event)
+    },
   }
   const connect = (tabId: string, href: string) => hot.send(BRIDGE_EVENTS.snapshot, { tabId, payload: snapshot(href) })
   return { hot, client, connect, close: () => closed.forEach((callback) => callback()) }
@@ -57,8 +80,16 @@ describe("Vite bridge sessions", () => {
     const pending = { ...action, seq: 1, at: 1, status: "pending", fields: { password: "secret" } }
     const done = { ...action, seq: 2, at: 11, status: "error", server: { ...server, payload: "secret" } }
     for (const payload of [pending, done]) app.hot.send(BRIDGE_EVENTS.event, { tabId: "editor", payload })
-    for (const result of [await call(sessions, "get_trace"), await call(sessions, "get_chain", { operationId: "submit" })]) {
-      expect(result).toMatchObject({ events: [{ status: "pending", fieldsRedacted: true }, { status: "error", server }] })
+    for (const result of [
+      await call(sessions, "get_trace"),
+      await call(sessions, "get_chain", { operationId: "submit" }),
+    ]) {
+      expect(result).toMatchObject({
+        events: [
+          { status: "pending", fieldsRedacted: true },
+          { status: "error", server },
+        ],
+      })
       expect(JSON.stringify(result)).not.toMatch(/password|secret/)
     }
   })
@@ -66,8 +97,15 @@ describe("Vite bridge sessions", () => {
   it("marks omitted form inputs in the recording and warns in the exported Vitest file", async () => {
     const store = createBridgeStore()
     store.pushEvent({
-      _tag: "ActionRun", seq: 1, at: 0, run: 1, href: "/edit", route: "edit",
-      intent: "save", status: "pending", fields: { password: "secret" },
+      _tag: "ActionRun",
+      seq: 1,
+      at: 0,
+      run: 1,
+      href: "/edit",
+      route: "edit",
+      intent: "save",
+      status: "pending",
+      fields: { password: "secret" },
     })
     expect(store.getRecording().events[0]).toMatchObject({ status: "pending", fieldsRedacted: true })
     const sessions = createBridgeSessions()
@@ -75,7 +113,17 @@ describe("Vite bridge sessions", () => {
     app.connect("editor", "/edit")
     app.hot.send(BRIDGE_EVENTS.event, {
       tabId: "editor",
-      payload: { _tag: "ActionRun", seq: 1, at: 0, run: 1, href: "/edit", route: "edit", intent: "save", status: "pending", fields: { password: "secret" } },
+      payload: {
+        _tag: "ActionRun",
+        seq: 1,
+        at: 0,
+        run: 1,
+        href: "/edit",
+        route: "edit",
+        intent: "save",
+        status: "pending",
+        fields: { password: "secret" },
+      },
     })
     const { handler, dispose } = bridgeHandler({ sessions, runs: Option.none(), popoutPage: Effect.succeed })
     const response = await handler(new Request(`http://localhost${BRIDGE_PATHS.devtools}/test?tabId=editor`))
@@ -98,20 +146,29 @@ describe("Vite bridge sessions", () => {
           Match.orElse(() => undefined),
         )
       },
-      on: (event, cb) => { listeners.set(event, cb) },
-      off: (event) => { listeners.delete(event) },
+      on: (event, cb) => {
+        listeners.set(event, cb)
+      },
+      off: (event) => {
+        listeners.delete(event)
+      },
     }
 
     const invalidated: Array<ReadonlyArray<string>> = []
     const chaos = Effect.runSync(Inspector.makeChaos)
     const handle: Inspector.RouterHandle = {
-      invalidate: (keys) => Effect.sync(() => { invalidated.push(keys) }),
+      invalidate: (keys) =>
+        Effect.sync(() => {
+          invalidated.push(keys)
+        }),
       navigate: () => Effect.void,
       reload: Effect.void,
       chaos,
       inspect: Effect.succeed({
         href: "/dashboard",
-        screen: "Ready", pending: null, origin: null,
+        screen: "Ready",
+        pending: null,
+        origin: null,
         levels: [],
         cache: [],
         optimistic: [],
@@ -120,8 +177,22 @@ describe("Vite bridge sessions", () => {
       }),
     }
 
-    const bridge = Bridge.attach(hot, (use) => { Effect.runSync(use(handle)) }, Commands.noTools)
-    bridge.sendEvent({ _tag: "NavigationStarted", seq: 1, at: 50, navigation: NavigationId.make(1), href: "/dashboard", kind: "push", by: "user" })
+    const bridge = Bridge.attach(
+      hot,
+      (use) => {
+        Effect.runSync(use(handle))
+      },
+      Commands.noTools,
+    )
+    bridge.sendEvent({
+      _tag: "NavigationStarted",
+      seq: 1,
+      at: 50,
+      navigation: NavigationId.make(1),
+      href: "/dashboard",
+      kind: "push",
+      by: "user",
+    })
     bridge.pushSnapshot()
 
     expect(store.getEvents()).toHaveLength(1)
@@ -183,16 +254,23 @@ describe("Vite bridge sessions", () => {
     expect(a.client.send).not.toHaveBeenCalled()
     expect(b.client.send).not.toHaveBeenCalled()
     // Nothing answers in this fake tab: the navigation is sent, and never seen to end.
-    expect(await call(sessions, "navigate", { href: "/target", tabId: other, timeoutMillis: 20 }, true))
-      .toContain("No Navigate navigation ended within 20ms")
+    expect(await call(sessions, "navigate", { href: "/target", tabId: other, timeoutMillis: 20 }, true)).toContain(
+      "No Navigate navigation ended within 20ms",
+    )
     expect(a.client.send).not.toHaveBeenCalled()
     expect(b.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, {
-      tabId: "shared", payload: { _tag: "Navigate", href: "/target" },
+      tabId: "shared",
+      payload: { _tag: "Navigate", href: "/target" },
     })
     // A tab that does not answer leaves the last snapshot it sent, marked as such.
-    expect(await call(sessions, "get_snapshot", { tabId: "shared", timeoutMillis: 20 }))
-      .toMatchObject({ fresh: false, snapshot: snapshot("/a") })
-    expect(a.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, { tabId: "shared", payload: { _tag: "RequestSnapshot" } })
+    expect(await call(sessions, "get_snapshot", { tabId: "shared", timeoutMillis: 20 })).toMatchObject({
+      fresh: false,
+      snapshot: snapshot("/a"),
+    })
+    expect(a.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, {
+      tabId: "shared",
+      payload: { _tag: "RequestSnapshot" },
+    })
     a.client.send.mockClear()
     b.close()
     expect(await call(sessions, "get_trace")).toMatchObject({ tabId: "shared", events: [start("/a", 1)] })
@@ -220,7 +298,11 @@ describe("Vite bridge sessions", () => {
       setTimeout(() => event({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: "Ready" }), 5)
     })
     expect(await call(sessions, "navigate", { href: "/orders?page=2" })).toMatchObject({
-      tabId: "nav", href: "/orders?page=2", outcome: "committed", screen: "Ready", durationMs: 10,
+      tabId: "nav",
+      href: "/orders?page=2",
+      outcome: "committed",
+      screen: "Ready",
+      durationMs: 10,
     })
     expect(await call(sessions, "back")).toMatchObject({ href: "/back", outcome: "committed" })
     expect(await call(sessions, "wait_for_idle", { quietMillis: 10 })).toMatchObject({ idle: true, href: "/settled" })
@@ -249,16 +331,34 @@ describe("Vite bridge sessions", () => {
     ]
     for (const event of events) hot.send(BRIDGE_EVENTS.event, event)
     expect(await call(sessions, "get_bottleneck")).toMatchObject({
-      href: "/new", totalMs: 10, bottleneck: { label: "fast", millis: 5, pct: 50 },
+      href: "/new",
+      totalMs: 10,
+      bottleneck: { label: "fast", millis: 5, pct: 50 },
       longestRouterPhase: { phase: "views-queue", fiberId: 22, millis: 7 },
-      gaps: [{ startMs: 0, durationMs: 1 }, { startMs: 8, durationMs: 2 }],
+      gaps: [
+        { startMs: 0, durationMs: 1 },
+        { startMs: 8, durationMs: 2 },
+      ],
     })
-    expect(await call(sessions, "get_trace", { cursor: 2, limit: 1 })).toMatchObject({ cursor: 3, events: [start("/new", 90000)] })
+    expect(await call(sessions, "get_trace", { cursor: 2, limit: 1 })).toMatchObject({
+      cursor: 3,
+      events: [start("/new", 90000)],
+    })
   })
 
   it("pages by arrival across SSR/client seq resets, zero seq, eviction and clear", async () => {
     const store = createBridgeStore({ maxEvents: 3 })
-    const synthetic = { _tag: "HydrationDecided", seq: 0, at: 2, render: "a", href: "/", adopted: true, reason: "adopted", entries: 2, pending: 0 }
+    const synthetic = {
+      _tag: "HydrationDecided",
+      seq: 0,
+      at: 2,
+      render: "a",
+      href: "/",
+      adopted: true,
+      reason: "adopted",
+      entries: 2,
+      pending: 0,
+    }
     store.pushEvent({ ...start("/", 0, 99), origin: "server" })
     store.pushEvent({ invalid: true })
     store.pushEvent(synthetic)
@@ -277,69 +377,81 @@ describe("Vite bridge sessions", () => {
   it("synchronizes a live Lab with MCP rule changes in both directions and unregisters on teardown", async () => {
     const sessions = createBridgeSessions()
     const { hot, client } = browser(sessions)
-    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const inspector = yield* RouterInspector
-      const chaos = yield* RouterChaos
-      const navigate = vi.fn(() => Effect.void)
-      yield* inspector.attach({
-        chaos,
-        inspect: Effect.map(chaos.rules, (rules) => ({ ...snapshot("/lab"), rules })),
-        navigate,
-        invalidate: () => Effect.void,
-        reload: Effect.void,
-      })
-      const root = Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
-      const click = (label: string) => {
-        const button = Array.from(root.querySelectorAll("button")).find((item) => item.textContent?.startsWith(label))
-        Option.getOrThrow(Option.fromUndefinedOr(button)).click()
-      }
-      yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
-      click("Lab")
-      client.send(BRIDGE_EVENTS.command, { tabId: "foreign", payload: { _tag: "Navigate", href: "/other" } })
-      expect(navigate).not.toHaveBeenCalled()
-      const ask = (name: string, args: Record<string, unknown> = {}, error = false) =>
-        Effect.promise(() => call(sessions, name, args, error))
-      yield* ask("set_chaos_rule", { match: "my-route", delayMillis: 100 })
-      yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).toContain("my-route")))
-      // The snapshot is asked of the tab, not read from what it last sent.
-      yield* chaos.setRule({ id: "local", target: "loader", match: "unseen", delayMillis: 5 })
-      expect(yield* ask("get_snapshot")).toMatchObject({
-        fresh: true, snapshot: { rules: [{ match: "my-route" }, { match: "unseen" }], pending: null, origin: null },
-      })
-      yield* chaos.removeRule("local")
-      click("Clear all")
-      yield* Effect.promise(() => vi.waitFor(async () =>
-        expect(await call(sessions, "get_snapshot")).toMatchObject({ snapshot: { rules: [] } })))
-      click("Fast 3G")
-      yield* Effect.promise(() => vi.waitFor(() => expect(sessions.store.getSnapshot()?.rules).toHaveLength(1)))
-      yield* ask("clear_chaos_rules")
-      yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).not.toContain("Clear all")))
-      expect(yield* chaos.rules).toEqual([])
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const inspector = yield* RouterInspector
+          const chaos = yield* RouterChaos
+          const navigate = vi.fn(() => Effect.void)
+          yield* inspector.attach({
+            chaos,
+            inspect: Effect.map(chaos.rules, (rules) => ({ ...snapshot("/lab"), rules })),
+            navigate,
+            invalidate: () => Effect.void,
+            reload: Effect.void,
+          })
+          const root = Option.getOrThrow(
+            Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot),
+          )
+          const click = (label: string) => {
+            const button = Array.from(root.querySelectorAll("button")).find((item) =>
+              item.textContent?.startsWith(label),
+            )
+            Option.getOrThrow(Option.fromUndefinedOr(button)).click()
+          }
+          yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
+          click("Lab")
+          client.send(BRIDGE_EVENTS.command, { tabId: "foreign", payload: { _tag: "Navigate", href: "/other" } })
+          expect(navigate).not.toHaveBeenCalled()
+          const ask = (name: string, args: Record<string, unknown> = {}, error = false) =>
+            Effect.promise(() => call(sessions, name, args, error))
+          yield* ask("set_chaos_rule", { match: "my-route", delayMillis: 100 })
+          yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).toContain("my-route")))
+          // The snapshot is asked of the tab, not read from what it last sent.
+          yield* chaos.setRule({ id: "local", target: "loader", match: "unseen", delayMillis: 5 })
+          expect(yield* ask("get_snapshot")).toMatchObject({
+            fresh: true,
+            snapshot: { rules: [{ match: "my-route" }, { match: "unseen" }], pending: null, origin: null },
+          })
+          yield* chaos.removeRule("local")
+          click("Clear all")
+          yield* Effect.promise(() =>
+            vi.waitFor(async () =>
+              expect(await call(sessions, "get_snapshot")).toMatchObject({ snapshot: { rules: [] } }),
+            ),
+          )
+          click("Fast 3G")
+          yield* Effect.promise(() => vi.waitFor(() => expect(sessions.store.getSnapshot()?.rules).toHaveLength(1)))
+          yield* ask("clear_chaos_rules")
+          yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).not.toContain("Clear all")))
+          expect(yield* chaos.rules).toEqual([])
 
-      // The page's errors and its accessible structure, without form values.
-      const page = document.createElement("main")
-      page.innerHTML = `<h1>Orders</h1><a href="/orders/1">First order</a>
+          // The page's errors and its accessible structure, without form values.
+          const page = document.createElement("main")
+          page.innerHTML = `<h1>Orders</h1><a href="/orders/1">First order</a>
         <label for="email">Email</label><input id="email" type="email" value="private@example.com">
         <button disabled>Save</button>`
-      document.body.append(page)
-      console.error("Adeptus could not load route orders", new Error("boom"))
-      expect(yield* ask("get_console")).toMatchObject({
-        entries: [{ level: "error", source: "console", message: expect.stringContaining("boom") }],
-      })
-      const dom = yield* ask("get_dom", { selector: "main" })
-      expect(dom).toMatchObject({ truncated: false })
-      const outline = (dom as { readonly outline: string }).outline
-      expect(outline).toContain(`- heading "Orders" [level=1]`)
-      expect(outline).toContain(`- link "First order" /orders/1`)
-      expect(outline).toContain(`- textbox "Email" [type=email]`)
-      expect(outline).toContain(`- button "Save" [disabled]`)
-      expect(outline).not.toContain("private@example.com")
-      expect(yield* ask("get_dom", { selector: "#nowhere" }, true)).toContain("#nowhere")
-      page.remove()
-    }).pipe(
-      Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-      Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
-    )))
+          document.body.append(page)
+          console.error("Adeptus could not load route orders", new Error("boom"))
+          expect(yield* ask("get_console")).toMatchObject({
+            entries: [{ level: "error", source: "console", message: expect.stringContaining("boom") }],
+          })
+          const dom = yield* ask("get_dom", { selector: "main" })
+          expect(dom).toMatchObject({ truncated: false })
+          const outline = (dom as { readonly outline: string }).outline
+          expect(outline).toContain(`- heading "Orders" [level=1]`)
+          expect(outline).toContain(`- link "First order" /orders/1`)
+          expect(outline).toContain(`- textbox "Email" [type=email]`)
+          expect(outline).toContain(`- button "Save" [disabled]`)
+          expect(outline).not.toContain("private@example.com")
+          expect(yield* ask("get_dom", { selector: "#nowhere" }, true)).toContain("#nowhere")
+          page.remove()
+        }).pipe(
+          Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
+          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+        ),
+      ),
+    )
     expect(sessions.listTabs()).toEqual([])
   })
 
@@ -347,57 +459,83 @@ describe("Vite bridge sessions", () => {
     const sessions = createBridgeSessions()
     const { hot, client } = browser(sessions)
     const warnings: Array<string> = []
-    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const inspector = yield* RouterInspector
-      yield* inspector.attach({
-        inspect: Effect.succeed(snapshot("/tools")),
-        navigate: () => Effect.void,
-        invalidate: () => Effect.void,
-        reload: Effect.void,
-      })
-      const root = Option.getOrThrow(Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot))
-      const pick = () => root.querySelector<HTMLButtonElement>('button.inspect-tool[aria-label="Pick"]')
-      yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
-      const tabId = sessions.listTabs()[0]!.tabId
-      // The picker an agent starts is the one the panel shows, and stops.
-      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StartPick" } })
-      yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("true")))
-      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StopPick" } })
-      yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("false")))
-      // This router keeps no history of its own: going back is refused, not ignored.
-      client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "Back" } })
-      yield* Effect.promise(() => vi.waitFor(() => expect(warnings).toEqual(["This tab cannot run Back"])))
-    }).pipe(
-      Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-      Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
-      Effect.provide(Logger.layer([Logger.make(({ message }) => {
-        warnings.push(...(Array.isArray(message) ? message : [message]).map(String))
-      })])),
-    )))
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const inspector = yield* RouterInspector
+          yield* inspector.attach({
+            inspect: Effect.succeed(snapshot("/tools")),
+            navigate: () => Effect.void,
+            invalidate: () => Effect.void,
+            reload: Effect.void,
+          })
+          const root = Option.getOrThrow(
+            Option.fromNullishOr(document.querySelector("[data-adeptus-devtools]")?.shadowRoot),
+          )
+          const pick = () => root.querySelector<HTMLButtonElement>('button.inspect-tool[aria-label="Pick"]')
+          yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
+          const tabId = sessions.listTabs()[0]!.tabId
+          // The picker an agent starts is the one the panel shows, and stops.
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StartPick" } })
+          yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("true")))
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StopPick" } })
+          yield* Effect.promise(() => vi.waitFor(() => expect(pick()?.getAttribute("aria-pressed")).toBe("false")))
+          // This router keeps no history of its own: going back is refused, not ignored.
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "Back" } })
+          yield* Effect.promise(() => vi.waitFor(() => expect(warnings).toEqual(["This tab cannot run Back"])))
+        }).pipe(
+          Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
+          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ message }) => {
+                warnings.push(...(Array.isArray(message) ? message : [message]).map(String))
+              }),
+            ]),
+          ),
+        ),
+      ),
+    )
   })
 
   it("answers the bridge endpoints from one router, reading at most 1 MiB of a body", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)
     app.connect("editor", "/edit")
-    const { handler, dispose } = bridgeHandler({ sessions, runs: Option.none(), popoutPage: (url) => Effect.succeed(`<p>${url}</p>`) })
-    const at = (path: string, init?: RequestInit) => handler(new Request(`http://localhost${BRIDGE_PATHS.devtools}${path}`, init))
-    const post = (body: string) => at("/command", { method: "POST", body, headers: { "content-type": "application/json" } })
+    const { handler, dispose } = bridgeHandler({
+      sessions,
+      runs: Option.none(),
+      popoutPage: (url) => Effect.succeed(`<p>${url}</p>`),
+    })
+    const at = (path: string, init?: RequestInit) =>
+      handler(new Request(`http://localhost${BRIDGE_PATHS.devtools}${path}`, init))
+    const post = (body: string) =>
+      at("/command", { method: "POST", body, headers: { "content-type": "application/json" } })
     expect(await (await at("/tabs")).json()).toEqual({ tabs: sessions.listTabs() })
     expect((await at("/journal?limit=0")).status).toBe(400)
     expect((await at("/journal?cursor=1&since=2")).status).toBe(400)
-    expect(await (await at("/journal?cursor=0&limit=5")).json()).toMatchObject({ tabId: "editor", cursor: 0, events: [] })
+    expect(await (await at("/journal?cursor=0&limit=5")).json()).toMatchObject({
+      tabId: "editor",
+      cursor: 0,
+      events: [],
+    })
     const sent = await post(JSON.stringify({ _tag: "Navigate", href: "/next" }))
     expect(sent.status).toBe(202)
-    expect(app.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, { tabId: "editor", payload: { _tag: "Navigate", href: "/next" } })
-    expect(await (await post(JSON.stringify({ _tag: "Navigate", href: "https://elsewhere.test/" }))).json())
-      .toEqual({ error: "Invalid BridgeCommand payload" })
+    expect(app.client.send).toHaveBeenCalledWith(BRIDGE_EVENTS.command, {
+      tabId: "editor",
+      payload: { _tag: "Navigate", href: "/next" },
+    })
+    expect(await (await post(JSON.stringify({ _tag: "Navigate", href: "https://elsewhere.test/" }))).json()).toEqual({
+      error: "Invalid BridgeCommand payload",
+    })
     const large = await post(JSON.stringify({ _tag: "Invalidate", keys: ["x".repeat(maxBody)] }))
     expect(large.status).toBe(400)
     expect(await large.json()).toEqual({ error: "Expected a JSON body of at most 1 MiB" })
     expect((await at("/runs")).status).toBe(404)
     expect(await (await at("/popout")).text()).toContain("/popout")
-    expect(await (await at("/nowhere")).json()).toMatchObject({ error: expect.stringContaining("Unknown devtools bridge endpoint") })
+    expect(await (await at("/nowhere")).json()).toMatchObject({
+      error: expect.stringContaining("Unknown devtools bridge endpoint"),
+    })
     await dispose()
   })
 })

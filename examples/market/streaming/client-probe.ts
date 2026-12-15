@@ -13,12 +13,18 @@ const readTrades = Schema.decodeUnknownSync(MarketTrades.success)
 function rowsMatch(body: Element, trades: readonly Trade[]) {
   const rows = body.querySelectorAll<HTMLTableRowElement>("table.trades > tbody > tr")
   if (!trades.length) return rows.length === 0 && !!body.querySelector("p.muted")
-  return rows.length === trades.length && trades.every((trade, index) => {
-    const row = rows[index]
-    const expected = [utc(trade.time), usd.format(Number(trade.price)), units.format(Number(trade.size))]
-    return row.dataset.tradeId === String(trade.trade_id) && row.cells.length === expected.length &&
-      expected.every((value, column) => row.cells[column].textContent === value)
-  })
+  return (
+    rows.length === trades.length &&
+    trades.every((trade, index) => {
+      const row = rows[index]
+      const expected = [utc(trade.time), usd.format(Number(trade.price)), units.format(Number(trade.size))]
+      return (
+        row.dataset.tradeId === String(trade.trade_id) &&
+        row.cells.length === expected.length &&
+        expected.every((value, column) => row.cells[column].textContent === value)
+      )
+    })
+  )
 }
 
 export function notify(phase: "mounted" | "adopted" | "error", message?: string) {
@@ -29,20 +35,32 @@ export function observeMarket(running: App<RoutesOfApp<typeof app>>, root: HTMLE
   // The probe observes the mounted app and the wire payload to report what it adopted.
   const payload = readPayload(document.getElementById("router-state")?.textContent)
   const entry = payload.pending.find(({ query }) => query === MarketTrades.definition.name)
-  if (!entry || !payload.rendered || payload.routeId !== detail.id ||
-    payload.href !== location.pathname + location.search) throw new Error("The server state does not match this market.")
+  if (
+    !entry ||
+    !payload.rendered ||
+    payload.routeId !== detail.id ||
+    payload.href !== location.pathname + location.search
+  )
+    throw new Error("The server state does not match this market.")
   const snapshot = () => {
     const screen = running.snapshot().screen
-    const resource = screen._tag === "Ready" && screen.routeId === detail.id && "trades" in screen.resources
-      ? screen.resources.trades : undefined
+    const resource =
+      screen._tag === "Ready" && screen.routeId === detail.id && "trades" in screen.resources
+        ? screen.resources.trades
+        : undefined
     const body = root.querySelector('[data-testid="trades"]')
     const held = running.router.store.peek(entry.key)
     const stored = Option.isSome(held) ? readTrades(held.value.data) : undefined
     return {
-      source: "Outlet", routeId: screen.routeId, screen: screen._tag, resource: resource?._tag,
-      store: stored ? "ready" : "empty", storedIds: stored?.map(trade => String(trade.trade_id)) ?? [],
-      resourceIds: resource?._tag === "Ready" ? resource.value.map(trade => trade.trade_id) : [],
-      matched: resource?._tag === "Ready" && !!body && !!stored && rowsMatch(body, stored) && rowsMatch(body, resource.value),
+      source: "Outlet",
+      routeId: screen.routeId,
+      screen: screen._tag,
+      resource: resource?._tag,
+      store: stored ? "ready" : "empty",
+      storedIds: stored?.map((trade) => String(trade.trade_id)) ?? [],
+      resourceIds: resource?._tag === "Ready" ? resource.value.map((trade) => trade.trade_id) : [],
+      matched:
+        resource?._tag === "Ready" && !!body && !!stored && rowsMatch(body, stored) && rowsMatch(body, resource.value),
     }
   }
   Object.assign(window, { marketSnapshot: snapshot })

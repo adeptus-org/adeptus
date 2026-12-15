@@ -15,7 +15,7 @@ import { SessionWrites } from "./Writes"
 /** How many times a load made old in flight starts again before it settles for its answer. */
 export const MAX_RELOADS = 3
 
-export const make = /*#__PURE__*/ Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
   const writes = yield* SessionWrites
   const { state, now, peekEntry, answering, readsCurrent } = entries
@@ -41,8 +41,10 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
    * 3. Made old while in flight (an `expire`): loaded again, a few times.
    * 4. Otherwise it is written, with the times its response allowed.
    */
-  return Effect.fnUntraced(function*(
-    name: string, options: ReadOptions, { data, from, retries, reads, said, inputs: observed }: Landing,
+  return Effect.fnUntraced(function* (
+    name: string,
+    options: ReadOptions,
+    { data, from, retries, reads, said, inputs: observed }: Landing,
   ): Effect.fn.Return<Option.Option<Landed>> {
     const at = now()
     yield* checked(name, options, data)
@@ -68,22 +70,39 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
     // no-store, whatever happened meanwhile: neither held nor stored, and never kept.
     // A value written since is the app's, and stays (the first case).
     const forThisReadOnly = () =>
-      Effect.uninterruptible(Effect.gen(function*() {
-        const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
-        const revision = yield* revoked(name, reads, [], tags)
-        return Option.some<Landed>({ data, keep: false, storable: false, ...revocation(revision), lifetime: spent, at: now(), builtFrom: [...reads.keys()], inputs })
-      }))
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
+          const revision = yield* revoked(name, reads, [], tags)
+          return Option.some<Landed>({
+            data,
+            keep: false,
+            storable: false,
+            ...revocation(revision),
+            lifetime: spent,
+            at: now(),
+            builtFrom: [...reads.keys()],
+            inputs,
+          })
+        }),
+      )
     // Made old while in flight: the server changed after this load asked, so its
     // answer may not have the change. Whoever waits gets a load that starts now;
     // only a key made old again and again settles for the answer it has, and then
     // never as fresh.
-    const madeOld = () => Bool.match(retries < MAX_RELOADS, {
-      onTrue: () => Effect.succeedNone,
-      onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), committed),
-    })
+    const madeOld = () =>
+      Bool.match(retries < MAX_RELOADS, {
+        onTrue: () => Effect.succeedNone,
+        onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads), committed),
+      })
     const written = () => {
       // Fresh for as long as the response said, or the read's own time where it said nothing.
-      const freshUntil = at + Option.getOrElse(Option.flatMapNullishOr(said, (said) => said.freshFor), () => options.staleMillis)
+      const freshUntil =
+        at +
+        Option.getOrElse(
+          Option.flatMapNullishOr(said, (said) => said.freshFor),
+          () => options.staleMillis,
+        )
       const usableUntil = Option.match(said, {
         onNone: () => Number.POSITIVE_INFINITY,
         onSome: (said) => freshUntil + said.staleFor,
@@ -100,7 +119,11 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
           old: outdatedReads || touchedSince(current, [name, ...tags], from),
         }).pipe(
           Match.when({ noStore: true }, () =>
-            Bool.match(outdatedReads && retries < MAX_RELOADS, { onTrue: () => Effect.succeedNone, onFalse: forThisReadOnly })),
+            Bool.match(outdatedReads && retries < MAX_RELOADS, {
+              onTrue: () => Effect.succeedNone,
+              onFalse: forThisReadOnly,
+            }),
+          ),
           Match.when({ old: true }, madeOld),
           Match.orElse(written),
         ),
@@ -113,6 +136,10 @@ export interface Landings {
   readonly commit: Effect.Success<typeof make>
 }
 
-export class SessionLandings extends /*#__PURE__*/ Context.Service<SessionLandings, Landings>()("adeptus/cache/SessionLandings") {}
+export class SessionLandings
+  extends /*#__PURE__*/ Context.Service<SessionLandings, Landings>()("adeptus/cache/SessionLandings") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(SessionLandings, /*#__PURE__*/ Effect.map(make, (commit) => ({ commit })))
+export const layer = /*#__PURE__*/ Layer.effect(
+  SessionLandings,
+  /*#__PURE__*/ Effect.map(make, (commit) => ({ commit })),
+)

@@ -8,12 +8,10 @@ import * as Memory from "../../src/cache/Memory"
 
 /** A store over the memory cache, as `change` leaves it: a test's way to watch or
  * hold what the router asks of its cache. */
-export const memoryWith = (change: (cache: CacheShape) => CacheShape): Effect.Effect<
-  Store.StoreShape,
-  never,
-  Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
-> =>
-  Effect.gen(function*() {
+export const memoryWith = (
+  change: (cache: CacheShape) => CacheShape,
+): Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> =>
+  Effect.gen(function* () {
     const loads = yield* Loads.make
     const cache = yield* Memory.make(() => loads.current(), { idleMillis: 5 * 60 * 1_000, forgetsStored: false })
     return Store.over(change(cache), loads)
@@ -27,7 +25,9 @@ export const layerMemoryWith = (change: (cache: CacheShape) => CacheShape) =>
   )
 
 /** A cache whose every read session is changed by `change`. */
-export const sessions = (change: (session: CacheSession) => CacheSession) => (cache: CacheShape): CacheShape => ({
-  ...cache,
-  current: () => change(cache.current()),
-})
+export const sessions =
+  (change: (session: CacheSession) => CacheSession) =>
+  (cache: CacheShape): CacheShape => ({
+    ...cache,
+    current: () => change(cache.current()),
+  })

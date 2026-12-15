@@ -24,7 +24,8 @@ export const AppHref = Schema.String.annotate({
   description: "A path within the app, such as /users/1?tab=posts. Other origins are refused.",
 }).check(
   Schema.makeFilter(
-    (href: string) => (href.startsWith("/") && sameOrigin(href)) || "Expected a path within the app, such as /users/1?tab=posts",
+    (href: string) =>
+      (href.startsWith("/") && sameOrigin(href)) || "Expected a path within the app, such as /users/1?tab=posts",
     { expected: "a path within the app" },
   ),
 )

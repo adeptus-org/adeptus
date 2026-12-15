@@ -7,16 +7,24 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins"
 const matchers = new Set(["Bool", "Boolean", "Option", "Arr", "Array", "Result", "Exit"])
 
 const isMatchCall = (node) =>
-  node.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed &&
-  node.callee.property.type === "Identifier" && node.callee.property.name === "match" &&
-  node.callee.object.type === "Identifier" && matchers.has(node.callee.object.name)
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  !node.callee.computed &&
+  node.callee.property.type === "Identifier" &&
+  node.callee.property.name === "match" &&
+  node.callee.object.type === "Identifier" &&
+  matchers.has(node.callee.object.name)
 
 /** A handler that does nothing: `constVoid`, `Function.constVoid` or `() => {}`. */
 const doesNothing = (node) =>
   (node.type === "Identifier" && node.name === "constVoid") ||
-  (node.type === "MemberExpression" && !node.computed && node.property.type === "Identifier" && node.property.name === "constVoid") ||
+  (node.type === "MemberExpression" &&
+    !node.computed &&
+    node.property.type === "Identifier" &&
+    node.property.name === "constVoid") ||
   ((node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") &&
-    node.body.type === "BlockStatement" && node.body.body.length === 0)
+    node.body.type === "BlockStatement" &&
+    node.body.body.length === 0)
 
 const handlersOf = (node) => {
   const options = node.arguments.find((argument) => argument.type === "ObjectExpression")
@@ -47,9 +55,13 @@ const noMatchAsIf = defineRule({
 })
 
 const isOptionToArray = (node) =>
-  node.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed &&
-  node.callee.object.type === "Identifier" && node.callee.object.name === "Option" &&
-  node.callee.property.type === "Identifier" && node.callee.property.name === "toArray"
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  !node.callee.computed &&
+  node.callee.object.type === "Identifier" &&
+  node.callee.object.name === "Option" &&
+  node.callee.property.type === "Identifier" &&
+  node.callee.property.name === "toArray"
 
 const noLoopOverOption = defineRule({
   meta: {

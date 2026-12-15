@@ -88,8 +88,11 @@ export const noTools: TabTools = {
 const offered = <A>(operation: Effect.Effect<A> | undefined, command: BridgeCommand["_tag"]): Run =>
   Option.match(Option.fromUndefinedOr(operation), { onNone: () => unsupported(command), onSome: Effect.asVoid })
 
-const chaosOf = (handle: RouterHandle, command: BridgeCommand["_tag"], use: (chaos: Inspector.ChaosController) => Effect.Effect<unknown>): Run =>
-  offered(Option.getOrUndefined(Option.map(Option.fromUndefinedOr(handle.chaos), use)), command)
+const chaosOf = (
+  handle: RouterHandle,
+  command: BridgeCommand["_tag"],
+  use: (chaos: Inspector.ChaosController) => Effect.Effect<unknown>,
+): Run => offered(Option.getOrUndefined(Option.map(Option.fromUndefinedOr(handle.chaos), use)), command)
 
 /** Carries out a command on a router and the tab's tools: the one interpreter of
  * `BridgeCommand`. `RequestSnapshot` does nothing here: whoever runs a command
@@ -102,34 +105,36 @@ const chaosOf = (handle: RouterHandle, command: BridgeCommand["_tag"], use: (cha
  * @since 0.2.0
  * @category DevTools
  */
-export const interpret = (handle: RouterHandle, tools: TabTools) => (command: BridgeCommand): Run =>
-  Match.valueTags(command, {
-    Invalidate: ({ keys }) => handle.invalidate(keys),
-    Navigate: ({ href }) => handle.navigate(href),
-    Back: () => offered(handle.back, "Back"),
-    Forward: () => offered(handle.forward, "Forward"),
-    Reload: () => handle.reload,
-    Travel: ({ seq }) => tools.travel(seq),
-    Resume: () => tools.resume,
-    SetChaosRule: ({ rule }) => chaosOf(handle, "SetChaosRule", (chaos) => chaos.setRule(rule)),
-    RemoveChaosRule: ({ id }) => chaosOf(handle, "RemoveChaosRule", (chaos) => chaos.removeRule(id)),
-    ClearChaosRules: () => chaosOf(handle, "ClearChaosRules", (chaos) => chaos.clearRules),
-    ReleaseHeld: ({ id }) => chaosOf(handle, "ReleaseHeld", (chaos) => chaos.release(id)),
-    ReleaseAllHeld: () => chaosOf(handle, "ReleaseAllHeld", (chaos) => chaos.releaseAll),
-    RequestSnapshot: () => Effect.void,
-    StartPick: () => tools.startPick,
-    StopPick: () => tools.stopPick,
-    StartXray: () => tools.startXray,
-    StopXray: () => tools.stopXray,
-    SetComponentProps: ({ handleId, props }) => tools.setComponentProps(handleId, props),
-    ResetComponentProps: ({ handleId }) => tools.resetComponentProps(handleId),
-    SetComponentFollow: ({ handleId, name, value }) => tools.setComponentFollow(handleId, name, value),
-    RemountRef: ({ handleId }) => tools.remountRef(handleId),
-    OverrideRegionState: ({ handleId, mode }) => tools.overrideRegionState(handleId, mode),
-    SetTemplateData: ({ handleId, data }) => tools.setTemplateData(handleId, data),
-    ResetTemplateData: ({ handleId }) => tools.resetTemplateData(handleId),
-    OverrideScreenState: ({ handleId, mode }) => tools.overrideScreenState(handleId, mode),
-  })
+export const interpret =
+  (handle: RouterHandle, tools: TabTools) =>
+  (command: BridgeCommand): Run =>
+    Match.valueTags(command, {
+      Invalidate: ({ keys }) => handle.invalidate(keys),
+      Navigate: ({ href }) => handle.navigate(href),
+      Back: () => offered(handle.back, "Back"),
+      Forward: () => offered(handle.forward, "Forward"),
+      Reload: () => handle.reload,
+      Travel: ({ seq }) => tools.travel(seq),
+      Resume: () => tools.resume,
+      SetChaosRule: ({ rule }) => chaosOf(handle, "SetChaosRule", (chaos) => chaos.setRule(rule)),
+      RemoveChaosRule: ({ id }) => chaosOf(handle, "RemoveChaosRule", (chaos) => chaos.removeRule(id)),
+      ClearChaosRules: () => chaosOf(handle, "ClearChaosRules", (chaos) => chaos.clearRules),
+      ReleaseHeld: ({ id }) => chaosOf(handle, "ReleaseHeld", (chaos) => chaos.release(id)),
+      ReleaseAllHeld: () => chaosOf(handle, "ReleaseAllHeld", (chaos) => chaos.releaseAll),
+      RequestSnapshot: () => Effect.void,
+      StartPick: () => tools.startPick,
+      StopPick: () => tools.stopPick,
+      StartXray: () => tools.startXray,
+      StopXray: () => tools.stopXray,
+      SetComponentProps: ({ handleId, props }) => tools.setComponentProps(handleId, props),
+      ResetComponentProps: ({ handleId }) => tools.resetComponentProps(handleId),
+      SetComponentFollow: ({ handleId, name, value }) => tools.setComponentFollow(handleId, name, value),
+      RemountRef: ({ handleId }) => tools.remountRef(handleId),
+      OverrideRegionState: ({ handleId, mode }) => tools.overrideRegionState(handleId, mode),
+      SetTemplateData: ({ handleId, data }) => tools.setTemplateData(handleId, data),
+      ResetTemplateData: ({ handleId }) => tools.resetTemplateData(handleId),
+      OverrideScreenState: ({ handleId, mode }) => tools.overrideScreenState(handleId, mode),
+    })
 
 /**
  * Runs a command, telling the developer when the tab refused it.
@@ -139,7 +144,10 @@ export const interpret = (handle: RouterHandle, tools: TabTools) => (command: Br
  * @since 0.2.0
  * @category DevTools
  */
-export const run = (handle: RouterHandle, tools: TabTools) => (command: BridgeCommand): Effect.Effect<void> =>
-  interpret(handle, tools)(command).pipe(
-    Effect.catchTag("UnsupportedCommand", (refused) => Effect.logWarning(refused.message)),
-  )
+export const run =
+  (handle: RouterHandle, tools: TabTools) =>
+  (command: BridgeCommand): Effect.Effect<void> =>
+    interpret(
+      handle,
+      tools,
+    )(command).pipe(Effect.catchTag("UnsupportedCommand", (refused) => Effect.logWarning(refused.message)))

@@ -9,11 +9,11 @@ Read `node_modules/@adeptus/ui/AGENTS.md` for the switch recipes and `node_modul
 
 ## 1. Choose one state owner
 
-| The state is… | Own it with |
-| --- | --- |
-| Used by one component | The control's `local` constructor inside `Page.component` state |
+| The state is…                           | Own it with                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Used by one component                   | The control's `local` constructor inside `Page.component` state                                               |
 | Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components `follows` the ref |
-| Shareable or restorable with Back | A `search` field. Derive the value from `page.search` and navigate on change |
+| Shareable or restorable with Back       | A `search` field. Derive the value from `page.search` and navigate on change                                  |
 
 ## 2. Wire the control
 
@@ -22,15 +22,21 @@ import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
-export const Notifications = Page.component({
-  state: () => ({ checked: true, toggle: Switch.local({ id: "notifications", checked: true }) }),
-}, (_, __, ui) => {
-  const { checked, toggle } = ui.state.value
-  return toggle.render({
-    checked,
-    onCheckedChange: value => ui.state.update(s => ({ ...s, checked: value })),
-  }, () => Switch.Root(ui, toggle, { attrs: { "aria-label": "Notifications" } }, Switch.Thumb(ui, toggle, {})))
-})
+export const Notifications = Page.component(
+  {
+    state: () => ({ checked: true, toggle: Switch.local({ id: "notifications", checked: true }) }),
+  },
+  (_, __, ui) => {
+    const { checked, toggle } = ui.state.value
+    return toggle.render(
+      {
+        checked,
+        onCheckedChange: (value) => ui.state.update((s) => ({ ...s, checked: value })),
+      },
+      () => Switch.Root(ui, toggle, { attrs: { "aria-label": "Notifications" } }, Switch.Thumb(ui, toggle, {})),
+    )
+  },
+)
 ```
 
 - Give every control an `id` that is the same on the server and in the browser, and unique on the page.

@@ -13,20 +13,19 @@ const trail = Page.define({
   load: ({ params }) => Effect.succeed("Notes for " + params.name),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
-  view: (page, { el }) =>
-    el("article", {}, el("h1", focusHere, page.data), el("a", { href: "/" }, "All trails")),
+  head: (page) => ({ title: page.data }),
+  view: (page, { el }) => el("article", {}, el("h1", focusHere, page.data), el("a", { href: "/" }, "All trails")),
 })
 
 const home = Page.define({
   path: "/",
   head: () => ({ title: "Trail notes" }),
   view: (page, { el }) =>
-    el("section", {},
+    el(
+      "section",
+      {},
       el("h1", focusHere, "Trail notes"),
-      el("ul", {}, ...trails.map(name =>
-        el("li", {}, el("a", { href: page.href(trail, { name }) }, name)),
-      )),
+      el("ul", {}, ...trails.map((name) => el("li", {}, el("a", { href: page.href(trail, { name }) }, name)))),
     ),
 })
 

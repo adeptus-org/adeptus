@@ -24,11 +24,7 @@ const decode = Schema.decodeUnknownOption(Schema.toCodecJson(RunPage))
  * @category DevTools
  */
 export const mount = Effect.fnUntraced(function* (document: Document, runId: string) {
-  const panel = yield* Panel.mount(
-    document,
-    { ...Controls.inert, runId },
-    { mode: "popout", open: true },
-  )
+  const panel = yield* Panel.mount(document, { ...Controls.inert, runId }, { mode: "popout", open: true })
   const url = new URL("runs", document.URL)
   url.searchParams.set("run", runId)
   let previous = ""

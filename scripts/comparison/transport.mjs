@@ -22,7 +22,10 @@ function trace(page, site, provider) {
     if (destination !== "provider" && !["document", "fetch", "xhr"].includes(type)) return
     browserRequests.push({ destination, type, method: request.method(), path: url.pathname })
   })
-  return () => ({ browserRequests, upstreamReads: provider.log.slice(offset).map(({ method, path }) => ({ method, path })) })
+  return () => ({
+    browserRequests,
+    upstreamReads: provider.log.slice(offset).map(({ method, path }) => ({ method, path })),
+  })
 }
 
 async function direct(browser, site, provider) {
@@ -36,7 +39,9 @@ async function direct(browser, site, provider) {
     assert.equal(visiblePrice, "101.23")
     assert.equal(evidence.browserRequests.filter((req) => req.destination === "provider").length, 0)
     return { http: response.status(), visiblePrice, ...evidence }
-  } finally { await page.close() }
+  } finally {
+    await page.close()
+  }
 }
 
 async function click(browser, site, provider) {
@@ -45,10 +50,13 @@ async function click(browser, site, provider) {
     await page.goto(site + catalog)
     await page.locator("html[data-app-ready]").waitFor({ state: "attached" })
     const finish = trace(page, site, provider)
-    await page.locator(`a[href="${detail}"]`).first().evaluate((anchor) => {
-      window.qaTransportDocument = true
-      anchor.click()
-    })
+    await page
+      .locator(`a[href="${detail}"]`)
+      .first()
+      .evaluate((anchor) => {
+        window.qaTransportDocument = true
+        anchor.click()
+      })
     await page.locator([readyTrades, failed].join(", ")).first().waitFor()
     const detailVisible = await page.locator(price).first().isVisible()
     return {
@@ -58,7 +66,9 @@ async function click(browser, site, provider) {
       visiblePrice: detailVisible ? await page.locator(price).first().innerText() : null,
       ...finish(),
     }
-  } finally { await page.close() }
+  } finally {
+    await page.close()
+  }
 }
 
 async function failedClick(browser, site, provider) {
@@ -72,10 +82,18 @@ async function failedClick(browser, site, provider) {
     provider.faults.set("stats", 503)
     const settled = page.waitForResponse((response) => {
       const url = new URL(response.url())
-      return (url.origin === site && (url.pathname === detail || url.pathname === catalog + "_data/detail")) ||
+      return (
+        (url.origin === site && (url.pathname === detail || url.pathname === catalog + "_data/detail")) ||
         (url.origin === provider.origin && url.pathname === "/products/BTC-USD/stats")
+      )
     })
-    await page.locator(`a[href="${detail}"]`).first().evaluate((a) => { window.qaFaultDocument = true; a.click() })
+    await page
+      .locator(`a[href="${detail}"]`)
+      .first()
+      .evaluate((a) => {
+        window.qaFaultDocument = true
+        a.click()
+      })
     const response = await settled
     // Some routers cancel the destination without displaying a failure. Observe
     // that state for a bounded interval as well as any rendered error screen.
@@ -84,13 +102,21 @@ async function failedClick(browser, site, provider) {
       sameDocument: window.qaFaultDocument === true,
       path: location.pathname,
       heading: document.querySelector("h1")?.textContent ?? null,
-      alert: [...document.querySelectorAll('[role="alert"], [data-testid="link-feedback"][data-state="Failed"]')]
-        .find((node) => node.getClientRects().length)?.textContent?.trim() ?? null,
+      alert:
+        [...document.querySelectorAll('[role="alert"], [data-testid="link-feedback"][data-state="Failed"]')]
+          .find((node) => node.getClientRects().length)
+          ?.textContent?.trim() ?? null,
     }))
     const evidence = finish()
     assert.ok(evidence.upstreamReads.some((r) => r.path === "/products/BTC-USD/stats"))
-    return { responseHttp: response.status(), responsePath: new URL(response.url()).pathname,
-      afterResponseMs: 1800, ...screen, pageErrors, ...evidence }
+    return {
+      responseHttp: response.status(),
+      responsePath: new URL(response.url()).pathname,
+      afterResponseMs: 1800,
+      ...screen,
+      pageErrors,
+      ...evidence,
+    }
   } finally {
     provider.faults.clear()
     await page.close()
@@ -124,7 +150,11 @@ let browser
 try {
   browser = await chromium.launch()
   const report = { date: new Date().toISOString(), browser: browser.version(), cases: {} }
-  for (const [id, createSite] of [["effect", effectSite], ["next", nextSite], ["remix", remixSite]]) {
+  for (const [id, createSite] of [
+    ["effect", effectSite],
+    ["next", nextSite],
+    ["remix", remixSite],
+  ]) {
     console.log("Tracing", id)
     const site = await createSite(provider.origin)
     try {
@@ -135,9 +165,12 @@ try {
       const softNavigation = await click(browser, site.origin, provider)
       assert.ok(softNavigation.sameDocument)
       assert.equal(softNavigation.outcome, "detail")
-      assert.equal(softNavigation.browserRequests.some((req) => req.destination === "provider"), false)
+      assert.equal(
+        softNavigation.browserRequests.some((req) => req.destination === "provider"),
+        false,
+      )
       if (id === "effect") {
-        assert.equal(softNavigation.browserRequests.filter(req => req.path === catalog + "_data/detail").length, 1)
+        assert.equal(softNavigation.browserRequests.filter((req) => req.path === catalog + "_data/detail").length, 1)
       }
       provider.cors(true)
       console.log(id, "retry recent trades")
@@ -145,7 +178,9 @@ try {
       console.log(id, "click with failed stats")
       const criticalClick503 = await failedClick(browser, site.origin, provider)
       report.cases[id] = { withoutCors: { directSsr, softNavigation }, resourceRetry, criticalClick503 }
-    } finally { await site.close() }
+    } finally {
+      await site.close()
+    }
   }
   await writeFile(process.env.QA_OUTPUT ?? "docs/qa/adopcion-transportes.json", JSON.stringify(report, null, 2) + "\n")
 } finally {

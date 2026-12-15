@@ -39,7 +39,7 @@ export interface ResourceStarts {
   readonly startResources: (at: Found, url: URL, data: unknown, into: Started) => Effect.Effect<void>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
   const { server } = yield* EngineConfig
@@ -51,19 +51,34 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     /** Whether the resource needs no load of its own now: it cannot be read, one is
      * under way, or (outside a form's forced reads) something answers it already. */
     const answered = (read: ResourceRead) =>
-      Option.isSome(read.keyError) || into.loads.has(read.key) || (Option.isNone(into.afterAction) &&
-        (Option.isSome(reserved(read, into.initialReads)) || Option.isSome(onceHeld(read)) || (delivers && Option.isSome(store.peek(read.key)))))
+      Option.isSome(read.keyError) ||
+      into.loads.has(read.key) ||
+      (Option.isNone(into.afterAction) &&
+        (Option.isSome(reserved(read, into.initialReads)) ||
+          Option.isSome(onceHeld(read)) ||
+          (delivers && Option.isSome(store.peek(read.key)))))
     const start = (name: string, read: ResourceRead) =>
-      Effect.when(Effect.gen(function*() {
-        const force = Option.isSome(into.afterAction) || (!delivers && Option.exists(store.peek(read.key), (held) => held.stale))
-        const job = readResource(name, read, force, true)
-        const load = Option.match(into.afterAction, { onNone: () => job, onSome: (shared) => shared.read(read.key, job) })
-        const fiber = yield* Effect.forkIn(Effect.tap(load, () => into.received(read.key)), scope)
-        into.loads.set(read.key, fiber)
-        if (Option.isSome(server)) server.value.onResourceStarted(read.key, fiber)
-      }), Effect.succeed(!answered(read)))
+      Effect.when(
+        Effect.gen(function* () {
+          const force =
+            Option.isSome(into.afterAction) || (!delivers && Option.exists(store.peek(read.key), (held) => held.stale))
+          const job = readResource(name, read, force, true)
+          const load = Option.match(into.afterAction, {
+            onNone: () => job,
+            onSome: (shared) => shared.read(read.key, job),
+          })
+          const fiber = yield* Effect.forkIn(
+            Effect.tap(load, () => into.received(read.key)),
+            scope,
+          )
+          into.loads.set(read.key, fiber)
+          if (Option.isSome(server)) server.value.onResourceStarted(read.key, fiber)
+        }),
+        Effect.succeed(!answered(read)),
+      )
     const prepareEarly = prepareResources(delivers, (found, url, name, query, keys) =>
-      Effect.tap(retainedRead(found, url, name, query, keys), (read) => start(name, read)))
+      Effect.tap(retainedRead(found, url, name, query, keys), (read) => start(name, read)),
+    )
     return Effect.map(prepareEarly(at, url, data, into.keys), (plan) => {
       into.prepared.set(at, plan)
     })
@@ -73,6 +88,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** A destination's resources, started before its navigation commits. */
-export class ResourceStart extends /*#__PURE__*/ Context.Service<ResourceStart, ResourceStarts>()("adeptus/router/ResourceStart") {}
+export class ResourceStart
+  extends /*#__PURE__*/ Context.Service<ResourceStart, ResourceStarts>()("adeptus/router/ResourceStart") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ResourceStart, make())

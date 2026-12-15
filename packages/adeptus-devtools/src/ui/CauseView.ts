@@ -5,9 +5,24 @@ import type { TimelineEntry } from "../Timeline"
 import { svgIcon } from "./Icons"
 
 const kindMeta = Match.type<Journal.CauseEntryKind>().pipe(
-  Match.when("fail", () => ({ label: "FAIL", full: "Typed Fail (E)", hint: "Typed failure: an E your code declared.", cls: "cause-badge fail" })),
-  Match.when("die", () => ({ label: "DIE", full: "Defect (Die)", hint: "Defect: a bug or throw. Not in E.", cls: "cause-badge die" })),
-  Match.when("interrupt", () => ({ label: "INTERRUPT", full: "Interrupted", hint: "Cancelled on purpose (usually a newer navigation).", cls: "cause-badge interrupt" })),
+  Match.when("fail", () => ({
+    label: "FAIL",
+    full: "Typed Fail (E)",
+    hint: "Typed failure: an E your code declared.",
+    cls: "cause-badge fail",
+  })),
+  Match.when("die", () => ({
+    label: "DIE",
+    full: "Defect (Die)",
+    hint: "Defect: a bug or throw. Not in E.",
+    cls: "cause-badge die",
+  })),
+  Match.when("interrupt", () => ({
+    label: "INTERRUPT",
+    full: "Interrupted",
+    hint: "Cancelled on purpose (usually a newer navigation).",
+    cls: "cause-badge interrupt",
+  })),
   Match.exhaustive,
 )
 
@@ -23,11 +38,16 @@ export const causeOf = Match.type<TimelineEntry["raw"]>().pipe(
   Match.orElse(() => []),
 )
 
-const frameworkFrame = Filter.fromPredicate((line: string) =>
-  line.includes("node_modules/") || line.includes("/packages/adeptus/"))
+const frameworkFrame = Filter.fromPredicate(
+  (line: string) => line.includes("node_modules/") || line.includes("/packages/adeptus/"),
+)
 
 const splitStackFrames = (stack: string) => {
-  const lines = stack.split("\n").slice(1).map((l) => l.trim()).filter((l) => l.length > 0)
+  const lines = stack
+    .split("\n")
+    .slice(1)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
   const [framework, app] = Arr.partition(lines, frameworkFrame)
   return { app, framework }
 }
@@ -73,8 +93,7 @@ export const causeView = (
           "div",
           { class: "cause-row" },
           ui.el("span", { class: meta.cls, title: meta.hint }, meta.full),
-          ui.option(Option.fromUndefinedOr(entry.tag), (tag) =>
-            ui.el("span", { class: "cause-tag" }, tag)),
+          ui.option(Option.fromUndefinedOr(entry.tag), (tag) => ui.el("span", { class: "cause-tag" }, tag)),
         ),
         ui.el("div", { class: "cause-msg" }, entry.message),
         ui.el("div", { class: "cause-hint" }, meta.hint),
@@ -88,15 +107,18 @@ export const causeView = (
                 { class: "cause-app-frames" },
                 ui.el("div", { class: "cause-frames-title" }, "STACK · YOUR CODE ONLY"),
                 ...app.slice(0, 4).map((line) => ui.el("div", { class: "cause-frame-line" }, line)),
-              )),
+              ),
+            ),
             ui.when(framework.length > 0, () =>
               ui.el(
                 "details",
                 { class: "cause-stack" },
                 ui.el("summary", {}, `${framework.length} effect / router frames hidden`),
                 ui.el("pre", {}, framework.join("\n")),
-              )),
-          )),
+              ),
+            ),
+          ),
+        ),
       )
     }),
     ui.el(
@@ -108,7 +130,8 @@ export const causeView = (
           { class: "btn-ghost", type: "button", on: { click: () => actions.onRetry?.() } },
           svgIcon(ui, "refresh", 12),
           "Retry load",
-        )),
+        ),
+      ),
       ui.el(
         "button",
         {
@@ -133,7 +156,8 @@ export const causeView = (
           },
           svgIcon(ui, "bolt", 12),
           Bool.match(firstFail !== undefined, { onTrue: () => "Fail like this next time", onFalse: () => "Fail next" }),
-        )),
+        ),
+      ),
     ),
   )
 }

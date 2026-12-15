@@ -10,44 +10,71 @@ type Sample = typeof Journal.TransportRecorded.Type
 
 // Órbita's 19 live records, with one commit before both channels close.
 const live = (at: number, phase: Sample["phase"], fields: Partial<Sample> = {}): Sample => ({
-  _tag: "TransportRecorded", seq: 0, route: "orbit-shell", scopeId: 1, channelId: 1, transport: "sse",
-  at, attempt: 1, phase, ...fields,
+  _tag: "TransportRecorded",
+  seq: 0,
+  route: "orbit-shell",
+  scopeId: 1,
+  channelId: 1,
+  transport: "sse",
+  at,
+  attempt: 1,
+  phase,
+  ...fields,
 })
 const socket = (at: number, phase: Sample["phase"], fields: Partial<Sample> = {}) =>
   live(at, phase, { transport: "websocket", channelId: 2, ...fields })
 const navigation = NavigationId.make(4)
 const orbit: Journal.RouterEvent[] = [
-  live(51, "connecting"), socket(52, "connecting"),
-  live(68, "open", { elapsedMs: 17.8 }), socket(79, "open", { elapsedMs: 27 }),
+  live(51, "connecting"),
+  socket(52, "connecting"),
+  live(68, "open", { elapsedMs: 17.8 }),
+  socket(79, "open", { elapsedMs: 27 }),
   live(1070, "activity", { messages: 2, replayed: 0, firstSequence: 1797171883, lastSequence: 1797171884 }),
   socket(1081, "activity", { messages: 1 }),
   live(3077, "activity", { messages: 2, replayed: 0, firstSequence: 1797171885, lastSequence: 1797171886 }),
   { _tag: "NavigationStarted", seq: 24, at: 3798, navigation, href: "/operaciones", by: "user", kind: "push" },
   { _tag: "NavigationEnded", seq: 30, at: 3807, navigation, outcome: "committed", screen: "Ready" },
   live(4078, "activity", { messages: 1, replayed: 0, firstSequence: 1797171887, lastSequence: 1797171887 }),
-  live(4078, "closed", { elapsedMs: 4010.1 }), socket(4142, "closed", { elapsedMs: 4063 }),
-  socket(5659, "reconnecting", { attempt: 2 }), socket(5662, "open", { attempt: 2, elapsedMs: 3.7 }),
+  live(4078, "closed", { elapsedMs: 4010.1 }),
+  socket(4142, "closed", { elapsedMs: 4063 }),
+  socket(5659, "reconnecting", { attempt: 2 }),
+  socket(5662, "open", { attempt: 2, elapsedMs: 3.7 }),
   socket(6665, "activity", { attempt: 2, messages: 1 }),
-  live(18157, "reconnecting", { attempt: 2 }), live(18167, "open", { attempt: 2, elapsedMs: 10.3 }),
+  live(18157, "reconnecting", { attempt: 2 }),
+  live(18167, "open", { attempt: 2, elapsedMs: 10.3 }),
   live(18167, "gap", { attempt: 2, firstSequence: 1797171888, lastSequence: 1797171889, missing: 2 }),
-  live(18210, "activity", { attempt: 2, firstSequence: 1797171890, lastSequence: 1797171901, messages: 12, replayed: 12, elapsedMs: 42.5 }),
-  live(18210, "closed", { attempt: 2, elapsedMs: 42.9 }), socket(18277, "closed", { attempt: 2, elapsedMs: 12615 }),
+  live(18210, "activity", {
+    attempt: 2,
+    firstSequence: 1797171890,
+    lastSequence: 1797171901,
+    messages: 12,
+    replayed: 12,
+    elapsedMs: 42.5,
+  }),
+  live(18210, "closed", { attempt: 2, elapsedMs: 42.9 }),
+  socket(18277, "closed", { attempt: 2, elapsedMs: 12615 }),
 ]
 
-const withPanel = (mode: "docked" | "popout",
+const withPanel = (
+  mode: "docked" | "popout",
   test: (root: ShadowRoot, panel: Panel.Panel, controls: DevtoolsControls) => Promise<void>,
-) => Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-  const controls = { ...Controls.inert, command: vi.fn() }
-  const panel = yield* Panel.mount(document, controls, { open: true, mode })
-  const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
-  panel.replaceEvents(orbit)
-  yield* Effect.promise(() => test(root, panel, controls))
-})))
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const controls = { ...Controls.inert, command: vi.fn() }
+        const panel = yield* Panel.mount(document, controls, { open: true, mode })
+        const root = document.querySelector("[data-adeptus-devtools]")!.shadowRoot!
+        panel.replaceEvents(orbit)
+        yield* Effect.promise(() => test(root, panel, controls))
+      }),
+    ),
+  )
 
 const eventually = (assert: () => void) => vi.waitFor(assert, { interval: 10 })
 const buttons = (root: ShadowRoot, selector: string) => Array.from(root.querySelectorAll<HTMLButtonElement>(selector))
 const button = (root: ShadowRoot, label: string, selector = "button") =>
-  buttons(root, selector).find(el => el.textContent?.trim() === label)
+  buttons(root, selector).find((el) => el.textContent?.trim() === label)
 const channels = (root: ShadowRoot) => buttons(root, '.cx-row[data-depth="1"]')
 const inspector = (root: ShadowRoot) => root.querySelector(".connection-inspector")?.textContent
 const query = (root: ShadowRoot) => root.querySelector<HTMLInputElement>('[aria-label="Filter connections"]')!
@@ -61,7 +88,7 @@ const press = (el: HTMLElement, key: string) =>
   el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, composed: true }))
 
 describe("Connections panel", () => {
-  it.each(["docked", "popout"] as const)("navigates the tree and inspects activity at a commit in %s", mode =>
+  it.each(["docked", "popout"] as const)("navigates the tree and inspects activity at a commit in %s", (mode) =>
     withPanel(mode, async (root, _panel, controls) => {
       button(root, "Connections", '[role="tab"]')!.click()
       await eventually(() => {
@@ -95,9 +122,10 @@ describe("Connections panel", () => {
       await eventually(() => expect(root.querySelectorAll('.cx-tree [data-state="closed"]')).toHaveLength(2))
       expect(controls.command).not.toHaveBeenCalledWith(expect.objectContaining({ _tag: "Travel" }))
       expect(controls.command).not.toHaveBeenCalledWith({ _tag: "Resume" })
-    }))
+    }),
+  )
 
-  it.each(["docked", "popout"] as const)("keeps channel totals when inspecting a retry and replay in %s", mode =>
+  it.each(["docked", "popout"] as const)("keeps channel totals when inspecting a retry and replay in %s", (mode) =>
     withPanel(mode, async (root, panel) => {
       button(root, "Connections", '[role="tab"]')!.click()
       await eventually(() => expect(channels(root)).toHaveLength(2))
@@ -138,7 +166,8 @@ describe("Connections panel", () => {
         expect(inspector(root)).toContain("Retained")
         expect(inspector(root)).not.toContain("12 of 17")
       })
-    }))
+    }),
+  )
 
   it("follows new mounts under a live filter and restores separate channels with Escape", () =>
     withPanel("popout", async (root, panel) => {
@@ -170,8 +199,8 @@ describe("Connections panel", () => {
     }))
 
   it("follows a Timeline gap to the exact transport record and links to Navigation", () =>
-    withPanel("popout", async root => {
-      const row = () => buttons(root, ".span-row").find(el => el.textContent?.includes("gap · 2 missing"))
+    withPanel("popout", async (root) => {
+      const row = () => buttons(root, ".span-row").find((el) => el.textContent?.includes("gap · 2 missing"))
       await eventually(() => expect(row()).toBeDefined())
       row()!.click()
       await eventually(() => expect(button(root, "Inspect in Connections")).toBeDefined())

@@ -32,7 +32,10 @@ const stored: Retention = { idleMillis: IDLE_MILLIS, forgetsStored: false }
 /** The memory cache, kept besides memory over the `KeyValueStore` provided, and the
  * loads it is read through, keeping what nothing uses as `retention` says. */
 const kept = (retention: Retention): Layer.Layer<Cache, never, KeyValueStore.KeyValueStore | Loads.Loads> =>
-  Layer.effect(Cache, Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), retention))).pipe(
+  Layer.effect(
+    Cache,
+    Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), retention)),
+  ).pipe(
     // Persistence over the same KeyValueStore, which the versions use directly too.
     Layer.provide(Persistence.layerKvs),
   )
@@ -51,8 +54,9 @@ export const layer: Layer.Layer<Cache, never, KeyValueStore.KeyValueStore | Load
  * @since 0.1.0
  * @category Cache
  */
-export const storage = <E, R>(keyValueStore: Layer.Layer<KeyValueStore.KeyValueStore, E, R>): Layer.Layer<Cache, E, R | Loads.Loads> =>
-  layer.pipe(Layer.provide(keyValueStore))
+export const storage = <E, R>(
+  keyValueStore: Layer.Layer<KeyValueStore.KeyValueStore, E, R>,
+): Layer.Layer<Cache, E, R | Loads.Loads> => layer.pipe(Layer.provide(keyValueStore))
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
  * let go of once nothing has read, loaded, shown or been built from it for
@@ -81,7 +85,9 @@ export const memoryWith = (options: { readonly idleTime: Duration.Input }): Laye
  * @since 0.1.0
  * @category Cache
  */
-export const memory: Layer.Layer<Cache, never, Loads.Loads> = memoryWith({ idleTime: /*#__PURE__*/ Duration.millis(IDLE_MILLIS) })
+export const memory: Layer.Layer<Cache, never, Loads.Loads> = memoryWith({
+  idleTime: /*#__PURE__*/ Duration.millis(IDLE_MILLIS),
+})
 
 /** A window's own tab storage: outlives a reload, not the tab.
  *
@@ -104,16 +110,18 @@ export const localStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.
  * @since 0.1.0
  * @category Cache
  */
-export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> =
-  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.sessionStorage))
+export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE__ */ storage(
+  /* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.sessionStorage),
+)
 
 /** The page's storage of every tab, which outlives the browser.
  *
  * @since 0.1.0
  * @category Cache
  */
-export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
-  /* @__PURE__ */ storage(/* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.localStorage))
+export const localStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE__ */ storage(
+  /* @__PURE__ */ KeyValueStore.layerStorage(() => globalThis.localStorage),
+)
 
 /** A store over a memory cache of its own, and loads of its own, over the
  * `KeyValueStore` provided: what a program that reads the store directly builds.
@@ -121,9 +129,12 @@ export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
  * @since 0.1.0
  * @category Cache
  */
-export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> =
-  /*#__PURE__*/ Effect.gen(function*() {
-    const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current(), stored)
-    return Store.over(cache, loads)
-  })
+export const make: Effect.Effect<
+  Store.StoreShape,
+  never,
+  Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence
+> = /*#__PURE__*/ Effect.gen(function* () {
+  const loads = yield* Loads.make
+  const cache = yield* Memory.make(() => loads.current(), stored)
+  return Store.over(cache, loads)
+})

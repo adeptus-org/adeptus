@@ -18,10 +18,11 @@ it("uses the page descriptor for SSR, head, hydration and typed links", async ()
   const trail = Page.define({
     path: "/trails/:name",
     params: { name: Schema.String },
-    load: ({ params }) => Effect.sync(() => {
-      loads++
-      return params.name
-    }),
+    load: ({ params }) =>
+      Effect.sync(() => {
+        loads++
+        return params.name
+      }),
     ssr: true,
     dataSchema: Schema.String,
     head: ({ data }) => ({ title: "Trail " + data }),
@@ -67,12 +68,19 @@ it("binds a query and a native form to the same page and rejects duplicate paths
   })
   expect(() => App.define({ pages: [edit, edit] })).toThrow(InvalidTree)
   const app = App.define({ pages: [edit] })
-  const render = served(ServerRouter.handler(app, {
-    actions: [ServerActions.bind(edit, "rename", rename, ({ input }) => Effect.sync(() => {
-      title = input.title
-      return title
-    }))],
-  }), shell)
+  const render = served(
+    ServerRouter.handler(app, {
+      actions: [
+        ServerActions.bind(edit, "rename", rename, ({ input }) =>
+          Effect.sync(() => {
+            title = input.title
+            return title
+          }),
+        ),
+      ],
+    }),
+    shell,
+  )
   const url = new URL(app.href(edit), address)
   const submit = new Request(url, {
     method: "POST",
@@ -89,19 +97,29 @@ it("links to this screen through its search codec, retaining only other levels' 
     path: "/teams/:id/issues",
     params: { id: Schema.String },
     search: { page: Schema.optional(Schema.NumberFromString), q: Schema.optional(Schema.String) },
-    view: (page, ui) => ui.el("section", {},
-      ui.el("a", { id: "next", href: page.hrefSelf({ search: { page: (page.search.page ?? 1) + 1, q: "a & b" } }) }, "Next"),
-      ui.el("a", { id: "clear", href: page.hrefSelf() }, "Clear"),
-    ),
+    view: (page, ui) =>
+      ui.el(
+        "section",
+        {},
+        ui.el(
+          "a",
+          { id: "next", href: page.hrefSelf({ search: { page: (page.search.page ?? 1) + 1, q: "a & b" } }) },
+          "Next",
+        ),
+        ui.el("a", { id: "clear", href: page.hrefSelf() }, "Clear"),
+      ),
   })
   const layout = App.layout({
     path: "/",
     search: { lang: Schema.String },
     pages: [issues],
-    view: (page, ui) => ui.el("div", { "data-page": page.under.href },
-      ui.el("a", { id: "lang", href: page.hrefSelf({ search: { lang: "es" } }) }, "Español"),
-      ui.outlet(),
-    ),
+    view: (page, ui) =>
+      ui.el(
+        "div",
+        { "data-page": page.under.href },
+        ui.el("a", { id: "lang", href: page.hrefSelf({ search: { lang: "es" } }) }, "Español"),
+        ui.outlet(),
+      ),
   })
   const app = App.define({ pages: [layout] })
   const path = "/teams/Blue%20skies/issues"
@@ -136,8 +154,11 @@ it("links to this screen through its search codec, retaining only other levels' 
 it("prefers page screens for a failed SSR query and an immediate navigation, falling back to app screens elsewhere", async () => {
   const gate = Promise.withResolvers<void>()
   const detail = Query.define("test/page-screens", {
-    args: { id: Schema.String }, success: Schema.String, error: Schema.String,
-    fetch: ({ id }) => Effect.andThen(id === "slow" ? Effect.promise(() => gate.promise) : Effect.void, Effect.fail("Missing " + id)),
+    args: { id: Schema.String },
+    success: Schema.String,
+    error: Schema.String,
+    fetch: ({ id }) =>
+      Effect.andThen(id === "slow" ? Effect.promise(() => gate.promise) : Effect.void, Effect.fail("Missing " + id)),
   })
   const issue = Page.define({
     path: "/issues/:id",

@@ -39,9 +39,17 @@ it("derives page, index and layout identities from each mount, independently of 
 it("keeps explicit names and rejects mounting the same unnamed descriptor twice", () => {
   const home = Route.define({})
   const other = Route.define({ id: "about" })
-  const tree = Route.tree([{ path: "/", route: home }, { path: "/about", route: other }])
+  const tree = Route.tree([
+    { path: "/", route: home },
+    { path: "/about", route: other },
+  ])
   expect(tree.mounted.map(({ id }) => id)).toEqual(["/", "about"])
-  expect(() => Route.tree([{ path: "/", route: home }, { path: "/other", route: home }])).toThrow(InvalidTree)
+  expect(() =>
+    Route.tree([
+      { path: "/", route: home },
+      { path: "/other", route: home },
+    ]),
+  ).toThrow(InvalidTree)
 })
 
 it("hydrates independent server and client trees even when declarations are reordered", async () => {
@@ -50,8 +58,14 @@ it("hydrates independent server and client trees even when declarations are reor
     const home = Route.define({})
     const layout = Route.define({ params })
     const trail = Route.define({
-      params, ssr: true, dataSchema: Schema.String,
-      load: ({ params }) => Effect.sync(() => { loads++; return params.slug }),
+      params,
+      ssr: true,
+      dataSchema: Schema.String,
+      load: ({ params }) =>
+        Effect.sync(() => {
+          loads++
+          return params.slug
+        }),
     })
     const root = { path: "/", route: home } as const
     const detail = { path: "/trails/:slug", layout, index: trail } as const
@@ -59,12 +73,16 @@ it("hydrates independent server and client trees even when declarations are reor
       router: routerOf(server ? [root, detail] : [detail, root]),
       pages: {
         "/": { views: { ready: Page.template(home, (_, ui) => ui.el("p", {}, "List")) } },
-        "layout:/trails/:slug": { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
+        "layout:/trails/:slug": {
+          views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) },
+        },
         "/trails/:slug": { views: { ready: Page.template(trail, (page, ui) => ui.el("h1", {}, page.data)) } },
       },
     })
   }
-  const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
+  const shell = DocumentShell.layer(
+    '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>',
+  )
   const handle = served(ServerRouter.handler(site(true), {}), shell)
   const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
   document.body.innerHTML = new DOMParser().parseFromString(await response.text(), "text/html").body.innerHTML

@@ -20,16 +20,18 @@ const bundle = async (): Promise<string> => {
   const built = await build({
     configFile: false,
     logLevel: "silent",
-    plugins: [{
-      name: "entry",
-      resolveId: (id) => id === "app-entry" ? "\0app-entry" : undefined,
-      load: (id) => id === "\0app-entry" ? entry : undefined,
-    }],
+    plugins: [
+      {
+        name: "entry",
+        resolveId: (id) => (id === "app-entry" ? "\0app-entry" : undefined),
+        load: (id) => (id === "\0app-entry" ? entry : undefined),
+      },
+    ],
     build: { write: false, minify: false, rollupOptions: { input: "app-entry" } },
   })
   // One build of one entry gives one output.
   const [output] = (Array.isArray(built) ? built : [built]) as ReadonlyArray<Rolldown.RolldownOutput>
-  return output!.output.flatMap((chunk) => chunk.type === "chunk" ? [chunk.code] : []).join("\n")
+  return output!.output.flatMap((chunk) => (chunk.type === "chunk" ? [chunk.code] : [])).join("\n")
 }
 
 it("leaves the inspection and the journal's event schemas out of an app without devtools", async () => {

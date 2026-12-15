@@ -7,7 +7,15 @@ import type { AnyRouteQuery, QueryBinding, RouteQuery } from "../query/RouteQuer
 import type { QueryTag } from "../query/Tag"
 import type { ActionBuilder, Actions, ActionsFor } from "./Actions"
 import type { Values } from "./Schemas"
-import type { Guard, LayerFactory, MountedGuard, MountedLayer, MountedProvider, QueryContext, RouteError } from "./BranchSpec"
+import type {
+  Guard,
+  LayerFactory,
+  MountedGuard,
+  MountedLayer,
+  MountedProvider,
+  QueryContext,
+  RouteError,
+} from "./BranchSpec"
 import type { CommitWhen, Decoded, DecodedSearch, ErrorPlacement, ParamsSchema, SearchSchema } from "./Schemas"
 
 // What a route is declared with: what its load is handed, where its data comes from,
@@ -20,7 +28,10 @@ export type { QueryContext } from "./BranchSpec"
  * @since 0.1.0
  * @category Data
  */
-export interface LoadContext<Params extends Values = Values, Search extends Values = Values> extends QueryContext<Params, Search> {
+export interface LoadContext<Params extends Values = Values, Search extends Values = Values> extends QueryContext<
+  Params,
+  Search
+> {
   /** The load's own: aborted when the load ends, and when it is interrupted (the
    * router stops, the session changes). A load is shared by every navigation that
    * asks for the same route and params, so a navigation that is replaced does
@@ -40,8 +51,9 @@ export interface LoadContext<Params extends Values = Values, Search extends Valu
 }
 
 /** Outside the router, the caller can supply its own HTTP options. */
-export type DirectLoad<Params extends Values = Values, Search extends Values = Values> =
-  QueryContext<Params, Search> & Pick<LoadContext, "signal"> & Partial<Pick<LoadContext, "formData" | "cache" | "respond">>
+export type DirectLoad<Params extends Values = Values, Search extends Values = Values> = QueryContext<Params, Search> &
+  Pick<LoadContext, "signal"> &
+  Partial<Pick<LoadContext, "formData" | "cache" | "respond">>
 
 // Resources -------------------------------------------------------------------
 
@@ -57,8 +69,10 @@ export type ResourceStates<Res> = {
   readonly [K in keyof Res]: Res[K] extends QueryBinding<infer A, infer E, infer _R> ? ResourceState<A, E> : never
 }
 
-export type ResourceServices<Res> = Res[keyof Res] extends infer T ? T extends QueryBinding<infer _A, infer _E, infer R> ? R
-  : never
+export type ResourceServices<Res> = Res[keyof Res] extends infer T
+  ? T extends QueryBinding<infer _A, infer _E, infer R>
+    ? R
+    : never
   : never
 
 /** Browser-only reads do not require their services in the server request layer. */
@@ -96,7 +110,11 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
   readonly key?: (context: { readonly params: Params; readonly search: Search; readonly url: URL }) => string
   /** Typed tags this data answers to, besides its key, for an action's `invalidates`
    * (e.g. `Query.tag("projects")`). */
-  readonly tags?: (context: { readonly params: Params; readonly search: Search; readonly data: Data }) => ReadonlyArray<QueryTag>
+  readonly tags?: (context: {
+    readonly params: Params
+    readonly search: Search
+    readonly data: Data
+  }) => ReadonlyArray<QueryTag>
   /** How long a loaded result (and each resource) is fresh. A stale one is shown at
    * once and loaded again behind it. Defaults to 30 seconds. */
   readonly staleTime?: Duration.Input
@@ -107,46 +125,58 @@ type EffectSource<Params extends Values, Search extends Values, Data, E, R> = {
 }
 
 export type DataSource<Params extends Values, Search extends Values, Data, E, R, Kind extends SourceKind> =
-  | EffectSource<Params, Search, Data, E, R> & {
-    /** A shared memory contract. By itself this never makes data public. */
-    readonly dataSchema?: Schema.Codec<Data, unknown>
-    readonly errorSchema?: never
-    readonly ssr?: false
-  }
-  | EffectSource<Params, Search, Data, E, R> & {
-    /** Opt into server rendering and hydration. Every field encoded by dataSchema is public. */
-    readonly ssr: true
-    readonly dataSchema: Schema.Codec<Data, unknown>
-    /** Only declared failures travel with the HTML. Redirects use HTTP Location. */
-    readonly errorSchema?: Schema.Codec<E, unknown>
-  }
+  | (EffectSource<Params, Search, Data, E, R> & {
+      /** A shared memory contract. By itself this never makes data public. */
+      readonly dataSchema?: Schema.Codec<Data, unknown>
+      readonly errorSchema?: never
+      readonly ssr?: false
+    })
+  | (EffectSource<Params, Search, Data, E, R> & {
+      /** Opt into server rendering and hydration. Every field encoded by dataSchema is public. */
+      readonly ssr: true
+      readonly dataSchema: Schema.Codec<Data, unknown>
+      /** Only declared failures travel with the HTML. Redirects use HTTP Location. */
+      readonly errorSchema?: Schema.Codec<E, unknown>
+    })
   | {
-    readonly load?: never
-    readonly errorSchema?: never
-    readonly ssr?: never
-    /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
-     * a description of which entry an address reads. The router asks it before any
-     * load (to key the data, share one fetch, ship it from a server), so it runs
-     * nothing: `Route.query` only builds the pair. */
-    readonly query: (context: QueryContext<Params, Search>) => RouteQuery<Data, E, R> & { readonly _tag: Kind }
-    readonly dataSchema?: never
-    readonly key?: never
-    readonly tags?: never
-    readonly staleTime?: never
-    readonly freshness?: never
-  }
+      readonly load?: never
+      readonly errorSchema?: never
+      readonly ssr?: never
+      /** The data, read from a query (its entry in the store): `({ params }) => Route.query(ProjectById, { id: params.id })`,
+       * a description of which entry an address reads. The router asks it before any
+       * load (to key the data, share one fetch, ship it from a server), so it runs
+       * nothing: `Route.query` only builds the pair. */
+      readonly query: (context: QueryContext<Params, Search>) => RouteQuery<Data, E, R> & { readonly _tag: Kind }
+      readonly dataSchema?: never
+      readonly key?: never
+      readonly tags?: never
+      readonly staleTime?: never
+      readonly freshness?: never
+    }
 
 /** Optional spreads cannot guarantee a schema or Layer is present. Once one
  * is inferred, the callbacks and consumers that rely on it require it. */
 export type Declared<Fields> = {
-  readonly [K in keyof Fields as [Fields[K]] extends [undefined] ? never : undefined extends Fields[K] ? never : K]: NonNullable<unknown>
+  readonly [
+    K in keyof Fields as [Fields[K]] extends [undefined] ? never : undefined extends Fields[K] ? never : K
+  ]: NonNullable<unknown>
 }
 
 /** What a route says beyond its data and its address: shared by `Route.define` and
  * `Page.define`, which names the address itself. A plain object type, so that what
  * a context-sensitive callback (`load`, `query`) infers reaches the ones after it
  * (`actions`, `resources`) while the declaration is still being checked. */
-export type LevelOptions<Params extends Values, Search extends Values, Data, E, Res extends Resources, GE, GR, P extends Layer.Any, Kind extends SourceKind> = {
+export type LevelOptions<
+  Params extends Values,
+  Search extends Values,
+  Data,
+  E,
+  Res extends Resources,
+  GE,
+  GR,
+  P extends Layer.Any,
+  Kind extends SourceKind,
+> = {
   readonly ssr?: Kind
   /** Authorize, refuse or redirect before acquiring this level's services.
    * The guard can read application services and those from parent layouts. */
@@ -164,8 +194,9 @@ export type LevelOptions<Params extends Values, Search extends Values, Data, E, 
 }
 
 /** What changes this route's page can send, by name. */
-export type ActionsOption<Params extends Values, Search extends Values, Data, Acts extends Actions> =
-  (builder: ActionBuilder<Params, Data, Search>) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
+export type ActionsOption<Params extends Values, Search extends Values, Data, Acts extends Actions> = (
+  builder: ActionBuilder<Params, Data, Search>,
+) => Acts & ActionsFor<NoInfer<Params>, NoInfer<Data>, NoInfer<Search>>
 
 export type RouteOptions<
   Id extends RouteId | undefined,
@@ -182,10 +213,9 @@ export type RouteOptions<
   Kind extends SourceKind,
   Params extends Values = Decoded<S>,
   Search extends Values = DecodedSearch<SS>,
-> = DataSource<Params, Search, Data, E, R, Kind>
-  & Declared<{ id: Id; params: S; search: SS; provides: P }>
-  & LevelOptions<Params, Search, Data, E, Res, GE, GR, P, Kind>
-  & {
+> = DataSource<Params, Search, Data, E, R, Kind> &
+  Declared<{ id: Id; params: S; search: SS; provides: P }> &
+  LevelOptions<Params, Search, Data, E, Res, GE, GR, P, Kind> & {
     /** Override the tree's path-based identity with a stable application name. */
     readonly id?: Id
     /** Names the path's params, including those of ancestor layouts. */
@@ -213,8 +243,16 @@ export interface ErasedSpec {
   readonly load?: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
   readonly key?: (context: { readonly params: Values; readonly search: Values; readonly url: URL }) => string
   readonly actions?: (builder: ActionBuilder<Values, unknown, Values>) => ActionsFor<Values, unknown, Values>
-  readonly tags?: (context: { readonly params: Values; readonly search: Values; readonly data: unknown }) => ReadonlyArray<string>
-  readonly resources?: (context: { readonly data: unknown; readonly params: Values; readonly search: Values }) => Resources
+  readonly tags?: (context: {
+    readonly params: Values
+    readonly search: Values
+    readonly data: unknown
+  }) => ReadonlyArray<string>
+  readonly resources?: (context: {
+    readonly data: unknown
+    readonly params: Values
+    readonly search: Values
+  }) => Resources
   readonly persist?: Persist
   readonly commit?: CommitWhen
   readonly onLoadError?: ErrorPlacement | ((error: unknown) => ErrorPlacement)

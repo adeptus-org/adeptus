@@ -35,13 +35,20 @@ const ATMOSPHERE_OPTIONS: ReadonlyArray<{ readonly value: AtmosphereOverride; re
 
 const atmosphereLabel = (mode: Atmosphere): string => {
   switch (mode) {
-    case "snow": return "Snowfall"
-    case "rain": return "Raining"
-    case "storm": return "Thunderstorm"
-    case "clear-day": return "Clear skies"
-    case "clear-night": return "Starry night"
-    case "fog": return "Dense fog"
-    case "cloudy": return "Overcast"
+    case "snow":
+      return "Snowfall"
+    case "rain":
+      return "Raining"
+    case "storm":
+      return "Thunderstorm"
+    case "clear-day":
+      return "Clear skies"
+    case "clear-night":
+      return "Starry night"
+    case "fog":
+      return "Dense fog"
+    case "cloudy":
+      return "Overcast"
   }
 }
 
@@ -52,19 +59,22 @@ const AtmosphereSimulatorBar = Page.component(
     follows: ({ studio }) => ({ override: studio.atmosphereOverride }),
   },
   (_props: {}, { controls: { atmosphereControl } }, ui, { override }) =>
-    atmosphereControl.render({ value: override }, () => SegmentedControl.Root(
-      ui,
-      atmosphereControl,
-      { attrs: { class: "sim-control", "aria-label": "Weather simulator" } },
-      SegmentedControl.Indicator(ui, atmosphereControl, { attrs: { class: "sim-indicator" } }),
-      ...ATMOSPHERE_OPTIONS.map((opt) =>
-        SegmentedControl.Item(
-          ui,
-          atmosphereControl,
-          { slotProps: { value: opt.value }, attrs: { class: "sim-item" } },
-          opt.label,
-        )),
-    )),
+    atmosphereControl.render({ value: override }, () =>
+      SegmentedControl.Root(
+        ui,
+        atmosphereControl,
+        { attrs: { class: "sim-control", "aria-label": "Weather simulator" } },
+        SegmentedControl.Indicator(ui, atmosphereControl, { attrs: { class: "sim-indicator" } }),
+        ...ATMOSPHERE_OPTIONS.map((opt) =>
+          SegmentedControl.Item(
+            ui,
+            atmosphereControl,
+            { slotProps: { value: opt.value }, attrs: { class: "sim-item" } },
+            opt.label,
+          ),
+        ),
+      ),
+    ),
 )
 
 const AtmosphericStage = Page.component(
@@ -134,7 +144,8 @@ const AtmosphericStage = Page.component(
                   on: { click: () => studio.setHour(0) },
                 },
                 "Back to now",
-              )),
+              ),
+            ),
             ui.el(
               "form",
               { method: "post", class: "refresh-form" },
@@ -152,12 +163,12 @@ const AtmosphericStage = Page.component(
             ui.el(
               "div",
               { class: "hero-badges" },
-              ui.el("span", { class: "time-chip" }, isNow ? `Now · ${props.weather.updatedAt}` : `Forecast · ${point.label}`),
               ui.el(
                 "span",
-                { class: "source-chip" },
-                props.weather.source === "live" ? "Live" : "Offline demo",
+                { class: "time-chip" },
+                isNow ? `Now · ${props.weather.updatedAt}` : `Forecast · ${point.label}`,
               ),
+              ui.el("span", { class: "source-chip" }, props.weather.source === "live" ? "Live" : "Offline demo"),
             ),
             ui.el("h1", { class: "hero-city", tabindex: -1, "data-router-focus": "" }, props.weather.name),
             ui.el("p", { class: "hero-region" }, `${props.weather.country} · ${props.weather.region}`),
@@ -269,7 +280,8 @@ const HourScrubber = Page.component(
               }),
             ),
           ),
-        )),
+        ),
+      ),
       ui.el(
         "div",
         { class: "scrubber-ticks" },
@@ -364,12 +376,7 @@ const DailyAccordion = Page.component(
               ui,
               controls.accordion,
               { slotProps: { value }, attrs: { class: "acc-trigger" } },
-              ui.el(
-                "span",
-                { class: "acc-day" },
-                ui.el("strong", {}, day.dayName),
-                ui.el("small", {}, day.shortDate),
-              ),
+              ui.el("span", { class: "acc-day" }, ui.el("strong", {}, day.dayName), ui.el("small", {}, day.shortDate)),
               ui.el(
                 "span",
                 { class: "acc-cond" },
@@ -402,8 +409,18 @@ const DailyAccordion = Page.component(
               { class: "acc-details" },
               ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Sunrise"), ui.el("strong", {}, day.sunrise)),
               ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Sunset"), ui.el("strong", {}, day.sunset)),
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Precip."), ui.el("strong", {}, `${day.precipProb}%`)),
-              ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Gusts"), ui.el("strong", {}, formatWind(day.windMaxKmh, unit))),
+              ui.el(
+                "div",
+                { class: "acc-stat" },
+                ui.el("span", {}, "Precip."),
+                ui.el("strong", {}, `${day.precipProb}%`),
+              ),
+              ui.el(
+                "div",
+                { class: "acc-stat" },
+                ui.el("span", {}, "Gusts"),
+                ui.el("strong", {}, formatWind(day.windMaxKmh, unit)),
+              ),
               ui.el("div", { class: "acc-stat" }, ui.el("span", {}, "Max UV"), ui.el("strong", {}, String(day.uvMax))),
             ),
           ),
@@ -413,12 +430,7 @@ const DailyAccordion = Page.component(
   },
 )
 
-const tooltipBadge = (
-  ui: Page.TemplateUI,
-  handle: TooltipHandle,
-  label: string,
-  hint: string,
-) =>
+const tooltipBadge = (ui: Page.TemplateUI, handle: TooltipHandle, label: string, hint: string) =>
   ui.el(
     "span",
     { class: "tooltip-wrap" },
@@ -545,36 +557,31 @@ const ActiveTabContainer = Page.component(
     { controls: { tabs }, nav },
     ui,
   ) =>
-    tabs.render({
-      value: props.activeTab,
-      onValueChange: next => Option.match(Option.fromNullOr(next), {
-        onNone: () => Effect.void,
-        onSome: tab => nav.go(props.tabHrefs[tab]),
-      }),
-    }, () => Tabs.Root(
-      ui,
-      tabs,
-      { attrs: { class: "tabs-shell", "data-active-tab": props.activeTab } },
-      ForecastTabsBar(ui, {}),
-      Tabs.Panel(
-        ui,
-        tabs,
-        { slotProps: { value: "hourly" }, attrs: { class: "ui-tab-panel" } },
-        HourlyTimeline(ui, { hourly: props.weather.hourly }),
-      ),
-      Tabs.Panel(
-        ui,
-        tabs,
-        { slotProps: { value: "daily" }, attrs: { class: "ui-tab-panel" } },
-        props.daily,
-      ),
-      Tabs.Panel(
-        ui,
-        tabs,
-        { slotProps: { value: "air" }, attrs: { class: "ui-tab-panel" } },
-        props.air,
-      ),
-    )),
+    tabs.render(
+      {
+        value: props.activeTab,
+        onValueChange: (next) =>
+          Option.match(Option.fromNullOr(next), {
+            onNone: () => Effect.void,
+            onSome: (tab) => nav.go(props.tabHrefs[tab]),
+          }),
+      },
+      () =>
+        Tabs.Root(
+          ui,
+          tabs,
+          { attrs: { class: "tabs-shell", "data-active-tab": props.activeTab } },
+          ForecastTabsBar(ui, {}),
+          Tabs.Panel(
+            ui,
+            tabs,
+            { slotProps: { value: "hourly" }, attrs: { class: "ui-tab-panel" } },
+            HourlyTimeline(ui, { hourly: props.weather.hourly }),
+          ),
+          Tabs.Panel(ui, tabs, { slotProps: { value: "daily" }, attrs: { class: "ui-tab-panel" } }, props.daily),
+          Tabs.Panel(ui, tabs, { slotProps: { value: "air" }, attrs: { class: "ui-tab-panel" } }, props.air),
+        ),
+    ),
 )
 
 const skeletonPanel = (ui: Page.TemplateUI, label: string) =>

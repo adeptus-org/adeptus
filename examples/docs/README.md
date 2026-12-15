@@ -52,4 +52,3 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 ## Compile the snippets
 
 `npm run check:docs` type-checks the TypeScript of every guide against the installed packages, as part of `npm run check`. Whole files (`file: "src/app.ts"`) build up a project in reading order; articles that continue a tutorial share a `project`, `startsFrom` names the article a guide restarts from, and `prelude` adds server modules a guide only mentions. Excerpts labelled `src/x.ts · append`, `· replace <name>` or `· before <name>` edit that file; other excerpts compile only with `check: "compile"`, and `check: "skip"` leaves a snippet out.
-

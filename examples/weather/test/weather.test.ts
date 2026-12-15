@@ -16,13 +16,15 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("Open-Meteo", () => {
   it("decodes an independent air-quality reading for the selected city", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({
-      current: { us_aqi: 23, pm2_5: 2.4, pm10: 7.1, ozone: 30, uv_index: 4.2 },
-    }))
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        current: { us_aqi: 23, pm2_5: 2.4, pm10: 7.1, ozone: 30, uv_index: 4.2 },
+      }),
+    )
     vi.stubGlobal("fetch", fetch)
-    const air = await Effect.runPromise(AirQualityQuery.get({ slug: "bogota" }).pipe(
-      Effect.provide(weatherReads), Effect.provide(Store.none),
-    ))
+    const air = await Effect.runPromise(
+      AirQualityQuery.get({ slug: "bogota" }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none)),
+    )
     expect(air).toMatchObject({ slug: "bogota", usAqi: 23, pm25: 2.4, uvNow: 4.2 })
     expect(fetch).toHaveBeenCalledOnce()
     const [input, options] = fetch.mock.calls[0]
@@ -36,20 +38,27 @@ describe("Open-Meteo", () => {
     const entered = Promise.withResolvers<AbortSignal>()
     vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
       const signal = init.signal!
-      return new Response(new ReadableStream({
-        pull(controller) {
-          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
-          entered.resolve(signal)
-        },
-      }, { highWaterMark: 0 }))
+      return new Response(
+        new ReadableStream(
+          {
+            pull(controller) {
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+              entered.resolve(signal)
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      )
     })
-    await Effect.runPromise(Effect.gen(function*() {
-      const result = yield* Effect.forkChild(CityWeatherQuery.get({ slug: "zurich" }))
-      const signal = yield* Effect.promise(() => entered.promise)
-      yield* TestClock.adjust("3500 millis")
-      expect(yield* Fiber.join(result)).toMatchObject({ slug: "zurich", source: "fallback" })
-      expect(signal.aborted).toBe(true)
-    }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none), Effect.provide(TestClock.layer())))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* Effect.forkChild(CityWeatherQuery.get({ slug: "zurich" }))
+        const signal = yield* Effect.promise(() => entered.promise)
+        yield* TestClock.adjust("3500 millis")
+        expect(yield* Fiber.join(result)).toMatchObject({ slug: "zurich", source: "fallback" })
+        expect(signal.aborted).toBe(true)
+      }).pipe(Effect.provide(weatherReads), Effect.provide(Store.none), Effect.provide(TestClock.layer())),
+    )
   })
 })
 
@@ -90,7 +99,9 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
     const response = await render(new Request("http://weather.test/city/atlantis"), template)
     expect(response.status).toBe(404)
     expect(await response.text()).toContain("atlantis")
-    expect(fetch.mock.calls.every(([input]) => !String(input instanceof Request ? input.url : input).includes("atlantis"))).toBe(true)
+    expect(
+      fetch.mock.calls.every(([input]) => !String(input instanceof Request ? input.url : input).includes("atlantis")),
+    ).toBe(true)
   })
 
   it("renders the requested tab before hydration with stable tab and panel ids", async () => {
@@ -106,7 +117,7 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
   it("updates the same preferences from the shell controls", async () => {
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const prefs = yield* WeatherPrefs
           const controls = yield* ShellControls
 
@@ -131,7 +142,7 @@ describe("weather example: SSR + native @ui-sdk/core connector", () => {
   it("keeps hour selection in CityStudio and accordion expansion in its control", async () => {
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const studio = yield* CityStudio
           const controls = yield* CityControls
 

@@ -21,7 +21,7 @@ const airQualityUrl = "https://air-quality-api.open-meteo.com/v1/air-quality"
 const coordinates = (city: CityMeta) => ({ latitude: city.lat, longitude: city.lon, timezone: city.timezone })
 
 const openMeteo = Effect.fn("OpenMeteo.get")(
-  function*<A>(url: string, urlParams: UrlParams.Input, schema: Schema.Codec<A, unknown>) {
+  function* <A>(url: string, urlParams: UrlParams.Input, schema: Schema.Codec<A, unknown>) {
     const client = HttpClient.withScope(yield* HttpClient.HttpClient)
     return yield* client.get(url, { urlParams, acceptJson: true }).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -167,8 +167,8 @@ const fallbackAir = (city: CityMeta): AirQuality => {
   return {
     slug: city.slug,
     usAqi,
-    pm25: Math.round((usAqi * 0.24) * 10) / 10,
-    pm10: Math.round((usAqi * 0.48) * 10) / 10,
+    pm25: Math.round(usAqi * 0.24 * 10) / 10,
+    pm10: Math.round(usAqi * 0.48 * 10) / 10,
     ozone: Math.round(42 + (usAqi % 28)),
     uvNow: city.fallbackIsDay ? 6 : 0,
     category,
@@ -176,13 +176,18 @@ const fallbackAir = (city: CityMeta): AirQuality => {
   }
 }
 
-const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta) {
-  return yield* openMeteo(forecastUrl, {
-    ...coordinates(city),
-    forecast_hours: 24,
-    current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
-    hourly: "temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m,relative_humidity_2m,uv_index,weather_code,is_day",
-  }, OpenMeteoForecast).pipe(
+const readCityWeather = Effect.fn("weather.readCity")(function* (city: CityMeta) {
+  return yield* openMeteo(
+    forecastUrl,
+    {
+      ...coordinates(city),
+      forecast_hours: 24,
+      current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
+      hourly:
+        "temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m,relative_humidity_2m,uv_index,weather_code,is_day",
+    },
+    OpenMeteoForecast,
+  ).pipe(
     Effect.map((data): CityWeather => {
       const count = Math.min(24, data.hourly.time.length)
       const hourly: Array<HourlyPoint> = Array.from({ length: count }, (_, i) => ({
@@ -229,12 +234,17 @@ const readCityWeather = Effect.fn("weather.readCity")(function*(city: CityMeta) 
   )
 })
 
-const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta) {
-  return yield* openMeteo(forecastUrl, {
-    ...coordinates(city),
-    forecast_days: 7,
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset",
-  }, OpenMeteoDaily).pipe(
+const readExtended = Effect.fn("weather.readExtended")(function* (city: CityMeta) {
+  return yield* openMeteo(
+    forecastUrl,
+    {
+      ...coordinates(city),
+      forecast_days: 7,
+      daily:
+        "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset",
+    },
+    OpenMeteoDaily,
+  ).pipe(
     Effect.map((data): ExtendedForecast => ({
       slug: city.slug,
       days: data.daily.time.map((iso, i): DailyPoint => {
@@ -258,11 +268,15 @@ const readExtended = Effect.fn("weather.readExtended")(function*(city: CityMeta)
   )
 })
 
-const readAir = Effect.fn("weather.readAir")(function*(city: CityMeta) {
-  return yield* openMeteo(airQualityUrl, {
-    ...coordinates(city),
-    current: "us_aqi,pm2_5,pm10,ozone,uv_index",
-  }, OpenMeteoAir).pipe(
+const readAir = Effect.fn("weather.readAir")(function* (city: CityMeta) {
+  return yield* openMeteo(
+    airQualityUrl,
+    {
+      ...coordinates(city),
+      current: "us_aqi,pm2_5,pm10,ozone,uv_index",
+    },
+    OpenMeteoAir,
+  ).pipe(
     Effect.map((data): AirQuality => {
       const usAqi = Math.round(data.current.us_aqi ?? 32)
       const { category, advice } = aqiCategory(usAqi)
@@ -281,7 +295,7 @@ const readAir = Effect.fn("weather.readAir")(function*(city: CityMeta) {
   )
 })
 
-const readOverview = Effect.fn("weather.readOverview")(function*() {
+const readOverview = Effect.fn("weather.readOverview")(function* () {
   return yield* Effect.forEach(
     CITIES,
     (city) =>
@@ -304,14 +318,19 @@ const readOverview = Effect.fn("weather.readOverview")(function*() {
   )
 })
 
-const requireCity = (slug: string) => Option.match(Option.fromUndefinedOr(cityBySlug(slug)), {
-  onSome: Effect.succeed,
-  onNone: () => Effect.fail(new WeatherError({ kind: "not-found", message: `We couldn’t find the city "${slug}".` })),
-})
+const requireCity = (slug: string) =>
+  Option.match(Option.fromUndefinedOr(cityBySlug(slug)), {
+    onSome: Effect.succeed,
+    onNone: () => Effect.fail(new WeatherError({ kind: "not-found", message: `We couldn’t find the city "${slug}".` })),
+  })
 
 export const weatherReads = Layer.mergeAll(
   CitiesOverview.toLayer((_, ctx) => Query.withFetchOptions(ctx, readOverview())),
-  CityWeatherQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readCityWeather))),
-  ExtendedForecastQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readExtended))),
+  CityWeatherQuery.toLayer(({ slug }, ctx) =>
+    Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readCityWeather)),
+  ),
+  ExtendedForecastQuery.toLayer(({ slug }, ctx) =>
+    Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readExtended)),
+  ),
   AirQualityQuery.toLayer(({ slug }, ctx) => Query.withFetchOptions(ctx, Effect.flatMap(requireCity(slug), readAir))),
 ).pipe(Layer.provide(FetchHttpClient.layer))

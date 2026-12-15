@@ -17,29 +17,34 @@ const tasks: ReadonlyArray<Task> = [
 ]
 
 /** A browser signed in as `who`, or a visitor, whose reads answer `tasks`. */
-const browser = (who: Option.Option<string>) => Layer.mergeAll(
-  layerMemory(origin + "/"),
-  Session.fixed(Option.getOrElse(who, () => "")),
-  Store.none,
-  Renderer.headless,
-  Layer.succeed(Viewer, { current: Effect.succeed(who) }),
-  MyTasks.toLayer(() => Effect.succeed(tasks)),
-  TaskById.toLayer(({ id }) => Effect.fromOption(Option.fromUndefinedOr(tasks.find((task) => task.id === id))).pipe(
-    Effect.mapError(() => new TaskNotFound({ id })),
-  )),
-)
+const browser = (who: Option.Option<string>) =>
+  Layer.mergeAll(
+    layerMemory(origin + "/"),
+    Session.fixed(Option.getOrElse(who, () => "")),
+    Store.none,
+    Renderer.headless,
+    Layer.succeed(Viewer, { current: Effect.succeed(who) }),
+    MyTasks.toLayer(() => Effect.succeed(tasks)),
+    TaskById.toLayer(({ id }) =>
+      Effect.fromOption(Option.fromUndefinedOr(tasks.find((task) => task.id === id))).pipe(
+        Effect.mapError(() => new TaskNotFound({ id })),
+      ),
+    ),
+  )
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 it("sends a visitor to the sign-in page", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
-    yield* router.navigate("/tasks")
-    expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/login" })
-  }).pipe(Effect.scoped, Effect.provide(browser(Option.none())))))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      yield* router.navigate("/tasks")
+      expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/login" })
+    }).pipe(Effect.scoped, Effect.provide(browser(Option.none()))),
+  ))
 
 it("shows a toggle at once and keeps it once the server saves it", async () => {
   const entry = makeEntry()
@@ -54,16 +59,22 @@ it("shows a toggle at once and keeps it once the server saves it", async () => {
     request.headers.set("cookie", ada.cookie)
     return entry.handleRequest(request) ?? new Response(null, { status: 404 })
   })
-  await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
-    yield* router.navigate("/tasks")
-    const saving = yield* Effect.forkChild(router.act(list, "toggle", "/tasks", { id: "2", done: "true" }))
-    yield* Effect.yieldNow
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", href: "/tasks", data: [tasks[0], { ...tasks[1], done: true }] })
-    yield* Deferred.succeed(answer, undefined)
-    expect(yield* Fiber.join(saving)).toMatchObject({ id: "2", done: true })
-  }).pipe(Effect.scoped, Effect.provide(browser(Option.some("ada")))))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      yield* router.navigate("/tasks")
+      const saving = yield* Effect.forkChild(router.act(list, "toggle", "/tasks", { id: "2", done: "true" }))
+      yield* Effect.yieldNow
+      expect(router.snapshot().screen).toMatchObject({
+        _tag: "Ready",
+        href: "/tasks",
+        data: [tasks[0], { ...tasks[1], done: true }],
+      })
+      yield* Deferred.succeed(answer, undefined)
+      expect(yield* Fiber.join(saving)).toMatchObject({ id: "2", done: true })
+    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("ada")))),
+  )
   await entry.dispose()
 })
 
@@ -78,13 +89,15 @@ it("withdraws a change the server refuses", async () => {
     request.headers.set("cookie", grace.cookie)
     return entry.handleRequest(request) ?? new Response(null, { status: 404 })
   })
-  await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
-    yield* router.navigate("/tasks")
-    const refused = yield* Effect.exit(router.act(list, "toggle", "/tasks", { id: "2", done: "true" }))
-    expect(Exit.isFailure(refused)).toBe(true)
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", href: "/tasks", data: tasks })
-  }).pipe(Effect.scoped, Effect.provide(browser(Option.some("grace")))))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: app.tree })
+      yield* router.firstScreen
+      yield* router.navigate("/tasks")
+      const refused = yield* Effect.exit(router.act(list, "toggle", "/tasks", { id: "2", done: "true" }))
+      expect(Exit.isFailure(refused)).toBe(true)
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", href: "/tasks", data: tasks })
+    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("grace")))),
+  )
   await entry.dispose()
 })

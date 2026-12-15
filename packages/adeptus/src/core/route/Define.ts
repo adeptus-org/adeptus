@@ -24,7 +24,10 @@ import type { ErasedSpec, Resources, RouteOptions, SourceKind } from "./Spec"
 // A route's declaration made a descriptor: what an address loads and how, with no
 // address of its own, and what it becomes mounted at a path of a tree.
 
-export type NoLoad<T> = Omit<T, "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"> & { readonly load?: never; readonly query?: never }
+export type NoLoad<T> = Omit<
+  T,
+  "load" | "query" | "dataSchema" | "key" | "tags" | "freshness" | "staleTime" | "ssr" | "errorSchema"
+> & { readonly load?: never; readonly query?: never }
 
 const DEFAULT_STALE = /*#__PURE__*/ Duration.seconds(30)
 
@@ -110,7 +113,8 @@ export function descriptor(options: ErasedSpec): AnyRoute {
     Matching.value(source).pipe(
       Matching.when(Predicate.isFunction, (factory) => factory),
       Matching.orElse((layer) => () => layer),
-    ))
+    ),
+  )
   const tags = withGroups(spec.tags ?? (() => []))
   const resources = spec.resources ?? (() => ({}))
   const actionsOf = Object.freeze({ ...(spec.actions ?? (() => ({})))({ action: buildAction }) })
@@ -120,7 +124,7 @@ export function descriptor(options: ErasedSpec): AnyRoute {
   )
   const statusOf = Option.match(Option.fromUndefinedOr(spec.errorStatus), {
     onNone: () => Option.none,
-    onSome: decide => Option.liftNullishOr(({ error }: LoadFailed) => decide(error)),
+    onSome: (decide) => Option.liftNullishOr(({ error }: LoadFailed) => decide(error)),
   })
   const source = Object.freeze(Queries.sourceOf(spec, emptyLoad))
   const keys = Keys.make({ spec, source, owner: () => route })
@@ -132,9 +136,8 @@ export function descriptor(options: ErasedSpec): AnyRoute {
       id,
       descriptor: route,
       dataSchema: spec.dataSchema,
-      transport: spec.ssr && spec.dataSchema
-        ? { success: spec.dataSchema, error: spec.errorSchema ?? Schema.Never }
-        : undefined,
+      transport:
+        spec.ssr && spec.dataSchema ? { success: spec.dataSchema, error: spec.errorSchema ?? Schema.Never } : undefined,
       path,
       params: spec.params,
       decodeSearch: searchDecoder(path, spec.search),

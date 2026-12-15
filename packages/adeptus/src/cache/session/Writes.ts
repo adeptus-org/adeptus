@@ -12,7 +12,7 @@ import type { Entry } from "./State"
 
 type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "epochsOf" | "save">
 
-export const make = /*#__PURE__*/ Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
   const { state, used, entryNow, tell } = entries
@@ -20,7 +20,7 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
 
   /** A child's own inputs belong to the version the parent saw. If a later value
    * replaced it, include the child but never follow the replacement. */
-  const inputsOf = Effect.fnUntraced(function*(reads: ReadonlyMap<string, string>) {
+  const inputsOf = Effect.fnUntraced(function* (reads: ReadonlyMap<string, string>) {
     const inputs = new Map(reads)
     const graph = (yield* Ref.get(state)).builtFrom
     for (const [key, expected] of inputs) {
@@ -33,26 +33,39 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
 
   /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
    * so no snapshot or copy taken before it is current any more. */
-  const revoked = Effect.fnUntraced(function*(name: string, reads = noReads, queries: ReadonlyArray<string> = [], tags: ReadonlyArray<string> = []) {
+  const revoked = Effect.fnUntraced(function* (
+    name: string,
+    reads = noReads,
+    queries: ReadonlyArray<string> = [],
+    tags: ReadonlyArray<string> = [],
+  ) {
     const revision = yield* nextVersion(name)
-    yield* Effect.uninterruptible(Effect.gen(function*() {
-      yield* setVersion(name, revision.token)
-      yield* unstore(name)
-      yield* Ref.update(state, (s) => {
-        // A navigation/visible screen owns these edges until it leaves. Neither
-        // the response value nor its dependency graph is written to disk.
-        const next = withReads(s, name, reads, queries)
-        return touching(withEntry(next, name, (entry) => ({ ...entry, once: true, tags: new Set(tags), held: Option.none() })), [name])
-      })
-      yield* tell(name)
-    }))
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* setVersion(name, revision.token)
+        yield* unstore(name)
+        yield* Ref.update(state, (s) => {
+          // A navigation/visible screen owns these edges until it leaves. Neither
+          // the response value nor its dependency graph is written to disk.
+          const next = withReads(s, name, reads, queries)
+          return touching(
+            withEntry(next, name, (entry) => ({ ...entry, once: true, tags: new Set(tags), held: Option.none() })),
+            [name],
+          )
+        })
+        yield* tell(name)
+      }),
+    )
     return revision
   })
 
   /** Writes a key's value: its version, memory and the storage, as one step. Gives
    * what is held of it. */
-  const write = Effect.fn("Store.write")(function*(
-    name: string, data: unknown, freshUntil: number, usableUntil: number,
+  const write = Effect.fn("Store.write")(function* (
+    name: string,
+    data: unknown,
+    freshUntil: number,
+    usableUntil: number,
     update: (entry: Entry) => Entry = (entry) => entry,
     reads: ReadonlyMap<string, string> = noReads,
   ) {
@@ -65,28 +78,46 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
     // A query tag has no exact revision to check on a cold read. Keep the
     // projection in this session until a local load observes the actual keys.
     const families = Arr.getSomes(Array.from(reads.keys(), queryNameOfTag))
-    const encoded = yield* Option.match(Option.filter(entry.schema, () => entry.storesValue && families.length === 0), {
-      onNone: () => Effect.succeedNone,
-      onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(data)),
-    })
-    return yield* Effect.uninterruptible(Effect.gen(function*() {
-      yield* setVersion(name, token)
-      // Built from the entry as it is now, not as it was before the I/O above: what
-      // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
-      // schema) stays. Tags change only under the lock, so they still are the ones
-      // the stamps and the encoding were made for.
-      const shown = yield* Ref.modify(state, (s) => {
-        const live = update(entryOf(s, name))
-        const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
-        return [held, touching(withEntry(withReads(s, name, reads, families), name, () => holding(live, held)), [name])] as const
-      })
-      if (Option.isSome(encoded)) {
-        yield* durable.save(name, { value: encoded.value, freshUntil, usableUntil, version: token, epochs: stamps, tags: [...entry.tags],
-          ...Bool.match(reads.size > 0, { onTrue: () => ({ reads: [...reads] }), onFalse: () => ({}) }) })
-      }
-      yield* tell(name)
-      return shown
-    }))
+    const encoded = yield* Option.match(
+      Option.filter(entry.schema, () => entry.storesValue && families.length === 0),
+      {
+        onNone: () => Effect.succeedNone,
+        onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(data)),
+      },
+    )
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* setVersion(name, token)
+        // Built from the entry as it is now, not as it was before the I/O above: what
+        // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
+        // schema) stays. Tags change only under the lock, so they still are the ones
+        // the stamps and the encoding were made for.
+        const shown = yield* Ref.modify(state, (s) => {
+          const live = update(entryOf(s, name))
+          const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
+          return [
+            held,
+            touching(
+              withEntry(withReads(s, name, reads, families), name, () => holding(live, held)),
+              [name],
+            ),
+          ] as const
+        })
+        if (Option.isSome(encoded)) {
+          yield* durable.save(name, {
+            value: encoded.value,
+            freshUntil,
+            usableUntil,
+            version: token,
+            epochs: stamps,
+            tags: [...entry.tags],
+            ...Bool.match(reads.size > 0, { onTrue: () => ({ reads: [...reads] }), onFalse: () => ({}) }),
+          })
+        }
+        yield* tell(name)
+        return shown
+      }),
+    )
   })
 
   return { inputsOf, revoked, write }
@@ -94,6 +125,7 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
 
 export type Writes = Effect.Success<typeof make>
 
-export class SessionWrites extends /*#__PURE__*/ Context.Service<SessionWrites, Writes>()("adeptus/cache/SessionWrites") {}
+export class SessionWrites
+  extends /*#__PURE__*/ Context.Service<SessionWrites, Writes>()("adeptus/cache/SessionWrites") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(SessionWrites, make)

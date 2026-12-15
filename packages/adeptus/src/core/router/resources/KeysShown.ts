@@ -25,7 +25,7 @@ export interface Keys {
   readonly visibleKey: (key: string) => boolean
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now } = yield* ScreenState
   const { boundKeys } = yield* Owners
   const parts = (): ReadonlyArray<Part> => {
@@ -34,11 +34,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   }
   const keysOf = (part: Part) => [part.key, ...boundKeys(part)]
   /** What each part on screen shows now. */
-  const shownNow = (): ReadonlyArray<Shown> => parts().map((part) => ({ match: matchOf(part), keys: new Set(keysOf(part)) }))
+  const shownNow = (): ReadonlyArray<Shown> =>
+    parts().map((part) => ({ match: matchOf(part), keys: new Set(keysOf(part)) }))
   /** Every key the screen shows now. */
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */
-  const visibleKey = (key: string) => parts().some((part) => keysOf(part).some(visible => visible === key))
+  const visibleKey = (key: string) => parts().some((part) => keysOf(part).some((visible) => visible === key))
   return KeysShown.of({ shownNow, visibleKeys, visibleKey })
 })
 

@@ -10,7 +10,7 @@ import type { ResourceStart, Started } from "../../src/core/router/resources/Res
 import type { ResourceRevalidation } from "../../src/core/router/resources/ResourceRevalidation"
 import type { RefreshRead } from "../../src/core/router/resources/RefreshReads"
 
-type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 type Screens = ScreenState["Service"]
 // @ts-expect-error the drawers are subscribed to, not handed out
@@ -19,7 +19,10 @@ export type Drawers = Screens["drawers"]
 export type StateRef = Screens["ref"]
 // @ts-expect-error which navigation took the screen is claimed, not set
 export type Shown = Screens["shown"]
-export const claims: Same<Screens["claimScreen"], (navigation: Parameters<Screens["claimScreen"]>[0]) => Effect.Effect<boolean>> = true
+export const claims: Same<
+  Screens["claimScreen"],
+  (navigation: Parameters<Screens["claimScreen"]>[0]) => Effect.Effect<boolean>
+> = true
 
 // @ts-expect-error a new session is followed, not written into a cell
 export type Generations = Lifetimes["Service"]["generations"]

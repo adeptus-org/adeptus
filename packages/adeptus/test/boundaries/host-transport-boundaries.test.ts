@@ -7,7 +7,9 @@ import { filesIn, localDependenciesOf, src } from "../support/boundaries"
 it("keeps the Vite plugin out of the production hosts and the server", () => {
   const hosts = ["node", "worker", "server", "host"].flatMap((dir) => filesIn(join(src, dir)))
   const intoVite = hosts.flatMap((file) =>
-    localDependenciesOf(file).filter((dependency) => relative(src, dependency).startsWith("vite/"))
-      .map((dependency) => relative(src, file) + " -> " + relative(src, dependency)))
+    localDependenciesOf(file)
+      .filter((dependency) => relative(src, dependency).startsWith("vite/"))
+      .map((dependency) => relative(src, file) + " -> " + relative(src, dependency)),
+  )
   expect(intoVite).toEqual([])
 })

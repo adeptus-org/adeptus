@@ -9,7 +9,7 @@ const selected = {
   detail: '[data-testid="detail"] dd',
   catalog: '[data-testid="catalog"] a.pair',
   trades: '[data-testid="trades"][data-state="Ready"] [data-trade-id]',
-  hydrated: 'html[data-app-ready]',
+  hydrated: "html[data-app-ready]",
 }
 
 // Install before parsing HTML. Timestamp the first visible matching DOM, including
@@ -36,10 +36,15 @@ function watch(selectors) {
 async function bounded(promise, message) {
   let timer
   try {
-    return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), 8000)
-    })])
-  } finally { clearTimeout(timer) }
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), 8000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function pageFor(browser, options = {}, measure = true) {
@@ -66,8 +71,9 @@ export async function sample(browser, site, fixture) {
     const m = await marks(first, ["detail", "trades", "hydrated"])
     await first.waitForLoadState("load")
     const network = await first.evaluate(() => {
-      const js = performance.getEntriesByType("resource").filter((r) =>
-        /javascript/i.test(r.contentType) || /\.[cm]?js$/.test(new URL(r.name).pathname))
+      const js = performance
+        .getEntriesByType("resource")
+        .filter((r) => /javascript/i.test(r.contentType) || /\.[cm]?js$/.test(new URL(r.name).pathname))
       return {
         ttfbMs: performance.getEntriesByType("navigation")[0].responseStart,
         scriptResponses: js.length,
@@ -76,8 +82,16 @@ export async function sample(browser, site, fixture) {
     })
     assert.ok(m.trades >= m.detail)
     assert.match(await first.getByTestId("detail").innerText(), /BTC-USD/)
-    direct = { ...network, directDetailMs: m.detail, directTradesMs: m.trades, hydratedMs: m.hydrated, directReads: counts(fixture, start) }
-  } finally { await first.close() }
+    direct = {
+      ...network,
+      directDetailMs: m.detail,
+      directTradesMs: m.trades,
+      hydratedMs: m.hydrated,
+      directReads: counts(fixture, start),
+    }
+  } finally {
+    await first.close()
+  }
 
   const page = await pageFor(browser)
   try {
@@ -85,18 +99,34 @@ export async function sample(browser, site, fixture) {
     await marks(page, ["catalog", "hydrated"])
     const start = fixture.log.length
     const anchor = page.locator(`a[href="${detail}"]`).first()
-    await anchor.evaluate((a) => { window.qaStart(); window.qaDocument = true; a.click() })
+    await anchor.evaluate((a) => {
+      window.qaStart()
+      window.qaDocument = true
+      a.click()
+    })
     const m = await marks(page, ["detail", "trades"])
     assert.equal(await page.evaluate(() => window.qaDocument), true, "same-document navigation")
     const clickReads = counts(fixture, start)
     const backStart = fixture.log.length
-    await page.evaluate(() => { window.qaStart(); history.back() })
+    await page.evaluate(() => {
+      window.qaStart()
+      history.back()
+    })
     const back = await marks(page, ["catalog"])
     assert.equal(new URL(page.url()).pathname.replace(/\/$/, ""), "/public-demo")
     assert.equal(await page.getByTestId("catalog").isVisible(), true)
     assert.equal(await page.evaluate(() => window.qaDocument), true, "back uses the same performance clock")
-    return { ...direct, clickDetailMs: m.detail, clickTradesMs: m.trades, backCatalogMs: back.catalog, clickReads, backReads: counts(fixture, backStart) }
-  } finally { await page.close() }
+    return {
+      ...direct,
+      clickDetailMs: m.detail,
+      clickTradesMs: m.trades,
+      backCatalogMs: back.catalog,
+      clickReads,
+      backReads: counts(fixture, backStart),
+    }
+  } finally {
+    await page.close()
+  }
 }
 
 // Same input, route and observable checks for each adapter. HTTP status / whether
@@ -110,7 +140,18 @@ export async function contracts(browser, site, fixture, { only, observeHydration
       const observed = await run(page)
       results.push({ id, status: id === "revisit-after-expiry" ? "observation" : "pass", observed })
     } catch (error) {
-      results.push({ id, status: "fail", error: String(error), url: page.url(), screen: (await page.locator("body").innerText().catch(() => "")).slice(0, 350) })
+      results.push({
+        id,
+        status: "fail",
+        error: String(error),
+        url: page.url(),
+        screen: (
+          await page
+            .locator("body")
+            .innerText()
+            .catch(() => "")
+        ).slice(0, 350),
+      })
     } finally {
       fixture.faults.clear()
       await page.close()
@@ -142,13 +183,16 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     fixture.faults.set("trades", 503)
     const response = await page.goto(site + detail)
     await page.getByTestId("detail").waitFor()
-    await page.locator('[data-testid=trades][data-state=Failed]').waitFor()
+    await page.locator("[data-testid=trades][data-state=Failed]").waitFor()
     await page.locator(selected.hydrated).waitFor({ state: "attached" })
     fixture.faults.clear()
     await page.getByRole("button", { name: "Refresh quote" }).click({ noWaitAfter: true })
     // A native POST can be cancelled by the router after its action was claimed.
     // Observe the view directly: the protocol's pending navigation may outlive it.
-    await page.waitForFunction((selector) => !!document.querySelector(selector)?.getClientRects().length, selected.trades)
+    await page.waitForFunction(
+      (selector) => !!document.querySelector(selector)?.getClientRects().length,
+      selected.trades,
+    )
     assert.equal(new URL(page.url()).pathname, detail)
     return { http: response.status(), recovered: true }
   })
@@ -161,18 +205,26 @@ export async function contracts(browser, site, fixture, { only, observeHydration
       // Poll from the test process to observe the same document throughout.
       let mounted = false
       for (let i = 0; i < 200; i++) {
-        mounted = await page.evaluate(() => document.documentElement.hasAttribute("data-app-ready") &&
-          !!document.querySelector('[data-testid=detail] dd')?.textContent)
+        mounted = await page.evaluate(
+          () =>
+            document.documentElement.hasAttribute("data-app-ready") &&
+            !!document.querySelector("[data-testid=detail] dd")?.textContent,
+        )
         if (mounted) break
         await delay(35)
       }
       assert.ok(mounted, "critical view should hydrate while trades are held")
-      assert.equal(await page.locator('[data-testid=trades][data-state=Loading]').isVisible(), true)
+      assert.equal(await page.locator("[data-testid=trades][data-state=Loading]").isVisible(), true)
       // Prove a link works before the HTTP response is allowed to finish.
-      await page.evaluate(() => { window.qaIdentity = 1; document.querySelector('a[href="/public-demo/"]').click() })
+      await page.evaluate(() => {
+        window.qaIdentity = 1
+        document.querySelector('a[href="/public-demo/"]').click()
+      })
       await page.getByTestId("catalog").waitFor()
       assert.equal(await page.evaluate(() => window.qaIdentity), 1)
-    } finally { held.release() }
+    } finally {
+      held.release()
+    }
     return { interactiveWithPendingTrades: true }
   })
   await scenario("superseded-click", async (page) => {
@@ -180,7 +232,8 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     const finished = Promise.withResolvers()
     const settleFirst = (request) => {
       const url = new URL(request.url())
-      const priceQuery = url.pathname === catalog + "_data/detail" && JSON.parse(url.searchParams.get("args"))?.id === "BTC-USD"
+      const priceQuery =
+        url.pathname === catalog + "_data/detail" && JSON.parse(url.searchParams.get("args"))?.id === "BTC-USD"
       if (url.pathname === detail || url.pathname === "/products/BTC-USD/stats" || priceQuery) finished.resolve()
     }
     page.on("requestfinished", settleFirst)
@@ -188,7 +241,10 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     try {
       await page.goto(site + catalog)
       await marks(page, ["catalog", "hydrated"])
-      await page.locator(`a[href="${detail}"]`).first().evaluate((a) => a.click())
+      await page
+        .locator(`a[href="${detail}"]`)
+        .first()
+        .evaluate((a) => a.click())
       await bounded(held.entered, "BTC stats did not start")
       const eth = detail.replace("BTC", "ETH")
       // Playwright's locator may await the held navigation. The originating
@@ -202,14 +258,19 @@ export async function contracts(browser, site, fixture, { only, observeHydration
       assert.equal(new URL(page.url()).pathname, eth)
       assert.equal(await page.getByRole("heading", { name: "ETH-USD", exact: true }).isVisible(), true)
       return { winner: "ETH-USD" }
-    } finally { held.release() }
+    } finally {
+      held.release()
+    }
   })
   await scenario("revisit-after-expiry", async (page) => {
-    const priceSeen = () => page.locator('[data-testid=detail] dd').first().textContent()
+    const priceSeen = () => page.locator("[data-testid=detail] dd").first().textContent()
     try {
       await page.goto(site + catalog)
       await marks(page, ["catalog", "hydrated"])
-      await page.locator(`a[href="${detail}"]`).first().evaluate((a) => a.click())
+      await page
+        .locator(`a[href="${detail}"]`)
+        .first()
+        .evaluate((a) => a.click())
       await page.locator(selected.trades).first().waitFor()
       const before = await priceSeen()
       await page.evaluate(() => history.back())
@@ -221,11 +282,20 @@ export async function contracts(browser, site, fixture, { only, observeHydration
       await page.evaluate(() => history.forward())
       await page.getByTestId("detail").waitFor()
       const firstVisible = await priceSeen()
-      const updated = await page.waitForFunction(() =>
-        document.querySelector('[data-testid=detail] dd')?.textContent.includes("888"), undefined, { timeout: 1800 },
-      ).then(() => true, () => false)
+      const updated = await page
+        .waitForFunction(
+          () => document.querySelector("[data-testid=detail] dd")?.textContent.includes("888"),
+          undefined,
+          { timeout: 1800 },
+        )
+        .then(
+          () => true,
+          () => false,
+        )
       return { before, firstVisible, updatedWithin1800ms: updated, reads: counts(fixture, start) }
-    } finally { fixture.price("101.23") }
+    } finally {
+      fixture.price("101.23")
+    }
   })
   await scenario("invalid-address", async (page) => {
     const start = fixture.log.length
@@ -249,54 +319,83 @@ export async function contracts(browser, site, fixture, { only, observeHydration
     try {
       await page.goto(site + catalog)
       await marks(page, ["catalog", "hydrated"])
-      await page.locator(`a[href="${detail}"]`).first().evaluate((a) => a.click())
+      await page
+        .locator(`a[href="${detail}"]`)
+        .first()
+        .evaluate((a) => a.click())
       await page.waitForFunction(() =>
-        document.querySelector('[data-testid=detail], [data-testid=route-error], [data-testid=link-feedback][data-state=Failed]'))
-      const clientLinkWorked = await page.evaluate(() => !!document.querySelector('[data-testid=detail]'))
+        document.querySelector(
+          "[data-testid=detail], [data-testid=route-error], [data-testid=link-feedback][data-state=Failed]",
+        ),
+      )
+      const clientLinkWorked = await page.evaluate(() => !!document.querySelector("[data-testid=detail]"))
       assert.equal(clientLinkWorked, true, "a cold link from the catalog must work without provider CORS")
       const response = await page.goto(site + detail)
       assert.equal(response.status(), 200)
       await page.getByTestId("detail").waitFor()
       return { clientLinkWorked, directSsrWorked: true }
-    } finally { fixture.cors(true) }
+    } finally {
+      fixture.cors(true)
+    }
   })
-  await scenario("ssr-without-js", async (page) => {
-    await page.goto(site + detail)
-    const heading = page.getByRole("heading", { name: "BTC-USD", exact: true })
-    assert.equal(await heading.isVisible(), true)
-    const rows = await page.locator("[data-trade-id]:visible").count()
-    await page.locator('a[href="/public-demo/"]').first().click()
-    await page.getByTestId("catalog").waitFor()
-    return { critical: true, visibleTrades: rows, documentLink: true }
-  }, { javaScriptEnabled: false })
+  await scenario(
+    "ssr-without-js",
+    async (page) => {
+      await page.goto(site + detail)
+      const heading = page.getByRole("heading", { name: "BTC-USD", exact: true })
+      assert.equal(await heading.isVisible(), true)
+      const rows = await page.locator("[data-trade-id]:visible").count()
+      await page.locator('a[href="/public-demo/"]').first().click()
+      await page.getByTestId("catalog").waitFor()
+      return { critical: true, visibleTrades: rows, documentLink: true }
+    },
+    { javaScriptEnabled: false },
+  )
   await scenario("without-navigation-api", async (page) => {
-    await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }))
+    await page.addInitScript(() =>
+      Object.defineProperty(window, "navigation", { value: undefined, configurable: true }),
+    )
     await page.goto(site + catalog)
-    await page.waitForFunction(() => document.documentElement.hasAttribute("data-app-ready") ||
-      document.documentElement.dataset.appMode === "document")
+    await page.waitForFunction(
+      () =>
+        document.documentElement.hasAttribute("data-app-ready") ||
+        document.documentElement.dataset.appMode === "document",
+    )
     assert.equal(await page.getByTestId("catalog").isVisible(), true)
-    await page.evaluate(() => { window.qaIdentity = 1 })
+    await page.evaluate(() => {
+      window.qaIdentity = 1
+    })
     await page.locator(`a[href="${detail}"]`).first().click()
     await page.getByTestId("detail").waitFor()
     return { sameDocument: await page.evaluate(() => window.qaIdentity === 1), detail: true }
   })
   await scenario("websocket-lifetime", async (page) => {
-    let subscriptions = 0, closures = 0
-    await page.routeWebSocket((u) => u.origin === feed, (socket) => {
-      socket.onClose(() => { closures++ })
-      socket.onMessage((frame) => {
-        assert.deepEqual(JSON.parse(frame).product_ids, ["BTC-USD"])
-        subscriptions++
-        for (const [id, market] of [[29, "SOL-USD"], [30, "BTC-USD"], [31, "BTC-USD"]]) {
-          socket.send(JSON.stringify({ ...trade(id), type: "ticker", product_id: market }))
-        }
-      })
-    })
+    let subscriptions = 0,
+      closures = 0
+    await page.routeWebSocket(
+      (u) => u.origin === feed,
+      (socket) => {
+        socket.onClose(() => {
+          closures++
+        })
+        socket.onMessage((frame) => {
+          assert.deepEqual(JSON.parse(frame).product_ids, ["BTC-USD"])
+          subscriptions++
+          for (const [id, market] of [
+            [29, "SOL-USD"],
+            [30, "BTC-USD"],
+            [31, "BTC-USD"],
+          ]) {
+            socket.send(JSON.stringify({ ...trade(id), type: "ticker", product_id: market }))
+          }
+        })
+      },
+    )
     await page.goto(site + live)
     await page.locator('[data-testid=live][data-count="2"]').waitFor()
     assert.equal(await page.locator('[data-trade-id="29"]').count(), 0)
     await page.getByRole("button", { name: "Stop" }).click()
-    await page.locator('[data-testid=live][data-state=paused]').waitFor()
+    await page.locator("[data-testid=live][data-state=paused]").waitFor()
     await page.getByRole("button", { name: "Reconnect" }).click()
     await page.locator('[data-testid=live][data-count="2"]').waitFor()
     await page.locator(`a[href="${detail}"]`).first().click({ noWaitAfter: true })

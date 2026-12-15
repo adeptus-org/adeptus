@@ -32,7 +32,7 @@ export const unsupportedBrowser =
 /** What the browser's console says in development of a page the server could not draw. */
 export const undrawnWarning =
   "Adeptus: the server could not draw this page, so its HTML has an empty outlet until this script runs. " +
-  "The dev server's terminal says why (\"The view could not be drawn on the server\"): often an element a template refuses, such as <iframe>; use Page.ref for an embed."
+  'The dev server\'s terminal says why ("The view could not be drawn on the server"): often an element a template refuses, such as <iframe>; use Page.ref for an embed.'
 
 /** Where a development reload keeps the scroll position it found. */
 export const reloadScrollKey = "adeptus:reload-scroll"
@@ -49,7 +49,7 @@ const transport = queries?.length ? Query.client(queries) : undefined
 const mounted = start(app, {
   root: "#view",
   hydrate: ${hydrate},
-  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot, actionTimings: ' + actionTimings + '}),' : ""}
+  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot, actionTimings: ' + actionTimings + "})," : ""}
   ...options,
   provide: provide && transport ? Layer.provideMerge(provide, transport) : provide ?? transport,
 })
@@ -111,7 +111,13 @@ if (import.meta.hot) {
 `
 
 /** `actionTimings`: a form that asks is answered with its stages' timings, on the dev server alone. */
-export const serverModule = (nonce: boolean, staticSite: boolean, inferPaths: boolean, everyForm: boolean, actionTimings: boolean) => `
+export const serverModule = (
+  nonce: boolean,
+  staticSite: boolean,
+  inferPaths: boolean,
+  everyForm: boolean,
+  actionTimings: boolean,
+) => `
 ${application}
 import { createServerEntry } from "@adeptus/core/server"
 ${staticSite ? 'import { addressRenderIds, RenderIds } from "@adeptus/core/internal"\nimport { Layer } from "effect"' : ""}
@@ -127,7 +133,9 @@ const entry = createServerEntry(app, {
   ) : undefined,
 })
 export const { render, handleRequest, apiPrefixes, dispose, pages, revalidate } = entry
-${inferPaths ? `
+${
+  inferPaths
+    ? `
 function paths(routes) {
   return routes.flatMap(route => {
     if (route.role === "Layout") return paths(route.children)
@@ -139,7 +147,9 @@ function paths(routes) {
 }
 const listed = pagePaths ?? paths(app.tree.mounted)
 export { listed as pagePaths }
-` : ""}
+`
+    : ""
+}
 `
 
 export function shell(client: string | undefined, style: boolean, streaming: boolean) {

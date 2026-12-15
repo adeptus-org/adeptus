@@ -15,8 +15,12 @@ it("tells its prefix, and several mounts answer and release as one", async () =>
   expect(lab.apiPrefixes).toEqual(["/lab-api"])
   const both = mounts(lab, mount("/_data", api("data", released)))
   expect(both.apiPrefixes).toEqual(["/lab-api", "/_data"])
-  expect(await both.handleRequest(new Request("https://app.test/_data/x"))?.then((response) => response.text())).toBe("data")
-  expect(await both.handleRequest(new Request("https://app.test/lab-api/y"))?.then((response) => response.text())).toBe("lab")
+  expect(await both.handleRequest(new Request("https://app.test/_data/x"))?.then((response) => response.text())).toBe(
+    "data",
+  )
+  expect(await both.handleRequest(new Request("https://app.test/lab-api/y"))?.then((response) => response.text())).toBe(
+    "lab",
+  )
   expect(both.handleRequest(new Request("https://app.test/docs"))).toBeUndefined()
   await both.dispose()
   expect(released.toSorted()).toEqual(["data", "lab"])

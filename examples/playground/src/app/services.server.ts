@@ -27,8 +27,13 @@ type AppState = ReturnType<WebRouter.Of<typeof app>["snapshot"]>
 /** A project the server does not have is a 404; any other screen, the router's own status. */
 export const statusForScreen = (state: AppState): Option.Option<number> =>
   Option.as(
-    Option.liftPredicate(state.screen, (screen) =>
-      screen._tag === "Failed" && screen.error._tag === "LoadFailed" &&
-      screen.error.error._tag === "ProjectFailure" && screen.error.error.presentation === "destination"),
+    Option.liftPredicate(
+      state.screen,
+      (screen) =>
+        screen._tag === "Failed" &&
+        screen.error._tag === "LoadFailed" &&
+        screen.error.error._tag === "ProjectFailure" &&
+        screen.error.error.presentation === "destination",
+    ),
     404,
   )

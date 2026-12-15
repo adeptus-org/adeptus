@@ -23,7 +23,8 @@ const notices = rendererViews<Notice>("adeptus/defaults")
  * @category Views
  */
 export const notFound = notices.view<NotFoundProps>(() => ({
-  title: "Page not found", message: "No route matches this address.",
+  title: "Page not found",
+  message: "No route matches this address.",
 }))
 // The router's own errors say what went wrong in words it wrote. A loader's error
 // can carry what only the server should see (a URL with its key, a query), so the
@@ -43,7 +44,10 @@ const failureMessage = /*#__PURE__*/ Match.type<ErrorViewProps<unknown>["error"]
  * @category Views
  */
 export const errorView = notices.view<ErrorViewProps<unknown>>(({ error, retry }) => ({
-  title: "This page could not be opened", role: "alert", message: failureMessage(error), retry,
+  title: "This page could not be opened",
+  role: "alert",
+  message: failureMessage(error),
+  retry,
 }))
 /** The router's loading screen: a busy "Loading…" status.
  *
@@ -76,10 +80,13 @@ const lines = (notice: Notice) => {
 }
 
 const write = (notice: Notice, target: ServerViewTarget) => {
-  const attrs = (values: Attributes) => Object.entries(values)
-    .map(([key, value]) => ` ${key}="${escapeAttribute(value)}"`).join("")
-  const body = lines(notice).map(({ tag, attrs: values, text }) =>
-    `<${tag}${attrs(values)}>${escapeText(text)}</${tag}>`).join("")
+  const attrs = (values: Attributes) =>
+    Object.entries(values)
+      .map(([key, value]) => ` ${key}="${escapeAttribute(value)}"`)
+      .join("")
+  const body = lines(notice)
+    .map(({ tag, attrs: values, text }) => `<${tag}${attrs(values)}>${escapeText(text)}</${tag}>`)
+    .join("")
   return {
     html: `<section${attrs({ ...attributes(notice), ...rootAttributes(target) })}>${body}</section>`,
     regions: [],
@@ -87,8 +94,10 @@ const write = (notice: Notice, target: ServerViewTarget) => {
 }
 
 const mount = (notice: Notice, { document, signal }: ViewTools, adopt: Option.Option<Element>) => {
-  const root = Option.getOrElse(Option.filter(adopt, (root) => root.localName === "section"),
-    () => document.createElement("section"))
+  const root = Option.getOrElse(
+    Option.filter(adopt, (root) => root.localName === "section"),
+    () => document.createElement("section"),
+  )
   for (const name of ["role", "aria-busy"]) root.removeAttribute(name)
   for (const [key, value] of Object.entries(attributes(notice))) root.setAttribute(key, value)
   let index = 0
@@ -109,12 +118,14 @@ const mount = (notice: Notice, { document, signal }: ViewTools, adopt: Option.Op
 
 /** Select by membership, never by the renderer's public family name. */
 export const withDefaults = (renderer: ViewRendererShape): ViewRendererShape => ({
-  mount: (view, props, adopt) => Option.match(notices.get(view, props), {
-    onNone: () => renderer.mount(view, props, adopt),
-    onSome: (notice) => mount(notice, props, adopt),
-  }),
-  render: (view, input, target) => Option.match(notices.get(view, input), {
-    onNone: () => renderer.render(view, input, target),
-    onSome: (notice) => Effect.succeedSome(write(notice, target)),
-  }),
+  mount: (view, props, adopt) =>
+    Option.match(notices.get(view, props), {
+      onNone: () => renderer.mount(view, props, adopt),
+      onSome: (notice) => mount(notice, props, adopt),
+    }),
+  render: (view, input, target) =>
+    Option.match(notices.get(view, input), {
+      onNone: () => renderer.render(view, input, target),
+      onSome: (notice) => Effect.succeedSome(write(notice, target)),
+    }),
 })

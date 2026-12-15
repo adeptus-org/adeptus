@@ -71,7 +71,10 @@ describe("devtools live component, ref, and region inspection", () => {
           ),
       )
 
-      const resourceSource = { name: "owner", state: { _tag: "Ready", value: "Alice" } as ResourceState<unknown, unknown> }
+      const resourceSource = {
+        name: "owner",
+        state: { _tag: "Ready", value: "Alice" } as ResourceState<unknown, unknown>,
+      }
       const regionNode = new Region(
         {},
         resourceSource,
@@ -84,7 +87,10 @@ describe("devtools live component, ref, and region inspection", () => {
         false,
       )
 
-      const rootTemplate = { ...ui.el("main", {}, Badge(ui, { title: "Atlas", highlighted: false }), regionNode), resources: new Set([resourceSource]) }
+      const rootTemplate = {
+        ...ui.el("main", {}, Badge(ui, { title: "Atlas", highlighted: false }), regionNode),
+        resources: new Set([resourceSource]),
+      }
 
       const described = Result.getOrThrow(
         Template.describe(rootTemplate, { inspecting: true, render: Option.none(), prefix: "t", cache: Option.none() }),
@@ -177,26 +183,38 @@ it("isolates nested inspectors sharing the same route id and cleans only the clo
   document.body.append(outer)
   const fields = {
     routeId: "home",
-    getData: () => null, getOriginalData: () => null, hasDataOverride: () => false,
-    setData: () => {}, resetData: () => {}, getParams: () => ({}), getSearch: () => ({}), redraw: () => {},
+    getData: () => null,
+    getOriginalData: () => null,
+    hasDataOverride: () => false,
+    setData: () => {},
+    resetData: () => {},
+    getParams: () => ({}),
+    getSearch: () => ({}),
+    redraw: () => {},
   }
   try {
-    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const host = yield* scopedInspection
-      const a = host.registerTemplate(outer, fields)
-      const guest = yield* Effect.scoped(Effect.gen(function*() {
-        const child = yield* scopedInspection
-        const b = child.registerTemplate(inner, fields)
-        expect(Option.getOrThrow(child.findTemplateByRouteId("home"))).toBe(b)
-        expect(Option.getOrThrow(host.findTemplateByRouteId("home"))).toBe(a)
-        expect(Option.getOrThrow(host.inspectElement(outer, inner).template)).toBe(a)
-        expect(Option.isNone(child.getTemplateById(a.id))).toBe(true)
-        expect(Option.isNone(host.getTemplateById(b.id))).toBe(true)
-        return child
-      }))
-      expect(guest.listMountedTemplates()).toEqual([])
-      expect(host.listMountedTemplates()).toEqual([a])
-    })))
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* scopedInspection
+          const a = host.registerTemplate(outer, fields)
+          const guest = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const child = yield* scopedInspection
+              const b = child.registerTemplate(inner, fields)
+              expect(Option.getOrThrow(child.findTemplateByRouteId("home"))).toBe(b)
+              expect(Option.getOrThrow(host.findTemplateByRouteId("home"))).toBe(a)
+              expect(Option.getOrThrow(host.inspectElement(outer, inner).template)).toBe(a)
+              expect(Option.isNone(child.getTemplateById(a.id))).toBe(true)
+              expect(Option.isNone(host.getTemplateById(b.id))).toBe(true)
+              return child
+            }),
+          )
+          expect(guest.listMountedTemplates()).toEqual([])
+          expect(host.listMountedTemplates()).toEqual([a])
+        }),
+      ),
+    )
   } finally {
     outer.remove()
   }
@@ -209,17 +227,35 @@ it("drops stale handles when a template reuses a former component and ref's DOM 
   const services = Context.make(Counter, { count }).pipe(Context.merge(inspectionContext(inspection)))
   const tools = makeTools(services, controller.signal)
   const mounts: Array<AbortSignal> = []
-  const track = Template.ref<HTMLElement>()((_el, _tools, signal) => Effect.sync(() => { mounts.push(signal) }))
+  const track = Template.ref<HTMLElement>()((_el, _tools, signal) =>
+    Effect.sync(() => {
+      mounts.push(signal)
+    }),
+  )
   const Badge = Template.component(
     { uses: { counter: Counter }, follows: ({ counter }) => ({ count: counter.count }) },
     (_props, _services, ui, now) => ui.el("section", { ref: track() }, String(now.count)),
   )
   const route = Route.define({ id: "counter", load: () => Effect.succeed(true) })
-  const view = Template.template(route, ({ data }, ui) => data ? Badge(ui, {}) : ui.el("section", {}, "plain"))
-  const describe = (data: boolean) => Result.getOrThrow(Template.describe(view.describe({
-    data, params: {}, resources: {}, search: {}, url: tools.url, href: tools.href, services,
-    under: { href: "/", routeId: route.id, params: {} }, routeId: route.id, dataKey: route.cacheKey({ params: {}, url: tools.url }),
-  }), { inspecting: true, render: Option.none(), prefix: "test", cache: Option.none() })).node
+  const view = Template.template(route, ({ data }, ui) => (data ? Badge(ui, {}) : ui.el("section", {}, "plain")))
+  const describe = (data: boolean) =>
+    Result.getOrThrow(
+      Template.describe(
+        view.describe({
+          data,
+          params: {},
+          resources: {},
+          search: {},
+          url: tools.url,
+          href: tools.href,
+          services,
+          under: { href: "/", routeId: route.id, params: {} },
+          routeId: route.id,
+          dataKey: route.cacheKey({ params: {}, url: tools.url }),
+        }),
+        { inspecting: true, render: Option.none(), prefix: "test", cache: Option.none() },
+      ),
+    ).node
   const mounted = mountDescription(tools, Option.none(), describe(true))
   document.body.append(mounted.root)
   const root = document.body.lastElementChild!
@@ -264,7 +300,14 @@ it("carries what an inspector reads on the description, and nothing when none in
   )
   const root = (inspecting: boolean) => {
     const ui = Template.uiIn(inspecting ? Context.merge(services, inspectionContext(makeInspection())) : services)
-    return Result.getOrThrow(Template.describe(ui.el("p", {}, Badge(ui, {})), { inspecting, render: Option.none(), prefix: "", cache: Option.none() })).node
+    return Result.getOrThrow(
+      Template.describe(ui.el("p", {}, Badge(ui, {})), {
+        inspecting,
+        render: Option.none(),
+        prefix: "",
+        cache: Option.none(),
+      }),
+    ).node
   }
   const inspected = root(true).children[0]
   expect(inspected?._tag === "Element" && inspected.inspected?.component?.name).toBe("Badge")

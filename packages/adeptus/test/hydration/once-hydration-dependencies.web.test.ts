@@ -13,7 +13,9 @@ import { memoryCache } from "../support/defaults"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
-const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
+const shell = DocumentShell.layer(
+  '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>',
+)
 const href = "https://fixture.test/"
 
 for (const exposure of ["private", "layout", "resource"] as const) {
@@ -26,37 +28,55 @@ for (const exposure of ["private", "layout", "resource"] as const) {
     const source = Query.define("once/projection/input", {
       args: { id: Schema.String },
       success: Schema.Struct({ price: Schema.Number, note: Schema.String }),
-      staleTime: "1 hour", fetch: () => Effect.sync(() => {
-        childLoads++
-        return { price: 10, note: "server-only input value" }
-      }),
+      staleTime: "1 hour",
+      fetch: () =>
+        Effect.sync(() => {
+          childLoads++
+          return { price: 10, note: "server-only input value" }
+        }),
     })
     const price = Query.define("once/projection/price", {
-      success: Schema.Number, staleTime: "1 hour", fetch: () => Effect.map(Effect.orDie(source.get(selected)), data => data.price),
+      success: Schema.Number,
+      staleTime: "1 hour",
+      fetch: () => Effect.map(Effect.orDie(source.get(selected)), (data) => data.price),
     })
     const projected = Query.define("once/projection/result", {
-      success: Schema.Number, freshness: "http", fetch: (_, { respond }) => Effect.gen(function*() {
-        projections++
-        respond(new Headers({ "cache-control": "no-store" }))
-        return exposure === "private"
-          ? yield* Effect.orDie(price.get({}))
-          : (yield* Effect.orDie(source.get(selected))).price
-      }),
+      success: Schema.Number,
+      freshness: "http",
+      fetch: (_, { respond }) =>
+        Effect.gen(function* () {
+          projections++
+          respond(new Headers({ "cache-control": "no-store" }))
+          return exposure === "private"
+            ? yield* Effect.orDie(price.get({}))
+            : (yield* Effect.orDie(source.get(selected))).price
+        }),
     })
     const page = Route.define({
-      id: "product", query: () => Route.query(projected, {}),
+      id: "product",
+      query: () => Route.query(projected, {}),
       ...(exposure === "resource" ? { resources: () => ({ information: Route.query(source, selected) }) } : {}),
     })
     const neutral = Query.define("once/projection/layout", {
-      args: { id: Schema.String }, success: source.success,
-      staleTime: "1 hour", fetch: () => Effect.succeed({ price: 0, note: "Layout" }),
+      args: { id: Schema.String },
+      success: source.success,
+      staleTime: "1 hour",
+      fetch: () => Effect.succeed({ price: 0, note: "Layout" }),
     })
     const layout = Route.define({
-      id: "layout", query: () => Route.query(exposure === "layout" ? source : neutral, exposure === "layout" ? selected : { id: "public-layout" }),
+      id: "layout",
+      query: () =>
+        Route.query(
+          exposure === "layout" ? source : neutral,
+          exposure === "layout" ? selected : { id: "public-layout" },
+        ),
     })
     const away = Route.define({ id: "away", load: () => Effect.succeed("Away") })
     const site = WebRouter.define({
-      router: routerOf([{ path: "/", layout, index: page }, { path: "/away", route: away }]),
+      router: routerOf([
+        { path: "/", layout, index: page },
+        { path: "/away", route: away },
+      ]),
       pages: {
         layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
         product: { views: { ready: Page.template(page, (props, ui) => ui.el("h1", {}, props.data)) } },
@@ -67,27 +87,37 @@ for (const exposure of ["private", "layout", "resource"] as const) {
     const response = await Effect.runPromise(Effect.provide(handle(new Request(href)), headless))
     const html = await response.text()
     document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML
-    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(document.querySelector("#router-state")?.textContent)
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(
+      document.querySelector("#router-state")?.textContent,
+    )
     const selectedKey = await Effect.runPromise(source.keyOfEffect(selected))
     const siblingKey = await Effect.runPromise(source.keyOfEffect(sibling))
     const parentKey = await Effect.runPromise(projected.keyOfEffect({}))
-    expect(payload.initialData?.[0]?.observes).toEqual(disclosed ? { keys: [selectedKey] } : { queries: [price.definition.name, source.definition.name] })
+    expect(payload.initialData?.[0]?.observes).toEqual(
+      disclosed ? { keys: [selectedKey] } : { queries: [price.definition.name, source.definition.name] },
+    )
     if (!disclosed) {
       expect(html).not.toContain(selected.id)
       expect(html).not.toContain("server-only input value")
     }
     expect(projections).toBe(1)
     const original = document.querySelector("h1")
-    const mounted = await start(site, { root: "#view", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href) })
+    const mounted = await start(site, {
+      root: "#view",
+      hydrate: true,
+      cache: Caches.memory,
+      navigation: Navigation.layerMemory(href),
+    })
     try {
       expect(document.querySelector("h1")).toBe(original)
       expect(original?.textContent).toBe("10")
       expect(projections).toBe(1)
       const store = mounted.router.store
       const version = () => Effect.runPromise(store.version(parentKey))
-      const write = (key: string, price: number) => Effect.runPromise(
-        store.adopt(key, { price, note: "client" }, { lifetime: { freshFor: 60_000, usableFor: null } }),
-      )
+      const write = (key: string, price: number) =>
+        Effect.runPromise(
+          store.adopt(key, { price, note: "client" }, { lifetime: { freshFor: 60_000, usableFor: null } }),
+        )
       expect(childLoads).toBe(1)
       const initial = await version()
       await write(siblingKey, 100)

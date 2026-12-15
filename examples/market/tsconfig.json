@@ -3,27 +3,13 @@
     "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": [
-      "ES2024",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "vite/client",
-      "node"
-    ],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": [
-    "src",
-    "test",
-    "vite.config.ts",
-    "streaming",
-    "cloud",
-    "cloudflare.config.ts"
-  ]
+  "include": ["src", "test", "vite.config.ts", "streaming", "cloud", "cloudflare.config.ts"]
 }

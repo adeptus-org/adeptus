@@ -23,7 +23,7 @@ const productQ = Query.define("once/dom/product", {
   success: Schema.Struct({ slug: Schema.String, name: Schema.String, at: Schema.Number }),
   freshness: "http",
   fetch: ({ slug }, ctx) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       yield* Effect.sleep("5 millis")
       fetched[side].push(slug)
       ctx.respond(new Headers({ "cache-control": cacheControl }))
@@ -47,7 +47,9 @@ const app = WebRouter.define({
           node.textContent = "Loading…"
           return node
         },
-        ready: Page.template(product, (p, { el }) => el("article", {}, el("h1", {}, p.data.name), el("input", { name: "note" }))),
+        ready: Page.template(product, (p, { el }) =>
+          el("article", {}, el("h1", {}, p.data.name), el("input", { name: "note" })),
+        ),
       },
     },
   },
@@ -67,7 +69,13 @@ const serve = async (href: string) => {
 }
 
 const mount = (href: string, session?: Layer.Layer<Session.SessionIdentity>) =>
-  start(app, { root: "#host", hydrate: true, cache: Caches.memory, navigation: Navigation.layerMemory(href), ...Option.match(Option.fromUndefinedOr(session), { onNone: () => ({}), onSome: (session) => ({ session }) }) })
+  start(app, {
+    root: "#host",
+    hydrate: true,
+    cache: Caches.memory,
+    navigation: Navigation.layerMemory(href),
+    ...Option.match(Option.fromUndefinedOr(session), { onNone: () => ({}), onSome: (session) => ({ session }) }),
+  })
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 
@@ -115,7 +123,8 @@ describe("one-shot hydration in the document", () => {
     await settle()
     await first.dispose()
     expect(fetched.client).toEqual([])
-    document.getElementById("host") ?? document.body.append(Object.assign(document.createElement("div"), { id: "host" }))
+    document.getElementById("host") ??
+      document.body.append(Object.assign(document.createElement("div"), { id: "host" }))
     const second = await mount("https://app.test/p/a")
     await settle()
     expect(fetched.client).toEqual(["a"])

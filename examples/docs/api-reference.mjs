@@ -68,25 +68,33 @@ async function project(entries) {
   const cache = join(root, "node_modules/.cache/api-docs")
   await mkdir(cache, { recursive: true })
   const config = join(cache, "tsconfig.json")
-  await writeFile(config, JSON.stringify({
-    compilerOptions: {
-      module: "preserve",
-      moduleResolution: "bundler",
-      target: "esnext",
-      lib: ["esnext", "dom", "dom.iterable"],
-      strict: true,
-      skipLibCheck: true,
-      noEmit: true,
-      types: ["node"],
-    },
-    files: entries.map((entry) => entry.file),
-  }, null, 2))
+  await writeFile(
+    config,
+    JSON.stringify(
+      {
+        compilerOptions: {
+          module: "preserve",
+          moduleResolution: "bundler",
+          target: "esnext",
+          lib: ["esnext", "dom", "dom.iterable"],
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+          types: ["node"],
+        },
+        files: entries.map((entry) => entry.file),
+      },
+      null,
+      2,
+    ),
+  )
   return config
 }
 
 /** A part function's declaration: `readonly Next: RequiredPartFn<P, "a" | "button",
  * "next", never>` gives its presence, its tags, its slot and the tags `as` may pick. */
-const partDeclaration = /^readonly [\w$]+: (Required|Optional)PartFn<[\s\S]+, ((?:"[\w-]+"(?: \| )?)+), "([\w-]+)", (never|(?:"[\w-]+"(?: \| )?)+)>;?$/
+const partDeclaration =
+  /^readonly [\w$]+: (Required|Optional)PartFn<[\s\S]+, ((?:"[\w-]+"(?: \| )?)+), "([\w-]+)", (never|(?:"[\w-]+"(?: \| )?)+)>;?$/
 const quoted = (union) => [...union.matchAll(/"([\w-]+)"/g)].map((found) => found[1])
 const either = new Intl.ListFormat("en", { type: "disjunction" })
 const element = (tag) => `${/^(?:[aeio]|h\d)/.test(tag) ? "an" : "a"} \`<${tag}>\``
@@ -97,17 +105,27 @@ const leadingTrivia = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*/
 function moduleComment(text) {
   const match = /^\s*\/\*\*([\s\S]*?)\*\//.exec(text)
   if (!match) return ""
-  return match[1].split("\n").map((line) => line.replace(/^\s*\* ?/, "")).join("\n").trim()
+  return match[1]
+    .split("\n")
+    .map((line) => line.replace(/^\s*\* ?/, ""))
+    .join("\n")
+    .trim()
 }
 
-const summaryOf = (doc) => doc.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? ""
+const summaryOf = (doc) =>
+  doc
+    .split(/\n\s*\n/)[0]
+    ?.replace(/\s+/g, " ")
+    .trim() ?? ""
 
 function tagsOf(tags) {
   const text = (name) => tags.filter((tag) => tag.name === name).map((tag) => (tag.text ?? "").trim())
   return {
     since: text("since")[0] ?? null,
     category: text("category")[0] ?? null,
-    examples: text("example").map((example) => example.replace(/^```\w*\n?|\n?```$/g, "").trim()).filter(Boolean),
+    examples: text("example")
+      .map((example) => example.replace(/^```\w*\n?|\n?```$/g, "").trim())
+      .filter(Boolean),
     deprecated: text("deprecated")[0] ?? null,
     internal: tags.some((tag) => tag.name === "internal"),
   }
@@ -143,14 +161,20 @@ function makeReader(checker, files) {
     const text = parts.join("\n")
     return text.length > MAX_DECLARATION ? text.slice(0, MAX_DECLARATION) + "\n// …" : text
   }
-  const docOf = (symbol) => ({ doc: checker.getDocumentationCommentOfSymbol(symbol).trim(), tags: tagsOf(checker.getJsDocTagsOfSymbol(symbol)) })
+  const docOf = (symbol) => ({
+    doc: checker.getDocumentationCommentOfSymbol(symbol).trim(),
+    tags: tagsOf(checker.getJsDocTagsOfSymbol(symbol)),
+  })
   /** A module re-exported as a namespace (`export * as Bridge from "./Bridge"`) has no
    * comment of its own: the comment at the top of its module describes it, tags included.
    * The declaration bundler writes that namespace as `declare namespace Bridge_d_exports`. */
   const namespaceDocOf = (symbol) => {
     const own = docOf(symbol)
     const handle = symbol.declarations[0]
-    const reexported = symbol.flags & SymbolFlags.ValueModule && !(symbol.flags & SymbolFlags.Variable) && /_d_exports$/.test(symbol.name)
+    const reexported =
+      symbol.flags & SymbolFlags.ValueModule &&
+      !(symbol.flags & SymbolFlags.Variable) &&
+      /_d_exports$/.test(symbol.name)
     if (own.doc || !reexported || !handle) return own
     const lines = moduleComment(textOf(String(handle.path))).split("\n")
     const start = lines.findIndex((line) => line.startsWith("@"))
@@ -164,7 +188,8 @@ function makeReader(checker, files) {
     return { doc: body.join("\n").trim(), tags: tagsOf(tags) }
   }
   const target = (symbol) => (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)
-  const ours = (symbol) => symbol?.declarations.some((handle) => /\/packages\/adeptus[^/]*\/dist\//.test(String(handle.path))) ?? false
+  const ours = (symbol) =>
+    symbol?.declarations.some((handle) => /\/packages\/adeptus[^/]*\/dist\//.test(String(handle.path))) ?? false
 
   /** An object written as a namespace (`export const Route = { define, tree }`): its
    * members' documentation is the documentation of what each one holds. */
@@ -173,14 +198,24 @@ function makeReader(checker, files) {
     if (!type) return []
     // Only what the package declares: a schema's or a class's inherited API is Effect's.
     const owner = docOf(symbol)
-    return checker.getPropertiesOfType(type).filter(ours).map((property) => {
-      const held = heldBy(property)
-      const own = docOf(property)
-      const described = held && !own.doc ? held : property
-      const declaration = declarationOf(described)
-      const part = own.doc ? undefined : partDocOf(property, declaration, symbol.name, owner, own)
-      return entry(property.name, kindOf(described.flags), declaration, part ?? docOf(described), [], `${path}.${property.name}`)
-    })
+    return checker
+      .getPropertiesOfType(type)
+      .filter(ours)
+      .map((property) => {
+        const held = heldBy(property)
+        const own = docOf(property)
+        const described = held && !own.doc ? held : property
+        const declaration = declarationOf(described)
+        const part = own.doc ? undefined : partDocOf(property, declaration, symbol.name, owner, own)
+        return entry(
+          property.name,
+          kindOf(described.flags),
+          declaration,
+          part ?? docOf(described),
+          [],
+          `${path}.${property.name}`,
+        )
+      })
   }
 
   /** A UI control's part, as `createParts` declares it (`readonly Trigger:
@@ -208,7 +243,10 @@ function makeReader(checker, files) {
         ? [`The slot's props, passed as \`slotProps\`${required ? ", which are required" : ""}:`, ...props]
         : ["The slot takes no props beyond the `id` that tells repeated parts apart."]),
     ].join("\n\n")
-    return { doc, tags: { ...own.tags, since: own.tags.since ?? owner.tags.since, category: own.tags.category ?? "Parts" } }
+    return {
+      doc,
+      tags: { ...own.tags, since: own.tags.since ?? owner.tags.since, category: own.tags.category ?? "Parts" },
+    }
   }
 
   /** The props a part's `slotProps` take, each with the first sentence its own
@@ -220,12 +258,15 @@ function makeReader(checker, files) {
     const slotProps = options && checker.getPropertyOfType(checker.getNonNullableType(options), "slotProps")
     if (!slotProps) return { required: false, props: [] }
     const propsType = checker.getNonNullableType(checker.getTypeOfSymbol(slotProps))
-    const props = checker.getPropertiesOfType(propsType).filter((prop) => prop.name !== "id").map((prop) => {
-      const internal = checker.getJsDocTagsOfSymbol(prop).find((tag) => tag.name === "internal")
-      const said = summaryOf(checker.getDocumentationCommentOfSymbol(prop).trim()) || (internal?.text ?? "").trim()
-      const name = `\`${prop.name}\`${prop.flags & SymbolFlags.Optional ? "" : " (required)"}`
-      return said ? `${name}: ${said}` : name
-    })
+    const props = checker
+      .getPropertiesOfType(propsType)
+      .filter((prop) => prop.name !== "id")
+      .map((prop) => {
+        const internal = checker.getJsDocTagsOfSymbol(prop).find((tag) => tag.name === "internal")
+        const said = summaryOf(checker.getDocumentationCommentOfSymbol(prop).trim()) || (internal?.text ?? "").trim()
+        const name = `\`${prop.name}\`${prop.flags & SymbolFlags.Optional ? "" : " (required)"}`
+        return said ? `${name}: ${said}` : name
+      })
     return { required: !(slotProps.flags & SymbolFlags.Optional), props }
   }
 
@@ -240,16 +281,17 @@ function makeReader(checker, files) {
     return found && ours(target(found)) ? target(found) : undefined
   }
 
-  const entry = (name, kind, declaration, { doc, tags }, members, path) => compact({
-    name,
-    kind,
-    declaration,
-    summary: summaryOf(doc),
-    doc,
-    ...tags,
-    members,
-    path,
-  })
+  const entry = (name, kind, declaration, { doc, tags }, members, path) =>
+    compact({
+      name,
+      kind,
+      declaration,
+      summary: summaryOf(doc),
+      doc,
+      ...tags,
+      members,
+      path,
+    })
 
   const describe = (exported, depth, prefix, maxDepth = MAX_DEPTH) => {
     const symbol = target(exported)
@@ -259,13 +301,19 @@ function makeReader(checker, files) {
     // A namespace's exports, and an object written as one (`export const WebRouter =
     // { define, layer }`, often with a namespace of types beside it).
     const exportsOf = () =>
-      symbol.flags & SymbolFlags.Namespace ? checker.getExportsOfModule(symbol).map((member) => describe(member, depth + 1, path, maxDepth)) : []
+      symbol.flags & SymbolFlags.Namespace
+        ? checker.getExportsOfModule(symbol).map((member) => describe(member, depth + 1, path, maxDepth))
+        : []
     const propertiesOf = () =>
       symbol.flags & SymbolFlags.Variable && /^[A-Z]/.test(exported.name) ? objectMembers(symbol, depth + 1, path) : []
-    const members = depth >= maxDepth
-      ? []
-      : [...new Map([...exportsOf(), ...propertiesOf()].map((member) => [member.name, member])).values()].sort(byName)
-    const declaration = symbol.flags & SymbolFlags.Variable || kind !== "namespace" ? declarationOf(symbol).replace(/\ndeclare namespace [\s\S]*$/, "") : ""
+    const members =
+      depth >= maxDepth
+        ? []
+        : [...new Map([...exportsOf(), ...propertiesOf()].map((member) => [member.name, member])).values()].sort(byName)
+    const declaration =
+      symbol.flags & SymbolFlags.Variable || kind !== "namespace"
+        ? declarationOf(symbol).replace(/\ndeclare namespace [\s\S]*$/, "")
+        : ""
     return entry(exported.name, symbol.flags & SymbolFlags.Variable ? "const" : kind, declaration, own, members, path)
   }
   return { describe, declarationOf, docOf, target }
@@ -303,20 +351,34 @@ function journalEvents(checker, reader, moduleSymbol) {
     const fields = type && checker.getPropertyOfType(type, "fields")
     const fieldsType = fields && checker.getTypeOfSymbol(fields)
     const members = fieldsType
-      ? checker.getPropertiesOfType(fieldsType).filter((field) => !envelope.has(field.name)).map((field) => compact({
-          name: field.name,
-          kind: "field",
-          declaration: reader.declarationOf(field).replace(/;$/, ""),
-          summary: summaryOf(checker.getDocumentationCommentOfSymbol(field)),
-          doc: checker.getDocumentationCommentOfSymbol(field).trim(),
-          path: `${exported.name}.${field.name}`,
-        }))
+      ? checker
+          .getPropertiesOfType(fieldsType)
+          .filter((field) => !envelope.has(field.name))
+          .map((field) =>
+            compact({
+              name: field.name,
+              kind: "field",
+              declaration: reader.declarationOf(field).replace(/;$/, ""),
+              summary: summaryOf(checker.getDocumentationCommentOfSymbol(field)),
+              doc: checker.getDocumentationCommentOfSymbol(field).trim(),
+              path: `${exported.name}.${field.name}`,
+            }),
+          )
       : []
     const { doc, tags } = reader.docOf(symbol)
-    events.push(compact({
-      name: exported.name, kind: "event", declaration: "", summary: summaryOf(doc), doc, ...tags,
-      category: tags.category ?? "Journal events", members, path: `Journal.${exported.name}`,
-    }))
+    events.push(
+      compact({
+        name: exported.name,
+        kind: "event",
+        declaration: "",
+        summary: summaryOf(doc),
+        doc,
+        ...tags,
+        category: tags.category ?? "Journal events",
+        members,
+        path: `Journal.${exported.name}`,
+      }),
+    )
   }
   return events.sort(byName)
 }
@@ -327,7 +389,9 @@ function gaps(pkg, module, symbols) {
   const found = []
   const visit = (symbol) => {
     if (symbol.internal) return
-    const missing = [!symbol.summary && "summary", !symbol.since && "since", !symbol.category && "category"].filter(Boolean)
+    const missing = [!symbol.summary && "summary", !symbol.since && "since", !symbol.category && "category"].filter(
+      Boolean,
+    )
     if (missing.length) found.push(`${pkg}/${module}#${symbol.path}: ${missing.join(", ")}`)
     for (const member of symbol.members ?? []) visit(member)
   }
@@ -355,7 +419,10 @@ try {
     if (!moduleSymbol) throw new Error(`No module symbol for ${entry.specifier}`)
     // The UI index re-exports every control, each of which has a page of its own.
     const depth = entry.pkg === "ui" && entry.module === "index" ? 0 : MAX_DEPTH
-    const symbols = checker.getExportsOfModule(moduleSymbol).map((symbol) => reader.describe(symbol, 0, "", depth)).sort(byName)
+    const symbols = checker
+      .getExportsOfModule(moduleSymbol)
+      .map((symbol) => reader.describe(symbol, 0, "", depth))
+      .sort(byName)
     const doc = moduleComment(source.text)
     modules.push({
       pkg: entry.pkg,
@@ -390,11 +457,26 @@ if (mode === "write") {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, JSON.stringify(module) + "\n")
   }
-  const index = modules.map(({ pkg, module, specifier, summary, symbols }) => ({ pkg, module, specifier, summary, symbols: count(symbols) }))
+  const index = modules.map(({ pkg, module, specifier, summary, symbols }) => ({
+    pkg,
+    module,
+    specifier,
+    summary,
+    symbols: count(symbols),
+  }))
   await writeFile(join(output, "index.json"), JSON.stringify(index, null, 2) + "\n")
-  console.log(`Wrote ${modules.length} API modules with ${index.reduce((total, module) => total + module.symbols, 0)} symbols to ${relative(root, output)}`)
+  console.log(
+    `Wrote ${modules.length} API modules with ${index.reduce((total, module) => total + module.symbols, 0)} symbols to ${relative(root, output)}`,
+  )
 } else if (mode === "write-baseline") {
-  await writeFile(baselineFile, JSON.stringify(problems.toSorted((a, b) => a.localeCompare(b)), null, 2) + "\n")
+  await writeFile(
+    baselineFile,
+    JSON.stringify(
+      problems.toSorted((a, b) => a.localeCompare(b)),
+      null,
+      2,
+    ) + "\n",
+  )
   console.log(`Recorded ${problems.length} undocumented exports in ${relative(root, baselineFile)}`)
 } else {
   const baseline = new Set(JSON.parse(await readFile(baselineFile, "utf8")))
@@ -402,12 +484,21 @@ if (mode === "write") {
   const current = new Set(problems)
   const fixed = [...baseline].filter((problem) => !current.has(problem))
   if (fresh.length) {
-    console.error(`${fresh.length} public exports lack a summary, @since or @category:\n` + fresh.map((line) => "  " + line).join("\n"))
+    console.error(
+      `${fresh.length} public exports lack a summary, @since or @category:\n` +
+        fresh.map((line) => "  " + line).join("\n"),
+    )
     console.error("Document them with a TSDoc summary, @since and @category. The baseline only lists older gaps.")
   }
   if (fixed.length) {
-    console.error(`${fixed.length} baseline entries are fixed or gone. Shrink the baseline with node scripts/api-docs.mjs --write-baseline:\n` +
-      fixed.slice(0, 20).map((line) => "  " + line).join("\n") + (fixed.length > 20 ? "\n  …" : ""))
+    console.error(
+      `${fixed.length} baseline entries are fixed or gone. Shrink the baseline with node scripts/api-docs.mjs --write-baseline:\n` +
+        fixed
+          .slice(0, 20)
+          .map((line) => "  " + line)
+          .join("\n") +
+        (fixed.length > 20 ? "\n  …" : ""),
+    )
   }
   if (fresh.length || fixed.length) process.exit(1)
   console.log(`API docs: ${problems.length} known gaps, none new.`)

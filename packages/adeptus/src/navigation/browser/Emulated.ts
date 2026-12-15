@@ -21,7 +21,7 @@ export interface Waiting {
   readonly drawing: Drawing
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { navigation, window, claims, handler } = yield* ListenerInputs
   const { runner } = yield* HistoryRunner
   const { keepPosition } = yield* ScrollPositions
@@ -71,17 +71,21 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       }
       window.addEventListener("keydown", stop)
       fiber.addObserver(() => window.removeEventListener("keydown", stop))
-      runner.fork(Effect.map(Fiber.join(fiber), (decided) =>
-        Match.value(decided).pipe(
-          Match.tag("Commit", (commit) => again(commit, asked)),
-          Match.tag("Cancel", () => undefined),
-          Match.tag("Redirect", (redirect) =>
-            Bool.match(leadsHere(handler, asked.url, redirect), {
-              onTrue: () => decideThrough(requestTo(asked, redirect)),
-              onFalse: () => void runner.fork(redirect.again),
-            })),
-          Match.exhaustive,
-        )))
+      runner.fork(
+        Effect.map(Fiber.join(fiber), (decided) =>
+          Match.value(decided).pipe(
+            Match.tag("Commit", (commit) => again(commit, asked)),
+            Match.tag("Cancel", () => undefined),
+            Match.tag("Redirect", (redirect) =>
+              Bool.match(leadsHere(handler, asked.url, redirect), {
+                onTrue: () => decideThrough(requestTo(asked, redirect)),
+                onFalse: () => void runner.fork(redirect.again),
+              }),
+            ),
+            Match.exhaustive,
+          ),
+        ),
+      )
     }
     decideThrough(request)
   }
@@ -93,6 +97,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** The emulated deferred commit: decided first, then committed by a second navigation. */
-export class EmulatedCommits extends /*#__PURE__*/ Context.Service<EmulatedCommits, Effect.Success<ReturnType<typeof make>>>()("adeptus/navigation/browser/EmulatedCommits") {}
+export class EmulatedCommits
+  extends /*#__PURE__*/ Context.Service<EmulatedCommits, Effect.Success<ReturnType<typeof make>>>()(
+    "adeptus/navigation/browser/EmulatedCommits",
+  ) {}
 
 export const layer = /*#__PURE__*/ Layer.effect(EmulatedCommits, make())

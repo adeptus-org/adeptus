@@ -72,7 +72,12 @@ export function createWorker<Env extends WorkerEnv = WorkerEnv, Context extends 
       try {
         checkPages(entry, options)
         const response = await serveRequest(
-          request, entry, options, () => readShell(request, env), () => env.ASSETS.fetch(request), options.indexRedirect,
+          request,
+          entry,
+          options,
+          () => readShell(request, env),
+          () => env.ASSETS.fetch(request),
+          options.indexRedirect,
         )
         if (request.method === "HEAD") {
           await response.body?.cancel()

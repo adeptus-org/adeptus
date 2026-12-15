@@ -14,7 +14,9 @@ import { DocumentShell, served } from "../support/served"
 const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
 const app = App.define({ pages: [home] })
 const origin = "https://journal.test/"
-const shell = DocumentShell.layer('<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>')
+const shell = DocumentShell.layer(
+  '<html><body><main id="view"><!--router-view--></main><!--router-tail--></body></html>',
+)
 const render = served(ServerRouter.handler(app, { includeJournal: true }), shell)
 
 afterEach(() => {
@@ -25,7 +27,9 @@ const hydrate = async (journal: Journal.RouterJournal) => {
   const response = await Effect.runPromise(Effect.provide(render(new Request(origin)), headless))
   document.body.innerHTML = new DOMParser().parseFromString(await response.text(), "text/html").body.innerHTML
   return start(app, {
-    root: "#view", hydrate: true, navigation: Navigation.layerMemory(origin),
+    root: "#view",
+    hydrate: true,
+    navigation: Navigation.layerMemory(origin),
     devtools: Layer.succeed(Journal.RouterJournal, journal),
   })
 }

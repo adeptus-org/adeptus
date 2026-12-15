@@ -9,13 +9,26 @@ class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
 it("publishes the phases of a navigation from where it started", () =>
   Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       let open: () => void = () => undefined
       const gate = new Promise<void>((resolve) => (open = resolve))
       const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-      const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.promise(() => gate), "slow") })
+      const slow = Route.define({
+        id: "slow",
+        load: () =>
+          Effect.as(
+            Effect.promise(() => gate),
+            "slow",
+          ),
+      })
       const broken = Route.define({ id: "broken", load: () => Effect.fail(new Missing()) })
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }, { path: "/broken", route: broken }]) })
+      const router = yield* Router.make({
+        routes: Route.tree([
+          { path: "/", route: home },
+          { path: "/slow", route: slow },
+          { path: "/broken", route: broken },
+        ]),
+      })
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
 
       const phases: Array<string> = []
@@ -34,5 +47,9 @@ it("publishes the phases of a navigation from where it started", () =>
       expect(router.snapshot().screen.routeId).toBe("slow")
       expect(router.snapshot().origin).toMatchObject({ phase: "failed", href: "/broken" })
       expect(router.snapshot().origin?.error?._tag).toBe("LoadFailed")
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/"))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(layerMemory, headless)),
+      Effect.provide(Navigation.layerMemory("https://app.test/")),
+    ),
   ))

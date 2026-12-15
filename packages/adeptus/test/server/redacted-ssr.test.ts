@@ -32,27 +32,46 @@ class ApiToken extends Query.Service<ApiToken>()("test/redacted/ApiToken", {
 const settings = Route.define({
   id: "settings",
   query: () => Route.query(Account, {}),
-  resources: () => ({ token: Route.query(ApiToken, {}), attempted: Route.query(ApiToken, {}, { delivery: "hydrate-no-store" }) }),
+  resources: () => ({
+    token: Route.query(ApiToken, {}),
+    attempted: Route.query(ApiToken, {}, { delivery: "hydrate-no-store" }),
+  }),
 })
 const tokenPage = Route.define({ id: "token", query: () => Route.query(ApiToken, {}) })
-const routes = [{ path: "/settings", route: settings }, { path: "/token", route: tokenPage }] as const
+const routes = [
+  { path: "/settings", route: settings },
+  { path: "/token", route: tokenPage },
+] as const
 const text = (document: Document, value: string) => document.createTextNode(value)
-const app = WebRouter.define({ router: routerOf(routes), pages: {
-  settings: { views: { ready: (props) => text(props.document, props.data.name) } },
-  token: { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } },
-} })
-const handle = served(ServerRouter.handler(app, { cache: memoryCache }), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: (html) => parseHTML(html) }))
+const app = WebRouter.define({
+  router: routerOf(routes),
+  pages: {
+    settings: { views: { ready: (props) => text(props.document, props.data.name) } },
+    token: { views: { ready: (props) => text(props.document, Redacted.value(props.data.token)) } },
+  },
+})
+const handle = served(
+  ServerRouter.handler(app, { cache: memoryCache }),
+  DocumentShell.layerDom({
+    template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+    parse: (html) => parseHTML(html),
+  }),
+)
 
 const render = (path: string, warnings: Array<string>) =>
-  Effect.runPromise(Effect.gen(function*() {
-    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(Effect.provide(Layer.mergeAll(Account.layer, ApiToken.layer)))
-    const html = yield* Effect.promise(() => response.text())
-    const raw = payloadText(html)
-    return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
-  }).pipe(
-    Effect.provide(Layer.merge(layerMemory, headless)),
-    Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
-  ))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const response = yield* handle(new Request(`https://app.test${path}`)).pipe(
+        Effect.provide(Layer.mergeAll(Account.layer, ApiToken.layer)),
+      )
+      const html = yield* Effect.promise(() => response.text())
+      const raw = payloadText(html)
+      return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
+    }).pipe(
+      Effect.provide(Layer.merge(layerMemory, headless)),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
+    ),
+  )
 
 describe("Schema.Redacted on a server's render", () => {
   it("a resource whose schema holds one is neither shipped nor streamed, nor loaded on the server", async () => {

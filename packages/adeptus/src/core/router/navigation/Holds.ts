@@ -9,10 +9,12 @@ export const others = <A extends { readonly id: NavigationId }>(held: A | null, 
   Option.getOrNull(Option.filter(Option.fromNullOr(held), (held) => held.id !== id))
 
 /** A navigation that will never be drawn lets go of its pending and its origin. */
-export const release = (publishWith: Screens["publishWith"]) => (id: NavigationId): Effect.Effect<void> =>
-  publishWith(({ pending, origin }) =>
-    Option.map(
-      Option.liftPredicate({ pending, origin }, (held) => held.pending?.id === id || held.origin?.id === id),
-      (held) => ({ pending: others(held.pending, id), origin: others(held.origin, id) }),
+export const release =
+  (publishWith: Screens["publishWith"]) =>
+  (id: NavigationId): Effect.Effect<void> =>
+    publishWith(({ pending, origin }) =>
+      Option.map(
+        Option.liftPredicate({ pending, origin }, (held) => held.pending?.id === id || held.origin?.id === id),
+        (held) => ({ pending: others(held.pending, id), origin: others(held.origin, id) }),
+      ),
     )
-  )

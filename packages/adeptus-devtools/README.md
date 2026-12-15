@@ -20,9 +20,7 @@ import { start } from "@adeptus/core/web"
 
 const mounted = start(app, {
   root: "#view",
-  devtools: import.meta.env.DEV
-    ? Devtools.layer({ root: "#view", bridge: import.meta.hot })
-    : undefined,
+  devtools: import.meta.env.DEV ? Devtools.layer({ root: "#view", bridge: import.meta.hot }) : undefined,
 })
 ```
 

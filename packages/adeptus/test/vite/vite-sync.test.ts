@@ -1,5 +1,17 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -65,8 +77,13 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   const { root, src } = fixture()
   const modules = fileURLToPath(new URL("../../../../node_modules", import.meta.url))
   symlinkSync(modules, join(root, "node_modules"), "junction")
-  writeFileSync(join(root, "tsconfig.json"), readFileSync(new URL("../../../create-adeptus/templates/tsconfig.json", import.meta.url)))
-  writeFileSync(join(src, "app.ts"), `
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    readFileSync(new URL("../../../create-adeptus/templates/tsconfig.json", import.meta.url)),
+  )
+  writeFileSync(
+    join(src, "app.ts"),
+    `
     import { FormAction } from "@adeptus/core"
     import { App, Page } from "@adeptus/core/web"
     import { Schema } from "effect"
@@ -76,36 +93,48 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
       view: (_, ui) => ui.el("div", {}),
     })
     export default App.define({ pages: [edit] })
-  `)
-  writeFileSync(join(src, "save.actions.server.ts"), `
+  `,
+  )
+  writeFileSync(
+    join(src, "save.actions.server.ts"),
+    `
     import { ServerActions } from "@adeptus/core/server"
     import { Context } from "effect"
     import { edit } from "./app"
     export class Writer extends Context.Service<Writer, boolean>()("test/Writer") {}
     export default ServerActions.forPage(edit, { save: () => Writer })
-  `)
-  const check = () => spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
-    cwd: root, encoding: "utf8",
-  })
+  `,
+  )
+  const check = () =>
+    spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
+      cwd: root,
+      encoding: "utf8",
+    })
   syncActions(root)
   const missing = check()
   expect(missing.status).not.toBe(0)
   // The first error names the service, not the options' whole type.
   expect(missing.stdout.split("\n")[0]).toMatch(/entry\.server\.ts.*These services have no Layer on the server.*Writer/)
-  writeFileSync(join(src, "app.server.ts"), `
+  writeFileSync(
+    join(src, "app.server.ts"),
+    `
     import { Layer } from "effect"
     import { Writer } from "./save.actions.server"
     export const services = Layer.succeed(Writer, true)
-  `)
+  `,
+  )
   syncActions(root)
   const valid = check()
   expect(valid.status, valid.stdout + valid.stderr).toBe(0)
   // The same service, built once for the application instead of for each request.
-  writeFileSync(join(src, "app.server.ts"), `
+  writeFileSync(
+    join(src, "app.server.ts"),
+    `
     import { Layer } from "effect"
     import { Writer } from "./save.actions.server"
     export const appLayer = Layer.succeed(Writer, true)
-  `)
+  `,
+  )
   const shared = check()
   expect(shared.status, shared.stdout + shared.stderr).toBe(0)
 }, 60_000)
@@ -114,10 +143,15 @@ it("typechecks the browser entry: a server-only service in a loader and a Query.
   const { root, src } = fixture()
   const modules = fileURLToPath(new URL("../../../../node_modules", import.meta.url))
   symlinkSync(modules, join(root, "node_modules"), "junction")
-  writeFileSync(join(root, "tsconfig.json"), readFileSync(new URL("../../../create-adeptus/templates/tsconfig.json", import.meta.url)))
-  const check = () => spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
-    cwd: root, encoding: "utf8",
-  })
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    readFileSync(new URL("../../../create-adeptus/templates/tsconfig.json", import.meta.url)),
+  )
+  const check = () =>
+    spawnSync(process.execPath, [join(modules, "typescript/bin/tsc"), "--noEmit", "--pretty", "false"], {
+      cwd: root,
+      encoding: "utf8",
+    })
   const app = (client: string, queries: string) => `
     import { Query, Route } from "@adeptus/core"
     import { App, Page } from "@adeptus/core/web"
@@ -133,17 +167,30 @@ it("typechecks the browser entry: a server-only service in a loader and a Query.
     ${client}
     export default App.define({ pages: [home] })
   `
-  writeFileSync(join(src, "app.ts"), app("", "Query.endpoint(Title, { path: \"/_data/title\", onTransportError: () => \"offline\" })"))
+  writeFileSync(
+    join(src, "app.ts"),
+    app("", 'Query.endpoint(Title, { path: "/_data/title", onTransportError: () => "offline" })'),
+  )
   syncActions(root)
   const missing = check()
   expect(missing.status).not.toBe(0)
   expect(missing.stdout).toMatch(/client\.check\.ts.*The browser has no layer for these services/s)
-  writeFileSync(join(src, "app.ts"), app("export const client = { provide: Layer.succeed(Db, \"browser\") }",
-    "Query.endpoint(Title, { path: \"/_data/title\", onTransportError: () => \"offline\" })"))
+  writeFileSync(
+    join(src, "app.ts"),
+    app(
+      'export const client = { provide: Layer.succeed(Db, "browser") }',
+      'Query.endpoint(Title, { path: "/_data/title", onTransportError: () => "offline" })',
+    ),
+  )
   const provided = check()
   expect(provided.status, provided.stdout + provided.stderr).toBe(0)
-  writeFileSync(join(src, "app.ts"), app("export const client = { provide: Layer.succeed(Db, \"browser\") }",
-    "Query.endpoint(Plain, { path: \"/_data/plain\", onTransportError: () => \"offline\" })"))
+  writeFileSync(
+    join(src, "app.ts"),
+    app(
+      'export const client = { provide: Layer.succeed(Db, "browser") }',
+      'Query.endpoint(Plain, { path: "/_data/plain", onTransportError: () => "offline" })',
+    ),
+  )
   const plain = check()
   expect(plain.status).not.toBe(0)
   expect(plain.stdout).toMatch(/client\.check\.ts.*Only Query\.Service endpoints/s)
@@ -182,7 +229,7 @@ it("leaves user edits and linked directories alone", () => {
   expect(readFileSync(index, "utf8")).toBe(previous)
 })
 
-it.each(["static", "spa"] as const)("skips actions for %s output", async output => {
+it.each(["static", "spa"] as const)("skips actions for %s output", async (output) => {
   const { root, src, entry, index } = fixture()
   writeFileSync(join(src, "one.actions.server.ts"), "")
   await resolveConfig({ root, configFile: false, plugins: [adeptus({ output })] }, "build")
@@ -194,12 +241,19 @@ it("gives the generated entry a nonce by the command, whatever the mode or NODE_
   const { root, src } = fixture()
   writeFileSync(join(src, "app.server.ts"), "export const services = {}")
   const transformed = async (command: "build" | "serve", options: Parameters<typeof adeptus>[0] = {}) => {
-    const config = await resolveConfig({ root, configFile: false, mode: "development", plugins: [adeptus(options)] }, command)
+    const config = await resolveConfig(
+      { root, configFile: false, mode: "development", plugins: [adeptus(options)] },
+      command,
+    )
     const hook = config.plugins.find((plugin) => plugin.name === "adeptus")?.transform
     const transform = typeof hook === "function" ? hook : hook?.handler
     // Only the hook's environment is read: the rest of Rollup's context goes unused.
     const context = { environment: { name: "ssr" } } as unknown as ThisParameterType<NonNullable<typeof transform>>
-    return transform?.call(context, readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"), root + "/src/.adeptus/entry.server.ts")
+    return transform?.call(
+      context,
+      readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"),
+      root + "/src/.adeptus/entry.server.ts",
+    )
   }
   // A build run in development mode (NODE_ENV=development) still marks its scripts with a nonce.
   expect(await transformed("build")).toContain("scriptNonce: true")
@@ -211,15 +265,22 @@ it("refuses an unbound form in the entry of an app with no server modules too", 
   const { root, src } = fixture()
   writeFileSync(join(src, "entry.client.ts"), "")
   const host = join(root, "host.ts")
-  writeFileSync(host, `
+  writeFileSync(
+    host,
+    `
     export const createServerEntry = (_, options) => ({
       render: () => new Response(""),
       handleRequest: () => Response.json({ requireEveryForm: options.requireEveryForm }),
     })
-  `)
+  `,
+  )
   const vite = await createServer({
-    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
-    plugins: [adeptus()], resolve: { alias: { "@adeptus/core/server": host } },
+    root,
+    configFile: false,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus()],
+    resolve: { alias: { "@adeptus/core/server": host } },
   })
   try {
     await vite.listen()
@@ -234,15 +295,22 @@ it("updates a running Vite server as action modules are added, moved and deleted
   const { root, src, entry } = fixture()
   writeFileSync(join(src, "entry.client.ts"), "")
   const host = join(root, "host.ts")
-  writeFileSync(host, `
+  writeFileSync(
+    host,
+    `
     export const createServerEntry = (_, { actions = [] }) => ({
       render: () => new Response(""),
       handleRequest: () => Response.json(actions),
     })
-  `)
+  `,
+  )
   const vite = await createServer({
-    root, configFile: false, logLevel: "error", server: { host: "127.0.0.1", port: 0, watch: null },
-    plugins: [adeptus()], resolve: { alias: { "@adeptus/core/server": host } },
+    root,
+    configFile: false,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, watch: null },
+    plugins: [adeptus()],
+    resolve: { alias: { "@adeptus/core/server": host } },
   })
   try {
     await vite.listen()

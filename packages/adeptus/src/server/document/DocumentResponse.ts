@@ -36,7 +36,8 @@ export type Reply = Data.TaggedEnum<{
 }>
 export const Reply = /*#__PURE__*/ Data.taggedEnum<Reply>()
 
-export const done = (response: Response, personal: Option.Option<Personal> = Option.none()): Reply => Reply.Done({ response, personal })
+export const done = (response: Response, personal: Option.Option<Personal> = Option.none()): Reply =>
+  Reply.Done({ response, personal })
 
 interface StreamingDocument<E> {
   readonly routeId: RouteId | null
@@ -47,8 +48,12 @@ interface StreamingDocument<E> {
 }
 
 /** The first screen now, and each entry still loading after it, in the same response. */
-export const streaming = /*#__PURE__*/ Effect.fnUntraced(function*<E>({
-  routeId, document, status, chunks, timeout,
+export const streaming = /*#__PURE__*/ Effect.fnUntraced(function* <E>({
+  routeId,
+  document,
+  status,
+  chunks,
+  timeout,
 }: StreamingDocument<E>): Effect.fn.Return<Reply, never, Scope.Scope> {
   // Started now, in the request's scope: not when the client reads that far. Each is
   // sent as it ends, in the order they end.
@@ -60,18 +65,27 @@ export const streaming = /*#__PURE__*/ Effect.fnUntraced(function*<E>({
   const expired = yield* Deferred.make<void>()
   yield* Effect.forkIn(Effect.andThen(Effect.sleep(timeout), Deferred.succeed(expired, undefined)), requestScope)
   const outlived = Effect.as(
-    Effect.andThen(Deferred.await(expired), Effect.logWarning("A streamed query outlived streamTimeout; the client loads it.")),
+    Effect.andThen(
+      Deferred.await(expired),
+      Effect.logWarning("A streamed query outlived streamTimeout; the client loads it."),
+    ),
     Option.none<Chunk>(),
   )
   const late = Stream.fromIterable(loads).pipe(
-    Stream.mapEffect((fiber) => Effect.raceFirst(settled(fiber), outlived), { concurrency: "unbounded", unordered: true }),
+    Stream.mapEffect((fiber) => Effect.raceFirst(settled(fiber), outlived), {
+      concurrency: "unbounded",
+      unordered: true,
+    }),
     Stream.map(Option.toArray),
     Stream.flattenIterable,
     Stream.mapEffect((chunk) => Effect.map(Clock.currentTimeMillis, chunk)),
   )
   return Reply.Streamed({
     personal: Option.some({ routeId, reason: "late entries" }),
-    status, first: document.first, late, last: document.last,
+    status,
+    first: document.first,
+    late,
+    last: document.last,
   })
 })
 

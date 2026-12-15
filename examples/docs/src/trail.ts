@@ -8,6 +8,4 @@ const trail = Route.define({
   }),
 })
 
-export const tree = Route.tree([
-  { path: "/trails/:name", route: trail },
-])
+export const tree = Route.tree([{ path: "/trails/:name", route: trail }])

@@ -12,7 +12,9 @@ export interface Producer extends LentLoad {
 
 /** The load a reader joined was ended because the read that lent it its services
  * left with nobody waiting for it: the reader reads its key again. Never leaves the store. */
-export class LoadAbandoned extends /*#__PURE__*/ Schema.TaggedError<LoadAbandoned>()("LoadAbandoned", { key: DataKey }) {
+export class LoadAbandoned
+  extends /*#__PURE__*/ Schema.TaggedError<LoadAbandoned>()("LoadAbandoned", { key: DataKey })
+{
   override get message() {
     return `The load of ${this.key} ended when the read that started it left.`
   }
@@ -32,27 +34,39 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
   const current = MutableHashMap.empty<DataKey, Active>()
   const get = (key: DataKey) => MutableHashMap.get(current, key)
   const forget = (key: DataKey, producer: Active) =>
-    MutableHashMap.modifyAt(current, key, Option.filter((active) => active !== producer))
+    MutableHashMap.modifyAt(
+      current,
+      key,
+      Option.filter((active) => active !== producer),
+    )
 
   const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>): Producer => {
     const successor = MutableRef.make(Option.none<Producer>())
     // The readers awaiting it now, and whether it was ended for want of any.
     const waiting = MutableRef.make(0)
     const abandoned = MutableRef.make(false)
-    const settle = (reader: Option.Option<object>) => (exit: Exit.Exit<Landed, unknown>): Effect.Effect<Landed, unknown> =>
-      Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
-        onTrue: () => Option.match(Option.filter(MutableRef.get(successor), accepting), {
-          onNone: () => Bool.match(MutableRef.get(abandoned), {
-            onTrue: () => Effect.fail(new LoadAbandoned({ key })),
-            onFalse: () => exit,
-          }),
-          onSome: (next) => next.await(reader),
-        }),
-        onFalse: () => Bool.match(Option.exists(reader, (expected) => !Option.exists(owner, (actual) => actual === expected)), {
-          onTrue: () => Effect.catch(exit, () => Effect.die(new IncompatibleLoadFailure({ key }))),
-          onFalse: () => exit,
-        }),
-      })
+    const settle =
+      (reader: Option.Option<object>) =>
+      (exit: Exit.Exit<Landed, unknown>): Effect.Effect<Landed, unknown> =>
+        Bool.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
+          onTrue: () =>
+            Option.match(Option.filter(MutableRef.get(successor), accepting), {
+              onNone: () =>
+                Bool.match(MutableRef.get(abandoned), {
+                  onTrue: () => Effect.fail(new LoadAbandoned({ key })),
+                  onFalse: () => exit,
+                }),
+              onSome: (next) => next.await(reader),
+            }),
+          onFalse: () =>
+            Bool.match(
+              Option.exists(reader, (expected) => !Option.exists(owner, (actual) => actual === expected)),
+              {
+                onTrue: () => Effect.catch(exit, () => Effect.die(new IncompatibleLoadFailure({ key }))),
+                onFalse: () => exit,
+              },
+            ),
+        })
     const producer: Active = {
       fiber,
       replace: (next) => {
@@ -61,15 +75,18 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
         // FiberSet still owns the old fiber until its finalizers finish.
         fiber.interruptUnsafe()
       },
-      await: (reader) => Effect.acquireUseRelease(
-        Effect.sync(() => MutableRef.update(waiting, (n) => n + 1)),
-        () => Fiber.await(fiber),
-        // The last to stop waiting while it runs leaves it to `abandon`.
-        () => Effect.suspend(() =>
-          MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
-            ? abandon(producer.abandon)
-            : Effect.void),
-      ).pipe(Effect.flatMap(settle(reader))),
+      await: (reader) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => MutableRef.update(waiting, (n) => n + 1)),
+          () => Fiber.await(fiber),
+          // The last to stop waiting while it runs leaves it to `abandon`.
+          () =>
+            Effect.suspend(() =>
+              MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
+                ? abandon(producer.abandon)
+                : Effect.void,
+            ),
+        ).pipe(Effect.flatMap(settle(reader))),
       // Checked and ended in one step: no reader can begin to wait in between. One
       // that joined it and has not begun to wait yet reads its key again.
       abandon: Effect.sync(() => {

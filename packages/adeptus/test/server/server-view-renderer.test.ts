@@ -25,14 +25,23 @@ it("interrupts an asynchronous view renderer when its request aborts before the 
   const stopped = Promise.withResolvers<void>()
   const renderer = Layer.succeed(ViewRenderer, {
     ...templateRenderer,
-    render: () => Effect.gen(function*() {
-      started.resolve()
-      return yield* Effect.never
-    }).pipe(Effect.onInterrupt(() => Effect.sync(() => stopped.resolve()))),
+    render: () =>
+      Effect.gen(function* () {
+        started.resolve()
+        return yield* Effect.never
+      }).pipe(Effect.onInterrupt(() => Effect.sync(() => stopped.resolve()))),
   })
   const controller = new AbortController()
   const request = new Request(url, { signal: controller.signal })
-  const result = Effect.runPromiseExit(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(request).pipe(Effect.provide(renderer)), headless))
+  const result = Effect.runPromiseExit(
+    Effect.provide(
+      served(
+        ServerRouter.handler(app, { cache: testCache }),
+        DocumentShell.layer(template),
+      )(request).pipe(Effect.provide(renderer)),
+      headless,
+    ),
+  )
   await started.promise
   controller.abort()
   await stopped.promise
@@ -47,7 +56,8 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
     fetch: () => Effect.as(Deferred.await(gate), 4),
   })
   const route = Route.define({
-    id: "inventory", query: () => Route.query(title, {}),
+    id: "inventory",
+    query: () => Route.query(title, {}),
     resources: () => ({ quantity: Route.query(quantity, {}) }),
   })
   const app = WebRouter.define({
@@ -58,19 +68,34 @@ it("round-trips renderer-selected region ids as HTML attributes on late patches"
   let released = false
   const renderer = Layer.succeed(ViewRenderer, {
     ...templateRenderer,
-    render: (_view, _input, target) => Effect.gen(function*() {
-      yield* Effect.addFinalizer(() => Effect.sync(() => { released = true }))
-      const region = regionAttributes(Option.some(target.render), id, "Loading")
-      const { document } = parseHTML("<p>Inventory</p>")
-      const placeholder = document.querySelector("p")!
-      for (const [name, value] of Object.entries(region)) placeholder.setAttribute(name, value)
-      return Option.some({
-        html: placeholder.outerHTML,
-        regions: [{ name: "quantity", id, html: () => Effect.sync(() => released ? "released too soon" : "4 units") }],
-      })
-    }),
+    render: (_view, _input, target) =>
+      Effect.gen(function* () {
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            released = true
+          }),
+        )
+        const region = regionAttributes(Option.some(target.render), id, "Loading")
+        const { document } = parseHTML("<p>Inventory</p>")
+        const placeholder = document.querySelector("p")!
+        for (const [name, value] of Object.entries(region)) placeholder.setAttribute(name, value)
+        return Option.some({
+          html: placeholder.outerHTML,
+          regions: [
+            { name: "quantity", id, html: () => Effect.sync(() => (released ? "released too soon" : "4 units")) },
+          ],
+        })
+      }),
   })
-  const response = await Effect.runPromise(Effect.provide(served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(template))(new Request(url)).pipe(Effect.provide(renderer)), headless))
+  const response = await Effect.runPromise(
+    Effect.provide(
+      served(
+        ServerRouter.handler(app, { cache: testCache }),
+        DocumentShell.layer(template),
+      )(new Request(url)).pipe(Effect.provide(renderer)),
+      headless,
+    ),
+  )
   expect(released).toBe(false)
   const text = response.text()
   await Effect.runPromise(Deferred.succeed(gate, undefined))

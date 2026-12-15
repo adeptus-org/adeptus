@@ -97,8 +97,13 @@ const linkLabel = ({ raw }: TimelineEntry) =>
     {
       onNone: () => "",
       onSome: (e) =>
-        [e._tag, "phase" in e && e.phase, "status" in e && e.status, "outcome" in e && e.outcome,
-          e._tag === "ActionRun" && e.server && `Server ${serverMillis(e.server.totalMs)}`]
+        [
+          e._tag,
+          "phase" in e && e.phase,
+          "status" in e && e.status,
+          "outcome" in e && e.outcome,
+          e._tag === "ActionRun" && e.server && `Server ${serverMillis(e.server.totalMs)}`,
+        ]
           .filter(Boolean)
           .join(" · "),
     },
@@ -129,13 +134,29 @@ export const eventActions = (
         "div",
         { class: "event-tools" },
         ui.when(store.controls.runId === undefined && event._tag === "TransportRecorded", () =>
-          ui.el("button", {
-            class: "rule-action", type: "button", on: { click: () => inspectTransport(store, entry) },
-          }, "Inspect in Connections")),
-        ui.when(store.controls.runId === undefined && event._tag === "NavigationEnded" && event.outcome === "committed", () =>
-          ui.el("button", {
-            class: "rule-action", type: "button", on: { click: () => atCommit(store, entry) },
-          }, "Connections at commit")),
+          ui.el(
+            "button",
+            {
+              class: "rule-action",
+              type: "button",
+              on: { click: () => inspectTransport(store, entry) },
+            },
+            "Inspect in Connections",
+          ),
+        ),
+        ui.when(
+          store.controls.runId === undefined && event._tag === "NavigationEnded" && event.outcome === "committed",
+          () =>
+            ui.el(
+              "button",
+              {
+                class: "rule-action",
+                type: "button",
+                on: { click: () => atCommit(store, entry) },
+              },
+              "Connections at commit",
+            ),
+        ),
         rulesFor(ui, timeline, event),
         ui.when(connected.length > 1, () =>
           ui.el(
@@ -151,7 +172,8 @@ export const eventActions = (
                   class: "rule-action",
                   type: "button",
                   on: {
-                    click: () => SubscriptionRef.update(timeline.policy, (p) => ({ ...p, chain: event, only: undefined })),
+                    click: () =>
+                      SubscriptionRef.update(timeline.policy, (p) => ({ ...p, chain: event, only: undefined })),
                   },
                 },
                 "Isolate chain",

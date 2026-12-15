@@ -20,10 +20,13 @@ class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable", {}) {
 const Card = Schema.Struct({ id: Schema.String, title: Schema.String })
 type Card = typeof Card.Type
 
-class Api extends Context.Service<Api, {
-  readonly list: (q: string) => Effect.Effect<ReadonlyArray<Card>, Unavailable>
-  readonly owner: (id: string) => Effect.Effect<string>
-}>()("query-define/Api") {}
+class Api extends Context.Service<
+  Api,
+  {
+    readonly list: (q: string) => Effect.Effect<ReadonlyArray<Card>, Unavailable>
+    readonly owner: (id: string) => Effect.Effect<string>
+  }
+>()("query-define/Api") {}
 
 const projectsTag = Query.tag("projects")
 
@@ -42,11 +45,15 @@ describe("types and the services a fetch reads", () => {
   it("runs the real query over a fake API and a store of its own, and asks for the API in its type", async () => {
     const list = vi.fn((_q: string) => Effect.succeed([atlas]))
     const TestApi = Layer.mock(Api, { list })
-    const result = await Effect.runPromise(CatalogList.get({ q: "atlas" }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
+    const result = await Effect.runPromise(
+      CatalogList.get({ q: "atlas" }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))),
+    )
     expect(result).toEqual([atlas])
     expect(list).toHaveBeenCalledWith("atlas")
     // What `get` asks for: the API the fetch reads, and the store.
-    expectTypeOf(CatalogList.get({ q: "" })).toEqualTypeOf<Effect.Effect<ReadonlyArray<Card>, Unavailable | import("../../src").InvalidQueryArgs, Api | Store.Ports>>()
+    expectTypeOf(CatalogList.get({ q: "" })).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<Card>, Unavailable | import("../../src").InvalidQueryArgs, Api | Store.Ports>
+    >()
     // @ts-expect-error Without the API the read does not run.
     const unprovided: Effect.Effect<ReadonlyArray<Card>, unknown, Store.Ports> = CatalogList.get({ q: "" })
     void unprovided
@@ -86,9 +93,13 @@ describe("types and the services a fetch reads", () => {
 describe("one load shared, whoever reads", () => {
   it("two readers of one entry at once make one fetch", async () => {
     let fetches = 0
-    const TestApi = Layer.mock(Api, { list: () => Effect.sync(() => (fetches++, [atlas])).pipe(Effect.delay("10 millis")) })
+    const TestApi = Layer.mock(Api, {
+      list: () => Effect.sync(() => (fetches++, [atlas])).pipe(Effect.delay("10 millis")),
+    })
     const [a, b] = await Effect.runPromise(
-      Effect.all([CatalogList.get({ q: "x" }), CatalogList.get({ q: "x" })], { concurrency: 2 }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))),
+      Effect.all([CatalogList.get({ q: "x" }), CatalogList.get({ q: "x" })], { concurrency: 2 }).pipe(
+        Effect.provide(Layer.merge(TestApi, layerMemory)),
+      ),
     )
     expect([a, b]).toEqual([[atlas], [atlas]])
     expect(fetches).toBe(1)
@@ -97,18 +108,26 @@ describe("one load shared, whoever reads", () => {
   it("a reader that leaves leaves the load to the one still waiting", async () => {
     const gate = await Effect.runPromise(Deferred.make<void>())
     let fetches = 0
-    const TestApi = Layer.mock(Api, { list: () => Effect.andThen(Deferred.await(gate), Effect.sync(() => (fetches++, [atlas]))) })
-    const result = await Effect.runPromise(Effect.gen(function*() {
-      const first = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
-      const second = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
-      yield* Effect.yieldNow
-      // The first started the load: it leaves once the load it lent its services to ends.
-      const leaving = yield* Effect.forkChild(Fiber.interrupt(first))
-      yield* Deferred.succeed(gate, undefined)
-      const answer = yield* Fiber.join(second)
-      yield* Fiber.join(leaving)
-      return answer
-    }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
+    const TestApi = Layer.mock(Api, {
+      list: () =>
+        Effect.andThen(
+          Deferred.await(gate),
+          Effect.sync(() => (fetches++, [atlas])),
+        ),
+    })
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const first = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
+        const second = yield* Effect.forkChild(CatalogList.get({ q: "left" }))
+        yield* Effect.yieldNow
+        // The first started the load: it leaves once the load it lent its services to ends.
+        const leaving = yield* Effect.forkChild(Fiber.interrupt(first))
+        yield* Deferred.succeed(gate, undefined)
+        const answer = yield* Fiber.join(second)
+        yield* Fiber.join(leaving)
+        return answer
+      }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))),
+    )
     expect(result).toEqual([atlas])
     expect(fetches).toBe(1)
   })
@@ -128,63 +147,83 @@ describe("one load shared, whoever reads", () => {
       fetch: ({ id }) => Effect.map(OwnerOf.get({ id }), (owner) => `${id} by ${owner}`).pipe(Effect.orDie),
     })
     // What it asks for is what its parts read.
-    expectTypeOf(Titled.get({ id: "1" })).toEqualTypeOf<Effect.Effect<string, import("../../src").InvalidQueryArgs, Api | Store.Ports>>()
+    expectTypeOf(Titled.get({ id: "1" })).toEqualTypeOf<
+      Effect.Effect<string, import("../../src").InvalidQueryArgs, Api | Store.Ports>
+    >()
     const TestApi = Layer.mock(Api, { owner: (id) => Effect.sync(() => owners.get(id) ?? "nobody") })
-    const [before, after] = await Effect.runPromise(Effect.gen(function*() {
-      const before = yield* Titled.get({ id: "1" })
-      owners.set("1", "Tomás")
-      yield* OwnerOf.invalidate({ id: "1" })
-      yield* Effect.sleep("10 millis")
-      return [before, yield* Titled.get({ id: "1" })]
-    }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))))
+    const [before, after] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* Titled.get({ id: "1" })
+        owners.set("1", "Tomás")
+        yield* OwnerOf.invalidate({ id: "1" })
+        yield* Effect.sleep("10 millis")
+        return [before, yield* Titled.get({ id: "1" })]
+      }).pipe(Effect.provide(Layer.merge(TestApi, layerMemory))),
+    )
     expect(before).toBe("1 by Lucía")
     expect(after).toBe("1 by Tomás")
   })
 })
 
 describe("who keeps a service alive during a shared load", () => {
-  class Connection extends Context.Service<Connection, { readonly who: string; open: boolean }>()("query-define/Connection") {}
+  class Connection extends Context.Service<Connection, { readonly who: string; open: boolean }>()(
+    "query-define/Connection",
+  ) {}
   /** A connection a Layer opens and closes, telling when. */
   const connection = (who: string, log: Array<string>) =>
-    Layer.effect(Connection, Effect.acquireRelease(
-      Effect.sync((): { readonly who: string; open: boolean } => ({ who, open: true })),
-      (opened) => Effect.sync(() => { opened.open = false; log.push(`release ${who}`) }),
-    ))
+    Layer.effect(
+      Connection,
+      Effect.acquireRelease(
+        Effect.sync((): { readonly who: string; open: boolean } => ({ who, open: true })),
+        (opened) =>
+          Effect.sync(() => {
+            opened.open = false
+            log.push(`release ${who}`)
+          }),
+      ),
+    )
   /** A query whose fetch waits for `gate`, then uses the connection of where it is read. */
   const using = (name: string, log: Array<string>, started: Deferred.Deferred<void>, gate: Deferred.Deferred<void>) =>
     Query.define(name, {
       success: Schema.String,
-      fetch: () => Effect.gen(function*() {
-        const opened = yield* Connection
-        log.push(`start ${opened.who}`)
-        yield* Deferred.succeed(started, undefined)
-        yield* Deferred.await(gate)
-        log.push(`use ${opened.who} open=${opened.open}`)
-        return `${opened.who}:${opened.open}`
-      }),
+      fetch: () =>
+        Effect.gen(function* () {
+          const opened = yield* Connection
+          log.push(`start ${opened.who}`)
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(gate)
+          log.push(`use ${opened.who} open=${opened.open}`)
+          return `${opened.who}:${opened.open}`
+        }),
     })
 
   it.each(["get", "read"])("%s keeps the first reader's Layer alive until the shared load ends", async (entry) => {
     const log: Array<string> = []
-    const result = await Effect.runPromise(Effect.gen(function*() {
-      const started = yield* Deferred.make<void>()
-      const gate = yield* Deferred.make<void>()
-      const Q = using("query-define/lent", log, started, gate)
-      const read = entry === "get" ? Q.get({}) :
-        Effect.flatMap(Q.fetcher, (fetch) => Effect.map(readQuery(Q.definition, {}, fetch), (answer) => answer.data))
-      const a = yield* Effect.forkChild(read.pipe(Effect.provide(connection("A", log))))
-      yield* Deferred.await(started)
-      const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
-      yield* Effect.yieldNow
-      // A leaves while its load runs: its scope, and its connection, wait for the load.
-      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
-      yield* Effect.yieldNow
-      expect(log).toEqual(["start A"])
-      yield* Deferred.succeed(gate, undefined)
-      const answer = yield* Fiber.join(b)
-      yield* Fiber.join(leaving)
-      return answer
-    }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const gate = yield* Deferred.make<void>()
+        const Q = using("query-define/lent", log, started, gate)
+        const read =
+          entry === "get"
+            ? Q.get({})
+            : Effect.flatMap(Q.fetcher, (fetch) =>
+                Effect.map(readQuery(Q.definition, {}, fetch), (answer) => answer.data),
+              )
+        const a = yield* Effect.forkChild(read.pipe(Effect.provide(connection("A", log))))
+        yield* Deferred.await(started)
+        const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
+        yield* Effect.yieldNow
+        // A leaves while its load runs: its scope, and its connection, wait for the load.
+        const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+        yield* Effect.yieldNow
+        expect(log).toEqual(["start A"])
+        yield* Deferred.succeed(gate, undefined)
+        const answer = yield* Fiber.join(b)
+        yield* Fiber.join(leaving)
+        return answer
+      }).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+    )
     expect(result).toBe("A:true")
     // One fetch, its connection open when used, and closed only after.
     expect(log.slice(0, 2)).toEqual(["start A", "use A open=true"])
@@ -193,38 +232,41 @@ describe("who keeps a service alive during a shared load", () => {
 
   it("the loan lasts the whole shared load: a load made old in flight starts again on the same services, still lent", async () => {
     const log: Array<string> = []
-    const result = await Effect.runPromise(Effect.gen(function*() {
-      const started = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
-      const proceed = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
-      let attempts = 0
-      const Retried = Query.define("query-define/retried", {
-        success: Schema.String,
-        fetch: () => Effect.gen(function*() {
-          const opened = yield* Connection
-          const attempt = attempts++
-          log.push(`start ${attempt + 1} ${opened.who} open=${opened.open}`)
-          yield* Deferred.succeed(started[attempt]!, undefined)
-          yield* Deferred.await(proceed[attempt]!)
-          log.push(`use ${attempt + 1} ${opened.who} open=${opened.open}`)
-          return `${opened.who}:${opened.open}`
-        }),
-      })
-      const a = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("A", log))))
-      yield* Deferred.await(started[0])
-      const b = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("B", log))))
-      yield* Effect.yieldNow
-      // Made old in flight: the store drops the first answer and loads again.
-      yield* Retried.invalidate({})
-      yield* Deferred.succeed(proceed[0], undefined)
-      yield* Deferred.await(started[1])
-      // A leaves between the attempts' answers: the second still has its connection.
-      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
-      yield* Effect.yieldNow
-      yield* Deferred.succeed(proceed[1], undefined)
-      const answer = yield* Fiber.join(b)
-      yield* Fiber.join(leaving)
-      return answer
-    }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
+        const proceed = [yield* Deferred.make<void>(), yield* Deferred.make<void>()] as const
+        let attempts = 0
+        const Retried = Query.define("query-define/retried", {
+          success: Schema.String,
+          fetch: () =>
+            Effect.gen(function* () {
+              const opened = yield* Connection
+              const attempt = attempts++
+              log.push(`start ${attempt + 1} ${opened.who} open=${opened.open}`)
+              yield* Deferred.succeed(started[attempt]!, undefined)
+              yield* Deferred.await(proceed[attempt]!)
+              log.push(`use ${attempt + 1} ${opened.who} open=${opened.open}`)
+              return `${opened.who}:${opened.open}`
+            }),
+        })
+        const a = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("A", log))))
+        yield* Deferred.await(started[0])
+        const b = yield* Effect.forkChild(Retried.get({}).pipe(Effect.provide(connection("B", log))))
+        yield* Effect.yieldNow
+        // Made old in flight: the store drops the first answer and loads again.
+        yield* Retried.invalidate({})
+        yield* Deferred.succeed(proceed[0], undefined)
+        yield* Deferred.await(started[1])
+        // A leaves between the attempts' answers: the second still has its connection.
+        const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+        yield* Effect.yieldNow
+        yield* Deferred.succeed(proceed[1], undefined)
+        const answer = yield* Fiber.join(b)
+        yield* Fiber.join(leaving)
+        return answer
+      }).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+    )
     expect(result).toBe("A:true")
     expect(log.indexOf("use 2 A open=true")).toBeLessThan(log.indexOf("release A"))
   })
@@ -233,67 +275,86 @@ describe("who keeps a service alive during a shared load", () => {
     "the loan follows the fiber that got the service when %s: its cleanup still has it",
     async (how) => {
       const log: Array<string> = []
-      await Effect.runPromise(Effect.gen(function*() {
-        const started = yield* Deferred.make<void>()
-        const cleaning = yield* Deferred.make<void>()
-        const resume = yield* Deferred.make<void>()
-        const Owned = Query.define(`query-define/owned-${how}`, {
-          success: Schema.String,
-          fetch: () => Effect.flatMap(Connection, (opened) => Effect.ensuring(
-            Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
-            Effect.gen(function*() {
-              log.push(`cleanup ${opened.who}`)
-              yield* Deferred.succeed(cleaning, undefined)
-              yield* Deferred.await(resume)
-              log.push(`cleanup used ${opened.who} open=${opened.open}`)
-            }),
-          )),
-        })
-        const store = yield* Store.Store
-        const a = yield* Effect.forkChild(Owned.get({}).pipe(Effect.provide(connection("A", log))))
-        yield* Deferred.await(started)
-        const other = yield* Effect.forkChild(Match.value(how).pipe(
-          Match.when("another load takes the key", () => Effect.gen(function*() {
-            // A forced read of the same key: its load replaces A's, which is interrupted.
-            yield* Owned.invalidate({})
-            const key = yield* Owned.keyOfEffect({})
-            yield* store.read(key, { force: true, staleMillis: 0, schema: Owned.success, load: Effect.succeed("other") })
-          })),
-          Match.orElse(() => store.rotate("someone else")),
-        ))
-        yield* Deferred.await(cleaning)
-        // A leaves while its load's cleanup still runs on A's connection.
-        const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
-        yield* Effect.yieldNow
-        yield* Deferred.succeed(resume, undefined)
-        yield* Fiber.join(leaving)
-        yield* Fiber.join(other)
-      }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const started = yield* Deferred.make<void>()
+          const cleaning = yield* Deferred.make<void>()
+          const resume = yield* Deferred.make<void>()
+          const Owned = Query.define(`query-define/owned-${how}`, {
+            success: Schema.String,
+            fetch: () =>
+              Effect.flatMap(Connection, (opened) =>
+                Effect.ensuring(
+                  Effect.andThen(Deferred.succeed(started, undefined), Effect.never),
+                  Effect.gen(function* () {
+                    log.push(`cleanup ${opened.who}`)
+                    yield* Deferred.succeed(cleaning, undefined)
+                    yield* Deferred.await(resume)
+                    log.push(`cleanup used ${opened.who} open=${opened.open}`)
+                  }),
+                ),
+              ),
+          })
+          const store = yield* Store.Store
+          const a = yield* Effect.forkChild(Owned.get({}).pipe(Effect.provide(connection("A", log))))
+          yield* Deferred.await(started)
+          const other = yield* Effect.forkChild(
+            Match.value(how).pipe(
+              Match.when("another load takes the key", () =>
+                Effect.gen(function* () {
+                  // A forced read of the same key: its load replaces A's, which is interrupted.
+                  yield* Owned.invalidate({})
+                  const key = yield* Owned.keyOfEffect({})
+                  yield* store.read(key, {
+                    force: true,
+                    staleMillis: 0,
+                    schema: Owned.success,
+                    load: Effect.succeed("other"),
+                  })
+                }),
+              ),
+              Match.orElse(() => store.rotate("someone else")),
+            ),
+          )
+          yield* Deferred.await(cleaning)
+          // A leaves while its load's cleanup still runs on A's connection.
+          const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+          yield* Effect.yieldNow
+          yield* Deferred.succeed(resume, undefined)
+          yield* Fiber.join(leaving)
+          yield* Fiber.join(other)
+        }).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+      )
       expect(log).toEqual(["cleanup A", "cleanup used A open=true", "release A"])
     },
   )
 
   it("the store tells the read of its load as it starts it: a read that leaves at once ends its load before its services go", async () => {
     const log: Array<string> = []
-    const result = await Effect.runPromise(Effect.gen(function*() {
-      const gate = yield* Deferred.make<void>()
-      const Early = Query.define("query-define/early", {
-        success: Schema.String,
-        fetch: () => Effect.gen(function*() {
-          const opened = yield* Connection
-          log.push(`start ${opened.who}`)
-          yield* Deferred.await(gate)
-          log.push(`use ${opened.who} open=${opened.open}`)
-          return `${opened.who}:${opened.open}`
-        }),
-      })
-      const a = yield* Effect.forkChild(Early.get({}).pipe(Effect.provide(connection("A", log))), { startImmediately: true })
-      // A leaves as soon as it has started: before its load has run a step.
-      yield* Fiber.interrupt(a)
-      yield* Deferred.succeed(gate, undefined)
-      // Nothing was left of A's load: B's read loads the key again, with B's services.
-      return yield* Early.get({}).pipe(Effect.provide(connection("B", log)))
-    }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const Early = Query.define("query-define/early", {
+          success: Schema.String,
+          fetch: () =>
+            Effect.gen(function* () {
+              const opened = yield* Connection
+              log.push(`start ${opened.who}`)
+              yield* Deferred.await(gate)
+              log.push(`use ${opened.who} open=${opened.open}`)
+              return `${opened.who}:${opened.open}`
+            }),
+        })
+        const a = yield* Effect.forkChild(Early.get({}).pipe(Effect.provide(connection("A", log))), {
+          startImmediately: true,
+        })
+        // A leaves as soon as it has started: before its load has run a step.
+        yield* Fiber.interrupt(a)
+        yield* Deferred.succeed(gate, undefined)
+        // Nothing was left of A's load: B's read loads the key again, with B's services.
+        return yield* Early.get({}).pipe(Effect.provide(connection("B", log)))
+      }).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+    )
     expect(result).toBe("B:true")
     expect(log).not.toContain("use A open=false")
     expect(log.slice(-3)).toEqual(["start B", "use B open=true", "release B"])
@@ -301,21 +362,27 @@ describe("who keeps a service alive during a shared load", () => {
 
   it("a reader nobody else waits with ends its load when it leaves: a timeout around the read is kept", async () => {
     const log: Array<string> = []
-    const answer = await Effect.runPromise(Effect.gen(function*() {
-      const started = yield* Deferred.make<void>()
-      const Slow = Query.define("query-define/slow", {
-        success: Schema.String,
-        fetch: () => Effect.flatMap(Connection, (opened) =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Effect.never),
-            Effect.onInterrupt(() => Effect.sync(() => log.push(`ended ${opened.who} open=${opened.open}`))),
-          )),
-      })
-      const timed = yield* Effect.forkChild(Slow.get({}).pipe(Effect.timeoutOption("1 second"), Effect.provide(connection("A", log))))
-      yield* Deferred.await(started)
-      yield* TestClock.adjust("1 second")
-      return yield* Fiber.join(timed)
-    }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, TestClock.layer()))))
+    const answer = await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const Slow = Query.define("query-define/slow", {
+          success: Schema.String,
+          fetch: () =>
+            Effect.flatMap(Connection, (opened) =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Effect.sync(() => log.push(`ended ${opened.who} open=${opened.open}`))),
+              ),
+            ),
+        })
+        const timed = yield* Effect.forkChild(
+          Slow.get({}).pipe(Effect.timeoutOption("1 second"), Effect.provide(connection("A", log))),
+        )
+        yield* Deferred.await(started)
+        yield* TestClock.adjust("1 second")
+        return yield* Fiber.join(timed)
+      }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, TestClock.layer()))),
+    )
     expect(answer._tag).toBe("None")
     // The load ended first, while its connection was still open.
     expect(log).toEqual(["ended A open=true", "release A"])
@@ -323,41 +390,45 @@ describe("who keeps a service alive during a shared load", () => {
 
   it("a reader that leaves while the service lives on leaves its load to the reader still waiting", async () => {
     const log: Array<string> = []
-    const result = await Effect.runPromise(Effect.gen(function*() {
-      const started = yield* Deferred.make<void>()
-      const gate = yield* Deferred.make<void>()
-      const Q = using("query-define/shared", log, started, gate)
-      // The connection is the app's, outside both readers.
-      const a = yield* Effect.forkChild(Q.get({}))
-      yield* Deferred.await(started)
-      const b = yield* Effect.forkChild(Q.get({}))
-      yield* Effect.yieldNow
-      const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
-      yield* Deferred.succeed(gate, undefined)
-      const answer = yield* Fiber.join(b)
-      yield* Fiber.join(leaving)
-      return answer
-    }).pipe(Effect.provide(Layer.merge(layerMemory, connection("app", log)))))
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const gate = yield* Deferred.make<void>()
+        const Q = using("query-define/shared", log, started, gate)
+        // The connection is the app's, outside both readers.
+        const a = yield* Effect.forkChild(Q.get({}))
+        yield* Deferred.await(started)
+        const b = yield* Effect.forkChild(Q.get({}))
+        yield* Effect.yieldNow
+        const leaving = yield* Effect.forkChild(Fiber.interrupt(a))
+        yield* Deferred.succeed(gate, undefined)
+        const answer = yield* Fiber.join(b)
+        yield* Fiber.join(leaving)
+        return answer
+      }).pipe(Effect.provide(Layer.merge(layerMemory, connection("app", log)))),
+    )
     expect(result).toBe("app:true")
     expect(log).toEqual(["start app", "use app open=true", "release app"])
   })
 
   it("a reader that only joined a load lends nothing, and leaves at once", async () => {
     const log: Array<string> = []
-    await Effect.runPromise(Effect.gen(function*() {
-      const started = yield* Deferred.make<void>()
-      const gate = yield* Deferred.make<void>()
-      const Q = using("query-define/joined", log, started, gate)
-      const a = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("A", log))))
-      yield* Deferred.await(started)
-      const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
-      yield* Effect.yieldNow
-      // B joined A's load: its connection is not in it, and goes with B.
-      yield* Fiber.interrupt(b)
-      expect(log).toEqual(["start A", "release B"])
-      yield* Deferred.succeed(gate, undefined)
-      expect(yield* Fiber.join(a)).toBe("A:true")
-    }).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        const gate = yield* Deferred.make<void>()
+        const Q = using("query-define/joined", log, started, gate)
+        const a = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("A", log))))
+        yield* Deferred.await(started)
+        const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))
+        yield* Effect.yieldNow
+        // B joined A's load: its connection is not in it, and goes with B.
+        yield* Fiber.interrupt(b)
+        expect(log).toEqual(["start A", "release B"])
+        yield* Deferred.succeed(gate, undefined)
+        expect(yield* Fiber.join(a)).toBe("A:true")
+      }).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+    )
   })
 })
 
@@ -383,19 +454,26 @@ describe("in a router", () => {
       query: ({ params }) => Route.query(ProjectOf, { id: params.id }),
       resources: ({ data }) => ({ notes: Route.query(NotesOf, { artwork: data.artwork }) }),
     })
-    await Effect.runPromise(Effect.gen(function*() {
-      const memory = yield* Navigation.makeMemory("https://app.test/p/1")
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:id", route: project }]) })
-        .pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
-      yield* router.firstScreen
-      const shown = router.snapshot().screen
-      expect(shown._tag === "Ready" && shown.resources.notes._tag).toBe("Loading")
-      yield* Deferred.succeed(gate, undefined)
-      yield* Effect.promise(() => expect.poll(() => {
-        const screen = router.snapshot().screen
-        return screen._tag === "Ready" && screen.resources.notes._tag
-      }).toBe("Ready"))
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const memory = yield* Navigation.makeMemory("https://app.test/p/1")
+        const router = yield* Router.make({ routes: Route.tree([{ path: "/p/:id", route: project }]) }).pipe(
+          Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+        )
+        yield* router.firstScreen
+        const shown = router.snapshot().screen
+        expect(shown._tag === "Ready" && shown.resources.notes._tag).toBe("Loading")
+        yield* Deferred.succeed(gate, undefined)
+        yield* Effect.promise(() =>
+          expect
+            .poll(() => {
+              const screen = router.snapshot().screen
+              return screen._tag === "Ready" && screen.resources.notes._tag
+            })
+            .toBe("Ready"),
+        )
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+    )
   })
 
   it("reads services from the branch's Layer", async () => {
@@ -414,13 +492,23 @@ describe("in a router", () => {
     // The page provides the language, so the app doesn't need to.
     const tree = Route.tree([{ path: "/", route: greeted }])
     // Its routes are marked with what their place gives them: here, the page's own Layer.
-    expectTypeOf(tree).toEqualTypeOf<import("../../src").RouteTree<import("../../src").Given<typeof greeted, Language>, never, never, never>>()
-    await Effect.runPromise(Effect.provide(Effect.gen(function*() {
-      const router = yield* Router.make({ routes: tree })
-      yield* router.firstScreen
-      const screen = router.snapshot().screen
-      expect(screen._tag === "Ready" && screen.data).toBe("hola in es")
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/")))), headless))
+    expectTypeOf(tree).toEqualTypeOf<
+      import("../../src").RouteTree<import("../../src").Given<typeof greeted, Language>, never, never, never>
+    >()
+    await Effect.runPromise(
+      Effect.provide(
+        Effect.gen(function* () {
+          const router = yield* Router.make({ routes: tree })
+          yield* router.firstScreen
+          const screen = router.snapshot().screen
+          expect(screen._tag === "Ready" && screen.data).toBe("hola in es")
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://app.test/"))),
+        ),
+        headless,
+      ),
+    )
   })
 
   it("draws on a server with each request's own services, two at once", async () => {
@@ -439,10 +527,28 @@ describe("in a router", () => {
       router: routerOf([{ path: "/", route: priced }]),
       pages: { priced: { views: { ready: (props) => props.document.createTextNode(`[${props.data}]`) } } },
     })
-    const handle = served(ServerRouter.handler(app, { cache: testCache,
-      requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none")}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main></body></html>`, parse: parseHTML }))
-    const [eu, us] = await Promise.all(["eu", "us"].map((region) =>
-      Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) => Effect.promise(() => response.text())), headless))))
+    const handle = served(
+      ServerRouter.handler(app, {
+        cache: testCache,
+        requestLayer: (request) => Layer.succeed(Region, new URL(request.url).searchParams.get("region") ?? "none"),
+      }),
+      DocumentShell.layerDom({
+        template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+        parse: parseHTML,
+      }),
+    )
+    const [eu, us] = await Promise.all(
+      ["eu", "us"].map((region) =>
+        Effect.runPromise(
+          Effect.provide(
+            Effect.flatMap(handle(new Request(`https://app.test/?region=${region}`)), (response) =>
+              Effect.promise(() => response.text()),
+            ),
+            headless,
+          ),
+        ),
+      ),
+    )
     expect(eu).toContain("[eu:eu]")
     expect(us).toContain("[us:us]")
     expect(eu).toContain('"rendered":true')

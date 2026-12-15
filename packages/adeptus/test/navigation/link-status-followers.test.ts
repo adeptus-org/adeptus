@@ -17,7 +17,13 @@ interface FakeState {
 }
 
 const fake = () => {
-  let state: FakeState = { screen: { routeId: null, href: "/" }, pending: null, linkFailure: null, actions: {}, origin: null }
+  let state: FakeState = {
+    screen: { routeId: null, href: "/" },
+    pending: null,
+    linkFailure: null,
+    actions: {},
+    origin: null,
+  }
   const reads: Array<string> = []
   const router = {
     tree: {},
@@ -31,7 +37,10 @@ const fake = () => {
     forward: Effect.void,
     urlAt: () => undefined,
   }
-  const services = makeRouterServices(router as unknown as Parameters<typeof makeRouterServices>[0], () => new URL("https://app.test/"))
+  const services = makeRouterServices(
+    router as unknown as Parameters<typeof makeRouterServices>[0],
+    () => new URL("https://app.test/"),
+  )
   const publish = (next: Partial<FakeState>) => {
     state = { ...state, ...next }
     services.sync(state as unknown as Parameters<typeof services.sync>[0])
@@ -40,10 +49,20 @@ const fake = () => {
 }
 
 /** Follows a ref as a component does, until `until` aborts; what it is told is kept. */
-const follow = (context: Context.Context<never>, ref: SubscriptionRef.SubscriptionRef<LinkStatus>, until: AbortSignal) => {
+const follow = (
+  context: Context.Context<never>,
+  ref: SubscriptionRef.SubscriptionRef<LinkStatus>,
+  until: AbortSignal,
+) => {
   const told: Array<string> = []
-  Effect.runFork(Stream.runForEach(followedAfter(context, ref, SubscriptionRef.getUnsafe(ref), until), (status) =>
-    Effect.sync(() => { told.push(status._tag) })), { signal: until })
+  Effect.runFork(
+    Stream.runForEach(followedAfter(context, ref, SubscriptionRef.getUnsafe(ref), until), (status) =>
+      Effect.sync(() => {
+        told.push(status._tag)
+      }),
+    ),
+    { signal: until },
+  )
   return told
 }
 

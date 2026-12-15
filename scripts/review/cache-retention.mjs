@@ -7,7 +7,14 @@ import * as Navigation from "@adeptus/core/navigation"
 import { Route, Router, Session } from "@adeptus/core"
 import * as Cache from "@adeptus/core/cache"
 
-const runtime = ManagedRuntime.make(Layer.mergeAll(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))), Navigation.layerMemory("https://test.local/"), Session.anonymous, Renderer.headless))
+const runtime = ManagedRuntime.make(
+  Layer.mergeAll(
+    Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))),
+    Navigation.layerMemory("https://test.local/"),
+    Session.anonymous,
+    Renderer.headless,
+  ),
+)
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const detail = Route.define({
   id: "item",
@@ -17,28 +24,35 @@ const detail = Route.define({
 })
 // Keep the router alive when collecting: its per-intent summary outlives the page.
 const routerScope = await Effect.runPromise(Scope.make())
-const routes = Route.tree([{ path: "/", route: home }, { path: "/item/:id", route: detail }])
+const routes = Route.tree([
+  { path: "/", route: home },
+  { path: "/item/:id", route: detail },
+])
 const router = await runtime.runPromise(Router.make({ routes }).pipe(Scope.provide(routerScope)))
 await runtime.runPromise(router.firstScreen)
 const { document } = new Window()
 const buttons = []
-const subject = [], control = []
+const subject = [],
+  control = []
 const count = 100
-await runtime.runPromise(Effect.gen(function* () {
-  const cache = yield* Store.Store
-  for (let id = 0; id < count; id++) {
-    const params = { id }
-    const unrelated = { id }
-    subject.push(new WeakRef(params))
-    control.push(new WeakRef(unrelated))
-    yield* cache.read(`once:${id}`, {
-      force: false, staleMillis: 0,
-      // The result contains only the number; the parameter object can only be retained by the loader.
-      load: Effect.sync(() => params.id),
-      freshness: () => Option.some({ keep: false, freshFor: 0, staleFor: 0 }),
-    })
-  }
-}))
+await runtime.runPromise(
+  Effect.gen(function* () {
+    const cache = yield* Store.Store
+    for (let id = 0; id < count; id++) {
+      const params = { id }
+      const unrelated = { id }
+      subject.push(new WeakRef(params))
+      control.push(new WeakRef(unrelated))
+      yield* cache.read(`once:${id}`, {
+        force: false,
+        staleMillis: 0,
+        // The result contains only the number; the parameter object can only be retained by the loader.
+        load: Effect.sync(() => params.id),
+        freshness: () => Option.some({ keep: false, freshFor: 0, staleFor: 0 }),
+      })
+    }
+  }),
+)
 async function visitAndSubmit(id) {
   const path = `/item/${id}`
   await runtime.runPromise(router.navigate(path))
@@ -55,9 +69,17 @@ async function visitAndSubmit(id) {
   assert.equal(router.snapshot().runs.length, 0)
 }
 for (let id = 0; id < 8; id++) await visitAndSubmit(id)
-for (let attempt = 0; attempt < 5; attempt++) { await nextTurn(); global.gc() }
-const alive = refs => refs.filter(ref => ref.deref() !== undefined).length
-const result = { visits: count, noStoreParamsAlive: alive(subject), controlAlive: alive(control), detachedActionButtonsAlive: alive(buttons) }
+for (let attempt = 0; attempt < 5; attempt++) {
+  await nextTurn()
+  global.gc()
+}
+const alive = (refs) => refs.filter((ref) => ref.deref() !== undefined).length
+const result = {
+  visits: count,
+  noStoreParamsAlive: alive(subject),
+  controlAlive: alive(control),
+  detachedActionButtonsAlive: alive(buttons),
+}
 console.log(result)
 assert.equal(Object.keys(router.snapshot().actions).length, buttons.length)
 await Effect.runPromise(Scope.close(routerScope, Exit.void))

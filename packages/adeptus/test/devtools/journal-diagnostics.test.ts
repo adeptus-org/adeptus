@@ -20,11 +20,8 @@ const streamQuery = Query.define("diag/StreamItem", {
   fetch: ({ id }) => Effect.succeed({ label: `client:${id}` }),
 })
 
-const makeLateRouter = (
-  pendingKey: Store.DataKey,
-  late: Stream.Stream<ReceivedLate>,
-) =>
-  Effect.gen(function*() {
+const makeLateRouter = (pendingKey: Store.DataKey, late: Stream.Stream<ReceivedLate>) =>
+  Effect.gen(function* () {
     const page = Route.define({
       id: "page",
       load: () => Effect.succeed("ready"),
@@ -53,12 +50,11 @@ const makeServices = (journal: Journal.Kept) =>
     Layer.merge(Layer.succeed(Journal.RouterJournal, journal)),
   )
 
-const withServices = <A, E, R>(
-  journal: Journal.Kept,
-  program: Effect.Effect<A, E, R>,
-) => {
+const withServices = <A, E, R>(journal: Journal.Kept, program: Effect.Effect<A, E, R>) => {
   const services = makeServices(journal)
-  return Effect.runPromise(Effect.scoped(Effect.provide(program as Effect.Effect<A, E, Layer.Success<typeof services>>, services)))
+  return Effect.runPromise(
+    Effect.scoped(Effect.provide(program as Effect.Effect<A, E, Layer.Success<typeof services>>, services)),
+  )
 }
 
 describe("LateEntrySettled and ModuleLoaded journal events", () => {
@@ -66,35 +62,38 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     const journal = Effect.runSync(Journal.make())
     const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
-    await withServices(journal, Effect.gen(function*() {
-      const gate = yield* Deferred.make<void>()
-      const late: Stream.Stream<ReceivedLate> = Stream.fromEffect(
-        Effect.gen(function*() {
-          yield* Deferred.await(gate)
-          return {
-            render: "render-1",
-            identity: "",
-            receivedAt: 25,
-            entry: {
-              key,
-              query: "diag/StreamItem",
-              lifetime: { freshFor: 60_000, usableFor: 60_000 },
-              result: { _tag: "Success" as const, value: { label: "from-ssr" } },
-            },
-          }
-        }),
-      )
-      yield* makeLateRouter(key, late)
-      yield* TestClock.adjust("25 millis")
-      yield* Deferred.succeed(gate, undefined)
-      yield* Effect.yieldNow
-      yield* TestClock.adjust("5 millis")
-      yield* Effect.yieldNow
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const late: Stream.Stream<ReceivedLate> = Stream.fromEffect(
+          Effect.gen(function* () {
+            yield* Deferred.await(gate)
+            return {
+              render: "render-1",
+              identity: "",
+              receivedAt: 25,
+              entry: {
+                key,
+                query: "diag/StreamItem",
+                lifetime: { freshFor: 60_000, usableFor: 60_000 },
+                result: { _tag: "Success" as const, value: { label: "from-ssr" } },
+              },
+            }
+          }),
+        )
+        yield* makeLateRouter(key, late)
+        yield* TestClock.adjust("25 millis")
+        yield* Deferred.succeed(gate, undefined)
+        yield* Effect.yieldNow
+        yield* TestClock.adjust("5 millis")
+        yield* Effect.yieldNow
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const settled = events.filter((e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> =>
-      e._tag === "LateEntrySettled"
+    const settled = events.filter(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> => e._tag === "LateEntrySettled",
     )
     expect(settled).toHaveLength(1)
     expect(settled[0]).toMatchObject({ key, query: "diag/StreamItem", outcome: "arrived", millis: 25 })
@@ -108,15 +107,18 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     const journal = Effect.runSync(Journal.make())
     const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
-    await withServices(journal, Effect.gen(function*() {
-      yield* makeLateRouter(key, Stream.empty)
-      yield* TestClock.adjust("10 millis")
-      yield* Effect.yieldNow
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        yield* makeLateRouter(key, Stream.empty)
+        yield* TestClock.adjust("10 millis")
+        yield* Effect.yieldNow
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const settled = events.filter((e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> =>
-      e._tag === "LateEntrySettled"
+    const settled = events.filter(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> => e._tag === "LateEntrySettled",
     )
     expect(settled).toHaveLength(1)
     expect(settled[0]).toMatchObject({ key, query: "diag/StreamItem", outcome: "released" })
@@ -126,16 +128,19 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     const journal = Effect.runSync(Journal.make())
     const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
-    await withServices(journal, Effect.gen(function*() {
-      const router = yield* makeLateRouter(key, Stream.fromEffect(Effect.never))
-      yield* TestClock.adjust("15 millis")
-      yield* router.store.expire([key])
-      yield* Effect.yieldNow
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const router = yield* makeLateRouter(key, Stream.fromEffect(Effect.never))
+        yield* TestClock.adjust("15 millis")
+        yield* router.store.expire([key])
+        yield* Effect.yieldNow
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const settled = events.filter((e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> =>
-      e._tag === "LateEntrySettled"
+    const settled = events.filter(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }> => e._tag === "LateEntrySettled",
     )
     expect(settled).toHaveLength(1)
     expect(settled[0]).toMatchObject({ key, query: "diag/StreamItem", outcome: "expired", millis: 15 })
@@ -151,10 +156,11 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     ])
 
     let resolveImport!: (view: () => unknown) => void
-    const lazyView = Page.lazy(() =>
-      new Promise<() => unknown>((resolve) => {
-        resolveImport = resolve
-      })
+    const lazyView = Page.lazy(
+      () =>
+        new Promise<() => unknown>((resolve) => {
+          resolveImport = resolve
+        }),
     )
     const views = ViewRegistry.make(tree, {
       home: { view: { ready: () => null } },
@@ -173,31 +179,35 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
       Layer.merge(Layer.succeed(Journal.RouterJournal, journal)),
     )
 
-    await Effect.runPromise(Effect.scoped(Effect.provide(
-      Effect.gen(function*() {
-        const memory = yield* Navigation.makeMemory("https://app.test/")
-        const router = yield* Router.make({ routes: tree }).pipe(
-          Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-        )
-        yield* Effect.yieldNow
-        const navFiber = yield* Effect.forkScoped(router.navigate("/lazy"))
-        yield* Effect.yieldNow
-        yield* TestClock.adjust("40 millis")
-        resolveImport(() => null)
-        yield* Effect.yieldNow
-        yield* Effect.promise(() => Promise.resolve())
-        yield* Effect.yieldNow
-        yield* Fiber.await(navFiber)
-        // Navigating back and returning to /lazy uses the cached module (no second ModuleLoaded)
-        yield* router.navigate("/")
-        yield* router.navigate("/lazy")
-      }),
-      services,
-    )))
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const memory = yield* Navigation.makeMemory("https://app.test/")
+            const router = yield* Router.make({ routes: tree }).pipe(
+              Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+            )
+            yield* Effect.yieldNow
+            const navFiber = yield* Effect.forkScoped(router.navigate("/lazy"))
+            yield* Effect.yieldNow
+            yield* TestClock.adjust("40 millis")
+            resolveImport(() => null)
+            yield* Effect.yieldNow
+            yield* Effect.promise(() => Promise.resolve())
+            yield* Effect.yieldNow
+            yield* Fiber.await(navFiber)
+            // Navigating back and returning to /lazy uses the cached module (no second ModuleLoaded)
+            yield* router.navigate("/")
+            yield* router.navigate("/lazy")
+          }),
+          services,
+        ),
+      ),
+    )
 
     const events = Effect.runSync(journal.events)
-    const loaded = events.filter((e): e is Extract<Journal.RouterEvent, { readonly _tag: "ModuleLoaded" }> =>
-      e._tag === "ModuleLoaded"
+    const loaded = events.filter(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "ModuleLoaded" }> => e._tag === "ModuleLoaded",
     )
     expect(loaded).toHaveLength(1)
     expect(loaded[0]).toMatchObject({ route: "lazy-page", millis: 40 })
@@ -216,27 +226,33 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     })
     const tree = Route.tree([{ path: "/", route: page }])
 
-    await withServices(journal, Effect.gen(function*() {
-      const memory = yield* Navigation.makeMemory("https://app.test/")
-      yield* Router.make({
-        routes: tree,
-        hydrate: {
-          identity: "",
-          render: "render-ssr",
-          entries: [{
-            key,
-            query: "diag/StreamItem",
-            lifetime: { freshFor: 60_000, usableFor: 60_000 },
-            result: { _tag: "Success", value: { label: "ssr-value" } },
-          }],
-        },
-      }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
-      yield* Effect.yieldNow
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const memory = yield* Navigation.makeMemory("https://app.test/")
+        yield* Router.make({
+          routes: tree,
+          hydrate: {
+            identity: "",
+            render: "render-ssr",
+            entries: [
+              {
+                key,
+                query: "diag/StreamItem",
+                lifetime: { freshFor: 60_000, usableFor: 60_000 },
+                result: { _tag: "Success", value: { label: "ssr-value" } },
+              },
+            ],
+          },
+        }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+        yield* Effect.yieldNow
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const phases = events.filter((e): e is Extract<Journal.RouterEvent, { readonly _tag: "RenderPhaseRecorded" }> =>
-      e._tag === "RenderPhaseRecorded" && e.phase === "decode"
+    const phases = events.filter(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "RenderPhaseRecorded" }> =>
+        e._tag === "RenderPhaseRecorded" && e.phase === "decode",
     )
     expect(phases.length).toBeGreaterThanOrEqual(1)
     expect(phases[0]).toMatchObject({ phase: "decode", label: key })
@@ -266,25 +282,30 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
       { path: "/die", route: dieRoute },
     ])
 
-    await withServices(journal, Effect.gen(function*() {
-      const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes: tree }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
-      yield* Effect.yieldNow
-      yield* Effect.ignore(router.navigate("/fail"))
-      yield* Effect.ignore(router.navigate("/die"))
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const memory = yield* Navigation.makeMemory("https://app.test/")
+        const router = yield* Router.make({ routes: tree }).pipe(
+          Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+        )
+        yield* Effect.yieldNow
+        yield* Effect.ignore(router.navigate("/fail"))
+        yield* Effect.ignore(router.navigate("/die"))
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const failEnded = events.find((e): e is Extract<Journal.RouterEvent, { readonly _tag: "LoaderEnded" }> =>
-      e._tag === "LoaderEnded" && e.route === "fail-route"
+    const failEnded = events.find(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "LoaderEnded" }> =>
+        e._tag === "LoaderEnded" && e.route === "fail-route",
     )
     expect(failEnded?.outcome).toBe("failure")
     expect(failEnded?.cause?.[0]).toMatchObject({ kind: "fail", tag: "BoomError", message: "domain failure" })
 
-    const dieEnded = events.find((e): e is Extract<Journal.RouterEvent, { readonly _tag: "LoaderEnded" }> =>
-      e._tag === "LoaderEnded" && e.route === "die-route"
+    const dieEnded = events.find(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "LoaderEnded" }> =>
+        e._tag === "LoaderEnded" && e.route === "die-route",
     )
     expect(dieEnded?.outcome).toBe("failure")
     expect(dieEnded?.cause?.[0]).toMatchObject({ kind: "die", message: "unexpected crash" })
@@ -296,40 +317,61 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
   it("times each Layer of a branch separately in ScopeChanged", async () => {
     class Parent extends Context.Service<Parent, number>()("diag/Parent") {}
     class Child extends Context.Service<Child, number>()("diag/Child") {}
-    const layout = Route.define({ id: "parent", provides: Layer.effect(Parent, Effect.as(Effect.sleep("15 millis"), 1)) })
+    const layout = Route.define({
+      id: "parent",
+      provides: Layer.effect(Parent, Effect.as(Effect.sleep("15 millis"), 1)),
+    })
     const child = Route.define({ id: "child", provides: Layer.effect(Child, Effect.as(Effect.sleep("7 millis"), 2)) })
     const page = Route.define({ id: "page", load: () => Effect.succeed("ready") })
     const routes = Route.tree([{ path: "/", layout, children: [{ path: "child", layout: child, index: page }] }])
     const journal = Effect.runSync(Journal.make())
-    await withServices(journal, Effect.gen(function*() {
-      const first = yield* Effect.forkScoped(Effect.flatMap(Router.make({ routes }), router => router.firstScreen)
-        .pipe(Effect.provide(Navigation.layerMemory("https://app.test/child"))))
-      yield* TestClock.adjust("25 millis")
-      yield* Fiber.join(first)
-    }))
-    const opened = Effect.runSync(journal.events).flatMap(event =>
-      event._tag === "ScopeChanged" && event.action === "opened" ? [[event.route, event.millis]] : [])
-    expect(opened).toEqual([["parent", 15], ["child", 7]])
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const first = yield* Effect.forkScoped(
+          Effect.flatMap(Router.make({ routes }), (router) => router.firstScreen).pipe(
+            Effect.provide(Navigation.layerMemory("https://app.test/child")),
+          ),
+        )
+        yield* TestClock.adjust("25 millis")
+        yield* Fiber.join(first)
+      }),
+    )
+    const opened = Effect.runSync(journal.events).flatMap((event) =>
+      event._tag === "ScopeChanged" && event.action === "opened" ? [[event.route, event.millis]] : [],
+    )
+    expect(opened).toEqual([
+      ["parent", 15],
+      ["child", 7],
+    ])
   })
 
   it("does not record a child scope when a parent guard refuses the branch", async () => {
     const layout = Route.define({ id: "parent", guard: () => Effect.fail("denied") })
-    const page = Route.define({ id: "child", guard: () => Effect.void, provides: Layer.effectDiscard(Effect.void), load: () => Effect.void })
+    const page = Route.define({
+      id: "child",
+      guard: () => Effect.void,
+      provides: Layer.effectDiscard(Effect.void),
+      load: () => Effect.void,
+    })
     const routes = Route.tree([{ path: "/", layout, index: page }])
     const journal = Effect.runSync(Journal.make())
-    await withServices(journal, Effect.flatMap(Router.make({ routes }), router => router.firstScreen)
-      .pipe(Effect.provide(Navigation.layerMemory("https://app.test/"))))
+    await withServices(
+      journal,
+      Effect.flatMap(Router.make({ routes }), (router) => router.firstScreen).pipe(
+        Effect.provide(Navigation.layerMemory("https://app.test/")),
+      ),
+    )
     const events = Effect.runSync(journal.events)
-    expect(events.filter(event => event._tag === "GuardEvaluated")).toMatchObject([{ route: "parent", outcome: "refuse" }])
-    expect(events.filter(event => event._tag === "ScopeChanged" && event.route === "child")).toEqual([])
+    expect(events.filter((event) => event._tag === "GuardEvaluated")).toMatchObject([
+      { route: "parent", outcome: "refuse" },
+    ])
+    expect(events.filter((event) => event._tag === "ScopeChanged" && event.route === "child")).toEqual([])
   })
 
   it("records Layer build timing and provided service keys on ScopeChanged", async () => {
     class ProvidedSvc extends Context.Service<ProvidedSvc, { readonly value: number }>()("diag/ProvidedSvc") {
-      static readonly layer = Layer.effect(
-        ProvidedSvc,
-        Effect.as(Effect.sleep("15 millis"), { value: 42 }),
-      )
+      static readonly layer = Layer.effect(ProvidedSvc, Effect.as(Effect.sleep("15 millis"), { value: 42 }))
     }
 
     const journal = Effect.runSync(Journal.make())
@@ -343,20 +385,24 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
     })
     const tree = Route.tree([{ path: "/", layout, index: page }])
 
-    await withServices(journal, Effect.gen(function*() {
-      const memory = yield* Navigation.makeMemory("https://app.test/")
-      const fiber = yield* Effect.forkScoped(
-        Router.make({ routes: tree }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend))),
-      )
-      yield* Effect.yieldNow
-      yield* TestClock.adjust("20 millis")
-      yield* Effect.yieldNow
-      yield* Fiber.await(fiber)
-    }))
+    await withServices(
+      journal,
+      Effect.gen(function* () {
+        const memory = yield* Navigation.makeMemory("https://app.test/")
+        const fiber = yield* Effect.forkScoped(
+          Router.make({ routes: tree }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend))),
+        )
+        yield* Effect.yieldNow
+        yield* TestClock.adjust("20 millis")
+        yield* Effect.yieldNow
+        yield* Fiber.await(fiber)
+      }),
+    )
 
     const events = Effect.runSync(journal.events)
-    const opened = events.find((e): e is Extract<Journal.RouterEvent, { readonly _tag: "ScopeChanged" }> =>
-      e._tag === "ScopeChanged" && e.route === "scoped-layout" && e.action === "opened"
+    const opened = events.find(
+      (e): e is Extract<Journal.RouterEvent, { readonly _tag: "ScopeChanged" }> =>
+        e._tag === "ScopeChanged" && e.route === "scoped-layout" && e.action === "opened",
     )
     expect(opened).toBeDefined()
     expect(opened?.millis).toBe(15)

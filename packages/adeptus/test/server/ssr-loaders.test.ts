@@ -20,59 +20,93 @@ it("shares one decoded branch across guards, SSR, initial state and each client 
   let decodes = 0
   let layouts = 0
   let pages = 0
-  const id = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.transformEffect(value => Effect.sync(() => { decodes++; return value })),
-    encode: SchemaGetter.transform(value => value),
-  }))
+  const id = Schema.String.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transformEffect((value) =>
+        Effect.sync(() => {
+          decodes++
+          return value
+        }),
+      ),
+      encode: SchemaGetter.transform((value) => value),
+    }),
+  )
   const title = Query.define("test/ssr-loaders/title", {
     success: Schema.String,
-    fetch: () => Effect.sync(() => { pages++; return "child" }),
+    fetch: () =>
+      Effect.sync(() => {
+        pages++
+        return "child"
+      }),
   })
   const layout = Route.define({
-    id: "parent", ssr: true, dataSchema: Schema.BigInt,
-    load: () => Effect.map(Reader, text => { layouts++; return BigInt(text) }),
+    id: "parent",
+    ssr: true,
+    dataSchema: Schema.BigInt,
+    load: () =>
+      Effect.map(Reader, (text) => {
+        layouts++
+        return BigInt(text)
+      }),
     key: () => "app/parent",
   })
   const page = Route.define({
-    id: "page", params: Schema.Struct({ id }),
+    id: "page",
+    params: Schema.Struct({ id }),
     guard: () => Effect.void,
     query: () => Route.query(title, {}),
   })
   const entries = [{ path: "/", layout, children: [{ path: ":id", route: page }] }] as const
   const tree = Route.tree(entries)
   expectTypeOf<ReadServicesOfTree<typeof tree>>().toEqualTypeOf<Reader>()
-  const app = WebRouter.define({ router: routerOf(entries), pages: {
-    parent: { views: { ready: ({ document, data }) => {
-      const frame = document.createElement("section")
-      frame.append(String(data))
-      const outlet = document.createElement("div")
-      outlet.dataset.routerOutlet = ""
-      frame.append(outlet)
-      return frame
-    } } },
-    page: { views: { ready: ({ document, data, params }) => document.createTextNode(data + params.id) } },
-  } })
+  const app = WebRouter.define({
+    router: routerOf(entries),
+    pages: {
+      parent: {
+        views: {
+          ready: ({ document, data }) => {
+            const frame = document.createElement("section")
+            frame.append(String(data))
+            const outlet = document.createElement("div")
+            outlet.dataset.routerOutlet = ""
+            frame.append(outlet)
+            return frame
+          },
+        },
+      },
+      page: { views: { ready: ({ document, data, params }) => document.createTextNode(data + params.id) } },
+    },
+  })
   const url = "https://app.test/1"
   const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
-  const response = await Effect.runPromise(handle(new Request(url)).pipe(Effect.provide(headless), Effect.provideService(Reader, "42")))
+  const response = await Effect.runPromise(
+    handle(new Request(url)).pipe(Effect.provide(headless), Effect.provideService(Reader, "42")),
+  )
   const html = await response.text()
   const payload = decode(payloadText(html))
   expect(payload).toMatchObject({ rendered: true, screen: "Ready" })
   expect(html).toContain("child1")
   expect(decodes).toBe(1)
-  await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: tree, hydrate: payload })
-    yield* router.firstScreen
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", layouts: [{ data: 42n, key: "app/parent" }] })
-    expect({ decodes, layouts, pages }).toEqual({ decodes: 2, layouts: 1, pages: 1 })
-    yield* router.navigate("/2")
-    expect(decodes).toBe(3)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory(url), Layer.succeed(Reader, "0")))))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: tree, hydrate: payload })
+      yield* router.firstScreen
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", layouts: [{ data: 42n, key: "app/parent" }] })
+      expect({ decodes, layouts, pages }).toEqual({ decodes: 2, layouts: 1, pages: 1 })
+      yield* router.navigate("/2")
+      expect(decodes).toBe(3)
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory(url), Layer.succeed(Reader, "0"))),
+    ),
+  )
 })
 
 it("requires an explicit transport declaration and retains guard requirements", () => {
   const local = Route.define({
-    id: "local", dataSchema: Schema.String, load: () => Effect.service(Client),
+    id: "local",
+    dataSchema: Schema.String,
+    load: () => Effect.service(Client),
     guard: () => Effect.asVoid(Reader),
   })
   expectTypeOf<ReadServicesOf<typeof local>>().toEqualTypeOf<Reader>()
@@ -95,11 +129,22 @@ it("requires an explicit transport declaration and retains guard requirements", 
 
 it("never loads a redacted public codec on the server", async () => {
   let reads = 0
-  const page = Route.define({ id: "secret", ssr: true, dataSchema: Schema.Redacted(Schema.String),
-    load: () => Effect.sync(() => { reads++; return Redacted.make("sensitive") }) })
-  const app = WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: {
-    secret: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
-  } })
+  const page = Route.define({
+    id: "secret",
+    ssr: true,
+    dataSchema: Schema.Redacted(Schema.String),
+    load: () =>
+      Effect.sync(() => {
+        reads++
+        return Redacted.make("sensitive")
+      }),
+  })
+  const app = WebRouter.define({
+    router: routerOf([{ path: "/", route: page }]),
+    pages: {
+      secret: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+    },
+  })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
   const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   expect(decode(payloadText(await response.text())).screen).toBe("Loading")
@@ -108,12 +153,30 @@ it("never loads a redacted public codec on the server", async () => {
 
 it("returns a loader redirect without entering a client-only destination", async () => {
   let reads = 0
-  const from = Route.define({ id: "from", ssr: true, dataSchema: Schema.Never, load: () => Route.redirect("/client?q=1") })
-  const client = Route.define({ id: "client", load: () => Effect.sync(() => { reads++; return "local" }) })
-  const app = WebRouter.define({ router: routerOf([{ path: "/", route: from }, { path: "/client", route: client }]), pages: {
-    from: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
-    client: { views: { ready: ({ document }) => document.createTextNode("client") } },
-  } })
+  const from = Route.define({
+    id: "from",
+    ssr: true,
+    dataSchema: Schema.Never,
+    load: () => Route.redirect("/client?q=1"),
+  })
+  const client = Route.define({
+    id: "client",
+    load: () =>
+      Effect.sync(() => {
+        reads++
+        return "local"
+      }),
+  })
+  const app = WebRouter.define({
+    router: routerOf([
+      { path: "/", route: from },
+      { path: "/client", route: client },
+    ]),
+    pages: {
+      from: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+      client: { views: { ready: ({ document }) => document.createTextNode("client") } },
+    },
+  })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
   const response = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   expect(response.status).toBe(302)
@@ -122,14 +185,26 @@ it("returns a loader redirect without entering a client-only destination", async
 })
 
 it("answers a redirect with the status it was given, from a loader or a guard", async () => {
-  const moved = Route.define({ id: "moved", ssr: true, dataSchema: Schema.Never, load: () => Route.redirectWith(301)("/new") })
+  const moved = Route.define({
+    id: "moved",
+    ssr: true,
+    dataSchema: Schema.Never,
+    load: () => Route.redirectWith(301)("/new"),
+  })
   const gone = Route.define({ id: "gone", guard: () => Route.redirectWith(308)("/new?from=guard") })
   const target = Route.define({ id: "target", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("new") })
-  const app = WebRouter.define({ router: routerOf([{ path: "/", route: moved }, { path: "/gone", route: gone }, { path: "/new", route: target }]), pages: {
-    moved: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
-    gone: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
-    target: { views: { ready: ({ document, data }) => document.createTextNode(data) } },
-  } })
+  const app = WebRouter.define({
+    router: routerOf([
+      { path: "/", route: moved },
+      { path: "/gone", route: gone },
+      { path: "/new", route: target },
+    ]),
+    pages: {
+      moved: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+      gone: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+      target: { views: { ready: ({ document, data }) => document.createTextNode(data) } },
+    },
+  })
   const handle = served(ServerRouter.handler(app, { cache: testCache }), shell)
   const fromLoader = await Effect.runPromise(handle(new Request("https://app.test/")).pipe(Effect.provide(headless)))
   expect([fromLoader.status, fromLoader.headers.get("location")]).toEqual([301, "https://app.test/new"])
@@ -141,25 +216,38 @@ it("hydrates a declared tagged failure without repeating the loader", async () =
   class Missing extends Schema.TaggedError<Missing>()("Missing", { id: Schema.BigInt }) {}
   let reads = 0
   const page = Route.define({
-    id: "item", ssr: true, dataSchema: Schema.Never, errorSchema: Missing,
-    load: () => Effect.suspend(() => { reads++; return Effect.fail(new Missing({ id: 3n })) }),
+    id: "item",
+    ssr: true,
+    dataSchema: Schema.Never,
+    errorSchema: Missing,
+    load: () =>
+      Effect.suspend(() => {
+        reads++
+        return Effect.fail(new Missing({ id: 3n }))
+      }),
   })
   const entries = [{ path: "/", route: page }] as const
-  const app = WebRouter.define({ router: routerOf(entries), pages: {
-    item: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
-  } })
+  const app = WebRouter.define({
+    router: routerOf(entries),
+    pages: {
+      item: { views: { ready: ({ document }) => document.createTextNode("unreachable") } },
+    },
+  })
   const handle = served(ServerRouter.handler(app, { cache: testCache, status: () => Option.some(404) }), shell)
   const url = "https://app.test/"
   const response = await Effect.runPromise(handle(new Request(url)).pipe(Effect.provide(headless)))
   expect(response.status).toBe(404)
   const hydrate = decode(payloadText(await response.text()))
   expect(hydrate.entries).toMatchObject([{ result: { _tag: "Failure", error: { _tag: "Missing", id: "3" } } }])
-  await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: Route.tree(entries), hydrate })
-    yield* router.firstScreen
-    expect(router.snapshot().screen).toMatchObject({
-      _tag: "Failed", error: { _tag: "LoadFailed", error: { _tag: "Missing", id: 3n } },
-    })
-    expect(reads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory(url)))))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: Route.tree(entries), hydrate })
+      yield* router.firstScreen
+      expect(router.snapshot().screen).toMatchObject({
+        _tag: "Failed",
+        error: { _tag: "LoadFailed", error: { _tag: "Missing", id: 3n } },
+      })
+      expect(reads).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(headless, layerMemory, Navigation.layerMemory(url)))),
+  )
 })

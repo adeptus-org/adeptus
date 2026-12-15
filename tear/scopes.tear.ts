@@ -5,13 +5,12 @@ import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/m
 import { drain, RouterApp, type View } from "./support/app"
 import { drawers, scopesTree, type Drawers } from "./support/scopes"
 
-type Act =
-  | { op: "nav"; href: string }
-  | { op: "settle"; id: number; ok: boolean }
-  | { op: "back" }
-  | { op: "forward" }
+type Act = { op: "nav"; href: string } | { op: "settle"; id: number; ok: boolean } | { op: "back" } | { op: "forward" }
 
-interface App { router: RouterApp; drawers: Drawers }
+interface App {
+  router: RouterApp
+  drawers: Drawers
+}
 type Snap = View & { live: Array<number> }
 
 const snap = (app: App): Snap => ({
@@ -26,10 +25,18 @@ const scopesHost = host<App, Act, Snap, Snap>({
   },
   async act(app, a) {
     switch (a.op) {
-      case "nav": app.router.navigate(a.href); break
-      case "settle": await app.router.settle(a.id, a.ok); break
-      case "back": app.router.back(); break
-      case "forward": app.router.forward(); break
+      case "nav":
+        app.router.navigate(a.href)
+        break
+      case "settle":
+        await app.router.settle(a.id, a.ok)
+        break
+      case "back":
+        app.router.back()
+        break
+      case "forward":
+        app.router.forward()
+        break
     }
     await drain()
     return snap(app)
@@ -73,7 +80,11 @@ export default test<Act, { sent: number }, { app: typeof scopesHost }>({
     const inShop = v.screen.layouts.includes("shop")
     expect(v.live.length, "only-the-scope-on-screen-lives").toEqual(inShop ? 1 : 0)
     if (v.screen.tag === "Ready" && typeof v.screen.data === "number" && v.source === "network") {
-      assert(v.live.includes(v.screen.data), "page-drawn-with-live-scope", `page read drawer ${v.screen.data}, live ${JSON.stringify(v.live)}`)
+      assert(
+        v.live.includes(v.screen.data),
+        "page-drawn-with-live-scope",
+        `page read drawer ${v.screen.data}, live ${JSON.stringify(v.live)}`,
+      )
     }
   },
 })

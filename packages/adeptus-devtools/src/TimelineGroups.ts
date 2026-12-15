@@ -28,12 +28,20 @@ export const journalEvents = (items: Iterable<TimelineEntry>): Array<Journal.Rou
 }
 
 /** Whether the filters show every row: then each group with rows shows some. */
-export const showsEveryRow = (kinds: ReadonlySet<Rows.Kind>, search: string, policy: {
-  readonly hidden: ReadonlyArray<unknown>
-  readonly only?: unknown
-  readonly chain?: unknown
-}) => kinds.size === Rows.Kind.literals.length && search.trim() === "" &&
-  policy.hidden.length === 0 && policy.only === undefined && policy.chain === undefined
+export const showsEveryRow = (
+  kinds: ReadonlySet<Rows.Kind>,
+  search: string,
+  policy: {
+    readonly hidden: ReadonlyArray<unknown>
+    readonly only?: unknown
+    readonly chain?: unknown
+  },
+) =>
+  kinds.size === Rows.Kind.literals.length &&
+  search.trim() === "" &&
+  policy.hidden.length === 0 &&
+  policy.only === undefined &&
+  policy.chain === undefined
 
 const navigationOutcome = Match.type<Journal.NavigationOutcome>().pipe(
   Match.withReturnType<NavGroup["outcome"]>(),
@@ -78,18 +86,26 @@ const address: (raw: TimelineEntry["raw"]) => Address = Match.type<TimelineEntry
     const { scopeId, route, phase } = event
     const key = connectionKey(event)
     return {
-      origin: key, key, independent: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
+      origin: key,
+      key,
+      independent: { verb: transportName(event), href: `${route} · scope #${scopeId}` },
       result: connectionOutcome(phase),
     }
   }),
   Match.when({ _tag: "NavigationEnded" }, ({ origin = "client", navigation, outcome }) => ({
-    origin, key: `${origin}:nav:${navigation}`,
+    origin,
+    key: `${origin}:nav:${navigation}`,
     result: { outcome: navigationOutcome(outcome), outcomeLabel: outcome },
   })),
   Match.when({ _tag: "ActionRun" }, ({ origin = "client", run, status }) => ({
-    origin, key: `${origin}:run:${run}`, result: actionOutcome[status],
+    origin,
+    key: `${origin}:run:${run}`,
+    result: actionOutcome[status],
   })),
-  Match.when({ navigation: Match.number }, ({ origin = "client", navigation }) => ({ origin, key: `${origin}:nav:${navigation}` })),
+  Match.when({ navigation: Match.number }, ({ origin = "client", navigation }) => ({
+    origin,
+    key: `${origin}:nav:${navigation}`,
+  })),
   Match.when({ run: Match.number }, ({ origin = "client", run }) => ({ origin, key: `${origin}:run:${run}` })),
   Match.when({ origin: "server" }, () => ({ origin: "server", key: "server" })),
   Match.orElse(() => ({ origin: "client", key: "client" })),
@@ -166,8 +182,12 @@ export const makeGrouping = (): Grouping => {
     const header = entry.groupHeader ?? independent
     // A client's preparation samples can precede INITIAL. Carry those samples
     // into the navigation without consuming any preceding server trace.
-    const session = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(latest.get(origin)), (group) =>
-      header?.verb === "INITIAL" && group.verb === "SESSION"))
+    const session = Option.getOrUndefined(
+      Option.filter(
+        Option.fromUndefinedOr(latest.get(origin)),
+        (group) => header?.verb === "INITIAL" && group.verb === "SESSION",
+      ),
+    )
     const fields = {
       id: `grp-${key}-${entry.seq}-${entry.at}`,
       independent: independent !== undefined,
@@ -187,7 +207,12 @@ export const makeGrouping = (): Grouping => {
       },
       onNone: () => {
         const made: Cell = {
-          ...fields, startAt: entry.at, endAt: entry.at, rows: BoundedLog.empty(Infinity), claims: [], read: undefined,
+          ...fields,
+          startAt: entry.at,
+          endAt: entry.at,
+          rows: BoundedLog.empty(Infinity),
+          claims: [],
+          read: undefined,
         }
         cells.push(made)
         live++
@@ -241,7 +266,7 @@ export const makeGrouping = (): Grouping => {
     if (cell.rows.size === 0) forget(cell)
   }
 
-  const kept = function*(from: number, to: number, step: number) {
+  const kept = function* (from: number, to: number, step: number) {
     for (let i = from; i !== to; i += step) {
       const cell = Arr.getUnsafe(cells, i)
       if (cell.rows.size > 0) yield readCell(cell)
@@ -268,18 +293,26 @@ export const buildGroups = (entries: Iterable<TimelineEntry>): ReadonlyArray<Nav
 /** Navigation links remain local to the selected recording. A commit can
  * survive its start in the retention window, so keep it addressable too. */
 export const navigationGroups = (groups: ReadonlyArray<NavGroup>, focus: TimelineEntry | undefined) => {
-  const navigations = groups.flatMap(group => {
-    const start = group.items.find(e => e.groupHeader?.navId !== undefined)
-    const end = group.items.find(e => "_tag" in e.raw && e.raw._tag === "NavigationEnded")
-    const id = start?.groupHeader?.navId ?? Option.getOrUndefined(Option.map(
-      Option.filter(Option.fromUndefinedOr(end?.raw), e => "_tag" in e && e._tag === "NavigationEnded"),
-      event => event.navigation,
-    ))
-    return Option.toArray(Option.map(Option.fromUndefinedOr(id), navId => ({ group, navId, start, end })))
+  const navigations = groups.flatMap((group) => {
+    const start = group.items.find((e) => e.groupHeader?.navId !== undefined)
+    const end = group.items.find((e) => "_tag" in e.raw && e.raw._tag === "NavigationEnded")
+    const id =
+      start?.groupHeader?.navId ??
+      Option.getOrUndefined(
+        Option.map(
+          Option.filter(Option.fromUndefinedOr(end?.raw), (e) => "_tag" in e && e._tag === "NavigationEnded"),
+          (event) => event.navigation,
+        ),
+      )
+    return Option.toArray(Option.map(Option.fromUndefinedOr(id), (navId) => ({ group, navId, start, end })))
   })
-  const current = navigations.find(n => focus && n.group.items.includes(focus)) ?? navigations.at(-1)
-  const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(current?.end),
-    ({ raw }) => "_tag" in raw && raw._tag === "NavigationEnded" && raw.outcome === "committed"))
+  const current = navigations.find((n) => focus && n.group.items.includes(focus)) ?? navigations.at(-1)
+  const commit = Option.getOrUndefined(
+    Option.filter(
+      Option.fromUndefinedOr(current?.end),
+      ({ raw }) => "_tag" in raw && raw._tag === "NavigationEnded" && raw.outcome === "committed",
+    ),
+  )
   return { navigations, current, commit }
 }
 
@@ -290,11 +323,17 @@ export type VisibleGroup = NavGroup & { readonly visible: ReadonlyArray<Timeline
 
 /** What the timeline's filters show of a group: the rows of the kinds shown that the
  * search finds, or all of them when the search names the group's address. */
-export const showing = (kinds: ReadonlySet<Rows.Kind>, search: string, show: (entry: TimelineEntry) => boolean = () => true) => {
+export const showing = (
+  kinds: ReadonlySet<Rows.Kind>,
+  search: string,
+  show: (entry: TimelineEntry) => boolean = () => true,
+) => {
   const q = search.trim().toLowerCase()
   return (group: NavGroup): VisibleGroup => {
     const showGroup = !q || group.href.toLowerCase().includes(q)
-    const visible = group.items.filter((entry) => show(entry) && kinds.has(entry.row.kind) && (showGroup || matchesEntry(entry, q)))
+    const visible = group.items.filter(
+      (entry) => show(entry) && kinds.has(entry.row.kind) && (showGroup || matchesEntry(entry, q)),
+    )
     return { ...group, visible }
   }
 }

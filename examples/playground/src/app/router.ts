@@ -13,17 +13,20 @@ import { project, projectEdit, projectLayout, projectOwner } from "./projects/ro
  * not its route's does not compile, and two pages that claim the same URLs are
  * refused here.
  */
-export class AppRouter extends Router.Service<AppRouter>()("demo/AppRouter", Route.tree([
-  { path: "/", route: catalog },
-  {
-    path: "/projects/:id",
-    layout: projectLayout,
-    index: project,
-    children: [
-      { path: "edit", route: projectEdit },
-      { path: "owner", route: projectOwner },
-    ],
-  },
-  { path: "/activity", route: activity },
-  { path: "/inbox", route: inbox },
-])) {}
+export class AppRouter extends Router.Service<AppRouter>()(
+  "demo/AppRouter",
+  Route.tree([
+    { path: "/", route: catalog },
+    {
+      path: "/projects/:id",
+      layout: projectLayout,
+      index: project,
+      children: [
+        { path: "edit", route: projectEdit },
+        { path: "owner", route: projectOwner },
+      ],
+    },
+    { path: "/activity", route: activity },
+    { path: "/inbox", route: inbox },
+  ]),
+) {}

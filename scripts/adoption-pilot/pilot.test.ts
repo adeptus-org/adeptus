@@ -15,14 +15,24 @@ const origin = "https://pilot.test"
 test("a packaged consumer can read, rename and switch accounts", { timeout: 10_000 }, async (t) => {
   const alice = { id: "alice", name: "Alicia", canEdit: true, internalNote: "private to support" }
   const bob = { id: "bob", name: "Roberto", canEdit: false, internalNote: "private to finance" }
-  const first = "sid=" + randomUUID(), second = "sid=" + randomUUID()
-  const sessions = new Map<string, Account>([[first, alice], [second, bob]])
-  const { handler: serve, dispose } = accountServer(req => sessions.get(req.headers.get("cookie") ?? ""))
+  const first = "sid=" + randomUUID(),
+    second = "sid=" + randomUUID()
+  const sessions = new Map<string, Account>([
+    [first, alice],
+    [second, bob],
+  ])
+  const { handler: serve, dispose } = accountServer((req) => sessions.get(req.headers.get("cookie") ?? ""))
   t.after(dispose)
   let cookie = first
   const url = new URL("/account", origin)
-  const submit = (name: string) => serve(new Request(url, { method: "POST", headers: { cookie, origin },
-    body: new URLSearchParams({ intent: "rename", name }) }))
+  const submit = (name: string) =>
+    serve(
+      new Request(url, {
+        method: "POST",
+        headers: { cookie, origin },
+        body: new URLSearchParams({ intent: "rename", name }),
+      }),
+    )
 
   const dataUrl = new URL(profileRead.path + "?args=%7B%7D", origin)
   assert.equal((await serve(new Request(dataUrl))).status, 401)
@@ -41,7 +51,8 @@ test("a packaged consumer can read, rename and switch accounts", { timeout: 10_0
 
   // Inside Node this bridge supplies the cookie and Origin a browser normally sends.
   // The application still executes the packaged query fetcher and enhanced form client.
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>()
   let holdNextWrite = false
   t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
     const request = new Request(new URL(input, origin), init)
@@ -55,29 +66,43 @@ test("a packaged consumer can read, rename and switch accounts", { timeout: 10_0
     return response
   })
   const identity = Effect.runSync(SubscriptionRef.make(alice.id))
-  const services = Layer.mergeAll(Session.fromRef(identity), browserReads, Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))), Navigation.layerMemory(url.href), Renderer.headless)
+  const services = Layer.mergeAll(
+    Session.fromRef(identity),
+    browserReads,
+    Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))),
+    Navigation.layerMemory(url.href),
+    Renderer.headless,
+  )
   try {
-    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const client = yield* Router.make({ routes: tree })
-      yield* client.firstScreen
-      const saved = yield* client.act(profile, "rename", url.pathname, { name: "Andrea" })
-      assert.deepEqual(saved, { name: "Andrea" })
-      assert.equal(alice.name, "Andrea")
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const client = yield* Router.make({ routes: tree })
+          yield* client.firstScreen
+          const saved = yield* client.act(profile, "rename", url.pathname, { name: "Andrea" })
+          assert.deepEqual(saved, { name: "Andrea" })
+          assert.equal(alice.name, "Andrea")
 
-      holdNextWrite = true
-      const sent = yield* Effect.forkChild(client.act(profile, "rename", url.pathname, { name: "Alicia final" }))
-      yield* Effect.promise(() => entered.promise)
-      cookie = second
-      yield* SubscriptionRef.set(identity, bob.id)
-      yield* Stream.runHead(client.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data.name === bob.name)))
-      release.resolve()
-      yield* Fiber.await(sent)
-      const state = client.snapshot()
-      assert.ok(state.screen._tag === "Ready")
-      assert.equal(state.screen.data.name, "Roberto")
-      assert.deepEqual(state.runs, [])
-      assert.equal(alice.name, "Alicia final")
-    })).pipe(Effect.provide(services)))
+          holdNextWrite = true
+          const sent = yield* Effect.forkChild(client.act(profile, "rename", url.pathname, { name: "Alicia final" }))
+          yield* Effect.promise(() => entered.promise)
+          cookie = second
+          yield* SubscriptionRef.set(identity, bob.id)
+          yield* Stream.runHead(
+            client.changes.pipe(
+              Stream.filter(({ screen }) => screen._tag === "Ready" && screen.data.name === bob.name),
+            ),
+          )
+          release.resolve()
+          yield* Fiber.await(sent)
+          const state = client.snapshot()
+          assert.ok(state.screen._tag === "Ready")
+          assert.equal(state.screen.data.name, "Roberto")
+          assert.deepEqual(state.runs, [])
+          assert.equal(alice.name, "Alicia final")
+        }),
+      ).pipe(Effect.provide(services)),
+    )
   } finally {
     release.resolve()
   }

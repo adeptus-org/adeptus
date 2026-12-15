@@ -54,11 +54,13 @@ export class Visitor {
 
   /** A native form submission, or the router's when `enhanced`. */
   async post(path: string, fields: Record<string, string>, enhanced = false) {
-    const response = await this.entry.handleRequest(new Request(origin + path, {
-      method: "POST",
-      headers: { origin, cookie: this.cookie, ...(enhanced && { accept: actionMediaType }) },
-      body: new URLSearchParams(fields),
-    }))
+    const response = await this.entry.handleRequest(
+      new Request(origin + path, {
+        method: "POST",
+        headers: { origin, cookie: this.cookie, ...(enhanced && { accept: actionMediaType }) },
+        body: new URLSearchParams(fields),
+      }),
+    )
     if (!response) throw new Error("No action answered " + path)
     return this.keep(response)
   }

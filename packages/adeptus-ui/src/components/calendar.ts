@@ -1,5 +1,12 @@
 import { calendar, type CalendarOptions as SdkCalendarOptions } from "@ui-sdk/core/calendar"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Calendar.make` returns. Parts take it, or a `Calendar.local` handle, as their

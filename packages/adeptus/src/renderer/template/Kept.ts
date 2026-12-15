@@ -37,8 +37,10 @@ const shallowSame = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
   if (!Predicate.isObject(a) || !Predicate.isObject(b) || Array.isArray(a) || Array.isArray(b)) return false
   const names = Object.keys(a)
-  return names.length === Object.keys(b).length &&
+  return (
+    names.length === Object.keys(b).length &&
     names.every((name) => Object.hasOwn(b, name) && Object.is(Reflect.get(a, name), Reflect.get(b, name)))
+  )
 }
 
 /** The same inputs: each the same value, or of the same values by name. */
@@ -56,10 +58,17 @@ export const make = () => {
   return {
     /** A region's branch, kept while its state is the one it was drawn for. */
     branch: (id: RegionId, same: (state: State) => boolean): Option.Option<ReadonlyArray<Description>> =>
-      Option.map(Option.filter(MutableHashMap.get(branches, id), (cached) => same(cached.state)), (cached) => cached.children),
-    keepBranch: (id: RegionId, branch: CachedBranch) => { MutableHashMap.set(branches, id, branch) },
+      Option.map(
+        Option.filter(MutableHashMap.get(branches, id), (cached) => same(cached.state)),
+        (cached) => cached.children,
+      ),
+    keepBranch: (id: RegionId, branch: CachedBranch) => {
+      MutableHashMap.set(branches, id, branch)
+    },
     /** Another data or query: every region is drawn again. */
-    forgetBranches: () => { MutableHashMap.clear(branches) },
+    forgetBranches: () => {
+      MutableHashMap.clear(branches)
+    },
 
     /** A keyed component's root: the one it drew last when its inputs (its props, what
      * it follows) are the same values, or else drawn now and kept. */
@@ -89,7 +98,8 @@ export const make = () => {
 
     /** The end of a drawing: what it did not reach goes, regions included. */
     settle: (regions: ReadonlySet<RegionId>) => {
-      for (const id of Array.from(MutableHashMap.keys(branches)).filter((one) => !regions.has(one))) MutableHashMap.remove(branches, id)
+      for (const id of Array.from(MutableHashMap.keys(branches)).filter((one) => !regions.has(one)))
+        MutableHashMap.remove(branches, id)
       for (const byKey of drawn.values()) {
         for (const [key, last] of byKey) if (last.seen !== drawing) byKey.delete(key)
       }

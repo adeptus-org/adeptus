@@ -38,6 +38,7 @@ export const input = (parent: Phase, child: Phase): ServerProps<ReadyProps<typeo
   params: {},
   search: {},
   data: "Orbit",
-  routeId: route.id, dataKey: route.cacheKey({ params: {}, url }),
+  routeId: route.id,
+  dataKey: route.cacheKey({ params: {}, url }),
   resources: { mission: state("mission", parent), reading: state("reading", child) },
 })

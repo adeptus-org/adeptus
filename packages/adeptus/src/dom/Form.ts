@@ -39,16 +39,24 @@ const watch = (form: HTMLFormElement, input: FormFields, lifetime: AbortSignal) 
 export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((button, tools, lifetime) =>
   Effect.sync(() => {
     const pending = MutableRef.make(Option.none<ReturnType<typeof watch>>())
-    tools.submitState(button, state => {
-      const next = SubmitStatus.matchOrElse(state, {
-        Pending: ({ input }) => Option.map(Option.fromNullishOr(button.form), form => watch(form, input, lifetime)),
-      }, Option.none)
+    tools.submitState(button, (state) => {
+      const next = SubmitStatus.matchOrElse(
+        state,
+        {
+          Pending: ({ input }) => Option.map(Option.fromNullishOr(button.form), (form) => watch(form, input, lifetime)),
+        },
+        Option.none,
+      )
       const previous = MutableRef.getAndSet(pending, next)
-      const finished = Option.filter(Option.flatMap(previous, finish => finish(state)), form => button.form === form)
+      const finished = Option.filter(
+        Option.flatMap(previous, (finish) => finish(state)),
+        (form) => button.form === form,
+      )
       // A control named "reset" may shadow the method on the form.
       if (Option.isSome(finished)) tools.document.defaultView?.HTMLFormElement.prototype.reset.call(finished.value)
     })
-  }))
+  }),
+)
 
 /** What a submission's status says of its fields: only an invalid one has issues. */
 type Shown =

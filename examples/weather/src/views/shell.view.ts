@@ -15,14 +15,16 @@ const UnitSegmentedControl = Page.component(
     follows: ({ prefs }) => ({ unit: prefs.unit }),
   },
   (_props: {}, { controls: { unitControl } }, ui, { unit }) =>
-    unitControl.render({ value: unit }, () => SegmentedControl.Root(
-      ui,
-      unitControl,
-      { attrs: { class: "seg-control", "aria-label": "Temperature unit" } },
-      SegmentedControl.Indicator(ui, unitControl, { attrs: { class: "seg-indicator" } }),
-      SegmentedControl.Item(ui, unitControl, { slotProps: { value: "C" }, attrs: { class: "seg-item" } }, "°C"),
-      SegmentedControl.Item(ui, unitControl, { slotProps: { value: "F" }, attrs: { class: "seg-item" } }, "°F"),
-    )),
+    unitControl.render({ value: unit }, () =>
+      SegmentedControl.Root(
+        ui,
+        unitControl,
+        { attrs: { class: "seg-control", "aria-label": "Temperature unit" } },
+        SegmentedControl.Indicator(ui, unitControl, { attrs: { class: "seg-indicator" } }),
+        SegmentedControl.Item(ui, unitControl, { slotProps: { value: "C" }, attrs: { class: "seg-item" } }, "°C"),
+        SegmentedControl.Item(ui, unitControl, { slotProps: { value: "F" }, attrs: { class: "seg-item" } }, "°F"),
+      ),
+    ),
 )
 
 const CinemaSwitch = Page.component(
@@ -35,12 +37,14 @@ const CinemaSwitch = Page.component(
     ui.el(
       "div",
       { class: "switch-wrap" },
-      cinemaSwitch.render({ checked: cinema }, () => Switch.Root(
-        ui,
-        cinemaSwitch,
-        { attrs: { class: "ui-switch", "aria-label": "Weather animation" } },
-        Switch.Thumb(ui, cinemaSwitch, { attrs: { class: "ui-switch-thumb" } }),
-      )),
+      cinemaSwitch.render({ checked: cinema }, () =>
+        Switch.Root(
+          ui,
+          cinemaSwitch,
+          { attrs: { class: "ui-switch", "aria-label": "Weather animation" } },
+          Switch.Thumb(ui, cinemaSwitch, { attrs: { class: "ui-switch-thumb" } }),
+        ),
+      ),
       ui.el("span", { class: "switch-label" }, Bool.match(cinema, { onTrue: () => "60 fps", onFalse: () => "Still" })),
     ),
 )
@@ -183,4 +187,5 @@ export const shellView = Page.template(shell, (page, ui) =>
     cities: page.data,
     homeHref: page.href(overview),
     cityHref: (slug) => page.href(city, { slug }),
-  }))
+  }),
+)

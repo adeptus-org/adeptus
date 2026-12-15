@@ -41,9 +41,7 @@ export const inspectionTools = (
     },
   ] as const
   return ui.fragment(
-    ui.when(rail && drives(store.controls), () =>
-      ui.el("div", { class: "rail-sep", "aria-hidden": "true" }),
-    ),
+    ui.when(rail && drives(store.controls), () => ui.el("div", { class: "rail-sep", "aria-hidden": "true" })),
     ...tools.map((tool) =>
       ui.when(drives(store.controls), () => {
         const attrs = {

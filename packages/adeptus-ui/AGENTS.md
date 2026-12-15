@@ -25,22 +25,30 @@ Give each control an `id` that stays the same during server rendering and hydrat
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui/switch"
 
-export const Compact = Page.component({
-  state: () => ({
-    checked: false,
-    toggle: Switch.local({ id: "compact", checked: false }),
-  }),
-}, (_, __, ui) => {
-  const { checked, toggle } = ui.state.value
-  return toggle.render({
-    checked,
-    onCheckedChange: value =>
-      ui.state.update(s => ({ ...s, checked: value })),
-  }, () => Switch.Root(ui, toggle,
-    { attrs: { class: "density", "aria-label": "Compact mode" } },
-    Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
-  ))
-})
+export const Compact = Page.component(
+  {
+    state: () => ({
+      checked: false,
+      toggle: Switch.local({ id: "compact", checked: false }),
+    }),
+  },
+  (_, __, ui) => {
+    const { checked, toggle } = ui.state.value
+    return toggle.render(
+      {
+        checked,
+        onCheckedChange: (value) => ui.state.update((s) => ({ ...s, checked: value })),
+      },
+      () =>
+        Switch.Root(
+          ui,
+          toggle,
+          { attrs: { class: "density", "aria-label": "Compact mode" } },
+          Switch.Thumb(ui, toggle, { attrs: { class: "thumb" } }),
+        ),
+    )
+  },
+)
 ```
 
 ## Share a switch through a route's services
@@ -53,19 +61,24 @@ import { Switch } from "@adeptus/ui/switch"
 const make = Effect.gen(function* () {
   const checked = yield* SubscriptionRef.make(false)
   const toggle = yield* Switch.make({
-    id: "compact", checked: false,
-    onCheckedChange: value => SubscriptionRef.set(checked, value),
+    id: "compact",
+    checked: false,
+    onCheckedChange: (value) => SubscriptionRef.set(checked, value),
   })
   return { checked, toggle }
 })
 class Settings extends Context.Service<Settings, Effect.Success<typeof make>>()("app/Settings") {}
 
-const Compact = Page.component({
-  uses: { settings: Settings },
-  follows: ({ settings }) => ({ checked: settings.checked }),
-}, (_, { settings: { toggle } }, ui, { checked }) =>
-  toggle.render({ checked }, () =>
-    Switch.Root(ui, toggle, { attrs: { "aria-label": "Compact mode" } }, Switch.Thumb(ui, toggle, {}))))
+const Compact = Page.component(
+  {
+    uses: { settings: Settings },
+    follows: ({ settings }) => ({ checked: settings.checked }),
+  },
+  (_, { settings: { toggle } }, ui, { checked }) =>
+    toggle.render({ checked }, () =>
+      Switch.Root(ui, toggle, { attrs: { "aria-label": "Compact mode" } }, Switch.Thumb(ui, toggle, {})),
+    ),
+)
 
 export const settings = Page.define({
   path: "/settings",

@@ -30,15 +30,18 @@ const latest = <S extends WithRuns>(state: S, source: unknown): Option.Option<Ru
  * @since 0.1.0
  * @category Actions
  */
-export const of = <S extends WithRuns>(state: S, source: unknown): RunOf<S> | null => Option.getOrNull(latest(state, source))
+export const of = <S extends WithRuns>(state: S, source: unknown): RunOf<S> | null =>
+  Option.getOrNull(latest(state, source))
 
 /** The latest run a source sent, read from the router's state when the effect runs.
  *
  * @since 0.1.0
  * @category Actions
  */
-export const now = <S extends WithRuns>(router: { readonly state: Effect.Effect<S> }, source: unknown): Effect.Effect<RunOf<S> | null> =>
-  Effect.map(router.state, (state) => of(state, source))
+export const now = <S extends WithRuns>(
+  router: { readonly state: Effect.Effect<S> },
+  source: unknown,
+): Effect.Effect<RunOf<S> | null> => Effect.map(router.state, (state) => of(state, source))
 
 /** Calls `listener` now and whenever the latest run of a source changes; told once
  * for each change: a state that leaves the run as it was says nothing. Returns what
@@ -47,7 +50,11 @@ export const now = <S extends WithRuns>(router: { readonly state: Effect.Effect<
  * @since 0.1.0
  * @category Actions
  */
-export const listen = <S extends WithRuns>(router: Followed<S>, source: unknown, listener: (run: RunOf<S> | null) => void): () => void => {
+export const listen = <S extends WithRuns>(
+  router: Followed<S>,
+  source: unknown,
+  listener: (run: RunOf<S> | null) => void,
+): (() => void) => {
   const last = MutableRef.make(Option.getOrNull(latest(router.snapshot(), source)))
   listener(MutableRef.get(last))
   return router.subscribe((state) => {

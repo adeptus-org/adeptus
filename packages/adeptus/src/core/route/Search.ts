@@ -11,13 +11,21 @@ const isRepeated = (field: Schema.Top): boolean => {
 
 /** The names of the fields of these schemas that are written as lists. */
 export const repeatedFields = (schemas: ReadonlyArray<SearchSchema>): ReadonlySet<string> =>
-  new Set(schemas.flatMap((schema) => Rec.toEntries(schema.fields).filter(([, field]) => isRepeated(field)).map(([name]) => name)))
+  new Set(
+    schemas.flatMap((schema) =>
+      Rec.toEntries(schema.fields)
+        .filter(([, field]) => isRepeated(field))
+        .map(([name]) => name),
+    ),
+  )
 
 /** A URL omits undefined values. Only required keys need them restored, and a required
  * list with no value in the URL is empty. Optional keys stay absent so the codec can
  * apply its own defaults. */
-export const searchDecoder = (path: string, search: SearchSchema | undefined):
-  (params: URLSearchParams) => Effect.Effect<Values, InvalidSearch> =>
+export const searchDecoder = (
+  path: string,
+  search: SearchSchema | undefined,
+): ((params: URLSearchParams) => Effect.Effect<Values, InvalidSearch>) =>
   Option.match(Option.fromUndefinedOr(search), {
     onNone: () => () => Effect.succeed({}),
     onSome: (schema) => {
@@ -32,7 +40,8 @@ export const searchDecoder = (path: string, search: SearchSchema | undefined):
       return (params) => {
         const single = Arr.reverse(params).filter(([name]) => !repeated.has(name))
         const lists = [...repeated].flatMap((name) =>
-          Arr.match(params.getAll(name), { onEmpty: () => [], onNonEmpty: (values) => [Tuple.make(name, values)] }))
+          Arr.match(params.getAll(name), { onEmpty: () => [], onNonEmpty: (values) => [Tuple.make(name, values)] }),
+        )
         return Effect.mapError(
           decode(addressFields<unknown>([...required, ...single, ...lists])),
           (error) => new InvalidSearch({ path, ...addressIssues(error, schema.fields) }),

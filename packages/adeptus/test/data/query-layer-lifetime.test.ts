@@ -32,8 +32,14 @@ describe("a query's Layer", () => {
       args: { item: Schema.String },
       success: Schema.String,
     }) {
-      static readonly layer = this.toLayer(Effect.map(Region, (region) => ({ item }: { readonly item: string }) =>
-        Effect.succeed(`${item}@${region}`)))
+      static readonly layer = this.toLayer(
+        Effect.map(
+          Region,
+          (region) =>
+            ({ item }: { readonly item: string }) =>
+              Effect.succeed(`${item}@${region}`),
+        ),
+      )
     }
     const seen = await Effect.runPromise(
       Price.get({ item: "atlas" }).pipe(
@@ -47,34 +53,42 @@ describe("a query's Layer", () => {
 
   it("closed while its fetch runs, it interrupts and awaits the fetch before releasing what it acquired", async () => {
     const log: Array<string> = []
-    const program = Effect.gen(function*() {
+    const program = Effect.gen(function* () {
       const started = yield* Deferred.make<void>()
       const go = yield* Deferred.make<void>()
       class Notes extends Query.Service<Notes>()("test/query-layer/Notes", {
         args: { item: Schema.String },
         success: Schema.String,
       }) {
-        static readonly layer = this.toLayer(Effect.gen(function*() {
-          const open = yield* Effect.acquireRelease(
-            Effect.sync(() => ({ open: true })),
-            (resource) => Effect.sync(() => {
-              resource.open = false
-              log.push("released")
-            }),
-          )
-          return ({ item }: { readonly item: string }) =>
-            Effect.gen(function*() {
-              yield* Deferred.succeed(started, undefined)
-              yield* Deferred.await(go)
-              log.push(open.open ? `fetched ${item}` : `fetched ${item} with the resource closed`)
-              return item
-            }).pipe(Effect.onInterrupt(() => Effect.sync(() => log.push("fetch interrupted"))))
-        }))
+        static readonly layer = this.toLayer(
+          Effect.gen(function* () {
+            const open = yield* Effect.acquireRelease(
+              Effect.sync(() => ({ open: true })),
+              (resource) =>
+                Effect.sync(() => {
+                  resource.open = false
+                  log.push("released")
+                }),
+            )
+            return ({ item }: { readonly item: string }) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(started, undefined)
+                yield* Deferred.await(go)
+                log.push(open.open ? `fetched ${item}` : `fetched ${item} with the resource closed`)
+                return item
+              }).pipe(Effect.onInterrupt(() => Effect.sync(() => log.push("fetch interrupted"))))
+          }),
+        )
       }
       // The Layer lives in a scope shorter than the store's.
       const scope = yield* Scope.make()
       const services = yield* Layer.buildWithScope(Notes.layer, scope)
-      const reader = yield* Effect.forkChild(Effect.provideContext(Notes.get({ item: "atlas" }), Context.merge(yield* Effect.context<Store.Store>(), services)))
+      const reader = yield* Effect.forkChild(
+        Effect.provideContext(
+          Notes.get({ item: "atlas" }),
+          Context.merge(yield* Effect.context<Store.Store>(), services),
+        ),
+      )
       yield* Deferred.await(started)
       // Its only reader leaves; the store's load goes on. Then the Layer closes.
       yield* Fiber.interrupt(reader)
@@ -88,7 +102,7 @@ describe("a query's Layer", () => {
   })
 
   it("still alive when one of two readers leaves, its fetch goes on for the other", async () => {
-    const program = Effect.gen(function*() {
+    const program = Effect.gen(function* () {
       const started = yield* Deferred.make<void>()
       const go = yield* Deferred.make<void>()
       class Notes extends Query.Service<Notes>()("test/query-layer/Shared", {
@@ -96,10 +110,10 @@ describe("a query's Layer", () => {
         success: Schema.String,
       }) {
         static readonly layer = this.toLayer(({ item }) =>
-          Effect.andThen(Deferred.succeed(started, undefined), Effect.as(Deferred.await(go), item))
+          Effect.andThen(Deferred.succeed(started, undefined), Effect.as(Deferred.await(go), item)),
         )
       }
-      return yield* Effect.gen(function*() {
+      return yield* Effect.gen(function* () {
         const first = yield* Effect.forkChild(Notes.get({ item: "atlas" }))
         yield* Deferred.await(started)
         const second = yield* Effect.forkChild(Notes.get({ item: "atlas" }))
@@ -118,8 +132,15 @@ describe("a query's Layer", () => {
       static readonly layer = this.toLayer(() => Effect.sync(() => (fetched++, "late")))
     }
     // The Layer's scope ends with the Effect it is provided to; the fetcher is kept past it.
-    const fetcher = await Effect.runPromise(Effect.provide(Effect.map(Late, (fetcher) => fetcher), Late.layer))
-    const exit = await Effect.runPromiseExit(Late.get({}).pipe(Effect.provideService(Late, fetcher), Effect.provide(layerMemory)))
+    const fetcher = await Effect.runPromise(
+      Effect.provide(
+        Effect.map(Late, (fetcher) => fetcher),
+        Late.layer,
+      ),
+    )
+    const exit = await Effect.runPromiseExit(
+      Late.get({}).pipe(Effect.provideService(Late, fetcher), Effect.provide(layerMemory)),
+    )
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(QueryLayerClosed)
     expect(fetched).toBe(0)
   })

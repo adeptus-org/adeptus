@@ -8,7 +8,17 @@ import type { Journal } from "@adeptus/core"
  * @category DevTools
  */
 export const Kind = Schema.Literals([
-  "navigation", "load", "action", "cache", "guard", "optimistic", "hydration", "dom", "scope", "router", "transport",
+  "navigation",
+  "load",
+  "action",
+  "cache",
+  "guard",
+  "optimistic",
+  "hydration",
+  "dom",
+  "scope",
+  "router",
+  "transport",
 ])
 export type Kind = typeof Kind.Type
 
@@ -22,10 +32,24 @@ export const Tone = Schema.Literals(["neutral", "good", "bad", "muted"])
 export type Tone = typeof Tone.Type
 
 export const loadTone: Record<Journal.Outcome, Tone> = { success: "good", failure: "bad", interrupted: "muted" }
-export const actionTone: Record<Journal.RunStatus, Tone> = { pending: "neutral", done: "good", error: "bad", forgotten: "muted" }
-export const guardTone: Record<Journal.GuardOutcomeKind, Tone> = { allow: "good", reused: "good", refuse: "bad", redirect: "neutral" }
+export const actionTone: Record<Journal.RunStatus, Tone> = {
+  pending: "neutral",
+  done: "good",
+  error: "bad",
+  forgotten: "muted",
+}
+export const guardTone: Record<Journal.GuardOutcomeKind, Tone> = {
+  allow: "good",
+  reused: "good",
+  refuse: "bad",
+  redirect: "neutral",
+}
 export const optimisticTone: Record<Journal.OptimisticPhase, Tone> = {
-  apply: "neutral", keep: "good", takeBack: "bad", failed: "bad", replaced: "muted",
+  apply: "neutral",
+  keep: "good",
+  takeBack: "bad",
+  failed: "bad",
+  replaced: "muted",
 }
 export const resourceTone: Record<Journal.Outcome, Tone> = { success: "neutral", failure: "bad", interrupted: "muted" }
 export const navigationTone = Match.type<typeof Journal.NavigationEnded.Type.outcome>().pipe(
@@ -64,8 +88,14 @@ export const resourceKind = Match.fn((event: typeof Journal.ResourceReadRecorded
 export const httpDetails = (event: Journal.HttpObservation) => {
   const tone: Tone = Match.value(event).pipe(
     Match.withReturnType<Tone>(),
-    Match.when(e => e.fetchStatus >= 400, () => "bad"),
-    Match.when(e => e.originStatus !== null && e.originStatus >= 400, () => "muted"),
+    Match.when(
+      (e) => e.fetchStatus >= 400,
+      () => "bad",
+    ),
+    Match.when(
+      (e) => e.originStatus !== null && e.originStatus >= 400,
+      () => "muted",
+    ),
     Match.orElse(() => "neutral"),
   )
   return {
@@ -80,23 +110,29 @@ export const httpDetails = (event: Journal.HttpObservation) => {
 // compute locally, or Fetch can return a response from an HTTP cache.
 export const querySource = Match.type<typeof Journal.ResourceReadRecorded.Type.source>().pipe(
   Match.when("network", () => "query producer"),
-  Match.orElse(source => source),
+  Match.orElse((source) => source),
 )
 
-export const resourceDetails = (event: typeof Journal.ResourceReadRecorded.Type): ReadonlyArray<string> => [
-  event.fetchStatus !== undefined && `Fetch ${event.fetchStatus}`,
-  event.forced && "forced",
-  event.storable === false && "no-store",
-  event.stale && event.source !== "stale-cache" && event.storable !== false && "stale",
-  event.outcome !== "success" && event.outcome,
-].filter(Predicate.isString)
+export const resourceDetails = (event: typeof Journal.ResourceReadRecorded.Type): ReadonlyArray<string> =>
+  [
+    event.fetchStatus !== undefined && `Fetch ${event.fetchStatus}`,
+    event.forced && "forced",
+    event.storable === false && "no-store",
+    event.stale && event.source !== "stale-cache" && event.storable !== false && "stale",
+    event.outcome !== "success" && event.outcome,
+  ].filter(Predicate.isString)
 
-const count = (unit: string, suffix = "") => (n: number): string =>
-  `${n} ${unit}${Bool.match(n === 1, { onTrue: () => "", onFalse: () => "s" })}${suffix}`
+const count =
+  (unit: string, suffix = "") =>
+  (n: number): string =>
+    `${n} ${unit}${Bool.match(n === 1, { onTrue: () => "", onFalse: () => "s" })}${suffix}`
 
 export const messageCount = count("message")
 export const transportNames = { sse: "SSE", websocket: "WebSocket" }
-export const transportName = ({ transport, channelId }: Pick<typeof Journal.TransportRecorded.Type, "transport" | "channelId">) =>
+export const transportName = ({
+  transport,
+  channelId,
+}: Pick<typeof Journal.TransportRecorded.Type, "transport" | "channelId">) =>
   `${transportNames[transport]} #${channelId}`
 
 // Only setup is a wait. A volume window or a socket's lifetime must never
@@ -112,21 +148,25 @@ export const transportDetails = (event: typeof Journal.TransportRecorded.Type) =
     event.missing !== undefined && `${event.missing} missing`,
     ...Option.toArray(Option.fromUndefinedOr(event.messages)).map(messageCount),
     event.replayed !== undefined && `${event.replayed} replayed`,
-    firstSequence !== undefined && lastSequence !== undefined && Bool.match(firstSequence === lastSequence, {
-      onTrue: () => `#${firstSequence}`,
-      onFalse: () => `#${firstSequence}–#${lastSequence}`,
-    }),
+    firstSequence !== undefined &&
+      lastSequence !== undefined &&
+      Bool.match(firstSequence === lastSequence, {
+        onTrue: () => `#${firstSequence}`,
+        onFalse: () => `#${firstSequence}–#${lastSequence}`,
+      }),
     `attempt ${event.attempt}`,
     `scope #${event.scopeId}`,
     event.route,
   ].filter(Predicate.isString)
-  const millis = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(event.elapsedMs), () => event.phase === "open"))
+  const millis = Option.getOrUndefined(
+    Option.filter(Option.fromUndefinedOr(event.elapsedMs), () => event.phase === "open"),
+  )
   return { title: transportName(event), tone, details, millis }
 }
 
 type DrawCounted = "plan" | "cause" | "patches" | "mutations" | "listenerChanges" | "refChanges"
 /** What a draw said of itself, or a sum of draws: a counter only some of them said is unknown. */
-type DrawCounts = { readonly [K in DrawCounted]?: typeof Journal.RenderPhaseRecorded.Type[K] | undefined }
+type DrawCounts = { readonly [K in DrawCounted]?: (typeof Journal.RenderPhaseRecorded.Type)[K] | undefined }
 
 /**
  * The words that describe a redraw: its plan and cause, then its counts of elements
@@ -137,14 +177,15 @@ type DrawCounts = { readonly [K in DrawCounted]?: typeof Journal.RenderPhaseReco
  * @since 0.1.0
  * @category DevTools
  */
-export const drawDetails = (event: DrawCounts): ReadonlyArray<string> => [
-  event.plan,
-  event.cause,
-  ...Option.toArray(Option.fromUndefinedOr(event.patches)).map(count("element", " visited")),
-  ...Option.toArray(Option.fromUndefinedOr(event.mutations)).map(count("mutation record")),
-  ...Option.toArray(Option.fromUndefinedOr(event.listenerChanges)).map(count("listener change")),
-  ...Option.toArray(Option.fromUndefinedOr(event.refChanges)).map(count("ref change")),
-].filter(Predicate.isString)
+export const drawDetails = (event: DrawCounts): ReadonlyArray<string> =>
+  [
+    event.plan,
+    event.cause,
+    ...Option.toArray(Option.fromUndefinedOr(event.patches)).map(count("element", " visited")),
+    ...Option.toArray(Option.fromUndefinedOr(event.mutations)).map(count("mutation record")),
+    ...Option.toArray(Option.fromUndefinedOr(event.listenerChanges)).map(count("listener change")),
+    ...Option.toArray(Option.fromUndefinedOr(event.refChanges)).map(count("ref change")),
+  ].filter(Predicate.isString)
 
 /** The client measures a reservation. The server reports its own read on a
  * separate clock, so its duration is a label, never extra time on the bar. */

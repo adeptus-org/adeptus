@@ -18,7 +18,8 @@ export type RedirectStatus = typeof RedirectStatus.Type
  * @since 0.1.0
  * @category Routing
  */
-export class Redirect extends /*#__PURE__*/ Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String, status: RedirectStatus }) {}
+export class Redirect
+  extends /*#__PURE__*/ Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String, status: RedirectStatus }) {}
 
 /** The tree the router runs with, as its guards see it: what a redirect to a route
  * finds its address in. Given by the router; none outside one. */
@@ -26,7 +27,8 @@ export const CurrentTree = /*#__PURE__*/ Context.Reference<Option.Option<RouteTr
   defaultValue: () => Option.none(),
 })
 
-type Redirecting = HrefBuilder<AnyRoute, Effect.Effect<never, Redirect>> & ((href: string) => Effect.Effect<never, Redirect>)
+type Redirecting = HrefBuilder<AnyRoute, Effect.Effect<never, Redirect>> &
+  ((href: string) => Effect.Effect<never, Redirect>)
 
 /**
  * `Route.redirect` answered by a server with `status`: `Route.redirectWith(308)("/new")`
@@ -35,17 +37,23 @@ type Redirecting = HrefBuilder<AnyRoute, Effect.Effect<never, Redirect>> & ((hre
  * @since 0.2.0
  * @category Routing
  */
-export const redirectWith = (status: RedirectStatus): Redirecting => (target: string | AnyRoute, ...args: ReadonlyArray<unknown>) =>
-  Matching.value(target).pipe(
-    Matching.when(Matching.string, (href) => Effect.fail(new Redirect({ href, status }))),
-    Matching.orElse((route) =>
-      Effect.flatMap(CurrentTree, (tree) =>
-        Option.match(tree, {
-          onNone: () => Effect.die(new RouteNotMounted({ routeId: route.id })),
-          onSome: (mounted) => linkIn(mounted, route, ...args),
-        })).pipe(Effect.orDie, Effect.flatMap((href) => Effect.fail(new Redirect({ href, status }))))
-    ),
-  )
+export const redirectWith =
+  (status: RedirectStatus): Redirecting =>
+  (target: string | AnyRoute, ...args: ReadonlyArray<unknown>) =>
+    Matching.value(target).pipe(
+      Matching.when(Matching.string, (href) => Effect.fail(new Redirect({ href, status }))),
+      Matching.orElse((route) =>
+        Effect.flatMap(CurrentTree, (tree) =>
+          Option.match(tree, {
+            onNone: () => Effect.die(new RouteNotMounted({ routeId: route.id })),
+            onSome: (mounted) => linkIn(mounted, route, ...args),
+          }),
+        ).pipe(
+          Effect.orDie,
+          Effect.flatMap((href) => Effect.fail(new Redirect({ href, status }))),
+        ),
+      ),
+    )
 
 /**
  * Leads elsewhere instead of opening the route: a click ends at the address with no

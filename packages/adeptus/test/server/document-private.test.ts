@@ -22,15 +22,26 @@ const capturing = () => {
 }
 
 const appWith = (name: string, policy: string, resources: boolean) => {
-  const title = Query.define(`${name}/title`, { success: Schema.String, fetch: (_, { respond }) => Effect.sync(() => {
-    respond(new Headers({ "cache-control": policy }))
-    return "title"
-  }) })
-  const later = Query.define(`${name}/later`, { success: Schema.String, fetch: () => Effect.as(Effect.sleep("20 millis"), "later") })
+  const title = Query.define(`${name}/title`, {
+    success: Schema.String,
+    fetch: (_, { respond }) =>
+      Effect.sync(() => {
+        respond(new Headers({ "cache-control": policy }))
+        return "title"
+      }),
+  })
+  const later = Query.define(`${name}/later`, {
+    success: Schema.String,
+    fetch: () => Effect.as(Effect.sleep("20 millis"), "later"),
+  })
   const page = Route.define({
-    id: "page", query: () => Route.query(title, {}),
+    id: "page",
+    query: () => Route.query(title, {}),
     // A resource still loading as the first screen goes: its entry follows it.
-    resources: () => Object.fromEntries(Option.toArray(Option.as(Option.liftPredicate(resources, Boolean), ["later", Route.query(later, {})] as const))),
+    resources: () =>
+      Object.fromEntries(
+        Option.toArray(Option.as(Option.liftPredicate(resources, Boolean), ["later", Route.query(later, {})] as const)),
+      ),
   })
   return WebRouter.define({
     router: routerOf([{ path: "/docs", route: page }]),
@@ -39,36 +50,44 @@ const appWith = (name: string, policy: string, resources: boolean) => {
 }
 
 it.each([
-  ["open", 200], ["redirect", 302], ["refused", 403], ["failed load", 500], ["failed response", 500],
+  ["open", 200],
+  ["redirect", 302],
+  ["refused", 403],
+  ["failed load", 500],
+  ["failed response", 500],
 ] as const)("keeps the request's read policy through a %s outcome", async (outcome, status) => {
   const observed = Query.define("document/observed", {
     success: Schema.Number,
-    fetch: (_, { respond }) => Effect.sync(() => {
-      respond(new Headers({ "cache-control": "no-store" }))
-      return 1
-    }),
+    fetch: (_, { respond }) =>
+      Effect.sync(() => {
+        respond(new Headers({ "cache-control": "no-store" }))
+        return 1
+      }),
   })
   const data = Query.define("document/page", {
-    success: Schema.Number, error: Schema.String,
-    fetch: (_, { respond }) => Effect.gen(function*() {
-      if (outcome === "failed response") {
-        respond(new Headers({ "cache-control": "no-store" }))
-        return yield* Effect.fail("unavailable")
-      }
-      if (outcome === "failed load") {
-        yield* Effect.orDie(observed.get({}))
-        return yield* Effect.fail("unavailable")
-      }
-      return 2
-    }),
+    success: Schema.Number,
+    error: Schema.String,
+    fetch: (_, { respond }) =>
+      Effect.gen(function* () {
+        if (outcome === "failed response") {
+          respond(new Headers({ "cache-control": "no-store" }))
+          return yield* Effect.fail("unavailable")
+        }
+        if (outcome === "failed load") {
+          yield* Effect.orDie(observed.get({}))
+          return yield* Effect.fail("unavailable")
+        }
+        return 2
+      }),
   })
   const page = Route.define({
     id: "page",
-    guard: () => Effect.gen(function*() {
-      if (outcome === "open" || outcome === "redirect" || outcome === "refused") yield* Effect.orDie(observed.get({}))
-      if (outcome === "redirect") return yield* Route.redirect("/next")
-      if (outcome === "refused") return yield* Effect.fail("unavailable")
-    }),
+    guard: () =>
+      Effect.gen(function* () {
+        if (outcome === "open" || outcome === "redirect" || outcome === "refused") yield* Effect.orDie(observed.get({}))
+        if (outcome === "redirect") return yield* Route.redirect("/next")
+        if (outcome === "refused") return yield* Effect.fail("unavailable")
+      }),
     query: () => Route.query(data, {}),
   })
   const app = WebRouter.define({
@@ -76,27 +95,38 @@ it.each([
     pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } } },
   })
   const { logged, layer } = capturing()
-  const response = await Effect.runPromise(served(ServerRouter.handler(app, { headers: () => PUBLIC }), shell)(
-    new Request("https://app.test/docs")).pipe(Effect.provide(headless), Effect.provide(layer)))
+  const response = await Effect.runPromise(
+    served(
+      ServerRouter.handler(app, { headers: () => PUBLIC }),
+      shell,
+    )(new Request("https://app.test/docs")).pipe(Effect.provide(headless), Effect.provide(layer)),
+  )
   await response.text()
   expect(response.status).toBe(status)
   expect(response.headers.get("cache-control")).toBe("private, no-store")
-  expect(logged.filter(line => line.includes("a no-store read"))).toHaveLength(1)
+  expect(logged.filter((line) => line.includes("a no-store read"))).toHaveLength(1)
 })
 
 const serve = (app: ReturnType<typeof appWith>) => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.gen(function*() {
-    const response = yield* served(ServerRouter.handler(app, { headers: () => PUBLIC }), shell)(new Request("https://app.test/docs"))
-    yield* Effect.promise(() => response.text())
-    return { control: response.headers.get("cache-control"), logged }
-  }).pipe(Effect.provide(headless), Effect.provide(layer)))
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const response = yield* served(
+        ServerRouter.handler(app, { headers: () => PUBLIC }),
+        shell,
+      )(new Request("https://app.test/docs"))
+      yield* Effect.promise(() => response.text())
+      return { control: response.headers.get("cache-control"), logged }
+    }).pipe(Effect.provide(headless), Effect.provide(layer)),
+  )
 }
 
 it("a document drawn with a no-store read goes private, no-store, and the log says so", async () => {
   const { control, logged } = await serve(appWith("private/no-store", "no-store", false))
   expect(control).toBe("private, no-store")
-  expect(logged.filter((line) => line.startsWith("Warn") && line.includes("a no-store read") && line.includes("/docs"))).toHaveLength(1)
+  expect(
+    logged.filter((line) => line.startsWith("Warn") && line.includes("a no-store read") && line.includes("/docs")),
+  ).toHaveLength(1)
 })
 
 it("a document whose late entries follow it goes private, no-store", async () => {

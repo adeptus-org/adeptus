@@ -6,7 +6,21 @@
  * @category Cache
  */
 
-import { Boolean as Bool, Context, Deferred, Duration, Effect, Exit, Fiber, FiberSet, Iterable, Layer, MutableRef, Option, Scope } from "effect"
+import {
+  Boolean as Bool,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Iterable,
+  Layer,
+  MutableRef,
+  Option,
+  Scope,
+} from "effect"
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import type { LentLoad } from "../cache/CacheContract"
@@ -42,7 +56,8 @@ export interface Starting {
  * @category Cache
  */
 export const BeforeRefresh = /*#__PURE__*/ Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
-  "adeptus/BeforeRefresh", { defaultValue: () => Option.none() },
+  "adeptus/BeforeRefresh",
+  { defaultValue: () => Option.none() },
 )
 
 /** The loads of one session.
@@ -61,7 +76,12 @@ export interface LoadSession {
   readonly pending: () => WeakSet<Fiber.Fiber<unknown, unknown>>
   /** Starts the load of a key, in place of one in flight: `begin` runs first, in the
    * same step that makes the load the key's, and its result is the load's input. */
-  readonly start: <A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) => Effect.Effect<Producers.Producer>
+  readonly start: <A>(
+    key: DataKey,
+    begin: Effect.Effect<A>,
+    run: (begun: A) => Effect.Effect<Landed, unknown>,
+    starting: Starting,
+  ) => Effect.Effect<Producers.Producer>
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. */
   readonly interruptAll: Effect.Effect<void>
@@ -72,7 +92,7 @@ export interface LoadSession {
  * @since 0.1.0
  * @category Cache
  */
-export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
+export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
   const scope = yield* Scope.Scope
   // Every load still running, also one another load of its key replaced, which the
   // map no longer names but may still be running its finalizers. The set lets go of
@@ -91,34 +111,43 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     Effect.asVoid(Effect.forkIn(Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), end), scope))
   const producers = Producers.make(accepting, abandon)
 
-  const start = Effect.fnUntraced(
-    function*<A>(key: DataKey, begin: Effect.Effect<A>, run: (begun: A) => Effect.Effect<Landed, unknown>, starting: Starting) {
-      const registered = yield* Deferred.make<void>()
-      const begun = yield* begin
-      // The loader can wake another fiber as its very first instruction. Publish
-      // ownership before running user code, so that fiber can already interrupt it.
-      const fiber = yield* FiberSet.run(running, Effect.andThen(Deferred.await(registered), () => run(begun)))
-      const producer = producers.install(key, fiber, starting.failureOwner)
-      // A failed registration must leave neither a running loader nor a key
-      // waiting forever for a gate its caller will never open.
-      yield* Option.match(starting.onLoad, {
-        onNone: () => Effect.void,
-        onSome: (register) => Effect.sync(() => register(producer)).pipe(Effect.onError(() => Fiber.interrupt(fiber))),
-      })
-      // A cleanup can start its own load. Let it enter with the borrowed
-      // services still alive, then interrupt it so the cleanup can finish.
-      yield* Effect.when(Effect.forkIn(Fiber.interrupt(fiber), scope), Effect.sync(() => !accepting()))
-      yield* Deferred.succeed(registered, undefined)
-      return producer
-    },
-    Effect.uninterruptible,
-  )
+  const start = Effect.fnUntraced(function* <A>(
+    key: DataKey,
+    begin: Effect.Effect<A>,
+    run: (begun: A) => Effect.Effect<Landed, unknown>,
+    starting: Starting,
+  ) {
+    const registered = yield* Deferred.make<void>()
+    const begun = yield* begin
+    // The loader can wake another fiber as its very first instruction. Publish
+    // ownership before running user code, so that fiber can already interrupt it.
+    const fiber = yield* FiberSet.run(
+      running,
+      Effect.andThen(Deferred.await(registered), () => run(begun)),
+    )
+    const producer = producers.install(key, fiber, starting.failureOwner)
+    // A failed registration must leave neither a running loader nor a key
+    // waiting forever for a gate its caller will never open.
+    yield* Option.match(starting.onLoad, {
+      onNone: () => Effect.void,
+      onSome: (register) => Effect.sync(() => register(producer)).pipe(Effect.onError(() => Fiber.interrupt(fiber))),
+    })
+    // A cleanup can start its own load. Let it enter with the borrowed
+    // services still alive, then interrupt it so the cleanup can finish.
+    yield* Effect.when(
+      Effect.forkIn(Fiber.interrupt(fiber), scope),
+      Effect.sync(() => !accepting()),
+    )
+    yield* Deferred.succeed(registered, undefined)
+    return producer
+  }, Effect.uninterruptible)
 
   const endAll: Effect.Effect<void> = Effect.suspend(() =>
     Bool.match(Iterable.isEmpty(live()), {
       onTrue: () => Effect.void,
       onFalse: () => Effect.andThen(FiberSet.clear(running), endAll),
-    }))
+    }),
+  )
 
   return {
     inFlight: (key) => Effect.sync(() => producers.get(key)),
@@ -142,11 +171,15 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
  * @since 0.1.0
  * @category Cache
  */
-export class Loads extends /*#__PURE__*/ Context.Service<Loads, {
-  readonly current: () => LoadSession
-  readonly rotate: Effect.Effect<void>
-  readonly interruptLoads: Effect.Effect<void>
-}>()("adeptus/Loads") {}
+export class Loads
+  extends /*#__PURE__*/ Context.Service<
+    Loads,
+    {
+      readonly current: () => LoadSession
+      readonly rotate: Effect.Effect<void>
+      readonly interruptLoads: Effect.Effect<void>
+    }
+  >()("adeptus/Loads") {}
 
 /** The loads in flight, for as long as the scope lasts: a session of loads at a time,
  * the next opened by `rotate`, and every one ended when the scope closes.
@@ -154,9 +187,9 @@ export class Loads extends /*#__PURE__*/ Context.Service<Loads, {
  * @since 0.1.0
  * @category Cache
  */
-export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
+export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
   const scope = yield* Scope.Scope
-  const open = Effect.gen(function*() {
+  const open = Effect.gen(function* () {
     const child = yield* Scope.fork(scope)
     const loads = yield* session.pipe(Effect.provideService(Scope.Scope, child))
     return { child, loads }
@@ -164,11 +197,13 @@ export const make: Effect.Effect<Loads["Service"], never, Scope.Scope> = /*#__PU
   const current = MutableRef.make(yield* open)
   return {
     current: () => MutableRef.get(current).loads,
-    rotate: Effect.uninterruptible(Effect.gen(function*() {
-      const next = yield* open
-      const old = MutableRef.getAndSet(current, next)
-      yield* Scope.close(old.child, Exit.void)
-    })),
+    rotate: Effect.uninterruptible(
+      Effect.gen(function* () {
+        const next = yield* open
+        const old = MutableRef.getAndSet(current, next)
+        yield* Scope.close(old.child, Exit.void)
+      }),
+    ),
     interruptLoads: Effect.suspend(() => MutableRef.get(current).loads.interruptAll),
   }
 })

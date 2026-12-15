@@ -1472,7 +1472,9 @@ footer a:hover {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 .pillar-card:hover {
   border-color: var(--accent);

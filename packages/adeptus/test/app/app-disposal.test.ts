@@ -16,14 +16,26 @@ it("interrupts what is under way when the app is disposed, and refuses what come
     id: "page",
     load: () => Effect.succeed(0),
     actions: ({ action }) => ({
-      save: action({ run: () => Effect.andThen(Effect.promise(() => gate), Effect.sync(() => (written = true))) }),
+      save: action({
+        run: () =>
+          Effect.andThen(
+            Effect.promise(() => gate),
+            Effect.sync(() => (written = true)),
+          ),
+      }),
     }),
   })
-  const app = await start(WebRouter.define({ router: routerOf([{ path: "/", route: page }]), pages: { page: { views: { ready: () => document.createTextNode("page") } } } }), {
-    root: document.createElement("main"),
-    cache: Caches.memory,
-    navigation: Navigation.layerMemory("https://app.test/"),
-  })
+  const app = await start(
+    WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: { page: { views: { ready: () => document.createTextNode("page") } } },
+    }),
+    {
+      root: document.createElement("main"),
+      cache: Caches.memory,
+      navigation: Navigation.layerMemory("https://app.test/"),
+    },
+  )
   await expect.poll(() => app.snapshot().screen._tag).toBe("Ready")
   const acting = app.act(page, "save", app.router.tree.href(page)).catch((error) => error)
   await new Promise((resolve) => setTimeout(resolve, 5))

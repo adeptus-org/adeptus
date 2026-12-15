@@ -12,11 +12,14 @@ const described = (root: TemplateElement<unknown, unknown>) =>
   Result.getOrThrow(describeTemplate(root, { render: Option.none(), prefix: "", cache: Option.none() })).node
 
 const page = (href: string) =>
-  ui.el("main", {},
+  ui.el(
+    "main",
+    {},
     ui.el("a", { href }, "link"),
     ui.el("form", { action: href }, ui.el("button", { formaction: href }, "send")),
     ui.el("img", { src: href, alt: "" }),
-    ui.svg("svg", {}, ui.svg("a", { "xlink:href": href }, ui.svg("text", {}, "svg link"))))
+    ui.svg("svg", {}, ui.svg("a", { "xlink:href": href }, ui.svg("text", {}, "svg link"))),
+  )
 
 const unsafe = [
   "javascript:alert(8)",
@@ -28,7 +31,9 @@ const unsafe = [
   "data:text/html,<script>alert(1)</script>",
 ]
 
-afterEach(() => { document.body.replaceChildren() })
+afterEach(() => {
+  document.body.replaceChildren()
+})
 
 describe("addresses that would run script", () => {
   it.each(unsafe)("are inert in the server's HTML: %j", (href) => {
@@ -39,12 +44,18 @@ describe("addresses that would run script", () => {
 
   it.each(unsafe)("are inert in the DOM, mounted and updated: %j", (href) => {
     const controller = new AbortController()
-    const view = mountDescription({
-      document,
-      signal: controller.signal,
-      services: Context.empty(),
-      run: (effect: Effect.Effect<unknown>) => { void Effect.runPromise(effect) },
-    } as unknown as Parameters<typeof mountDescription>[0], Option.none(), described(page(href)))
+    const view = mountDescription(
+      {
+        document,
+        signal: controller.signal,
+        services: Context.empty(),
+        run: (effect: Effect.Effect<unknown>) => {
+          void Effect.runPromise(effect)
+        },
+      } as unknown as Parameters<typeof mountDescription>[0],
+      Option.none(),
+      described(page(href)),
+    )
     const root = view.root as HTMLElement
     const written = () => [
       root.querySelector("a")?.getAttribute("href"),
@@ -64,7 +75,13 @@ describe("addresses that would run script", () => {
 
 describe("addresses that run nothing", () => {
   it.each([
-    "/path?q=javascript:1", "https://example.com/", "#top", "mailto:a@b.c", "tel:+1", "relative/javascript:x", "",
+    "/path?q=javascript:1",
+    "https://example.com/",
+    "#top",
+    "mailto:a@b.c",
+    "tel:+1",
+    "relative/javascript:x",
+    "",
   ])("are written as they are: %j", (href) => {
     expect(safeAttribute("a", "href", href)).toBe(href)
   })

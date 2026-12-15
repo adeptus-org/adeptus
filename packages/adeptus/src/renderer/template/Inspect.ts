@@ -51,10 +51,13 @@ export interface RegionDescriptionMeta {
   readonly regionId: string
   readonly name: string
   readonly realState: "Loading" | "Ready" | "Failed"
-  readonly renderMode: (mode: RegionOverrideMode) => Result.Result<{
-    readonly stateTag: "Loading" | "Ready" | "Failed"
-    readonly children: ReadonlyArray<Description>
-  }, InvalidTemplate>
+  readonly renderMode: (mode: RegionOverrideMode) => Result.Result<
+    {
+      readonly stateTag: "Loading" | "Ready" | "Failed"
+      readonly children: ReadonlyArray<Description>
+    },
+    InvalidTemplate
+  >
 }
 
 /** Pre-description metadata attached to a `Page.template` root element in dev mode.

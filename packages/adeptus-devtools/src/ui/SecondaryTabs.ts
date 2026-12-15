@@ -73,9 +73,9 @@ export const CacheTab = Page.component(
               "div",
               { class: "impact-note" },
               `Cascade simulation: ${impacted.size} ${Bool.match(impacted.size === 1, { onTrue: () => "entry", onFalse: () => "entries" })} impacted (${Array.from(impacted).slice(0, 4).join(", ")}).`,
-            )),
-          ui.when(entries.length === 0, () =>
-            ui.el("div", { class: "empty" }, "No retained cache entries.")),
+            ),
+          ),
+          ui.when(entries.length === 0, () => ui.el("div", { class: "empty" }, "No retained cache entries.")),
           ui.when(entries.length > 0, () =>
             Accordion.Root(
               ui,
@@ -89,7 +89,12 @@ export const CacheTab = Page.component(
                   store.cacheAccordion,
                   {
                     slotProps: { value: entry.key },
-                    attrs: { class: Bool.match(isImpacted, { onTrue: () => "cache-card impacted", onFalse: () => "cache-card" }) },
+                    attrs: {
+                      class: Bool.match(isImpacted, {
+                        onTrue: () => "cache-card impacted",
+                        onFalse: () => "cache-card",
+                      }),
+                    },
                   },
                   Accordion.Header(
                     ui,
@@ -130,9 +135,11 @@ export const CacheTab = Page.component(
                     { slotProps: { value: entry.key }, attrs: { class: "dep-grid" } },
                     ui.el("div", { class: "dep-col-title" }, `Full key: ${entry.key}`),
                     ui.when(entry.builtFrom.length > 0, () =>
-                      ui.el("div", { class: "prop-ro" }, `builtFrom: ${entry.builtFrom.join(", ")}`)),
+                      ui.el("div", { class: "prop-ro" }, `builtFrom: ${entry.builtFrom.join(", ")}`),
+                    ),
                     ui.when(entry.dependents.length > 0, () =>
-                      ui.el("div", { class: "prop-ro" }, `dependents: ${entry.dependents.join(", ")}`)),
+                      ui.el("div", { class: "prop-ro" }, `dependents: ${entry.dependents.join(", ")}`),
+                    ),
                     ui.el(
                       "div",
                       { class: "ev-actions", style: "margin-top:8px" },
@@ -154,12 +161,14 @@ export const CacheTab = Page.component(
                             on: { click: () => store.controls.simulateInvalidate(entry.key) },
                           },
                           "Simulate cascade",
-                        )),
+                        ),
+                      ),
                     ),
                   ),
                 )
               }),
-            )),
+            ),
+          ),
         )
       },
     }),
@@ -211,7 +220,8 @@ export const LabTab = Page.component(
             },
             "Turn off",
           ),
-        )),
+        ),
+      ),
       ui.el(
         "div",
         { class: "net-card" },
@@ -228,13 +238,17 @@ export const LabTab = Page.component(
             ui.el(
               "button",
               {
-                class: Bool.match(networkProfile === p.id, { onTrue: () => "net-opt active", onFalse: () => "net-opt" }),
+                class: Bool.match(networkProfile === p.id, {
+                  onTrue: () => "net-opt active",
+                  onFalse: () => "net-opt",
+                }),
                 type: "button",
                 on: { click: () => lab.setNetworkProfile(p.id) },
               },
               ui.el("span", { class: "net-opt-name" }, p.name),
               ui.el("span", { class: "net-opt-sub" }, p.sub),
-            )),
+            ),
+          ),
         ),
       ),
       ui.el(
@@ -251,10 +265,12 @@ export const LabTab = Page.component(
               on: { click: () => store.controls.command({ _tag: "ClearChaosRules" }) },
             },
             "Clear all",
-          )),
+          ),
+        ),
       ),
       ui.when(rules.length === 0, () =>
-        ui.el("div", { class: "empty" }, "No active chaos rules. Arm Hold / +1.5s / Fail from Element X-Ray.")),
+        ui.el("div", { class: "empty" }, "No active chaos rules. Arm Hold / +1.5s / Fail from Element X-Ray."),
+      ),
       ...rules.map((rule) =>
         ui.el(
           "div",
@@ -278,7 +294,8 @@ export const LabTab = Page.component(
               "Remove",
             ),
           ),
-        )),
+        ),
+      ),
       ui.el(
         "div",
         { class: "sec-head", style: "margin-top:16px" },
@@ -293,10 +310,10 @@ export const LabTab = Page.component(
               on: { click: () => store.controls.command({ _tag: "ReleaseAllHeld" }) },
             },
             "Release all",
-          )),
+          ),
+        ),
       ),
-      ui.when(held.length === 0, () =>
-        ui.el("div", { class: "prop-ro" }, "No loaders or actions currently paused.")),
+      ui.when(held.length === 0, () => ui.el("div", { class: "prop-ro" }, "No loaders or actions currently paused.")),
       ...held.map((call) =>
         ui.el(
           "div",
@@ -317,7 +334,8 @@ export const LabTab = Page.component(
               "Release",
             ),
           ),
-        )),
+        ),
+      ),
       ui.when(optimistic.length > 0, () =>
         ui.el(
           "div",
@@ -333,22 +351,29 @@ export const LabTab = Page.component(
                 ui.el("span", { class: "cache-key" }, parseReadableKey(opt.key).name),
                 ui.el("span", { class: "tag-pill" }, `depth ${opt.depth} · epoch ${opt.epoch}`),
               ),
-            )),
-        )),
+            ),
+          ),
+        ),
+      ),
     )
   },
 )
 
 // Use one observation for the route tree and its preview so their freshness agrees.
-const observedRoute = (snapshot: Inspector.RouterInspectionSnapshot, elapsed: number, route: Inspector.RouteEntryInfo) => {
+const observedRoute = (
+  snapshot: Inspector.RouterInspectionSnapshot,
+  elapsed: number,
+  route: Inspector.RouteEntryInfo,
+) => {
   const level = Arr.findFirst(snapshot.levels, (level) => level.routeId === route.id)
   const cached = Option.flatMap(level, ({ key }) => Arr.findFirst(snapshot.cache, (entry) => entry.key === key))
   const active = Option.isSome(level)
   const status = Option.match(cached, {
-    onNone: () => Bool.match(active, {
-      onTrue: () => ({ cls: "tag-pill", label: "uncached", detail: "Uncached" }),
-      onFalse: () => ({ cls: "tag-pill", label: "key unknown", detail: "Unknown" }),
-    }),
+    onNone: () =>
+      Bool.match(active, {
+        onTrue: () => ({ cls: "tag-pill", label: "uncached", detail: "Uncached" }),
+        onFalse: () => ({ cls: "tag-pill", label: "key unknown", detail: "Unknown" }),
+      }),
     onSome: (entry) => {
       const { liveFresh, isStale } = cacheState(entry, elapsed)
       return Bool.match(isStale, {
@@ -386,7 +411,7 @@ export const RoutesTab = Page.component(
         const previewRoute = routes.find((r) => r.id === previewRouteId) ?? routes.find((r) => !r.active) ?? routes[0]
         const pastLoadsFor = (routeId: string) =>
           rawEvents.filter(
-            (e): e is Extract<typeof rawEvents[number], { readonly _tag: "LoaderEnded" }> =>
+            (e): e is Extract<(typeof rawEvents)[number], { readonly _tag: "LoaderEnded" }> =>
               e._tag === "LoaderEnded" && e.route === routeId && e.outcome === "success",
           )
         return ui.el(
@@ -401,11 +426,13 @@ export const RoutesTab = Page.component(
                 { class: "cache-head" },
                 ui.el("span", { class: "cache-key" }, "Hydration decision"),
                 Bool.match(hydration.adopted, {
-                  onTrue: () => ui.el("span", { class: "tag-pill good" }, `adoption selected · ${hydration.entries} entries`),
+                  onTrue: () =>
+                    ui.el("span", { class: "tag-pill good" }, `adoption selected · ${hydration.entries} entries`),
                   onFalse: () => ui.el("span", { class: "tag-pill bad" }, hydration.reason),
                 }),
               ),
-            )),
+            ),
+          ),
           ui.el("div", { class: "sec-title", style: "margin-bottom:8px" }, `Active levels (${snapshot.levels.length})`),
           ...snapshot.levels.map((lvl) =>
             ui.el(
@@ -419,7 +446,8 @@ export const RoutesTab = Page.component(
                 ui.when(lvl.guarded, () => ui.el("span", { class: "tag-pill good" }, "guarded")),
               ),
               ui.el("div", { class: "prop-ro", style: "padding:0 10px 8px" }, lvl.key),
-            )),
+            ),
+          ),
           ui.el("div", { class: "sec-title", style: "margin:14px 0 8px" }, `Route tree (${routes.length})`),
           Tree.Root(
             ui,
@@ -434,7 +462,8 @@ export const RoutesTab = Page.component(
                   slotProps: { value: r.id },
                   attrs: {
                     class: Bool.match(previewRoute?.id === r.id, {
-                      onTrue: () => "cache-card selected", onFalse: () => "cache-card",
+                      onTrue: () => "cache-card selected",
+                      onFalse: () => "cache-card",
                     }),
                     style: "margin-bottom:6px",
                     on: {
@@ -465,7 +494,8 @@ export const RoutesTab = Page.component(
                         },
                       },
                       "Go",
-                    )),
+                    ),
+                  ),
                 ),
               )
             }),
@@ -513,10 +543,15 @@ export const RoutesTab = Page.component(
                   { class: "ev-actions", style: "margin-top:8px" },
                   ui.el(
                     "button",
-                    { class: "btn-primary", type: "button", on: { click: () => store.controls.command({ _tag: "Navigate", href: r.path }) } },
+                    {
+                      class: "btn-primary",
+                      type: "button",
+                      on: { click: () => store.controls.command({ _tag: "Navigate", href: r.path }) },
+                    },
                     `Go to ${r.path}`,
                   ),
-                )),
+                ),
+              ),
             )
           }),
           ui.el(
@@ -592,17 +627,22 @@ export const AgentTab = Page.component(
           "Copy config",
         ),
       ),
-      ui.el("div", { class: "prop-ro" }, `Claude Code: claude mcp add --transport http adeptus ${mcpUrl}. With multiple tabs, choose a tabId from list_tabs. Navigation tools wait for the navigation to end.`),
+      ui.el(
+        "div",
+        { class: "prop-ro" },
+        `Claude Code: claude mcp add --transport http adeptus ${mcpUrl}. With multiple tabs, choose a tabId from list_tabs. Navigation tools wait for the navigation to end.`,
+      ),
       ui.el(
         "div",
         { class: "mcp-tools" },
-        ...toolLabels.map(({name, mode, description}) =>
+        ...toolLabels.map(({ name, mode, description }) =>
           ui.el(
             "div",
             { class: "mcp-tool-row", title: description },
             ui.el("span", { class: "mono" }, name),
             ui.el("span", { class: toolTone[mode], style: "margin-left:auto" }, mode),
-          )),
+          ),
+        ),
       ),
       // Screen 20: Repro Pack export & Drop-to-replay
       ui.el("div", { class: "sec-title", style: "margin:14px 0 8px" }, "Repro pack (.repro.json)"),
@@ -621,14 +661,19 @@ export const AgentTab = Page.component(
             },
             "Exit",
           ),
-        )),
+        ),
+      ),
       ui.el(
         "div",
         { class: "repro-grid" },
         ui.el(
           "div",
           { class: "cache-card", style: "padding:10px" },
-          ui.el("div", { class: "prop-ro", style: "margin-bottom:8px" }, `${rawEvents.size} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`),
+          ui.el(
+            "div",
+            { class: "prop-ro", style: "margin-bottom:8px" },
+            `${rawEvents.size} events · ${snapshot?.rules.length ?? 0} chaos rules · sensitive fields and query values redacted automatically (tokens, keys, sessions, cookies, auth, passwords, email, and the app's own redact patterns)`,
+          ),
           ui.el(
             "div",
             { class: "ev-actions" },
@@ -638,12 +683,17 @@ export const AgentTab = Page.component(
                 class: "btn-primary",
                 type: "button",
                 on: {
-                  click: () => Effect.gen(function*() {
-                    const now = yield* DateTime.now
-                    const redaction = yield* SubscriptionRef.get(store.redaction)
-                    const pack = buildReproPack({ events: rawEvents.items, snapshot, origin, redaction })
-                    store.downloadText(`adeptus-${now.epochMilliseconds}.repro.json`, "application/json", JSON.stringify(pack, null, 2))
-                  }),
+                  click: () =>
+                    Effect.gen(function* () {
+                      const now = yield* DateTime.now
+                      const redaction = yield* SubscriptionRef.get(store.redaction)
+                      const pack = buildReproPack({ events: rawEvents.items, snapshot, origin, redaction })
+                      store.downloadText(
+                        `adeptus-${now.epochMilliseconds}.repro.json`,
+                        "application/json",
+                        JSON.stringify(pack, null, 2),
+                      )
+                    }),
                 },
               },
               svgIcon(ui, "download", 12),
@@ -656,7 +706,9 @@ export const AgentTab = Page.component(
                 type: "button",
                 on: {
                   click: () =>
-                    store.controls.vitestTest((code) => store.downloadText("adeptus-replay.test.ts", "text/plain", code)),
+                    store.controls.vitestTest((code) =>
+                      store.downloadText("adeptus-replay.test.ts", "text/plain", code),
+                    ),
                 },
               },
               "Export Vitest",
@@ -680,7 +732,11 @@ export const AgentTab = Page.component(
                 htmlElement(e.currentTarget)?.classList.remove("over")
                 return Option.match(Option.fromUndefinedOr(e.dataTransfer?.files?.[0]), {
                   onNone: () => Effect.void,
-                  onSome: (file) => Effect.flatMap(Effect.promise(() => file.text()), (text) => loadReproText(file.name, text)),
+                  onSome: (file) =>
+                    Effect.flatMap(
+                      Effect.promise(() => file.text()),
+                      (text) => loadReproText(file.name, text),
+                    ),
                 })
               },
             },
@@ -690,7 +746,11 @@ export const AgentTab = Page.component(
         ),
       ),
       ui.el("div", { class: "sec-title", style: "margin:14px 0 8px" }, "HTTP Dev Bridge"),
-      ui.el("pre", { class: "json-box", style: "margin:0" }, `curl -s ${base}/tabs | jq .\ncurl -s "${base}/journal?tabId=$TAB_ID&cursor=0" | jq .\ncurl -s "${base}/test?tabId=$TAB_ID"`),
+      ui.el(
+        "pre",
+        { class: "json-box", style: "margin:0" },
+        `curl -s ${base}/tabs | jq .\ncurl -s "${base}/journal?tabId=$TAB_ID&cursor=0" | jq .\ncurl -s "${base}/test?tabId=$TAB_ID"`,
+      ),
     )
   },
 )

@@ -16,5 +16,5 @@ export type Bindings = Cloudflare.InferEnv<typeof website>
 export default Alchemy.Stack(
   "AdeptusMarket",
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
-  Effect.map(website, site => ({ url: site.url })),
+  Effect.map(website, (site) => ({ url: site.url })),
 )

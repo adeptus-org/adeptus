@@ -15,10 +15,12 @@ export const Current = /*#__PURE__*/ Context.Reference<Option.Option<Active>>("a
   defaultValue: Option.none,
 })
 
-export const within = (active: Active): Within => (work) =>
-  Effect.provideService(work, Current, Option.some(active))
+export const within =
+  (active: Active): Within =>
+  (work) =>
+    Effect.provideService(work, Current, Option.some(active))
 
 /** Synchronous observation points (DOM, cache and timing adapters) have a
  * running fiber. Effectful work reads Current directly. */
 export const currentOperation = (fiber = Fiber.getCurrent()) =>
-  fiber && Option.getOrUndefined(Option.map(Context.get(fiber.context, Current), active => active.operation))
+  fiber && Option.getOrUndefined(Option.map(Context.get(fiber.context, Current), (active) => active.operation))

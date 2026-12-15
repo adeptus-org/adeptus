@@ -24,7 +24,9 @@ export type VersionToken = typeof VersionToken.Type
 /** A version token read as its parts: how many writes it counts, and the random
  * mark that tells two writes with the same count apart. "" (never written) is none. */
 export const CountedVersion = VersionToken.pipe(
-  /*#__PURE__*/ Schema.decodeTo(/*#__PURE__*/ Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String])),
+  /*#__PURE__*/ Schema.decodeTo(
+    /*#__PURE__*/ Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String]),
+  ),
 )
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
@@ -75,7 +77,9 @@ export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifeti
   const passed = Math.max(0, now - at)
   return {
     freshFor: Math.max(0, lifetime.freshFor - passed),
-    usableFor: Option.getOrNull(Option.map(Option.fromNullOr(lifetime.usableFor), (left) => Math.max(0, left - passed))),
+    usableFor: Option.getOrNull(
+      Option.map(Option.fromNullOr(lifetime.usableFor), (left) => Math.max(0, left - passed)),
+    ),
   }
 }
 
@@ -150,7 +154,8 @@ export type ReadTiming = typeof ReadTiming.Type
  * @since 0.1.0
  * @category Cache
  */
-export class IncompatibleLoadFailure extends /*#__PURE__*/ Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
+export class IncompatibleLoadFailure
+  extends /*#__PURE__*/ Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
 
 /** A load a read started with its own services, as the read sees it. */
 export interface LentLoad {
@@ -192,4 +197,3 @@ export const ExpiryBatch = /*#__PURE__*/ Schema.Struct({
   keys: /*#__PURE__*/ Schema.Array(Schema.String),
 })
 export type ExpiryBatch = typeof ExpiryBatch.Type
-

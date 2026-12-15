@@ -57,7 +57,10 @@ export const pages = {
       ready: Page.lazy(() => import("./activity/activity.view").then((module) => module.activityView)),
       loading: activityLoadingView,
     },
-    transitions: { enter: Motion.slideIn({ from: "bottom", distance: "1rem" }), exit: Motion.fadeOut({ duration: 160 }) },
+    transitions: {
+      enter: Motion.slideIn({ from: "bottom", distance: "1rem" }),
+      exit: Motion.fadeOut({ duration: 160 }),
+    },
   },
   // Committed at once: its skeleton, also while it is loaded again for another user.
   inbox: { views: { ready: inboxView, loading: inboxLoadingView } },

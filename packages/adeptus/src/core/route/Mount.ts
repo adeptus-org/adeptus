@@ -19,14 +19,21 @@ export class RouteDescriptor {
   }
 
   static mountAt(route: RouteDescriptor, point: MountPoint): MountedNode {
-    if (!(#mount in route)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-route", subject: String(Reflect.get(Object(route), "id")) })
+    if (!(#mount in route))
+      throw new InvalidDeclaration({
+        api: "Route.tree",
+        reason: "not-a-route",
+        subject: String(Reflect.get(Object(route), "id")),
+      })
     Object.freeze(point.children)
     return Object.freeze(route.#mount(point))
   }
 }
 
-interface Placement<R extends AnyRoute>
-  extends Pick<MountedNode, "path" | "role" | "dataSchema" | "staleMillis" | "freshness" | "commitWhen" | "persists"> {
+interface Placement<R extends AnyRoute> extends Pick<
+  MountedNode,
+  "path" | "role" | "dataSchema" | "staleMillis" | "freshness" | "commitWhen" | "persists"
+> {
   readonly descriptor: R
   readonly id: IdOf<R>
   readonly params: R["params"]
@@ -54,8 +61,17 @@ export class MountedTree {
     const describe = (node: MountedNode): MountedRoute => {
       const { descriptor, path, role, dataSchema, staleMillis, freshness, commitWhen, persists } = node
       const mount = Object.freeze({
-        descriptor, id: node.id, params: descriptor.params, search: descriptor.search,
-        path, role, dataSchema, staleMillis, freshness, commitWhen, persists,
+        descriptor,
+        id: node.id,
+        params: descriptor.params,
+        search: descriptor.search,
+        path,
+        role,
+        dataSchema,
+        staleMillis,
+        freshness,
+        commitWhen,
+        persists,
         children: Object.freeze(node.children.map(describe)),
       })
       this.#byRoute.set(descriptor, { node, mount })
@@ -67,11 +83,15 @@ export class MountedTree {
   /** A lookup succeeds only for the very descriptor stored in this mount. */
   readonly mountedOf = <R extends AnyRoute>(route: R): Option.Option<MountedRoute<R>> => {
     const mount = this.#byRoute.get(route)?.mount
-    return Option.liftPredicate(mount, (value): value is MountedRoute<R> => value !== undefined && value.descriptor === route)
+    return Option.liftPredicate(
+      mount,
+      (value): value is MountedRoute<R> => value !== undefined && value.descriptor === route,
+    )
   }
 
   static rootsOf(this: void, tree: MountedTree): ReadonlyArray<MountedNode> {
-    if (!(#roots in tree)) throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "the tree" })
+    if (!(#roots in tree))
+      throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "the tree" })
     return tree.#roots
   }
 

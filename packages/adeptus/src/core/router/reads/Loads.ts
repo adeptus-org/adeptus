@@ -1,4 +1,14 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match as Matching, Option, Result, Schema } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Context,
+  Effect,
+  Layer,
+  Match as Matching,
+  Option,
+  Result,
+  Schema,
+} from "effect"
 import * as FetchStatus from "../../inspector/FetchStatus"
 import { checkedFailure } from "../../query/Read"
 import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
@@ -29,12 +39,17 @@ export interface Loads {
   readonly readKey: (read: KeyRead, force: boolean) => Effect.Effect<VersionedRead, LoadErrorData>
   /** Reads a match's own data at an address (with a form's fields, for an action's
    * reload), forced past what the store holds or not. */
-  readonly read: (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean) => Effect.Effect<CacheRead, LoadErrorData>
+  readonly read: (
+    found: Found,
+    url: URL,
+    formData: Option.Option<FormData>,
+    force: boolean,
+  ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
 /** Reads a route's data and its resources' keys through the store, each load with its
  * level's services and the scopes it borrows held until it ends. */
-export const make = /*#__PURE__*/ Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function* () {
   const store = yield* fromPorts
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
@@ -44,10 +59,11 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   const chaos = yield* RouterChaos
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
-  const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> => Option.match(read.keyError, {
-    onSome: Effect.fail,
-    onNone: () => readMade(read, force),
-  })
+  const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> =>
+    Option.match(read.keyError, {
+      onSome: Effect.fail,
+      onNone: () => readMade(read, force),
+    })
   const readMade = (read: KeyRead, force: boolean) => {
     const found = read.owner
     const owner = generation()
@@ -73,29 +89,35 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
         checkFailure: (error: unknown) => Effect.fail(error),
       }),
     })
-    return Effect.andThen(claim, store.read(read.key, {
-      staleMillis: read.staleMillis,
-      force,
-      ...evidence,
-      freshness: read.freshness,
-      tags: read.tags,
-      // A shared Store load may outlive its first reader. Hold the services
-      // in the loader fiber itself until its last use.
-      load: Arr.match(branchesOf(found), {
-        onEmpty: () => task,
-        onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
+    return Effect.andThen(
+      claim,
+      store.read(read.key, {
+        staleMillis: read.staleMillis,
+        force,
+        ...evidence,
+        freshness: read.freshness,
+        tags: read.tags,
+        // A shared Store load may outlive its first reader. Hold the services
+        // in the loader fiber itself until its last use.
+        load: Arr.match(branchesOf(found), {
+          onEmpty: () => task,
+          onNonEmpty: (leases) => owned(owner.scope, Effect.scoped(Effect.andThen(borrow(leases), task))),
+        }),
       }),
-    })).pipe(
+    ).pipe(
       Effect.catch((error) =>
-        Matching.value(error).pipe(
-          Matching.when(Schema.is(ChaosError), Effect.die),
-          Matching.orElse(checkFailure),
-        )),
+        Matching.value(error).pipe(Matching.when(Schema.is(ChaosError), Effect.die), Matching.orElse(checkFailure)),
+      ),
       Effect.catchCause(asLoadError(found.route.id)),
     )
   }
 
-  const read = (found: Found, url: URL, formData: Option.Option<FormData>, force: boolean): Effect.Effect<CacheRead, LoadErrorData> => {
+  const read = (
+    found: Found,
+    url: URL,
+    formData: Option.Option<FormData>,
+    force: boolean,
+  ): Effect.Effect<CacheRead, LoadErrorData> => {
     // A route that reads a query reads its entry as any data, with the query's timing,
     // tags and schema: the store is the one cache.
     const asked = queryAt(found)
@@ -104,10 +126,17 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
     // Each load timed by itself: by what its response says (for a route that goes by
     // HTTP) and by what the queries it read allow, if it read any. A query's entry
     // is timed as its query reads it (`whenStale`).
-    const timed = timedLoad(key, Option.match(query, {
-      onNone: (): LoadTiming => ({ mode: found.route.freshness, ownMillis: found.route.staleMillis, query: Option.none() }),
-      onSome: queryTiming,
-    }))
+    const timed = timedLoad(
+      key,
+      Option.match(query, {
+        onNone: (): LoadTiming => ({
+          mode: found.route.freshness,
+          ownMillis: found.route.staleMillis,
+          query: Option.none(),
+        }),
+        onSome: queryTiming,
+      }),
+    )
     // A load of data memory has held is a revalidation.
     const cache = revalidating(force || store.knows(key))
     const codec = dataCodecOf(found)
@@ -127,7 +156,8 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
                   onSome: (data) => Json.decode(codec, data),
                   // Not recorded as JSON: the loader answers it again.
                   onNone: () => call(signal),
-                })),
+                }),
+              ),
             ),
           ),
       })
@@ -141,45 +171,56 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
           formData: Option.getOrNull(formData),
           cache,
           respond,
-        }))
-    let loaded = false
-    return readKey({
-      owner: found,
-      key,
-      keyError: Result.getFailure(found.prepared),
-      staleMillis: Option.match(query, { onNone: () => found.route.staleMillis, onSome: (query) => query.staleMillis }),
-      // What it reads (a load of its own, or a query built from others): the store
-      // hears it, so a later change to one of them makes this old, and it is
-      // kept for no longer than they are (`no-store` in one: by nobody).
-      load: (signal) => {
-        loaded = true
-        const effect = recorded(signal)
-        return journal.loader({ route: found.route.id, key }, codec)(({ wait, report }) => {
-          const work = Bool.match(chaos.enabled, {
-            onFalse: () => effect,
-            onTrue: () => chaos.intercept("loader", found.route.id, key, wait)(effect),
-          })
-          return observe(work, report)
-        })
-      },
-      contract: Option.match(query, {
-        onNone: () => ReadContract.Loader({ schema: codec }),
-        onSome: (definition) => ReadContract.Query({ definition }),
-      }),
-      freshness: timed.freshness,
-      // What the data answers to besides its key, for an action's `invalidates`. A
-      // query's entries answer to the query (`invalidate()`) and to its own tags.
-      tags: (data) =>
-        Option.match(asked, {
-          onNone: () => found.route.tagsOf(found.params, data, found.search),
-          onSome: queryTags,
         }),
-    }, force).pipe(
+      )
+    let loaded = false
+    return readKey(
+      {
+        owner: found,
+        key,
+        keyError: Result.getFailure(found.prepared),
+        staleMillis: Option.match(query, {
+          onNone: () => found.route.staleMillis,
+          onSome: (query) => query.staleMillis,
+        }),
+        // What it reads (a load of its own, or a query built from others): the store
+        // hears it, so a later change to one of them makes this old, and it is
+        // kept for no longer than they are (`no-store` in one: by nobody).
+        load: (signal) => {
+          loaded = true
+          const effect = recorded(signal)
+          return journal.loader(
+            { route: found.route.id, key },
+            codec,
+          )(({ wait, report }) => {
+            const work = Bool.match(chaos.enabled, {
+              onFalse: () => effect,
+              onTrue: () => chaos.intercept("loader", found.route.id, key, wait)(effect),
+            })
+            return observe(work, report)
+          })
+        },
+        contract: Option.match(query, {
+          onNone: () => ReadContract.Loader({ schema: codec }),
+          onSome: (definition) => ReadContract.Query({ definition }),
+        }),
+        freshness: timed.freshness,
+        // What the data answers to besides its key, for an action's `invalidates`. A
+        // query's entries answer to the query (`invalidate()`) and to its own tags.
+        tags: (data) =>
+          Option.match(asked, {
+            onNone: () => found.route.tagsOf(found.params, data, found.search),
+            onSome: queryTags,
+          }),
+      },
+      force,
+    ).pipe(
       Effect.tap((answer) =>
         Effect.when(
           journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 }),
           Effect.sync(() => !loaded),
-        )),
+        ),
+      ),
       journal.operations.load(key),
       Effect.withSpan("Router.load", { attributes: { route: found.route.id, key, force } }),
     )

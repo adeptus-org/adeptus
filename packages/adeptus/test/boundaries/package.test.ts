@@ -17,13 +17,28 @@ const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 )
 /** The entries `vp pack` builds, by the name of the file it writes. */
-const Pack = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.Record(Schema.String, Schema.String) }))(config.pack)
+const Pack = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.Record(Schema.String, Schema.String) }))(
+  config.pack,
+)
 const starter = readFileSync(new URL("../../../create-adeptus/index.mjs", import.meta.url), "utf8")
 
 it("resolves every entry for import, require-style default and its manifest", () => {
   expect(Object.keys(manifest.exports)).toEqual([
-    ".", "./web", "./web/advanced", "./server", "./server/http", "./navigation", "./advanced", "./cache",
-    "./renderer", "./renderer/template", "./node", "./worker", "./vite", "./internal", "./package.json",
+    ".",
+    "./web",
+    "./web/advanced",
+    "./server",
+    "./server/http",
+    "./navigation",
+    "./advanced",
+    "./cache",
+    "./renderer",
+    "./renderer/template",
+    "./node",
+    "./worker",
+    "./vite",
+    "./internal",
+    "./package.json",
   ])
   expect(manifest.exports["./package.json"]).toBe("./package.json")
   const built = Object.keys(Pack.entry).map((name) => `./dist/${name}.js`)

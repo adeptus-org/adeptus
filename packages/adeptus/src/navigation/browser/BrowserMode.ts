@@ -27,7 +27,9 @@ export type CommitMode = typeof CommitMode.Type
  * @since 0.1.0
  * @category Navigation
  */
-export class NavigationUnsupported extends /*#__PURE__*/ Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
+export class NavigationUnsupported
+  extends /*#__PURE__*/ Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {})
+{
   override get message() {
     return "This browser has no Navigation API."
   }
@@ -36,9 +38,11 @@ export class NavigationUnsupported extends /*#__PURE__*/ Schema.TaggedError<Navi
 /** The document has no current history entry, or the entry no URL: the Navigation
  * API leaves them null only for a document that is not fully active, where no router
  * runs. Reading one there is a defect. */
-export class NoCurrentEntry extends /*#__PURE__*/ Schema.TaggedError<NoCurrentEntry>()("NoCurrentEntry", {
-  missing: /*#__PURE__*/ Schema.Literals(["entry", "URL"]),
-}) {
+export class NoCurrentEntry
+  extends /*#__PURE__*/ Schema.TaggedError<NoCurrentEntry>()("NoCurrentEntry", {
+    missing: /*#__PURE__*/ Schema.Literals(["entry", "URL"]),
+  })
+{
   override get message() {
     return `The document's current history entry has no ${this.missing}`
   }
@@ -49,9 +53,13 @@ export class NoCurrentEntry extends /*#__PURE__*/ Schema.TaggedError<NoCurrentEn
  * @since 0.1.0
  * @category Navigation
  */
-export class BrowserNavigation extends /*#__PURE__*/ Context.Service<BrowserNavigation, {
-  readonly mode: CommitMode
-}>()("adeptus/BrowserNavigation") {}
+export class BrowserNavigation
+  extends /*#__PURE__*/ Context.Service<
+    BrowserNavigation,
+    {
+      readonly mode: CommitMode
+    }
+  >()("adeptus/BrowserNavigation") {}
 
 /** The page's own window, where there is one: none on a server. */
 export const windowHere = (): Option.Option<Window> => Option.fromNullishOr<Window>(globalThis.window)

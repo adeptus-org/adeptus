@@ -20,15 +20,18 @@ export interface Runner {
 
 /** A runner whose fibers are interrupted when the scope closes. It runs Effects
  * with the services of the fiber that made it. */
-export const makeRunner: Effect.Effect<Runner, never, Scope.Scope> = Effect.gen(function*() {
+export const makeRunner: Effect.Effect<Runner, never, Scope.Scope> = Effect.gen(function* () {
   const fibers = yield* FiberSet.make()
   const fork = yield* FiberSet.runtime(fibers)<never>()
   const settle = yield* FiberSet.runtimePromise(fibers)<never>()
   return {
     // Nothing waits on a callback, so the log is where its failure shows.
-    report: effect => {
-      fork(Effect.catchCause(effect, cause =>
-        Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("A UI callback's Effect failed", cause)))
+    report: (effect) => {
+      fork(
+        Effect.catchCause(effect, (cause) =>
+          Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("A UI callback's Effect failed", cause),
+        ),
+      )
     },
     settle,
   }
@@ -42,22 +45,19 @@ const kindOf = (spec: unknown) =>
 export const slotSchema = (slots: object | undefined, slot: string): unknown =>
   Predicate.hasProperty(slots, slot) && Predicate.hasProperty(slots[slot], "props") ? slots[slot].props : undefined
 
-const runWith = (
-  kind: "callback" | "action",
-  callback: Function,
-  runner: () => Option.Option<Runner>,
-  owner: string,
-) => (...args: ReadonlyArray<unknown>): unknown => {
-  const result: unknown = Reflect.apply(callback, undefined, args)
-  if (!Effect.isEffect(result)) return result
-  // EffectCallbacks types every Effect a callback may return as needing no services.
-  const effect = result as Effect.Effect<unknown, unknown>
-  return Option.match(runner(), {
-    // The SDK calls back only while a part is mounted, and mounting starts the runner.
-    onNone: () => console.warn(`${owner} returned an Effect while it is not mounted; it did not run.`),
-    onSome: run => kind === "callback" ? run.report(effect) : run.settle(effect),
-  })
-}
+const runWith =
+  (kind: "callback" | "action", callback: Function, runner: () => Option.Option<Runner>, owner: string) =>
+  (...args: ReadonlyArray<unknown>): unknown => {
+    const result: unknown = Reflect.apply(callback, undefined, args)
+    if (!Effect.isEffect(result)) return result
+    // EffectCallbacks types every Effect a callback may return as needing no services.
+    const effect = result as Effect.Effect<unknown, unknown>
+    return Option.match(runner(), {
+      // The SDK calls back only while a part is mounted, and mounting starts the runner.
+      onNone: () => console.warn(`${owner} returned an Effect while it is not mounted; it did not run.`),
+      onSome: (run) => (kind === "callback" ? run.report(effect) : run.settle(effect)),
+    })
+  }
 
 /** Gives every callback and action of `values` that the schema names to the runner. */
 export const adapt = <Values extends object>(
@@ -66,12 +66,14 @@ export const adapt = <Values extends object>(
   runner: () => Option.Option<Runner>,
   owner: string,
 ): Values => {
-  const adapted = Object.fromEntries(Object.entries(values).map(([key, value]) => {
-    const kind = Predicate.hasProperty(schema, key) ? kindOf(schema[key]) : undefined
-    return (kind === "callback" || kind === "action") && Predicate.isFunction(value)
-      ? [key, runWith(kind, value, runner, owner)]
-      : [key, value]
-  }))
+  const adapted = Object.fromEntries(
+    Object.entries(values).map(([key, value]) => {
+      const kind = Predicate.hasProperty(schema, key) ? kindOf(schema[key]) : undefined
+      return (kind === "callback" || kind === "action") && Predicate.isFunction(value)
+        ? [key, runWith(kind, value, runner, owner)]
+        : [key, value]
+    }),
+  )
   // Only functions changed, each to one taking the same arguments.
   return adapted as Values
 }

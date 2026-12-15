@@ -15,7 +15,8 @@ export interface MemoryInspection {
 const inspections = new WeakMap<object, MemoryInspection>()
 
 /** The inspection of a memory cache: None for any other. */
-export const inspection = (cache: object): Option.Option<MemoryInspection> => Option.fromUndefinedOr(inspections.get(cache))
+export const inspection = (cache: object): Option.Option<MemoryInspection> =>
+  Option.fromUndefinedOr(inspections.get(cache))
 
 /**
  * The `Cache` that keeps what it holds in memory, and behind memory in the
@@ -35,69 +36,80 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> => Op
  * says how long an entry nothing uses stays, and whether it then leaves the storage
  * too (a storage that is only memory).
  */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   loads: () => Pick<LoadSession, "loading" | "size">,
   retention: Retention,
 ): Effect.fn.Return<CacheShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> {
-    const clock = yield* Clock.Clock
-    const scope = yield* Scope.Scope
-    const kvs = yield* KeyValueStore.KeyValueStore
-    const persistence = yield* Persistence.Persistence
-    const random = yield* Random.Random
-    const consumers = new Set<(key: string) => boolean>()
-    const changed = yield* PubSub.unbounded<string>()
-    const batches = yield* PubSub.unbounded<ExpiryBatch>()
-    const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }
-    const acquire = Effect.fnUntraced(function*(id: string) {
-      const child = yield* Scope.fork(scope)
-      const service = yield* Generation.open(id, shared).pipe(
-        Effect.provideService(Scope.Scope, child),
-        Effect.onError((cause) => Scope.close(child, Exit.failCause(cause))),
-      )
-      return { identity: id, service, child }
-    })
-    const rotations = yield* Semaphore.make(1)
-    const current = MutableRef.make(yield* acquire(""))
-    const service = () => MutableRef.get(current).service
-    // Delegate when an Effect runs, so one prepared before a rotation still reads the
-    // current session. An operation already in progress retains its original one.
-    const cache: CacheShape = {
-      current: service,
-      claim: (...args) => Effect.suspend(() => service().claim(...args)),
-      peek: (name) => service().peek(name),
-      knows: (key) => service().knows(key),
-      holds: (...args) => Effect.suspend(() => service().holds(...args)),
-      snapshot: (...args) => service().snapshot(...args),
-      adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
-      revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
-      set: (key, data) => Effect.suspend(() => service().set(key, data)),
-      update: (key, change) => Effect.suspend(() => service().update(key, change)),
-      invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
-      version: (key) => Effect.suspend(() => service().version(key)),
-      expire: (keys) => Effect.suspend(() => service().expire(keys)),
-      inspect: Effect.suspend(() => service().inspect ?? Effect.succeed([])),
-      dependentsOf: (names) => Effect.suspend(() => service().dependentsOf?.(names) ?? Effect.succeed([...names])),
-      // Moved only to another session: two routers over one cache that follow one
-      // session both hear its change, and the second finds it already the session's,
-      // with what the first loaded for it.
-      rotate: (identity) =>
-        rotations.withPermits(1)(Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function*() {
-            if (MutableRef.get(current).identity === identity) return false
-            const next = yield* restore(acquire(identity))
-            const old = MutableRef.getAndSet(current, next)
-            yield* Scope.close(old.child, Exit.void)
-            return true
-          })
-        )).pipe(Effect.withSpan("Store.rotate")),
-      retainWhile: (holds) =>
-        Effect.asVoid(Effect.acquireRelease(
-          Effect.sync(() => { consumers.add(holds) }),
-          () => Effect.sync(() => { consumers.delete(holds) }),
-        )),
-      changes: PubSub.subscribe(changed),
-      expirations: PubSub.subscribe(batches),
-    }
-    inspections.set(cache, { dependencies: (key) => Effect.suspend(() => service().dependencies(key)) })
-    return cache
+  const clock = yield* Clock.Clock
+  const scope = yield* Scope.Scope
+  const kvs = yield* KeyValueStore.KeyValueStore
+  const persistence = yield* Persistence.Persistence
+  const random = yield* Random.Random
+  const consumers = new Set<(key: string) => boolean>()
+  const changed = yield* PubSub.unbounded<string>()
+  const batches = yield* PubSub.unbounded<ExpiryBatch>()
+  const shared = { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }
+  const acquire = Effect.fnUntraced(function* (id: string) {
+    const child = yield* Scope.fork(scope)
+    const service = yield* Generation.open(id, shared).pipe(
+      Effect.provideService(Scope.Scope, child),
+      Effect.onError((cause) => Scope.close(child, Exit.failCause(cause))),
+    )
+    return { identity: id, service, child }
   })
+  const rotations = yield* Semaphore.make(1)
+  const current = MutableRef.make(yield* acquire(""))
+  const service = () => MutableRef.get(current).service
+  // Delegate when an Effect runs, so one prepared before a rotation still reads the
+  // current session. An operation already in progress retains its original one.
+  const cache: CacheShape = {
+    current: service,
+    claim: (...args) => Effect.suspend(() => service().claim(...args)),
+    peek: (name) => service().peek(name),
+    knows: (key) => service().knows(key),
+    holds: (...args) => Effect.suspend(() => service().holds(...args)),
+    snapshot: (...args) => service().snapshot(...args),
+    adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
+    revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
+    set: (key, data) => Effect.suspend(() => service().set(key, data)),
+    update: (key, change) => Effect.suspend(() => service().update(key, change)),
+    invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
+    version: (key) => Effect.suspend(() => service().version(key)),
+    expire: (keys) => Effect.suspend(() => service().expire(keys)),
+    inspect: Effect.suspend(() => service().inspect ?? Effect.succeed([])),
+    dependentsOf: (names) => Effect.suspend(() => service().dependentsOf?.(names) ?? Effect.succeed([...names])),
+    // Moved only to another session: two routers over one cache that follow one
+    // session both hear its change, and the second finds it already the session's,
+    // with what the first loaded for it.
+    rotate: (identity) =>
+      rotations
+        .withPermits(1)(
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              if (MutableRef.get(current).identity === identity) return false
+              const next = yield* restore(acquire(identity))
+              const old = MutableRef.getAndSet(current, next)
+              yield* Scope.close(old.child, Exit.void)
+              return true
+            }),
+          ),
+        )
+        .pipe(Effect.withSpan("Store.rotate")),
+    retainWhile: (holds) =>
+      Effect.asVoid(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            consumers.add(holds)
+          }),
+          () =>
+            Effect.sync(() => {
+              consumers.delete(holds)
+            }),
+        ),
+      ),
+    changes: PubSub.subscribe(changed),
+    expirations: PubSub.subscribe(batches),
+  }
+  inspections.set(cache, { dependencies: (key) => Effect.suspend(() => service().dependencies(key)) })
+  return cache
+})

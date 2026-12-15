@@ -86,7 +86,9 @@ it("a page and its resource share the result of a targeted refresh", () =>
         id: "p",
         query: () => Route.query(q, {}),
         resources: () => ({ same: Route.query(q, {}) }),
-        actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [Route.query(q, {})] }) }),
+        actions: ({ action }) => ({
+          save: action({ run: () => Effect.void, invalidates: () => [Route.query(q, {})] }),
+        }),
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen

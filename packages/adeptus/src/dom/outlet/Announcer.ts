@@ -18,7 +18,8 @@ export interface Announcer<Rt extends AnyRoute> {
 }
 
 /** Read by assistive technology, and drawn nowhere. */
-const hidden = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0"
+const hidden =
+  "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0"
 
 export const make = <Rt extends AnyRoute>(
   document: Document,
@@ -29,7 +30,7 @@ export const make = <Rt extends AnyRoute>(
     readonly warn: (message: string) => void
   },
 ): Effect.Effect<Announcer<Rt>, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const region = (attributes: Readonly<Record<string, string>>) => {
       const element = document.createElement("div")
       element.setAttribute("style", hidden)
@@ -54,7 +55,8 @@ export const make = <Rt extends AnyRoute>(
      * first heading, else its address. */
     const titleOf = (state: RouterState<Rt>) =>
       [document.title, outlet.querySelector("h1")?.textContent ?? "", state.screen.href]
-        .map((text) => text.trim()).find((text) => text !== "") ?? state.screen.href
+        .map((text) => text.trim())
+        .find((text) => text !== "") ?? state.screen.href
 
     const follow = (state: RouterState<Rt>) => {
       const { screen, origin } = state
@@ -70,16 +72,23 @@ export const make = <Rt extends AnyRoute>(
       if (origin?.phase === "pending" && !Option.contains(MutableRef.get(lastPending), origin.id)) {
         MutableRef.set(lastPending, Option.some(origin.id))
         const id = origin.id
-        later(Effect.andThen(Effect.sleep(options.pendingAfter), Effect.sync(() => say(polite, `Loading ${origin.href}`)).pipe(
-          Effect.when(Effect.sync(() => Option.contains(MutableRef.get(lastPending), id))),
-        )))
+        later(
+          Effect.andThen(
+            Effect.sleep(options.pendingAfter),
+            Effect.sync(() => say(polite, `Loading ${origin.href}`)).pipe(
+              Effect.when(Effect.sync(() => Option.contains(MutableRef.get(lastPending), id))),
+            ),
+          ),
+        )
       }
       if (origin?.phase !== "pending") MutableRef.set(lastPending, Option.none())
       if (origin?.phase === "failed" && !Option.contains(MutableRef.get(lastFailed), origin.id)) {
         MutableRef.set(lastFailed, Option.some(origin.id))
         options.run(FiberHandle.clear(timer))
         say(alert, `Could not open ${origin.href}`)
-        options.warn(`Adeptus: the navigation to ${origin.href} failed where it started (${origin.error?._tag ?? "unknown"}); the screen stays as it was.`)
+        options.warn(
+          `Adeptus: the navigation to ${origin.href} failed where it started (${origin.error?._tag ?? "unknown"}); the screen stays as it was.`,
+        )
       }
     }
 

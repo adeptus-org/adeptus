@@ -27,7 +27,7 @@ it("an incompatible cache write does not break a persisted route", async () => {
   const page = Route.define({ id: "r", query: () => Route.query(Count, {}), persist: true })
   const project = Count.keyOf({})!
   const observation = await Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
       const typed = page.cacheKey({ params: {}, url: new URL("https://example.test/") })

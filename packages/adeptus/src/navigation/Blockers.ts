@@ -14,7 +14,10 @@ interface Registered {
 export interface Blockers {
   /** Holds `blocker` until the scope closes; `held` runs once it is registered, and its
    * release once it is let go (a listener of the page's, say). */
-  readonly register: (blocker: Blocker, held: Effect.Effect<void, never, Scope.Scope>) => Effect.Effect<void, never, Scope.Scope>
+  readonly register: (
+    blocker: Blocker,
+    held: Effect.Effect<void, never, Scope.Scope>,
+  ) => Effect.Effect<void, never, Scope.Scope>
   /** Whether any blocker refuses this navigation. One that throws refuses it: what it
    * guarded is kept. */
   readonly blocks: (attempt: NavigationAttempt) => boolean
@@ -28,19 +31,28 @@ export const passesBlockers = (info: RouterInfo): boolean =>
 
 /** Asks one blocker: a blocker that throws refuses the navigation. */
 export const refuses = (blocker: Blocker, attempt: NavigationAttempt): boolean =>
-  Result.getOrElse(Result.try(() => blocker(attempt)), () => true)
+  Result.getOrElse(
+    Result.try(() => blocker(attempt)),
+    () => true,
+  )
 
-export const make: Effect.Effect<Blockers> = /*#__PURE__*/ Effect.map(/*#__PURE__*/ Ref.make<ReadonlyArray<Registered>>([]), (registered) => ({
-  register: (blocker, held) =>
-    Effect.andThen(
-      Effect.acquireRelease(
-        Effect.suspend(() => {
-          const entry: Registered = { blocker }
-          return Effect.as(Ref.update(registered, (all) => [...all, entry]), entry)
-        }),
-        (entry) => Ref.update(registered, (all) => all.filter((one) => one !== entry)),
+export const make: Effect.Effect<Blockers> = /*#__PURE__*/ Effect.map(
+  /*#__PURE__*/ Ref.make<ReadonlyArray<Registered>>([]),
+  (registered) => ({
+    register: (blocker, held) =>
+      Effect.andThen(
+        Effect.acquireRelease(
+          Effect.suspend(() => {
+            const entry: Registered = { blocker }
+            return Effect.as(
+              Ref.update(registered, (all) => [...all, entry]),
+              entry,
+            )
+          }),
+          (entry) => Ref.update(registered, (all) => all.filter((one) => one !== entry)),
+        ),
+        held,
       ),
-      held,
-    ),
-  blocks: (attempt) => Ref.getUnsafe(registered).some(({ blocker }) => refuses(blocker, attempt)),
-}))
+    blocks: (attempt) => Ref.getUnsafe(registered).some(({ blocker }) => refuses(blocker, attempt)),
+  }),
+)

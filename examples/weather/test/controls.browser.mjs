@@ -18,8 +18,8 @@ async function exercise(engine, address) {
     const page = await browser.newPage({ viewport: { width: 1570, height: 920 } })
     const issues = []
     page.setDefaultTimeout(8000)
-    page.on("pageerror", error => issues.push(error.message))
-    page.on("console", message => {
+    page.on("pageerror", (error) => issues.push(error.message))
+    page.on("console", (message) => {
       if (message.type() === "error" || message.text().includes("[ui-sdk]")) issues.push(message.text())
     })
     await page.goto(new URL("/city/sydney", address).href, { timeout: 30000 })
@@ -36,14 +36,17 @@ async function exercise(engine, address) {
     await picker.waitFor({ state: "detached" })
     await detail.locator(".anc-row.on").filter({ hasText: "AtmosphericStage" }).waitFor()
 
-    const row = name => detail.locator(".data-row").filter({ has: page.getByText(name, { exact: true }) })
+    const row = (name) => detail.locator(".data-row").filter({ has: page.getByText(name, { exact: true }) })
     const edit = async (name, value) => {
       const input = row(name).locator("input")
       await input.fill(value)
       await input.press("Enter")
     }
     const selected = (selector, text) =>
-      app.locator(selector + '[aria-checked="true"]').filter({ hasText: text }).waitFor()
+      app
+        .locator(selector + '[aria-checked="true"]')
+        .filter({ hasText: text })
+        .waitFor()
 
     const first = await app.locator(".seg-item").first().elementHandle()
     await edit("unit", "F")
@@ -55,7 +58,7 @@ async function exercise(engine, address) {
     await page.waitForFunction(() => document.querySelector("#view .ui-slider input")?.value === "12")
     await row("cinema").getByRole("switch").click()
     await app.locator('.ui-switch[aria-checked="false"]').waitFor()
-    assert.ok(await first.evaluate(element => element === document.querySelector("#view .seg-item")))
+    assert.ok(await first.evaluate((element) => element === document.querySelector("#view .seg-item")))
 
     await first.click()
     await selected(".seg-item", "°C")
@@ -77,7 +80,7 @@ async function exercise(engine, address) {
     assert.equal(await app.locator(".ui-slider input").inputValue(), "0")
     await selected(".seg-item", "°F")
     await app.locator('.ui-switch[aria-checked="false"]').waitFor()
-    assert.ok(await first.evaluate(element => element === document.querySelector("#view .seg-item")))
+    assert.ok(await first.evaluate((element) => element === document.querySelector("#view .seg-item")))
     assert.deepEqual(issues, [])
     console.log(engine.name(), "DevTools edits, user input and shell/city service lifetimes passed")
   } finally {

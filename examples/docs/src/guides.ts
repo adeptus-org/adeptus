@@ -235,11 +235,26 @@ export const deployTargets: Article = {
       table: {
         headers: ["Target", "Vite config and output"],
         rows: [
-          ["Node.js", "`adeptus()`. `dist/server/start.mjs` serves documents, endpoints, actions and `dist/client`. See [Node behind a proxy](/docs/deploy-targets#node)."],
-          ["Cloudflare Workers", "`adeptus({ adapter: \"cloudflare\" })` with the Cloudflare plugin. The `cloudflare` template is set up. See [Cloudflare](/docs/deploy-targets#cloudflare)."],
-          ["Bun, Deno or another Fetch runtime", "`adeptus({ adapter: \"fetch\" })`. `dist/server/fetch.mjs` exports `fetch(request)`. See [Fetch runtimes](/docs/deploy-targets#fetch)."],
-          ["Static host", "`adeptus({ output: \"static\" })`. Every page is an HTML file in `dist/`. See [static hosts](/docs/deployment#static-hosts)."],
-          ["SPA host", "`adeptus({ output: \"spa\" })`. One `index.html` and a navigation fallback. See [browser-only builds](/docs/deployment#spa)."],
+          [
+            "Node.js",
+            "`adeptus()`. `dist/server/start.mjs` serves documents, endpoints, actions and `dist/client`. See [Node behind a proxy](/docs/deploy-targets#node).",
+          ],
+          [
+            "Cloudflare Workers",
+            '`adeptus({ adapter: "cloudflare" })` with the Cloudflare plugin. The `cloudflare` template is set up. See [Cloudflare](/docs/deploy-targets#cloudflare).',
+          ],
+          [
+            "Bun, Deno or another Fetch runtime",
+            '`adeptus({ adapter: "fetch" })`. `dist/server/fetch.mjs` exports `fetch(request)`. See [Fetch runtimes](/docs/deploy-targets#fetch).',
+          ],
+          [
+            "Static host",
+            '`adeptus({ output: "static" })`. Every page is an HTML file in `dist/`. See [static hosts](/docs/deployment#static-hosts).',
+          ],
+          [
+            "SPA host",
+            '`adeptus({ output: "spa" })`. One `index.html` and a navigation fallback. See [browser-only builds](/docs/deployment#spa).',
+          ],
         ],
       },
       body: "Server output (`app` and `cloudflare` templates) is needed for server rendering per request, form actions, query endpoints, sessions and script nonces. Static and SPA builds need none of them.",
@@ -276,7 +291,7 @@ CMD ["node", "dist/server/start.mjs"]`,
     {
       id: "cloudflare",
       title: "Cloudflare Workers",
-      body: "Create the project with `--template cloudflare`, or pair `adeptus({ adapter: \"cloudflare\" })` with `cloudflare()` from `@cloudflare/vite-plugin`. The Worker hands every request to `createWorker` from `@adeptus/core/worker`, which serves documents, endpoints and actions and reads static files through the `ASSETS` binding. Give the Worker the requests first and keep HTML and not-found handling to Adeptus: `htmlHandling: \"none\"`, `notFoundHandling: \"none\"` and `runWorkerFirst: true`. Deploy with the Cloudflare CLI (`npm run deploy` runs `vp build && cf deploy --prebuilt`); check the Worker name first.\n\n`createWorker(entry)` shares one entry, and its `appLayer`, across the isolate. Pass a function `(env, ctx) => entry` to build services from the Worker's bindings; the request's services then live until its response body ends (`ctx.waitUntil`).",
+      body: 'Create the project with `--template cloudflare`, or pair `adeptus({ adapter: "cloudflare" })` with `cloudflare()` from `@cloudflare/vite-plugin`. The Worker hands every request to `createWorker` from `@adeptus/core/worker`, which serves documents, endpoints and actions and reads static files through the `ASSETS` binding. Give the Worker the requests first and keep HTML and not-found handling to Adeptus: `htmlHandling: "none"`, `notFoundHandling: "none"` and `runWorkerFirst: true`. Deploy with the Cloudflare CLI (`npm run deploy` runs `vp build && cf deploy --prebuilt`); check the Worker name first.\n\n`createWorker(entry)` shares one entry, and its `appLayer`, across the isolate. Pass a function `(env, ctx) => entry` to build services from the Worker\'s bindings; the request\'s services then live until its response body ends (`ctx.waitUntil`).',
       file: "worker.ts",
       code: `import { createWorker } from "@adeptus/core/worker"
 import * as entry from "./src/.adeptus/entry.server"
@@ -344,15 +359,39 @@ export const vitePlugin: Article = {
       table: {
         headers: ["Option", "What it does"],
         rows: [
-          ["`output`", "`\"server\"` (default): server rendering, `dist/client` and `dist/server`. `\"static\"`: HTML files in `dist/`. `\"spa\"`: a browser-only app in `dist/`."],
-          ["`adapter`", "For server output: `\"node\"` (default, writes `dist/server/start.mjs`), `\"fetch\"` (writes `dist/server/fetch.mjs`) or `\"cloudflare\"` (the Cloudflare plugin builds the Worker)."],
-          ["`hydrate`", "Whether the browser starts the router. On by default for server and SPA output; off for static output, which then ships no JavaScript."],
-          ["`prerender`", "For static output: the exact URLs to write. Defaults to `pagePaths` exported by `src/app.ts`, else every literal path."],
-          ["`devtools`", "`true` loads the DevTools panel and serves the bridge and MCP endpoint in development. `{ actions: true }` adds server action timings; `{ headless: { token } }` accepts headless runs; `{ remoteBridge: true }` serves the bridge beyond loopback."],
-          ["`apiPrefixes`", "Paths that belong to endpoints and are checked before static files. Replaces the default `[\"/api\", \"/_data\"]`. A page under one of them is refused with `PageUnderEndpoint`."],
-          ["`scriptNonce`", "For server output: a fresh script nonce and CSP header per production document. On by default."],
+          [
+            "`output`",
+            '`"server"` (default): server rendering, `dist/client` and `dist/server`. `"static"`: HTML files in `dist/`. `"spa"`: a browser-only app in `dist/`.',
+          ],
+          [
+            "`adapter`",
+            'For server output: `"node"` (default, writes `dist/server/start.mjs`), `"fetch"` (writes `dist/server/fetch.mjs`) or `"cloudflare"` (the Cloudflare plugin builds the Worker).',
+          ],
+          [
+            "`hydrate`",
+            "Whether the browser starts the router. On by default for server and SPA output; off for static output, which then ships no JavaScript.",
+          ],
+          [
+            "`prerender`",
+            "For static output: the exact URLs to write. Defaults to `pagePaths` exported by `src/app.ts`, else every literal path.",
+          ],
+          [
+            "`devtools`",
+            "`true` loads the DevTools panel and serves the bridge and MCP endpoint in development. `{ actions: true }` adds server action timings; `{ headless: { token } }` accepts headless runs; `{ remoteBridge: true }` serves the bridge beyond loopback.",
+          ],
+          [
+            "`apiPrefixes`",
+            'Paths that belong to endpoints and are checked before static files. Replaces the default `["/api", "/_data"]`. A page under one of them is refused with `PageUnderEndpoint`.',
+          ],
+          [
+            "`scriptNonce`",
+            "For server output: a fresh script nonce and CSP header per production document. On by default.",
+          ],
           ["`spaDev`", "In development, serve only the endpoints and let Vite answer documents as a SPA."],
-          ["`customHost`", "Build both environments but write no Node launcher: your own host imports `dist/server/entry.server.js`."],
+          [
+            "`customHost`",
+            "Build both environments but write no Node launcher: your own host imports `dist/server/entry.server.js`.",
+          ],
         ],
       },
     },
@@ -362,10 +401,10 @@ export const vitePlugin: Article = {
       title: "Combinations the plugin refuses",
       body: "The plugin stops the build with a message for these:",
       list: [
-        "`adapter: \"cloudflare\"` with `output` other than `\"server\"`: publish static or SPA assets directly.",
-        "`adapter: \"cloudflare\"` without the Cloudflare plugin (or Alchemy) in the Vite plugins.",
-        "`prerender` without `output: \"static\"`.",
-        "`hydrate: false` without `output: \"static\"`.",
+        '`adapter: "cloudflare"` with `output` other than `"server"`: publish static or SPA assets directly.',
+        '`adapter: "cloudflare"` without the Cloudflare plugin (or Alchemy) in the Vite plugins.',
+        '`prerender` without `output: "static"`.',
+        '`hydrate: false` without `output: "static"`.',
         "`devtools: { actions: true }` on a dev server that does not listen on a private loopback address.",
         "A static `index.html` with scripts and `hydrate` off.",
         "A browser import of a server module (`*.server.ts`, `src/entry.server.ts`).",
@@ -374,7 +413,7 @@ export const vitePlugin: Article = {
     {
       id: "generated",
       title: "What the plugin generates",
-      body: "Without your own files, the plugin generates the HTML shell (with a `<main id=\"view\">` outlet and `src/style.css` when present), the browser entry and the server entry. Add `index.html`, `src/entry.client.ts` or `src/entry.server.ts` to replace one; restart Vite after adding or removing one. The generated browser entry mounts the `app` exported by `src/app.ts`, provides the endpoints in its `queries` export and the options in its `client` export. The generated server entry reads `src/app.server.ts` (`appLayer`, `services`, `options`, `dispose`) and every `src/**/*.actions.server.ts` module's default export.",
+      body: 'Without your own files, the plugin generates the HTML shell (with a `<main id="view">` outlet and `src/style.css` when present), the browser entry and the server entry. Add `index.html`, `src/entry.client.ts` or `src/entry.server.ts` to replace one; restart Vite after adding or removing one. The generated browser entry mounts the `app` exported by `src/app.ts`, provides the endpoints in its `queries` export and the options in its `client` export. The generated server entry reads `src/app.server.ts` (`appLayer`, `services`, `options`, `dispose`) and every `src/**/*.actions.server.ts` module\'s default export.',
     },
     {
       id: "dev-reload",
@@ -436,10 +475,19 @@ export const agents: Article = {
       table: {
         headers: ["Client", "How to add it"],
         rows: [
-          ["Claude Code", "`claude mcp add --transport http adeptus http://localhost:5173/__adeptus/mcp`, or the project's `.mcp.json`."],
-          ["`.mcp.json` (Claude Code and others that read it)", "`{ \"mcpServers\": { \"adeptus\": { \"type\": \"http\", \"url\": \"http://localhost:5173/__adeptus/mcp\" } } }`"],
+          [
+            "Claude Code",
+            "`claude mcp add --transport http adeptus http://localhost:5173/__adeptus/mcp`, or the project's `.mcp.json`.",
+          ],
+          [
+            "`.mcp.json` (Claude Code and others that read it)",
+            '`{ "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }`',
+          ],
           ["Cursor", "The same `mcpServers` entry with `url` in `.cursor/mcp.json`."],
-          ["Codex CLI", "An HTTP MCP server entry for the same URL in its configuration; check your version's documentation for the exact key."],
+          [
+            "Codex CLI",
+            "An HTTP MCP server entry for the same URL in its configuration; check your version's documentation for the exact key.",
+          ],
         ],
       },
     },
@@ -451,18 +499,33 @@ export const agents: Article = {
         headers: ["Tool", "What it does"],
         rows: [
           ["`list_tabs`", "Read: the connected tabs and where each is."],
-          ["`get_snapshot`", "Read: a fresh router snapshot: address, screen, pending navigation and its origin, route levels, cache, optimistic overlays, Chaos Lab state."],
-          ["`get_trace`", "Read: the latest events with spans, filtered by navigation, tags, route or origin; `view: \"summary\"` for counts and failures; a cursor to page."],
+          [
+            "`get_snapshot`",
+            "Read: a fresh router snapshot: address, screen, pending navigation and its origin, route levels, cache, optimistic overlays, Chaos Lab state.",
+          ],
+          [
+            "`get_trace`",
+            'Read: the latest events with spans, filtered by navigation, tags, route or origin; `view: "summary"` for counts and failures; a cursor to page.',
+          ],
           ["`get_chain`", "Read: the causal chain of an event's `operationId` and `origin`."],
           ["`get_bottleneck`", "Read: the critical path of the latest completed navigation."],
           ["`get_hydration_report`", "Read: whether the browser adopted the server's HTML and data, and why not."],
           ["`get_console`", "Read: uncaught errors, rejections and console errors and warnings."],
           ["`get_dom`", "Read: an accessible outline of the page under a selector, without form values."],
-          ["`get_recording`, `export_vitest`", "Read: the journal as a replay recording, or a Vitest file that replays it against `src/app.ts`."],
+          [
+            "`get_recording`, `export_vitest`",
+            "Read: the journal as a replay recording, or a Vitest file that replays it against `src/app.ts`.",
+          ],
           ["`wait_for_idle`", "Read: waits until nothing is pending and the journal is quiet."],
-          ["`navigate`, `back`, `forward`, `reload`", "Write: move the tab and wait until the navigation ends; returns its outcome, screen and duration."],
+          [
+            "`navigate`, `back`, `forward`, `reload`",
+            "Write: move the tab and wait until the navigation ends; returns its outcome, screen and duration.",
+          ],
           ["`invalidate`", "Write: make cache keys stale, as a query's `invalidate` does."],
-          ["`set_chaos_rule`, `clear_chaos_rules`, `release_all_held`", "Write: delay, fail or hold matching loads, and undo it."],
+          [
+            "`set_chaos_rule`, `clear_chaos_rules`, `release_all_held`",
+            "Write: delay, fail or hold matching loads, and undo it.",
+          ],
           ["`clear_journal`", "Write: forget the tab's retained events."],
         ],
       },
@@ -475,7 +538,7 @@ export const agents: Article = {
         "Open the page in a tab, call `list_tabs`, then `navigate` to the path under test.",
         "Read `get_console` for errors and `get_dom` for what the reader sees.",
         "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",
-        "For a slow page, `get_trace` with `view: \"summary\"`, then `get_bottleneck` and `get_chain`.",
+        'For a slow page, `get_trace` with `view: "summary"`, then `get_bottleneck` and `get_chain`.',
         "For pending and error screens, `set_chaos_rule` on the route, navigate, then `clear_chaos_rules` and `release_all_held`.",
         "`export_vitest` saves the session as a test under `test/`: run it before and after the fix.",
       ],
@@ -614,11 +677,26 @@ export const comparison: Article = {
       table: {
         headers: ["Topic", "Adeptus"],
         rows: [
-          ["Data before the screen", "Waits for a destination's data before changing the screen, like React Router and Remix loaders. In Chromium the browser itself holds the navigation (precommit), so its Stop button and spinner follow it."],
-          ["Where loaders run", "A page's `load` runs on the server for the first document and **in the browser** afterwards. Server-only reads go through `Query.Service` endpoints. React Router loaders always run on the server; Next.js Server Components never run in the browser."],
-          ["Views", "Templates written with `ui.el(tag, attributes, ...children)`. No JSX, no React, Vue or Svelte interop today."],
-          ["Effects and services", "Loaders, guards and actions are Effects with typed errors; services are Effect Layers scoped to routes, requests or the app."],
-          ["Cache", "A store keyed by query and arguments, with HTTP freshness, tags and dependency tracking between queries; memory by default in the browser, none on the server."],
+          [
+            "Data before the screen",
+            "Waits for a destination's data before changing the screen, like React Router and Remix loaders. In Chromium the browser itself holds the navigation (precommit), so its Stop button and spinner follow it.",
+          ],
+          [
+            "Where loaders run",
+            "A page's `load` runs on the server for the first document and **in the browser** afterwards. Server-only reads go through `Query.Service` endpoints. React Router loaders always run on the server; Next.js Server Components never run in the browser.",
+          ],
+          [
+            "Views",
+            "Templates written with `ui.el(tag, attributes, ...children)`. No JSX, no React, Vue or Svelte interop today.",
+          ],
+          [
+            "Effects and services",
+            "Loaders, guards and actions are Effects with typed errors; services are Effect Layers scoped to routes, requests or the app.",
+          ],
+          [
+            "Cache",
+            "A store keyed by query and arguments, with HTTP freshness, tags and dependency tracking between queries; memory by default in the browser, none on the server.",
+          ],
           ["Testing", "The same router runs in memory with `TestClock`: navigation tests need no DOM."],
           ["Tooling", "A DevTools panel and an MCP server for the running app."],
         ],
@@ -707,8 +785,7 @@ export const versioning: Article = {
 export const extending: Article = {
   slug: "extending",
   title: "Extending Adeptus",
-  summary:
-    "The ports behind the router—history, cache, store, renderer—and what it takes to replace one.",
+  summary: "The ports behind the router—history, cache, store, renderer—and what it takes to replace one.",
   group: "Architecture",
   sections: [
     {
@@ -718,12 +795,30 @@ export const extending: Article = {
       table: {
         headers: ["Port", "What it is for"],
         rows: [
-          ["`Navigation` (`@adeptus/core/navigation`)", "Where history lives: `layerBrowser` (Navigation API) or `layerMemory`. A host with its own history implements the service."],
-          ["`Cache` (`@adeptus/core/cache`)", "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`."],
-          ["`Store`, `Loads` (`@adeptus/core/advanced`)", "The store over the cache and the loads in flight. Tests use `Store.none`."],
-          ["`SessionIdentity` (`@adeptus/core`)", "Whose data it is: `Session.anonymous`, `fixed`, `fromRef`, or your own service."],
-          ["`ViewRenderer` (`@adeptus/core/renderer`)", "What draws the views: the template renderer by default (`@adeptus/core/renderer/template`)."],
-          ["`Renderer` (`@adeptus/core/advanced`)", "How a screen is prepared and committed: `Renderer.headless` in tests."],
+          [
+            "`Navigation` (`@adeptus/core/navigation`)",
+            "Where history lives: `layerBrowser` (Navigation API) or `layerMemory`. A host with its own history implements the service.",
+          ],
+          [
+            "`Cache` (`@adeptus/core/cache`)",
+            "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`.",
+          ],
+          [
+            "`Store`, `Loads` (`@adeptus/core/advanced`)",
+            "The store over the cache and the loads in flight. Tests use `Store.none`.",
+          ],
+          [
+            "`SessionIdentity` (`@adeptus/core`)",
+            "Whose data it is: `Session.anonymous`, `fixed`, `fromRef`, or your own service.",
+          ],
+          [
+            "`ViewRenderer` (`@adeptus/core/renderer`)",
+            "What draws the views: the template renderer by default (`@adeptus/core/renderer/template`).",
+          ],
+          [
+            "`Renderer` (`@adeptus/core/advanced`)",
+            "How a screen is prepared and committed: `Renderer.headless` in tests.",
+          ],
         ],
       },
     },

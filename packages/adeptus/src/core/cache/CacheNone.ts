@@ -23,7 +23,7 @@ import type { ExpiryBatch } from "./CacheContract"
  * What nobody retains is forgotten when its last consumer goes, and otherwise once it
  * has not been used for a while.
  */
-export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function*() {
+export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
   const clock = yield* Clock.Clock
   const now = () => clock.currentTimeMillisUnsafe()
   const changed = yield* PubSub.unbounded<string>()
@@ -34,12 +34,18 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
   const open = () => generation(now, retained)
   const state = MutableRef.make(open())
   const current = () => MutableRef.get(state)
-  const expire = (names: ReadonlyArray<string>) => Effect.suspend(() => {
-    const { hits, keys } = current().expire(names)
-    return Effect.as(PubSub.publish(batches, carryOperation<ExpiryBatch>({ keys, cause: "explicit" })), hits)
-  })
+  const expire = (names: ReadonlyArray<string>) =>
+    Effect.suspend(() => {
+      const { hits, keys } = current().expire(names)
+      return Effect.as(PubSub.publish(batches, carryOperation<ExpiryBatch>({ keys, cause: "explicit" })), hits)
+    })
 
-  yield* Effect.forkScoped(Effect.schedule(Effect.sync(() => current().forget(true)), Schedule.spaced(IDLE_MILLIS)))
+  yield* Effect.forkScoped(
+    Effect.schedule(
+      Effect.sync(() => current().forget(true)),
+      Schedule.spaced(IDLE_MILLIS),
+    ),
+  )
 
   return {
     current: () => current().session,
@@ -58,18 +64,24 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
     changes: PubSub.subscribe(changed),
     expirations: PubSub.subscribe(batches),
     retainWhile: (holds) =>
-      Effect.asVoid(Effect.acquireRelease(
-        Effect.sync(() => { consumers.add(holds) }),
-        // Its consumer gone: what nobody else retains is forgotten now.
-        () => Effect.sync(() => {
-          consumers.delete(holds)
-          current().forget(false)
-        }),
-      )),
-    rotate: (next) => Effect.sync(() => {
-      const moved = MutableRef.getAndSet(identity, next) !== next
-      if (moved) MutableRef.set(state, open())
-      return moved
-    }),
+      Effect.asVoid(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            consumers.add(holds)
+          }),
+          // Its consumer gone: what nobody else retains is forgotten now.
+          () =>
+            Effect.sync(() => {
+              consumers.delete(holds)
+              current().forget(false)
+            }),
+        ),
+      ),
+    rotate: (next) =>
+      Effect.sync(() => {
+        const moved = MutableRef.getAndSet(identity, next) !== next
+        if (moved) MutableRef.set(state, open())
+        return moved
+      }),
   }
 })

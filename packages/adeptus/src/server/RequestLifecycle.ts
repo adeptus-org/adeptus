@@ -24,49 +24,58 @@ export interface RequestLifecycle {
   readonly armBackstop: (lifetime: Duration.Duration) => Effect.Effect<void>
 }
 
-export const make: Effect.Effect<RequestLifecycle> = /*#__PURE__*/ Effect.gen(function*() {
+export const make: Effect.Effect<RequestLifecycle> = /*#__PURE__*/ Effect.gen(function* () {
   const scope = yield* Scope.make()
   const routerScope = yield* Scope.fork(scope)
   const loads = MutableRef.make<Effect.Effect<void>>(Effect.void)
   const endLoads = Effect.suspend(() => MutableRef.get(loads))
-  const drain = Effect.all([
-    Effect.exit(Scope.close(routerScope, Exit.void)),
-    Effect.exit(endLoads),
-  ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll), Effect.ensuring(endLoads))
+  const drain = Effect.all([Effect.exit(Scope.close(routerScope, Exit.void)), Effect.exit(endLoads)], {
+    concurrency: "unbounded",
+  }).pipe(Effect.flatMap(Exit.asVoidAll), Effect.ensuring(endLoads))
 
   // The first signal claims the close (a Deferred is completed once); every other
   // waits for how that close ended.
   const claimed = yield* Deferred.make<void>()
   const closed = yield* Deferred.make<void>()
   const close = (exit: Exit.Exit<unknown, unknown>) =>
-    Effect.uninterruptible(Effect.flatMap(Deferred.succeed(claimed, undefined), (first) =>
-      Bool.match(first, {
-        onFalse: () => Deferred.await(closed),
-        onTrue: () => Effect.onExit(
-          Effect.ensuring(drain, Scope.close(scope, exit)),
-          (result) => Effect.asVoid(Deferred.done(closed, result)),
-        ),
-      })))
+    Effect.uninterruptible(
+      Effect.flatMap(Deferred.succeed(claimed, undefined), (first) =>
+        Bool.match(first, {
+          onFalse: () => Deferred.await(closed),
+          onTrue: () =>
+            Effect.onExit(Effect.ensuring(drain, Scope.close(scope, exit)), (result) =>
+              Effect.asVoid(Deferred.done(closed, result)),
+            ),
+        }),
+      ),
+    )
 
-  const armBackstop = Effect.fnUntraced(function*(lifetime: Duration.Duration) {
+  const armBackstop = Effect.fnUntraced(function* (lifetime: Duration.Duration) {
     // Outside the scope it closes, so closing it never waits on itself.
     const backstop = yield* Effect.forkDetach(
       Effect.andThen(
         Effect.sleep(lifetime),
-        Effect.uninterruptible(Effect.andThen(
-          Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
-          close(Exit.interrupt()),
-        )),
+        Effect.uninterruptible(
+          Effect.andThen(
+            Effect.logWarning("A streamed response outlived its lifetime; its request scope is closed."),
+            close(Exit.interrupt()),
+          ),
+        ),
       ),
       { uninterruptible: false },
     )
-    yield* Scope.addFinalizer(scope, Effect.sync(() => backstop.interruptUnsafe()))
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => backstop.interruptUnsafe()),
+    )
   })
 
   return {
     scope,
     routerScope,
-    setEndLoads: (effect) => { MutableRef.set(loads, effect) },
+    setEndLoads: (effect) => {
+      MutableRef.set(loads, effect)
+    },
     drain,
     close,
     armBackstop,

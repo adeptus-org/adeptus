@@ -5,10 +5,13 @@ import type { TimelineEntry } from "../Timeline"
 /** Labels are local to the displayed chain. Full opaque IDs remain available
  * for tooltips and searching, including parents outside the recording. */
 export const operationLabels = (entries: ReadonlyArray<TimelineEntry>) => {
-  const steps = entries.map(row => {
-    const event = Option.liftPredicate(row.raw, raw => "_tag" in raw)
-    const parents = Option.getOrElse(Option.flatMap(event, e => Option.fromUndefinedOr(e.parentIds)), () => [])
-    const child = Option.toArray(Option.flatMap(event, e => Option.fromUndefinedOr(e.operationId)))
+  const steps = entries.map((row) => {
+    const event = Option.liftPredicate(row.raw, (raw) => "_tag" in raw)
+    const parents = Option.getOrElse(
+      Option.flatMap(event, (e) => Option.fromUndefinedOr(e.parentIds)),
+      () => [],
+    )
+    const child = Option.toArray(Option.flatMap(event, (e) => Option.fromUndefinedOr(e.operationId)))
     return { row, parents, child }
   })
   const ids = Arr.dedupe(steps.flatMap(({ parents, child }) => [...parents, ...child]))

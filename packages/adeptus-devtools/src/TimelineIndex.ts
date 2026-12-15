@@ -8,8 +8,7 @@ import { type Grouping, makeGrouping } from "./TimelineGroups"
 /** A row the scrubber can travel to. */
 export type Step = TimelineEntry & { readonly journalSeq: number }
 
-export const isStep = (entry: TimelineEntry): entry is Step =>
-  entry.journalSeq !== undefined && entry.journalSeq > 0
+export const isStep = (entry: TimelineEntry): entry is Step => entry.journalSeq !== undefined && entry.journalSeq > 0
 
 /** The groups of the recording, read as they are when a view draws. */
 export type Groups = Pick<Grouping, "count" | "all" | "newestFirst" | "byId">
@@ -46,13 +45,23 @@ export const emptyIndex = (): Indexed => {
   const grouping = makeGrouping()
   return {
     grouping,
-    state: { rows: BoundedLog.empty(Infinity), kinds: new Map(), failures: 0, steps: BoundedLog.empty(Infinity), evidence: noEvidence, groups: grouping },
+    state: {
+      rows: BoundedLog.empty(Infinity),
+      kinds: new Map(),
+      failures: 0,
+      steps: BoundedLog.empty(Infinity),
+      evidence: noEvidence,
+      groups: grouping,
+    },
   }
 }
 
 type Appended = Extract<TimelineChange, { readonly _tag: "Appended" }>
 
-const append = ({ state, grouping }: Indexed, { events, entries, droppedEvents, droppedEntries }: Appended): Indexed => {
+const append = (
+  { state, grouping }: Indexed,
+  { events, entries, droppedEvents, droppedEntries }: Appended,
+): Indexed => {
   const kinds = new Map(state.kinds)
   for (const entry of droppedEntries) {
     grouping.drop(entry)
@@ -81,24 +90,40 @@ export const advance = (index: Indexed, change: TimelineChange): Indexed =>
     Match.tag("Appended", (appended) => append(index, appended)),
     Match.tag("Replaced", ({ events, entries, kept, took }) =>
       append(emptyIndex(), {
-        _tag: "Appended", events: events.items, entries: entries.items, droppedEvents: [], droppedEntries: [], kept, took,
-      })),
+        _tag: "Appended",
+        events: events.items,
+        entries: entries.items,
+        droppedEvents: [],
+        droppedEntries: [],
+        kept,
+        took,
+      }),
+    ),
     Match.exhaustive,
   )
 
-const make = Effect.gen(function*() {
+const make = Effect.gen(function* () {
   const timeline = yield* Timeline
   const initial = emptyIndex()
   const state = yield* SubscriptionRef.make(initial.state)
   const current = yield* Ref.make(initial)
   const changes = yield* timeline.changes
-  yield* Effect.forkScoped(Stream.runForEach(changes, (change) =>
-    Effect.flatMap(Ref.updateAndGet(current, (index) => advance(index, change)), (next) => SubscriptionRef.set(state, next.state))))
+  yield* Effect.forkScoped(
+    Stream.runForEach(changes, (change) =>
+      Effect.flatMap(
+        Ref.updateAndGet(current, (index) => advance(index, change)),
+        (next) => SubscriptionRef.set(state, next.state),
+      ),
+    ),
+  )
   return TimelineIndex.of({ state })
 })
 
-export class TimelineIndex extends Context.Service<TimelineIndex, {
-  readonly state: SubscriptionRef.SubscriptionRef<TimelineIndexState>
-}>()("adeptus-devtools/TimelineIndex") {
+export class TimelineIndex extends Context.Service<
+  TimelineIndex,
+  {
+    readonly state: SubscriptionRef.SubscriptionRef<TimelineIndexState>
+  }
+>()("adeptus-devtools/TimelineIndex") {
   static readonly layer: Layer.Layer<TimelineIndex, never, Timeline> = Layer.effect(TimelineIndex, make)
 }

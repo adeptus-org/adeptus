@@ -16,7 +16,7 @@ export const services = (request: Request) => {
   return Layer.mergeAll(
     Session.fixed(user),
     Layer.succeed(Account, user),
-    MyNotes.toLayer(() => user ? Effect.succeed(decode(list.all(user))) : Effect.fail("Sign in")),
+    MyNotes.toLayer(() => (user ? Effect.succeed(decode(list.all(user))) : Effect.fail("Sign in"))),
   )
 }
 

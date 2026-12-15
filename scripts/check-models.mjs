@@ -31,15 +31,30 @@ const expected = {
 const outcome = (status) => (status === 0 ? "pass" : status === 12 || status === 13 ? "violation" : "error")
 
 const jar = process.env.TLA2TOOLS
-const checker = jar === undefined
-  ? (config, module) => ["everystate", ["-config", config, "-workers", "auto", module]]
-  : (config, module, metadir) => [
-    "java",
-    ["-XX:+UseParallelGC", "-cp", resolve(jar), "tlc2.TLC", "-config", config, "-workers", "auto", "-metadir", metadir,
-      "-cleanup", module],
-  ]
+const checker =
+  jar === undefined
+    ? (config, module) => ["everystate", ["-config", config, "-workers", "auto", module]]
+    : (config, module, metadir) => [
+        "java",
+        [
+          "-XX:+UseParallelGC",
+          "-cp",
+          resolve(jar),
+          "tlc2.TLC",
+          "-config",
+          config,
+          "-workers",
+          "auto",
+          "-metadir",
+          metadir,
+          "-cleanup",
+          module,
+        ],
+      ]
 
-const configs = readdirSync(specs).filter((name) => name.endsWith(".cfg")).sort()
+const configs = readdirSync(specs)
+  .filter((name) => name.endsWith(".cfg"))
+  .sort()
 const failures = []
 for (const name of configs.filter((name) => !(name in expected))) failures.push(`${name}: no expected outcome`)
 

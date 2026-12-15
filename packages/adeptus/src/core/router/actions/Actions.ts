@@ -1,11 +1,48 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Deferred, Effect, Exit, FiberSet, Match as Matching, MutableRef, Option, Record as Rec, Ref, Result, Schema, Scope } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  FiberSet,
+  Match as Matching,
+  MutableRef,
+  Option,
+  Record as Rec,
+  Ref,
+  Result,
+  Schema,
+  Scope,
+} from "effect"
 import { Navigation } from "../../Navigation"
 import * as AfterSave from "./AfterSave"
-import { ActionDefect, ActionFailed, ActionGuardFailed, ActionProviderFailed, ActionRedirected, ActionRequestFailed, InvalidActionInput, RouteNotFound, validationIssues } from "../../errors"
+import {
+  ActionDefect,
+  ActionFailed,
+  ActionGuardFailed,
+  ActionProviderFailed,
+  ActionRedirected,
+  ActionRequestFailed,
+  InvalidActionInput,
+  RouteNotFound,
+  validationIssues,
+} from "../../errors"
 import { RunId } from "../../Ids"
 import { contractOf, formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
 import { FormRequestError, ReceiveRedirect } from "../../route/FormAction"
-import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, BuiltAction, IntentOf, RouteTree, Values } from "../../route/Route"
+import type {
+  ActionErrorOf,
+  ActionFailureOf,
+  ActionResultOf,
+  AnyRoute,
+  AsLayout,
+  BuiltAction,
+  IntentOf,
+  RouteTree,
+  Values,
+} from "../../route/Route"
 import type { ActionError } from "../../errors"
 import { detached } from "../../effect/services"
 import { actionKeyOf, address, dataKeyOf } from "../reads/Addresses"
@@ -35,22 +72,47 @@ import type { Loads } from "../../loads/Loads"
 
 interface ActionRuntime<Tree extends AnyRoute> {
   readonly hasAction: (url: URL, intent: string) => boolean
-  readonly submit: (url: URL, intent: string, form: FormData, source: unknown) => Effect.Effect<unknown, ActionError<ActionErrorOf<Tree>> | RouteNotFound>
-  readonly act: <R extends Tree, K extends IntentOf<R>>(url: URL, intent: K, form: FormData, route: R) =>
-    Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
+  readonly submit: (
+    url: URL,
+    intent: string,
+    form: FormData,
+    source: unknown,
+  ) => Effect.Effect<unknown, ActionError<ActionErrorOf<Tree>> | RouteNotFound>
+  readonly act: <R extends Tree, K extends IntentOf<R>>(
+    url: URL,
+    intent: K,
+    form: FormData,
+    route: R,
+  ) => Effect.Effect<ActionResultOf<R, K>, ActionError<ActionFailureOf<R, K>> | RouteNotFound>
   readonly runAction_: (effect: Effect.Effect<unknown>) => void
 }
 
 /** Runs the actions sent from the screen: each authorized by its guards and run
  * with the services its Layers provide, its optimistic change shown and taken back if it fails. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
+  Services,
+  Rt extends AnyRoute,
+  Layouts extends AnyRoute,
+>(deps: {
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
   /** Actions run with the services of their authorized branch. */
   readonly openAction: Effect.Success<ReturnType<typeof Branches.make<Services>>>["openAction"]
 }): Effect.fn.Return<
   ActionRuntime<Rt | AsLayout<Layouts>>,
   never,
-  Navigation | Cache | Loads | Scope.Scope | Lifetimes | ActionRuns | OptimisticChanges | Refreshing | KeysShown | ShippedAnswers | JournalWriter | RouterNavigations | ScreenState
+  | Navigation
+  | Cache
+  | Loads
+  | Scope.Scope
+  | Lifetimes
+  | ActionRuns
+  | OptimisticChanges
+  | Refreshing
+  | KeysShown
+  | ShippedAnswers
+  | JournalWriter
+  | RouterNavigations
+  | ScreenState
 > {
   type Tree = Rt | AsLayout<Layouts>
   const backend = yield* Navigation
@@ -74,7 +136,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
    * browser's form is claimed by, before any params are decoded. */
   const hasAction = (url: URL, intent: string) =>
     Option.exists(selectRoute(routes, url.pathname), (chain) =>
-      [chain.page, ...chain.layouts].some(({ route }) => Rec.has(route.actionsOf, intent)))
+      [chain.page, ...chain.layouts].some(({ route }) => Rec.has(route.actionsOf, intent)),
+    )
 
   /** The route of the chain that has an action of this name, with its params decoded:
    * the only one, since a branch declares an intent once (`InvalidRoutes`). */
@@ -87,19 +150,37 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
   // the exact route descriptor before allowing the action's result and error out.
   type ByAddress = { readonly _tag: "ByAddress" }
   type ByRoute<R> = { readonly _tag: "ByRoute"; readonly route: R }
-  function actionAt(url: URL, intent: string, target: ByAddress): Effect.Effect<Option.Option<Selected<unknown, ActionErrorOf<Tree>, Services | Scope.Scope>>>
-  function actionAt<R extends Tree, K extends IntentOf<R>>(url: URL, intent: K, target: ByRoute<R>): Effect.Effect<Option.Option<Selected<ActionResultOf<R, K>, ActionFailureOf<R, K>, Services | Scope.Scope>>>
-  function actionAt(url: URL, intent: string, target: ByAddress | ByRoute<Tree>): Effect.Effect<Option.Option<Selected<unknown, unknown, unknown>>> {
+  function actionAt(
+    url: URL,
+    intent: string,
+    target: ByAddress,
+  ): Effect.Effect<Option.Option<Selected<unknown, ActionErrorOf<Tree>, Services | Scope.Scope>>>
+  function actionAt<R extends Tree, K extends IntentOf<R>>(
+    url: URL,
+    intent: K,
+    target: ByRoute<R>,
+  ): Effect.Effect<Option.Option<Selected<ActionResultOf<R, K>, ActionFailureOf<R, K>, Services | Scope.Scope>>>
+  function actionAt(
+    url: URL,
+    intent: string,
+    target: ByAddress | ByRoute<Tree>,
+  ): Effect.Effect<Option.Option<Selected<unknown, unknown, unknown>>> {
     const accepts = Matching.valueTags(target, {
       ByAddress: () => (_at: Found) => true,
-      ByRoute: ({ route }) => (at: Found) => at.route.descriptor === route,
+      ByRoute:
+        ({ route }) =>
+        (at: Found) =>
+          at.route.descriptor === route,
     })
     return Effect.map(matchChain(routes, url), (chain) =>
       Option.flatMap(Option.flatMap(chain, branchOf), (branch) =>
         Arr.findLast(branch, (at, index) =>
           Option.filter(Rec.get(at.route.actionsOf, intent), () => accepts(at)).pipe(
             Option.map((action) => ({ at, action, branch: branch.slice(0, index + 1) })),
-          ))))
+          ),
+        ),
+      ),
+    )
   }
 
   /** What a run's request came back with: how its effect ended, what the server
@@ -125,10 +206,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     Effect.suspend(() => {
       const server = MutableRef.make(Option.none<ServerTiming>())
       const destination = MutableRef.make(Option.none<URL>())
-      const told = follows ? Effect.provideService(request, ReceiveRedirect, (to) => MutableRef.set(destination, Option.some(to))) : request
-      const timed = timings ? Effect.provideService(told, ReceiveTiming, (timing) => MutableRef.set(server, Option.some(timing))) : told
+      const told = follows
+        ? Effect.provideService(request, ReceiveRedirect, (to) => MutableRef.set(destination, Option.some(to)))
+        : request
+      const timed = timings
+        ? Effect.provideService(told, ReceiveTiming, (timing) => MutableRef.set(server, Option.some(timing)))
+        : told
       return Effect.map(Effect.exit(restore(Effect.scoped(timed))), (exit) => ({
-        exit, server: MutableRef.get(server), destination: MutableRef.get(destination),
+        exit,
+        server: MutableRef.get(server),
+        destination: MutableRef.get(destination),
       }))
     })
 
@@ -138,25 +225,36 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
    * its defect. */
   const failureOf = <E>(intent: string, cause: Cause.Cause<E | ChaosError>): Option.Option<ActionError<E>> => {
     if (Cause.hasInterruptsOnly(cause)) return Option.none()
-    return Option.some(Option.match(
-      Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
-      {
-        onSome: (error): ActionError<E> => Schema.is(FormRequestError)(error)
-          ? new ActionRequestFailed({ intent, status: error.status, message: error.message })
-          : new ActionFailed({ intent, error }),
-        onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
-      },
-    ))
+    return Option.some(
+      Option.match(
+        Option.filter(Cause.findErrorOption(cause), (error): error is E => !Schema.is(ChaosError)(error)),
+        {
+          onSome: (error): ActionError<E> =>
+            Schema.is(FormRequestError)(error)
+              ? new ActionRequestFailed({ intent, status: error.status, message: error.message })
+              : new ActionFailed({ intent, error }),
+          onNone: (): ActionError<E> => new ActionDefect({ intent, cause }),
+        },
+      ),
+    )
   }
 
   /** What a guard's refusal of an action is told as. */
-  const refusalOf = <E>(intent: string, refused: { readonly phase: "guard" | "provides"; readonly at: { readonly id: string }; readonly cause: Cause.Cause<unknown> }): ActionError<E> =>
+  const refusalOf = <E>(
+    intent: string,
+    refused: {
+      readonly phase: "guard" | "provides"
+      readonly at: { readonly id: string }
+      readonly cause: Cause.Cause<unknown>
+    },
+  ): ActionError<E> =>
     Option.match(Cause.findErrorOption(refused.cause), {
-      onSome: (error): ActionError<E> => Matching.value(refused.phase).pipe(
-        Matching.when("guard", () => new ActionGuardFailed({ intent, routeId: refused.at.id, error })),
-        Matching.when("provides", () => new ActionProviderFailed({ intent, routeId: refused.at.id, error })),
-        Matching.exhaustive,
-      ),
+      onSome: (error): ActionError<E> =>
+        Matching.value(refused.phase).pipe(
+          Matching.when("guard", () => new ActionGuardFailed({ intent, routeId: refused.at.id, error })),
+          Matching.when("provides", () => new ActionProviderFailed({ intent, routeId: refused.at.id, error })),
+          Matching.exhaustive,
+        ),
       onNone: (): ActionError<E> => new ActionDefect({ intent, cause: refused.cause }),
     })
 
@@ -167,10 +265,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     Effect.try(invalidates).pipe(
       Effect.flatMap((said) => Effect.transposeOption(Option.map(said, (all) => Effect.forEach(all, invalidatedName)))),
       Effect.catchCause((cause) =>
-        Effect.as(Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause), Option.none<ReadonlyArray<string>>())),
+        Effect.as(
+          Effect.logError("An action was saved, but its invalidates threw: what is on screen loads again.", cause),
+          Option.none<ReadonlyArray<string>>(),
+        ),
+      ),
     )
 
-  const performAction = Effect.fn("Router.performAction")(function*<A, E>(
+  const performAction = Effect.fn("Router.performAction")(function* <A, E>(
     owner: Generation,
     actionScope: Scope.Scope,
     url: URL,
@@ -185,10 +287,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     const navigation = navigations.latest()
     const { tell, untell } = runs.ofSession(isCurrent)
     const href = address(url)
-    const { action, at, branch } = yield* Option.match(
-      yield* selection,
-      { onNone: () => Effect.fail(new RouteNotFound({ href })), onSome: (found) => Effect.succeed(found) },
-    )
+    const { action, at, branch } = yield* Option.match(yield* selection, {
+      onNone: () => Effect.fail(new RouteNotFound({ href })),
+      onSome: (found) => Effect.succeed(found),
+    })
     // By path: a form posts to its page's path, whatever query the page was opened with.
     const actionKey = actionKeyOf(url, intent)
     const id = RunId.make(yield* Ref.updateAndGet(mutations, (n) => n + 1))
@@ -202,13 +304,28 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     const say = (update: Update, server: Option.Option<ServerTiming>) => {
       const { status } = update
       const run: ActionRunData = {
-        id, routeId: at.route.id, source: Option.getOrNull(source), intent, href, input: fields, error: null, ...update,
+        id,
+        routeId: at.route.id,
+        source: Option.getOrNull(source),
+        intent,
+        href,
+        input: fields,
+        error: null,
+        ...update,
       }
       // The page's summary of the intent holds no element: only `runs` does, and lets it
       // go with its screen. Both change in one publication.
       return Effect.andThen(
-        journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status,
-          ...(status === "pending" ? { fields } : {}), ...Option.match(server, { onNone: () => ({}), onSome: (timing) => ({ server: timing }) }) }),
+        journal.write({
+          _tag: "ActionRun",
+          run: id,
+          route: at.route.id,
+          intent,
+          href,
+          status,
+          ...(status === "pending" ? { fields } : {}),
+          ...Option.match(server, { onNone: () => ({}), onSome: (timing) => ({ server: timing }) }),
+        }),
         tell(actionKey, source, run),
       )
     }
@@ -228,24 +345,42 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     // whole life of the run from its pending on, its input's decoding included.
     // Interrupted once saved (as its upkeep ends), it is still done: a saved change is
     // never taken back from what the page shows.
-    const forget = Effect.flatMap(Ref.get(confirmed), Option.match({
-      onSome: (done) => done,
-      onNone: () =>
-        Effect.when(
-          Effect.andThen(
-            Effect.andThen(settleChange("takeBack"), journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" })),
-            untell(actionKey, source, id),
+    const forget = Effect.flatMap(
+      Ref.get(confirmed),
+      Option.match({
+        onSome: (done) => done,
+        onNone: () =>
+          Effect.when(
+            Effect.andThen(
+              Effect.andThen(
+                settleChange("takeBack"),
+                journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" }),
+              ),
+              untell(actionKey, source, id),
+            ),
+            Effect.sync(isCurrent),
           ),
-          Effect.sync(isCurrent),
-        ),
-    }))
+      }),
+    )
 
     /** The action's input, decoded by its own schema (which may be asynchronous, and
      * needs no services), and its optimistic change shown. */
-    const decode = Effect.gen(function*() {
-      yield* Result.match(at.prepared, { onSuccess: () => Effect.void, onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })) })
-      const prepared = yield* prepareFormAction(action, { url, intent, fields, params: at.params, search: at.search, formData }).pipe(
-        Effect.catch((error) => fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) }))),
+    const decode = Effect.gen(function* () {
+      yield* Result.match(at.prepared, {
+        onSuccess: () => Effect.void,
+        onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })),
+      })
+      const prepared = yield* prepareFormAction(action, {
+        url,
+        intent,
+        fields,
+        params: at.params,
+        search: at.search,
+        formData,
+      }).pipe(
+        Effect.catch((error) =>
+          fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) })),
+        ),
       )
       const optimistic = Option.fromNullishOr(prepared.optimistic)
       if (Option.isSome(optimistic)) {
@@ -258,23 +393,35 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
      * back. What it made old (named keys and tags, and what was built from them) loads
      * again: now what is on screen, behind it, and the rest before it is drawn next. An
      * action that names nothing cannot say what it changed: the whole screen loads again. */
-    const saved = (result: A, invalidates: Parameters<typeof namedBy>[0], own: Option.Option<unknown>, sent: Omit<Sent<unknown, unknown>, "exit">) =>
-      Effect.gen(function*() {
+    const saved = (
+      result: A,
+      invalidates: Parameters<typeof namedBy>[0],
+      own: Option.Option<unknown>,
+      sent: Omit<Sent<unknown, unknown>, "exit">,
+    ) =>
+      Effect.gen(function* () {
         const done = yield* Effect.cached(say({ status: "done", result }, sent.server))
         yield* Ref.set(confirmed, Option.some(done))
         yield* settleChange("keep")
         yield* afterSave({
-          done, named: yield* namedBy(invalidates), own: Option.as(own, key), destination: sent.destination,
-          scope: owner.scope, isCurrent,
-          ownsScreen: () => isCurrent() && entry === backend.currentEntryId() &&
-            navigation === navigations.latest() && now().actions[actionKey]?.id === id,
+          done,
+          named: yield* namedBy(invalidates),
+          own: Option.as(own, key),
+          destination: sent.destination,
+          scope: owner.scope,
+          isCurrent,
+          ownsScreen: () =>
+            isCurrent() &&
+            entry === backend.currentEntryId() &&
+            navigation === navigations.latest() &&
+            now().actions[actionKey]?.id === id,
         })
         return result
       })
 
     /** Runs the action with its level's services, once its guards let it through. */
     const run = (context: Context.Context<Services>) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const { prepared, optimistic } = yield* decode
         const request = Bool.match(chaos.enabled, {
           onFalse: () => prepared.run,
@@ -290,20 +437,24 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
                   onNone: () => Effect.interrupt,
                   onSome: (error) => Effect.andThen(settleChange("takeBack"), fail(error, sent.server)),
                 }),
-            })))
+            }),
+          ),
+        )
       })
 
     /** The guards of its route's branch first, as a navigation to it would run them: an
      * action sent straight to a guarded address is refused, or led elsewhere, before
      * its input is read or its effect runs. */
-    const authorized = Effect.gen(function*() {
+    const authorized = Effect.gen(function* () {
       yield* say({ status: "pending" }, Option.none())
       return yield* Matching.valueTags(yield* openAction(branch, url, actionScope), {
         Open: ({ context }) => run(context),
         Redirect: (redirect) =>
           Effect.andThen(
             Effect.forkIn(
-              Effect.sync(() => backend.navigate(new URL(redirect.href, url).href, { history: "push", info: { redirects: 1 } })),
+              Effect.sync(() =>
+                backend.navigate(new URL(redirect.href, url).href, { history: "push", info: { redirects: 1 } }),
+              ),
               scope,
             ),
             fail(new ActionRedirected({ intent, href: redirect.href })),
@@ -317,21 +468,42 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt exten
     // interruption is forgotten. One that died after it saved is done, and its defect
     // goes on as it is.
     const died = (cause: Cause.Cause<ActionError<E>>) =>
-      Effect.flatMap(Ref.get(confirmed), Option.match({
-        onSome: (done) => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
-        onNone: () => Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
-          onTrue: () => Effect.failCause(cause),
-          onFalse: () => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause }))),
+      Effect.flatMap(
+        Ref.get(confirmed),
+        Option.match({
+          onSome: (done) => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
+          onNone: () =>
+            Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
+              onTrue: () => Effect.failCause(cause),
+              onFalse: () => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause }))),
+            }),
         }),
-      }))
-    return yield* authorized.pipe(Effect.catchCause(died), Effect.onInterrupt(() => forget), journal.operations.start)
+      )
+    return yield* authorized.pipe(
+      Effect.catchCause(died),
+      Effect.onInterrupt(() => forget),
+      journal.operations.start,
+    )
   })
 
-  const run = <A, E>(url: URL, intent: string, form: FormData, selection: Effect.Effect<Option.Option<Selected<A, E, Services | Scope.Scope>>>, source: unknown) =>
+  const run = <A, E>(
+    url: URL,
+    intent: string,
+    form: FormData,
+    selection: Effect.Effect<Option.Option<Selected<A, E, Services | Scope.Scope>>>,
+    source: unknown,
+  ) =>
     Effect.suspend(() => {
       const owner = generation()
-      return owned(owner.scope, Effect.andThen(Deferred.await(owner.ready),
-        Effect.scopedWith((actionScope) => performAction(owner, actionScope, url, intent, form, selection, Option.fromNullishOr(source)))))
+      return owned(
+        owner.scope,
+        Effect.andThen(
+          Deferred.await(owner.ready),
+          Effect.scopedWith((actionScope) =>
+            performAction(owner, actionScope, url, intent, form, selection, Option.fromNullishOr(source)),
+          ),
+        ),
+      )
     })
 
   const submit = (url: URL, intent: string, form: FormData, source: unknown) =>

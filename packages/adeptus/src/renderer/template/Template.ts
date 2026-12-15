@@ -22,9 +22,32 @@ export type { LocalState } from "./LocalState"
 import { nodeOf, Region } from "./Nodes"
 import { inspecting } from "./MountInspection"
 import { inspectedValue } from "./Inspect"
-import type { Attributes, Child, ClientNeedsOf, Fragment, NeedsOf, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
+import type {
+  Attributes,
+  Child,
+  ClientNeedsOf,
+  Fragment,
+  NeedsOf,
+  TemplateRoot,
+  TemplateElement,
+  TemplateNode,
+  Text,
+} from "./Nodes"
 export { nodeOf, Region } from "./Nodes"
-export type { Attr, Attributes, Child, ClientNeedsOf, Fragment, Needing, NeedsOf, Component, TemplateRoot, TemplateElement, TemplateNode, Text } from "./Nodes"
+export type {
+  Attr,
+  Attributes,
+  Child,
+  ClientNeedsOf,
+  Fragment,
+  Needing,
+  NeedsOf,
+  Component,
+  TemplateRoot,
+  TemplateElement,
+  TemplateNode,
+  Text,
+} from "./Nodes"
 import { describe, invalid } from "./Describe"
 export { describe } from "./Describe"
 export type { Writing } from "./Describe"
@@ -32,7 +55,6 @@ export type { Kept } from "./Kept"
 export { AttributeName, Description, TagName } from "./Description"
 export type { AnyElement, Described, ElementDescription, Events, Ref, RefBinding, TextDescription } from "./Description"
 import type { AnyElement, RefBinding, RefTarget } from "./Description"
-
 
 /**
  * Templates: a view written as a tree of plain values (`ui.el`, `ui.stream`), which
@@ -59,7 +81,9 @@ class ResourceRef<A, E> {
   constructor(
     readonly name: string,
     readonly state: ResourceState<A, E>,
-    private readonly codecs: () => { readonly success: Schema.Codec<A, unknown>; readonly error: Schema.Codec<E, unknown> } | undefined,
+    private readonly codecs: () =>
+      | { readonly success: Schema.Codec<A, unknown>; readonly error: Schema.Codec<E, unknown> }
+      | undefined,
   ) {
     Object.freeze(this)
   }
@@ -69,17 +93,22 @@ class ResourceRef<A, E> {
     const codecs = this.codecs()
     if (!codecs) return Effect.fail(invalid("UnknownResource", this.name))
     switch (next._tag) {
-      case "Loading": return Effect.succeed(next)
-      case "Ready": return Schema.decodeUnknownEffect(Schema.toType(codecs.success))(next.value).pipe(
-        Effect.map(value => ({ _tag: "Ready" as const, value })),
-        Effect.mapError(issue => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
-      )
+      case "Loading":
+        return Effect.succeed(next)
+      case "Ready":
+        return Schema.decodeUnknownEffect(Schema.toType(codecs.success))(next.value).pipe(
+          Effect.map((value) => ({ _tag: "Ready" as const, value })),
+          Effect.mapError((issue) => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
+        )
       case "Failed": {
         const error = next.error
         if (error._tag === "LoadDefect") return Effect.succeed({ _tag: "Failed", error })
         return Schema.decodeUnknownEffect(Schema.toType(codecs.error))(error.error).pipe(
-          Effect.map(payload => ({ _tag: "Failed" as const, error: new LoadFailed({ routeId: error.routeId, error: payload }) })),
-          Effect.mapError(issue => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
+          Effect.map((payload) => ({
+            _tag: "Failed" as const,
+            error: new LoadFailed({ routeId: error.routeId, error: payload }),
+          })),
+          Effect.mapError((issue) => invalid("InvalidResource", `${this.name}: ${issue.message}`)),
         )
       }
     }
@@ -106,7 +135,10 @@ type TemplateResources<R extends AnyRoute> = R extends AnyRoute
  * @since 0.1.0
  * @category Components
  */
-export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"> & {
+export type TemplatePage<R extends AnyRoute> = Pick<
+  ReadyProps<R>,
+  "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"
+> & {
   readonly resources: TemplateResources<R>
   /** Replace this level's search while retaining the path and other levels' declared fields. */
   readonly hrefSelf: (...args: SearchOption<ReadyProps<R>["search"]>) => string
@@ -114,7 +146,7 @@ export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dat
   readonly intent: <K extends IntentOf<R>>(value: K) => { readonly name: "intent"; readonly value: K }
 }
 
-const intent = <K extends string>(value: K) => ({ name: "intent", value } as const)
+const intent = <K extends string>(value: K) => ({ name: "intent", value }) as const
 
 const nothing: Fragment = { _tag: "Fragment", children: [] }
 
@@ -131,7 +163,9 @@ const draws = {
     CN = never,
     const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
   >(
-    tag: T, attrs: Attributes<HTMLElementTagNameMap[T], CN>, ...children: C
+    tag: T,
+    attrs: Attributes<HTMLElementTagNameMap[T], CN>,
+    ...children: C
   ): TemplateElement<NeedsOf<C[number]>, RefNeeds<CN> | ClientNeedsOf<C[number]>> => {
     return { _tag: "Element", tag, attrs, children: children.map((child) => nodeOf(child)) }
   },
@@ -142,7 +176,9 @@ const draws = {
     CN = never,
     const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
   >(
-    tag: T, attrs: Attributes<SVGElementTagNameMap[T], CN>, ...children: C
+    tag: T,
+    attrs: Attributes<SVGElementTagNameMap[T], CN>,
+    ...children: C
   ): TemplateElement<NeedsOf<C[number]>, RefNeeds<CN> | ClientNeedsOf<C[number]>> {
     return { _tag: "Element", tag, ns: "svg", attrs, children: children.map((child) => nodeOf(child)) }
   },
@@ -156,11 +192,16 @@ const draws = {
     return { _tag: "Text", text }
   },
   /** Children side by side, with no element around them. */
-  fragment<const C extends ReadonlyArray<Child<unknown, unknown>>>(...children: C): Fragment<NeedsOf<C[number]>, ClientNeedsOf<C[number]>> {
+  fragment<const C extends ReadonlyArray<Child<unknown, unknown>>>(
+    ...children: C
+  ): Fragment<NeedsOf<C[number]>, ClientNeedsOf<C[number]>> {
     return { _tag: "Fragment", children: children.map((child) => nodeOf(child)) }
   },
   /** What a value that may be absent draws: nothing when it is. */
-  option: <A, N = never, CN = never>(value: Option.Option<A>, draw: (value: A) => Child<N, CN>): TemplateNode<N, CN> => {
+  option: <A, N = never, CN = never>(
+    value: Option.Option<A>,
+    draw: (value: A) => Child<N, CN>,
+  ): TemplateNode<N, CN> => {
     return Option.match(value, { onNone: () => nothing, onSome: (present) => nodeOf(draw(present)) })
   },
   /** What a condition draws: nothing when it does not hold. It needs what it would
@@ -172,15 +213,25 @@ const draws = {
   /** A resource's region: each of its states drawn by its branch, the value and the
    * error typed by the route. It needs what any of its branches needs. */
   stream<A, E, NL = never, NR = never, NE = never, CL = never, CR = never, CE = never, CA = never>(
-    resource: ResourceRef<A, E>, branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE, CL, CR, CE>, attrs: Attributes<AnyElement, CA> = {},
+    resource: ResourceRef<A, E>,
+    branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE, CL, CR, CE>,
+    attrs: Attributes<AnyElement, CA> = {},
   ): Region<NL | NR | NE, CL | CR | CE | RefNeeds<CA>> {
-    const draw = (state: ResourceState<A, E>): TemplateNode<unknown, unknown> => nodeOf<unknown, unknown>(Match.valueTags(state, {
-      Loading: (): Child<unknown, unknown> => branches.loading(),
-      Ready: ({ value }): Child<unknown, unknown> => branches.ready(value),
-      Failed: ({ error }): Child<unknown, unknown> => branches.error(error),
-    }))
-    return new Region(attrs, resource, () => draw(resource.state), state =>
-      Effect.map(resource.decode(state), draw), false)
+    const draw = (state: ResourceState<A, E>): TemplateNode<unknown, unknown> =>
+      nodeOf<unknown, unknown>(
+        Match.valueTags(state, {
+          Loading: (): Child<unknown, unknown> => branches.loading(),
+          Ready: ({ value }): Child<unknown, unknown> => branches.ready(value),
+          Failed: ({ error }): Child<unknown, unknown> => branches.error(error),
+        }),
+      )
+    return new Region(
+      attrs,
+      resource,
+      () => draw(resource.state),
+      (state) => Effect.map(resource.decode(state), draw),
+      false,
+    )
   },
 }
 
@@ -199,7 +250,8 @@ export type TemplateUI = typeof draws & {
  * @since 0.1.0
  * @category Components
  */
-export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspecting(services) } })
+export const uiIn = (services: Context.Context<never>): TemplateUI =>
+  Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspecting(services) } })
 
 /**
  * Declares a module-level element ref behavior: runs inside the element's own Effect
@@ -235,12 +287,14 @@ export function ref<E extends RefTarget, Args extends [] | [unknown]>() {
   const definition = Object.freeze({})
   return <R = never>(
     mount: (element: E, ...args: [...Args, ViewTools, AbortSignal]) => Effect.Effect<unknown, never, R>,
-  ) => (...args: Args): RefBinding<E, R> => Object.freeze({
-    _tag: "RefBinding",
-    definition,
-    capture: args[0],
-    run: (element: E, tools: ViewTools, signal: AbortSignal) => mount(element, ...args, tools, signal),
-  })
+  ) =>
+    (...args: Args): RefBinding<E, R> =>
+      Object.freeze({
+        _tag: "RefBinding",
+        definition,
+        capture: args[0],
+        run: (element: E, tools: ViewTools, signal: AbortSignal) => mount(element, ...args, tools, signal),
+      })
 }
 
 export { component } from "./Component"
@@ -260,16 +314,26 @@ export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>) => {
   // Standalone renderer calls supply their own props and use the declared route.
   let contracts: Resources | undefined
-  const refs = Object.freeze(Record.map(props.resources ?? {}, (state: State, name) => new ResourceRef(name, state, () => {
-    return Option.match(bindingOf(state), {
-      onSome: ({ query }) => query.source.definition,
-      onNone: () => {
-        contracts ??= route[routeResources]({ data: props.data, params: props.params, search: props.search })
-        return Option.getOrUndefined(Option.map(Option.liftPredicate(contracts[name], isRouteQuery),
-          resource => resource.source.definition))
-      },
-    })
-  })))
+  const refs = Object.freeze(
+    Record.map(
+      props.resources ?? {},
+      (state: State, name) =>
+        new ResourceRef(name, state, () => {
+          return Option.match(bindingOf(state), {
+            onSome: ({ query }) => query.source.definition,
+            onNone: () => {
+              contracts ??= route[routeResources]({ data: props.data, params: props.params, search: props.search })
+              return Option.getOrUndefined(
+                Option.map(
+                  Option.liftPredicate(contracts[name], isRouteQuery),
+                  (resource) => resource.source.definition,
+                ),
+              )
+            },
+          })
+        }),
+    ),
+  )
   let links: ReturnType<typeof selfLinks> | undefined
   const hrefSelf = (options?: unknown) => {
     links ??= selfLinks(Context.get(props.services, CurrentTree), route, props.url)
@@ -277,7 +341,12 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
   }
   // Record.map preserves every key, but its return type describes a homogeneous record.
   // Each key keeps its own state and the success/error codecs of that state's bound query.
-  const page: TemplatePage<R> = Object.freeze({ ...props, hrefSelf, intent, resources: refs as TemplatePage<R>["resources"] })
+  const page: TemplatePage<R> = Object.freeze({
+    ...props,
+    hrefSelf,
+    intent,
+    resources: refs as TemplatePage<R>["resources"],
+  })
   const issued = Object.values<ResourceRef<unknown, unknown>>(refs)
   return { page, issued }
 }
@@ -288,7 +357,12 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
  * @since 0.1.0
  * @category Components
  */
-export type TemplateView<Props, N = never, CN = never> = DescribedView<ServerProps<Props>, TemplateRoot<unknown, unknown>, N, CN>
+export type TemplateView<Props, N = never, CN = never> = DescribedView<
+  ServerProps<Props>,
+  TemplateRoot<unknown, unknown>,
+  N,
+  CN
+>
 
 const templates = viewFamily<TemplateRoot<unknown, unknown>>(TemplateFamily)
 
@@ -317,7 +391,8 @@ const templates = viewFamily<TemplateRoot<unknown, unknown>>(TemplateFamily)
  * ```
  */
 export const template = <R extends AnyRoute, N = never, CN = never>(
-  route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateRoot<N, CN>,
+  route: R,
+  draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateRoot<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
   templates.view((props: ServerProps<ReadyProps<R>>) => {
     const data = inspecting(props.services) ? inspectedValue(props.data) : undefined
@@ -330,17 +405,26 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
       // What its regions may name goes with its root. A page that is one component that
       // follows refs keeps that component's `live` on its root.
       const own = { ...drawn, ...(issued.length ? { resources: new Set<object>(issued) } : {}) }
-      const root: TemplateRoot<unknown, unknown> = data === undefined ? own : { ...own, inspected: { ...drawn.inspected, template: {
-        routeId: props.routeId,
-        getData: data.current,
-        getOriginalData: data.original,
-        hasDataOverride: data.active,
-        setData: data.set,
-        resetData: data.reset,
-        getParams: () => props.params,
-        getSearch: () => props.search,
-        drawAgain: buildRoot,
-      } } }
+      const root: TemplateRoot<unknown, unknown> =
+        data === undefined
+          ? own
+          : {
+              ...own,
+              inspected: {
+                ...drawn.inspected,
+                template: {
+                  routeId: props.routeId,
+                  getData: data.current,
+                  getOriginalData: data.original,
+                  hasDataOverride: data.active,
+                  setData: data.set,
+                  resetData: data.reset,
+                  getParams: () => props.params,
+                  getSearch: () => props.search,
+                  drawAgain: buildRoot,
+                },
+              },
+            }
       return root
     }
     return buildRoot()
@@ -375,8 +459,12 @@ export function screen<P extends ViewTools = ViewTools>(): <N = never, CN = neve
 export function screen<P extends ViewTools = ViewTools>(
   draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot,
 ): TemplateView<P>
-export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<unknown, unknown>) {
-  const made = <N, CN>(draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<N, CN>): TemplateView<P, N, CN> =>
+export function screen<P extends ViewTools>(
+  given?: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<unknown, unknown>,
+) {
+  const made = <N, CN>(
+    draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<N, CN>,
+  ): TemplateView<P, N, CN> =>
     templates.view((props: TemplateScreen<P>) => {
       // Its own root: a component's that follows refs keeps its `live`.
       return { ...draw(props, uiIn(props.services)) }
@@ -385,7 +473,9 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
 }
 
 /** Whether a view is one of the router's templates. */
-export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateRoot<unknown, unknown>> => templates.owns(view)
+export const isTemplate = <Props>(
+  view: DescribedView<Props>,
+): view is DescribedView<Props, TemplateRoot<unknown, unknown>> => templates.owns(view)
 
 /** Writes a template for a server's render: its HTML, and the regions that stream.
  * A template that breaks a rule of HTML is an `InvalidTemplate` failure.
@@ -393,9 +483,18 @@ export const isTemplate = <Props>(view: DescribedView<Props>): view is Described
  * @since 0.1.0
  * @category Components
  */
-export const renderTemplate = <Props>(view: DescribedView<Props, TemplateRoot<unknown, unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> =>
+export const renderTemplate = <Props>(
+  view: DescribedView<Props, TemplateRoot<unknown, unknown>>,
+  input: NoInfer<Props>,
+  target: ServerViewTarget,
+): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> =>
   Result.flatMap(
-    describe(view.describe(input), { server: true, render: Option.some(target.render), prefix: target.scope, cache: Option.none() }),
+    describe(view.describe(input), {
+      server: true,
+      render: Option.some(target.render),
+      prefix: target.scope,
+      cache: Option.none(),
+    }),
     (described) => writeView(described, target),
   )
 

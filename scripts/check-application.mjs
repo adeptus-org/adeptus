@@ -29,7 +29,9 @@ async function build() {
   // The generated browser entry must give custom services access to the
   // transport and keep that transport available after the first form POST.
   await rename(join(project, "src/app.ts"), join(project, "src/notes.ts"))
-  await writeFile(join(project, "src/app.ts"), `
+  await writeFile(
+    join(project, "src/app.ts"),
+    `
     import { Effect, Layer } from "effect"
     import { client as base, MyNotes } from "./notes"
     export * from "./notes"
@@ -39,13 +41,26 @@ async function build() {
         document.documentElement.setAttribute("data-client-layer", "ready")
       })),
     }
-  `)
-  await writeFile(join(project, "package.json"), JSON.stringify({
-    name: "notes-consumer", type: "module", private: true,
-    scripts: { typecheck: "adeptus sync && tsc --noEmit", build: "vp build" },
-    dependencies: { "@adeptus/core": "file:./core.tgz", effect },
-    devDependencies: { "@adeptus/ui": "file:./ui.tgz", "@adeptus/devtools": "file:./devtools.tgz", typescript, vite, "vite-plus": devDependencies["vite-plus"], "@types/node": devDependencies["@types/node"] },
-  }))
+  `,
+  )
+  await writeFile(
+    join(project, "package.json"),
+    JSON.stringify({
+      name: "notes-consumer",
+      type: "module",
+      private: true,
+      scripts: { typecheck: "adeptus sync && tsc --noEmit", build: "vp build" },
+      dependencies: { "@adeptus/core": "file:./core.tgz", effect },
+      devDependencies: {
+        "@adeptus/ui": "file:./ui.tgz",
+        "@adeptus/devtools": "file:./devtools.tgz",
+        typescript,
+        vite,
+        "vite-plus": devDependencies["vite-plus"],
+        "@types/node": devDependencies["@types/node"],
+      },
+    }),
+  )
   const npm = (...args) => npmSync(args, { cwd: project, stdio: "inherit" })
   npm("install", "--prefer-offline", "--no-fund", "--no-audit")
   await checkTimings(project, sessions)
@@ -60,7 +75,8 @@ async function serve(check) {
   const env = { ...process.env, ...sessions, HOST: "127.0.0.1", PORT: "0" }
   delete env.ORIGIN
   const child = spawn(process.execPath, ["dist/server/start.mjs"], {
-    cwd: project, stdio: ["ignore", "pipe", "inherit"],
+    cwd: project,
+    stdio: ["ignore", "pipe", "inherit"],
     env,
   })
   const closed = once(child, "close")
@@ -91,22 +107,22 @@ async function exercise(browser, origin, javaScriptEnabled) {
     page.setDefaultTimeout(10_000)
     const errors = []
     let reads = 0
-    page.on("pageerror", error => errors.push(error.message))
-    page.on("request", request => {
+    page.on("pageerror", (error) => errors.push(error.message))
+    page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/reads/notes") reads++
     })
     const path = "/account/notes"
     const ready = () => page.locator(javaScriptEnabled ? "[data-app-ready]" : "h1").waitFor()
     // The Navigation API cancels the document navigation for enhanced forms.
     // Wait for the action's own response and DOM, not Playwright's navigation.
-    const click = async label => {
+    const click = async (label) => {
       const button = page.getByRole("button", { name: label })
-      if (javaScriptEnabled) await button.evaluate(element => element.click())
+      if (javaScriptEnabled) await button.evaluate((element) => element.click())
       else await button.click()
     }
     const submit = async (label, status = javaScriptEnabled ? 200 : 303) => {
       const [posted] = await Promise.all([
-        page.waitForResponse(response => response.request().method() === "POST"),
+        page.waitForResponse((response) => response.request().method() === "POST"),
         click(label),
       ])
       assert.equal(posted.status(), status)
@@ -146,7 +162,8 @@ async function exercise(browser, origin, javaScriptEnabled) {
     const data = await bob.request.get("/reads/notes?args=%7B%7D")
     assert.deepEqual(await data.json(), [])
     const denied = await bob.request.post(path, {
-      headers: { origin }, form: { intent: "edit", id, title: "Forbidden" },
+      headers: { origin },
+      form: { intent: "edit", id, title: "Forbidden" },
     })
     assert.equal(denied.status(), 403)
     await page.reload()
@@ -158,7 +175,10 @@ async function exercise(browser, origin, javaScriptEnabled) {
     await page.reload()
     await ready()
     assert.equal(await page.locator("h2").textContent(), "Changed note")
-    if (javaScriptEnabled) await page.evaluate(() => { window.beforeDelete = document })
+    if (javaScriptEnabled)
+      await page.evaluate(() => {
+        window.beforeDelete = document
+      })
     await submit("Delete")
     await page.waitForURL(path + "?deleted=1", { waitUntil: "commit" })
     await page.waitForFunction(() => document.querySelector("h1") && !document.querySelector("h2"))
@@ -178,7 +198,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch()
     try {
-      await serve(async origin => {
+      await serve(async (origin) => {
         await checkProduction(origin)
         const guest = await fetch(origin + "/reads/notes?args=%7B%7D")
         assert.equal(guest.status, 401)

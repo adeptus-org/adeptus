@@ -31,32 +31,34 @@ const renderModes = {
   error: "Error",
 } satisfies Record<ChannelProtocol.PickedRegionInfo["override"], string>
 
-const renderStateControl = (
-  ui: TemplateUI,
-  selection: SelectionShape,
-  key: string,
-  label: string,
-) => ui.option(Option.fromUndefinedOr(selection.renderStateControls.get(key)), (handle) => {
-  // Each row follows only its own handle, even when multiple regions coexist.
-  const RenderState = Page.component(
-    { uses: {}, follows: () => ({ tick: handle.tick }) },
-    (_props: {}, _services, view) => {
-      const current = handle.instance.api.getValue() ?? "live"
-      return SegmentedControl.Root(
-        view,
-        handle,
-        { attrs: { class: "rs-seg", "aria-label": label, "data-state": current } },
-        SegmentedControl.Indicator(view, handle, { attrs: { class: "thumb" } }),
-        ...Object.entries(renderModes).map(([mode, title]) =>
-          SegmentedControl.Item(view, handle, {
-            slotProps: { value: mode },
-            attrs: { class: Bool.match(current === mode, { onTrue: () => `on-${mode}`, onFalse: () => "" }) },
-          }, title)),
-      )
-    },
-  )
-  return RenderState(ui, {})
-})
+const renderStateControl = (ui: TemplateUI, selection: SelectionShape, key: string, label: string) =>
+  ui.option(Option.fromUndefinedOr(selection.renderStateControls.get(key)), (handle) => {
+    // Each row follows only its own handle, even when multiple regions coexist.
+    const RenderState = Page.component(
+      { uses: {}, follows: () => ({ tick: handle.tick }) },
+      (_props: {}, _services, view) => {
+        const current = handle.instance.api.getValue() ?? "live"
+        return SegmentedControl.Root(
+          view,
+          handle,
+          { attrs: { class: "rs-seg", "aria-label": label, "data-state": current } },
+          SegmentedControl.Indicator(view, handle, { attrs: { class: "thumb" } }),
+          ...Object.entries(renderModes).map(([mode, title]) =>
+            SegmentedControl.Item(
+              view,
+              handle,
+              {
+                slotProps: { value: mode },
+                attrs: { class: Bool.match(current === mode, { onTrue: () => `on-${mode}`, onFalse: () => "" }) },
+              },
+              title,
+            ),
+          ),
+        )
+      },
+    )
+    return RenderState(ui, {})
+  })
 
 const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined): CauseViewActions =>
   Option.match(Option.fromUndefinedOr(key), {
@@ -64,9 +66,16 @@ const causeActions = ({ controls }: DevtoolsStoreShape, key: string | undefined)
     onSome: (key) => ({
       key,
       onRetry: () => controls.command({ _tag: "Invalidate", keys: [key] }),
-      onFailNext: Option.getOrUndefined(Option.liftPredicate((reason: string) => controls.command({
-        _tag: "SetChaosRule", rule: { id: `fail-${key}`, target: "loader", match: key, fail: reason, enabled: true },
-      }), () => drives(controls))),
+      onFailNext: Option.getOrUndefined(
+        Option.liftPredicate(
+          (reason: string) =>
+            controls.command({
+              _tag: "SetChaosRule",
+              rule: { id: `fail-${key}`, target: "loader", match: key, fail: reason, enabled: true },
+            }),
+          () => drives(controls),
+        ),
+      ),
     }),
   })
 
@@ -80,11 +89,17 @@ const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
   )
   const pairs: ReadonlyArray<readonly [string, string]> = [
     ["event", event?._tag ?? entry.row.tag],
-    ...Arr.fromNullishOr(entry.key).filter(Str.isNonEmpty).map((value) => ["key", value] as const),
-    ...Arr.fromNullishOr(entry.route).filter(Str.isNonEmpty).map((value) => ["route", value] as const),
+    ...Arr.fromNullishOr(entry.key)
+      .filter(Str.isNonEmpty)
+      .map((value) => ["key", value] as const),
+    ...Arr.fromNullishOr(entry.route)
+      .filter(Str.isNonEmpty)
+      .map((value) => ["route", value] as const),
     ...Arr.fromNullishOr(entry.row.millis).map((ms) => [duration, `${ms}ms`] as const),
     ...Option.toArray(raw).flatMap(measurementFields),
-    ...Arr.fromNullishOr(entry.causedBySeq).filter(Predicate.isTruthy).map((seq) => ["cause", `after #${seq}`] as const),
+    ...Arr.fromNullishOr(entry.causedBySeq)
+      .filter(Predicate.isTruthy)
+      .map((seq) => ["cause", `after #${seq}`] as const),
   ]
   return ui.fragment(
     ui.when(wide, () =>
@@ -94,8 +109,11 @@ const eventSummary = (ui: TemplateUI, entry: TimelineEntry, wide: boolean) => {
         ui.el("span", { class: "ev-stripe", style: `background:${colorOf(entry.row.kind)}` }),
         ui.el("span", { class: "cache-key" }, entry.row.title),
         ui.el("span", { class: `tag-pill ${entry.row.tone}` }, entry.row.tag),
-      )),
-    ui.option(Option.flatMapNullishOr(raw, measurementScope), (scope) => ui.el("p", { class: "measurement-scope" }, scope)),
+      ),
+    ),
+    ui.option(Option.flatMapNullishOr(raw, measurementScope), (scope) =>
+      ui.el("p", { class: "measurement-scope" }, scope),
+    ),
     ui.el(
       "div",
       { class: "kv-grid" },
@@ -120,8 +138,10 @@ const stateDiff = (ui: TemplateUI, store: DevtoolsStoreShape, seq: number) => {
           ui.el("span", { class: "diff-val-old" }, JSON.stringify(d.before) ?? "∅"),
           ui.el("span", {}, "→"),
           ui.el("span", { class: "diff-val-new" }, JSON.stringify(d.after) ?? "∅"),
-        )),
-    ))
+        ),
+      ),
+    ),
+  )
 }
 
 const renderEventDetailBody = (
@@ -143,7 +163,9 @@ const renderEventDetailBody = (
       collapseLong: server !== undefined,
     })),
     Match.when({ _tag: "RenderPhaseRecorded", phase: "dom-patch" }, (event) => ({
-      className: `${base} draw-detail`, summary: drawDetail(ui, event), collapseLong: true,
+      className: `${base} draw-detail`,
+      summary: drawDetail(ui, event),
+      collapseLong: true,
     })),
     Match.orElse(() => ({ className: base, summary: eventSummary(ui, entry, wide), collapseLong: false })),
   )
@@ -155,7 +177,10 @@ const renderEventDetailBody = (
     detail.summary,
     eventActions(ui, store, timeline, entry, entries),
     ui.when(causeEntries.length > 0, () => causeView(ui, causeEntries, causeActions(store, entry.key))),
-    ui.option(Option.filter(seq, () => wide), (n) => stateDiff(ui, store, n)),
+    ui.option(
+      Option.filter(seq, () => wide),
+      (n) => stateDiff(ui, store, n),
+    ),
     ui.el(
       "div",
       { class: "ev-actions", style: "margin-top:8px" },
@@ -173,22 +198,29 @@ const renderEventDetailBody = (
             },
           },
           Bool.match(wide, { onTrue: () => `Travel to #${n}`, onFalse: () => "Travel here" }),
-        )),
-      ui.option(Option.filter(Option.fromUndefinedOr(entry.key), () => store.controls.runId === undefined), (key) =>
-        ui.el(
-          "button",
-          {
-            class: "btn-ghost",
-            type: "button",
-            on: {
-              click: (e) => {
-                e.stopPropagation()
-                return Effect.when(Effect.sync(() => store.controls.command({ _tag: "Invalidate", keys: [key] })), Effect.succeed(Str.isNonEmpty(key)))
+        ),
+      ),
+      ui.option(
+        Option.filter(Option.fromUndefinedOr(entry.key), () => store.controls.runId === undefined),
+        (key) =>
+          ui.el(
+            "button",
+            {
+              class: "btn-ghost",
+              type: "button",
+              on: {
+                click: (e) => {
+                  e.stopPropagation()
+                  return Effect.when(
+                    Effect.sync(() => store.controls.command({ _tag: "Invalidate", keys: [key] })),
+                    Effect.succeed(Str.isNonEmpty(key)),
+                  )
+                },
               },
             },
-          },
-          "Invalidate",
-        )),
+            "Invalidate",
+          ),
+      ),
     ),
     jsonTreeView(ui, entry.raw, "Event payload", detail.collapseLong),
   )
@@ -227,20 +259,29 @@ const fieldEditor = (ui: TemplateUI, key: string, value: unknown, commit: (next:
         ui.el("span", { "data-slot": "thumb" }),
       ),
     })),
-    Match.when(Match.string, (text) => Match.value(text).pipe(
-      Match.when(Str.startsWith("[Function"), () => ({ type: "fn", control: ui.el("span", { class: "prop-ro" }, text) })),
-      Match.orElse(() => ({
-        type: label(Bool.match(text.length > 40, { onTrue: () => "text", onFalse: () => "string" })),
-        control: ui.el("input", {
-          class: "prop-in", type: "text", value: text,
-          on: { keydown: blurOnEnter, blur: onBlur((raw) => Option.liftPredicate(raw, (next) => next !== text)) },
-        }),
-      })),
-    )),
+    Match.when(Match.string, (text) =>
+      Match.value(text).pipe(
+        Match.when(Str.startsWith("[Function"), () => ({
+          type: "fn",
+          control: ui.el("span", { class: "prop-ro" }, text),
+        })),
+        Match.orElse(() => ({
+          type: label(Bool.match(text.length > 40, { onTrue: () => "text", onFalse: () => "string" })),
+          control: ui.el("input", {
+            class: "prop-in",
+            type: "text",
+            value: text,
+            on: { keydown: blurOnEnter, blur: onBlur((raw) => Option.liftPredicate(raw, (next) => next !== text)) },
+          }),
+        })),
+      ),
+    ),
     Match.when(Match.number, (n) => ({
       type: label("number"),
       control: ui.el("input", {
-        class: "prop-in num", type: "number", value: String(n),
+        class: "prop-in num",
+        type: "number",
+        value: String(n),
         on: {
           keydown: blurOnEnter,
           blur: onBlur((raw) => Option.liftPredicate(Number(raw), (next) => !Number.isNaN(next) && next !== n)),
@@ -248,13 +289,16 @@ const fieldEditor = (ui: TemplateUI, key: string, value: unknown, commit: (next:
       }),
     })),
     Match.orElse((data) => ({
-      type: label(Match.value(data).pipe(
-        Match.when(Arr.isArray, () => "array"),
-        Match.when(null, () => "null"),
-        Match.orElse(() => "json"),
-      )),
+      type: label(
+        Match.value(data).pipe(
+          Match.when(Arr.isArray, () => "array"),
+          Match.when(null, () => "null"),
+          Match.orElse(() => "json"),
+        ),
+      ),
       control: ui.el("input", {
-        class: "prop-in", value: JSON.stringify(data),
+        class: "prop-in",
+        value: JSON.stringify(data),
         on: { keydown: blurOnEnter, blur: onBlur(parseJson) },
       }),
     })),
@@ -268,80 +312,85 @@ const renderDataTable = (
   original: unknown,
   onCommitField: (key: string, nextVal: unknown, current: Record<string, unknown>) => void,
   onResetAll?: () => void,
-): Child<never, never> => ui.option(Option.liftPredicate(value, Predicate.isObject), (obj) => {
-  const base = Option.liftPredicate(original, Predicate.isObject)
-  const rows = Object.entries(obj).map(([key, field]) => ({
-    key,
-    field,
-    edited: Option.filter(base, (prior) => JSON.stringify(prior[key]) !== JSON.stringify(field)),
-  }))
-  const editedCount = rows.filter((row) => Option.isSome(row.edited)).length
-  return ui.when(rows.length > 0, () =>
-    ui.el(
-      "div",
-      { class: "xray-sec" },
+): Child<never, never> =>
+  ui.option(Option.liftPredicate(value, Predicate.isObject), (obj) => {
+    const base = Option.liftPredicate(original, Predicate.isObject)
+    const rows = Object.entries(obj).map(([key, field]) => ({
+      key,
+      field,
+      edited: Option.filter(base, (prior) => JSON.stringify(prior[key]) !== JSON.stringify(field)),
+    }))
+    const editedCount = rows.filter((row) => Option.isSome(row.edited)).length
+    return ui.when(rows.length > 0, () =>
       ui.el(
         "div",
-        { class: "xray-sec-head" },
-        ui.el("span", { class: "xray-sec-title" }, title),
-        ui.when(editedCount > 0 && onResetAll !== undefined, () =>
-          ui.fragment(
-            ui.el("span", { class: "xray-sec-sub", style: "color:var(--warn)" }, `● ${editedCount} edited`),
-            ui.el(
-              "button",
-              { class: "btn-ghost", type: "button", style: "padding:2px 7px", on: { click: () => onResetAll?.() } },
-              "Reset",
+        { class: "xray-sec" },
+        ui.el(
+          "div",
+          { class: "xray-sec-head" },
+          ui.el("span", { class: "xray-sec-title" }, title),
+          ui.when(editedCount > 0 && onResetAll !== undefined, () =>
+            ui.fragment(
+              ui.el("span", { class: "xray-sec-sub", style: "color:var(--warn)" }, `● ${editedCount} edited`),
+              ui.el(
+                "button",
+                { class: "btn-ghost", type: "button", style: "padding:2px 7px", on: { click: () => onResetAll?.() } },
+                "Reset",
+              ),
             ),
-          )),
+          ),
+        ),
+        ui.el(
+          "div",
+          { class: "data-table" },
+          ...rows.map(({ key, field, edited }) => {
+            const commit = (next: unknown) => onCommitField(key, next, obj)
+            const editor = fieldEditor(ui, key, field, commit)
+            const isEdited = Option.isSome(edited)
+            return ui.el(
+              "div",
+              { class: Bool.match(isEdited, { onTrue: () => "data-row edited", onFalse: () => "data-row" }) },
+              ui.el(
+                "span",
+                { class: "data-k" },
+                ui.when(isEdited, () => ui.el("span", { class: "ed-dot" })),
+                key,
+              ),
+              editor.control,
+              ui.el(
+                "span",
+                { class: "data-type" },
+                editor.type,
+                ui.option(edited, (prior) =>
+                  ui.el(
+                    "button",
+                    {
+                      class: "data-undo",
+                      type: "button",
+                      title: `Revert ${key}`,
+                      on: { click: () => commit(prior[key]) },
+                    },
+                    "↶",
+                  ),
+                ),
+              ),
+            )
+          }),
+        ),
       ),
-      ui.el(
-        "div",
-        { class: "data-table" },
-        ...rows.map(({ key, field, edited }) => {
-          const commit = (next: unknown) => onCommitField(key, next, obj)
-          const editor = fieldEditor(ui, key, field, commit)
-          const isEdited = Option.isSome(edited)
-          return ui.el(
-            "div",
-            { class: Bool.match(isEdited, { onTrue: () => "data-row edited", onFalse: () => "data-row" }) },
-            ui.el(
-              "span",
-              { class: "data-k" },
-              ui.when(isEdited, () => ui.el("span", { class: "ed-dot" })),
-              key,
-            ),
-            editor.control,
-            ui.el(
-              "span",
-              { class: "data-type" },
-              editor.type,
-              ui.option(edited, (prior) =>
-                ui.el(
-                  "button",
-                  {
-                    class: "data-undo",
-                    type: "button",
-                    title: `Revert ${key}`,
-                    on: { click: () => commit(prior[key]) },
-                  },
-                  "↶",
-                )),
-            ),
-          )
-        }),
-      ),
-    ))
-})
+    )
+  })
 
 const renderTone = (
   override: ChannelProtocol.PickedRegionInfo["override"],
   live: ChannelProtocol.PickedRegionInfo["realState"] = "Ready",
-) => Match.value(override).pipe(
-  Match.when("error", () => "bad"),
-  Match.when("loading", () => "warn"),
-  Match.when("live", () => ({ Failed: "bad", Loading: "warn", Ready: "good" })[live]),
-  Match.exhaustive,
-)
+) =>
+  Match.value(override).pipe(
+    Match.when("error", () => "bad"),
+    Match.when("loading", () => "warn"),
+    Match.when("live", () => ({ Failed: "bad", Loading: "warn", Ready: "good" })[live]),
+    Match.exhaustive,
+  )
 
 const chaosControls = (
   ui: TemplateUI,
@@ -349,23 +398,38 @@ const chaosControls = (
   source: ChannelProtocol.PickedLevelSource,
   rules: ReadonlyArray<Inspector.ChaosRule>,
 ) => {
-  const applicable = rules.filter((rule) => rule.enabled !== false && rule.target === "loader" &&
-    (rule.match === source.routeId || rule.match === source.key))
+  const applicable = rules.filter(
+    (rule) =>
+      rule.enabled !== false &&
+      rule.target === "loader" &&
+      (rule.match === source.routeId || rule.match === source.key),
+  )
   const actions = [
     {
-      name: "hold", icon: "pause", label: "Hold", preset: { hold: true },
+      name: "hold",
+      icon: "pause",
+      label: "Hold",
+      preset: { hold: true },
       active: Arr.findFirst(applicable, (rule) => rule.hold === true),
       armed: () => ({ class: "btn-warn", label: "✓ Hold" }),
     },
     {
-      name: "delay", icon: "clock", label: "+1.5s", preset: { delayMillis: 1500 },
+      name: "delay",
+      icon: "clock",
+      label: "+1.5s",
+      preset: { delayMillis: 1500 },
       active: Arr.findFirst(applicable, (rule) => (rule.delayMillis ?? 0) > 0),
       armed: (rule: Inspector.ChaosRule) => ({
-        class: "btn-ghost", style: "border-color:var(--accent);color:var(--accent)", label: `✓ +${rule.delayMillis}ms`,
+        class: "btn-ghost",
+        style: "border-color:var(--accent);color:var(--accent)",
+        label: `✓ +${rule.delayMillis}ms`,
       }),
     },
     {
-      name: "fail", icon: "bolt", label: "Fail", preset: { fail: "xray-fault" },
+      name: "fail",
+      icon: "bolt",
+      label: "Fail",
+      preset: { fail: "xray-fault" },
       active: Arr.findFirst(applicable, (rule) => rule.fail !== undefined),
       armed: () => ({ class: "btn-danger", label: "✓ Fail" }),
     },
@@ -374,20 +438,33 @@ const chaosControls = (
   return {
     armed: actions.some((action) => Option.isSome(action.active)),
     buttons: ui.when(drives(controls), () =>
-      ui.fragment(...actions.map((action) => {
-        const { label, click, ...attrs } = Option.match(action.active, {
-          onSome: (rule) => ({ ...action.armed(rule), click: () => controls.command({ _tag: "RemoveChaosRule", id: rule.id }) }),
-          onNone: () => ({
-            class: "btn-ghost",
-            label: action.label,
-            click: () => controls.command({
-              _tag: "SetChaosRule",
-              rule: { id: `${action.name}-${source.key}`, target: "loader", match: source.key, enabled: true, ...action.preset },
+      ui.fragment(
+        ...actions.map((action) => {
+          const { label, click, ...attrs } = Option.match(action.active, {
+            onSome: (rule) => ({
+              ...action.armed(rule),
+              click: () => controls.command({ _tag: "RemoveChaosRule", id: rule.id }),
             }),
-          }),
-        })
-        return ui.el("button", { ...attrs, type: "button", on: { click } }, svgIcon(ui, action.icon, 12), label)
-      }))),
+            onNone: () => ({
+              class: "btn-ghost",
+              label: action.label,
+              click: () =>
+                controls.command({
+                  _tag: "SetChaosRule",
+                  rule: {
+                    id: `${action.name}-${source.key}`,
+                    target: "loader",
+                    match: source.key,
+                    enabled: true,
+                    ...action.preset,
+                  },
+                }),
+            }),
+          })
+          return ui.el("button", { ...attrs, type: "button", on: { click } }, svgIcon(ui, action.icon, 12), label)
+        }),
+      ),
+    ),
   }
 }
 
@@ -408,10 +485,8 @@ const renderElementBody = (
   // layout's component must never point at the inner page's cache entry.
   const source = Option.match(Option.fromUndefinedOr(selected), {
     onNone: () => Option.some(info),
-    onSome: (ancestor) => Arr.findLast(
-      ancestors.slice(0, ancestors.indexOf(ancestor) + 1),
-      node => Option.fromUndefinedOr(node.source),
-    ),
+    onSome: (ancestor) =>
+      Arr.findLast(ancestors.slice(0, ancestors.indexOf(ancestor) + 1), (node) => Option.fromUndefinedOr(node.source)),
   })
   const screen = Option.filter(Option.fromUndefinedOr(info.screen), () => selected?.ownsScreen === true)
   const nodeRegions = selected?.regions ?? info.regions ?? Arr.fromNullishOr(info.region)
@@ -433,8 +508,13 @@ const renderElementBody = (
           ui.el("span", { class: "xray-sec-sub" }, s.routeId),
           ui.when(s.stale === true, () => ui.el("span", { class: "span-chip warn" }, "● stale")),
           ui.when(s.stale === false, () =>
-            ui.el("span", { class: "span-chip good" }, "● fresh",
-              ui.option(Option.fromUndefinedOr(s.freshLeftMillis), (ms) => ui.text(` ${formatMs(ms)}`)))),
+            ui.el(
+              "span",
+              { class: "span-chip good" },
+              "● fresh",
+              ui.option(Option.fromUndefinedOr(s.freshLeftMillis), (ms) => ui.text(` ${formatMs(ms)}`)),
+            ),
+          ),
         ),
         ui.el(
           "div",
@@ -455,7 +535,8 @@ const renderElementBody = (
                 `${ms}ms on the ${s.lastLoadOrigin ?? "client"}`,
                 ui.option(Option.fromUndefinedOr(s.lastLoadSeq), (seq) => ui.text(` · #${seq}`)),
               ),
-            )),
+            ),
+          ),
           ui.when(shortSvcs.length > 0, () =>
             ui.fragment(
               ui.el("span", { class: "kv-k" }, "services"),
@@ -465,12 +546,15 @@ const renderElementBody = (
                 ...shortSvcs.slice(0, 3).map((svc) => ui.el("span", { class: "span-chip" }, svc)),
                 ui.when(shortSvcs.length > 3, () => ui.el("span", { class: "span-chip" }, `+${shortSvcs.length - 3}`)),
               ),
-            )),
+            ),
+          ),
         ),
       )
     }),
-    ui.option(Option.flatMapNullishOr(component, (cmp) => cmp.identity), identity =>
-      mountIdentity(ui, selected?.label ?? info.selector, identity)),
+    ui.option(
+      Option.flatMapNullishOr(component, (cmp) => cmp.identity),
+      (identity) => mountIdentity(ui, selected?.label ?? info.selector, identity),
+    ),
     // 4. Render state belongs to the selected screen and its own stream regions.
     ui.when(Option.isSome(screen) || nodeRegions.length > 0, () =>
       ui.el(
@@ -501,31 +585,50 @@ const renderElementBody = (
             ui.el("span", { class: `rs-dot ${dotTone}` }),
             ui.el("span", { class: "rs-name" }, reg.name),
             ui.when(reg.hidden === true, () =>
-              ui.el("span", { class: "anc-kind", title: "Hidden in the DOM (e.g. inactive tab or display: none)" }, "hidden")),
+              ui.el(
+                "span",
+                { class: "anc-kind", title: "Hidden in the DOM (e.g. inactive tab or display: none)" },
+                "hidden",
+              ),
+            ),
             renderStateControl(ui, selection, `region:${reg.handleId}`, `${reg.name} render state`),
           )
         }),
-      )),
+      ),
+    ),
     // 5. DATA (for selected Template)
     ui.option(Option.fromUndefinedOr(selected?.template), (tpl) =>
       renderDataTable(
-        ui, `Data · ${tpl.routeId}`, tpl.data, tpl.originalData,
-        (key, next, data) => store.controls.command({ _tag: "SetTemplateData", handleId: tpl.handleId, data: { ...data, [key]: next } }),
+        ui,
+        `Data · ${tpl.routeId}`,
+        tpl.data,
+        tpl.originalData,
+        (key, next, data) =>
+          store.controls.command({ _tag: "SetTemplateData", handleId: tpl.handleId, data: { ...data, [key]: next } }),
         () => store.controls.command({ _tag: "ResetTemplateData", handleId: tpl.handleId }),
-      )),
+      ),
+    ),
     // 6. PROPS / FOLLOWS (for selected Component)
     ui.option(component, (cmp) =>
       ui.fragment(
         renderDataTable(
-          ui, "Props", cmp.props, cmp.originalProps,
-          (key, next, props) => store.controls.command({ _tag: "SetComponentProps", handleId: cmp.handleId, props: { ...props, [key]: next } }),
+          ui,
+          "Props",
+          cmp.props,
+          cmp.originalProps,
+          (key, next, props) =>
+            store.controls.command({
+              _tag: "SetComponentProps",
+              handleId: cmp.handleId,
+              props: { ...props, [key]: next },
+            }),
           () => store.controls.command({ _tag: "ResetComponentProps", handleId: cmp.handleId }),
         ),
-        renderDataTable(
-          ui, "Refs · SubscriptionRef", cmp.follows, null,
-          (key, next) => store.controls.command({ _tag: "SetComponentFollow", handleId: cmp.handleId, name: key, value: next }),
+        renderDataTable(ui, "Refs · SubscriptionRef", cmp.follows, null, (key, next) =>
+          store.controls.command({ _tag: "SetComponentFollow", handleId: cmp.handleId, name: key, value: next }),
         ),
-      )),
+      ),
+    ),
     // 7. ELEMENT REF
     ui.option(Option.fromUndefinedOr(info.ref), (refInfo) => {
       const status = Bool.match(refInfo.active, {
@@ -552,7 +655,8 @@ const renderElementBody = (
           ),
         ),
         ui.when(refInfo.capture !== undefined, () =>
-          ui.el("span", { class: "prop-ro" }, `capture: ${JSON.stringify(refInfo.capture)}`)),
+          ui.el("span", { class: "prop-ro" }, `capture: ${JSON.stringify(refInfo.capture)}`),
+        ),
       )
     }),
     // 8. Footer Action Bar
@@ -564,7 +668,11 @@ const renderElementBody = (
           { class: "xray-footer" },
           ui.el(
             "button",
-            { class: "btn-ghost", type: "button", on: { click: () => store.controls.command({ _tag: "Invalidate", keys: [s.key] }) } },
+            {
+              class: "btn-ghost",
+              type: "button",
+              on: { click: () => store.controls.command({ _tag: "Invalidate", keys: [s.key] }) },
+            },
             svgIcon(ui, "refresh", 12),
             "Invalidate",
           ),
@@ -580,7 +688,8 @@ const renderElementBody = (
               },
               svgIcon(ui, "history", 12),
               `#${s.lastLoadSeq}`,
-            )),
+            ),
+          ),
         ),
         ui.when(chaos.armed, () =>
           ui.el(
@@ -597,7 +706,8 @@ const renderElementBody = (
               },
               "Trigger now",
             ),
-          )),
+          ),
+        ),
       )
     }),
   )
@@ -623,7 +733,8 @@ const renderElementBody = (
             on: { click: () => selection.setPicked(null) },
           },
           svgIcon(ui, "close", 13),
-        )),
+        ),
+      ),
     ),
     ui.option(Option.fromUndefinedOr(selected), (node) => AncestorTree(ui, { ancestors, selected: node })),
     details,
@@ -635,28 +746,42 @@ export const InspectedEvent = Page.component(
   {
     uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, overhead: Overhead },
     follows: ({ timeline, index }) => ({
-      selectedEntry: timeline.selectedEntry, recording: index.state, navigationEntry: timeline.navigationEntry,
+      selectedEntry: timeline.selectedEntry,
+      recording: index.state,
+      navigationEntry: timeline.navigationEntry,
       diffRevision: timeline.diffRevision,
     }),
   },
-  ({ label }: { label?: boolean }, { store, timeline, overhead }, ui, { selectedEntry, recording, navigationEntry }) => {
+  (
+    { label }: { label?: boolean },
+    { store, timeline, overhead },
+    ui,
+    { selectedEntry, recording, navigationEntry },
+  ) => {
     overhead.redrawing()
     const entries = recording.rows
     const target = Bool.match(store.mainTabs.instance.api.getValue() === "navigation", {
       onFalse: () => selectedEntry ?? entries.at(-1),
       onTrue: () => {
         const { current } = navigationGroups(recording.groups.all(), navigationEntry)
-        return current?.group.items.find(e => e === selectedEntry) ?? current?.end ?? current?.start
+        return current?.group.items.find((e) => e === selectedEntry) ?? current?.end ?? current?.start
       },
     })
     return Bool.match(label === true, {
-      onTrue: () => ui.el("span", {}, Option.match(Option.fromUndefinedOr(target?.journalSeq), {
-        onNone: () => "Event", onSome: (seq) => `Event #${seq}`,
-      })),
-      onFalse: () => Option.match(Option.fromUndefinedOr(target), {
-        onSome: (entry) => renderEventDetailBody(ui, store, timeline, entry, true, entries),
-        onNone: () => ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
-      }),
+      onTrue: () =>
+        ui.el(
+          "span",
+          {},
+          Option.match(Option.fromUndefinedOr(target?.journalSeq), {
+            onNone: () => "Event",
+            onSome: (seq) => `Event #${seq}`,
+          }),
+        ),
+      onFalse: () =>
+        Option.match(Option.fromUndefinedOr(target), {
+          onSome: (entry) => renderEventDetailBody(ui, store, timeline, entry, true, entries),
+          onNone: () => ui.el("div", { class: "empty" }, "Select an event to inspect timing, state diff, and data."),
+        }),
     })
   },
 )
@@ -673,8 +798,18 @@ export const RightInspectorPane = Page.component(
   (_props: {}, { store, selection }, ui, { picked }) => {
     const activeTab = store.inspectorTabs.instance.api.getValue() ?? "element"
     const tabs = [
-      { value: "element", icon: "target", title: () => "Element", content: () => InspectedElement(ui, { inPane: true }) },
-      { value: "event", icon: "code", title: () => InspectedEvent(ui, { label: true }), content: () => InspectedEvent(ui, {}) },
+      {
+        value: "element",
+        icon: "target",
+        title: () => "Element",
+        content: () => InspectedElement(ui, { inPane: true }),
+      },
+      {
+        value: "event",
+        icon: "code",
+        title: () => InspectedEvent(ui, { label: true }),
+        content: () => InspectedEvent(ui, {}),
+      },
     ] as const
     return ui.el(
       "aside",
@@ -699,11 +834,17 @@ export const RightInspectorPane = Page.component(
                     store.inspectorTabs,
                     {
                       slotProps: { value },
-                      attrs: { class: Bool.match(activeTab === value, { onTrue: () => "insp-tab on", onFalse: () => "insp-tab" }) },
+                      attrs: {
+                        class: Bool.match(activeTab === value, {
+                          onTrue: () => "insp-tab on",
+                          onFalse: () => "insp-tab",
+                        }),
+                      },
                     },
                     svgIcon(ui, icon, 13),
                     title(),
-                  )),
+                  ),
+                ),
                 Tabs.Indicator(ui, store.inspectorTabs, { attrs: { class: "tab-ink" } }),
               ),
               ui.el(
@@ -732,15 +873,12 @@ export const RightInspectorPane = Page.component(
                       ui,
                       store.inspectorScroll,
                       { attrs: { class: "ui-scroll-viewport" } },
-                      ScrollArea.Content(
-                        ui,
-                        store.inspectorScroll,
-                        {},
-                        content(),
-                      ),
+                      ScrollArea.Content(ui, store.inspectorScroll, {}, content()),
                     ),
-                  )),
-              )),
+                  ),
+                ),
+              ),
+            ),
           ),
       }),
     )

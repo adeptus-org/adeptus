@@ -35,7 +35,11 @@ export const answers = (recording: Recording): Layer.Layer<never> =>
 export interface Driven {
   readonly navigate: (href: string, history: "push" | "replace") => Effect.Effect<unknown, unknown>
   readonly traverse: (href: string) => Effect.Effect<unknown, unknown>
-  readonly submit: (href: string, intent: string, fields: Readonly<Record<string, string>>) => Effect.Effect<unknown, unknown>
+  readonly submit: (
+    href: string,
+    intent: string,
+    fields: Readonly<Record<string, string>>,
+  ) => Effect.Effect<unknown, unknown>
 }
 
 /** Sends each input of the recording at its time, counted from the recording's start
@@ -45,18 +49,20 @@ export interface Driven {
  * @category Testing
  */
 export const drive = (recording: Recording, router: Driven, settle = 1_000): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const origin = recording.events[0]?.at ?? 0
     const started = yield* Clock.currentTimeMillis
     const send = (input: Input) =>
       Effect.andThen(
-        Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.sleep(Math.max(0, input.at - origin - (now - started)))),
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          Effect.sleep(Math.max(0, input.at - origin - (now - started))),
+        ),
         Effect.ignore(
           input._tag === "Navigate"
             ? router.navigate(input.href, input.history)
             : input._tag === "Traverse"
-            ? router.traverse(input.href)
-            : router.submit(input.href, input.intent, input.fields),
+              ? router.traverse(input.href)
+              : router.submit(input.href, input.intent, input.fields),
         ),
       )
     for (const input of inputsOf(recording)) {
