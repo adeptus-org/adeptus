@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Context, Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Journal, NavigationId, Query, Route, Router } from "../../src"
@@ -15,7 +15,7 @@ import { ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
 import { layerMemory, testCache } from "../support/defaults"
 import { headless } from "../support/headless"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
 const inspector = RouterInspector.of({
@@ -195,7 +195,7 @@ it("attributes SSR startup and the next cached navigation without changing the r
             Layer.provide(Layer.merge(headless, capture(events))),
           ),
         )
-        const router = Context.get(runtime, app.router)
+        const router = routerIn(runtime, app.router)
         yield* router.firstScreen
         yield* router.navigate("/?tab=daily")
         const phases = events.filter((e) => e._tag === "RouterPhaseRecorded")

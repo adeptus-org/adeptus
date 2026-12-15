@@ -11,7 +11,7 @@ import type { Loads } from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import { SessionIdentity } from "../core/Session"
 import type { ServerPayload } from "../core/ServerPayload"
-import { Router } from "../core/router/Router"
+import { facesOf, Router, type Faces } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
 import { InvalidRoutes } from "../core/errors"
 import { defectsOf } from "./DevDefects"
@@ -293,7 +293,8 @@ const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<Any
 
 /**
  * The app's router, built and drawn on its platform: a scoped Layer of its router's
- * own service, which whoever needs it asks for (`yield* Shop`). Built, the outlet is
+ * own service, which whoever needs it asks for (`yield* Shop`), and of its renderer's
+ * and its host's faces (`Shop.Drawing`, `Shop.FirstScreen`). Built, the outlet is
  * in `root` and the router hears every navigation (the first screen may still be
  * loading). Its scope closed, the outlet is taken out of the document, and every
  * listener and fiber stops. It needs the history (`Navigation`), the store (`Store`)
@@ -325,7 +326,7 @@ const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<Any
 const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: Options<Routes>,
-): Layer.Layer<Self | HotPages, MountError, Platform | SessionIdentity | Services | PR> =>
+): Layer.Layer<Faces<Self> | HotPages, MountError, Platform | SessionIdentity | Services | PR> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const dom = yield* Dom
@@ -467,7 +468,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           ),
         )
       }
-      return Context.make(app.router, router).pipe(Context.add(HotPages, { replace }))
+      return facesOf(app.router, app.router, router).pipe(Context.add(HotPages, { replace }))
     }).pipe(Effect.withSpan("WebRouter.build")),
   )
 
@@ -521,7 +522,7 @@ export const WebRouter = {
 }
 
 export declare namespace WebRouter {
-  /** The router service of an app: `WebRouter.Of<typeof app>`.
+  /** The router service of an app, its `Navigator`: `WebRouter.Of<typeof app>`.
    *
    * @since 0.1.0
    * @category Hosting

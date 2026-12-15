@@ -2,7 +2,7 @@ import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
 import type { AnyRoute, IdOf, AsLayout, GivenAt, RouteTree } from "../core/route/Route"
 import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
-import type { RouterOf, ServiceClass } from "../core/router/Router"
+import type { NavigatorOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
 import { pagesRegistry } from "../screen/view/ViewRegistry"
 import type { PagesOf, Views, ViewTools } from "./DomView"
@@ -106,10 +106,11 @@ export interface Definition<
 > {
   readonly _tag: "WebRouterDefinition"
   /** Its router: what the client's Layer builds, and whoever needs it asks for
-   * (`yield* app.router`). Its `layer` is the router on its own, without pages or a
-   * DOM: what a test of navigation provides, over `layerMemory`. */
-  readonly router: Context.Service<Self, RouterOf<Routes, Services, Reads, Layouts>> &
-    Pick<ServiceClass<Self, string, Routes, Services, Reads, Layouts>, "layer">
+   * (`yield* app.router`, its `Navigator`). Its `Drawing` and `FirstScreen` are the
+   * keys of the faces a renderer and a host use. Its `layer` is the router on its own,
+   * without pages or a DOM: what a test of navigation provides, over `layerMemory`. */
+  readonly router: Context.Service<Self, NavigatorOf<Routes, Services, Reads, Layouts>> &
+    Pick<ServiceClass<Self, string, Routes, Services, Reads, Layouts>, "layer" | "Drawing" | "FirstScreen">
   /** Its routes, each at its path: what the router matches and links with. */
   readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */

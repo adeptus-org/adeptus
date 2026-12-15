@@ -5,7 +5,7 @@ import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
 import { Views } from "../../src/web/advanced"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -102,7 +102,7 @@ it("keeps a fragment frame's subscriptions through Loading → Ready and ends th
           ),
           scope,
         )
-        const router = yield* site.router.pipe(Effect.provide(built))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(built))
         expect(router.snapshot().screen._tag).toBe("Loading")
         yield* Deferred.succeed(loaded, undefined)
         yield* Effect.promise(() => ready.promise)

@@ -427,10 +427,16 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
     { root: "#view" },
   )
 
-  // The service is the router's own class, typed by its tree: no page is imported.
+  // The service is the router's own class, typed by its tree: no page is imported. It
+  // gives app code's face alone: what a renderer draws from is a key of its own.
   const program = Effect.gen(function* () {
     const router = yield* App
-    const screen = router.snapshot().screen
+    // @ts-expect-error The router's service is its Navigator: no snapshot, no subscribe.
+    router.snapshot
+    // @ts-expect-error Nor the first screen a host waits on.
+    router.firstScreen
+    yield* (yield* App.FirstScreen).firstScreen
+    const screen = (yield* App.Drawing).snapshot().screen
     if (screen._tag === "Ready" && screen.routeId === "inner") {
       const value: number = screen.data
       return value
@@ -440,12 +446,13 @@ export function startTyped(catalog: Layer.Layer<Catalog>, language: Layer.Layer<
   return [services, whole, withLanguage, withoutLanguage, withoutSession, program]
 }
 
-// The router's type, named by the app.
-export function readInner(router: WebRouter.Of<typeof app>) {
-  const screen = router.snapshot().screen
+// The router's type, named by the app: its Navigator.
+export function readInner(router: WebRouter.Of<typeof app>, drawing: Context.Service.Shape<typeof app.router.Drawing>) {
+  const navigated: Effect.Effect<unknown, unknown> = router.navigate("/")
+  const screen = drawing.snapshot().screen
   // @ts-expect-error No route of the app has this id.
   const unknown: boolean = screen._tag === "Ready" && screen.routeId === "nowhere"
-  return [unknown, screen._tag === "Ready" && screen.routeId === "inner" && screen.data.toFixed(0)]
+  return [unknown, navigated, screen._tag === "Ready" && screen.routeId === "inner" && screen.data.toFixed(0)]
 }
 type MountErrors = InvalidPages | InvalidRoutes | RootNotFound
 

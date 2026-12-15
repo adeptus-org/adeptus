@@ -1,7 +1,7 @@
 /**
  * What a router is, as types: its options, its three faces (`Navigator` for app code,
- * `Drawing` for a renderer, `FirstScreenHost` for a server), and `RouterOf`, the face
- * a `Router.Service` gives. `Router.make` builds one.
+ * `Drawing` for a renderer, `FirstScreenHost` for a server), `RouterOf`, the whole
+ * router `Router.make` builds, and `NavigatorOf`, the face a `Router.Service` gives.
  */
 import type { Context, Effect, Fiber, Option, Result, Scope, Stream } from "effect"
 import type { Blocker } from "../Navigation"
@@ -49,7 +49,8 @@ export interface RouterOptions<
 export type NavigateHistory = "auto" | "push" | "replace"
 
 /** What app code does with a router: read its state, move it, run its actions, and
- * reach the store it reads through. What a `Router.Service` gives whoever asks for it.
+ * reach the store it reads through. What a `Router.Service` gives whoever asks for it,
+ * and nothing more: its renderer's face and its server's are services of their own.
  *
  * @since 0.1.0
  * @category Navigation
@@ -176,3 +177,37 @@ export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRo
   Rt | AsLayout<Layouts>,
   RouteTree<Rt, Services, Reads, Layouts>
 >
+
+/** The face of a router over a tree that app code reads and moves: what `yield* Shop` gives. */
+export type NavigatorOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> = Navigator<
+  Rt | AsLayout<Layouts>,
+  RouteTree<Rt, Services, Reads, Layouts>
+>
+
+/** The identity in the graph of the renderer's face (`Drawing`) of the router `Self`:
+ * what its `Drawing` key is provided as.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
+export interface DrawingOf<in out Self> {
+  readonly "~adeptus/router/Drawing": Self
+}
+
+/** The identity in the graph of the server's face (`FirstScreenHost`) of the router
+ * `Self`: what its `FirstScreen` key is provided as.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
+export interface FirstScreenOf<in out Self> {
+  readonly "~adeptus/router/FirstScreen": Self
+}
+
+/** What a router's Layer provides: its `Navigator` under its own class (`Self`), its
+ * `Drawing` and its `FirstScreenHost` under the keys it carries.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
+export type Faces<Self> = Self | DrawingOf<Self> | FirstScreenOf<Self>

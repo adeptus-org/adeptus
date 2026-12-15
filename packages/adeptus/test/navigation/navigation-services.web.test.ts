@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 // Navigator and RouterStatus are built-in services provided by WebRouter and ServerRouter
 // to every template component, head, and ref without requiring user Layers.
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import * as Caches from "../../src/cache"
 import { ServerRouter } from "../../src/server"
 import { Form, Navigator, Page, RouterStatus, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
 import { DocumentShell, served } from "../support/served"
@@ -66,7 +66,7 @@ it("Navigator navigates from declarative event handlers without Page.ref or extr
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     root.querySelector<HTMLButtonElement>("[data-go-about]")!.click()
     await expect.poll(() => router.snapshot().screen.href).toBe("/about")
@@ -133,7 +133,7 @@ it("RouterStatus.page and RouterStatus.link update components reactively", async
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
@@ -197,7 +197,7 @@ it("RouterStatus.navigation shows a page-wide progress for any navigation under 
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     const bar = () => root.querySelector<HTMLElement>("[role=progressbar]")
     // The first screen is drawn while it commits; settled, nothing is under way.
@@ -271,7 +271,7 @@ it("RouterStatus.action tracks form submission Pending and Succeeded declarative
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Idle")
     const data = new FormData()
@@ -375,7 +375,7 @@ it("keeps results scoped to the declared route even when intents or IDs coincide
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     await Effect.runPromise(router.act(editor, "save", "/"))
     await expect.poll(() => root.textContent).toBe("ISS-4|Idle|Idle")
@@ -432,7 +432,7 @@ it("resets only the submitting form on success and preserves edits made in fligh
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     const button = root.querySelector("button")!
     const input = root.querySelector("input")!
@@ -492,7 +492,7 @@ it("reports the new path's action on the first read when mounting another instan
     built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/issues/one")))),
   )
   try {
-    const router = Context.get(mounted.context, app.router)
+    const router = routerIn(mounted.context, app.router)
     await Effect.runPromise(router.firstScreen)
     await Effect.runPromise(router.act(issue, "save", "/issues/one"))
     expect(received).toEqual(["one/Idle", "one/Pending", "one/one"])

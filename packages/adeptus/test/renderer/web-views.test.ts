@@ -4,7 +4,7 @@ import { expect, it } from "vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -56,7 +56,7 @@ it("draws the route's frame once around its loading and ready states, and takes 
           ),
           scope,
         )
-        const router = yield* site.router.pipe(Effect.provide(built))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(built))
         expect(router.snapshot().screen._tag).toBe("Loading")
         expect(host.querySelector(".frame [data-router-slot]")?.textContent).toBe("cargando")
         open()

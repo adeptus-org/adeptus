@@ -9,7 +9,7 @@ import * as Navigation from "../../src/navigation"
 import { Dom, Page, start, WebRouter } from "../../src/web"
 import type { Renderer } from "../../src/advanced"
 import { Window } from "happy-dom"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"
@@ -194,7 +194,7 @@ it("a renderer made over the mount's views table draws every screen", () =>
             Layer.provide(Layer.merge(platformOf("https://app.test/"), layerMemory)),
           ),
         )
-        const router = yield* site.router.pipe(Effect.provide(context))
+        const router = yield* wholeRouter(site.router).pipe(Effect.provide(context))
         yield* router.firstScreen
         yield* router.navigate("/otra")
         expect(root.textContent).toBe("otra")

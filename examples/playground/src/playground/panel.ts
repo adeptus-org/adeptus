@@ -1,4 +1,4 @@
-import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
+import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, Stream, SubscriptionRef } from "effect"
 import { Loads, Store } from "@adeptus/core/advanced"
 import * as CachePort from "@adeptus/core/cache"
 import * as Navigation from "@adeptus/core/navigation"
@@ -160,9 +160,8 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) =>
 
     // The status bar ----------------------------------------------------------
     let shown = -1
-    let actionsSeen = router.snapshot().actions
-    const status = () => {
-      const state = router.snapshot()
+    let actionsSeen = (yield* router.state).actions
+    const status = (state: Effect.Success<typeof router.state>) => {
       const screen = state.screen
       $("#current-path").textContent = location.pathname + location.search + location.hash
       $("#source").textContent = {
@@ -182,10 +181,7 @@ export const panel = ({ firstUser }: { readonly firstUser: DemoUser }) =>
       shown = screen.screenId
       actionsSeen = state.actions
     }
-    status()
-    yield* Effect.acquireRelease(
-      Effect.sync(() => router.subscribe(status)),
-      (stop) => Effect.sync(stop),
-    )
+    // The state now, then each change of it, for as long as the panel's scope.
+    yield* Stream.runForEach(router.changes, (state) => Effect.sync(() => status(state)))
     return yield* Effect.never
   })

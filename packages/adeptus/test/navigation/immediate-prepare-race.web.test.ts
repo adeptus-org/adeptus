@@ -7,7 +7,7 @@ import type { AnyRoute, RouterService } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
 import type { Draw } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { headless } from "../support/headless"
 
@@ -56,7 +56,7 @@ it("immediate: lazy ready view loads (5ms) before the data fails (50ms)", () =>
           ),
           scope,
         )
-        const router = (yield* Effect.provide(site.router, context)) as RouterService<AnyRoute>
+        const router = (yield* Effect.provide(wholeRouter(site.router), context)) as RouterService<AnyRoute>
         yield* Effect.promise(() => expect.poll(() => host.textContent).toBe("HOME"))
         const seen: Array<string> = []
         const record = () => {

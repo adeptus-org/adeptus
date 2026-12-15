@@ -109,7 +109,7 @@ it("exposes the original tree through the router service and the running web app
     expectTypeOf(running.router).toEqualTypeOf<WebRouter.Of<typeof app>>()
     expectTypeOf(running.router.tree).toEqualTypeOf<typeof tree>()
     expect(running.router.tree).toBe(tree)
-    await Effect.runPromise(running.router.firstScreen)
+    await running.firstScreen()
     expect(root.textContent).toBe("detail")
     expect(labels).toEqual(["provided", "detail"])
   } finally {

@@ -8,7 +8,7 @@ import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
 import type { ErrorViewProps } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
@@ -110,7 +110,7 @@ it("a button in the layout changes a service the page's component reads: neither
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => root.querySelector("h1")?.textContent).toBe("Tee"))
       const screen = router.snapshot().screen
       if (screen._tag !== "Ready") throw new Error("expected a ready screen")

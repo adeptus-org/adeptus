@@ -1,3 +1,4 @@
+import type { Effect } from "effect"
 import { Layer, Option } from "effect"
 import { Session } from "@adeptus/core"
 import type { WebRouter } from "@adeptus/core/web"
@@ -22,7 +23,7 @@ export const servicesForRequest = (request: Request, transport: ApiTransport = (
 }
 
 /** The router's state of the app: its screens typed by its routes. */
-type AppState = ReturnType<WebRouter.Of<typeof app>["snapshot"]>
+type AppState = Effect.Success<WebRouter.Of<typeof app>["state"]>
 
 /** A project the server does not have is a 404; any other screen, the router's own status. */
 export const statusForScreen = (state: AppState): Option.Option<number> =>

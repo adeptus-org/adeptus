@@ -8,7 +8,7 @@ import { Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
@@ -71,7 +71,7 @@ it("keeps a ref mounted across redraws when capture is equal, and closes its Sco
           headless,
         ),
       )
-      const router = yield* site.router.pipe(Effect.provide(mounted.context))
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(mounted.context))
       yield* Effect.promise(() => expect.poll(() => root.querySelector("section")?.textContent).toBe("1"))
       expect(log).toEqual(["mount:a"])
 
@@ -199,7 +199,7 @@ it("waits for async ref finalizers across rapid capture changes and when disposi
           Layer.provide(headless),
         ),
       )
-      const router = Context.get(mounted.context, app.router)
+      const router = routerIn(mounted.context, app.router)
       yield* router.firstScreen
       const key = route.cacheKey({ params: {}, url: new URL("https://app.test/") })
       yield* router.store.update(key, () => "b")

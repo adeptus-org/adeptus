@@ -11,7 +11,7 @@ import * as Session from "../core/Session"
 import { define } from "../dom/DefineApp"
 import { layout } from "../dom/DefinePage"
 import { SessionIdentity } from "../core/Session"
-import type { Router as RouterService } from "../core/router/Router"
+import type { Navigator } from "../core/router/Router"
 import type { ActionRunOf, Committed, DocumentLoad, RouterState } from "../core/router/screen/State"
 import type { ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../core/route/Route"
 import type { InvalidHref, NavigationAborted } from "../core/errors"
@@ -96,8 +96,8 @@ export const App = {
 
 /** The router of `start`, with Promises. */
 export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
-  /** The Effect service under it, for whoever wants it. */
-  readonly router: RouterService<Rt, Tree>
+  /** The Effect service under it, its `Navigator`, for whoever wants it. */
+  readonly router: Navigator<Rt, Tree>
   /** Resolves once the screen is committed (or the address is left to the browser);
    * rejects with a `NavigateError`. */
   readonly navigate: (
@@ -118,6 +118,9 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
    * gives back is called. */
   readonly block: (blocker: Blocker) => () => void
   readonly subscribe: (listener: (state: RouterState<Rt>) => void) => () => void
+  /** Resolves once the first screen is drawn: its data is here, or its loading or
+   * error screen is shown. */
+  readonly firstScreen: () => Promise<void>
   /** The latest action sent by an element (a button, or a form), now: typed by the
    * actions of the routes. */
   readonly actionState: (source: Element) => ActionRunOf<Rt> | null
@@ -230,6 +233,8 @@ export async function start<
   const runtime = ManagedRuntime.make(mount())
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   const router = Context.get(context, app.router)
+  const drawing = Context.get(context, app.router.Drawing)
+  const host = Context.get(context, app.router.FirstScreen)
   const hot = Context.get(context, HotPages)
   // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
@@ -266,10 +271,11 @@ export async function start<
       Effect.runSync(Scope.provide(router.block(blocker), held))
       return () => void Effect.runFork(Scope.close(held, Exit.void))
     },
-    subscribe: router.subscribe,
-    actionState: (source) => ActionState.of(router.snapshot(), source),
-    onAction: (source, listener) => ActionState.listen(router, source, listener),
-    snapshot: router.snapshot,
+    subscribe: drawing.subscribe,
+    firstScreen: () => command(host.firstScreen),
+    actionState: (source) => ActionState.of(drawing.snapshot(), source),
+    onAction: (source, listener) => ActionState.listen(drawing, source, listener),
+    snapshot: drawing.snapshot,
     replace: (next) => command(hot.replace(next)),
     dispose: () => {
       MutableRef.set(disposed, true)

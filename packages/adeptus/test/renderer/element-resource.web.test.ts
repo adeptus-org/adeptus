@@ -8,7 +8,7 @@ import { ServerRouter } from "../../src/server"
 import { Page, type ViewTools, WebRouter } from "../../src/web"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
-import { routerOf } from "../support/router"
+import { routerOf, routerIn } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
 class Attach extends Context.Service<
@@ -85,7 +85,7 @@ const mount = Effect.fnUntraced(function* (app: ReturnType<typeof appWith>, make
     ),
     scope,
   )
-  const router = Context.get(context, app.router)
+  const router = routerIn(context, app.router)
   yield* router.firstScreen
   const show = (...names: string[]) => router.store.update(key, () => names)
   return { root, show, close: Scope.close(scope, Exit.void) }
@@ -208,7 +208,7 @@ it("rejects a second owner, ignores abandoned bindings and keeps handles out of 
           ),
           scope,
         )
-        yield* Context.get(context, site.router).firstScreen
+        yield* routerIn(context, site.router).firstScreen
         const tools = yield* Deferred.await(ready)
         const second = document.createElement("canvas")
         const other = scene.bind(() => {
