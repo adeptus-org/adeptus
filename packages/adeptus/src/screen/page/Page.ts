@@ -18,8 +18,9 @@ export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput }
  * come from its route, written inline there or apart (`Page.View<typeof project>`).
  *
  * ```ts
+ * // AppRouter: the app's `Router.Service`, over a `Route.tree` holding catalog and project.
  * export const app = WebRouter.define({
- *   routes: [catalog, project],
+ *   router: AppRouter,
  *   pages: {
  *     catalog: { views: { ready: catalogView } },
  *     project: {
@@ -29,6 +30,9 @@ export type { DocumentHeadInput, HeadPage, HeadSpec, HeadTagInput }
  *   },
  * })
  * ```
+ *
+ * @since 0.1.0
+ * @category Pages
  */
 export const Transitions = /*#__PURE__*/ Schema.Struct({
   /** How its screen comes in: a `Motion`, or a View Transition type of the app's own. */
@@ -51,12 +55,26 @@ export interface Spec<R extends AnyRoute, T extends ViewTools = ViewTools, Needs
 
 /** A view whose module loads when its route is about to be drawn, beside its data:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. The
- * module is loaded once and kept; one that fails is asked again on the next try. */
+ * module is loaded once and kept; one that fails is asked again on the next try.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const lazy: <V>(load: () => Promise<V>) => LazyOf<V> = lazyView
 
+/** A view loaded from a module of its own when its route is about to be drawn: what
+ * `Page.lazy` returns.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export type Lazy<V> = LazyOf<V>
 
-/** The states a page draws. */
+/** The states a page draws.
+ *
+ * @since 0.1.0
+ * @category Pages
+ */
 export const State = /*#__PURE__*/ Schema.Literals(["ready", "loading", "error", "frame"])
 export type State = typeof State.Type
 
@@ -74,7 +92,11 @@ export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewT
 // Every route has its page ----------------------------------------------------
 
 /** The pages given are not one for each route of the tree: what the types say already,
- * said of what they cannot see (pages written in JavaScript, or typed too wide). */
+ * said of what they cannot see (pages written in JavaScript, or typed too wide).
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class InvalidPages extends /*#__PURE__*/ Schema.TaggedError<InvalidPages>()("InvalidPages", {
   /** Routes of the tree with no page. */
   missing: /*#__PURE__*/ Schema.Array(Schema.String),
@@ -95,7 +117,11 @@ export class InvalidPages extends /*#__PURE__*/ Schema.TaggedError<InvalidPages>
 }
 
 /** A views table made for another route tree than the router's: the outlet draws a
- * route by the table of the tree it is mounted in, never by one of another tree. */
+ * route by the table of the tree it is mounted in, never by one of another tree.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class ForeignViews extends /*#__PURE__*/ Schema.TaggedError<ForeignViews>()("ForeignViews", {}) {
   override get message() {
     return "The views table belongs to another route tree than the router's."

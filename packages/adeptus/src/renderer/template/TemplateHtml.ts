@@ -33,7 +33,11 @@ const write = (root: Description, slots: Slots) => {
 const wrap = (open: string, tag: string, content: string): string =>
   open + ((tag === "textarea" || tag === "pre") && content.startsWith("\n") ? "\n" : "") + content + `</${tag}>`
 
-/** The escaped HTML of a description or a resource's late branch. */
+/** The escaped HTML of a description or a resource's late branch.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const htmlOf = (node: Description, slots: Slots = noSlots): string => write(node, slots).html
 
 /** A server view must contain a reachable marker for each child it was given. */

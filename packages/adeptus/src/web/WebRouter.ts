@@ -45,11 +45,19 @@ import * as Prefetch from "./Prefetch"
 import { hydration, initialPayload, payloadId } from "./DocumentHydration"
 
 /** How a navigation is held until its data is ready: the browser's own precommit
- * where it has one (`auto`, the default), or one of the two forced. */
+ * where it has one (`auto`, the default), or one of the two forced.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const NavigationMode = /*#__PURE__*/ Schema.Literals(["auto", "native", "emulated"])
 export type NavigationMode = typeof NavigationMode.Type
 
-/** The element given as `root` is not in the document. */
+/** The element given as `root` is not in the document.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class RootNotFound extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>()("RootNotFound", {
   selector: Schema.String,
 }) {
@@ -60,7 +68,11 @@ export class RootNotFound extends /*#__PURE__*/ Schema.TaggedError<RootNotFound>
 
 /** What `WebRouter.layer` reads besides the app: where it is drawn, and how. The
  * platform (history, store, document) is the app's, from its graph: its own, or
- * `WebRouter.platform`'s defaults. */
+ * `WebRouter.platform`'s defaults.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface Options<Routes extends AnyRoute>
   extends Pick<OutletOptions, "onScreen" | "pendingAfter">, Transitions.TransitionOptions
 {
@@ -83,7 +95,11 @@ export interface Options<Routes extends AnyRoute>
   readonly prefetch?: Prefetch.PrefetchMode
 }
 
-/** `WebRouter.platform`'s options: the defaults of a router on the web, each replaceable. */
+/** `WebRouter.platform`'s options: the defaults of a router on the web, each replaceable.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   /** The document it draws in, handed to every view (`ViewTools.document`), and the
    * one a selector for `root` and the server's payload are looked up in: the page's
@@ -107,26 +123,46 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
   readonly views?: Layer.Layer<ViewRenderer>
 }
 
-/** There is no document to draw in: none given, and the page has none (a server). */
+/** There is no document to draw in: none given, and the page has none (a server).
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class NoDocument extends /*#__PURE__*/ Schema.TaggedError<NoDocument>()("NoDocument", {}) {
   override get message() {
     return "There is no document to draw in: give the router one (`document`)."
   }
 }
 
-/** What mounting the router on its platform can fail with. */
+/** What mounting the router on its platform can fail with.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export const MountError = /*#__PURE__*/ Schema.Union([Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type MountError = typeof MountError.Type
 
-/** What building the default platform can fail with. */
+/** What building the default platform can fail with.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export const PlatformError = /*#__PURE__*/ Schema.Union([NavigationUnsupported, NoDocument])
 export type PlatformError = typeof PlatformError.Type
 
-/** What `start` can fail with, before any screen is drawn: the mount's and the platform's. */
+/** What `start` can fail with, before any screen is drawn: the mount's and the platform's.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export const StartError = /*#__PURE__*/ Schema.Union([NavigationUnsupported, NoDocument, Page.InvalidPages, InvalidRoutes, RootNotFound])
 export type StartError = typeof StartError.Type
 
-/** What the open mount asks the app's graph for besides the routes' services. */
+/** What the open mount asks the app's graph for besides the routes' services.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export type Platform = Navigation.Navigation | Cache | Loads | Dom | ViewRenderer
 
 /** Where the screens are drawn: the element given, or the one its selector finds in the document. */
@@ -238,11 +274,23 @@ const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<Any
  * of its own. It fails, typed, when the pages are not one per route, or `root` is
  * not there.
  *
+ * @since 0.1.0
+ * @category Hosting
+ * @example
  * ```ts
- * const AppLive = WebRouter.layer(app, { root: "#view" }).pipe(
- *   Layer.provide(ProjectApi.layer),
+ * import { Effect, Layer } from "effect"
+ * import { Session } from "@adeptus/core"
+ * import * as Cache from "@adeptus/core/cache"
+ * import { App, Page, WebRouter } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Home") })
+ * const app = App.define({ pages: [home] })
+ *
+ * const AppLive = WebRouter.layer(app, { root: "#app" }).pipe(
+ *   Layer.provide(Session.anonymous),
  *   Layer.provideMerge(WebRouter.platform({ cache: Cache.sessionStorage })),
  * )
+ * Effect.runFork(Layer.launch(AppLive))
  * ```
  */
 const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
@@ -363,6 +411,9 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
 /**
  * The web: the app (`define`: its router, a page for each route, its screens), its
  * router drawn on a platform (`layer`), and the default platform (`platform`).
+ *
+ * @since 0.1.0
+ * @category Hosting
  */
 export const WebRouter = {
   /**
@@ -373,14 +424,44 @@ export const WebRouter = {
    * history as the router; each `platform` builds a cache of its own. Over the
    * browser's history it also says how that history commits (`BrowserNavigation`);
    * over a history of the app's own (`navigation`), it cannot.
+   *
+   * @since 0.1.0
+   * @category Hosting
    */
   platform,
-  /** The app: its router, a page for each route, and its own screens (`Definition`). */
+  /** The app: its router, a page for each route, and its own screens (`Definition`).
+   *
+   * Each page gives the views of its route by state (`ready`; optionally `loading`,
+   * `error` and the `frame` around them). A
+   * page missing, one under an id no route has, or a view whose props are not its
+   * route's does not compile.
+   *
+   * @since 0.1.0
+   * @category Hosting
+   * @example
+   * ```ts
+   * import { Effect, Schema } from "effect"
+   * import { Route, Router } from "@adeptus/core"
+   * import { Page, WebRouter } from "@adeptus/core/web"
+   *
+   * const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+   * class AppRouter extends Router.Service<AppRouter>()("app/Router", Route.tree([{ path: "/", route: home }])) {}
+   *
+   * export const app = WebRouter.define({
+   *   router: AppRouter,
+   *   pages: { home: { views: { ready: Page.template(home, (page, ui) => ui.el("h1", {}, page.data)) } } },
+   * })
+   * ```
+   */
   define,
   layer,
 }
 
 export declare namespace WebRouter {
-  /** The router service of an app: `WebRouter.Of<typeof app>`. */
+  /** The router service of an app: `WebRouter.Of<typeof app>`.
+   *
+   * @since 0.1.0
+   * @category Hosting
+   */
   export type Of<App> = App extends { readonly router: infer Key } ? Context.Service.Shape<Key> : never
 }

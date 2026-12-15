@@ -1,3 +1,12 @@
+/**
+ * The web's renderer (the core's `Renderer` port): each screen drawn in a View
+ * Transition with the motions of the routes it leaves and reaches, and the focus moved
+ * to the new page.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
+
 import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"
@@ -14,6 +23,11 @@ import type { Motion } from "../screen/page/Motion"
 import { motionsAt } from "../screen/view/ViewRegistry"
 import type { Views } from "../dom/DomView"
 
+/** What the transitions do once a screen is drawn: where the focus goes.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface TransitionOptions {
   /** What takes the focus once a screen is drawn. Defaults to the first element
    * marked `data-router-focus`, else the element the screens are drawn in. Not run for the first screen, nor when the reader put
@@ -53,7 +67,11 @@ const canMove = (document: Document): boolean =>
   "startViewTransition" in document && !document.hidden &&
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
-/** What moves: the outlet alone under a layout that stays, or the whole root. */
+/** What moves: the outlet alone under a layout that stays, or the whole root.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const MovementScope = /*#__PURE__*/ Schema.Literals(["outlet", "root"])
 export type MovementScope = typeof MovementScope.Type
 
@@ -74,6 +92,9 @@ interface Movement {
  * which follows the router's state as it is published.
  *
  * It runs in the document of `Dom`, the one the outlet draws in.
+ *
+ * @since 0.1.0
+ * @category Views
  */
 export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions, root: Option.Option<HTMLElement>) =>
   Effect.gen(function*() {
@@ -189,6 +210,10 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     return { show, prepare: views.prepare } satisfies Renderer.RendererShape
   })
 
-/** `make` as the Layer of the Renderer port. */
+/** `make` as the Layer of the Renderer port.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const layer = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions = {}) =>
   Layer.effect(Renderer.Renderer, make(views, options, Option.none()))
