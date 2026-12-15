@@ -50,7 +50,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     })
     const once = yield* newRefresh(batch)
     const screen = now().screen
-    const url = new URL(screen.href, backend.currentUrl())
+    const url = new URL(screen.href, yield* backend.currentUrl)
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     // Each key once, whichever of them read it.
     const included = parts.filter((part) => includes(part.key))

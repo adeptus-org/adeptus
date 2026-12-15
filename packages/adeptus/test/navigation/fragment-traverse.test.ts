@@ -27,11 +27,11 @@ it("memory: Back to another fragment of the same address keeps the screen", () =
       expect(memory.entries()).toEqual(["/long", "/long#s7"])
       yield* router.back
       yield* Effect.sleep("10 millis")
-      expect(memory.backend.currentUrl().href).toBe("https://app.test/long")
+      expect(memory.url().href).toBe("https://app.test/long")
       expect(router.snapshot().screen.screenId).toBe(shown)
       yield* router.forward
       yield* Effect.sleep("10 millis")
-      expect(memory.backend.currentUrl().hash).toBe("#s7")
+      expect(memory.url().hash).toBe("#s7")
       expect(router.snapshot().screen.screenId).toBe(shown)
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
   ))

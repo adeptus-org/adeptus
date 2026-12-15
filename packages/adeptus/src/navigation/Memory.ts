@@ -176,24 +176,27 @@ export const makeMemory = (
     }
 
     const backend = Navigation.of({
-      currentUrl: () => at().url,
-      currentEntryId: () => at().id,
-      currentState: () => at().state,
-      urlAt: (delta) => {
-        const now = MutableRef.get(history)
-        return Option.map(Arr.get(entriesOf(now), now.back.length + delta), (entry) => entry.url)
-      },
-      activation: () => options.activation ?? "push",
+      currentUrl: Effect.sync(() => at().url),
+      currentEntryId: Effect.sync(() => at().id),
+      currentState: Effect.sync(() => at().state),
+      urlAt: (delta) =>
+        Effect.sync(() => {
+          const now = MutableRef.get(history)
+          return Option.map(Arr.get(entriesOf(now), now.back.length + delta), (entry) => entry.url)
+        }),
+      activation: Effect.sync(() => options.activation ?? "push"),
       // As the browser's: a value that cannot be cloned is not written, and the entry
       // keeps what it had.
       setState: (state) =>
-        Option.match(cloneState(state), {
-          onNone: () => false,
-          onSome: (kept) => {
-            at().state = kept
-            return true
-          },
-        }),
+        Effect.sync(() =>
+          Option.match(cloneState(state), {
+            onNone: () => false,
+            onSome: (kept) => {
+              at().state = kept
+              return true
+            },
+          }),
+        ),
       listen: (handler) =>
         Effect.gen(function* () {
           const runner = yield* makeRunner(handler)
@@ -209,68 +212,71 @@ export const makeMemory = (
             ),
           )
         }),
-      navigate: (raw, { history: how = "auto", info, state, onAbort = () => undefined }) => {
-        const from = at().url
-        const url = new URL(raw, from)
-        const kind: Holdable = Bool.match(how === "replace" || (how === "auto" && url.href === from.href), {
-          onTrue: () => "replace",
-          onFalse: () => "push",
-        })
-        const commit = () => void MutableRef.update(history, entered[kind]({ id: entryId(), url, state }))
-        // A fragment of the same address is the history's own: what is being decided goes on.
-        if (changesFragment(from, url)) return now(commit)
-        // Refused: the history stays where it is, and what is being decided goes on.
-        if (refused(url, kind, info)) {
-          onAbort()
-          return { committed: Effect.fail(new NavigationCancelled()) }
-        }
-        const listening = MutableRef.get(listener)
-        return Option.match(
-          Option.filter(listening, ({ handler }) => handler.claims(url)),
-          {
-            onNone: () => {
-              if (Option.isSome(listening)) listening.value.runner.cancel()
-              return now(commit)
-            },
-            onSome: ({ runner }) =>
-              go(
-                runner,
-                {
-                  url,
-                  kind,
-                  deferred: true,
-                  formData: Option.none(),
-                  info,
-                  key: info.key,
-                  source: null,
-                  entryState: state,
-                  initial: false,
-                },
-                commit,
-              ),
-          },
-        )
-      },
-      traverse: (delta) => {
-        const found = traversed(MutableRef.get(history), delta)
-        if (Option.isNone(found)) return
-        const next = found.value
-        const from = at().url
-        if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", RouterInfo.make({}))) return
-        MutableRef.set(history, next)
-        // Another fragment of the same address is the history's own, as the browser's:
-        // the page on display stays, and what was being decided is left behind.
-        if (!changesFragment(from, next.at.url)) moved("traverse", RouterInfo.make({}))
-        else {
+      navigate: (raw, { history: how, info, state: given, onAbort }) =>
+        Effect.suspend((): Effect.Effect<Started> => {
+          const from = at().url
+          const url = new URL(raw, from)
+          const state = Option.getOrUndefined(given)
+          const kind: Holdable = Bool.match(how === "replace" || (how === "auto" && url.href === from.href), {
+            onTrue: () => "replace",
+            onFalse: () => "push",
+          })
+          const commit = () => void MutableRef.update(history, entered[kind]({ id: entryId(), url, state }))
+          // A fragment of the same address is the history's own: what is being decided goes on.
+          if (changesFragment(from, url)) return Effect.succeed(now(commit))
+          // Refused: the history stays where it is, and what is being decided goes on.
+          if (refused(url, kind, info)) return Effect.as(onAbort, { committed: Effect.fail(new NavigationCancelled()) })
           const listening = MutableRef.get(listener)
-          if (Option.isSome(listening)) listening.value.runner.cancel()
-        }
-      },
-      reload: (info) => {
-        if (!refused(at().url, "reload", info)) moved("reload", info)
-      },
+          return Effect.succeed(
+            Option.match(
+              Option.filter(listening, ({ handler }) => handler.claims(url)),
+              {
+                onNone: () => {
+                  if (Option.isSome(listening)) listening.value.runner.cancel()
+                  return now(commit)
+                },
+                onSome: ({ runner }) =>
+                  go(
+                    runner,
+                    {
+                      url,
+                      kind,
+                      deferred: true,
+                      formData: Option.none(),
+                      info,
+                      key: info.key,
+                      source: null,
+                      entryState: state,
+                      initial: false,
+                    },
+                    commit,
+                  ),
+              },
+            ),
+          )
+        }),
+      traverse: (delta) =>
+        Effect.sync(() => {
+          const found = traversed(MutableRef.get(history), delta)
+          if (Option.isNone(found)) return
+          const next = found.value
+          const from = at().url
+          if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", RouterInfo.make({}))) return
+          MutableRef.set(history, next)
+          // Another fragment of the same address is the history's own, as the browser's:
+          // the page on display stays, and what was being decided is left behind.
+          if (!changesFragment(from, next.at.url)) moved("traverse", RouterInfo.make({}))
+          else {
+            const listening = MutableRef.get(listener)
+            if (Option.isSome(listening)) listening.value.runner.cancel()
+          }
+        }),
+      reload: (info) =>
+        Effect.sync(() => {
+          if (!refused(at().url, "reload", info)) moved("reload", info)
+        }),
       block: (blocker) => blockers.register(blocker, Effect.void),
-      blocks: blockers.blocks,
+      blocks: (attempt) => Effect.sync(() => blockers.blocks(attempt)),
     })
     return {
       backend,
@@ -279,6 +285,8 @@ export const makeMemory = (
       index: () => MutableRef.get(history).back.length,
       /** The current entry's state, as the router wrote it. */
       state: () => at().state,
+      /** The current entry's address, as a test reads it at once. */
+      url: () => at().url,
       /** Writes the current entry's state behind the router's back, as another script could. */
       setState: (state: unknown) => {
         at().state = state

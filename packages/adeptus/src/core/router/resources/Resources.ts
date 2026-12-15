@@ -488,7 +488,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     refresh: RefreshReads.RefreshRead,
   ) {
     const screen = now().screen
-    const url = new URL(screen.href, backend.currentUrl())
+    const url = new URL(screen.href, yield* backend.currentUrl)
     // On a server (no `resources`) nothing is mounted to load again.
     const collect = (part: Part, page: Option.Option<ScreenId>): ReadonlyArray<Binding> =>
       Option.toArray(liveOwner(part)).flatMap((owner) =>

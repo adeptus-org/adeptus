@@ -1,4 +1,5 @@
-import { Context, Effect, Equal, SubscriptionRef } from "effect"
+import { Context, Effect, Equal, Option, SubscriptionRef } from "effect"
+import { synchronously } from "../../core/effect/synchronous"
 import type { AnyRoute, LinkStatus } from "../../core/route/Route"
 import { actionRefs } from "./ActionRefs"
 import type { Router } from "../../core/router/Router"
@@ -116,7 +117,8 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
       Effect.ignore(router.navigate(href, options)),
     back: router.back,
     forward: router.forward,
-    urlAt: router.urlAt,
+    // Read where a view draws, synchronously: the history reads it at once.
+    urlAt: (delta: number) => synchronously(router.urlAt(delta), () => Option.none()),
     block: router.block,
   }
 

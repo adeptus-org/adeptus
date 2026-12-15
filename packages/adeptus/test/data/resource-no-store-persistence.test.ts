@@ -43,8 +43,7 @@ describe("a kept resource whose answer becomes no-store", () => {
             Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
           )
           yield* Effect.sleep("20 millis")
-          const kept = () =>
-            Schema.decodeUnknownSync(EntryResources)(memory.backend.currentState())["adeptus"]?.resources ?? {}
+          const kept = () => Schema.decodeUnknownSync(EntryResources)(memory.state())["adeptus"]?.resources ?? {}
           expect(kept()).toHaveProperty("note")
           server.value = "v2"
           server.cacheControl = "private, no-store"

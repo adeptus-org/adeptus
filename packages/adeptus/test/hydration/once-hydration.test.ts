@@ -626,7 +626,10 @@ describe("a navigation heard while the first screen is still being had", () => {
         yield* Deferred.await(entered)
         holdDecode = Option.none()
         // The router listens already: the click is its own navigation, newer than A.
-        const toB = memory.backend.navigate("/p/b", { info: Navigation.RouterInfo.make({}) })
+        const toB = yield* memory.backend.navigate(
+          "/p/b",
+          Navigation.navigateOptions("auto", Navigation.RouterInfo.make({})),
+        )
         const committedB = yield* Effect.forkChild(toB.committed)
         yield* Fiber.join(committedB)
         yield* Deferred.succeed(release, undefined)

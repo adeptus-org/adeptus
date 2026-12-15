@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, FiberSet, Layer, Option } from "effect"
 import {
   BrowserNavigation,
   hasNativePrecommit,
@@ -15,6 +15,7 @@ import { EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../
 import type { Blocker } from "../../core/Navigation"
 import * as Blockers from "../Blockers"
 import * as Departures from "./Departures"
+import { detached } from "../../core/effect/services"
 
 /**
  * The history of the browser, its Navigation API, as the `Navigation` service. How a
@@ -40,6 +41,9 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function* (
     onFalse: () => "emulated",
   })
   const claims = makeClaims()
+  // What a promise of the browser's tells (another listener's veto) runs in the history's
+  // own scope, and ends with it.
+  const tell = yield* detached(FiberSet.makeRuntime<never>())
   const blockers = yield* Blockers.make
   /** While a blocker is held, the page asks the browser to confirm before it leaves the
    * document (`beforeunload`): only then, as the listener keeps a page out of the
@@ -63,44 +67,49 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function* (
   const current = () => present(navigation.currentEntry, "entry")
 
   const backend = Navigation.of({
-    currentUrl: () => new URL(present(current().url, "URL")),
-    currentEntryId: () => EntryId.make(current().id),
-    currentState: () => current().getState(),
+    currentUrl: Effect.sync(() => new URL(present(current().url, "URL"))),
+    currentEntryId: Effect.sync(() => EntryId.make(current().id)),
+    currentState: Effect.sync(() => current().getState()),
     urlAt: (delta) =>
-      Arr.get(navigation.entries(), current().index + delta).pipe(
-        Option.flatMapNullishOr((entry) => entry.url),
-        Option.map((url) => new URL(url)),
+      Effect.sync(() =>
+        Arr.get(navigation.entries(), current().index + delta).pipe(
+          Option.flatMapNullishOr((entry) => entry.url),
+          Option.map((url) => new URL(url)),
+        ),
       ),
-    activation: () => navigation.activation?.navigationType ?? "push",
+    activation: Effect.sync(() => navigation.activation?.navigationType ?? "push"),
     // A value that cannot be cloned, or over the browser's limit, is not written: the
     // entry keeps what it had, and the screen is built again from the URL next time.
-    setState: (state) => Option.isSome(writeState(state)),
+    setState: (state) => Effect.sync(() => Option.isSome(writeState(state))),
     listen: listen({ navigation, window, mode, claims, blocks: blockers.blocks, departures }),
-    navigate: (url, { history = "auto", info, state, onAbort = () => undefined }) => {
-      const envelope = wrapInfo(info)
-      departures.start()
-      // A state of `undefined` is no state: the browser reads the option as absent.
-      const result = navigation.navigate(url, { history, info: envelope, state })
-      result.committed?.catch(claims.unlessClaimed(envelope, onAbort))
-      quiet(result)
-      return {
-        committed: Option.match(Option.fromNullishOr(result.committed), {
-          onNone: () => Effect.void,
-          onSome: (committed) =>
-            Effect.asVoid(Effect.tryPromise({ try: () => committed, catch: () => new NavigationCancelled() })),
-        }),
-      }
-    },
-    traverse: (delta) => {
-      const target = Arr.get(navigation.entries(), current().index + delta)
-      if (Option.isSome(target)) quiet(navigation.traverseTo(target.value.key))
-    },
-    reload: (info) => {
-      departures.start()
-      quiet(navigation.reload({ info: wrapInfo(info) }))
-    },
+    navigate: (url, { history, info, state, onAbort }) =>
+      Effect.sync(() => {
+        const envelope = wrapInfo(info)
+        departures.start()
+        // No state is none: the browser reads an `undefined` option as absent.
+        const result = navigation.navigate(url, { history, info: envelope, state: Option.getOrUndefined(state) })
+        result.committed?.catch(claims.unlessClaimed(envelope, () => void tell(onAbort)))
+        quiet(result)
+        return {
+          committed: Option.match(Option.fromNullishOr(result.committed), {
+            onNone: () => Effect.void,
+            onSome: (committed) =>
+              Effect.asVoid(Effect.tryPromise({ try: () => committed, catch: () => new NavigationCancelled() })),
+          }),
+        }
+      }),
+    traverse: (delta) =>
+      Effect.sync(() => {
+        const target = Arr.get(navigation.entries(), current().index + delta)
+        if (Option.isSome(target)) quiet(navigation.traverseTo(target.value.key))
+      }),
+    reload: (info) =>
+      Effect.sync(() => {
+        departures.start()
+        quiet(navigation.reload({ info: wrapInfo(info) }))
+      }),
     block: (blocker) => blockers.register(blocker, unloading(blocker)),
-    blocks: blockers.blocks,
+    blocks: (attempt) => Effect.sync(() => blockers.blocks(attempt)),
   })
   return Context.make(Navigation, backend).pipe(Context.add(BrowserNavigation, BrowserNavigation.of({ mode })))
 })

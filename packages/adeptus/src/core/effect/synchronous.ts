@@ -14,6 +14,11 @@ export const synchronousExit = <A, E>(effect: Effect.Effect<A, E>): Exit.Exit<A,
   return exit
 }
 
+/** What an effect gives at once, for a caller that cannot wait (a DOM callback, a view
+ * read while it is drawn): `otherwise` when it fails, or would have to wait. */
+export const synchronously = <A>(effect: Effect.Effect<A>, otherwise: () => A): A =>
+  Exit.match(synchronousExit(effect), { onSuccess: (value: A) => value, onFailure: otherwise })
+
 /** A synchronous run as a Result: the effect's own error as it is, and anything else
  * (a defect; an effect left waiting is one) as what `otherwise` makes of it. */
 export const synchronousResult = <A, E, X>(

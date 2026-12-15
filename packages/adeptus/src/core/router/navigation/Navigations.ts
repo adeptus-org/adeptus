@@ -59,7 +59,7 @@ export interface Navigations {
   readonly afterAction: (to: URL) => Effect.Effect<void>
   /** What the router decides for itself, with nobody's press behind it: the screen of
    * the address the URL bar has. */
-  readonly ownRequest: (kind: NavigationRequest["kind"]) => NavigationRequest
+  readonly ownRequest: (kind: NavigationRequest["kind"]) => Effect.Effect<NavigationRequest>
   /** Decides a navigation the history holds. */
   readonly decide: (request: NavigationRequest) => Effect.Effect<Decision>
   /** Decides a navigation already numbered, from the chain its address resolves to. */
@@ -111,24 +111,30 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       )
 
   /** The address in the URL bar without its fragment, as screens are told apart. */
-  const urlPath = () => {
-    const url = backend.currentUrl()
-    return url.pathname + url.search
-  }
+  const urlPath = Effect.map(backend.currentUrl, (url) => url.pathname + url.search)
 
   /** What the router decides for itself, with nobody's press behind it: the screen
    * of the address the URL bar has. */
-  const ownRequest = (kind: NavigationRequest["kind"]): NavigationRequest => ({
-    url: backend.currentUrl(),
-    kind,
-    deferred: false,
-    formData: Option.none(),
-    info: RouterInfo.make({}),
-    key: Option.none(),
-    source: null,
-    entryState: backend.currentState(),
-    initial: false,
-  })
+  const ownRequest = (kind: NavigationRequest["kind"]): Effect.Effect<NavigationRequest> =>
+    Effect.map(
+      Effect.all({ url: backend.currentUrl, entryState: backend.currentState }),
+      ({ url, entryState }): NavigationRequest => ({
+        url,
+        kind,
+        deferred: false,
+        formData: Option.none(),
+        info: RouterInfo.make({}),
+        key: Option.none(),
+        source: null,
+        entryState,
+        initial: false,
+      }),
+    )
+  /** The router's own decision of the address the URL bar has, numbered as the newest. */
+  const decideOwn = (kind: NavigationRequest["kind"]) =>
+    Effect.flatMap(ownRequest(kind), (request) =>
+      Effect.flatMap(counted(decideNew(request, nextNavigation(), "router")), rendering),
+    )
 
   /**
    * Once nothing is being decided, the screen is the one of the address in the URL
@@ -139,10 +145,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
    * then draws the URL's screen itself, as Back would have, numbered as the newest:
    * a navigation started after it still comes after it.
    */
-  const resync: Effect.Effect<void> = Effect.suspend(() =>
-    Bool.match(!underway.idle() || pathOf(now().screen.href) === urlPath(), {
+  const resync: Effect.Effect<void> = Effect.flatMap(urlPath, (here) =>
+    Bool.match(!underway.idle() || pathOf(now().screen.href) === here, {
       onTrue: () => Effect.void,
-      onFalse: () => Effect.flatMap(counted(decideNew(ownRequest("traverse"), nextNavigation(), "router")), rendering),
+      onFalse: () => decideOwn("traverse"),
     }),
   ).pipe(Effect.withSpan("Router.resync"))
   const resyncLater: Effect.Effect<void> = Effect.suspend(() =>
@@ -296,13 +302,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** Decides the address on display again, as a reload would, and draws what it decides,
    * in `owner` (a new session's generation): nobody waits for it. */
-  const redecide = (owner: Scope.Scope) =>
-    Effect.suspend(() =>
-      Effect.forkIn(
-        Effect.flatMap(counted(decideNew(ownRequest("reload"), nextNavigation(), "router")), rendering),
-        owner,
-      ),
-    ).pipe(Effect.asVoid)
+  const redecide = (owner: Scope.Scope) => Effect.asVoid(Effect.forkIn(decideOwn("reload"), owner))
 
   /** A POST replaces its entry. Wait for the new screen before expiring keys
    * that could trigger a read of the page the write just removed. */
@@ -310,12 +310,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     claims(to)
       ? Effect.ignore(
           awaitOperation(address(to), (token) =>
-            moves.navigateBackend(to, "replace", RouterInfo.make({ token: Option.some(token), afterAction: true })),
+            Effect.asVoid(
+              moves.navigateBackend(to, "replace", RouterInfo.make({ token: Option.some(token), afterAction: true })),
+            ),
           ),
         )
-      : Effect.sync(() => {
-          moves.navigateBackend(to, "replace", RouterInfo.make({}))
-        })
+      : Effect.asVoid(moves.navigateBackend(to, "replace", RouterInfo.make({})))
 
   return RouterNavigations.of({
     nextNavigation,

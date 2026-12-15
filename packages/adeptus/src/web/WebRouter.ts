@@ -14,6 +14,7 @@ import type { ServerPayload } from "../core/ServerPayload"
 import { facesOf, Router, type Faces } from "../core/router/Router"
 import type { AnyRoute } from "../core/route/Route"
 import { InvalidRoutes } from "../core/errors"
+import { synchronously } from "../core/effect/synchronous"
 import { defectsOf } from "./DevDefects"
 import type { RouterState } from "../core/router/screen/State"
 import { RouterInspector } from "../core/inspector/Inspector"
@@ -184,6 +185,12 @@ const rootIn = (document: Document, root: string | HTMLElement): Effect.Effect<H
     Match.orElse((element) => Effect.succeed(element)),
   )
 
+/** The history's address, read where the document asks for it synchronously (a view
+ * resolving a link, the parser's callbacks): the browser's history reads it at once, and
+ * one that cannot is read as the document's own address. */
+const addressOf = (navigation: Navigation.NavigationShape, document: Document) => (): URL =>
+  synchronously(navigation.currentUrl, () => new URL(document.baseURI))
+
 /**
  * The document the app draws in, and what its addresses are resolved against, as the
  * `Dom` the outlet and the transitions ask for: the document given, else the page's;
@@ -194,7 +201,7 @@ const domOf = (document: Document, base: Option.Option<URL>): Layer.Layer<Dom, n
     Dom,
     Effect.map(Navigation.Navigation, (navigation) => ({
       document,
-      base: Option.match(base, { onNone: () => navigation.currentUrl, onSome: (given) => () => given }),
+      base: Option.match(base, { onNone: () => addressOf(navigation, document), onSome: (given) => () => given }),
     })),
   )
 
@@ -338,7 +345,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       const requestedPayload = payloadId(options.hydrate)
       const payload = yield* Option.match(requestedPayload, {
         onNone: () => Effect.succeed(Option.none<ServerPayload>()),
-        onSome: (id) => initialPayload(dom.document, navigation.currentUrl, id, options.root),
+        onSome: (id) => initialPayload(dom.document, addressOf(navigation, dom.document), id, options.root),
       })
       const root = yield* rootIn(dom.document, options.root)
       const transitions = yield* Transitions.make(views, { focus: options.focus }, Option.some(root))
@@ -376,10 +383,10 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
       if (Option.isSome(requestedPayload) && clientJournal.enabled) {
         const at = yield* Clock.currentTimeMillis
         const sample = { _tag: "HydrationDecided", seq: 0, at, origin: "client", ...operationOf(router) } as const
+        const currentUrl = yield* navigation.currentUrl
         clientJournal.record(
           Option.match(payload, {
             onNone: () => {
-              const currentUrl = navigation.currentUrl()
               const href = currentUrl.pathname + currentUrl.search
               return {
                 ...sample,

@@ -29,7 +29,7 @@ const handle = served(
         Effect.gen(function* () {
           const store = yield* Store.Store
           const navigation = yield* Navigation.Navigation
-          return () => Effect.succeed(`${navigation.currentUrl().pathname} ${typeof store.read}`)
+          return () => Effect.map(navigation.currentUrl, (url) => `${url.pathname} ${typeof store.read}`)
         }),
       ).pipe(Layer.merge(headless)),
   }),

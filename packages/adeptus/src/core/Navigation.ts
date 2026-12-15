@@ -243,23 +243,56 @@ export class NavigationCancelled
   extends /*#__PURE__*/ Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
 
 /** What the router gives the history it listens to (`listen`): which addresses it
- * answers for, how it decides a navigation, and how it runs a form's action.
+ * answers for, how it decides a navigation, and how it runs a form's action. A history
+ * runs each Effect where it hears of the navigation: in the browser, inside its
+ * `navigate` event, synchronously, as a navigation is cancelled there or not at all.
  *
  * @since 0.1.0
  * @category Navigation
  */
 export interface NavigationHandler {
-  /** Whether the router answers for this address. Others are left to the history. */
+  /** Whether the router answers for this address. Others are left to the history. A
+   * pure function of the address: the same answer whenever it is asked. */
   readonly claims: (url: URL) => boolean
   /** Runs before the URL moves (when `request.deferred`) and says whether to move it. */
   readonly decide: (request: NavigationRequest) => Effect.Effect<Decision>
-  /** A request that was replaced by another, or stopped, before it committed. */
-  readonly dropped: (request: NavigationRequest) => void
+  /** Told of a request that was replaced by another, or stopped, before it committed. */
+  readonly dropped: (request: NavigationRequest) => Effect.Effect<void>
   /** A form posted to an address whose route has an action of the form's `intent`:
-   * the router runs it, and says so. The navigation is then cancelled, and the URL
-   * and the history stay as they are. */
-  readonly acts: (url: URL, formData: FormData, key: Option.Option<string>, source: unknown) => boolean
+   * the router starts it, and says so (true). The navigation is then cancelled, and
+   * the URL and the history stay as they are. It starts the action and does not wait
+   * for it: a history runs it synchronously. */
+  readonly acts: (url: URL, formData: FormData, key: Option.Option<string>, source: unknown) => Effect.Effect<boolean>
 }
+
+/** How `navigate` moves the history: where the entry goes (`history`, `auto` in place
+ * of the current one when it is at the same address, after it otherwise), what the
+ * router's info and the entry's state are, and what is told if the history aborts the
+ * navigation before anything of the router's has heard it (`onAbort`: another script's
+ * veto, a blocker's refusal).
+ *
+ * @since 0.2.0
+ * @category Navigation
+ */
+export interface NavigateOptions {
+  readonly history: "push" | "replace" | "auto"
+  readonly info: RouterInfo
+  /** The new entry's state: none leaves it without one. */
+  readonly state: Option.Option<unknown>
+  readonly onAbort: Effect.Effect<void>
+}
+
+/** `navigate`'s options with nothing but where the entry goes and the router's info:
+ * no state, and nothing told of an abort.
+ *
+ * @since 0.2.0
+ * @category Navigation
+ */
+export const navigateOptions = (
+  history: NavigateOptions["history"],
+  info: RouterInfo,
+  more: Partial<Pick<NavigateOptions, "state" | "onAbort">> = {},
+): NavigateOptions => ({ history, info, state: Option.none(), onAbort: Effect.void, ...more })
 
 /** What a navigation started with `navigate` comes to: done once its entry is the
  * current one, failed if it never is.
@@ -282,36 +315,34 @@ export class Navigation
   extends /*#__PURE__*/ Context.Service<
     Navigation,
     {
-      readonly currentUrl: () => URL
+      /** The address of the current entry. */
+      readonly currentUrl: Effect.Effect<URL>
       /** Identity of the current entry, including replacement at the same address. */
-      readonly currentEntryId: () => EntryId
-      readonly currentState: () => unknown
+      readonly currentEntryId: Effect.Effect<EntryId>
+      /** The state written to the current entry. */
+      readonly currentState: Effect.Effect<unknown>
       /** The address of the entry `delta` steps from the current one (`-1`: where Back
        * goes), when the history has one there that is this document's. */
-      readonly urlAt: (delta: number) => Option.Option<URL>
+      readonly urlAt: (delta: number) => Effect.Effect<Option.Option<URL>>
       /** How the document itself was reached: a reload, a traversal, a push. */
-      readonly activation: () => NavigationKind
+      readonly activation: Effect.Effect<NavigationKind>
       /** Writes the current entry's state. False when the entry could not keep it (a value
        * that cannot be cloned, a browser's limit). */
-      readonly setState: (state: unknown) => boolean
+      readonly setState: (state: unknown) => Effect.Effect<boolean>
+      /** Hands every navigation of the history to `handler` for as long as the scope lasts. */
       readonly listen: (handler: NavigationHandler) => Effect.Effect<void, never, Scope.Scope>
-      readonly navigate: (
-        url: string,
-        options: {
-          readonly history?: "push" | "replace" | "auto"
-          readonly info: RouterInfo
-          readonly state?: unknown
-          readonly onAbort?: () => void
-        },
-      ) => Started
-      readonly traverse: (delta: number) => void
-      readonly reload: (info: RouterInfo) => void
+      /** Starts a navigation to `url`, resolved against the current entry's address. */
+      readonly navigate: (url: string, options: NavigateOptions) => Effect.Effect<Started>
+      /** Moves `delta` entries back (negative) or forward, if the history has one there. */
+      readonly traverse: (delta: number) => Effect.Effect<void>
+      /** Loads the current entry again. */
+      readonly reload: (info: RouterInfo) => Effect.Effect<void>
       /** Refuses the navigations `blocker` says to, for as long as the scope lasts: before
        * anything of them runs, and the URL stays where it is. Where the history cannot
        * refuse one (a Back the browser does not let a page cancel), it goes on. */
       readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
       /** Whether a blocker of the history refuses this navigation now. */
-      readonly blocks: (attempt: NavigationAttempt) => boolean
+      readonly blocks: (attempt: NavigationAttempt) => Effect.Effect<boolean>
     }
   >()("adeptus/Navigation") {}
 

@@ -93,7 +93,7 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
   /** The address of the history's entry `delta` steps from this one (`-1`: where Back
    * goes), when it has one there that is this document's: what a link that closes a
    * page reads to go back to where the reader came from, and not to a fixed address. */
-  readonly urlAt: (delta: number) => Option.Option<URL>
+  readonly urlAt: (delta: number) => Effect.Effect<Option.Option<URL>>
   /** Loads the screen again from the network. */
   readonly reload: Effect.Effect<void>
   /**

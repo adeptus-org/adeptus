@@ -68,7 +68,7 @@ describe("a session that changes as the router starts", () => {
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe("inbox of bob")
         // What the router keeps in the entry is written for the session there is now.
-        expect(memory.backend.currentState()).toMatchObject({ adeptus: { identity: "bob" } })
+        expect(memory.state()).toMatchObject({ adeptus: { identity: "bob" } })
       }),
     ))
 
@@ -120,7 +120,7 @@ describe("a session that changes as the router starts", () => {
         yield* settle(router)
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe("inbox of carol")
-        expect(memory.backend.currentState()).toMatchObject({ adeptus: { identity: "carol" } })
+        expect(memory.state()).toMatchObject({ adeptus: { identity: "carol" } })
       }),
     ))
 })

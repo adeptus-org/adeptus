@@ -12,9 +12,11 @@ describe("an awaited navigation", () => {
           const operations = yield* Operations.make()
           let started = ""
           const waiting = yield* Effect.forkChild(
-            operations.awaitOperation("/a", (token) => {
-              started = token
-            }),
+            operations.awaitOperation("/a", (token) =>
+              Effect.sync(() => {
+                started = token
+              }),
+            ),
             { startImmediately: true },
           )
           yield* Effect.yieldNow

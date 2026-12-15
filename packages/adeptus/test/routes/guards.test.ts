@@ -132,7 +132,7 @@ describe("guards", () => {
         expect(screen._tag === "Failed" && screen.error._tag === "LoadFailed" && screen.error.error).toMatchObject({
           _tag: "Forbidden",
         })
-        expect(memory.backend.currentUrl().pathname).toBe("/admin/users")
+        expect(memory.url().pathname).toBe("/admin/users")
       }),
     )
   })
@@ -143,7 +143,7 @@ describe("guards", () => {
       Effect.gen(function* () {
         const failed = yield* Effect.flip(router.navigate("/admin/users"))
         expect(failed._tag).toBe("LoadFailed")
-        expect(memory.backend.currentUrl().pathname).toBe("/")
+        expect(memory.url().pathname).toBe("/")
         expect(router.link(router.snapshot(), "/admin/users")._tag).toBe("Failed")
       }),
     )

@@ -1,4 +1,5 @@
 import { Boolean as Bool, Context, Effect, Fiber, Layer, Option } from "effect"
+import { synchronously } from "../../core/effect/synchronous"
 import * as Attempts from "./Attempts"
 import { isHoldable } from "./Attempts"
 import type { Attempt, Held } from "./Attempts"
@@ -108,6 +109,10 @@ export const listen =
         }
       }
 
+      /** Whether the router runs the form as an action, asked inside the browser's event:
+       * a navigation is cancelled there, synchronously, or not at all. */
+      const actsNow = (...form: Parameters<typeof handler.acts>) => synchronously(handler.acts(...form), () => false)
+
       const onNavigate = (event: NavigateEvent) => {
         deps.departures.settle()
         const url = new URL(event.destination.url)
@@ -130,7 +135,7 @@ export const listen =
           event.formData !== null &&
           event.cancelable &&
           handler.claims(url) &&
-          handler.acts?.(url, event.formData, sourceKey(event), event.sourceElement ?? null) === true
+          actsNow(url, event.formData, sourceKey(event), event.sourceElement ?? null)
         if (acted) {
           attempts.resumeWaiting()
           return event.preventDefault()
@@ -186,12 +191,7 @@ export const listen =
         const posted = Option.filter(postedOf(event, deps.window.document), ({ url }) => handler.claims(url))
         if (
           Option.isSome(posted) &&
-          handler.acts?.(
-            posted.value.url,
-            posted.value.formData,
-            linkKeyOf(posted.value.source),
-            posted.value.source,
-          ) === true
+          actsNow(posted.value.url, posted.value.formData, linkKeyOf(posted.value.source), posted.value.source)
         ) {
           return event.preventDefault()
         }

@@ -9,7 +9,8 @@ import type { DataKey, MatchId } from "../Ids"
 import { appServices } from "../effect/services"
 import * as Wiring from "../effect/Wiring"
 import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
-import { changesFragment, Navigation, NavigationAttempt, RouterInfo } from "../Navigation"
+import { changesFragment, Navigation, NavigationAttempt, navigateOptions, RouterInfo } from "../Navigation"
+import { synchronously } from "../effect/synchronous"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
 import { dataKeyOfMatch } from "../cache/CacheKey"
@@ -207,7 +208,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  const initialUrl = backend.currentUrl()
+  const initialUrl = yield* backend.currentUrl
   // One decode per activation: hydration, availability and guards must see the same inputs.
   const server = Option.liftPredicate(start, Config.Startup.$is("Server"))
   // Each match this router makes has an id of its own, the first screen's too.
@@ -279,7 +280,6 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
   const screens = Context.get(pieces, Screens.ScreenState)
   const { subscribeDrawer, now } = screens
   const operations = Context.get(pieces, Operations.NavigationOperations)
-  const { fork } = operations
   const { liveOwner, shownOwner } = Context.get(pieces, Owners.Owners)
   const loads = Context.get(pieces, Loads.KeyReads)
   const resources = Context.get(pieces, Resources.ScreenResources)
@@ -310,21 +310,21 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
   const firstId = navigations.nextNavigation()
   yield* backend.listen({
     acts: (url, formData, _key, source) =>
-      Option.match(actions, {
-        onNone: () => false,
-        onSome: ({ hasAction, submit, runAction_ }) => {
-          const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
-          // Several at once, and none stops a navigation or another action.
-          if (Option.isSome(claimed)) runAction_(Effect.ignore(submit(url, claimed.value, formData, source)))
-          return Option.isSome(claimed)
-        },
-      }),
+      Effect.sync(() =>
+        Option.match(actions, {
+          onNone: () => false,
+          onSome: ({ hasAction, submit, runAction_ }) => {
+            const claimed = Option.filter(intentOf(formData), (intent) => hasAction(url, intent))
+            // Several at once, and none stops a navigation or another action.
+            if (Option.isSome(claimed)) runAction_(Effect.ignore(submit(url, claimed.value, formData, source)))
+            return Option.isSome(claimed)
+          },
+        }),
+      ),
     claims,
     decide,
     // Whoever waits for it is told: one nobody waits for is told to nobody.
-    dropped: (request) => {
-      fork(operations.abortAttempt(request.info, address(request.url)))
-    },
+    dropped: (request) => operations.abortAttempt(request.info, address(request.url)),
   })
 
   const timing = yield* RouterTiming.make
@@ -358,9 +358,11 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
   /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
   const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
     operations
-      .awaitOperation(address(url), (token) => {
-        navigateBackend(url, history, RouterInfo.make({ token: Option.some(token), key, unblocked: true }))
-      })
+      .awaitOperation(address(url), (token) =>
+        Effect.asVoid(
+          navigateBackend(url, history, RouterInfo.make({ token: Option.some(token), key, unblocked: true })),
+        ),
+      )
       .pipe(
         // The publication carried by this attempt, even when another navigation has since drawn.
         Effect.mapError((failure) =>
@@ -370,7 +372,13 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
 
   const inspection = yield* Inspection.make(branches.servicesFor).pipe(Effect.provide(pieces))
 
-  const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
+  const toUrl = Option.liftThrowable((raw: string, base: URL) => new URL(raw, base))
+  /** An address as the history would resolve it: against the entry it is at. */
+  const parseUrl = (raw: string) => Effect.map(backend.currentUrl, (base) => toUrl(raw, base))
+  /** The address the history is at, for a renderer that asks synchronously what a link
+   * shows. A history's reads are synchronous; one that is not is read as the address
+   * the router started at. */
+  const urlNow = () => synchronously(backend.currentUrl, () => initialUrl)
 
   const subscribe = subscribeDrawer
   const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>(
@@ -393,18 +401,20 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
           readonly history?: Types.NavigateHistory
         } = {},
       ) {
-        const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
+        const url = yield* Effect.fromOption(yield* parseUrl(raw), () => new InvalidHref({ href: raw }))
         const href = address(url)
-        const from = backend.currentUrl()
+        const from = yield* backend.currentUrl
         const fragment = changesFragment(from, url)
         const elsewhere = !claims(url)
         // As the history would enter it: in place of the entry it is at, or after it.
         const kind = history === "replace" || (history === "auto" && url.href === from.href) ? "replace" : "push"
+        const blocked =
+          !fragment &&
+          (yield* backend.blocks(NavigationAttempt.cases.Navigate.make({ url, kind, document: elsewhere })))
         return yield* Matching.value({
           closed: scope.state._tag === "Closed",
           fragment,
-          blocked:
-            !fragment && backend.blocks(NavigationAttempt.cases.Navigate.make({ url, kind, document: elsewhere })),
+          blocked,
           document: elsewhere,
         }).pipe(
           Matching.when(
@@ -416,19 +426,19 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
           Matching.when({ blocked: true }, () => Effect.fail(new NavigationAborted({ href, reason: "blocked" }))),
           // Not the router's: the browser loads it as a document.
           Matching.when({ document: true }, () =>
-            Effect.sync((): DocumentLoad => {
-              backend.navigate(url.href, { history, info: RouterInfo.make({ unblocked: true }) })
-              return { _tag: "DocumentLoad", href }
-            }),
+            Effect.as(backend.navigate(url.href, navigateOptions(history, RouterInfo.make({ unblocked: true }))), {
+              _tag: "DocumentLoad",
+              href,
+            } satisfies DocumentLoad),
           ),
           Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
         )
       }),
-      preload: (raw) => Option.match(parseUrl(raw), { onNone: () => Effect.void, onSome: preload }),
-      back: Effect.sync(() => backend.traverse(-1)),
-      forward: Effect.sync(() => backend.traverse(1)),
+      preload: (raw) => Effect.flatMap(parseUrl(raw), Option.match({ onNone: () => Effect.void, onSome: preload })),
+      back: backend.traverse(-1),
+      forward: backend.traverse(1),
       urlAt: backend.urlAt,
-      reload: Effect.sync(() => backend.reload(RouterInfo.make({}))),
+      reload: backend.reload(RouterInfo.make({})),
       block: backend.block,
       retryResource: resources.retryResource,
       [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
@@ -437,16 +447,16 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
           branches.servicesFor(owner.found),
         ),
       services,
-      link: linkState(backend.currentUrl),
+      link: linkState(urlNow),
       submit: Effect.fnUntraced(function* (raw, formData, source = null) {
-        const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
+        const url = yield* Effect.fromOption(yield* parseUrl(raw), () => new RouteNotFound({ href: raw }))
         const intent = yield* Effect.fromOption(intentOf(formData), () => new RouteNotFound({ href: address(url) }))
         const { submit } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
         return yield* submit(url, intent, formData, source)
       }),
       act: Effect.fnUntraced(function* (route, intent, raw, fields = {}) {
         // What the action of this route and name gives, and fails with.
-        const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
+        const url = yield* Effect.fromOption(yield* parseUrl(raw), () => new RouteNotFound({ href: raw }))
         const { act } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
         return yield* act(url, intent, formOf(intent, fields), route)
       }),

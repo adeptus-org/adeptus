@@ -203,7 +203,8 @@ it("a write the entry cannot keep takes the router's older copy away", () =>
       // As a browser over its quota: the second answer does not fit in the entry.
       const backend: typeof history.backend = {
         ...history.backend,
-        setState: (state) => ownState(state).data?.value !== 2 && history.backend.setState(state),
+        setState: (state) =>
+          ownState(state).data?.value === 2 ? Effect.succeed(false) : history.backend.setState(state),
       }
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
         Effect.provideService(Navigation.Navigation, backend),

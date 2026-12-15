@@ -211,9 +211,12 @@ it("settles each waiting navigation with its own publication after a newer failu
       const operations = yield* Operations.make()
       const tokens: Array<string> = []
       const wait = (href: string) =>
-        Effect.forkChild(Effect.flip(operations.awaitOperation(href, (token) => tokens.push(token))), {
-          startImmediately: true,
-        })
+        Effect.forkChild(
+          Effect.flip(operations.awaitOperation(href, (token) => Effect.sync(() => void tokens.push(token)))),
+          {
+            startImmediately: true,
+          },
+        )
       const first = yield* wait("/first")
       const second = yield* wait("/second")
       const fail = (href: string, error: string | number) =>

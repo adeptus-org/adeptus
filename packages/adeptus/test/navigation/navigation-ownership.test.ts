@@ -74,7 +74,7 @@ it("keeps an in-flight decision over a fragment and abandons it on a document ex
       expect(yield* router.navigate("/document")).toEqual({ _tag: "DocumentLoad", href: "/document" })
       expect(yield* Fiber.join(second)).toMatchObject({ _tag: "NavigationAborted", href: "/slow?page=second" })
       yield* Deferred.succeed(gates[1]!, undefined)
-      expect(memory.backend.currentUrl().pathname).toBe("/document")
+      expect(memory.url().pathname).toBe("/document")
       expect(router.snapshot().screen.href).not.toBe("/slow?page=second")
     }),
   ))
@@ -142,13 +142,14 @@ it("notifies dropped before the listener scope finishes closing", () =>
         .listen({
           claims: () => true,
           decide: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
-          dropped: (request) => {
-            drops.push(request.url.pathname)
-          },
-          acts: () => false,
+          dropped: (request) =>
+            Effect.sync(() => {
+              drops.push(request.url.pathname)
+            }),
+          acts: () => Effect.succeed(false),
         })
         .pipe(Scope.provide(owner))
-      memory.backend.navigate("/pending", { info: Navigation.RouterInfo.make({}) })
+      yield* memory.backend.navigate("/pending", Navigation.navigateOptions("auto", Navigation.RouterInfo.make({})))
       yield* Deferred.await(entered)
       yield* Scope.close(owner, Exit.void)
       expect(drops).toEqual(["/pending"])
@@ -168,13 +169,17 @@ it("keeps a newer listener of the memory history when an older one's scope close
             decided.push(`${name} ${request.url.pathname}`)
             return { _tag: "Cancel" }
           }),
-        dropped: () => {},
-        acts: () => false,
+        dropped: () => Effect.void,
+        acts: () => Effect.succeed(false),
       })
       yield* memory.backend.listen(listener("older")).pipe(Scope.provide(older))
       yield* memory.backend.listen(listener("newer"))
       yield* Scope.close(older, Exit.void)
-      yield* memory.backend.navigate("/next", { info: Navigation.RouterInfo.make({}) }).committed.pipe(Effect.ignore)
+      const started = yield* memory.backend.navigate(
+        "/next",
+        Navigation.navigateOptions("auto", Navigation.RouterInfo.make({})),
+      )
+      yield* Effect.ignore(started.committed)
       expect(decided).toEqual(["newer /next"])
     }),
   ))
@@ -244,7 +249,12 @@ it("watches existing history entries immediately and removes their listeners whe
     await Effect.runPromise(
       Effect.gen(function* () {
         const backend = yield* Navigation.Navigation
-        yield* backend.listen({ claims: () => true, decide: () => Effect.never, dropped: () => {}, acts: () => false })
+        yield* backend.listen({
+          claims: () => true,
+          decide: () => Effect.never,
+          dropped: () => Effect.void,
+          acts: () => Effect.succeed(false),
+        })
         expect(added).toHaveBeenCalledWith("dispose", expect.any(Function), { once: true })
         browser.dispatchEvent(new Event("currententrychange"))
         browser.dispatchEvent(new Event("currententrychange"))
