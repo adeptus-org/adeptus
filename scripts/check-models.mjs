@@ -1,0 +1,66 @@
+// Check every TLA+ model in specs/: each configuration of the code as it is passes,
+// and each configuration of the code before a fix still finds its counterexample.
+// The checker is TLC from the jar named by TLA2TOOLS (`java` on PATH), or else the
+// TLC-compatible `everystate` on PATH. Both exit 0 on a pass, 12 on a broken
+// invariant and 13 on a broken property.
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+
+const specs = resolve(import.meta.dirname, "../specs")
+
+// What each configuration is expected to find. A configuration missing here fails
+// the check, so a new one is never skipped in silence.
+const expected = {
+  "ActionRuns.cfg": "pass",
+  "ActionRuns_before.cfg": "violation",
+  "DataCache.cfg": "pass",
+  "DataCache_before.cfg": "violation",
+  "DataCache_before_expire.cfg": "violation",
+  "DataCache_before_goesback.cfg": "violation",
+  "Navigations.cfg": "pass",
+  "Navigations_before.cfg": "violation",
+  "Navigations_before_claim.cfg": "violation",
+  "Navigations_before_precommit.cfg": "violation",
+  // Links and router.navigate alone did not break the promises before the fixes.
+  "Navigations_before_pushes.cfg": "pass",
+  "Navigations_history_redirects.cfg": "pass",
+}
+
+const outcome = (status) => (status === 0 ? "pass" : status === 12 || status === 13 ? "violation" : "error")
+
+const jar = process.env.TLA2TOOLS
+const checker = jar === undefined
+  ? (config, module) => ["everystate", ["-config", config, "-workers", "auto", module]]
+  : (config, module, metadir) => [
+    "java",
+    ["-XX:+UseParallelGC", "-cp", resolve(jar), "tlc2.TLC", "-config", config, "-workers", "auto", "-metadir", metadir,
+      "-cleanup", module],
+  ]
+
+const configs = readdirSync(specs).filter((name) => name.endsWith(".cfg")).sort()
+const failures = []
+for (const name of configs.filter((name) => !(name in expected))) failures.push(`${name}: no expected outcome`)
+
+for (const config of configs.filter((name) => name in expected)) {
+  const module = config.replace(/(_.*)?\.cfg$/, ".tla")
+  const metadir = mkdtempSync(join(tmpdir(), "adeptus-tlc-"))
+  const [command, args] = checker(config, module, metadir)
+  const started = performance.now()
+  const run = spawnSync(command, args, { cwd: specs, encoding: "utf8" })
+  rmSync(metadir, { recursive: true, force: true })
+  const seconds = ((performance.now() - started) / 1000).toFixed(1)
+  if (run.error !== undefined) throw run.error
+  const found = outcome(run.status)
+  console.log(`${config}: ${found} (exit ${run.status}, ${seconds}s)`)
+  if (found !== expected[config]) {
+    failures.push(`${config}: expected ${expected[config]}, got ${found} (exit ${run.status})`)
+    console.log(run.stdout, run.stderr)
+  }
+}
+
+if (failures.length > 0) {
+  console.error(failures.join("\n"))
+  process.exit(1)
+}
