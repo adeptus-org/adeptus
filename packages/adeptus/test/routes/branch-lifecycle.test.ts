@@ -198,7 +198,11 @@ it.effect("reports a parent guard refusal and an action redirect as distinct typ
   ),
 )
 
-it.live("leaves a later navigation's screen alone when an action's guard redirects after it", () =>
+/** Gives every fiber the router forked its turns: a redirect it started has landed after
+ * this, on the scheduler and not the wall clock. */
+const settle = Effect.repeat(Effect.yieldNow, { times: 200 })
+
+it.effect("leaves a later navigation's screen alone when an action's guard redirects after it", () =>
   Effect.provide(
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>()
@@ -229,7 +233,7 @@ it.live("leaves a later navigation's screen alone when an action's guard redirec
       yield* router.firstScreen
       // Answered while the screen is still the one it was sent from, the redirect leads.
       expect(yield* Effect.flip(router.act(target, "save", "/edit"))).toMatchObject({ _tag: "ActionRedirected" })
-      yield* Effect.sleep("25 millis")
+      yield* settle
       expect(router.snapshot().screen.href).toBe("/login")
 
       yield* Ref.set(late, true)
@@ -239,7 +243,8 @@ it.live("leaves a later navigation's screen alone when an action's guard redirec
       expect(router.snapshot().screen.href).toBe("/next")
       yield* Deferred.succeed(resume, undefined)
       expect(yield* Fiber.join(result)).toMatchObject({ _tag: "ActionRedirected", href: "/login" })
-      yield* Effect.sleep("25 millis")
+      // The same turns that landed the first redirect: this one, no longer the screen's, does not.
+      yield* settle
       expect(router.snapshot().screen.href).toBe("/next")
     }).pipe(Effect.provide(application)),
     headless,
