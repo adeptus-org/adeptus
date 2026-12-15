@@ -96,7 +96,7 @@
     "dev": "vp pack --watch",
     "prepack": "vp pack",
     "test": "vp test run",
-    "typecheck": "tsc -p test/tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "peerDependencies": {
     "effect": "^4.2.0",

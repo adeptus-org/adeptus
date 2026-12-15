@@ -52,7 +52,8 @@ it("marks the live handle in a non-interactive shadow and releases it on clear o
         expect(part(".tip")?.textContent).toContain("128 × 40")
         expect(part(".box")?.style.left).toBe("32px")
         expect(report).toHaveBeenCalledExactlyOnceWith("c1", "visible")
-        overlay.show({ ...row, id: "c2", label: "<img>", component: undefined }, false, () => button)
+        const { component: _, ...unnamed } = row
+        overlay.show({ ...unnamed, id: "c2", label: "<img>" }, false, () => button)
         expect(host()?.dataset.preview).toBe("false")
         expect(part(".tip")?.textContent).toContain("<img>")
         expect(part(".tip img")).toBeNull()

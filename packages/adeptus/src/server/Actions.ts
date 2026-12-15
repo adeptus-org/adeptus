@@ -230,9 +230,9 @@ export function bind<Rt extends AnyRoute & Partial<WithForms<Definitions>>, R>(
   runOrOptions?: Run<Rt, Definitions[string], R> | Options<unknown, unknown>, options?: Options<unknown, unknown>,
 ) {
   if (Predicate.isFunction(formOrRun)) {
-    const forms = route[pageForms]
-    if (forms && Object.hasOwn(forms, intent) && !Predicate.isFunction(runOrOptions)) {
-      return bindForm("ServerActions.bind", route, intent, forms[intent], formOrRun, runOrOptions)
+    const form = Option.flatMap(Option.fromUndefinedOr(route[pageForms]), Rec.get(intent))
+    if (Option.isSome(form) && !Predicate.isFunction(runOrOptions)) {
+      return bindForm("ServerActions.bind", route, intent, form.value, formOrRun, runOrOptions)
     }
   } else if (Predicate.isFunction(runOrOptions)) {
     return bindForm("ServerActions.bind", route, intent, formOrRun, runOrOptions, options)
@@ -448,12 +448,12 @@ type GroupApi = "ServerActions.forPage" | "ServerActions.service"
 type BindApi = GroupApi | "ServerActions.bind"
 function intents(api: GroupApi, page: FormPage, settings: Settings<FormPage>, handlers?: Writers<FormPage, unknown>) {
   const forms = page[pageForms]
-  const names = Object.keys(forms ?? {})
-  if (!names.length) throw new InvalidDeclaration({ api, reason: "no-forms", subject: String(page.id) })
+  const named = Object.entries(forms ?? {})
+  if (!named.length) throw new InvalidDeclaration({ api, reason: "no-forms", subject: String(page.id) })
   for (const name of [...Object.keys(settings), ...Object.keys(handlers ?? {})]) {
     if (!Object.hasOwn(forms, name)) throw new InvalidDeclaration({ api, reason: "unknown-intent", subject: name })
   }
-  return names
+  return named
 }
 
 function writer(api: GroupApi, handlers: Writers<FormPage, unknown>, name: string) {
@@ -472,8 +472,8 @@ export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, 
 ): ReadonlyArray<Binding<Exclude<Effect.Services<ReturnType<H[Names<P>]>>, GivesOf<P>>, P>>
 export function forPage(page: FormPage, handlers: Writers<FormPage, unknown>, settings: Settings<FormPage> = {}): unknown {
   const api = "ServerActions.forPage"
-  return intents(api, page, settings, handlers).map(name =>
-    bindForm(api, page, name, page[pageForms][name], writer(api, handlers, name), Object.hasOwn(settings, name) ? settings[name] : undefined))
+  return intents(api, page, settings, handlers).map(([name, form]) =>
+    bindForm(api, page, name, form, writer(api, handlers, name), Option.getOrUndefined(Rec.get(settings, name))))
 }
 
 declare const writerPage: unique symbol
@@ -503,11 +503,11 @@ export function service<P extends FormPage>(
 }
 export function service(page: FormPage, settings: Settings<FormPage> = {}): unknown {
   const api = "ServerActions.service"
-  const names = intents(api, page, settings)
+  const named = intents(api, page, settings)
   const Key = keyFor(page)
-  const bindings = names.map(name =>
-    bindForm(api, page, name, page[pageForms][name], at => Key.use(handlers => writer(api, handlers, name)(at)),
-      Object.hasOwn(settings, name) ? settings[name] : undefined))
+  const bindings = named.map(([name, form]) =>
+    bindForm(api, page, name, form, at => Key.use(handlers => writer(api, handlers, name)(at)),
+      Option.getOrUndefined(Rec.get(settings, name))))
   return { Key, bindings }
 }
 

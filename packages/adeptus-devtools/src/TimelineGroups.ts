@@ -1,4 +1,4 @@
-import { Match, Option } from "effect"
+import { Array as Arr, Match, Option } from "effect"
 import { BoundedLog } from "./BoundedLog"
 import type { Journal } from "@adeptus/core"
 import * as Rows from "./Rows"
@@ -224,7 +224,7 @@ export const makeGrouping = (): Grouping => {
     live--
     byId.delete(cell.id)
     for (const [index, key] of cell.claims) if (index.get(key) === cell) index.delete(key)
-    while (first < cells.length && cells[first].rows.size === 0) first++
+    while (first < cells.length && Arr.getUnsafe(cells, first).rows.size === 0) first++
     // Let go of the groups that left from the front once they outnumber those kept.
     if (first > Math.max(32, cells.length - first)) {
       cells.splice(0, first)
@@ -242,7 +242,10 @@ export const makeGrouping = (): Grouping => {
   }
 
   const kept = function*(from: number, to: number, step: number) {
-    for (let i = from; i !== to; i += step) if (cells[i].rows.size > 0) yield readCell(cells[i])
+    for (let i = from; i !== to; i += step) {
+      const cell = Arr.getUnsafe(cells, i)
+      if (cell.rows.size > 0) yield readCell(cell)
+    }
   }
 
   return {

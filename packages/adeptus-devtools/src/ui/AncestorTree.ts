@@ -107,7 +107,7 @@ export const AncestorTree = Page.component(
           kind, hint, ...Option.toArray(Option.map(key, k => `Key ${k}`)), identity?.local && "Local state",
         ].filter(Boolean).join(" · ")
         return Tree.Item(ui, tree, {
-          slotProps: { value: id, parent: ancestors[depth - 1]?.id, label, branch: depth < ancestors.length - 1 },
+          slotProps: { value: id, parent: ancestors[depth - 1]?.id ?? null, label, branch: depth < ancestors.length - 1 },
           attrs: {
             key: id,
             class: ["anc-row", active && "on", preview && "preview"].filter(Boolean).join(" "),

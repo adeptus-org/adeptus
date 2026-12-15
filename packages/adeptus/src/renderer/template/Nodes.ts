@@ -23,9 +23,9 @@ export type Attr = string | number | boolean
  * element, and each of its listeners that event's own. */
 export interface Attributes<E extends RefTarget = AnyElement, C = never> {
   readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents<E> | undefined
-  readonly key?: string | number
-  readonly ref?: ElementRef<E, C>
-  readonly on?: ElementEvents<E>
+  readonly key?: string | number | undefined
+  readonly ref?: ElementRef<E, C> | undefined
+  readonly on?: ElementEvents<E> | undefined
 }
 
 /**
@@ -107,7 +107,7 @@ export interface Fragment<out N = never, out C = never> extends Needing<N, C> {
 export interface Component<out N = never, out C = never> extends Needing<N, C> {
   readonly _tag: "Component"
   readonly definition: object
-  readonly key?: string | number
+  readonly key?: string | number | undefined
   readonly draw: (token: Owner) => TemplateElement<N, C>
   /** What an inspector reads of it: only while one inspects. */
   readonly inspected?: InspectedNode | undefined

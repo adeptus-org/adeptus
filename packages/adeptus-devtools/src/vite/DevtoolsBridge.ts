@@ -31,7 +31,7 @@ const jsonResponse = (status: number, body: unknown) =>
 const mcpRequest = (request: Request, body: string | undefined) => {
   const headers = new Headers(request.headers)
   headers.delete("origin")
-  return new Request(request.url, { method: request.method, headers, body })
+  return new Request(request.url, { method: request.method, headers, body: body ?? null })
 }
 
 /** Prints where agents connect, after Vite's own URLs. Only local URLs: the bridge

@@ -143,7 +143,7 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       shellEntry: shipped(Shell.keyOf({})!, "test/astra/4/Shell", "shipped shell"),
     }
   }
-  const hydrated = (w: ReturnType<typeof world>, at: string, waited: Duration.Input, hydrate: (receivedAt: number) => RouterOptions<AnyRoute>["hydrate"]) =>
+  const hydrated = (w: ReturnType<typeof world>, at: string, waited: Duration.Input, hydrate: (receivedAt: number) => NonNullable<RouterOptions<AnyRoute>["hydrate"]>) =>
     Effect.gen(function*() {
       const receivedAt = yield* Clock.currentTimeMillis
       yield* TestClock.adjust(waited)
