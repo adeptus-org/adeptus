@@ -197,8 +197,17 @@ export const makeMemory = (
       listen: (handler) =>
         Effect.gen(function* () {
           const runner = yield* makeRunner(handler)
-          MutableRef.set(listener, Option.some({ handler, runner }))
-          yield* Effect.addFinalizer(() => Effect.sync(() => MutableRef.set(listener, Option.none())))
+          const listening = { handler, runner }
+          MutableRef.set(listener, Option.some(listening))
+          // Its own listener only: one that listens after it is not stopped by its end.
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() =>
+              MutableRef.update(
+                listener,
+                Option.filter((held) => held !== listening),
+              ),
+            ),
+          )
         }),
       navigate: (raw, { history: how = "auto", info, state, onAbort = () => undefined }) => {
         const from = at().url
