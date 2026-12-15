@@ -90,13 +90,13 @@ function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
  * const fruits = ["Apple", "Pear", "Plum"]
  *
  * export const Fruit = Page.component({
- *   state: () => ({ fruit: "", open: false, select: Select.local({ id: "fruit", name: "fruit" }) }),
+ *   state: () => ({ fruit: null as string | null, open: false, select: Select.local({ id: "fruit", name: "fruit" }) }),
  * }, (_, __, ui) => {
  *   const { fruit, open, select } = ui.state.value
  *   return select.render({
  *     value: fruit,
  *     open,
- *     onValueChange: value => ui.state.update(s => ({ ...s, fruit: value ?? "" })),
+ *     onValueChange: value => ui.state.update(s => ({ ...s, fruit: value })),
  *     onOpenChange: next => ui.state.update(s => ({ ...s, open: next })),
  *   }, () => Select.Root(ui, select, {},
  *     Select.Label(ui, select, {}, "Fruit"),
