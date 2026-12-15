@@ -9,6 +9,7 @@ import * as Caches from "../../src/cache"
 import { ServerRouter } from "../../src/server"
 import { Form, Navigator, Page, RouterStatus, WebRouter } from "../../src/web"
 import { routerOf, routerIn } from "../support/router"
+import { eventually } from "../support/eventually"
 import { testCache } from "../support/defaults"
 import { headless } from "../support/headless"
 import { DocumentShell, served } from "../support/served"
@@ -78,81 +79,86 @@ it.live("Navigator navigates from declarative event handlers without Page.ref or
   }),
 )
 
-// Still run with Effect.runPromise: router.navigate resolves before the components
-// that follow RouterStatus redraw, and the checks right after the join hold
-// only because awaiting the join's Promise lets the scheduled redraw run first.
-it("RouterStatus.page and RouterStatus.link update components reactively", async () => {
-  const root = document.createElement("div")
-  document.body.replaceChildren(root)
+// When router.navigate resolves, the router's state and the page are the new ones. A
+// component that follows RouterStatus redraws on a fiber of its own, on the
+// scheduler's next turn: the test waits for it instead of betting on that turn.
+it.live("RouterStatus.page and RouterStatus.link update components reactively", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("div")
+    document.body.replaceChildren(root)
 
-  const gate = Effect.runSync(Deferred.make<string>())
-  const slowQ = Query.define("test/nav-services/slow", {
-    success: Schema.String,
-    fetch: () => Deferred.await(gate),
-  })
+    const gate = yield* Deferred.make<string>()
+    const slowQ = Query.define("test/nav-services/slow", {
+      success: Schema.String,
+      fetch: () => Deferred.await(gate),
+    })
 
-  const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
-  const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
-  const slow = Route.define({ id: "slow", commit: "when-ready", query: () => Route.query(slowQ, {}) })
+    const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
+    const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
+    const slow = Route.define({ id: "slow", commit: "when-ready", query: () => Route.query(slowQ, {}) })
 
-  const NavBar = Page.component(
-    {
-      uses: { status: RouterStatus },
-      follows: ({ status }) => ({ page: status.page, slowLink: status.link("/slow") }),
-    },
-    (_props: {}, _services, { el }, { page, slowLink }) =>
-      el(
-        "nav",
-        { "data-current-href": page.href },
-        el(
-          "a",
-          {
-            href: "/slow",
-            "data-slow-link": "",
-            "aria-busy": slowLink._tag === "Loading" ? "true" : undefined,
-          },
-          slowLink._tag === "Loading" ? "Loading slow…" : "Slow",
-        ),
-      ),
-  )
-
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", layout, index: home, children: [{ path: "slow", route: slow }] }]),
-    pages: {
-      layout: {
-        views: {
-          ready: Page.template(layout, (_p, ui) =>
-            ui.el("div", {}, NavBar(ui, {}), ui.el("main", { "data-router-outlet": "" })),
-          ),
-        },
+    const NavBar = Page.component(
+      {
+        uses: { status: RouterStatus },
+        follows: ({ status }) => ({ page: status.page, slowLink: status.link("/slow") }),
       },
-      home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
-      slow: { views: { ready: Page.template(slow, (p, { el }) => el("p", {}, p.data)) } },
-    },
-  })
+      (_props: {}, _services, { el }, { page, slowLink }) =>
+        el(
+          "nav",
+          { "data-current-href": page.href },
+          el(
+            "a",
+            {
+              href: "/slow",
+              "data-slow-link": "",
+              "aria-busy": slowLink._tag === "Loading" ? "true" : undefined,
+            },
+            slowLink._tag === "Loading" ? "Loading slow…" : "Slow",
+          ),
+        ),
+    )
 
-  const mounted = await Effect.runPromise(
-    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
-  )
-  try {
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", layout, index: home, children: [{ path: "slow", route: slow }] }]),
+      pages: {
+        layout: {
+          views: {
+            ready: Page.template(layout, (_p, ui) =>
+              ui.el("div", {}, NavBar(ui, {}), ui.el("main", { "data-router-outlet": "" })),
+            ),
+          },
+        },
+        home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
+        slow: { views: { ready: Page.template(slow, (p, { el }) => el("p", {}, p.data)) } },
+      },
+    })
+
+    // Released with the test's scope, even when an assertion fails first.
+    const mounted = yield* Effect.acquireRelease(
+      built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+      (mounted) => mounted.close,
+    )
     const router = routerIn(mounted.context, app.router)
-    await Effect.runPromise(router.firstScreen)
+    yield* router.firstScreen
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
 
-    const navFiber = Effect.runFork(router.navigate("/slow"))
-    await expect.poll(() => root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBe("true")
+    const navFiber = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* eventually(() => root.querySelector("[data-slow-link]")?.getAttribute("aria-busy") === "true")
     expect(root.querySelector("[data-slow-link]")?.textContent).toBe("Loading slow…")
 
-    await Effect.runPromise(Deferred.succeed(gate, "Loaded"))
-    await Effect.runPromise(Fiber.join(navFiber))
+    yield* Deferred.succeed(gate, "Loaded")
+    yield* Fiber.join(navFiber)
+    // Drawn by the time navigate resolves: the router's state and the page.
+    expect((yield* router.state).screen.href).toBe("/slow")
+    expect(root.querySelector("main")?.textContent).toBe("Loaded")
+    // Drawn right after, by the component's own fiber.
+    yield* eventually(() => root.querySelector("nav")?.getAttribute("data-current-href") === "/slow")
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/slow")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
     expect(root.querySelector("[data-slow-link]")?.textContent).toBe("Slow")
-  } finally {
-    await Effect.runPromise(mounted.close)
-  }
-})
+  }),
+)
 
 it.live("RouterStatus.navigation shows a page-wide progress for any navigation under way", () =>
   Effect.gen(function* () {
@@ -218,81 +224,85 @@ it.live("RouterStatus.navigation shows a page-wide progress for any navigation u
   }),
 )
 
-// Still run with Effect.runPromise: router.submit resolves before the components
-// that follow RouterStatus redraw, and the checks right after the join hold
-// only because awaiting the join's Promise lets the scheduled redraw run first.
-it("RouterStatus.action tracks form submission Pending and Succeeded declaratively", async () => {
-  const root = document.createElement("div")
-  document.body.replaceChildren(root)
+// When router.submit resolves, the action's result is known. A component that follows
+// RouterStatus.action redraws on a fiber of its own, on the scheduler's next turn: the
+// test waits for it instead of betting on that turn.
+it.live("RouterStatus.action tracks form submission Pending and Succeeded declaratively", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("div")
+    document.body.replaceChildren(root)
 
-  const gate = Effect.runSync(Deferred.make<string>())
-  const saveForm = FormAction.define({
-    input: Schema.Struct({ name: Schema.String }),
-    success: Schema.String,
-    error: Schema.String,
-  })
-  const page = Route.define({
-    id: "form-page",
-    load: () => Effect.succeed("Ready"),
-    actions: ({ action }) => ({ save: action({ ...saveForm, run: () => Deferred.await(gate) }) }),
-  })
+    const gate = yield* Deferred.make<string>()
+    const saveForm = FormAction.define({
+      input: Schema.Struct({ name: Schema.String }),
+      success: Schema.String,
+      error: Schema.String,
+    })
+    const page = Route.define({
+      id: "form-page",
+      load: () => Effect.succeed("Ready"),
+      actions: ({ action }) => ({ save: action({ ...saveForm, run: () => Deferred.await(gate) }) }),
+    })
 
-  const SubmitStatusButton = Page.component(
-    { uses: { status: RouterStatus }, follows: ({ status }) => ({ save: status.action(page, "save") }) },
-    (_props: {}, _services, { el }, { save }) =>
-      el(
-        "div",
-        {},
+    const SubmitStatusButton = Page.component(
+      { uses: { status: RouterStatus }, follows: ({ status }) => ({ save: status.action(page, "save") }) },
+      (_props: {}, _services, { el }, { save }) =>
         el(
-          "button",
-          { type: "submit", disabled: save._tag === "Pending", "data-save-btn": "" },
-          save._tag === "Pending" ? "Saving…" : "Save",
-        ),
-        el("span", { "data-save-status": "" }, save._tag),
-      ),
-  )
-
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: {
-      "form-page": {
-        views: {
-          ready: Page.template(page, (_p, ui) =>
-            ui.el(
-              "form",
-              { method: "post" },
-              ui.el("input", { type: "hidden", name: "intent", value: "save" }),
-              ui.el("input", { type: "hidden", name: "name", value: "Cap" }),
-              SubmitStatusButton(ui, {}),
-            ),
+          "div",
+          {},
+          el(
+            "button",
+            { type: "submit", disabled: save._tag === "Pending", "data-save-btn": "" },
+            save._tag === "Pending" ? "Saving…" : "Save",
           ),
+          el("span", { "data-save-status": "" }, save._tag),
+        ),
+    )
+
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: {
+        "form-page": {
+          views: {
+            ready: Page.template(page, (_p, ui) =>
+              ui.el(
+                "form",
+                { method: "post" },
+                ui.el("input", { type: "hidden", name: "intent", value: "save" }),
+                ui.el("input", { type: "hidden", name: "name", value: "Cap" }),
+                SubmitStatusButton(ui, {}),
+              ),
+            ),
+          },
         },
       },
-    },
-  })
+    })
 
-  const mounted = await Effect.runPromise(
-    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
-  )
-  try {
+    // Released with the test's scope, even when an assertion fails first.
+    const mounted = yield* Effect.acquireRelease(
+      built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+      (mounted) => mounted.close,
+    )
     const router = routerIn(mounted.context, app.router)
-    await Effect.runPromise(router.firstScreen)
+    yield* router.firstScreen
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Idle")
     const data = new FormData()
     data.set("intent", "save")
     data.set("name", "Cap")
-    const submission = Effect.runFork(router.submit("/", data))
-    await expect.poll(() => root.querySelector("[data-save-status]")?.textContent).toBe("Pending")
+    const submission = yield* Effect.forkChild(router.submit("/", data))
+    yield* eventually(() => root.querySelector("[data-save-status]")?.textContent === "Pending")
+    expect(root.querySelector("[data-save-status]")?.textContent).toBe("Pending")
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(true)
 
-    await Effect.runPromise(Deferred.succeed(gate, "Saved"))
-    await Effect.runPromise(Fiber.join(submission))
+    yield* Deferred.succeed(gate, "Saved")
+    // Known by the time submit resolves: the action's result.
+    expect(yield* Fiber.join(submission)).toBe("Saved")
+    // Drawn right after, by the component's own fiber.
+    yield* eventually(() => root.querySelector("[data-save-status]")?.textContent === "Succeeded")
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Succeeded")
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(false)
-  } finally {
-    await Effect.runPromise(mounted.close)
-  }
-})
+  }),
+)
 
 it.effect("ServerRouter renders views using Navigator and RouterStatus with no extra requestLayer", () =>
   Effect.gen(function* () {
