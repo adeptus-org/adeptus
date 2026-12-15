@@ -1,6 +1,6 @@
 import { Effect, Exit, Layer } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 
 // The handlers the Navigation API is given, as the browser runs them: a Promise.
 const handle = Navigation.handlerOf((effect, options) => Effect.runFork(effect, options))

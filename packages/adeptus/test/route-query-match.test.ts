@@ -1,7 +1,7 @@
 import { Boolean as Bool, Deferred, Effect, Fiber, Layer, Option, Result, Schema, SchemaGetter, Stream } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Router, type CacheKey, type LoadContext, type QueryContext } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { dataKeyOfMatch } from "../src/core/cache/CacheKey"
 import { isDecoded, match, rootsOf } from "../src/core/route/Route"
 import { dataKeyOf } from "../src/core/router/reads/Addresses"

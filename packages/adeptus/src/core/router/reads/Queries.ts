@@ -1,5 +1,5 @@
 import { Match, Option, Schema } from "effect"
-import * as Query from "../../query/Query"
+import { tagOf } from "../../query/Key"
 import { bindingOf } from "../../route/Queries"
 import { isDecoded } from "../../route/Route"
 import type { Chain } from "../../route/Route"
@@ -12,7 +12,7 @@ import type { Found } from "../screen/State"
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
 export const queryTags = (asked: Pick<AnyRouteQuery, "source" | "tags">): ReadonlyArray<string> =>
-  [Query.tagOf(asked.source.definition.name), ...asked.tags()]
+  [tagOf(asked.source.definition.name), ...asked.tags()]
 
 export const answerTags = (asked: DataContract, value: unknown): ReadonlyArray<string> =>
   Match.value(asked).pipe(

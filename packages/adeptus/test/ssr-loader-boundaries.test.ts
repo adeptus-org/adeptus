@@ -2,9 +2,10 @@ import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, expectTypeOf, it } from "vite-plus/test"
 import { Journal, Query, Route, Router, type ErrorOf } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { DataKey, RunId } from "../src/core/Ids"
-import { ServerPayload, ServerRouter, serializePayload } from "../src/server"
+import { ServerRouter } from "../src/server"
+import { ServerPayload, serializePayload } from "../src/internal"
 import { Page, WebRouter } from "../src/web"
 import { memoryCache, storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -21,7 +22,7 @@ it.each(["private", "encoded", "defect"] as const)("ships only public metadata a
   const failure = { code: "missing", detail: "internal-diagnostic" }
   const page = Route.define({
     id: "page", ssr: true, dataSchema: Schema.String,
-    errorSchema: kind === "encoded" ? Schema.Struct({ code: Schema.String }) : undefined,
+    ...(kind === "encoded" && { errorSchema: Schema.Struct({ code: Schema.String }) }),
     load: (): Effect.Effect<string, { readonly code: string }> =>
       kind === "defect" ? Effect.die(new Error(failure.detail)) : Effect.fail(failure),
   })

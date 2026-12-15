@@ -301,7 +301,7 @@ curl -i http://localhost:5174/_data/missing`,
       {
         id: "existing-api",
         title: "Connect an existing HttpApi",
-        body: 'Already have a generated Effect `HttpApi` client? Use `fromHttpApi` from `@adeptus/core/http` inside your query fetcher with `responseMode: "decoded-and-response"`—it automatically forwards request cancellation and lets Adeptus inspect HTTP cache headers under `freshness: "http"`. For raw `FetchHttpClient` calls, wrap them with `withFetchOptions(ctx, call)` and pass headers to `ctx.respond(new Headers(response.headers))`.',
+        body: 'Already have a generated Effect `HttpApi` client? Use `Query.fromHttpApi` from `@adeptus/core` inside your query fetcher with `responseMode: "decoded-and-response"`—it automatically forwards request cancellation and lets Adeptus inspect HTTP cache headers under `freshness: "http"`. For raw `FetchHttpClient` calls, wrap them with `Query.withFetchOptions(ctx, call)` and pass headers to `ctx.respond(new Headers(response.headers))`.',
       },
     ],
   },
@@ -414,7 +414,7 @@ npm start`,
         file: "server.mjs · optional custom host",
         code: `import { readdir, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
-import { dispatch, requestOf, send } from "@adeptus/core/vite"
+import { dispatch, requestOf, send } from "@adeptus/core/node"
 import * as entry from "./dist/server/entry.server.js"
 
 const shell = await readFile("dist/client/index.html", "utf8")

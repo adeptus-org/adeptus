@@ -1,7 +1,8 @@
 import { Effect, Match, Option, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
-import { createServerEntry, ServerPayload } from "../src/server"
+import { createServerEntry } from "../src/server"
+import { ServerPayload } from "../src/internal"
 import { App, Page } from "../src/web"
 import { payloadText } from "./support/html"
 

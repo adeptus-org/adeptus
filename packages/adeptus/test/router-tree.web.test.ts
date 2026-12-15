@@ -2,7 +2,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { WebRouter, start } from "../src/web"
 import * as Caches from "../src/cache"
 import { layerMemory } from "./support/defaults"

@@ -36,7 +36,8 @@ async function namespaces() {
   for (const name of ["@adeptus/core", "@adeptus/ui", "@adeptus/devtools"]) {
     const manifest = JSON.parse(await readFile(`node_modules/${name}/package.json`, "utf8"))
     for (const path of Object.keys(manifest.exports)) {
-      if (!/\.(css|json)$/.test(path)) specifiers.push(name + path.slice(1))
+      // `./internal` is the framework's own: no guide may point an agent at it.
+      if (!/\.(css|json)$/.test(path) && path !== "./internal") specifiers.push(name + path.slice(1))
     }
   }
   const found = new Map()

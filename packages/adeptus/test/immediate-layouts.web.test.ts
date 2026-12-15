@@ -3,7 +3,7 @@
 // screen before: they stay the same elements, with whatever state they hold.
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 it("keeps the shared layouts mounted while an immediate destination loads", async () => {

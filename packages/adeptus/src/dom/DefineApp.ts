@@ -83,5 +83,5 @@ export function define(options: { readonly pages: ReadonlyArray<Branch>; readonl
   }
   const tree = Route.tree(entries(options.pages))
   const router = Router.Service<AppRouter<typeof options.pages>>()("adeptus/App/" + nextId++, tree)
-  return defineRouter({ router, pages, screens: options.screens })
+  return defineRouter({ router, pages, screens: options.screens ?? {} })
 }

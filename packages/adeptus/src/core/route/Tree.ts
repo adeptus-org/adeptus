@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Match as Matching, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Match as Matching, Option, Record as Rec } from "effect"
 import type { RouteId } from "../Ids"
 import { InvalidTree } from "../errors"
 import { addressOf } from "./Address"
@@ -40,7 +40,7 @@ interface SearchLevel {
 const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute, id: RouteId): ReadonlyArray<SearchLevel> => {
   if (!route.search) return above
   for (const [field, codec] of Object.entries(route.search.fields)) {
-    const other = above.find(({ schema }) => Object.hasOwn(schema.fields, field) && schema.fields[field].ast !== codec.ast)
+    const other = above.find(({ schema }) => Option.exists(Rec.get(schema.fields, field), (known) => known.ast !== codec.ast))
     if (other) throw new InvalidTree({
       collisions: [], params: [], repeated: [], search: { field, layout: other.id, route: id },
     })

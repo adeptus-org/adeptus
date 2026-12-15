@@ -58,9 +58,9 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
     // Only the winning attempt owns these transitive observations. A newer
     // write that won the race keeps its own dependency graph.
     const committed = (held: Held): Option.Option<Landed> =>
-      Bool.match(!!observed?.length, {
-        onFalse: () => kept(held),
-        onTrue: () => Option.some({ ...answering(name, held), inputs: observed }),
+      Option.match(Option.filter(Option.fromUndefinedOr(observed), Arr.isReadonlyArrayNonEmpty), {
+        onNone: () => kept(held),
+        onSome: (inputs) => Option.some({ ...answering(name, held), inputs }),
       })
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)

@@ -5,7 +5,7 @@
 import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { Dom, Page, start, WebRouter } from "../src/web"
 import type { Renderer } from "../src/advanced"
 import { Window } from "happy-dom"

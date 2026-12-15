@@ -4,7 +4,8 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Renderer, Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 
 const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
 const other = Route.define({ id: "other", dataSchema: Schema.String, load: () => Effect.succeed("other") })

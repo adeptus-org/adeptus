@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect"
 import { afterEach, expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { mergeHeads, renderHeadTags } from "../src/screen/page/Head"
 import { Page, start, WebRouter } from "../src/web"

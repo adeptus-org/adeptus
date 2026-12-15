@@ -55,7 +55,7 @@ const outcome = (r: TransportRecord) => Match.value(r).pipe(
   Match.orElse(() => "Received"),
 )
 const sequenceRanges = (channel: Connection) => {
-  const ranges: Array<{ label: string; count: number; from: number; to: number; items: Array<TransportRecord> }> = []
+  const ranges: Array<{ label: string; count: number; from: number; to: number; items: Arr.NonEmptyArray<TransportRecord> }> = []
   for (const r of channel.records) {
     const range = Option.all([Option.fromUndefinedOr(r.firstSequence), Option.fromUndefinedOr(r.lastSequence),
       Option.fromUndefinedOr(r.missing ?? r.messages)])
@@ -75,6 +75,7 @@ const sequenceRanges = (channel: Connection) => {
 
 export const channelActivity = (ui: TemplateUI, model: ConnectionModel, channel: Connection, selected: TransportRecord | undefined, select: Select): Child => {
   const ranges = sequenceRanges(channel)
+  const fact = (label: string, value: string) => ui.el("span", {}, label, ui.el("strong", {}, value))
   return ui.fragment(
     ui.when(ranges.length > 0, () => ui.el("section", { class: "cx-sequences" },
       ui.el("div", { class: "cx-title" }, "Sequence numbers",
@@ -107,11 +108,12 @@ export const channelActivity = (ui: TemplateUI, model: ConnectionModel, channel:
       Arr.findFirst(channel.attempts, a => a.attempt === selected?.attempt),
       a => ui.el("section", { class: "cx-between" },
         ui.el("div", { class: "cx-title" }, "Between attempts"),
-        ...[["Previous close", Option.match(Option.fromUndefinedOr(channel.attempts.find(prev => prev.attempt === a.attempt - 1)?.closeAt), {
+        fact("Previous close", Option.match(Option.fromUndefinedOr(channel.attempts.find(prev => prev.attempt === a.attempt - 1)?.closeAt), {
           onSome: at => timestamp(model, at), onNone: () => "—",
-        })], ["Retry started", timestamp(model, selected?.at ?? model.startAt)],
-          ["Closed to retry", elapsed(a.retryMs)], ["Time to open", elapsed(a.timeToOpenMs)]]
-          .map(([label, value]) => ui.el("span", {}, label, ui.el("strong", {}, value))),
+        })),
+        fact("Retry started", timestamp(model, selected?.at ?? model.startAt)),
+        fact("Closed to retry", elapsed(a.retryMs)),
+        fact("Time to open", elapsed(a.timeToOpenMs)),
         ui.el("div", { class: "cx-note" }, svgIcon(ui, "clock"), "Elapsed time alone cannot identify missing messages.")))),
   )
 }

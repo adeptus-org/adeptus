@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { Option, Schema } from "effect"
-import type { Plugin } from "vite"
+import type { PreviewServerHook } from "vite"
 import { directivesOf } from "../core/cache/Freshness"
 import { serverModule } from "../host/Dispatch"
 import { robotsOf, sitemapOf } from "./Sitemap"
@@ -101,7 +101,7 @@ export async function prerender(
   }
 }
 
-export const staticPreview: Plugin["configurePreviewServer"] = (server) => {
+export const staticPreview: PreviewServerHook = (server) => {
   const directory = resolve(server.config.root, server.config.build.outDir)
   server.middlewares.use((req, _res, next) => {
     const url = new URL(req.url ?? "/", "http://localhost")

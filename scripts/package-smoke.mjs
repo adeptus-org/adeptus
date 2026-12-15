@@ -60,9 +60,12 @@ try {
   const readme = await readFile(join(installed, "README.md"), "utf8")
   const example = readme.match(/```ts\n([\s\S]*?)\n```/u)?.[1]
   assert.ok(example, "the package README includes a TypeScript application")
-  const subpaths = Object.keys(manifest.exports).filter(path => path !== "./vite")
-  const imports = subpaths.map(path => `import "${manifest.name}${path.slice(1)}"`).join("\n")
-  await writeFile(join(consumer, "index.ts"), example + "\n" + imports)
+  // Every entry with declarations. Those for a Node host (its HTTP server, the Vite
+  // adapter) need Node's types: they are checked once those are installed.
+  const entries = Object.entries(manifest.exports).flatMap(([path, target]) => typeof target === "object" ? [path] : [])
+  const forNode = new Set(["./node", "./vite"])
+  const importsOf = (paths) => paths.map(path => `import "${manifest.name}${path.slice(1)}"`).join("\n")
+  await writeFile(join(consumer, "index.ts"), example + "\n" + importsOf(entries.filter(path => !forNode.has(path))))
   const typecheck = async (types) => {
     const compilerOptions = {
       module: "NodeNext", target: "ES2024", lib: ["ES2024", "DOM", "DOM.Iterable"], types, strict: true, noEmit: true,
@@ -96,6 +99,7 @@ try {
     }
   `)
   await cp(new URL("./adoption-pilot/", import.meta.url), join(consumer, "pilot"), { recursive: true })
+  await writeFile(join(consumer, "hosts.ts"), importsOf([...forNode]))
   await typecheck(["node"])
   node(consumer, "--test", "pilot/pilot.test.ts")
   node(consumer, "adapter.ts")

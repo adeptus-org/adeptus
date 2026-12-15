@@ -6,7 +6,9 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Inspector, Journal, NavigationId, Query, Replay, Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { entryKey } from "../src/core/query/Key"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import type { RouterService, RoutesOfTree } from "../src"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
@@ -139,7 +141,7 @@ describe("devtools architecture suite", () => {
     const chaos = Effect.runSync(Inspector.makeChaos)
     await runApp(app, journal, Inspector.noop, chaos, (router) =>
       Effect.gen(function*() {
-        const key = yield* Query.entryKey(app.DerivedQuery.definition, {})
+        const key = yield* entryKey(app.DerivedQuery.definition, {})
         yield* chaos.setRule({ id: "by-route", target: "loader", match: "dashboard", delayMillis: 30 })
         yield* chaos.setRule({ id: "by-key", target: "loader", match: key, delayMillis: 20 })
         yield* chaos.setRule({ id: "disabled", target: "loader", match: "*", delayMillis: 80, enabled: false })

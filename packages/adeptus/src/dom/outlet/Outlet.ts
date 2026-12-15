@@ -46,7 +46,7 @@ export interface OutletOptions<E = unknown> extends Fallbacks<E> {
    * not render. A detached preview opts out of document metadata entirely. */
   readonly head?: false | Pick<ServerPayload, "render"> | undefined
   /** The initial screen whose matching layout, frame and page may adopt the document. */
-  readonly adopt?: Pick<ServerPayload, "routeId" | "href" | "render" | "screen">
+  readonly adopt?: Pick<ServerPayload, "routeId" | "href" | "render" | "screen"> | undefined
   /** After a new page is drawn: to set the title, for instance. */
   readonly onScreen?: ((outlet: HTMLElement) => void) | undefined
   /** How long a navigation waits before the element that started it says it is

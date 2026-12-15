@@ -25,9 +25,6 @@ import { DEFAULT_MAX_FORM_BYTES } from "./FormBody"
 import { make as collectHeaders, ResponseHeaders } from "./ResponseHeaders"
 import { canonicalOf, movedTo } from "./TrailingSlash"
 
-export { InitialDatum, LateEntry, ServerPayload, ShippedEntry } from "../core/ServerPayload"
-export { PAYLOAD_ID } from "../screen/Transport"
-export { addressRenderIds, RenderIds, serializeLate, serializePayload } from "./document/RenderPayload"
 export { CurrentRequest, aborted } from "./Request"
 export type { HandlerOptions } from "./HandlerOptions"
 

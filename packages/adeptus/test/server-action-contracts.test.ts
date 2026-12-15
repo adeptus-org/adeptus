@@ -10,7 +10,7 @@ import { routerOf } from "./support/router"
 const origin = "https://actions.test"
 const post = (signal?: AbortSignal) => new Request(origin + "/", {
   method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
-  body: new URLSearchParams({ intent: "save" }), signal,
+  body: new URLSearchParams({ intent: "save" }), signal: signal ?? null,
 })
 const form = FormAction.define({ input: Schema.Struct({}), success: Schema.String, error: Schema.Never })
 const page = Route.define({ id: "page", actions: ({ action }) => ({ save: action({ ...form }) }) })

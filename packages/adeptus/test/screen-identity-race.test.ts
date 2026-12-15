@@ -1,7 +1,8 @@
 import { Boolean as Bool, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Inspector, Journal, Route, Router } from "../src"
-import { Navigation, Renderer } from "../src/advanced"
+import { Renderer } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

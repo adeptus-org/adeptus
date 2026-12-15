@@ -2,7 +2,7 @@ import { Cause, Effect, Match, Option, Result } from "effect"
 import { identity } from "effect/Function"
 import type { DataKey, RouteId } from "../Ids"
 import { LoadDefect } from "../errors"
-import * as Query from "../query/Query"
+import { entryKey } from "../query/Key"
 import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { ErasedSpec, LoadContext, QueryContext } from "./Spec"
 
@@ -34,7 +34,7 @@ export const prepare = (source: Source, address: QueryContext, routeId: RouteId)
   Match.valueTags(source, {
     Effect: (loader) => Effect.succeed(Result.succeed(loader)),
     Query: ({ query }) => Effect.try({ try: () => query(address), catch: identity }).pipe(
-      Effect.flatMap((asked) => Effect.map(Query.entryKey(asked.source.definition, asked.args),
+      Effect.flatMap((asked) => Effect.map(entryKey(asked.source.definition, asked.args),
         (key): PreparedQuery => ({ _tag: "Query", query: asked, key }))),
       Effect.mapError((error) => new LoadDefect({ routeId, cause: Cause.die(error) })),
       Effect.result,

@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { Page, WebRouter } from "../src/web"
 import { Views } from "../src/web/advanced"
 import { routerOf } from "./support/router"

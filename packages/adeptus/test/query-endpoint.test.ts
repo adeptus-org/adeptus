@@ -2,8 +2,10 @@ import { Deferred, Effect, Fiber, Layer, Match, Option, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from "vitest"
 import { Journal, Query, Route, Router } from "../src"
+import { queryTiming, timedLoad } from "../src/core/query/Timing"
 import { headless } from "./support/headless"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { CurrentRequest } from "../src/server"
 import { queryRoute } from "../src/server/http"
 import { lifetimeOf } from "./support/lifetime"
@@ -191,7 +193,7 @@ describe("query endpoints", () => {
       .mockResolvedValueOnce(Response.json("private", { headers: { "x-router-lifetime": "null" } })))
     await Effect.runPromise(Effect.gen(function*() {
       const args = { id: 7 }
-      const timed = Query.timedLoad(yield* Detail.keyOfEffect(args), Query.queryTiming(Detail.definition))
+      const timed = timedLoad(yield* Detail.keyOfEffect(args), queryTiming(Detail.definition))
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const request = (respond: Query.Fetch["respond"]) => remote.fetch(args, {

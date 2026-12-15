@@ -3,7 +3,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Session } from "../src"
-import { layerMemory } from "../src/navigation/public"
+import { layerMemory } from "../src/navigation"
 import { Renderer, Store } from "../src/advanced"
 import { App, Page } from "../src/web"
 

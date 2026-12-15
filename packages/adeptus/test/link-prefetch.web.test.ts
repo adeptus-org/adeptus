@@ -3,7 +3,7 @@
 // pointer rests on them, or once on screen; a pointer passing over warms nothing.
 import { Effect, Schema } from "effect"
 import { afterEach, expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 const setup = (links: ReadonlyArray<readonly [string, Record<string, string>]>) => {

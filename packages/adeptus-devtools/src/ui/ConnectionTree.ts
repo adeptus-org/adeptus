@@ -22,9 +22,9 @@ const move = (e: KeyboardEvent) => {
   const index = rows.findIndex(r => r === e.target)
   const row = rows[index]
   const go = (target: HTMLElement | undefined) => { e.preventDefault(); target?.focus() }
+  if (!row || e.altKey || e.ctrlKey || e.metaKey) return
   const toggle = () => { e.preventDefault(); row.click() }
   Match.value(e.key).pipe(
-    Match.when(() => !row || e.altKey || e.ctrlKey || e.metaKey, constVoid),
     Match.when("ArrowUp", () => go(rows[index - 1])),
     Match.when("ArrowDown", () => go(rows[index + 1])),
     Match.when("Home", () => go(rows[0])),

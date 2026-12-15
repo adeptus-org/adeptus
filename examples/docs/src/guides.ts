@@ -719,7 +719,7 @@ export const extending: Article = {
         headers: ["Port", "What it is for"],
         rows: [
           ["`Navigation` (`@adeptus/core/navigation`)", "Where history lives: `layerBrowser` (Navigation API) or `layerMemory`. A host with its own history implements the service."],
-          ["`Cache` (`@adeptus/core/cache`, `/advanced`)", "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`."],
+          ["`Cache` (`@adeptus/core/cache`)", "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, or `Cache.storage(kvLayer)` over any Effect `KeyValueStore`."],
           ["`Store`, `Loads` (`@adeptus/core/advanced`)", "The store over the cache and the loads in flight. Tests use `Store.none`."],
           ["`SessionIdentity` (`@adeptus/core`)", "Whose data it is: `Session.anonymous`, `fixed`, `fromRef`, or your own service."],
           ["`ViewRenderer` (`@adeptus/core/renderer`)", "What draws the views: the template renderer by default (`@adeptus/core/renderer/template`)."],

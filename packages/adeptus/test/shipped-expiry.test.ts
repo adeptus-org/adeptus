@@ -3,8 +3,10 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
 import { testCache } from "./support/defaults"
-import { Cache, Navigation, Store } from "../src/advanced"
-import type { LateEntry } from "../src/server"
+import { Store } from "../src/advanced"
+import * as Cache from "../src/cache"
+import * as Navigation from "../src/navigation"
+import type { LateEntry } from "../src/internal"
 import { headless } from "./support/headless"
 
 it("invalidating a key while decoding its reserved response drops that response", () => Effect.runPromise(

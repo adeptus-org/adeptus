@@ -1,5 +1,7 @@
 import { Effect, FiberSet, Layer, Match, Option, Ref, Schema, SubscriptionRef } from "effect"
-import { Cache as CachePort, Loads, Navigation, Store } from "@adeptus/core/advanced"
+import { Loads, Store } from "@adeptus/core/advanced"
+import * as CachePort from "@adeptus/core/cache"
+import * as Navigation from "@adeptus/core/navigation"
 import * as Cache from "@adeptus/core/cache"
 import { BrowserNavigation, NavigationMode } from "@adeptus/core/web"
 import { atlasId, ProjectId } from "../app/projects/domain"

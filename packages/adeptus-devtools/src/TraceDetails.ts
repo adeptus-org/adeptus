@@ -112,9 +112,12 @@ export const transportDetails = (event: typeof Journal.TransportRecorded.Type) =
   return { title: transportName(event), tone, details, millis }
 }
 
+type DrawCounted = "plan" | "cause" | "patches" | "mutations" | "listenerChanges" | "refChanges"
+/** What a draw said of itself, or a sum of draws: a counter only some of them said is unknown. */
+type DrawCounts = { readonly [K in DrawCounted]?: typeof Journal.RenderPhaseRecorded.Type[K] | undefined }
+
 /** Preserve the distinction between zero and an absent measurement. */
-export const drawDetails = (event: Pick<typeof Journal.RenderPhaseRecorded.Type,
-  "plan" | "cause" | "patches" | "mutations" | "listenerChanges" | "refChanges">): ReadonlyArray<string> => [
+export const drawDetails = (event: DrawCounts): ReadonlyArray<string> => [
   event.plan,
   event.cause,
   ...Option.toArray(Option.fromUndefinedOr(event.patches)).map(count("element", " visited")),

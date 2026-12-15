@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-/** One export of a package entry point, as `scripts/api-docs.mjs` reads it from the
+/** One export of a package entry point, as `api-reference.mjs` reads it from the
  * package's type declarations: its declaration, documentation and docgen tags, and
  * the members of a namespace. Empty fields are left out of the JSON. */
 export interface ApiSymbol {

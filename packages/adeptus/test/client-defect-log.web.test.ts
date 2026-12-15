@@ -4,7 +4,7 @@
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { start, WebRouter } from "../src/web"
 import { DevDefects } from "../src/web/advanced"
 import { listenForClientDefects } from "../src/vite/ClientDefects"

@@ -132,8 +132,9 @@ const channelOf = (records: Arr.NonEmptyReadonlyArray<TransportRecord>): Connect
   for (const rows of Object.values(Arr.groupBy(records, r => `attempt:${r.attempt}`))) {
     attempts.push(attemptOf(rows, attempts.at(-1)))
   }
-  const partial = attempts.some((a, i) => a.partial || a.attempt !== i + 1 ||
-    (i > 0 && attempts[i - 1].closeAt === undefined))
+  // Every attempt but the last one closed before the next began.
+  const partial = attempts.some((a, i) => a.partial || a.attempt !== i + 1) ||
+    attempts.slice(0, -1).some((a) => a.closeAt === undefined)
   return {
     ...connectionCounts(records),
     key: connectionKey(records[0]), mountKey: `${origin}:mount:${scopeId}:${route}`,
@@ -147,10 +148,10 @@ const channelOf = (records: Arr.NonEmptyReadonlyArray<TransportRecord>): Connect
 // share a timestamp, so compare their capture positions on the same writer.
 export const stateAtCommit = (channel: Connection, commit: Commit): ConnectionState | "not-started" => {
   const latest = channel.records.findLast(r => r.index < commit.index)
-  const first = channel.records[0]
+  const notStarted = Option.exists(Arr.head(channel.records), (first) => first.attempt === 1 && first.phase === "connecting")
   return Match.value(latest).pipe(
     Match.when(() => channel.origin !== commit.origin, () => "unknown" as const),
-    Match.when(undefined, () => Bool.match(first.attempt === 1 && first.phase === "connecting", {
+    Match.when(undefined, () => Bool.match(notStarted, {
       onTrue: () => "not-started" as const, onFalse: () => "unknown" as const,
     })),
     Match.orElse(r => observedState(channel.records, r)),
