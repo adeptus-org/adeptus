@@ -7,6 +7,7 @@ import { listen } from "./Listener"
 import { EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../../core/Navigation"
 import type { Blocker } from "../../core/Navigation"
 import * as Blockers from "../Blockers"
+import * as Departures from "./Departures"
 
 /**
  * The history of the browser, its Navigation API, as the `Navigation` service. How a
@@ -33,8 +34,11 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
     /** While a blocker is held, the page asks the browser to confirm before it leaves the
      * document (`beforeunload`): only then, as the listener keeps a page out of the
      * back/forward cache in some browsers. */
+    const departures = Departures.make()
     const unloading = (blocker: Blocker) =>
       listeningIn(window, "beforeunload", (event) => {
+        // A navigation the page started is asked about by its navigate event, where it goes.
+        if (departures.taken()) return
         if (Blockers.refuses(blocker, NavigationAttempt.cases.Unload.make({}))) event.preventDefault()
       })
 
@@ -61,9 +65,10 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
       // A value that cannot be cloned, or over the browser's limit, is not written: the
       // entry keeps what it had, and the screen is built again from the URL next time.
       setState: (state) => Option.isSome(writeState(state)),
-      listen: listen({ navigation, window, mode, claims, blocks: blockers.blocks }),
+      listen: listen({ navigation, window, mode, claims, blocks: blockers.blocks, departures }),
       navigate: (url, { history = "auto", info, state, onAbort = () => undefined }) => {
         const envelope = wrapInfo(info)
+        departures.start()
         // A state of `undefined` is no state: the browser reads the option as absent.
         const result = navigation.navigate(url, { history, info: envelope, state })
         result.committed?.catch(claims.unlessClaimed(envelope, onAbort))
@@ -80,6 +85,7 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
         for (const entry of Option.toArray(target)) quiet(navigation.traverseTo(entry.key))
       },
       reload: (info) => {
+        departures.start()
         quiet(navigation.reload({ info: wrapInfo(info) }))
       },
       block: (blocker) => blockers.register(blocker, unloading(blocker)),
