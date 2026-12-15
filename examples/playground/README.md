@@ -1,5 +1,7 @@
 # Playground
 
+Live demo: [the project catalog on Cloudflare](https://adeptusexamples-playground-demo-dnjudnfpuspaa66d.yo-617.workers.dev/).
+
 Explore how `@adeptus/core` handles navigation, form actions, caching and session changes in a project catalog. The client and server share the same routes and views. A local API simulates slow requests and failures.
 
 Playground declares its routes with `Route.define`, `Route.tree` and `Router.Service`, and its views with `WebRouter.define`, on purpose: tests, the server and the views import the route contract without the templates. For a new app, start with `Page.define` and `App.define` as in [Tasks](../tasks) or [Market](../market).
