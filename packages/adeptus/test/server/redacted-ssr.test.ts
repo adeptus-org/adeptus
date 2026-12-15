@@ -2,7 +2,7 @@
 // in the HTML, not in its payload, not streamed. The client loads it. Said once.
 import { Effect, Layer, Logger, Redacted, Schema } from "effect"
 import { parseHTML, payloadText } from "../support/html"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { ServerRouter } from "../../src/server"
 import { ServerPayload } from "../../src/internal"
@@ -59,42 +59,44 @@ const handle = served(
 )
 
 const render = (path: string, warnings: Array<string>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const response = yield* handle(new Request(`https://app.test${path}`)).pipe(
-        Effect.provide(Layer.mergeAll(Account.layer, ApiToken.layer)),
-      )
-      const html = yield* Effect.promise(() => response.text())
-      const raw = payloadText(html)
-      return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
-    }).pipe(
-      Effect.provide(Layer.merge(layerMemory, headless)),
-      Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
-    ),
+  Effect.gen(function* () {
+    const response = yield* handle(new Request(`https://app.test${path}`)).pipe(
+      Effect.provide(Layer.mergeAll(Account.layer, ApiToken.layer)),
+    )
+    const html = yield* Effect.promise(() => response.text())
+    const raw = payloadText(html)
+    return { html, payload: Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw) }
+  }).pipe(
+    Effect.provide(Layer.merge(layerMemory, headless)),
+    Effect.provide(Logger.layer([Logger.make(({ message }) => warnings.push(String(message)))])),
   )
 
 describe("Schema.Redacted on a server's render", () => {
-  it("a resource whose schema holds one is neither shipped nor streamed, nor loaded on the server", async () => {
-    const warnings: Array<string> = []
-    fetches.token = 0
-    const { html, payload } = await render("/settings", warnings)
-    expect(payload).toMatchObject({ screen: "Ready", rendered: true })
-    expect(html).toContain("Ana")
-    expect(html).not.toContain(SECRET)
-    expect(payload.entries.map((entry) => entry.query)).toEqual(["test/redacted/Account"])
-    expect(payload.pending).toEqual([])
-    expect(fetches.token).toBe(0)
-    expect(warnings.filter((w) => w.includes("test/redacted/ApiToken"))).toHaveLength(1)
-  })
-
-  it("a screen whose data holds one is left to the client, and that is said once", async () => {
-    const warnings: Array<string> = []
-    for (const path of ["/token", "/token"]) {
-      const { html, payload } = await render(path, warnings)
-      expect(payload).toMatchObject({ rendered: false, entries: [] })
+  it.effect("a resource whose schema holds one is neither shipped nor streamed, nor loaded on the server", () =>
+    Effect.gen(function* () {
+      const warnings: Array<string> = []
+      fetches.token = 0
+      const { html, payload } = yield* render("/settings", warnings)
+      expect(payload).toMatchObject({ screen: "Ready", rendered: true })
+      expect(html).toContain("Ana")
       expect(html).not.toContain(SECRET)
-    }
-    // Once per query for the handler: the token's query was said already, above.
-    expect(warnings.filter((w) => w.includes("test/redacted/ApiToken"))).toHaveLength(0)
-  })
+      expect(payload.entries.map((entry) => entry.query)).toEqual(["test/redacted/Account"])
+      expect(payload.pending).toEqual([])
+      expect(fetches.token).toBe(0)
+      expect(warnings.filter((w) => w.includes("test/redacted/ApiToken"))).toHaveLength(1)
+    }),
+  )
+
+  it.effect("a screen whose data holds one is left to the client, and that is said once", () =>
+    Effect.gen(function* () {
+      const warnings: Array<string> = []
+      for (const path of ["/token", "/token"]) {
+        const { html, payload } = yield* render(path, warnings)
+        expect(payload).toMatchObject({ rendered: false, entries: [] })
+        expect(html).not.toContain(SECRET)
+      }
+      // Once per query for the handler: the token's query was said already, above.
+      expect(warnings.filter((w) => w.includes("test/redacted/ApiToken"))).toHaveLength(0)
+    }),
+  )
 })

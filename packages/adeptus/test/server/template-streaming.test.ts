@@ -1,5 +1,5 @@
 import { Cause, Deferred, Effect, Layer, Logger, Schema, SchemaGetter } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { Store } from "../../src/advanced"
 import { ServerRouter } from "../../src/server"
@@ -163,56 +163,56 @@ it("composes the page, frame and layout and routes reverse-order results to thei
   }
 })
 
-it("writes loading, invalid, not-found and typed error views with the status and props of the request", async () => {
-  const gated = Query.define("screens/failed", {
-    success: Schema.String,
-    error: Schema.String,
-    fetch: () => Effect.fail("missing"),
-  })
-  const failing = Route.define({
-    id: "item",
-    params: Schema.Struct({ id: Schema.FiniteFromString }),
-    query: () => Route.query(gated, {}),
-  })
-  const client = Route.define({ id: "client", load: () => Effect.succeed("only on the client") })
-  const app = WebRouter.define({
-    router: routerOf([
-      { path: "/items/:id", route: failing },
-      { path: "/client", route: client },
-    ]),
-    pages: {
-      item: {
-        views: {
-          ready: Page.template(failing, (props, ui) => ui.el("p", {}, props.data)),
-          error: Page.screen<Page.Props<typeof failing, "error">>((props, ui) =>
-            ui.el(
-              "p",
-              {},
-              props.error._tag === "LoadFailed" ? props.error.error : props.error._tag,
-              props.retry ? " (retry)" : "",
+it.effect("writes loading, invalid, not-found and typed error views with the status and props of the request", () =>
+  Effect.gen(function* () {
+    const gated = Query.define("screens/failed", {
+      success: Schema.String,
+      error: Schema.String,
+      fetch: () => Effect.fail("missing"),
+    })
+    const failing = Route.define({
+      id: "item",
+      params: Schema.Struct({ id: Schema.FiniteFromString }),
+      query: () => Route.query(gated, {}),
+    })
+    const client = Route.define({ id: "client", load: () => Effect.succeed("only on the client") })
+    const app = WebRouter.define({
+      router: routerOf([
+        { path: "/items/:id", route: failing },
+        { path: "/client", route: client },
+      ]),
+      pages: {
+        item: {
+          views: {
+            ready: Page.template(failing, (props, ui) => ui.el("p", {}, props.data)),
+            error: Page.screen<Page.Props<typeof failing, "error">>((props, ui) =>
+              ui.el(
+                "p",
+                {},
+                props.error._tag === "LoadFailed" ? props.error.error : props.error._tag,
+                props.retry ? " (retry)" : "",
+              ),
             ),
-          ),
+          },
         },
+        client: { views: { ready: Page.template(client, (props, ui) => ui.el("p", {}, props.data)) } },
       },
-      client: { views: { ready: Page.template(client, (props, ui) => ui.el("p", {}, props.data)) } },
-    },
-  })
-  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
-  for (const [path, status, message] of [
-    ["/items/1", 422, "missing (retry)"],
-    ["/items/oops", 400, "InvalidRouteParams"],
-    ["/client", 200, "Loading…"],
-    ["/none", 404, "Page not found"],
-  ] as const) {
-    const response = await Effect.runPromise(
-      Effect.provide(handle(new Request("https://fixture.test" + path)), headless),
-    )
-    const html = await response.text()
-    expect(response.status).toBe(status)
-    expect(html).toContain('"rendered":true')
-    expect(html.slice(0, html.indexOf("</main>"))).toContain(message)
-  }
-})
+    })
+    const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
+    for (const [path, status, message] of [
+      ["/items/1", 422, "missing (retry)"],
+      ["/items/oops", 400, "InvalidRouteParams"],
+      ["/client", 200, "Loading…"],
+      ["/none", 404, "Page not found"],
+    ] as const) {
+      const response = yield* Effect.provide(handle(new Request("https://fixture.test" + path)), headless)
+      const html = yield* Effect.promise(() => response.text())
+      expect(response.status).toBe(status)
+      expect(html).toContain('"rendered":true')
+      expect(html.slice(0, html.indexOf("</main>"))).toContain(message)
+    }
+  }),
+)
 
 it.each(["success", "failure"] as const)(
   "uses the mounted resource's %s codec in a reused template",
@@ -278,48 +278,53 @@ it.each(["success", "failure"] as const)(
   },
 )
 
-it("checks a shared streamed failure against the error schema of each region", async () => {
-  const gate = Effect.runSync(Deferred.make<void>())
-  const title = Query.define("region-contracts/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
-  const source = Query.define("region-contracts/shared", {
-    success: Schema.String,
-    error: Schema.String,
-    fetch: () => Effect.andThen(Deferred.await(gate), Effect.fail("offline")),
-  })
-  const other = Query.define("region-contracts/shared", {
-    success: Schema.String,
-    error: Schema.Number,
-    fetch: () => Effect.die("should share the original fetch"),
-  })
-  const route = Route.define({
-    id: "detail",
-    query: () => Route.query(title, {}),
-    resources: () => ({ text: Route.query(source, {}), count: Route.query(other, {}) }),
-  })
-  const ready = Page.template(route, ({ resources }, ui) =>
-    ui.el(
-      "article",
-      {},
-      ui.stream(resources.text, {
-        loading: () => "waiting",
-        ready: (value) => value,
-        error: (error) => (error._tag === "LoadFailed" ? error.error.toUpperCase() : error._tag),
-      }),
-      ui.stream(resources.count, {
-        loading: () => "waiting",
-        ready: (value) => value,
-        error: (error) => (error._tag === "LoadFailed" ? error.error.toFixed(2) : error._tag),
-      }),
-    ),
-  )
-  const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
-  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
-  const response = await Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
-  await Effect.runPromise(Deferred.succeed(gate, undefined))
-  const html = await response.text()
-  expect(html).toMatch(/data-router-patch="page:detail\/r0-text"[^>]*>OFFLINE</)
-  expect(html).toMatch(/data-router-patch="page:detail\/r0-count"[^>]*>LoadDefect</)
-})
+it.effect("checks a shared streamed failure against the error schema of each region", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>()
+    const title = Query.define("region-contracts/title", {
+      success: Schema.String,
+      fetch: () => Effect.succeed("Title"),
+    })
+    const source = Query.define("region-contracts/shared", {
+      success: Schema.String,
+      error: Schema.String,
+      fetch: () => Effect.andThen(Deferred.await(gate), Effect.fail("offline")),
+    })
+    const other = Query.define("region-contracts/shared", {
+      success: Schema.String,
+      error: Schema.Number,
+      fetch: () => Effect.die("should share the original fetch"),
+    })
+    const route = Route.define({
+      id: "detail",
+      query: () => Route.query(title, {}),
+      resources: () => ({ text: Route.query(source, {}), count: Route.query(other, {}) }),
+    })
+    const ready = Page.template(route, ({ resources }, ui) =>
+      ui.el(
+        "article",
+        {},
+        ui.stream(resources.text, {
+          loading: () => "waiting",
+          ready: (value) => value,
+          error: (error) => (error._tag === "LoadFailed" ? error.error.toUpperCase() : error._tag),
+        }),
+        ui.stream(resources.count, {
+          loading: () => "waiting",
+          ready: (value) => value,
+          error: (error) => (error._tag === "LoadFailed" ? error.error.toFixed(2) : error._tag),
+        }),
+      ),
+    )
+    const app = WebRouter.define({ router: routerOf([{ path: "/", route }]), pages: { detail: { views: { ready } } } })
+    const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
+    const response = yield* Effect.provide(handle(new Request("https://fixture.test/")), headless)
+    yield* Deferred.succeed(gate, undefined)
+    const html = yield* Effect.promise(() => response.text())
+    expect(html).toMatch(/data-router-patch="page:detail\/r0-text"[^>]*>OFFLINE</)
+    expect(html).toMatch(/data-router-patch="page:detail\/r0-count"[^>]*>LoadDefect</)
+  }),
+)
 
 it("renders the same resource value it encoded if a concurrent write lands during serialization", async () => {
   const encoding = Effect.runSync(Deferred.make<void>())
@@ -388,84 +393,92 @@ it("renders the same resource value it encoded if a concurrent write lands durin
   expect(html).not.toContain("replacement")
 })
 
-it("signals a deliberate omission without a value or a patch and leaves actual defects to end-of-stream", async () => {
-  const gate = Effect.runSync(Deferred.make<void>())
-  const root = Query.define("skip/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
-  const uncacheable = Query.define("skip/private", {
-    success: Schema.String,
-    fetch: (_, { respond }) =>
-      Effect.gen(function* () {
-        yield* Deferred.await(gate)
-        respond(new Headers({ "cache-control": "no-store" }))
-        return "only-for-current-reader"
-      }),
-  })
-  const unencodable = Query.define("skip/invalid", {
-    success: Schema.String.check(Schema.isStartingWith("valid-")),
-    fetch: () => Effect.as(Deferred.await(gate), "invalid-for-wire"),
-  })
-  const page = Route.define({
-    id: "restricted",
-    query: () => Route.query(root, {}),
-    resources: () => ({ private: Route.query(uncacheable, {}), invalid: Route.query(unencodable, {}) }),
-  })
-  const ready = Page.template(page, (props, ui) => {
-    const branches = { ready: (value: string) => value, loading: () => "pending", error: () => "failed" }
-    return ui.el("div", {}, ui.stream(props.resources.private, branches), ui.stream(props.resources.invalid, branches))
-  })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: { restricted: { views: { ready } } },
-  })
-  const response = await Effect.runPromise(
-    Effect.provide(
+it.effect("signals a deliberate omission without a value or a patch and leaves actual defects to end-of-stream", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>()
+    const root = Query.define("skip/title", { success: Schema.String, fetch: () => Effect.succeed("Title") })
+    const uncacheable = Query.define("skip/private", {
+      success: Schema.String,
+      fetch: (_, { respond }) =>
+        Effect.gen(function* () {
+          yield* Deferred.await(gate)
+          respond(new Headers({ "cache-control": "no-store" }))
+          return "only-for-current-reader"
+        }),
+    })
+    const unencodable = Query.define("skip/invalid", {
+      success: Schema.String.check(Schema.isStartingWith("valid-")),
+      fetch: () => Effect.as(Deferred.await(gate), "invalid-for-wire"),
+    })
+    const page = Route.define({
+      id: "restricted",
+      query: () => Route.query(root, {}),
+      resources: () => ({ private: Route.query(uncacheable, {}), invalid: Route.query(unencodable, {}) }),
+    })
+    const ready = Page.template(page, (props, ui) => {
+      const branches = { ready: (value: string) => value, loading: () => "pending", error: () => "failed" }
+      return ui.el(
+        "div",
+        {},
+        ui.stream(props.resources.private, branches),
+        ui.stream(props.resources.invalid, branches),
+      )
+    })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: { restricted: { views: { ready } } },
+    })
+    const response = yield* Effect.provide(
       served(
         ServerRouter.handler(app, { cache: memoryCache }),
         DocumentShell.layer(shell),
       )(new Request("https://fixture.test/")),
       headless,
-    ),
-  )
-  await Effect.runPromise(Deferred.succeed(gate, undefined))
-  const html = await response.text()
-  expect(html.match(/data-router-state="Loading"/g)).toHaveLength(2)
-  expect(html).not.toContain("only-for-current-reader")
-  expect(html).not.toContain("invalid-for-wire")
-  expect(html).not.toContain("<template data-router-patch")
-  expect(html.match(/type="application\/json" data-router-late/g)).toHaveLength(1)
-  expect(html).toContain('"result":{"_tag":"Omitted","reason":"no-store"}')
-})
+    )
+    yield* Deferred.succeed(gate, undefined)
+    const html = yield* Effect.promise(() => response.text())
+    expect(html.match(/data-router-state="Loading"/g)).toHaveLength(2)
+    expect(html).not.toContain("only-for-current-reader")
+    expect(html).not.toContain("invalid-for-wire")
+    expect(html).not.toContain("<template data-router-patch")
+    expect(html.match(/type="application\/json" data-router-late/g)).toHaveLength(1)
+    expect(html).toContain('"result":{"_tag":"Omitted","reason":"no-store"}')
+  }),
+)
 
-it("renders the public defect from hydration and logs the original server cause", async () => {
-  const diagnostic = "provider-specific diagnostic"
-  const broken = Query.define("defect/details", {
-    success: Schema.String,
-    fetch: () => Effect.die(new Error(diagnostic)),
-  })
-  const page = Route.define({ id: "broken", query: () => Route.query(broken, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: {
-      broken: {
-        views: {
-          ready: Page.template(page, (props, ui) => ui.el("p", {}, props.data)),
-          error: Page.screen<Page.Props<typeof page, "error">>(({ error }, ui) =>
-            ui.el("p", {}, error._tag === "LoadDefect" ? Cause.pretty(error.cause) : error.message),
-          ),
+it.effect("renders the public defect from hydration and logs the original server cause", () =>
+  Effect.gen(function* () {
+    const diagnostic = "provider-specific diagnostic"
+    const broken = Query.define("defect/details", {
+      success: Schema.String,
+      fetch: () => Effect.die(new Error(diagnostic)),
+    })
+    const page = Route.define({ id: "broken", query: () => Route.query(broken, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: {
+        broken: {
+          views: {
+            ready: Page.template(page, (props, ui) => ui.el("p", {}, props.data)),
+            error: Page.screen<Page.Props<typeof page, "error">>(({ error }, ui) =>
+              ui.el("p", {}, error._tag === "LoadDefect" ? Cause.pretty(error.cause) : error.message),
+            ),
+          },
         },
       },
-    },
-  })
-  const diagnostics: string[] = []
-  const logger = Logger.make(({ cause }) => diagnostics.push(Cause.pretty(cause)))
-  const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
-  const response = await Effect.runPromise(
-    Effect.provide(handle(new Request("https://fixture.test/")).pipe(Effect.provide(Logger.layer([logger]))), headless),
-  )
-  const html = await response.text()
-  expect(response.status).toBe(500)
-  expect(html).toContain("The server could not load this screen.")
-  expect(html).toContain('"result":{"_tag":"Defect"}')
-  expect(html).not.toContain(diagnostic)
-  expect(diagnostics.join("\n")).toContain(diagnostic)
-})
+    })
+    const diagnostics: string[] = []
+    const logger = Logger.make(({ cause }) => diagnostics.push(Cause.pretty(cause)))
+    const handle = served(ServerRouter.handler(app, { cache: testCache }), DocumentShell.layer(shell))
+    const response = yield* Effect.provide(
+      handle(new Request("https://fixture.test/")).pipe(Effect.provide(Logger.layer([logger]))),
+      headless,
+    )
+    const html = yield* Effect.promise(() => response.text())
+    expect(response.status).toBe(500)
+    expect(html).toContain("The server could not load this screen.")
+    expect(html).toContain('"result":{"_tag":"Defect"}')
+    expect(html).not.toContain(diagnostic)
+    expect(diagnostics.join("\n")).toContain(diagnostic)
+  }),
+)

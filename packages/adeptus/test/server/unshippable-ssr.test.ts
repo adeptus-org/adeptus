@@ -1,7 +1,7 @@
 // A value that breaks the schema that ships it is a bug in the app. The server says so
 // in its log, with the schema's issue, instead of leaving the browser to find out.
 import { Cause, Effect, Layer, Logger, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import { ServerRouter } from "../../src/server"
 import { WebRouter } from "../../src/web"
@@ -35,12 +35,12 @@ const handlers = {
   "no cache": served(ServerRouter.handler(app, { cache: Store.none }), shell),
 }
 
-it.each(Object.entries(handlers))(
+it.effect.each(Object.entries(handlers))(
   "answers 500 and logs the schema's issue when a value cannot be shipped, with %s",
-  async (_, handle) => {
-    const errors: Array<string> = []
-    const status = await Effect.runPromise(
-      Effect.gen(function* () {
+  ([, handle]) =>
+    Effect.gen(function* () {
+      const errors: Array<string> = []
+      const status = yield* Effect.gen(function* () {
         const response = yield* handle(new Request("https://app.test/price")).pipe(Effect.orDie)
         yield* Effect.promise(() => response.text())
         return response.status
@@ -53,11 +53,10 @@ it.each(Object.entries(handlers))(
             }),
           ]),
         ),
-      ),
-    )
-    expect(status).toBe(500)
-    const logged = errors.join("\n")
-    expect(logged).toMatch(/does not match its (success )?schema/)
-    expect(logged).toContain("amount")
-  },
+      )
+      expect(status).toBe(500)
+      const logged = errors.join("\n")
+      expect(logged).toMatch(/does not match its (success )?schema/)
+      expect(logged).toContain("amount")
+    }),
 )

@@ -2,7 +2,7 @@
 // request Layer needs, but never the store and history it builds for each request.
 import { Context, Effect, Layer, Schema } from "effect"
 import { parseHTML } from "../support/html"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -42,11 +42,13 @@ const handle = served(
 // Nothing left for the caller: the store and the history are the handler's own.
 export const closed: Effect.Effect<Response> = handle(new Request("https://ssr.test/"))
 
-it("builds a request Layer over the request's own store and history, with nothing from the caller", async () => {
-  const response = await Effect.runPromise(closed)
-  expect(response.status).toBe(200)
-  expect(await response.text()).toContain("/ function")
-})
+it.effect("builds a request Layer over the request's own store and history, with nothing from the caller", () =>
+  Effect.gen(function* () {
+    const response = yield* closed
+    expect(response.status).toBe(200)
+    expect(yield* Effect.promise(() => response.text())).toContain("/ function")
+  }),
+)
 
 class Edition extends Context.Service<Edition, string>()("ssr-requirements/Edition") {}
 
@@ -111,8 +113,10 @@ export const loadNeeds: Effect.Effect<Response> = readingHandler(new Request("ht
   Effect.provide(headless),
 )
 
-it("draws a route whose action needs a service only the browser has, without it", async () => {
-  const response = await Effect.runPromise(readsOnly)
-  expect(response.status).toBe(200)
-  expect(await response.text()).toContain("editable")
-})
+it.effect("draws a route whose action needs a service only the browser has, without it", () =>
+  Effect.gen(function* () {
+    const response = yield* readsOnly
+    expect(response.status).toBe(200)
+    expect(yield* Effect.promise(() => response.text())).toContain("editable")
+  }),
+)

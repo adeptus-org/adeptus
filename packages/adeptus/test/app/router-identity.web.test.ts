@@ -4,7 +4,7 @@
 // (the same tree too), each over its own history and root, each takes only its own
 // tree's actions, and each goes when its mount closes.
 import { Context, Effect, Exit, Layer, Schema, Scope } from "effect"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Renderer, Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -100,8 +100,9 @@ const platformAt = (url: string) =>
 
 const shows = (root: HTMLElement, text: string) => Effect.promise(() => expect.poll(() => root.textContent).toBe(text))
 
-it("mounts two routers of one tree and a third in one graph, each over its own history and root, and lets them all go on close", () =>
-  Effect.runPromise(
+it.live(
+  "mounts two routers of one tree and a third in one graph, each over its own history and root, and lets them all go on close",
+  () =>
     Effect.gen(function* () {
       const released: Array<string> = []
       const roots = {
@@ -151,34 +152,33 @@ it("mounts two routers of one tree and a third in one graph, each over its own h
       expect([roots.shop.textContent, roots.mirror.textContent, roots.admin.textContent]).toEqual(["", "", ""])
       expect(released).toEqual(["price"])
     }),
-  ))
+)
 
-it("in the core too: two routers of one tree, one graph, each over its own history", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const released: Array<string> = []
-      const graph = Layer.merge(
-        Shop.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/products/a"))),
-        Mirror.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/"))),
-      ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, headless)))
-      const scope = yield* Scope.make()
-      const context = yield* Layer.buildWithScope(graph, scope)
-      const mirror = Context.get(context, Mirror)
-      yield* Context.get(context, Shop.FirstScreen).firstScreen
-      yield* Context.get(context, Mirror.FirstScreen).firstScreen
-      const shown = () => [
-        Context.get(context, Shop.Drawing).snapshot().screen.routeId,
-        Context.get(context, Mirror.Drawing).snapshot().screen.routeId,
-      ]
-      expect(shown()).toEqual(["product", "home"])
-      yield* mirror.navigate("/products/bcd")
-      expect(shown()).toEqual(["product", "product"])
-      const bought: string = yield* mirror.act(product, "buy", "/products/bcd")
-      expect(bought).toBe("bought bcd")
-      yield* Scope.close(scope, Exit.void)
-      expect(released).toEqual(["price"])
-    }),
-  ))
+it.effect("in the core too: two routers of one tree, one graph, each over its own history", () =>
+  Effect.gen(function* () {
+    const released: Array<string> = []
+    const graph = Layer.merge(
+      Shop.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/products/a"))),
+      Mirror.layer.pipe(Layer.provide(Navigation.layerMemory("https://shop.test/"))),
+    ).pipe(Layer.provide(Price.held(released)), Layer.provide(Layer.merge(layerMemory, headless)))
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(graph, scope)
+    const mirror = Context.get(context, Mirror)
+    yield* Context.get(context, Shop.FirstScreen).firstScreen
+    yield* Context.get(context, Mirror.FirstScreen).firstScreen
+    const shown = () => [
+      Context.get(context, Shop.Drawing).snapshot().screen.routeId,
+      Context.get(context, Mirror.Drawing).snapshot().screen.routeId,
+    ]
+    expect(shown()).toEqual(["product", "home"])
+    yield* mirror.navigate("/products/bcd")
+    expect(shown()).toEqual(["product", "product"])
+    const bought: string = yield* mirror.act(product, "buy", "/products/bcd")
+    expect(bought).toBe("bought bcd")
+    yield* Scope.close(scope, Exit.void)
+    expect(released).toEqual(["price"])
+  }),
+)
 
 it("takes only its own tree's actions, and asks for what its loaders need", () => {
   const acting = Effect.gen(function* () {
@@ -214,54 +214,53 @@ it("takes only its own tree's actions, and asks for what its loaders need", () =
   expect(whole).toBe(Shop.layer)
 })
 
-it("gives app code its Navigator alone, and its renderer's and host's faces under keys of their own", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const scope = yield* Scope.make()
-      const context = yield* Layer.buildWithScope(
-        Shop.layer.pipe(
-          Layer.provide(Navigation.layerMemory("https://shop.test/products/a")),
-          Layer.provide(Price.held([])),
-          Layer.provide(Layer.merge(layerMemory, headless)),
-        ),
-        scope,
-      )
-      const shop = Context.get(context, Shop)
-      // What `yield* Shop` gives reads and moves the router, and nothing a renderer or a host uses.
-      expect(Object.keys(shop).sort()).toEqual(
-        [
-          "act",
-          "back",
-          "block",
-          "changes",
-          "forward",
-          "navigate",
-          "preload",
-          "reload",
-          "state",
-          "store",
-          "submit",
-          "tree",
-          "urlAt",
-        ].sort(),
-      )
-      expect(shop).not.toHaveProperty("snapshot")
-      expect(shop).not.toHaveProperty("firstScreen")
-      expect([Shop.Drawing.key, Shop.FirstScreen.key]).toEqual([
-        "test/identity/Shop/Drawing",
-        "test/identity/Shop/FirstScreen",
-      ])
-      // The other two, each under its own key, are of the same router.
-      yield* Context.get(context, Shop.FirstScreen).firstScreen
-      expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("product")
-      yield* shop.navigate("/")
-      expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("home")
-      expect((yield* shop.state).screen.routeId).toBe("home")
-      // A router's faces are its own: the mirror's keys are not the shop's.
-      expect(Context.getOption(context, Mirror.Drawing)._tag).toBe("None")
-      yield* Scope.close(scope, Exit.void)
-    }),
-  ))
+it.effect("gives app code its Navigator alone, and its renderer's and host's faces under keys of their own", () =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make()
+    const context = yield* Layer.buildWithScope(
+      Shop.layer.pipe(
+        Layer.provide(Navigation.layerMemory("https://shop.test/products/a")),
+        Layer.provide(Price.held([])),
+        Layer.provide(Layer.merge(layerMemory, headless)),
+      ),
+      scope,
+    )
+    const shop = Context.get(context, Shop)
+    // What `yield* Shop` gives reads and moves the router, and nothing a renderer or a host uses.
+    expect(Object.keys(shop).sort()).toEqual(
+      [
+        "act",
+        "back",
+        "block",
+        "changes",
+        "forward",
+        "navigate",
+        "preload",
+        "reload",
+        "state",
+        "store",
+        "submit",
+        "tree",
+        "urlAt",
+      ].sort(),
+    )
+    expect(shop).not.toHaveProperty("snapshot")
+    expect(shop).not.toHaveProperty("firstScreen")
+    expect([Shop.Drawing.key, Shop.FirstScreen.key]).toEqual([
+      "test/identity/Shop/Drawing",
+      "test/identity/Shop/FirstScreen",
+    ])
+    // The other two, each under its own key, are of the same router.
+    yield* Context.get(context, Shop.FirstScreen).firstScreen
+    expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("product")
+    yield* shop.navigate("/")
+    expect(Context.get(context, Shop.Drawing).snapshot().screen.routeId).toBe("home")
+    expect((yield* shop.state).screen.routeId).toBe("home")
+    // A router's faces are its own: the mirror's keys are not the shop's.
+    expect(Context.getOption(context, Mirror.Drawing)._tag).toBe("None")
+    yield* Scope.close(scope, Exit.void)
+  }),
+)
 
 it("types each face by the key that gives it", () => {
   const appCode = Effect.gen(function* () {

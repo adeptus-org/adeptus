@@ -1,6 +1,6 @@
 import { Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
@@ -93,7 +93,7 @@ type Fixture = ReturnType<typeof fixture>
 type R = RoutesOfTree<Fixture["routes"]>
 type Memory = Effect.Success<ReturnType<typeof Navigation.makeMemory>>
 
-async function withRouter<A>(
+function withRouter<A>(
   start: string,
   body: (router: RouterService<R>, memory: Memory, f: Fixture) => Effect.Effect<A, unknown>,
   entry: {
@@ -121,12 +121,8 @@ async function withRouter<A>(
     // goes on with them.
   }).pipe(Effect.provide(f.queries))
   // The cache over a store the test can see: KeyValueStore in memory, on the test's clock.
-  const services = storeLayer.pipe(
-    Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.merge(headless),
-    Layer.provideMerge(TestClock.layer()),
-  )
-  return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
+  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
+  return Effect.provide(program, services)
 }
 
 /** Waits until no navigation is loading. */
@@ -137,7 +133,7 @@ const settle = (router: RouterService<AnyRoute>) =>
   })
 
 describe("Router over the memory backend", () => {
-  it("loads before the URL moves, then commits", () =>
+  it.effect("loads before the URL moves, then commits", () =>
     withRouter("/", (router, memory) =>
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(router.navigate("/items/1"))
@@ -150,9 +146,10 @@ describe("Router over the memory backend", () => {
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" && screen.routeId === "item" && screen.data).toBe("item 1")
       }),
-    ))
+    ),
+  )
 
-  it("a failure at the origin leaves the URL and the history as they were, with a typed error", () =>
+  it.effect("a failure at the origin leaves the URL and the history as they were, with a typed error", () =>
     withRouter("/", (router, memory, f) =>
       Effect.gen(function* () {
         f.failing.set("item 2", new Missing({ where: "origin" }))
@@ -165,9 +162,10 @@ describe("Router over the memory backend", () => {
         expect(router.link(router.snapshot(), "/items/2", "row-2")._tag).toBe("Failed")
         expect(router.snapshot().screen.routeId).toBe("home")
       }),
-    ))
+    ),
+  )
 
-  it("a failure at the destination takes the screen", () =>
+  it.effect("a failure at the destination takes the screen", () =>
     withRouter("/", (router, memory, f) =>
       Effect.gen(function* () {
         f.failing.set("item 3", new Missing({ where: "destination" }))
@@ -180,9 +178,10 @@ describe("Router over the memory backend", () => {
           expect(screen.error._tag === "LoadFailed" && screen.error.error.where).toBe("destination")
         }
       }),
-    ))
+    ),
+  )
 
-  it("the latest navigation wins, and the one it replaced says so", () =>
+  it.effect("the latest navigation wins, and the one it replaced says so", () =>
     withRouter("/", (router, memory) =>
       Effect.gen(function* () {
         const first = yield* Effect.forkChild(Effect.exit(router.navigate("/items/4")))
@@ -192,9 +191,10 @@ describe("Router over the memory backend", () => {
         expect(Exit.isFailure(replaced) && JSON.stringify(replaced.cause)).toContain("NavigationAborted")
         expect(memory.entries()).toEqual(["/", "/items/5"])
       }),
-    ))
+    ),
+  )
 
-  it("two navigations to one address share one load", () =>
+  it.effect("two navigations to one address share one load", () =>
     withRouter("/", (router, _memory, f) =>
       Effect.gen(function* () {
         const first = yield* Effect.forkChild(Effect.exit(router.navigate("/items/6")))
@@ -203,9 +203,10 @@ describe("Router over the memory backend", () => {
         yield* Fiber.join(first)
         expect(f.loads.filter((label) => label === "item 6")).toHaveLength(1)
       }),
-    ))
+    ),
+  )
 
-  it("Back is answered from the cache, and a stale entry is shown and loaded again", () =>
+  it.effect("Back is answered from the cache, and a stale entry is shown and loaded again", () =>
     withRouter("/", (router, _memory, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/items/7")
@@ -220,9 +221,10 @@ describe("Router over the memory backend", () => {
         expect(router.snapshot().source).toBe("network")
         expect(f.loads.filter((label) => label === "item 7")).toHaveLength(2)
       }),
-    ))
+    ),
+  )
 
-  it("resources arrive after the commit, each with its own state, and Back finds them in the cache", () =>
+  it.effect("resources arrive after the commit, each with its own state, and Back finds them in the cache", () =>
     withRouter("/", (router, _memory, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/items/11")
@@ -247,9 +249,10 @@ describe("Router over the memory backend", () => {
         })
         expect(f.loads.filter((label) => label === "details 11")).toHaveLength(1)
       }),
-    ))
+    ),
+  )
 
-  it("a failed resource fails alone, with a typed error", () =>
+  it.effect("a failed resource fails alone, with a typed error", () =>
     withRouter("/", (router) =>
       Effect.gen(function* () {
         yield* router.navigate("/items/13")
@@ -263,9 +266,10 @@ describe("Router over the memory backend", () => {
           )
         }
       }),
-    ))
+    ),
+  )
 
-  it("entered by its address with nothing kept, a page starts on its Loading screen", () =>
+  it.effect("entered by its address with nothing kept, a page starts on its Loading screen", () =>
     withRouter(
       "/items/21",
       (router) =>
@@ -276,9 +280,10 @@ describe("Router over the memory backend", () => {
           expect(screen._tag === "Ready" && screen.data).toBe("item 21")
         }),
       { wait: false },
-    ))
+    ),
+  )
 
-  it("after a reload, what the entry kept is drawn at once and loaded again behind it", () =>
+  it.effect("after a reload, what the entry kept is drawn at once and loaded again behind it", () =>
     withRouter(
       "/items/20",
       (router, memory) =>
@@ -315,9 +320,10 @@ describe("Router over the memory backend", () => {
           },
         },
       },
-    ))
+    ),
+  )
 
-  it("kept data that no longer decodes is dropped, and the page loads as if nothing were kept", () =>
+  it.effect("kept data that no longer decodes is dropped, and the page loads as if nothing were kept", () =>
     withRouter(
       "/items/22",
       (router) =>
@@ -331,9 +337,10 @@ describe("Router over the memory backend", () => {
         activation: "reload",
         state: { adeptus: { data: { href: "/items/22", key: itemKey(22), version: "", value: 42 } } },
       },
-    ))
+    ),
+  )
 
-  it("two routes under one key share its value: a change on the child is what Back finds", () =>
+  it.effect("two routes under one key share its value: a change on the child is what Back finds", () =>
     withRouter("/", (router, _memory, f) =>
       Effect.gen(function* () {
         yield* router.navigate("/items/30")
@@ -350,9 +357,10 @@ describe("Router over the memory backend", () => {
         expect(parent.routeId).toBe("item")
         expect(parent._tag === "Ready" && parent.data).toBe("item 30 (renamed)")
       }),
-    ))
+    ),
+  )
 
-  it("a snapshot is drawn stale whatever was written to its key since, and loaded again behind it", () =>
+  it.effect("a snapshot is drawn stale whatever was written to its key since, and loaded again behind it", () =>
     withRouter(
       "/items/31",
       (router) =>
@@ -372,9 +380,10 @@ describe("Router over the memory backend", () => {
         ),
         state: { adeptus: { data: { href: "/items/31", key: itemKey(31), value: "kept 31" } } },
       },
-    ))
+    ),
+  )
 
-  it("what the cache's store kept is drawn at once and loaded again behind it", () =>
+  it.effect("what the cache's store kept is drawn at once and loaded again behind it", () =>
     withRouter(
       "/items/32",
       (router) =>
@@ -404,9 +413,10 @@ describe("Router over the memory backend", () => {
           }).pipe(Effect.provide(Persistence.layerKvs)),
         ),
       },
-    ))
+    ),
+  )
 
-  it("an immediate commit moves the URL at once and loads in place", () =>
+  it.effect("an immediate commit moves the URL at once and loads in place", () =>
     withRouter("/", (router, memory) =>
       Effect.gen(function* () {
         yield* router.navigate("/feed")
@@ -416,9 +426,10 @@ describe("Router over the memory backend", () => {
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" && screen.data).toBe("feed")
       }),
-    ))
+    ),
+  )
 
-  it("matching: static segments outrank params, empty segments do not match, bad params are a screen", () =>
+  it.effect("matching: static segments outrank params, empty segments do not match, bad params are a screen", () =>
     withRouter("/", (router, memory) =>
       Effect.gen(function* () {
         yield* router.navigate("/items/new")
@@ -431,9 +442,10 @@ describe("Router over the memory backend", () => {
         const screen = router.snapshot().screen
         expect(screen._tag === "Invalid" && screen.error.fields).toEqual(["n"])
       }),
-    ))
+    ),
+  )
 
-  it("forScreen work is interrupted when the screen changes", () =>
+  it.effect("forScreen work is interrupted when the screen changes", () =>
     withRouter("/", (router) =>
       Effect.gen(function* () {
         let finished = false
@@ -442,9 +454,10 @@ describe("Router over the memory backend", () => {
         yield* Effect.sleep("40 millis")
         expect(finished).toBe(false)
       }),
-    ))
+    ),
+  )
 
-  it("malformed URLs fail in the typed error channel instead of throwing defects", () =>
+  it.effect("malformed URLs fail in the typed error channel instead of throwing defects", () =>
     withRouter("/", (router) =>
       Effect.gen(function* () {
         const navError = yield* Effect.flip(router.navigate("http://[invalid"))
@@ -454,5 +467,6 @@ describe("Router over the memory backend", () => {
         const submitError = yield* Effect.flip(router.submit("http://[invalid", form))
         expect(submitError._tag).toBe("RouteNotFound")
       }),
-    ))
+    ),
+  )
 })

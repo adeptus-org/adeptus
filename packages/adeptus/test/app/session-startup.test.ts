@@ -4,7 +4,7 @@ import { Deferred, Effect, Fiber, Layer, PubSub, Ref, Schema, Stream } from "eff
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import * as Navigation from "../../src/navigation"
 import type { AnyRoute, RouterService } from "../../src"
@@ -18,19 +18,13 @@ const settle = (router: RouterService<AnyRoute>) =>
   })
 
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Drawing>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      return yield* body
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)),
-      Effect.provide(TestClock.layer()),
-    ),
-  )
+  Effect.gen(function* () {
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
+    return yield* body
+  }).pipe(Effect.provide(Layer.merge(KeyValueStore.layerMemory, drawsNothing)))
 
 describe("a session that changes as the router starts", () => {
-  it("Bob signs in right after the router read Alice, before it listens: the screen ends up Bob's", () =>
+  it.effect("Bob signs in right after the router read Alice, before it listens: the screen ends up Bob's", () =>
     run(
       Effect.gen(function* () {
         const signedIn = yield* Ref.make("alice")
@@ -70,9 +64,10 @@ describe("a session that changes as the router starts", () => {
         // What the router keeps in the entry is written for the session there is now.
         expect(memory.state()).toMatchObject({ adeptus: { identity: "bob" } })
       }),
-    ))
+    ),
+  )
 
-  it("a read of the identity that ends after a change heard meanwhile never takes the router back to it", () =>
+  it.effect("a read of the identity that ends after a change heard meanwhile never takes the router back to it", () =>
     run(
       Effect.gen(function* () {
         const signedIn = yield* Ref.make("alice")
@@ -122,5 +117,6 @@ describe("a session that changes as the router starts", () => {
         expect(screen._tag === "Ready" ? screen.data : screen._tag).toBe("inbox of carol")
         expect(memory.state()).toMatchObject({ adeptus: { identity: "carol" } })
       }),
-    ))
+    ),
+  )
 })

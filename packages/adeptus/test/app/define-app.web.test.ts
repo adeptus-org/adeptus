@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { FormAction, InvalidTree, Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerActions, ServerRouter } from "../../src/server"
@@ -52,45 +52,47 @@ it("uses the page descriptor for SSR, head, hydration and typed links", async ()
   }
 })
 
-it("binds a query and a native form to the same page and rejects duplicate paths", async () => {
-  const rename = FormAction.define({
-    input: Schema.Struct({ title: Schema.String }),
-    success: Schema.String,
-    error: Schema.String,
-  })
-  let title = "Before"
-  const titleQuery = Query.define("test/title", { success: Schema.String, fetch: () => Effect.succeed(title) })
-  const edit = Page.define({
-    path: "/edit",
-    query: () => Route.query(titleQuery, {}),
-    actions: ({ action }) => ({ rename: action(rename) }),
-    view: (page, ui) => ui.el("h1", {}, page.data),
-  })
-  expect(() => App.define({ pages: [edit, edit] })).toThrow(InvalidTree)
-  const app = App.define({ pages: [edit] })
-  const render = served(
-    ServerRouter.handler(app, {
-      actions: [
-        ServerActions.bind(edit, "rename", rename, ({ input }) =>
-          Effect.sync(() => {
-            title = input.title
-            return title
-          }),
-        ),
-      ],
-    }),
-    shell,
-  )
-  const url = new URL(app.href(edit), address)
-  const submit = new Request(url, {
-    method: "POST",
-    body: new URLSearchParams({ intent: "rename", title: "After" }),
-  })
-  submit.headers.set("origin", url.origin)
-  expect((await Effect.runPromise(Effect.provide(render(submit), headless))).status).toBe(303)
-  const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
-  expect(await response.text()).toContain("After")
-})
+it.effect("binds a query and a native form to the same page and rejects duplicate paths", () =>
+  Effect.gen(function* () {
+    const rename = FormAction.define({
+      input: Schema.Struct({ title: Schema.String }),
+      success: Schema.String,
+      error: Schema.String,
+    })
+    let title = "Before"
+    const titleQuery = Query.define("test/title", { success: Schema.String, fetch: () => Effect.succeed(title) })
+    const edit = Page.define({
+      path: "/edit",
+      query: () => Route.query(titleQuery, {}),
+      actions: ({ action }) => ({ rename: action(rename) }),
+      view: (page, ui) => ui.el("h1", {}, page.data),
+    })
+    expect(() => App.define({ pages: [edit, edit] })).toThrow(InvalidTree)
+    const app = App.define({ pages: [edit] })
+    const render = served(
+      ServerRouter.handler(app, {
+        actions: [
+          ServerActions.bind(edit, "rename", rename, ({ input }) =>
+            Effect.sync(() => {
+              title = input.title
+              return title
+            }),
+          ),
+        ],
+      }),
+      shell,
+    )
+    const url = new URL(app.href(edit), address)
+    const submit = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({ intent: "rename", title: "After" }),
+    })
+    submit.headers.set("origin", url.origin)
+    expect((yield* Effect.provide(render(submit), headless)).status).toBe(303)
+    const response = yield* Effect.provide(render(new Request(url)), headless)
+    expect(yield* Effect.promise(() => response.text())).toContain("After")
+  }),
+)
 
 it("links to this screen through its search codec, retaining only other levels' fields across hydration and navigation", async () => {
   const issues = Page.define({

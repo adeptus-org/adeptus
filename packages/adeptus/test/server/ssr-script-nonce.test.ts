@@ -1,5 +1,5 @@
 import { Deferred, Effect, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { DocumentShell, ServerRouter } from "../../src/server"
 import { Page, WebRouter } from "../../src/web"
@@ -41,59 +41,64 @@ function application() {
   return { app, gate }
 }
 
-it.each(["marked", "parsed"])("writes one request nonce throughout the %s shell and stream", async (kind) => {
-  const { app, gate } = application()
-  const shell =
-    kind === "marked" ? DocumentShell.layer(template) : DocumentShell.layerDom({ template, parse: parseHTML })
-  const handle = served(ServerRouter.handler(app, { cache: testCache, scriptNonce: true }), shell)
-  const render = () => Effect.runPromise(Effect.provide(handle(new Request("https://fixture.test/")), headless))
-  const responses = await Promise.all([render(), render()])
-  await Effect.runPromise(Deferred.succeed(gate, undefined))
-  const nonces = await Promise.all(
-    responses.map(async (response) => {
-      const nonce = response.headers
-        .get("content-security-policy")
-        ?.match(/^script-src 'nonce-([A-Za-z0-9+/]+)'; object-src 'none'; base-uri 'none'$/)?.[1]
-      // A document also refuses content sniffing and keeps its path out of other origins' Referer.
-      expect(response.headers.get("x-content-type-options")).toBe("nosniff")
-      expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin")
-      expect(nonce).toBeTruthy()
-      const html = await response.text()
-      const { document } = parseHTML(html)
-      expect(document.querySelector("h1")?.textContent).toBe(marker)
-      expect(document.querySelector("[data-router-late]")?.textContent).toContain(marker)
-      for (const script of document.querySelectorAll("script")) expect(script.getAttribute("nonce")).toBe(nonce)
-      expect(html).toContain(".take(document.currentScript)")
-      expect(html).toContain(".end()")
-      if (kind === "marked") {
-        expect(html).toContain("data-router-patch=")
-        expect(html).toContain(".patch(document.currentScript.previousElementSibling)")
-      }
-      return nonce
-    }),
-  )
-  expect(nonces[0]).not.toBe(nonces[1])
-})
+it.effect.each(["marked", "parsed"])("writes one request nonce throughout the %s shell and stream", (kind) =>
+  Effect.gen(function* () {
+    const { app, gate } = application()
+    const shell =
+      kind === "marked" ? DocumentShell.layer(template) : DocumentShell.layerDom({ template, parse: parseHTML })
+    const handle = served(ServerRouter.handler(app, { cache: testCache, scriptNonce: true }), shell)
+    const render = () => Effect.provide(handle(new Request("https://fixture.test/")), headless)
+    const responses = yield* Effect.all([render(), render()], { concurrency: "unbounded" })
+    yield* Deferred.succeed(gate, undefined)
+    const nonces = yield* Effect.forEach(
+      responses,
+      (response) =>
+        Effect.gen(function* () {
+          const nonce = response.headers
+            .get("content-security-policy")
+            ?.match(/^script-src 'nonce-([A-Za-z0-9+/]+)'; object-src 'none'; base-uri 'none'$/)?.[1]
+          // A document also refuses content sniffing and keeps its path out of other origins' Referer.
+          expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+          expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin")
+          expect(nonce).toBeTruthy()
+          const html = yield* Effect.promise(() => response.text())
+          const { document } = parseHTML(html)
+          expect(document.querySelector("h1")?.textContent).toBe(marker)
+          expect(document.querySelector("[data-router-late]")?.textContent).toContain(marker)
+          for (const script of document.querySelectorAll("script")) expect(script.getAttribute("nonce")).toBe(nonce)
+          expect(html).toContain(".take(document.currentScript)")
+          expect(html).toContain(".end()")
+          if (kind === "marked") {
+            expect(html).toContain("data-router-patch=")
+            expect(html).toContain(".patch(document.currentScript.previousElementSibling)")
+          }
+          return nonce
+        }),
+      { concurrency: "unbounded" },
+    )
+    expect(nonces[0]).not.toBe(nonces[1])
+  }),
+)
 
-it("shares the supplied nonce with custom response headers and the completed error page", async () => {
-  const { app } = application()
-  const handle = served(
-    ServerRouter.handler(app, {
-      cache: testCache,
-      scriptNonce: () => "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
-      headers: (_, nonce) => ({ "content-security-policy": `script-src 'nonce-${nonce}'; object-src 'none'` }),
-    }),
-    DocumentShell.layer(template),
-  )
-  const response = await Effect.runPromise(
-    Effect.provide(handle(new Request("https://fixture.test/missing")), headless),
-  )
-  expect(response.status).toBe(404)
-  const { document } = parseHTML(await response.text())
-  expect(response.headers.get("content-security-policy")).toBe(
-    "script-src 'nonce-YW55LXRydXN0ZWQtbWlkZGxld2FyZQ=='; object-src 'none'",
-  )
-  expect(document.querySelector('script[type="module"]')?.getAttribute("nonce")).toBe(
-    "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
-  )
-})
+it.effect("shares the supplied nonce with custom response headers and the completed error page", () =>
+  Effect.gen(function* () {
+    const { app } = application()
+    const handle = served(
+      ServerRouter.handler(app, {
+        cache: testCache,
+        scriptNonce: () => "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
+        headers: (_, nonce) => ({ "content-security-policy": `script-src 'nonce-${nonce}'; object-src 'none'` }),
+      }),
+      DocumentShell.layer(template),
+    )
+    const response = yield* Effect.provide(handle(new Request("https://fixture.test/missing")), headless)
+    expect(response.status).toBe(404)
+    const { document } = parseHTML(yield* Effect.promise(() => response.text()))
+    expect(response.headers.get("content-security-policy")).toBe(
+      "script-src 'nonce-YW55LXRydXN0ZWQtbWlkZGxld2FyZQ=='; object-src 'none'",
+    )
+    expect(document.querySelector('script[type="module"]')?.getAttribute("nonce")).toBe(
+      "YW55LXRydXN0ZWQtbWlkZGxld2FyZQ==",
+    )
+  }),
+)

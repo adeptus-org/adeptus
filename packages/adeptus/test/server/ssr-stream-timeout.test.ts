@@ -1,7 +1,7 @@
 import { Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { parseHTML } from "../support/html"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { ServerRouter } from "../../src/server"
 import { WebRouter } from "../../src/web"
@@ -62,47 +62,45 @@ const setup = (streamTimeout?: Duration.Input) => {
   return { handle, seen }
 }
 
-it("ends the document at streamTimeout and leaves a late entry still loading to the client", () =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        const { handle, seen } = setup("5 seconds")
-        const response = yield* handle(new Request(url))
-        const reading = yield* Effect.forkChild(Effect.promise(() => response.text()))
-        yield* TestClock.adjust("4 seconds")
-        expect(reading.pollUnsafe()).toBeUndefined()
-        expect(seen.released).toBe(false)
-        yield* TestClock.adjust("1 second")
-        const html = yield* Fiber.join(reading)
-        // Ended as a document does: the queue's end, the payload naming the pending entry,
-        // and no entry for it.
-        expect(html).toContain(".end()</script>")
-        expect(html).not.toContain("data-router-late")
-        expect(html.trimEnd().endsWith("</html>")).toBe(true)
-        const { document } = parseHTML(html)
-        expect(JSON.parse(document.querySelector("#router-state")!.textContent!)).toMatchObject({
-          pending: [{ query: "ssr-timeout/Slow" }],
-        })
-        yield* Effect.yieldNow
-        expect(seen).toEqual({ fetchAborted: true, released: true })
-      }).pipe(Effect.provide(TestClock.layer())),
-      headless,
-    ),
-  ))
+it.effect("ends the document at streamTimeout and leaves a late entry still loading to the client", () =>
+  Effect.provide(
+    Effect.gen(function* () {
+      const { handle, seen } = setup("5 seconds")
+      const response = yield* handle(new Request(url))
+      const reading = yield* Effect.forkChild(Effect.promise(() => response.text()))
+      yield* TestClock.adjust("4 seconds")
+      expect(reading.pollUnsafe()).toBeUndefined()
+      expect(seen.released).toBe(false)
+      yield* TestClock.adjust("1 second")
+      const html = yield* Fiber.join(reading)
+      // Ended as a document does: the queue's end, the payload naming the pending entry,
+      // and no entry for it.
+      expect(html).toContain(".end()</script>")
+      expect(html).not.toContain("data-router-late")
+      expect(html.trimEnd().endsWith("</html>")).toBe(true)
+      const { document } = parseHTML(html)
+      expect(JSON.parse(document.querySelector("#router-state")!.textContent!)).toMatchObject({
+        pending: [{ query: "ssr-timeout/Slow" }],
+      })
+      yield* Effect.yieldNow
+      expect(seen).toEqual({ fetchAborted: true, released: true })
+    }),
+    headless,
+  ),
+)
 
-it("closes the request scope of a body nobody reads at twice streamTimeout (60 s by default)", () =>
-  Effect.runPromise(
-    Effect.provide(
-      Effect.gen(function* () {
-        const { handle, seen } = setup()
-        const response = yield* handle(new Request(url))
-        expect(response.status).toBe(200)
-        yield* TestClock.adjust("119 seconds")
-        expect(seen.released).toBe(false)
-        yield* TestClock.adjust("1 second")
-        yield* Effect.yieldNow
-        expect(seen).toEqual({ fetchAborted: true, released: true })
-      }).pipe(Effect.provide(TestClock.layer())),
-      headless,
-    ),
-  ))
+it.effect("closes the request scope of a body nobody reads at twice streamTimeout (60 s by default)", () =>
+  Effect.provide(
+    Effect.gen(function* () {
+      const { handle, seen } = setup()
+      const response = yield* handle(new Request(url))
+      expect(response.status).toBe(200)
+      yield* TestClock.adjust("119 seconds")
+      expect(seen.released).toBe(false)
+      yield* TestClock.adjust("1 second")
+      yield* Effect.yieldNow
+      expect(seen).toEqual({ fetchAborted: true, released: true })
+    }),
+    headless,
+  ),
+)

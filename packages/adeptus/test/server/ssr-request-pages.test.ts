@@ -2,7 +2,7 @@
 // service as the queries of that request read.
 import { Context, Effect, Layer, Schema } from "effect"
 import { parseHTML } from "../support/html"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { ServerRouter } from "../../src/server"
 import { WebRouter } from "../../src/web"
@@ -63,23 +63,22 @@ const handle = served(
 // The request Layer gives what the pages are made with: nothing is left for the caller.
 export const closed: (request: Request) => Effect.Effect<Response> = handle
 
-it("serves two languages at once, each view with the instance its query read", async () => {
-  const [es, en] = await Promise.all([
-    Effect.runPromise(Effect.provide(handle(new Request("https://ssr.test/?lang=es")), headless)).then((response) =>
-      response.text(),
-    ),
-    Effect.runPromise(Effect.provide(handle(new Request("https://ssr.test/?lang=en")), headless)).then((response) =>
-      response.text(),
-    ),
-  ])
-  const drawn = (html: string) => html.match(/\[(\w+)#(\d+)\|view#(\d+)\]/)!
-  const [, esWord, esQuery, esView] = drawn(es)
-  const [, enWord, enQuery, enView] = drawn(en)
-  expect([esWord, enWord]).toEqual(["hola", "hello"])
-  expect(esQuery).toBe(esView)
-  expect(enQuery).toBe(enView)
-  expect(esQuery).not.toBe(enQuery)
-})
+it.effect("serves two languages at once, each view with the instance its query read", () =>
+  Effect.gen(function* () {
+    const text = (lang: string) =>
+      Effect.provide(handle(new Request("https://ssr.test/?lang=" + lang)), headless).pipe(
+        Effect.flatMap((response) => Effect.promise(() => response.text())),
+      )
+    const [es, en] = yield* Effect.all([text("es"), text("en")], { concurrency: "unbounded" })
+    const drawn = (html: string) => html.match(/\[(\w+)#(\d+)\|view#(\d+)\]/)!
+    const [, esWord, esQuery, esView] = drawn(es)
+    const [, enWord, enQuery, enView] = drawn(en)
+    expect([esWord, enWord]).toEqual(["hola", "hello"])
+    expect(esQuery).toBe(esView)
+    expect(enQuery).toBe(enView)
+    expect(esQuery).not.toBe(enQuery)
+  }),
+)
 
 class Theme extends Context.Service<Theme, string>()("ssr-request-pages/Theme") {}
 const themed = WebRouter.define({
