@@ -1,5 +1,6 @@
 import { Effect, Ref, Result } from "effect"
 import type { Scope } from "effect"
+import { isLed } from "../core/Navigation"
 import type { Blocker, NavigationAttempt, RouterInfo } from "../core/Navigation"
 
 // The blockers of one history: each held for as long as the scope that registered it.
@@ -26,8 +27,7 @@ export interface Blockers {
 /** Whether the blockers are not asked about a navigation: the router asked them already
  * (`unblocked`), or it follows up one they let through (a guard's redirect, where a
  * saved action leads). */
-export const passesBlockers = (info: RouterInfo): boolean =>
-  info.unblocked === true || (info.redirects ?? 0) > 0 || info.afterAction === true
+export const passesBlockers = (info: RouterInfo): boolean => info.unblocked || isLed(info)
 
 /** Asks one blocker: a blocker that throws refuses the navigation. */
 export const refuses = (blocker: Blocker, attempt: NavigationAttempt): boolean =>

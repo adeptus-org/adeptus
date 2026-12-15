@@ -145,9 +145,10 @@ it("notifies dropped before the listener scope finishes closing", () =>
           dropped: (request) => {
             drops.push(request.url.pathname)
           },
+          acts: () => false,
         })
         .pipe(Scope.provide(owner))
-      memory.backend.navigate("/pending", { info: {} })
+      memory.backend.navigate("/pending", { info: Navigation.RouterInfo.make({}) })
       yield* Deferred.await(entered)
       yield* Scope.close(owner, Exit.void)
       expect(drops).toEqual(["/pending"])
@@ -219,7 +220,7 @@ it("watches existing history entries immediately and removes their listeners whe
     await Effect.runPromise(
       Effect.gen(function* () {
         const backend = yield* Navigation.Navigation
-        yield* backend.listen({ claims: () => true, decide: () => Effect.never, dropped: () => {} })
+        yield* backend.listen({ claims: () => true, decide: () => Effect.never, dropped: () => {}, acts: () => false })
         expect(added).toHaveBeenCalledWith("dispose", expect.any(Function), { once: true })
         browser.dispatchEvent(new Event("currententrychange"))
         browser.dispatchEvent(new Event("currententrychange"))

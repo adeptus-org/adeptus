@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Match, Option, type Scope } from "effect"
-import { changesFragment, Navigation } from "../../Navigation"
+import { changesFragment, Navigation, RouterInfo } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { reportBackground } from "../Background"
 import { ShippedAnswers } from "../firstscreen/Shipped"
@@ -82,7 +82,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         // A fragment navigation skips the loaders, so the same screen still needs a refresh.
         Match.when({ fragment: true }, () =>
           Effect.andThen(
-            Effect.sync(() => backend.navigate(to.href, { history: "replace", info: {} })),
+            Effect.sync(() => backend.navigate(to.href, { history: "replace", info: RouterInfo.make({}) })),
             revalidate,
           ),
         ),

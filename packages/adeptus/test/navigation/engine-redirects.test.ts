@@ -7,6 +7,7 @@ import { Effect, Layer, Option, Queue, Result } from "effect"
 import { expect, it } from "vitest"
 import { NavigationAborted } from "../../src/core/errors"
 import { layerMemory } from "../../src/navigation/Memory"
+import { RouterInfo } from "../../src/core/Navigation"
 import type { Decision, NavigationRequest } from "../../src/core/Navigation"
 import * as Config from "../../src/core/router/Config"
 import * as Moves from "../../src/core/router/navigation/Moves"
@@ -58,8 +59,9 @@ const request = (path: string, initial = false): NavigationRequest => ({
   kind: "push",
   deferred: !initial,
   formData: Option.none(),
-  info: {},
+  info: RouterInfo.make({}),
   key: Option.none(),
+  source: null,
   entryState: undefined,
   initial,
 })

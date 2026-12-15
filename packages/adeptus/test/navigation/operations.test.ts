@@ -1,5 +1,6 @@
 // What `router.navigate` waits for: told once, by the attempt that speaks for it now.
-import { Effect, Fiber, Result } from "effect"
+import { Effect, Fiber, Option, Result } from "effect"
+import { RouterInfo } from "../../src/core/Navigation"
 import { describe, expect, it } from "vitest"
 import * as Operations from "../../src/core/router/navigation/Operations"
 
@@ -17,12 +18,18 @@ describe("an awaited navigation", () => {
             { startImmediately: true },
           )
           yield* Effect.yieldNow
-          yield* operations.redirect({ token: started }, "/b", 1)
+          yield* operations.redirect(RouterInfo.make({ token: Option.some(started) }), "/b", 1)
           // A late answer of the first attempt.
-          yield* operations.settle({ token: started }, Result.succeed({ _tag: "Committed", href: "/a" }))
+          yield* operations.settle(
+            RouterInfo.make({ token: Option.some(started) }),
+            Result.succeed({ _tag: "Committed", href: "/a" }),
+          )
           yield* Effect.yieldNow
           expect(waiting.pollUnsafe()).toBeUndefined()
-          yield* operations.settle({ token: started, redirects: 1 }, Result.succeed({ _tag: "Committed", href: "/b" }))
+          yield* operations.settle(
+            RouterInfo.make({ token: Option.some(started), redirects: 1 }),
+            Result.succeed({ _tag: "Committed", href: "/b" }),
+          )
           expect(yield* Fiber.join(waiting)).toEqual({ _tag: "Committed", href: "/b" })
         }),
       ),

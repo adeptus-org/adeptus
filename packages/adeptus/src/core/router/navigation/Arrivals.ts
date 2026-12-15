@@ -337,7 +337,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           phase: "pending",
           href,
           key: Option.getOrNull(request.key),
-          source: request.source ?? null,
+          source: request.source,
           error: null,
         },
       }),

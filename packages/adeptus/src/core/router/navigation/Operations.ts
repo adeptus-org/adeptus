@@ -71,8 +71,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Retu
    * a redirect has since replaced speaks for it no more. */
   const operationOf = (info: RouterInfo): Option.Option<Operation> =>
     Option.filter(
-      Option.flatMap(Option.fromUndefinedOr(info.token), (token) => MutableHashMap.get(tokens, token)),
-      (operation) => operation.attempt === (info.redirects ?? 0),
+      Option.flatMap(info.token, (token) => MutableHashMap.get(tokens, token)),
+      (operation) => operation.attempt === info.redirects,
     )
   const forget = (operation: Operation) => Effect.sync(() => MutableHashMap.remove(tokens, operation.token))
   /** Starts a navigation by the token it is given, and waits for how it ends. It is

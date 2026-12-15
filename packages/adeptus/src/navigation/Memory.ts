@@ -10,8 +10,15 @@ import {
   Option,
   Schema,
 } from "effect"
-import { changesFragment, EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../core/Navigation"
-import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "../core/Navigation"
+import {
+  changesFragment,
+  EntryId,
+  Navigation,
+  NavigationAttempt,
+  NavigationCancelled,
+  RouterInfo,
+} from "../core/Navigation"
+import type { NavigationHandler, NavigationKind, NavigationRequest, Started } from "../core/Navigation"
 import * as Blockers from "./Blockers"
 import { passesBlockers } from "./Blockers"
 import { makeRunner } from "./Runner"
@@ -152,7 +159,17 @@ export const makeMemory = (
       if (Option.isSome(listening)) {
         go(
           listening.value.runner,
-          { url, kind, deferred: false, formData: Option.none(), info, key: Option.none(), entryState: state },
+          {
+            url,
+            kind,
+            deferred: false,
+            formData: Option.none(),
+            info,
+            key: Option.none(),
+            source: null,
+            entryState: state,
+            initial: false,
+          },
           () => undefined,
         )
       }
@@ -215,8 +232,10 @@ export const makeMemory = (
                   deferred: true,
                   formData: Option.none(),
                   info,
-                  key: Option.fromNullishOr(info.key),
+                  key: info.key,
+                  source: null,
                   entryState: state,
+                  initial: false,
                 },
                 commit,
               ),
@@ -228,11 +247,11 @@ export const makeMemory = (
         if (Option.isNone(found)) return
         const next = found.value
         const from = at().url
-        if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", {})) return
+        if (!changesFragment(from, next.at.url) && refused(next.at.url, "traverse", RouterInfo.make({}))) return
         MutableRef.set(history, next)
         // Another fragment of the same address is the history's own, as the browser's:
         // the page on display stays, and what was being decided is left behind.
-        if (!changesFragment(from, next.at.url)) moved("traverse", {})
+        if (!changesFragment(from, next.at.url)) moved("traverse", RouterInfo.make({}))
         else {
           const listening = MutableRef.get(listener)
           if (Option.isSome(listening)) listening.value.runner.cancel()

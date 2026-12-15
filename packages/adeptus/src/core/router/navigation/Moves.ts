@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect"
 import { NavigationAborted } from "../../errors"
-import { Navigation } from "../../Navigation"
-import type { RouterInfo, Started } from "../../Navigation"
+import { Navigation, RouterInfo } from "../../Navigation"
+import type { Started } from "../../Navigation"
 import { address } from "../reads/Addresses"
 import type { Committed } from "../screen/State"
 import { NavigationOperations } from "./Operations"
@@ -36,7 +36,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     Effect.suspend(() => {
       const href = address(url)
       const outcome: Committed = { _tag: "Committed", href }
-      return backend.navigate(url.href, { history, info: {} }).committed.pipe(
+      return backend.navigate(url.href, { history, info: RouterInfo.make({}) }).committed.pipe(
         Effect.mapError(() => new NavigationAborted({ href })),
         Effect.as(outcome),
       )

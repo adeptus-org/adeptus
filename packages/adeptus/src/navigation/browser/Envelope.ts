@@ -3,25 +3,31 @@ import { RouterInfo } from "../../core/Navigation"
 
 // What the router puts in `navigation.navigate(url, { info })`, and reads back.
 
-/** The router's own info, and the emulation's marker. Read back from a `navigate`
- * event, where any code may have put anything, it is decoded. */
+/** The router's own info, and the emulation's marker. The browser carries it
+ * encoded; read back from a `navigate` event, where any code may have put anything,
+ * it is decoded, once, into values whose fields are all there. */
 export const InfoEnvelope = /*#__PURE__*/ Schema.Struct({
   adeptus: RouterInfo,
   /** Emulated mode: the second half of a navigation whose data is already loaded. */
-  commit: /*#__PURE__*/ Schema.optional(Schema.String),
+  commit: /*#__PURE__*/ Schema.OptionFromOptionalKey(Schema.String),
 })
 export type InfoEnvelope = typeof InfoEnvelope.Type
+/** The envelope as the browser carries it, in `navigate`'s `info`. */
+export type EncodedEnvelope = typeof InfoEnvelope.Encoded
+
+/** What an event that is not the router's says: no info of its own, and no marker. */
+const foreign = (): InfoEnvelope => ({ adeptus: RouterInfo.make({}), commit: Option.none() })
 
 /** What a `navigate` event's info says, when it is the router's. */
 export const envelopeOf = (info: unknown): InfoEnvelope =>
-  Option.getOrElse(Schema.decodeUnknownOption(InfoEnvelope)(info), (): InfoEnvelope => ({ adeptus: {} }))
+  Option.getOrElse(Schema.decodeUnknownOption(InfoEnvelope)(info), foreign)
 
-/** The router's info, with the emulation's marker if it has one. */
-export const wrapInfo = (info: RouterInfo, commit?: string): InfoEnvelope =>
-  Option.match(Option.fromUndefinedOr(commit), {
-    onNone: () => ({ adeptus: info }),
-    onSome: (commit) => ({ adeptus: info, commit }),
-  })
+const encode = /*#__PURE__*/ Schema.encodeSync(InfoEnvelope)
+
+/** The router's info, with the emulation's marker if it has one, as the browser
+ * carries it. */
+export const wrapInfo = (info: RouterInfo, commit: Option.Option<string> = Option.none()): EncodedEnvelope =>
+  encode({ adeptus: info, commit })
 
 /** `data-router-link` of an element that starts a navigation, of whatever document. */
 export const linkKeyOf = (source: Element | null): Option.Option<string> =>
