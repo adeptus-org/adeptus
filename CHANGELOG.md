@@ -58,6 +58,7 @@ Adeptus is pre-1.0. Until 1.0:
 - The Node server serves `assets/` with a one-year immutable cache and other public files with an `ETag`.
 - The starters accept Node.js 22.18 and later 22.x, 24.11 and later 24.x, and 26 or later, matching Vite+ and Vitest. `create-adeptus --core <archive>` expects the `@adeptus/ui` and `@adeptus/devtools` archives in the same folder.
 - `Page.define` infers a page's data before typing its actions, so a page with path params, a loader and an optimistic action compiles, and a `dataSchema` of readonly arrays accepts a loader returning mutable ones. Type errors in routes and links name the mistake instead of an unrelated overload.
+- `@adeptus/core` and `@adeptus/devtools` resolve every entry under the `default` condition beside `import`, export `./package.json`, and declare the Node.js versions the starters support in `engines` (`^22.18.0 || ^24.11.0 || >=26.0.0`).
 - The entry points of `@adeptus/core` give each name once and leave the framework's internals out:
   - `fromHttpApi` and `withFetchOptions` moved from `@adeptus/core/http` to the `Query` namespace: `import { Query } from "@adeptus/core"`, then `Query.fromHttpApi(ctx, call)` and `Query.withFetchOptions(ctx, call)`. HTTP for a server stays in `@adeptus/core/server/http`.
   - The `Cache` port moved from `@adeptus/core/advanced` to `@adeptus/core/cache`, beside its layers: `import * as Cache from "@adeptus/core/cache"`, then `Cache.Cache`, `Cache.CacheShape`, `Cache.decodeWith`.

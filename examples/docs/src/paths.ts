@@ -49,7 +49,7 @@ const ArticleBySlug = Query.define("docs/ArticleBySlug", {
     ),
 })
 
-// The API reference, written by scripts/api-docs.mjs: a small index in the main bundle,
+// The API reference, written by api-reference.mjs: a small index in the main bundle,
 // and each module's JSON in a chunk of its own, loaded when its page is opened.
 const generatedIndex = import.meta.glob<unknown>("./generated/api/index.json", { eager: true, import: "default" })
 const generatedModules = import.meta.glob<unknown>("./generated/api/*/*.json", { import: "default" })
