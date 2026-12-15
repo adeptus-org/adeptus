@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Journal, NavigationId, Query, Route, Router } from "../../src"
@@ -104,17 +104,17 @@ it("separates fiber scheduling from measured work using the effect clock, includ
     }).pipe(Effect.provide(TestClock.layer())),
   ))
 
-it("leaves work untouched without both a journal and an active inspector", () =>
+it("only traces work without both a journal and an active inspector", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const journalOnly = yield* RouterTiming.make.pipe(
         Effect.provideService(RouterJournal, { enabled: true, record: () => {} }),
       )
       const inspectorOnly = yield* RouterTiming.make.pipe(Effect.provideService(RouterInspector, inspector))
-      const work = Effect.succeed(42)
       for (const timing of [journalOnly, inspectorOnly]) {
-        expect(timing.measure(work, "screen-prepare")).toBe(work)
-        expect(timing.scheduled(work, "session-queue", "session-sync")).toBe(work)
+        expect(timing).toBe(RouterTiming.traced)
+        expect(Option.isNone(timing.screen)).toBe(true)
+        expect(timing.resources).toBeUndefined()
       }
     }),
   ))
