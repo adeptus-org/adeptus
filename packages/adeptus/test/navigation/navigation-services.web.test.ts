@@ -79,9 +79,8 @@ it.live("Navigator navigates from declarative event handlers without Page.ref or
   }),
 )
 
-// When router.navigate resolves, the router's state and the page are the new ones. A
-// component that follows RouterStatus redraws on a fiber of its own, on the
-// scheduler's next turn: the test waits for it instead of betting on that turn.
+// When router.navigate resolves, the page and every component that follows
+// RouterStatus are drawn: they change in the same frame, never one after the other.
 it.live("RouterStatus.page and RouterStatus.link update components reactively", () =>
   Effect.gen(function* () {
     const root = document.createElement("div")
@@ -149,11 +148,9 @@ it.live("RouterStatus.page and RouterStatus.link update components reactively", 
 
     yield* Deferred.succeed(gate, "Loaded")
     yield* Fiber.join(navFiber)
-    // Drawn by the time navigate resolves: the router's state and the page.
+    // All drawn by the time navigate resolves, with no turn given to anything else.
     expect((yield* router.state).screen.href).toBe("/slow")
     expect(root.querySelector("main")?.textContent).toBe("Loaded")
-    // Drawn right after, by the component's own fiber.
-    yield* eventually(() => root.querySelector("nav")?.getAttribute("data-current-href") === "/slow")
     expect(root.querySelector("nav")?.getAttribute("data-current-href")).toBe("/slow")
     expect(root.querySelector("[data-slow-link]")?.getAttribute("aria-busy")).toBeNull()
     expect(root.querySelector("[data-slow-link]")?.textContent).toBe("Slow")
@@ -224,9 +221,8 @@ it.live("RouterStatus.navigation shows a page-wide progress for any navigation u
   }),
 )
 
-// When router.submit resolves, the action's result is known. A component that follows
-// RouterStatus.action redraws on a fiber of its own, on the scheduler's next turn: the
-// test waits for it instead of betting on that turn.
+// When router.submit resolves, every component that follows RouterStatus.action shows
+// its result: in the same frame as the router learns it.
 it.live("RouterStatus.action tracks form submission Pending and Succeeded declaratively", () =>
   Effect.gen(function* () {
     const root = document.createElement("div")
@@ -295,10 +291,8 @@ it.live("RouterStatus.action tracks form submission Pending and Succeeded declar
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(true)
 
     yield* Deferred.succeed(gate, "Saved")
-    // Known by the time submit resolves: the action's result.
+    // Known and drawn by the time submit resolves, with no turn given to anything else.
     expect(yield* Fiber.join(submission)).toBe("Saved")
-    // Drawn right after, by the component's own fiber.
-    yield* eventually(() => root.querySelector("[data-save-status]")?.textContent === "Succeeded")
     expect(root.querySelector("[data-save-status]")?.textContent).toBe("Succeeded")
     expect(root.querySelector<HTMLButtonElement>("[data-save-btn]")?.disabled).toBe(false)
   }),
@@ -515,5 +509,74 @@ it.live("reports the new path's action on the first read when mounting another i
     received.length = 0
     yield* router.back
     yield* Effect.promise(() => expect.poll(() => received).toEqual(["one/one"]))
+  }),
+)
+
+/** An app whose layout element follows RouterStatus.page by hand, with `listener`. */
+const followingPage = (listener: (element: HTMLElement, href: string) => void) => {
+  const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
+  const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
+  const other = Route.define({ id: "other", load: () => Effect.succeed("Other") })
+  const watch = Page.ref<HTMLElement>()(
+    Effect.fnUntraced(function* (element, tools) {
+      const status = yield* RouterStatus
+      tools.follow(status.page, (page) => listener(element, page.href))
+    }),
+  )
+  return WebRouter.define({
+    router: routerOf([{ path: "/", layout, index: home, children: [{ path: "other", route: other }] }]),
+    pages: {
+      layout: {
+        views: {
+          ready: Page.template(layout, (_p, ui) =>
+            ui.el("div", {}, ui.el("nav", { ref: watch() }), ui.el("main", { "data-router-outlet": "" })),
+          ),
+        },
+      },
+      home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
+      other: { views: { ready: Page.template(other, (p, { el }) => el("p", {}, p.data)) } },
+    },
+  })
+}
+
+// A view that follows RouterStatus by hand hears the new page in the step that draws it.
+// (Its fiber happened to run in time before the router told it in that step: this keeps
+// the guarantee, the component tests above are what failed without it.)
+it.live("tells a view that follows RouterStatus.page by hand before navigate resolves", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("div")
+    document.body.replaceChildren(root)
+    const app = followingPage((element, href) => element.setAttribute("data-href", href))
+    const mounted = yield* Effect.acquireRelease(
+      built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+      (mounted) => mounted.close,
+    )
+    const router = routerIn(mounted.context, app.router)
+    yield* router.firstScreen
+    expect(root.querySelector("nav")?.getAttribute("data-href")).toBe("/")
+    yield* router.navigate("/other")
+    expect(root.querySelector("main")?.textContent).toBe("Other")
+    expect(root.querySelector("nav")?.getAttribute("data-href")).toBe("/other")
+  }),
+)
+
+// Told inside the router's step, a listener that throws is reported: the navigation and
+// the page are not taken with it.
+it.live("keeps the navigation when a view's RouterStatus listener throws", () =>
+  Effect.gen(function* () {
+    const root = document.createElement("div")
+    document.body.replaceChildren(root)
+    const app = followingPage((_element, href) => {
+      if (href === "/other") throw new Error("listener broke")
+    })
+    const mounted = yield* Effect.acquireRelease(
+      built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+      (mounted) => mounted.close,
+    )
+    const router = routerIn(mounted.context, app.router)
+    yield* router.firstScreen
+    yield* router.navigate("/other")
+    expect((yield* router.state).screen.href).toBe("/other")
+    expect(root.querySelector("main")?.textContent).toBe("Other")
   }),
 )

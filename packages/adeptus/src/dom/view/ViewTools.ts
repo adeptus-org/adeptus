@@ -4,7 +4,7 @@ import { synchronously } from "../../core/effect/synchronous"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
-import { followedAfter } from "../../renderer/view/Followers"
+import { followAfter } from "../../renderer/view/Followers"
 import { RouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf, viewSwaps, whenPlaced, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
@@ -75,13 +75,25 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends An
       const now = SubscriptionRef.getUnsafe(ref)
       const life = during(options?.until)
       life.while(() => listener(now))
-      whileLasts(
-        life,
-        "A listener a view follows a service with died",
-        Stream.runForEach(followedAfter(router.services, ref, now, life.signal), (value) =>
-          Effect.sync(() => listener(value)),
-        ),
+      const died = "A listener a view follows a service with died"
+      // Told in the step that sets a ref the router keeps; a listener that throws is
+      // reported, never thrown into the router's publication.
+      const changes = followAfter(router.services, ref, now, life.signal, (value) =>
+        life.while(() => {
+          ask(
+            died,
+            Effect.sync(() => listener(value)),
+            { signal: life.signal },
+          )
+        }),
       )
+      if (Option.isSome(changes)) {
+        whileLasts(
+          life,
+          died,
+          Stream.runForEach(changes.value, (value) => Effect.sync(() => listener(value))),
+        )
+      }
     }
     return {
       [withLifetime]: (until) => tools(href, own, until),

@@ -1,6 +1,6 @@
 import { Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
 import type { Context } from "effect"
-import { followedAfter } from "../../renderer/view/Followers"
+import { followAfter } from "../../renderer/view/Followers"
 import { aborted } from "../../core/effect/signals"
 import type { MatchId, RouteId } from "../../core/Ids"
 import { pageInfoOf } from "../../renderer/view/View"
@@ -85,16 +85,18 @@ export const makeDocumentHead = (options: {
       MutableRef.set(activeFollow, controller)
       for (const [ref, services] of followed) {
         const current = SubscriptionRef.getUnsafe(ref)
-        run(
-          Effect.raceFirst(
-            Stream.runForEach(followedAfter(services, ref, current, controller.signal), () =>
-              Effect.sync(() => {
-                if (!controller.signal.aborted) evaluateActive(active)
-              }),
+        const evaluate = Effect.sync(() => {
+          if (!controller.signal.aborted) evaluateActive(active)
+        })
+        const changes = followAfter(services, ref, current, controller.signal, () => run(evaluate))
+        if (Option.isSome(changes)) {
+          run(
+            Effect.raceFirst(
+              Stream.runForEach(changes.value, () => evaluate),
+              aborted(controller.signal),
             ),
-            aborted(controller.signal),
-          ),
-        )
+          )
+        }
       }
     }
   }
