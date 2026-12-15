@@ -18,6 +18,8 @@ Add a regression test for a fix. Include a type test for changes to the TypeScri
 
 Pull requests and pushes to `main` run [verification](.github/workflows/check.yml) with read-only repository access. Browser jobs cover the documentation, Market, Playground, Orbit, Weather and Supply. The package job builds and tests the distribution archives. None of those jobs deploys a Worker or publishes a package. Keep credentials, personal configurations and generated bundles out of pull requests.
 
+The router's concurrency is also checked on models. [Models](.github/workflows/models.yml) runs the TLA+ models in `specs/` with a pinned TLC and the tear model tests in `tear/` on Bun, every Monday and on every pull request that changes `specs/`, `tear/` or `packages/adeptus/src/core/router/`. Run them locally with `npm run qa:specs` (TLC through `TLA2TOOLS=path/to/tla2tools.jar` and Java 11 or newer, or `everystate` on PATH) and `npm ci --prefix tear && npm run qa:tear` (Bun on PATH). [specs/README.md](specs/README.md) and [tear/README.md](tear/README.md) say what each model promises. When a change to the router breaks a model, change the model with it and say why in the pull request.
+
 ## Release process
 
 1. Review the changes and move the Unreleased entries of `CHANGELOG.md` under the new version, following the versioning policy at its top. Update the version in the root and each package, align the internal dependencies and example manifests, and refresh the lockfile. Run `npm run pack:release`, then `npm run qa:release`. The audit checks the filenames, version, license, package exports, workspace peers and npm registry integrity. It performs a dry run for each new package.

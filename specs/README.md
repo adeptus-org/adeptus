@@ -28,11 +28,20 @@ check in the code, and the test that replayed its counterexample was retired wit
 Its expiry and late-answer promises still describe the Store.
 
 ```sh
-for m in DataCache ActionRuns Navigations; do
-  for c in specs/$m*.cfg; do echo "$c"; everystate -config "$c" specs/$m.tla > /dev/null; echo "  exit $?"; done
-done
+npm run qa:specs                                       # with everystate on PATH
+TLA2TOOLS=path/to/tla2tools.jar npm run qa:specs       # with TLC (Java 11 or newer)
 ```
 
-Exit 0 is a pass, 12 an invariant broken, 13 a property broken. Each counterexample
-of the code before its fix is replayed on the code by `packages/adeptus/test/formal-findings.test.ts`,
+`scripts/check-models.mjs` runs every `.cfg` with its model and compares the result
+with the outcome it lists for it: a pass for the code as it is, a violation for each
+`_before` one (but `_before_pushes`). A configuration it does not list fails the
+check, so a new one is given its outcome there. Exit 0 is a pass, 12 an invariant
+broken, 13 a property broken, for TLC and everystate alike; each configuration is
+checked in well under a second.
+
+The [Models workflow](../.github/workflows/models.yml) runs the same check with TLC
+v1.8.0 (`tla2tools.jar`, pinned by its SHA-256) on Java 21, every Monday, by hand,
+and on every change to `specs/`, `tear/` or `packages/adeptus/src/core/router/`. A
+pass there still says nothing of the code: each counterexample of the code before
+its fix is replayed on the code by `packages/adeptus/test/models/formal-findings.test.ts`,
 in the suite.
