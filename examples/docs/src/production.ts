@@ -63,7 +63,7 @@ export const production: ReadonlyArray<Article> = [
       {
         id: "make-data-serializable",
         title: "Choose what goes in the first response",
-        body: "The [Quick start](/docs/quick-start) already renders on the server. Use a fresh copy to try streaming a slower query. We’ll replace its pages with `/` and `/map`. The home page needs a title before it can paint, so we declare a `Title` query and attach it to the route.\n\nKeep one security rule in mind: anything encoded by a query's success or error schema gets serialized into the HTML for hydration—even fields your template never renders.",
+        body: "The [Quick start](/docs/quick-start) already renders on the server. Use a fresh copy to try streaming a slower query. We’ll replace its pages with `/` and `/map`. The home page needs a title before it can paint, so we declare a `Title` query and attach it to the route.\n\nKeep one security rule in mind: anything encoded by a query's success or error schema gets serialized into the HTML for hydration, even fields your template never renders.",
         file: "src/title.ts",
         code: `import { Effect, Schema } from "effect"
 import { Query } from "@adeptus/core"
@@ -149,7 +149,7 @@ export const app = WebRouter.define({
         id: "public-effect-loader",
         subsection: true,
         title: "Check every matched layout",
-        body: "For a branch to render on the server, every matched layout and page needs either a `query`, no loader at all, or a plain `load` function opted into SSR with both `ssr: true` and `dataSchema` (plus `errorSchema` if you want typed failures hydrated too). If any level is missing a public schema—or uses a redacted codec—Adeptus hands that branch off to the browser instead. Guards still run on the server either way, and redirects return HTTP 302.",
+        body: "For a branch to render on the server, every matched layout and page needs either a `query`, no loader at all, or a plain `load` function opted into SSR with both `ssr: true` and `dataSchema` (plus `errorSchema` if you want typed failures hydrated too). If any level is missing a public schema or uses a redacted codec, Adeptus hands that branch off to the browser instead. Guards still run on the server either way, and redirects return HTTP 302.",
       },
       {
         id: "mark-the-document",
@@ -174,7 +174,7 @@ export const app = WebRouter.define({
         id: "handle-a-request",
         subsection: true,
         title: "Render a request",
-        body: "Create `src/entry.server.ts`. Each incoming request gets its own isolated router and store. For a public site, `Session.anonymous` is all you need alongside `DocumentShell.layer` and `Templates.layer`. In an authenticated app, supply the user's session and request-scoped services via `requestLayer`—Adeptus keeps that layer alive until the streamed body finishes.",
+        body: "Create `src/entry.server.ts`. Each incoming request gets its own isolated router and store. For a public site, `Session.anonymous` is all you need alongside `DocumentShell.layer` and `Templates.layer`. In an authenticated app, supply the user's session and request-scoped services via `requestLayer`. Adeptus keeps that layer alive until the streamed body finishes.",
         file: "src/entry.server.ts",
         code: serverEntry(false),
       },
@@ -182,7 +182,7 @@ export const app = WebRouter.define({
         id: "hydrate-the-client",
         subsection: true,
         title: "Hydrate the existing document",
-        body: "Pass `hydrate: true` in `src/entry.client.ts` so the browser adopts the server's HTML and query answers instead of starting from scratch. If a visitor's browser doesn't support the Navigation API, we ignore `NavigationUnsupported` quietly—ordinary links still load full server-rendered pages.",
+        body: "Pass `hydrate: true` in `src/entry.client.ts` so the browser adopts the server's HTML and query answers instead of starting from scratch. If a visitor's browser doesn't support the Navigation API, we ignore `NavigationUnsupported` quietly. Ordinary links still load full server-rendered pages.",
         file: "src/entry.client.ts",
         code: clientEntry(false),
       },
@@ -266,7 +266,7 @@ curl -NsS http://localhost:5174/`,
       {
         id: "share-a-contract",
         title: "Share the query contract",
-        body: "Start from the two-page app in [Server rendering](/docs/server-rendering)—you won't even need to touch `src/app.ts`. Switching `Title` from `Query.define` to `Query.Service` splits the *contract* (what arguments it takes and what it returns) from the *implementation* (how the server reads it). `Query.endpoint` then gives the browser a same-origin URL and typed fetcher.",
+        body: "Start from the two-page app in [Server rendering](/docs/server-rendering). You won't even need to touch `src/app.ts`. Switching `Title` from `Query.define` to `Query.Service` splits the *contract* (what arguments it takes and what it returns) from the *implementation* (how the server reads it). `Query.endpoint` then gives the browser a same-origin URL and typed fetcher.",
         file: "src/title.ts",
         code: `import { Schema } from "effect"
 import { Query } from "@adeptus/core"
@@ -296,7 +296,7 @@ export const titleEndpoint = Query.endpoint(Title, {
         body: "On the client, wire `Title` to `titleEndpoint.fetch`. It serializes query arguments into the `args` search parameter, sends same-origin credentials, and decodes the response against your schema.",
         callout: {
           kind: "warning",
-          body: "Always authorize private reads inside your server handler—a route guard only protects page navigation and cannot stop someone from calling `/_data/...` directly. Never pass secrets in query arguments.",
+          body: "Always authorize private reads inside your server handler: a route guard only protects page navigation and cannot stop someone from calling `/_data/...` directly. Never pass secrets in query arguments.",
         },
         file: "src/entry.client.ts",
         code: clientEntry(true),
@@ -314,12 +314,12 @@ curl -i http://localhost:5174/_data/missing`,
         id: "endpoint-errors",
         subsection: true,
         title: "Map failures and paths explicitly",
-        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error returns HTTP 422 unless you customize it with `queryRoute`'s `status` option, while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only—handle writes through [server actions](/docs/actions#bind-native-post).",
+        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error answers with the status its schema's `httpApiStatus` annotation gives, or 422 without one (see [Status codes](#status-codes)), while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only. Handle writes through [server actions](/docs/actions#bind-native-post).",
       },
       {
         id: "existing-api",
         title: "Connect an existing HttpApi",
-        body: 'Already have a generated Effect `HttpApi` client? Use `Query.fromHttpApi` from `@adeptus/core` inside your query fetcher with `responseMode: "decoded-and-response"`—it automatically forwards request cancellation and lets Adeptus inspect HTTP cache headers under `freshness: "http"`. For raw `FetchHttpClient` calls, wrap them with `Query.withFetchOptions(ctx, call)` and pass headers to `ctx.respond(new Headers(response.headers))`.',
+        body: 'Already have a generated Effect `HttpApi` client? Use `Query.fromHttpApi` from `@adeptus/core` inside your query fetcher with `responseMode: "decoded-and-response"`. It automatically forwards request cancellation and lets Adeptus inspect HTTP cache headers under `freshness: "http"`. For raw `FetchHttpClient` calls, wrap them with `Query.withFetchOptions(ctx, call)` and pass headers to `ctx.respond(new Headers(response.headers))`.',
       },
     ],
   },
@@ -335,7 +335,7 @@ curl -i http://localhost:5174/_data/missing`,
       {
         id: "public-settings",
         title: "Configure a signed-in app",
-        body: "Start from a fresh copy of the [server-rendered trail app](/docs/server-rendering) and add a `PublicConfig.Service` for any non-sensitive settings the browser needs on boot—here, a display unit (`km` or `mi`) and an opaque account identifier.\n\nEverything in `PublicConfig` is readable by client JavaScript, so keep session cookies, tokens, and private account details strictly on the server.",
+        body: "Start from a fresh copy of the [server-rendered trail app](/docs/server-rendering) and add a `PublicConfig.Service` for any non-sensitive settings the browser needs on boot: here, a display unit (`km` or `mi`) and an opaque account identifier.\n\nEverything in `PublicConfig` is readable by client JavaScript, so keep session cookies, tokens, and private account details strictly on the server.",
         file: "src/config.ts",
         code: `import { Schema } from "effect"
 import { PublicConfig } from "@adeptus/core/web"
@@ -378,7 +378,7 @@ export function render(request: Request, template: string) {
         id: "browser-session",
         subsection: true,
         title: "Follow account changes",
-        body: "Read `TrailConfig` before calling `start` so the browser boots with the exact same identity the server rendered (use an empty string for an anonymous visitor). Call `changeAccount` after your backend confirms a sign-in, sign-out, or workspace switch.\n\nUpdating the ref interrupts in-flight requests and partitions cached queries and history entries by identity—it's a client-side cache boundary, not an auth mechanism. A full page reload always starts fresh from whatever identity the server sends.",
+        body: "Read `TrailConfig` before calling `start` so the browser boots with the exact same identity the server rendered (use an empty string for an anonymous visitor). Call `changeAccount` after your backend confirms a sign-in, sign-out, or workspace switch.\n\nUpdating the ref interrupts in-flight requests and partitions cached queries and history entries by identity. It's a client-side cache boundary, not an auth mechanism. A full page reload always starts fresh from whatever identity the server sends.",
         file: "src/entry.client.ts",
         code: `import { Effect, SubscriptionRef } from "effect"
 import { Session } from "@adeptus/core"
@@ -557,7 +557,7 @@ test("unknown paths send a real 404", async () => {
         id: "run-tests",
         subsection: true,
         title: "Run the checks",
-        body: "Add `test` and `vite.config.ts` to `include` in `tsconfig.json`, then run the type check and test suite from your app root. Remember that `response.text()` checks ordering in the finished HTML—use `curl -NsS` from [Server rendering](/docs/server-rendering#watch-the-stream) to verify your host actually flushes the first chunk early.",
+        body: "Add `test` and `vite.config.ts` to `include` in `tsconfig.json`, then run the type check and test suite from your app root. Remember that `response.text()` checks ordering in the finished HTML. Use `curl -NsS` from [Server rendering](/docs/server-rendering#watch-the-stream) to verify your host actually flushes the first chunk early.",
         file: "Terminal",
         code: `npm exec -- tsc --noEmit
 npm exec -- vp test run`,
@@ -657,7 +657,7 @@ test("refuses a blank title", () =>
       {
         id: "check-hydration",
         title: "Check the app in a browser",
-        body: "A quick smoke test catches most integration issues: disable JavaScript, load `/map`, and verify the heading and link work on their own. Re-enable JavaScript, reload, click **Back to notes**, and press your browser's Back button—client navigation should keep the same document without a reload. If you wired up [Effect HTTP](/docs/http), check the Network panel to confirm client clicks fetch `/_data/title` while direct visits embed it in the HTML.",
+        body: "A quick smoke test catches most integration issues: disable JavaScript, load `/map`, and verify the heading and link work on their own. Re-enable JavaScript, reload, click **Back to notes**, and press your browser's Back button. Client navigation should keep the same document without a reload. If you wired up [Effect HTTP](/docs/http), check the Network panel to confirm client clicks fetch `/_data/title` while direct visits embed it in the HTML.",
       },
       {
         id: "diagnose-startup",

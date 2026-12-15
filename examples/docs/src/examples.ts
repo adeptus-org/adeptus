@@ -4,7 +4,7 @@ export const examples: Article = {
   slug: "examples",
   title: "Examples",
   summary:
-    "Try a tiny standalone starter or run any of the full apps inside the Adeptus workspace—every example imports the exact same public packages a real app uses.",
+    "Try a tiny standalone starter or run any of the full apps inside the Adeptus workspace. Every example imports the exact same public packages a real app uses.",
   group: "Reference",
   sections: [
     {
@@ -15,7 +15,7 @@ export const examples: Article = {
     {
       id: "workspace",
       title: "Prepare the workspace examples",
-      body: "The apps below live in `examples/` inside the source checkout. Run these two commands once from the repository root on Node.js 24.22.0—`npm ci` builds all three packages automatically. Run one example at a time and stop it with `Ctrl+C` before starting another.",
+      body: "The apps below live in `examples/` inside the source checkout. Run these two commands once from the repository root on Node.js 24.22.0. `npm ci` builds all three packages automatically. Run one example at a time and stop it with `Ctrl+C` before starting another.",
       file: "Terminal",
       code: `npm ci
 npm exec -- playwright install chromium webkit`,
@@ -40,7 +40,7 @@ npm exec -- playwright install chromium webkit`,
       id: "orbit",
       subsection: true,
       title: "Orbit · compare rendering modes",
-      body: "Run both servers in separate terminals and compare the first HTML response on ports `5180` (SSR) and `5181` (CSR). Experiment with out-of-order streamed resources and cross-tab updates—see `examples/orbit/src/live` for the transport and `examples/orbit/src/cache` for the HTTP cache lab.",
+      body: "Run both servers in separate terminals and compare the first HTML response on ports `5180` (SSR) and `5181` (CSR). Experiment with out-of-order streamed resources and cross-tab updates. See `examples/orbit/src/live` for the transport and `examples/orbit/src/cache` for the HTTP cache lab.",
       file: "Two terminals",
       code: `npm run dev:orbit
 npm run dev:orbit:csr`,

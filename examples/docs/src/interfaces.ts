@@ -10,7 +10,7 @@ export const interfaces: ReadonlyArray<Article> = [
       {
         id: "local-state",
         title: "Give each row a counter",
-        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Event handlers return an Effect that Adeptus runs for you—use `state.update` when the next value depends on the previous one, or `state.set` to replace it outright. Keep the `state` initializer deterministic since both the server and browser execute it.",
+        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Event handlers return an Effect that Adeptus runs for you. Use `state.update` when the next value depends on the previous one, or `state.set` to replace it outright. Keep the `state` initializer deterministic since both the server and browser execute it.",
         file: "src/vote.ts",
         code: `import { Page } from "@adeptus/core/web"
 
@@ -32,7 +32,7 @@ export const Vote = Page.component(
       {
         id: "keyed-list",
         title: "Keep votes when the order changes",
-        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position—so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so pass the ID separately if the component needs to read it. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
+        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position, so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so pass the ID separately if the component needs to read it. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
         file: "src/board.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { Vote } from "./vote"
@@ -92,12 +92,12 @@ export const app = WebRouter.define({
         id: "verify-state",
         subsection: true,
         title: "Check which state survives",
-        body: "Run `npm run dev`. Vote twice for **Atlas**, then click **Reverse order**—Atlas moves to the bottom with both of its votes intact while Beacon stays at zero. Click **Reset Atlas** to clear only that row.\n\nReloading resets the board, which is exactly what you want for ephemeral UI state. Use local component state for temporary interactions, URL search parameters for shareable filters, and actions for writes that need to persist on a server.",
+        body: "Run `npm run dev`. Vote twice for **Atlas**, then click **Reverse order**. Atlas moves to the bottom with both of its votes intact while Beacon stays at zero. Click **Reset Atlas** to clear only that row.\n\nReloading resets the board, which is exactly what you want for ephemeral UI state. Use local component state for temporary interactions, URL search parameters for shareable filters, and actions for writes that need to persist on a server.",
       },
       {
         id: "browser-refs",
         title: "Attach browser behavior with a ref",
-        body: "When you need a real DOM element—to attach a `ResizeObserver`, measure layout, or wire up a third-party widget—declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel—`WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.",
+        body: "When you need a real DOM element (to attach a `ResizeObserver`, measure layout, or wire up a third-party widget), declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel: `WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.",
         file: "src/width.ts",
         code: `import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
@@ -138,7 +138,7 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "control-lifetime",
         title: "Create one control per layout",
-        body: "Every `@adeptus/ui` control exposes a handle that links its parts and manages focus and keyboard listeners. Creating that handle inside an Effect layer lets a layout own its lifetime—so the switch survives child navigations and cleans up automatically when the layout unmounts. Give each control a stable `id` so server rendering and hydration agree on the same attributes.\n\nHere a `SubscriptionRef` is the source of truth: the switch writes to it on toggle, and both the switch and the project list subscribe to it.",
+        body: "Every `@adeptus/ui` control exposes a handle that links its parts and manages focus and keyboard listeners. Creating that handle inside an Effect layer lets a layout own its lifetime, so the switch survives child navigations and cleans up automatically when the layout unmounts. Give each control a stable `id` so server rendering and hydration agree on the same attributes.\n\nHere a `SubscriptionRef` is the source of truth: the switch writes to it on toggle, and both the switch and the project list subscribe to it.",
         file: "src/controls.ts",
         code: `import { Context, Effect, Layer, SubscriptionRef } from "effect"
 import { Switch } from "@adeptus/ui/switch"
@@ -163,7 +163,7 @@ export class Filters extends Context.Service<
         id: "follow-changes",
         subsection: true,
         title: "Draw the switch and the list",
-        body: "Declare `uses` to request the `Filters` service and `follows` to subscribe to `filters.archived`—Adeptus passes the current value as the fourth argument and re-renders whenever it changes. Wrap every part of a controlled switch inside `toggle.render` so they read the same checked state, and include visible text so screen readers have an accessible name.\n\nPass HTML attributes (like `class`) under `attrs`, and control-specific inputs (like a tab's value) under `slotProps`. If you prefer an uncontrolled switch, pass `defaultChecked` and follow `toggle.tick` instead.",
+        body: "Declare `uses` to request the `Filters` service and `follows` to subscribe to `filters.archived`. Adeptus passes the current value as the fourth argument and re-renders whenever it changes. Wrap every part of a controlled switch inside `toggle.render` so they read the same checked state, and include visible text so screen readers have an accessible name.\n\nPass HTML attributes (like `class`) under `attrs`, and control-specific inputs (like a tab's value) under `slotProps`. If you prefer an uncontrolled switch, pass `defaultChecked` and follow `toggle.tick` instead.",
         file: "src/views.ts",
         code: `import { Switch } from "@adeptus/ui/switch"
 import { Page } from "@adeptus/core/web"
@@ -199,7 +199,7 @@ export const Projects = Page.component(
         id: "provide-controls",
         subsection: true,
         title: "Provide the layer above both consumers",
-        body: "Replace `src/app.ts` and keep the Quick start Vite config. Because `shell` provides `Filters.layer`, both the switch in the layout and the project list inside the outlet share the exact same instance. Need one instance per item instead? Put `provides: ({ params }) => Editor.layer(params.id)` on a detail page—switching query tabs keeps the layer alive, while navigating to a different project creates a fresh one.",
+        body: "Replace `src/app.ts` and keep the Quick start Vite config. Because `shell` provides `Filters.layer`, both the switch in the layout and the project list inside the outlet share the exact same instance. Need one instance per item instead? Put `provides: ({ params }) => Editor.layer(params.id)` on a detail page: switching query tabs keeps the layer alive, while navigating to a different project creates a fresh one.",
         file: "src/app.ts",
         code: `import { Route, Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
@@ -232,7 +232,7 @@ export const app = WebRouter.define({
       {
         id: "style-and-test",
         title: "Style the checked state",
-        body: 'Import `@adeptus/ui/layer.css` at the top of your stylesheet, then drive your styles directly off `aria-checked="true"` so the visual thumb can never drift out of sync with the accessible state. Run `npm run dev`, press **Tab** to focus *Show archived*, and press **Space**—the thumb slides over, `aria-checked` flips to `true`, and Beacon appears.',
+        body: 'Import `@adeptus/ui/layer.css` at the top of your stylesheet, then drive your styles directly off `aria-checked="true"` so the visual thumb can never drift out of sync with the accessible state. Run `npm run dev`, press **Tab** to focus *Show archived*, and press **Space**. The thumb slides over, `aria-checked` flips to `true`, and Beacon appears.',
         file: "src/filters.css",
         code: `@import "@adeptus/ui/layer.css";
 
@@ -353,7 +353,7 @@ export const save = (write: Effect.Effect<void, string>) =>
         body: "In the starter, enable `devtools: true` and restart Vite. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
-          body: "Only expose the DevTools bridge on a trusted local dev host—anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
+          body: "Only expose the DevTools bridge on a trusted local dev host. Anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
         },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"

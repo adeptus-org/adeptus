@@ -323,7 +323,7 @@ const agentLoop = [
   {
     step: "03",
     title: "Test in memory",
-    body: "`layerMemory` + `TestClock` verify navigation, interruption, and rollbacks in milliseconds—zero DOM.",
+    body: "`layerMemory` + `TestClock` verify navigation, interruption, and rollbacks in milliseconds, without a DOM.",
   },
   {
     step: "04",
@@ -343,7 +343,7 @@ const pillars = [
     icon: "routes",
     title: "Navigation API & in-memory",
     href: "navigation-drivers",
-    body: "Runs on `window.navigation`, with the browser's own precommit where it has one and Stop interrupting the pending navigation—or swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
+    body: "Runs on `window.navigation`, with the browser's own precommit where it has one and Stop interrupting the pending navigation. Swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
   },
   {
     icon: "components",
@@ -355,7 +355,7 @@ const pillars = [
     icon: "cache",
     title: "Query graph & RFC 9111 cache",
     href: "cache",
-    body: "`Query.get()` tracks dependencies, propagates `no-store`, and clamps lifetimes automatically—paired with CSRF-checked forms and per-`RunId` concurrent rollbacks.",
+    body: "`Query.get()` tracks dependencies, propagates `no-store`, and clamps lifetimes automatically, paired with CSRF-checked forms and per-`RunId` concurrent rollbacks.",
   },
   {
     icon: "launch",
@@ -367,7 +367,7 @@ const pillars = [
     icon: "terminal",
     title: "Real runtime MCP & Replay",
     href: "devtools",
-    body: "`/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration—and `Replay.toVitest` exports any recorded session into a runnable test.",
+    body: "`/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration. `Replay.toVitest` exports any recorded session into a runnable test.",
   },
 ]
 
@@ -416,7 +416,7 @@ export function overview(el: El) {
           el(
             "p",
             {},
-            "A screen-first TypeScript framework on Effect and the Navigation API. Strict schemas, in-memory navigation tests, and a real runtime MCP let AI agents write, run, and verify complete web apps—without guessing.",
+            "A screen-first TypeScript framework on Effect and the Navigation API. Strict schemas, in-memory navigation tests, and a real runtime MCP let AI agents write, run, and verify complete web apps without guessing.",
           ),
           el(
             "div",
@@ -461,7 +461,7 @@ export function overview(el: El) {
               {},
               ...inline(
                 el,
-                "Most frameworks leave agents guessing through `useEffect` race conditions, mocked DOMs, and static documentation proxies. Adeptus closes the entire loop—from strict compile-time contracts to millisecond in-memory tests and live runtime inspection.",
+                "Most frameworks leave agents guessing through `useEffect` race conditions, mocked DOMs, and static documentation proxies. Adeptus closes the entire loop, from strict compile-time contracts to millisecond in-memory tests and live runtime inspection.",
               ),
             ),
           ),

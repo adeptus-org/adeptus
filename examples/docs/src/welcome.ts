@@ -6,16 +6,16 @@ export const welcome: Article = {
   title: "Introduction",
   group: "Getting started",
   summary:
-    "Adeptus is a screen-first TypeScript framework built on Effect and the browser's Navigation API. Declare a route once—get validated URLs, fiber-cancelled data loading, scoped layers, SSR streaming, and View Transitions without component-level boilerplate.",
+    "Adeptus is a screen-first TypeScript framework built on Effect and the browser's Navigation API. Declare a route once and get validated URLs, fiber-cancelled data loading, scoped layers, SSR streaming, and View Transitions without component-level boilerplate.",
   sections: [
     {
       id: "why-adeptus",
       title: "Why Adeptus is different",
-      body: "Most frontend routers stop at matching a path and rendering a component. Everything that actually breaks in production—cancelling stale fetches, preventing spinner flicker, keeping layouts mounted, restoring scroll containers, wiring server-only secrets, and rolling back concurrent form writes—gets pushed onto your components.\n\nAdeptus moves those problems into the router itself, backed by Effect's structured concurrency, `Scope`, `Layer`, and `Schema`:",
+      body: "Most frontend routers stop at matching a path and rendering a component. Everything that actually breaks in production gets pushed onto your components: cancelling stale fetches, preventing spinner flicker, keeping layouts mounted, restoring scroll containers, wiring server-only secrets, and rolling back concurrent form writes.\n\nAdeptus moves those problems into the router itself, backed by Effect's structured concurrency, `Scope`, `Layer`, and `Schema`:",
       list: [
         '**[Screen-first architecture](/docs/screen-first)**: A route never swaps to `Ready` until both its essential data and lazy view module have loaded. Failed clicks can stay on the origin page (`onLoadError: "origin"`) without losing user context.',
         "**[Two navigation drivers](/docs/navigation-drivers)**: Run on the browser's native **Navigation API** (with real precommit, Stop-button fiber interruption, and zero-JS SSR fallback) or run **completely in memory** (`layerMemory`) for SSR, millisecond Effect tests, and embedded hosts.",
-        "**[Effect-native lifetimes](/docs/services)**: Route `provides` layers are reference-counted with `RcMap` and tied to Effect `Scope`s—shared layouts never tear down on sibling clicks, and missing services are caught by TypeScript at compile time.",
+        "**[Effect-native lifetimes](/docs/services)**: Route `provides` layers are reference-counted with `RcMap` and tied to Effect `Scope`s. Shared layouts never tear down on sibling clicks, and missing services are caught by TypeScript at compile time.",
         "**[Automatic query graph & RFC 9111 HTTP freshness](/docs/cache)**: Calling one query inside another tracks dependencies, propagates `no-store`, and clamps cache lifetimes automatically.",
         "**[Outlet-scoped View Transitions](/docs/transitions)**: Built-in `Motion` presets animate only the inner `[data-router-outlet]` while shared layouts stand still, with shared-element flight via `data-router-flight`.",
         "**[Built-in Journal, Replay & MCP DevTools](/docs/devtools)**: Record real sessions, export them straight to Vitest via `Replay.toVitest`, inject failures in Chaos Lab, or inspect live tabs from AI agents over `/__adeptus/mcp`.",
@@ -24,7 +24,7 @@ export const welcome: Article = {
     {
       id: "first-route",
       title: "Your first route",
-      body: "Say you're building a trail guide. Someone opens `/trails/Calima?view=map` and sends that link to a friend. When the friend clicks it, they should land straight on the map of Calima—not bounce through a home page or lose the selected tab.\n\nEverything needed to render that screen is already in the URL: the path names the trail, and the query string picks the view. In Adeptus, you describe both with Effect Schemas and attach the route to a path in your route tree.",
+      body: "Say you're building a trail guide. Someone opens `/trails/Calima?view=map` and sends that link to a friend. When the friend clicks it, they should land straight on the map of Calima, without bouncing through a home page or losing the selected tab.\n\nEverything needed to render that screen is already in the URL: the path names the trail, and the query string picks the view. In Adeptus, you describe both with Effect Schemas and attach the route to a path in your route tree.",
       file: "src/trail.ts",
       code: trailSource.trim(),
     },

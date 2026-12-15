@@ -10,7 +10,7 @@ export const services: Article = {
     {
       id: "define-a-service",
       title: "Define a shared preference",
-      body: "A service gives a shared dependency a name and a type; a layer tells Effect how to construct it. In the [Weather example](/docs/examples#weather), both the header's unit toggle and the city forecast ask for `WeatherPrefs`, and the router hands both of them the same instance.\n\nHere, `Context.Service` defines the tag and `SubscriptionRef.make` creates two reactive values—starting in Celsius with background animation turned on.",
+      body: "A service gives a shared dependency a name and a type; a layer tells Effect how to construct it. In the [Weather example](/docs/examples#weather), both the header's unit toggle and the city forecast ask for `WeatherPrefs`, and the router hands both of them the same instance.\n\nHere, `Context.Service` defines the tag and `SubscriptionRef.make` creates two reactive values, starting in Celsius with background animation turned on.",
       file: "examples/weather/src/services.ts",
       code: `export class WeatherPrefs extends Context.Service<WeatherPrefs, {
   readonly unit: SubscriptionRef.SubscriptionRef<TempUnit>
@@ -37,7 +37,7 @@ export const services: Article = {
       id: "compose-layers",
       title: "Share a dependency with child pages",
       subsection: true,
-      body: "When the shell builds its own unit selector, it asks Effect for `yield* WeatherPrefs`. Using `Layer.provideMerge(WeatherPrefs.layer)` supplies those preferences to `makeShellControls` *and* exposes `WeatherPrefs` to child routes—so the forecast can read the unit directly without prop-drilling from the header.",
+      body: "When the shell builds its own unit selector, it asks Effect for `yield* WeatherPrefs`. Using `Layer.provideMerge(WeatherPrefs.layer)` supplies those preferences to `makeShellControls` *and* exposes `WeatherPrefs` to child routes, so the forecast can read the unit directly without prop-drilling from the header.",
       file: "examples/weather/src/controls.ts · ShellControls",
       code: `static readonly layer = Layer.effect(ShellControls, makeShellControls)
   .pipe(Layer.provideMerge(WeatherPrefs.layer))`,
@@ -46,7 +46,7 @@ export const services: Article = {
       id: "city-controls",
       title: "Give each city its own controls",
       subsection: true,
-      body: "For state that belongs to a single city, pass a factory function to `provides`. It receives the decoded path parameters—here, the city slug—and builds a `CityStudio` holding the timeline slider and selected hour.\n\nSwitching forecast tabs (`?tab=daily`) keeps the same route, city slug, parent, and session, so the existing `CityStudio` stays untouched. Navigating from `/city/sydney` to `/city/zurich` changes the slug: Sydney's studio is torn down, Zürich gets a fresh one, and the shell's `WeatherPrefs` stays right where it is.",
+      body: "For state that belongs to a single city, pass a factory function to `provides`. It receives the decoded path parameters (here, the city slug) and builds a `CityStudio` holding the timeline slider and selected hour.\n\nSwitching forecast tabs (`?tab=daily`) keeps the same route, city slug, parent, and session, so the existing `CityStudio` stays untouched. Navigating from `/city/sydney` to `/city/zurich` changes the slug: Sydney's studio is torn down, Zürich gets a fresh one, and the shell's `WeatherPrefs` stays right where it is.",
       file: "examples/weather/src/routes.ts · city",
       code: `provides: ({ params }) => CityControls.layer(params.slug),`,
       note: "A [route guard](/docs/routes#guard-a-route) runs *before* Adeptus builds or reuses that route's layer. A guard on the city page can read the parent shell's `WeatherPrefs`, while the city's own `CityStudio` is created only after the guard passes.",
@@ -65,7 +65,7 @@ follows: ({ studio, prefs }) => ({
     {
       id: "check-lifetimes",
       title: "Check what survives a navigation",
-      body: "Run `npm run dev:weather` from the workspace root and visit `/city/sydney`. Switch the unit to °F, pick **Snow**, and scrub the hour slider forward. Now open **Next 7 days**—all three settings stay intact.\n\nNext, open **Stations** and jump to **Zurich**. The temperature unit is still °F, while the atmosphere and slider reset cleanly for the new city.\n\nReady to try this in your own app? Follow [Headless UI](/docs/ui) to share a live switch between a layout and its child page.",
+      body: "Run `npm run dev:weather` from the workspace root and visit `/city/sydney`. Switch the unit to °F, pick **Snow**, and scrub the hour slider forward. Now open **Next 7 days**. All three settings stay intact.\n\nNext, open **Stations** and jump to **Zurich**. The temperature unit is still °F, while the atmosphere and slider reset cleanly for the new city.\n\nReady to try this in your own app? Follow [Headless UI](/docs/ui) to share a live switch between a layout and its child page.",
     },
   ],
 }
