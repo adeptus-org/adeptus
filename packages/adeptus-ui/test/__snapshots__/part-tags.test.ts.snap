@@ -421,7 +421,7 @@ exports[`part catalog > draws every part of Pagination 1`] = `
 
 exports[`part catalog > draws every part of PasswordInput 1`] = `
 [
-  "Control: <div>",
+  "Control: <input>",
   "Root: <div>",
   "Toggle: <button> aria-pressed=false",
 ]
