@@ -41,7 +41,7 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
     if (route === missing) assert.match(headings[0], /page not found/i)
     documents.set(route, documentInfo)
-    for (const width of [320, 1440]) {
+    for (const width of [320, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       const overflow = await page.evaluate(async () => {
         await document.fonts.ready
@@ -51,6 +51,14 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
         assert.equal(await page.locator(".enhanced:visible").count(), 0, `${route} exposes JS controls at ${width}px`)
       }
       assert.ok(overflow <= 0, `${route} overflows by ${overflow}px at ${width}px (JS enabled: ${javaScriptEnabled})`)
+      // A table scrolls in its own box, so the page does not overflow when one of its
+      // columns takes the room of the others: each column keeps room to be read.
+      const squeezed = await page.evaluate(() =>
+        [...document.querySelectorAll(".ref-table td")]
+          .filter((cell) => cell.getBoundingClientRect().width < 48)
+          .map((cell) => cell.textContent.trim().slice(0, 60)),
+      )
+      assert.deepEqual(squeezed, [], `${route} squeezes table columns at ${width}px`)
     }
   }
   await page.close()
