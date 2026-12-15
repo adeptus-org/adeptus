@@ -94,7 +94,7 @@ export const breaches = (pieces: ReadonlySet<string>, roots: ReadonlySet<string>
   )
 
 /** The package's entry points, as an app imports them. */
-const entries = ["index.ts", "web/index.ts", "web/advanced.ts", "server/index.ts", "navigation/public.ts", "advanced.ts", "cache/index.ts", "renderer/index.ts"]
+const entries = ["index.ts", "web/index.ts", "web/advanced.ts", "server/index.ts", "navigation/index.ts", "advanced.ts", "cache/index.ts", "renderer/index.ts", "internal.ts"]
 
 /** The keys of the services the package exports under a prefix, one level into namespaces. */
 export const exportedKeys = async (prefix: string) => {

@@ -3,7 +3,7 @@
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { InvalidRouteParams, InvalidSearch, Query, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import type { Given, TreeMatch } from "../src"
 import { match as routerMatch, rootsOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"

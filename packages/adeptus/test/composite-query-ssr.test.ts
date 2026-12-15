@@ -7,8 +7,10 @@ import { TestClock } from "effect/testing"
 import { parseHTML, payloadText } from "./support/html"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
-import { ServerPayload, ServerRouter } from "../src/server"
+import { tagOf } from "../src/core/query/Key"
+import * as Navigation from "../src/navigation"
+import { ServerRouter } from "../src/server"
+import { ServerPayload } from "../src/internal"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
 import { DocumentShell, served } from "./support/served"
@@ -82,7 +84,7 @@ describe("a query built from others, on a server's render", () => {
     expect(payload.entries[0]).toMatchObject({
       query: "test/composite/ProjectDetail",
       result: { _tag: "Success", value: { title: "Project 1", owner: "Owner o-1" } },
-      builtFrom: [Query.tagOf(ProjectById.definition.name), Query.tagOf(OwnerOf.definition.name)],
+      builtFrom: [tagOf(ProjectById.definition.name), tagOf(OwnerOf.definition.name)],
     })
     expect(payload.entries[0]?.builtFrom).not.toContain(OwnerOf.keyOf({ id: "o-1" }))
     expect(html).not.toContain("do not ship")

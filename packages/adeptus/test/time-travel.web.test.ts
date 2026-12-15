@@ -2,7 +2,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { RouterInspector, type RouterPainter } from "../src/core/inspector/Inspector"
 import { inspection as readRouter } from "../src/core/inspector/Inspection"
 import { RouterJournal } from "../src/core/journal/Journal"

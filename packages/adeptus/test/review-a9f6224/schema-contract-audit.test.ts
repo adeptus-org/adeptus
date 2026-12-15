@@ -1,7 +1,7 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { ActionFailed, LoadDefect, LoadFailed, Route, Router } from "../../src"
-import { Navigation } from "../../src/advanced"
+import * as Navigation from "../../src/navigation"
 import { match, rootsOf } from "../../src/core/route/Route"
 import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"

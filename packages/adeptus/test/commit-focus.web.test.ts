@@ -3,7 +3,7 @@
 // meanwhile on something of a layout that stays.
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 it("moves the focus to the page, but not out of a field typed in while the page loaded", async () => {

@@ -2,7 +2,8 @@
 import { Cause, Effect, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../../src"
-import { Store, Navigation } from "../../src/advanced"
+import { Store } from "../../src/advanced"
+import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
 import { headless, type Drawing } from "../support/headless"
 const run = <A, E>(effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Navigation.Navigation | Scope.Scope>) =>

@@ -3,7 +3,7 @@
 // so a bundler can keep it out of the app's first chunk.
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 let imported = 0

@@ -5,7 +5,7 @@
 import { Effect, Layer } from "effect"
 import { afterEach, expect, it } from "vitest"
 import { Journal } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { App, Page, start } from "../src/web"
 import { headless } from "./support/headless"

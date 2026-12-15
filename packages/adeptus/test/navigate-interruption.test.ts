@@ -5,7 +5,8 @@ import { Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Renderer, Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 
 const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
 const slow = Route.define({ id: "slow", dataSchema: Schema.String, load: () => Effect.as(Effect.sleep("2 seconds"), "slow") })

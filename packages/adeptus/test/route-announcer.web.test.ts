@@ -3,7 +3,7 @@
 // by its title, and a navigation that failed where it started, as an alert.
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}

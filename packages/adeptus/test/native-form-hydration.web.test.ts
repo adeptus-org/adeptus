@@ -6,8 +6,9 @@
 import { Effect, Schema } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { FormAction } from "../src"
-import { Navigation } from "../src/advanced"
-import { createServerEntry, ServerActions, ServerPayload } from "../src/server"
+import * as Navigation from "../src/navigation"
+import { createServerEntry, ServerActions } from "../src/server"
+import { ServerPayload } from "../src/internal"
 import { App, Form, Page, RouterStatus, start } from "../src/web"
 import { payloadText } from "./support/html"
 

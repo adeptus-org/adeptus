@@ -4,6 +4,8 @@ import { KeyValueStore, Persistence } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Query } from "../src"
+import { tagOf } from "../src/core/query/Key"
+import { read } from "../src/core/query/Read"
 import * as Store from "../src/core/store/Store"
 import { dependenciesOf } from "./support/inspect"
 import type { ExpiryBatch } from "../src/core/cache/CacheContract"
@@ -40,7 +42,7 @@ it("preserves both dependencies of a cached answer when its refresh fails", () =
   const b = yield* right.keyOfEffect({})
   expect(yield* total.get({})).toBe(11)
   offline = true
-  expect(yield* Effect.flip(Query.read(total.definition, {}, yield* total.fetcher, { force: true }))).toBe("offline")
+  expect(yield* Effect.flip(read(total.definition, {}, yield* total.fetcher, { force: true }))).toBe("offline")
   expect(yield* dependenciesOf(store, key)).toEqual([a, b])
   offline = false
   const expired = yield* store.expirations
@@ -115,7 +117,7 @@ it("returns a no-store result without retaining its old value or dependency grap
   expect(yield* parent.get({})).toBe(1)
   expect(yield* dependenciesOf(store, key)).toEqual([yield* child.keyOfEffect({})])
   keep = false
-  const answer = yield* Query.read(parent.definition, {}, yield* parent.fetcher, { force: true })
+  const answer = yield* read(parent.definition, {}, yield* parent.fetcher, { force: true })
   expect(answer).toMatchObject({ data: 1, keep: false })
   expect(store.peek(key)).toEqual(Option.none())
   expect(yield* dependenciesOf(store, key)).toEqual([])
@@ -261,7 +263,7 @@ it("never restores a projection from disk when its private inputs have no exact 
     const key = yield* part("projection", 9).keyOfEffect({})
     const options = { force: false, staleMillis: 60_000, schema: Schema.Number, load: Effect.succeed(9) }
     yield* warm.adopt(key, 1, {
-      schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: [Query.tagOf(family)],
+      schema: Schema.Number, lifetime: { freshFor: 60_000, usableFor: null }, builtFrom: [tagOf(family)],
     })
     expect(yield* warm.read(key, options)).toMatchObject({ source: "cache", data: 1 })
     const cold = yield* Caches.make
@@ -307,7 +309,7 @@ it("follows only the declared query family of a private shipped value while a sc
   yield* store.set(a, 4)
   expect(yield* expiredKeys(events)).toContain(page)
   yield* hydrate
-  yield* store.expire([Query.tagOf("item:detail")])
+  yield* store.expire([tagOf("item:detail")])
   expect(yield* expiredKeys(events)).toContain(page)
   yield* hydrate
   visible = false
@@ -327,7 +329,7 @@ it("an interrupted refresh leaves the previous value and its subscriptions intac
   const c = yield* child.keyOfEffect({})
   expect(yield* parent.get({})).toBe(1)
   const entered = yield* Deferred.make<void>()
-  const refresh = yield* Effect.forkChild(Query.read(parent.definition, {}, () =>
+  const refresh = yield* Effect.forkChild(read(parent.definition, {}, () =>
     Effect.andThen(Deferred.succeed(entered, undefined), Effect.never), { force: true }))
   yield* Deferred.await(entered)
   yield* store.interruptLoads

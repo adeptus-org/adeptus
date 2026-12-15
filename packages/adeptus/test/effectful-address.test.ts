@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter, Option } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { AsyncQueryKey, HrefEncoderError, Query, Route, Router, type ServicesOf } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { match, rootsOf, type Match } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"

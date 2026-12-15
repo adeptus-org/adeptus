@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Cache from "../src/cache"
 import { LATE_QUEUE } from "../src/screen/Transport"
 import { ServerRouter } from "../src/server"

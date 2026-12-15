@@ -2,7 +2,8 @@ import { Cause, Deferred, Effect, Exit, Fiber, Schema, Scope, Option } from "eff
 import { KeyValueStore, Persistence } from "effect/persistence"
 import { expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Caches from "../src/cache"
 import { headless } from "./support/headless"
 

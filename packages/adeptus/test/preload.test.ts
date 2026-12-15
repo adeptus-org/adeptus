@@ -4,7 +4,8 @@ import { Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer } from "../src/advanced"
+import { Renderer } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { memoryCache } from "./support/defaults"
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}

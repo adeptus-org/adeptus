@@ -2,7 +2,7 @@
 import { Effect, Option, Schema } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { InvalidTree, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { rootsOf } from "../src/core/route/Route"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter, start } from "../src/web"

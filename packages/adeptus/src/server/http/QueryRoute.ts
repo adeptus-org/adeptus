@@ -1,6 +1,7 @@
 import { Boolean as Bool, Cause, Effect, type Layer, Match, Schema } from "effect"
 import { HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { read, type Source } from "../../core/query/Query"
+import { read } from "../../core/query/Read"
+import type { Source } from "../../core/query/Query"
 import type { Endpoint } from "../../core/query/QueryEndpoint"
 import type { Ports } from "../../core/store/Store"
 import { withRequest } from "../Request"

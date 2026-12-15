@@ -14,6 +14,7 @@ Adeptus is pre-1.0. Until 1.0:
 - Effect is a peer dependency pinned to the 4.2 line. A change of the supported Effect version is a minor release.
 - Supported runtimes: Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (the Cloudflare starter follows the `cf` CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`), current Chromium and WebKit, and Cloudflare Workers.
 - `@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.
+- `@adeptus/core/internal` is the framework's own and is not public API: it can change in any release.
 
 ## [Unreleased]
 
@@ -57,6 +58,14 @@ Adeptus is pre-1.0. Until 1.0:
 - The Node server serves `assets/` with a one-year immutable cache and other public files with an `ETag`.
 - The starters accept Node.js 22.18 and later 22.x, 24.11 and later 24.x, and 26 or later, matching Vite+ and Vitest. `create-adeptus --core <archive>` expects the `@adeptus/ui` and `@adeptus/devtools` archives in the same folder.
 - `Page.define` infers a page's data before typing its actions, so a page with path params, a loader and an optimistic action compiles, and a `dataSchema` of readonly arrays accepts a loader returning mutable ones. Type errors in routes and links name the mistake instead of an unrelated overload.
+- The entry points of `@adeptus/core` give each name once and leave the framework's internals out:
+  - `fromHttpApi` and `withFetchOptions` moved from `@adeptus/core/http` to the `Query` namespace: `import { Query } from "@adeptus/core"`, then `Query.fromHttpApi(ctx, call)` and `Query.withFetchOptions(ctx, call)`. HTTP for a server stays in `@adeptus/core/server/http`.
+  - The `Cache` port moved from `@adeptus/core/advanced` to `@adeptus/core/cache`, beside its layers: `import * as Cache from "@adeptus/core/cache"`, then `Cache.Cache`, `Cache.CacheShape`, `Cache.decodeWith`.
+  - `Navigation` left `@adeptus/core/advanced`: `import * as Navigation from "@adeptus/core/navigation"`.
+  - `dispatch` moved from `@adeptus/core/vite` to `@adeptus/core/node`, beside `requestOf` and `send`, which `@adeptus/core/vite` no longer re-exports.
+  - `handler` and `routes` are only `ServerRouter.handler` and `ServerRouter.routes` in `@adeptus/core/server`. `publicConfigService` is `PublicConfig.Service` from `@adeptus/core/web`.
+  - The server payload's wire format (`ServerPayload`, `LateEntry`, `ShippedEntry`, `InitialDatum`, `PAYLOAD_ID`, `serializePayload`, `serializeLate`, `DocumentParts`) and the render ids (`RenderIds`, `addressRenderIds`) left `@adeptus/core/server` for `@adeptus/core/internal`, which is not public API and is left out of the API reference. `ServerRouter.RenderIds` stays.
+  - `Query.read`, `Query.checkedFailure`, `Query.QueryContractMismatch`, `Query.entryKey`, `Query.keyOf`, `Query.tagOf` and the load timing helpers (`Query.timingOf`, `Query.queryTiming`, `Query.timedLoad`, `Query.shorterLifetime`, `Query.boundByReads`, `Query.revalidating`, `Query.ownMillisOf`) are no longer exported. Name a query in `invalidates` to make all its entries old.
 
 ### Fixed
 
@@ -81,6 +90,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Removed
 
+- The `@adeptus/core/http` entry: its helpers are `Query.fromHttpApi` and `Query.withFetchOptions`.
 - The unused `basePath` option of the DevTools bridge.
 - An unrelated workflow skill that was published in the repository's `skills/` folder.
 

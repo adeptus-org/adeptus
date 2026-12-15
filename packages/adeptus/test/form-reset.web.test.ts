@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Deferred, Effect, Fiber } from "effect"
 import { expect, it, onTestFinished } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Form, Page, start } from "../src/web"
 
 const Editor = Page.component({ state: () => "draft" }, (_, __, { el, state }) =>

@@ -4,7 +4,9 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, PubSub, Schema } from "ef
 import type { Scope } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Cache, Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Cache from "../src/cache"
+import * as Navigation from "../src/navigation"
 import { testCache } from "./support/defaults"
 import { headless } from "./support/headless"
 

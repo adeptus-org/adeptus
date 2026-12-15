@@ -1,7 +1,8 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Result } from "effect"
 import { expect, it, vi } from "vitest"
 import { Route, Router, Session } from "../src"
-import { Navigation, Renderer, Store } from "../src/advanced"
+import { Renderer, Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless, type Drawing } from "./support/headless"
 

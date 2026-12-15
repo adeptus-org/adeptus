@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { chromium, webkit } from "playwright"
-import { PAYLOAD_ID } from "@adeptus/core/server"
+import { PAYLOAD_ID } from "@adeptus/core/internal"
 import { startSupply } from "./support/server.mjs"
 
 let shop, browser

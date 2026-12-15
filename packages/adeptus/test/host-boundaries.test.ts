@@ -17,6 +17,8 @@ const isDomName = (name: string) => domNames.has(name) || /^HTML\w*Element$/.tes
 const adapters = new Map([
   // The cache's Layers over the page's Web Storage (`sessionStorageOf(window)`).
   ["cache/index.ts", "Web Storage"],
+  // A query's Effect HTTP calls over the runtime's own `fetch` when no layer gives one.
+  ["core/query/HttpClient.ts", "the runtime's fetch"],
   // The node predicates the DOM host and the template's DOM writing share.
   ["renderer/Nodes.ts", "DOM predicates"],
   // The template family's writing into a document, its element refs, and its

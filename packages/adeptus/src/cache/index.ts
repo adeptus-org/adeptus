@@ -23,7 +23,8 @@ import * as Memory from "./Memory"
 import { IDLE_MILLIS } from "./session/Collection"
 import type { Retention } from "./session/Inputs"
 
-export { none } from "../core/cache/Cache"
+// The port itself, for an adapter of its own: `Cache`, the shape it implements and its keys.
+export * from "../core/cache/Cache"
 
 /** A storage of the platform keeps what memory forgets, for the next document. */
 const stored: Retention = { idleMillis: IDLE_MILLIS, forgetsStored: false }

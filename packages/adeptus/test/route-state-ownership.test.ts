@@ -2,7 +2,7 @@ import { Cause, Effect, Exit, Fiber, Layer, Option, Result, Stream } from "effec
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router } from "../src"
 import type { ActionFailureOf, ActionResultOf, AnyRoute, ErrorOf, RouteTree, TreeEntry } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { matchChain, rootsOf } from "../src/core/route/Route"
 import { LoadFailed } from "../src/core/errors"
 import * as Operations from "../src/core/router/navigation/Operations"

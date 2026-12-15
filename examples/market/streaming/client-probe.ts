@@ -4,7 +4,7 @@ import { MarketTrades } from "../src/data"
 import type { Trade } from "../src/market"
 import { detail } from "../src/app"
 import { units, usd, utc } from "../src/ui"
-import { ServerPayload } from "@adeptus/core/server"
+import { ServerPayload } from "@adeptus/core/internal"
 import type { App, RoutesOfApp } from "@adeptus/core/web"
 
 const readPayload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))

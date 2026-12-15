@@ -2,7 +2,7 @@
 import { createSwitchController } from "@ui-sdk/core/switch"
 import { Context, Effect, Option, SubscriptionRef } from "effect"
 import { Route, Router } from "@adeptus/core"
-import { Navigation } from "@adeptus/core/advanced"
+import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "vitest"

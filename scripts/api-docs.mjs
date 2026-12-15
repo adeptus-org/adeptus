@@ -43,6 +43,8 @@ async function entryPoints() {
   for (const { slug, dir } of packages) {
     const manifest = JSON.parse(await readFile(join(root, dir, "package.json"), "utf8"))
     for (const [subpath, target] of Object.entries(manifest.exports)) {
+      // The framework's own entry (`./internal`) is not public API: no page documents it.
+      if (subpath === "./internal") continue
       const types = typeof target === "object" && target !== null ? target.types : undefined
       if (typeof types !== "string") continue
       const file = join(root, dir, types)

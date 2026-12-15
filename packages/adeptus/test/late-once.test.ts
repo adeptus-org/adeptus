@@ -3,8 +3,9 @@
 import { Cause, Deferred, Effect, Layer, Match, Option, Queue, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
-import type { LateEntry } from "../src/server"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
+import type { LateEntry } from "../src/internal"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

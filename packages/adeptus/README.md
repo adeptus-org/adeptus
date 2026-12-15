@@ -604,18 +604,21 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 
 | Import path | What it provides |
 | --- | --- |
-| `@adeptus/core` | Route definitions, typed router services, queries and sessions |
+| `@adeptus/core` | Route definitions, typed router services, queries and sessions. `Query.fromHttpApi` adapts a generated `HttpApi` client call to a query; `Query.withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
 | `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
 | `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
-| `@adeptus/core/server` | Server rendering, actions, the document shell and hydration payload |
+| `@adeptus/core/server` | Server rendering, actions, the document shell and response headers |
 | `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several |
-| `@adeptus/core/http` | `fromHttpApi` adapts a generated client call to a query. `withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
-| `@adeptus/core/advanced` | The `Cache` and `Loads` ports, the store over them, HTTP freshness policies, navigation and renderer services |
-| `@adeptus/core/cache` | Caches that keep what the router reads: `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
+| `@adeptus/core/advanced` | The `Loads` port, the store over it and the cache, HTTP freshness policies and renderer services |
+| `@adeptus/core/cache` | The `Cache` port and the caches that implement it: `none`, `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
 | `@adeptus/core/navigation` | Browser and in-memory navigation implementations |
 | `@adeptus/core/renderer` | The view renderer contract for implementing a renderer |
 | `@adeptus/core/renderer/template` | Template primitives and the default template renderer |
+| `@adeptus/core/node` | `serve` for a built app on Node, and `dispatch`, `requestOf` and `send` for a Node host of your own |
+| `@adeptus/core/worker` | `createWorker` for a built app on a Worker runtime |
 | `@adeptus/core/vite` | Vite dev, preview and Node middleware hosts for HTTP routes and documents |
+
+`@adeptus/core/internal` is what the framework's own packages and generated entries share, such as the wire format of the server payload. It is not public API: it changes in any release and the API reference leaves it out.
 
 ## Use Effect HTTP
 
@@ -654,9 +657,9 @@ export const { handler, dispose } = HttpRouter.toWebHandler(Layer.mergeAll(site,
 
 A query endpoint has no route, so no route guard runs for it. Authorize each read with `queryRoute(endpoint, { authorize })`, or with `authorizeQuery` for the `queries` of `createServerEntry` (exported in `options` from `src/app.server.ts`). It receives the `Request` and runs with the request's services before the arguments are decoded: a typed failure answers 403 and the query does not run. Check ownership of a record inside the query itself.
 
-When an API already exists, call `fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
+When an API already exists, call `Query.fromHttpApi(ctx, client.catalog.get({ params, responseMode: "decoded-and-response" }))` in the query fetcher. Map client failures to the query error schema. Use `freshness: "http"` to follow standard cache headers. A download can use a regular link to an `HttpRouter` or `HttpApiBuilder` endpoint.
 
-With a recording journal, `Query.endpoint` and `withFetchOptions` (including `fromHttpApi`) can supply `fetchStatus` on the producing loader or resource read. It records the status exposed by a single instrumented Fetch attempt, including an HTTP error before decoding. A cache hit, nested query, aborted request without a response or multiple attempts supply no status for the outer read. This observation leaves freshness, request headers and cancellation unchanged.
+With a recording journal, `Query.endpoint` and `Query.withFetchOptions` (including `Query.fromHttpApi`) can supply `fetchStatus` on the producing loader or resource read. It records the status exposed by a single instrumented Fetch attempt, including an HTTP error before decoding. A cache hit, nested query, aborted request without a response or multiple attempts supply no status for the outer read. This observation leaves freshness, request headers and cancellation unchanged.
 
 `routerPlugin()` reserves `/api` and `/_data` before static assets, including paths ending in `.pdf` or `.json`. Set `apiPrefixes` to replace that list. A page under one of these prefixes would never render, so every host refuses to serve such an app with `PageUnderEndpoint`. Set `ssr: false` to serve documents through the Vite SPA fallback. The plugin retires services after their last response completes on reload or shutdown. Other hosts should call `dispose()` when shutting down.
 
@@ -678,7 +681,7 @@ The timeline marks the logical commit, the decision to adopt server HTML and the
 
 `ScreenIdentityRecorded` compares the screen IDs, routes and page keys at publication. A search change preserves a page, its local state, focus and scroll when the path, route, layouts and scopes stay compatible, even when the page's data is read from the query: the page is told its new data and `dataKey` through `onUpdate`. Evaluating a guard does not require a new screen. An immediate navigation can publish both a loading screen and its replacement. With hydration disabled, the client skips `HydrationDecided` entirely.
 
-Custom history adapters using `@adeptus/core/advanced` should await `commit.render` to decide scroll behavior. Its result replaces the former `commit.inPlace` flag. Preserve scroll on `reused`, apply the destination's scroll policy on `replaced` and leave scrolling to the winning navigation on `superseded`.
+Custom history adapters using `@adeptus/core/navigation` should await `commit.render` to decide scroll behavior. Its result replaces the former `commit.inPlace` flag. Preserve scroll on `reused`, apply the destination's scroll policy on `replaced` and leave scrolling to the winning navigation on `superseded`.
 
 Resource reads identify history, SSR, stream, cache, storage, shared work and the query producer. A `network` event measures one call to the query fetcher, which may use the browser cache or a custom transport. A streamed answer can be followed by a memory read of the adopted value. Resource timing samples omit arguments and return values.
 
