@@ -5,6 +5,8 @@ import {
   type CheckboxGroupOptions as SdkCheckboxGroupOptions,
 } from "@ui-sdk/core/checkbox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import type { PrimitiveParts } from "../handle"
+import { apiOf } from "../joins"
 
 /**
  * The handle `Checkbox.make` returns. Parts take it, or a `Checkbox.local` handle, as their
@@ -27,7 +29,7 @@ const checkboxParts = createParts(checkbox, {
  * Follows the WAI-ARIA checkbox pattern from `@ui-sdk/core`: `Root` is a button with
  * `role="checkbox"` and `aria-checked`, and `Indicator` shows the mark. `Input` is a hidden
  * native checkbox that submits `name` with its `value`, `on` by default, while the box is
- * checked.
+ * checked. Pass a `CheckboxGroup` handle as `group` to make it one of that group's boxes.
  *
  * @example
  * ```ts
@@ -69,7 +71,7 @@ export const Checkbox = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<CheckboxOptions>) => makePrimitive(checkbox, options),
+  make: (options: CheckboxInit) => makePrimitive(checkbox, inGroup(options)),
   /**
    * Creates a checkbox owned by one `Page.component`: allocate it in the component's `state`
    * and draw its parts inside `handle.render(snapshot, draw)`.
@@ -81,7 +83,7 @@ export const Checkbox = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<CheckboxOptions>) => localPrimitive(checkbox, options),
+  local: (options: CheckboxInit) => localPrimitive(checkbox, inGroup(options)),
   ...checkboxParts,
 } as const
 
@@ -102,27 +104,33 @@ const checkboxGroupParts = createParts(checkboxGroup, {
 /**
  * A group of checkboxes with one list of checked values, one `name` and one `required` rule.
  *
- * `Group` has `role="group"`. `@ui-sdk/core` joins checkboxes to a group through its adapters,
- * which `@adeptus/ui` does not do: draw each one as a `Checkbox` with the group's `name` and
- * keep its `checked` in step with the group's value. `GroupInput` is a hidden native checkbox
- * that carries the group's `required` to the form, so the browser blocks submission until one
- * is checked. The checkboxes submit their own values.
+ * `Group` has `role="group"`. Each box is a `Checkbox` made with the group's handle as its
+ * `group` and its own `value`: the group's value says which are checked, checking one changes
+ * it, and the boxes submit their values under the group's `name`. `GroupInput` is a hidden
+ * native checkbox that carries the group's `required` to the form, so the browser blocks
+ * submission until one is checked.
  *
  * @example
  * ```ts
  * import { Page } from "@adeptus/core/web"
- * import { CheckboxGroup } from "@adeptus/ui/checkbox"
+ * import { Checkbox, CheckboxGroup } from "@adeptus/ui/checkbox"
  *
  * export const Toppings = Page.component({
- *   state: () => ({ chosen: ["cheese"], toppings: CheckboxGroup.local({ id: "toppings", name: "toppings", required: true }) }),
+ *   state: () => {
+ *     const toppings = CheckboxGroup.local({ id: "toppings", name: "toppings", required: true })
+ *     const boxes = ["cheese", "ham"].map(value =>
+ *       ({ value, box: Checkbox.local({ id: `topping-${value}`, value, group: toppings }) }))
+ *     return { chosen: ["cheese"], toppings, boxes }
+ *   },
  * }, (_, __, ui) => {
- *   const { chosen, toppings } = ui.state.value
+ *   const { chosen, toppings, boxes } = ui.state.value
  *   return toppings.render({
  *     value: chosen,
  *     onValueChange: value => ui.state.update(s => ({ ...s, chosen: value })),
  *   }, () => CheckboxGroup.Group(ui, toppings, { attrs: { "aria-label": "Toppings" } },
  *     CheckboxGroup.GroupInput(ui, toppings),
- *     ...chosen.map(value => ui.el("span", {}, value))))
+ *     ...boxes.map(({ value, box }) => box.render({}, () =>
+ *       ui.el("label", {}, Checkbox.Root(ui, box, {}, Checkbox.Indicator(ui, box, {}, "✓")), Checkbox.Input(ui, box), value)))))
  * })
  * ```
  *
@@ -187,3 +195,22 @@ export type CheckboxOptions = SdkCheckboxOptions
  * @category Controls
  */
 export type CheckboxGroupOptions<T extends string = string> = SdkCheckboxGroupOptions<T>
+
+/**
+ * What `Checkbox.make` and `Checkbox.local` take: the checkbox's options and `id`, and the
+ * group it belongs to.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type CheckboxInit = PrimitiveInit<CheckboxOptions> & {
+  /**
+   * The `CheckboxGroup` it belongs to. The group's value then says whether it is checked, by
+   * its `value`, and checking it changes that value. It also takes the group's `name`,
+   * `disabled`, `readOnly` and `form`. With `parent`, it checks or unchecks the whole group.
+   */
+  readonly group?: PrimitiveParts<typeof checkboxGroup>
+}
+
+const inGroup = ({ group, ...options }: CheckboxInit) =>
+  group === undefined ? options : { ...options, group: apiOf(group) }
