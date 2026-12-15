@@ -19,7 +19,7 @@ The framework lives in `packages/adeptus`. Applications in `examples/` import it
 
 ## Packages and boundaries
 
-- `packages/adeptus` (`@adeptus/core`): the router, data layer, renderer, server and Vite plugin. `src/core` is host-independent: no DOM or Node types there (`test/host-boundaries.test.ts` enforces it). `src/renderer` never imports `src/dom` or `src/web`.
+- `packages/adeptus` (`@adeptus/core`): the router, data layer, renderer, server and Vite plugin. `src/core` is host-independent: no DOM or Node types there (`test/boundaries/host-boundaries.test.ts` enforces it). `src/renderer` never imports `src/dom` or `src/web`.
 - `packages/adeptus-ui` (`@adeptus/ui`): headless controls over `@ui-sdk/core`. `createParts` must cover every slot of the primitive it adapts.
 - `packages/adeptus-devtools` (`@adeptus/devtools`): the panel, the Vite bridge and the MCP server. It reads core through its journal and inspector, not its internals.
 - `packages/create-adeptus`: the starter templates. Each package's `AGENTS.md` and `skills/` are what users' agents read: keep them accurate and compiled.
