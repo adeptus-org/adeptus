@@ -109,7 +109,7 @@ export type Mounted = typeof Mounted.Type
 export type Lookup = (routeId: RouteId) => Option.Option<DrawnRoute>
 
 /** A route's view of a state it may not draw, if the route says one and its code is here now. */
-const viewOf = <Props>(
+export const viewOf = <Props>(
   views: Lookup,
   routeId: RouteId,
   slot: (drawn: DrawnRoute) => Option.Option<Slot<Props>>,
@@ -183,6 +183,33 @@ const drawReady = <E>(screen: ReadyData, views: Lookup, fallbacks: Fallbacks<E>,
       }),
   })
 
+/** The view a loading screen is drawn with: its route's, else the app's. */
+const loadingViewOf = <E>(screen: Extract<ScreenData<E>, { readonly _tag: "Loading" }>, views: Lookup, fallbacks: Fallbacks<E>): View<AnyFrameProps> =>
+  Option.getOrElse(viewOf(views, screen.routeId, (drawn) => drawn.loading), () => fallbacks.loadingView)
+
+/** Only a load that failed can be tried again: an address that does not decode fails
+ * the same way every time. Views that could not be had are the app's to draw: the
+ * route's own error view may be one of them. */
+const failedViewOf = <E>(screen: Extract<ScreenData<E>, { readonly _tag: "Failed" }>, views: Lookup, fallbacks: Fallbacks<E>) =>
+  viewOf(views, screen.routeId, (drawn) => drawn.error).pipe(
+    Option.filter(() => !Predicate.isTagged(screen.error, "ViewUnavailable")),
+    Option.getOrElse(() => fallbacks.errorView),
+  )
+
+const invalidViewOf = <E>(screen: Extract<ScreenData<E>, { readonly _tag: "Invalid" }>, views: Lookup, fallbacks: Fallbacks<E>) =>
+  Option.getOrElse(viewOf(views, screen.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
+
+/** The view a screen's page is drawn with, as `pageOf` chooses it: none for a ready
+ * screen whose view's code is not here. */
+export const pageViewOf = <E>(screen: ScreenData<E>, views: Lookup, fallbacks: Fallbacks<NoInfer<E>>): Option.Option<View<never>> =>
+  Match.valueTags(screen, {
+    NotFound: (): Option.Option<View<never>> => Option.some(fallbacks.notFound),
+    Loading: (loading) => Option.some(loadingViewOf(loading, views, fallbacks)),
+    Failed: (failed) => Option.some(failedViewOf(failed, views, fallbacks)),
+    Invalid: (invalid) => Option.some(invalidViewOf(invalid, views, fallbacks)),
+    Ready: (ready) => Option.flatMap(views(ready.routeId), (drawn) => drawn.ready.now()),
+  })
+
 /**
  * What draws a screen's page: for each kind of screen, the route's view of that state
  * if its code is here, the app's own otherwise, with the props that state gives it.
@@ -194,21 +221,15 @@ export const pageOf = <E>(
   Match.valueTags(screen, {
     NotFound: (screen): PageDraw => ({ tools, adopt }) => renderer.mount(fallbacks.notFound, { ...tools, error: screen.error }, adopt),
     Loading: (screen): PageDraw => {
-      const view: View<AnyFrameProps> = Option.getOrElse(viewOf(views, screen.routeId, (drawn) => drawn.loading), () => fallbacks.loadingView)
+      const view = loadingViewOf(screen, views, fallbacks)
       return ({ tools, adopt }) => renderer.mount(view, { ...tools, params: screen.params, search: screen.search }, adopt)
     },
-    // Only a load that failed can be tried again: an address that does not decode
-    // fails the same way every time. Views that could not be had are the app's to
-    // draw: the route's own error view may be one of them.
     Failed: (screen): PageDraw => {
-      const view = viewOf(views, screen.routeId, (drawn) => drawn.error).pipe(
-        Option.filter(() => !Predicate.isTagged(screen.error, "ViewUnavailable")),
-        Option.getOrElse(() => fallbacks.errorView),
-      )
+      const view = failedViewOf(screen, views, fallbacks)
       return ({ tools, reload, adopt }) => renderer.mount(view, { ...tools, error: screen.error, retry: Option.some(reload) }, adopt)
     },
     Invalid: (screen): PageDraw => {
-      const view = Option.getOrElse(viewOf(views, screen.routeId, (drawn) => drawn.error), () => fallbacks.errorView)
+      const view = invalidViewOf(screen, views, fallbacks)
       return ({ tools, adopt }) => renderer.mount(view, { ...tools, error: screen.error, retry: Option.none() }, adopt)
     },
     Ready: (screen): PageDraw => drawReady(screen, views, fallbacks, renderer),
