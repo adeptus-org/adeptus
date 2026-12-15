@@ -1,7 +1,6 @@
-// A change to the
-// router's state was made and drawn in two steps. A fiber that yielded between them
-// (the runtime makes one yield every so many operations) could draw its state after a
-// newer one was drawn, and leave the screen behind the state.
+// A change to the router's state was made and drawn in two steps. A fiber that yielded
+// between them (the runtime makes one yield every so many operations) could draw its
+// state after a newer one was drawn, and leave the screen behind the state.
 import { Effect, Fiber, Layer, Option, References } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../../src"
