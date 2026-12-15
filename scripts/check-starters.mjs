@@ -38,7 +38,9 @@ const vitestCopies = (project) => {
 // A dev server started in this process sets NODE_ENV=development. Run each npm
 // script with the environment a user's shell would give it.
 const shell = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_ENV"))
-const npm = (cwd, ...args) => npmSync(args, { cwd, stdio: "inherit", env: shell() })
+// A command that never ends fails here, by name, rather than at the job's time limit:
+// the slowest, an install on Windows, takes about two minutes.
+const npm = (cwd, ...args) => npmSync(args, { cwd, stdio: "inherit", env: shell(), timeout: 10 * 60_000 })
 const text = (file) => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.

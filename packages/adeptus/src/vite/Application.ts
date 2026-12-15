@@ -128,6 +128,9 @@ export function applicationPlugins(
   // and its virtual modules to the configured root: a file of the project is under either.
   let roots: ReadonlyArray<string> = []
   const isProjectFile = (id: string, path: string) => roots.some((one) => id === one + path)
+  // Vite names a build's HTML entry with path.resolve(root, "index.html"): on Windows
+  // that has backslashes, where `index` and every other module id have forward slashes.
+  const isIndex = (id: string) => normalizePath(id) === index
   let generatedHtml: string | undefined
   let serverEntry = serverPath
   let syncError: Error | undefined
@@ -258,10 +261,12 @@ export function applicationPlugins(
         this.error("Adeptus cannot import " + id + " into the browser. Move this import to src/entry.server.ts.")
       }
       if (id === clientPath || id === serverPath) return root + id
-      if (id === root + serverPath || id === root + clientPath || (id === index && generatedHtml)) return id
+      if (id === root + serverPath || id === root + clientPath) return id
+      // The id of a file on disk, as Vite would resolve one: with forward slashes.
+      if (generatedHtml && isIndex(id)) return index
     },
     load(id) {
-      if (id === index) return generatedHtml
+      if (isIndex(id)) return generatedHtml
       if (id === root + clientPath)
         return clientModule(
           !spa,

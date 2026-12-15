@@ -88,6 +88,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- On Windows, a project with no `index.html` of its own builds: `vp build` stopped at `[UNRESOLVED_ENTRY] Cannot resolve entry module index.html`. Vite names that entry with the platform's separators, and the `adeptus()` plugin looked for the page it generates under forward slashes alone.
 - On Windows, the `adeptus()` plugin recognizes a project's files however Vite writes its root: with an 8.3 short name expanded (`RUNNER~1`) or either case of drive letter. A project under such a path kept serving an action module that had been moved, and skipped the generated entry's transform.
 - A new project's `package.json` overrides `vite` and `vitest` with the versions it declares, so it installs one Vitest whichever package asks for it: the tests `@effect/vitest` declares are the ones `vp test` runs.
 - A component or a view that follows `RouterStatus` is drawn in the same step as the screen: by the time `navigate` or `submit` resolves, the current page, a link's state and an action's status are drawn with the page, never a frame after it. They were drawn on the scheduler's next turn, so code reading the document after `navigate` saw the old status and the browser could paint one frame where the page was new and its navigation bar was not. A listener that throws is reported and does not stop the navigation.
