@@ -88,6 +88,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- In Firefox, a page under the dev server no longer freezes when it leaves for another document that is slow to answer. Firefox closes Vite's socket as soon as the page starts leaving; DevTools then reported the error Vite logs for a message it could not send with another message, without end, and the page never reached the new document. The bridge sends nothing while Vite's socket is closed.
 - On Windows, a project with no `index.html` of its own builds: `vp build` stopped at `[UNRESOLVED_ENTRY] Cannot resolve entry module index.html`. Vite names that entry with the platform's separators, and the `adeptus()` plugin looked for the page it generates under forward slashes alone.
 - On Windows, the `adeptus()` plugin recognizes a project's files however Vite writes its root: with an 8.3 short name expanded (`RUNNER~1`) or either case of drive letter. A project under such a path kept serving an action module that had been moved, and skipped the generated entry's transform.
 - A new project's `package.json` overrides `vite` and `vitest` with the versions it declares, so it installs one Vitest whichever package asks for it: the tests `@effect/vitest` declares are the ones `vp test` runs.

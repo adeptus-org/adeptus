@@ -533,6 +533,57 @@ describe("Vite bridge sessions", () => {
     }),
   )
 
+  it("sends nothing while Vite's socket is closed, where each failed send would log another to report", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const listeners = new Map<string, Array<(data: unknown) => void>>()
+    const tell = (event: string) => listeners.get(event)?.forEach((callback) => callback({}))
+    const sent: Array<string> = []
+    let open = true
+    // Vite's client: a message for a closed socket is not sent, and console.error says so
+    // a microtask later. Firefox closes the socket when the page starts leaving for
+    // another document, so a page still waiting for that document's answer logs here.
+    const hot: Bridge.ViteHotLike = {
+      send: (event) => {
+        sent.push(event)
+        // Bounded for a failing run: the page's own loop had no end.
+        if (!open && sent.length < 50)
+          queueMicrotask(() => console.error("[vite]", new Error("send was called before connect")))
+      },
+      on: (event, callback) => {
+        listeners.set(event, [...(listeners.get(event) ?? []), callback])
+      },
+    }
+    const bridge = Bridge.attach(hot, () => undefined, Commands.noTools, {
+      tabId: "tab-1",
+      refresh: () => Effect.void,
+      document,
+    })
+    try {
+      open = false
+      tell("vite:ws:disconnect")
+      bridge.sendEvent({
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 50,
+        navigation: NavigationId.make(1),
+        href: "/dashboard",
+        kind: "push",
+        by: "user",
+      })
+      console.error("The page's own error")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(sent).toEqual([])
+
+      open = true
+      tell("vite:ws:connect")
+      console.error("An error once the socket is back")
+      expect(sent).toEqual([BRIDGE_EVENTS.console])
+    } finally {
+      bridge.dispose()
+      quiet.mockRestore()
+    }
+  })
+
   it("answers the bridge endpoints from one router, reading at most 1 MiB of a body", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)

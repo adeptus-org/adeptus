@@ -28,6 +28,8 @@ export const capture = (view: Window, console: Console, report: (entry: ConsoleE
   const now = () => view.performance?.now() ?? Date.now()
   // Reporting can itself log: Vite's client logs a message it cannot send yet. What
   // is logged while reporting is not reported, or each report would cause another.
+  // This covers what is logged before `report` returns; Vite logs a send that failed
+  // on a closed socket later, and the bridge sends nothing while it is closed.
   let reporting = false
   const reportOnce = (entry: ConsoleEntry) => {
     if (reporting) return

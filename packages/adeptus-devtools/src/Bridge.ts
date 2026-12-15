@@ -33,6 +33,9 @@ export interface ViteHotLike {
   readonly off?: (event: string, cb: (data: unknown) => void) => void
 }
 
+/** The events Vite's client gives `import.meta.hot` listeners about its own socket. */
+const VITE_SOCKET = { closed: "vite:ws:disconnect", opened: "vite:ws:connect" } as const
+
 const encodeEvent = Schema.encodeSync(Schema.toCodecJson(RouterEventSchema))
 const encodeSnapshot = Schema.encodeSync(Schema.toCodecJson(RouterInspectionSnapshot))
 const decodeFrame = Schema.decodeUnknownOption(BridgeFrame)
@@ -76,8 +79,21 @@ export const attach = (
       }),
     )
   })
+  // Vite's client says when its socket closes and opens. A message for a closed socket
+  // is not sent, and Vite says so with console.error a microtask later: a session
+  // reports that error with another message, which fails the same way, without end and
+  // without yielding the page's thread. Firefox closes the socket as soon as the page
+  // starts leaving for another document, so a page still waiting for that document's
+  // answer never got it. Nothing is sent while the socket is closed.
+  let connected = true
+  const onSocketClosed = () => {
+    connected = false
+  }
+  const onSocketOpened = () => {
+    connected = true
+  }
   const send = (name: string, encode: () => unknown) => {
-    if (!disposed) post(name, encode)
+    if (!disposed && connected) post(name, encode)
   }
   const sendSnapshot = (snapshot: RouterInspectionSnapshot) =>
     send(BRIDGE_EVENTS.snapshot, () => encodeSnapshot(snapshot))
@@ -150,6 +166,8 @@ export const attach = (
 
   hot.on(BRIDGE_EVENTS.command, onCommand)
   hot.on(BRIDGE_EVENTS.query, onQuery)
+  hot.on(VITE_SOCKET.closed, onSocketClosed)
+  hot.on(VITE_SOCKET.opened, onSocketOpened)
 
   return {
     sendEvent: (event: RouterEvent) => send(BRIDGE_EVENTS.event, () => encodeEvent(withoutActionFields(event))),
@@ -161,6 +179,8 @@ export const attach = (
       uncapture()
       hot.off?.(BRIDGE_EVENTS.command, onCommand)
       hot.off?.(BRIDGE_EVENTS.query, onQuery)
+      hot.off?.(VITE_SOCKET.closed, onSocketClosed)
+      hot.off?.(VITE_SOCKET.opened, onSocketOpened)
     },
   }
 }
