@@ -9,7 +9,6 @@ import {
   FiberSet,
   Stream,
   Iterable,
-  Layer,
   Match as Matching,
   MutableRef,
   Option,
@@ -25,6 +24,7 @@ import { carryOperation } from "../../journal/OperationEnvelope"
 import { freezeState } from "./Freeze"
 import { ScreenNames } from "./ScreenNames"
 import type { FailedNavigationState, FoundChain, ScreenData, State } from "./State"
+import * as Wiring from "../../effect/Wiring"
 
 /** A change worked out from the state it changes: what it says besides, and its patch
  * (None: no change). */
@@ -336,5 +336,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
  * `Router.make` builds it, nothing outside the package provides it. */
 export class ScreenState extends /*#__PURE__*/ Context.Service<ScreenState, Screens>()("adeptus/router/ScreenState") {}
 
-export const layer = (initialUrl: URL, prepared: Option.Option<FoundChain>) =>
-  Layer.effect(ScreenState, make(initialUrl, prepared))
+export const piece = (initialUrl: URL, prepared: Option.Option<FoundChain>) =>
+  Wiring.piece(ScreenState, make(initialUrl, prepared))
+
+/** The piece made alone, as a Layer. */
+export const layer = (initialUrl: URL, prepared: Option.Option<FoundChain>) => Wiring.layer(piece(initialUrl, prepared))

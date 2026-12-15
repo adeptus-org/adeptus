@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Match as Matching, Option, Result, Scope, Stream } from "effect"
+import { Context, Deferred, Effect, Layer, Match as Matching, Option, pipe, Result, Scope, Stream } from "effect"
 import { fromPorts } from "../store/Store"
 import type { Cache } from "../cache/CachePort"
 import type { Loads as InFlight } from "../loads/Loads"
@@ -7,6 +7,7 @@ import type { CacheRead } from "../store/Store"
 import { SessionIdentity } from "../Session"
 import type { DataKey, MatchId } from "../Ids"
 import { appServices } from "../effect/services"
+import * as Wiring from "../effect/Wiring"
 import { InvalidHref, type InvalidRoutes, NavigationAborted, ResourceWithoutOwner, RouteNotFound } from "../errors"
 import { changesFragment, Navigation, NavigationAttempt, RouterInfo } from "../Navigation"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
@@ -188,43 +189,7 @@ interface Engine<R> {
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
-/** The engine's own services, composed once for every router: every piece reads the
- * same state, and nothing outside the package can provide another. Each is made after
- * what it reads, one at a time: a server makes a router for each request, and its
- * pieces need no fibers to be made. What differs between routers (where it starts,
- * whose session, its config) is given to each build, between what reads the screen's
- * state and what that state reads. */
-const overState = /*#__PURE__*/ Owners.layer.pipe(
-  /*#__PURE__*/ Layer.provideMerge(MatchHolds.layer),
-  /*#__PURE__*/ Layer.provideMerge(Availability.layer),
-  /*#__PURE__*/ Layer.provideMerge(EntryRetention.layer),
-)
-const underState = /*#__PURE__*/ ScreenNames.layer.pipe(
-  /*#__PURE__*/ Layer.provideMerge(Shipped.layer),
-  /*#__PURE__*/ Layer.provideMerge(ResourceReads.layer),
-  /*#__PURE__*/ Layer.provideMerge(PendingChanges.layer),
-  /*#__PURE__*/ Layer.provideMerge(Operations.layer),
-  /*#__PURE__*/ Layer.provideMerge(JournalWriter.layer),
-  /*#__PURE__*/ Layer.provideMerge(Providers.layer),
-)
-
-/** The pieces over the engine and the router's branches, composed once the same way.
- * A server's render runs no action: what only actions read (`Runs`) is built with them. */
-const piecesLayer = /*#__PURE__*/ Navigations.layer.pipe(
-  /*#__PURE__*/ Layer.provideMerge(ExpiredKeys.layer),
-  /*#__PURE__*/ Layer.provideMerge(Optimism.layer),
-  /*#__PURE__*/ Layer.provideMerge(Following.layer),
-  /*#__PURE__*/ Layer.provideMerge(KeysShown.layer),
-  /*#__PURE__*/ Layer.provideMerge(Refresh.layer),
-  /*#__PURE__*/ Layer.provideMerge(ResourceRevalidation.layer),
-  /*#__PURE__*/ Layer.provideMerge(Resources.layer),
-  /*#__PURE__*/ Layer.provideMerge(ResourceStart.layer),
-  /*#__PURE__*/ Layer.provideMerge(Refreshes.layer),
-  /*#__PURE__*/ Layer.provideMerge(ResourceSources.layer),
-  /*#__PURE__*/ Layer.provideMerge(Loads.layer),
-)
-
-const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
+const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: false })(function* <
   Rt extends AnyRoute,
   Services,
   Reads,
@@ -258,14 +223,29 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
   // Whose data the store holds: the app's session says, the router follows it.
   const session = yield* SessionIdentity
-  const engine = yield* Layer.build(
-    overState.pipe(
-      Layer.provideMerge(Screens.layer(initialUrl, initial)),
-      Layer.provideMerge(Generations.layer(yield* session.current)),
-      Layer.provideMerge(Config.layer({ routes, initialUrl, claims, server })),
-      Layer.provideMerge(underState),
-      Layer.provideMerge(Matches.layer(numbering)),
-    ),
+  // The engine's own services, made in this router's scope, each after what it reads
+  // and with no Layer between them: a server makes a router for each request. Every
+  // piece reads the same state, and nothing outside the package can provide another.
+  // What differs between routers (where it starts, whose session, its config) is
+  // given between what reads the screen's state and what that state reads.
+  const engine = yield* pipe(
+    Wiring.from(Context.empty()),
+    Wiring.add(Matches.piece(numbering)),
+    Wiring.add(Providers.piece),
+    Wiring.add(JournalWriter.piece),
+    Wiring.add(Operations.piece),
+    Wiring.add(PendingChanges.piece),
+    Wiring.add(ResourceReads.piece),
+    Wiring.add(Shipped.piece),
+    Wiring.add(ScreenNames.piece),
+    Wiring.add(Config.piece({ routes, initialUrl, claims, server })),
+    Wiring.add(Generations.piece(yield* session.current)),
+    Wiring.add(Screens.piece(initialUrl, initial)),
+    Wiring.add(EntryRetention.piece),
+    Wiring.add(Availability.piece),
+    Wiring.add(MatchHolds.piece),
+    Wiring.add(Owners.piece),
+    Wiring.build,
   )
   const { identity } = Context.get(engine, Generations.Lifetimes)
   yield* Effect.when(store.rotate(identity()), Effect.succeed(identity() !== ""))
@@ -277,8 +257,24 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
   // The generic context stays with this router's branches. Other pieces use them
   // through `BranchAccess` and `KeyReads`, apart from the app's services.
   const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
-  const pieces = yield* Layer.build(
-    piecesLayer.pipe(Layer.provideMerge(Branches.layer(branches)), Layer.provideMerge(Layer.succeedContext(engine))),
+  // The pieces over the engine and the router's branches, made the same way. A
+  // server's render runs no action: what only actions read (`Runs`) is built with them.
+  const pieces = yield* pipe(
+    Wiring.from(engine),
+    Wiring.add(Branches.piece(branches)),
+    Wiring.add(Loads.piece),
+    Wiring.add(ResourceSources.piece),
+    Wiring.add(Refreshes.piece),
+    Wiring.add(ResourceStart.piece),
+    Wiring.add(Resources.piece),
+    Wiring.add(ResourceRevalidation.piece),
+    Wiring.add(Refresh.piece),
+    Wiring.add(KeysShown.piece),
+    Wiring.add(Following.piece),
+    Wiring.add(Optimism.piece),
+    Wiring.add(ExpiredKeys.piece),
+    Navigations.wire,
+    Wiring.build,
   )
   const screens = Context.get(pieces, Screens.ScreenState)
   const { subscribeDrawer, now } = screens

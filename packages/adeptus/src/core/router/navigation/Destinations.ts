@@ -1,15 +1,4 @@
-import {
-  Array as Arr,
-  Boolean as Bool,
-  Cause,
-  Context,
-  Effect,
-  Layer,
-  Match as Matching,
-  Option,
-  Result,
-  Scope,
-} from "effect"
+import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Match as Matching, Option, Result, Scope } from "effect"
 import { fromPorts } from "../../store/Store"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
@@ -31,6 +20,7 @@ import { loadErrorOf, placementOf } from "../screen/Failures"
 import { MAX_REDIRECTS } from "./Redirects"
 import type { Found } from "../screen/State"
 import { ScreenNames } from "../screen/ScreenNames"
+import * as Wiring from "../../effect/Wiring"
 
 // Decides a navigation to a route whose address decoded: its guards, outermost to the
 // page, then its data and its views, each step ending the decision or leading to the next.
@@ -202,4 +192,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class DestinationDecisions
   extends /*#__PURE__*/ Context.Service<DestinationDecisions, Destinations>()("adeptus/router/DestinationDecisions") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(DestinationDecisions, make())
+export const piece = /*#__PURE__*/ Wiring.piece(DestinationDecisions, make())

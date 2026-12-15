@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option } from "effect"
+import { Context, Effect, Option } from "effect"
 import { pageOf } from "../screen/Parts"
 import { matchOf } from "../screen/Matches"
 import type { MatchId } from "../../Ids"
@@ -6,6 +6,7 @@ import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { Owners } from "../session/Owners"
+import * as Wiring from "../../effect/Wiring"
 
 // The keys the screen shows now: each part's own key and those its resources are bound to.
 
@@ -47,4 +48,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 /** The keys the screen shows now. */
 export class KeysShown extends /*#__PURE__*/ Context.Service<KeysShown, Keys>()("adeptus/router/KeysShown") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(KeysShown, make())
+export const piece = /*#__PURE__*/ Wiring.piece(KeysShown, make())

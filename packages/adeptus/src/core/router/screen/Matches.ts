@@ -1,4 +1,5 @@
 import { Context, Effect, Equal, Layer, Match as Matching, MutableRef } from "effect"
+import * as Wiring from "../../effect/Wiring"
 import { MatchId } from "../../Ids"
 import type { Chain, DecodedMatch } from "../../route/Route"
 import type { Found, FoundChain } from "./State"
@@ -47,4 +48,7 @@ export const make = /*#__PURE__*/ Effect.sync((): Numbering => {
 /** How the router names the matches it makes. */
 export class MatchIds extends /*#__PURE__*/ Context.Service<MatchIds, Numbering>()("adeptus/router/MatchIds") {}
 
+export const piece = (numbering: Numbering) => Wiring.piece(MatchIds, Effect.succeed(numbering))
+
+/** The piece made alone, as a Layer. */
 export const layer = (numbering: Numbering) => Layer.succeed(MatchIds, numbering)

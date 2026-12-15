@@ -85,38 +85,36 @@ export const buildLevel = <Services>(
 
 /** SSR and direct submissions each own a new request scope. The renderer
  * passes these contexts to its first screen, avoiding a second acquisition. */
-export const openRequestBranch = /*#__PURE__*/ Effect.fn("Route.openRequestBranch")(function* <Services>(
-  branch: ReadonlyArray<BranchMatch>,
-  url: URL,
-  start: Context.Context<Services>,
-) {
-  const scope = yield* Effect.scope
-  const given = new Map<MountedRoute, Context.Context<Services>>()
-  const outcome = yield* Effect.reduce(
-    branch,
-    () => start,
-    (parent, at) =>
-      Effect.gen(function* () {
-        yield* Option.match(at.route.guard, {
-          onNone: () => Effect.void,
-          onSome: (guard) => authorize(at, url, parent, guard),
-        })
-        const context = yield* Option.match(at.route.provides, {
-          onNone: () => Effect.succeed(parent),
-          onSome: (provider) =>
-            Effect.map(buildLevel(at, parent, provider, scope), (local) => Context.merge(parent, local)),
-        })
-        given.set(at.route, context)
-        return context
+export const openRequestBranch = /*#__PURE__*/ Effect.fn("Route.openRequestBranch", { captureStackTrace: false })(
+  function* <Services>(branch: ReadonlyArray<BranchMatch>, url: URL, start: Context.Context<Services>) {
+    const scope = yield* Effect.scope
+    const given = new Map<MountedRoute, Context.Context<Services>>()
+    const outcome = yield* Effect.reduce(
+      branch,
+      () => start,
+      (parent, at) =>
+        Effect.gen(function* () {
+          yield* Option.match(at.route.guard, {
+            onNone: () => Effect.void,
+            onSome: (guard) => authorize(at, url, parent, guard),
+          })
+          const context = yield* Option.match(at.route.provides, {
+            onNone: () => Effect.succeed(parent),
+            onSome: (provider) =>
+              Effect.map(buildLevel(at, parent, provider, scope), (local) => Context.merge(parent, local)),
+          })
+          given.set(at.route, context)
+          return context
+        }),
+    ).pipe(
+      Effect.match({
+        onSuccess: (context): BranchOutcome<Services> => ({ _tag: "Open", context }),
+        onFailure: (stopped) => stopped,
       }),
-  ).pipe(
-    Effect.match({
-      onSuccess: (context): BranchOutcome<Services> => ({ _tag: "Open", context }),
-      onFailure: (stopped) => stopped,
-    }),
-  )
-  return { outcome, given }
-})
+    )
+    return { outcome, given }
+  },
+)
 
 /** Guards and Layer acquisitions can both redirect or refuse entry. */
 const stopped = (phase: BranchPhase, at: MountedRoute, cause: Cause.Cause<unknown>): Stopped =>

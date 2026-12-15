@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { keyOf } from "../../query/Key"
 import { fromPorts, remainingAt } from "../../store/Store"
@@ -20,6 +20,7 @@ import { ResourceStart } from "../resources/ResourceStart"
 import { PendingChanges } from "../actions/PendingChanges"
 import type { Restored } from "../history/EntryRetention"
 import type { Found, LayoutScreen, LoadErrorData, Source } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 /** Report the inputs that belong to the very answer used to draw this level. */
 export const levelRead = (routeId: LevelRead["routeId"], key: LevelRead["key"], answer: BranchAnswer): LevelRead => ({
@@ -131,7 +132,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         builtFrom: [],
       })),
     )
-  const loadChain = Effect.fn("Router.loadChain")(function* (branch: BranchRead) {
+  const loadChain = Effect.fn("Router.loadChain", { captureStackTrace: false })(function* (branch: BranchRead) {
     const { layouts, found, url, first, keys, pageForce, layoutForce } = branch
     const pageKey = dataKeyOf(found, url)
     // A level and any resource using the same aged SSR answer share its
@@ -340,4 +341,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 /** A destination's branch read: its page and layouts at once, each bound to its match. */
 export class ChainReads extends /*#__PURE__*/ Context.Service<ChainReads, Chains>()("adeptus/router/ChainReads") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ChainReads, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ChainReads, make())

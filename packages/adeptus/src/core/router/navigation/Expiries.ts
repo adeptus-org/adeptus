@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Layer, Option, PubSub, Ref, Scope } from "effect"
+import { Array as Arr, Context, Effect, Option, PubSub, Ref, Scope } from "effect"
 import type { Expiration } from "../../journal/Operations"
 import { ExpiriesHeard } from "../resources/ExpiredKeys"
 import type { ExpiredBefore } from "../resources/ExpiredKeys"
@@ -6,6 +6,7 @@ import { Refresh, Refreshing } from "../resources/Refresh"
 import { Lifetimes } from "../session/Generations"
 import type { Found } from "../screen/State"
 import { matchOf } from "../screen/Matches"
+import * as Wiring from "../../effect/Wiring"
 
 // What of a navigation's destination was made old while it was being decided: each
 // read received at the turn it was received, and those made old after that and not yet
@@ -125,7 +126,7 @@ export class DestinationExpiries
     }
   >()("adeptus/router/DestinationExpiries") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   DestinationExpiries,
   /*#__PURE__*/ Effect.map(make(), (forBranch) => ({ forBranch })),
 )

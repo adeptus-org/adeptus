@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Option, Ref, Scope } from "effect"
 import type { NavigationId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
 import type { BranchOutcome, Stopped } from "../../route/Branch"
@@ -142,7 +142,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
 
   /** The guard runs before even looking up an existing provider. A request
    * rendered on the server already authorized and acquired each level once. */
-  const open = Effect.fn("Route.openBranch")(function* (
+  const open = Effect.fn("Route.openBranch", { captureStackTrace: false })(function* (
     install: typeof forNavigation,
     branch: ReadonlyArray<Found>,
     url: URL,
@@ -276,8 +276,8 @@ export class BranchServices
   >()("adeptus/router/BranchServices") {}
 
 /** This router's branches, as the navigations and the loads use them. */
-export const layer = <Services>(branches: Branches<Services>) =>
-  Layer.succeedContext(
+export const piece = <Services>(branches: Branches<Services>) =>
+  Effect.succeed(
     Context.make(BranchAccess, {
       openBranch: branches.openBranch,
       isOpen: branches.isOpen,

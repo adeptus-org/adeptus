@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option } from "effect"
+import { Clock, Context, Effect, Option } from "effect"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import type { VersionedRead } from "../../cache/CacheLookup"
 import { readsOnServer } from "../../query/RouteQuery"
@@ -11,6 +11,7 @@ import { ScreenState } from "../screen/Screens"
 import type { LoadErrorData } from "../screen/State"
 import type { RefreshRead } from "./RefreshReads"
 import type { ResourceRead } from "./ResourceReads"
+import * as Wiring from "../../effect/Wiring"
 
 // Where a resource's answer comes from besides the store: the render's reservation of
 // it, the render's own answer, or a load, timed for the inspector when one watches.
@@ -90,4 +91,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ResourceSources
   extends /*#__PURE__*/ Context.Service<ResourceSources, Sources>()("adeptus/router/ResourceSources") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ResourceSources, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ResourceSources, make())

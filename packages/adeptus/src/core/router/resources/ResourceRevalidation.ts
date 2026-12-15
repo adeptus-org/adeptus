@@ -1,4 +1,4 @@
-import { Context, Effect, Fiber, Layer, Option } from "effect"
+import { Context, Effect, Fiber, Option } from "effect"
 import { constTrue } from "effect/Function"
 import type { DataKey, ScreenId } from "../../Ids"
 import { fromPorts } from "../../store/Store"
@@ -16,6 +16,7 @@ import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
 import type { RefreshRead } from "./RefreshReads"
 import { ScreenResources } from "./Resources"
+import * as Wiring from "../../effect/Wiring"
 
 // A displayed answer read again: refreshed behind what it shows, or a provisional one
 // confirmed at its own level, and delivered to each part that still shows its key.
@@ -146,4 +147,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ResourceRevalidation
   extends /*#__PURE__*/ Context.Service<ResourceRevalidation, Revalidations>()("adeptus/router/ResourceRevalidation") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ResourceRevalidation, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ResourceRevalidation, make())

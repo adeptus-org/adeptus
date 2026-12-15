@@ -5,7 +5,6 @@ import {
   Context,
   Effect,
   Fiber,
-  Layer,
   Match as Matching,
   Option,
   Ref,
@@ -44,6 +43,7 @@ import { ScreenResources } from "../resources/Resources"
 import { ResourceRevalidation } from "../resources/ResourceRevalidation"
 import { LevelAvailability } from "../reads/Availability"
 import { ScreenNames } from "../screen/ScreenNames"
+import * as Wiring from "../../effect/Wiring"
 
 // A navigation whose guards let it open: when it moves the URL, what it waits for,
 // and the screen it draws once its data and its views are here.
@@ -486,4 +486,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ScreenArrivals
   extends /*#__PURE__*/ Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScreenArrivals, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ScreenArrivals, make())

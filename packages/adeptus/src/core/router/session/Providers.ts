@@ -1,6 +1,7 @@
-import { Boolean as Bool, Context, Effect, Equal, Fiber, Hash, Layer, Option, RcMap, Scope } from "effect"
+import { Boolean as Bool, Context, Effect, Equal, Fiber, Hash, Option, RcMap, Scope } from "effect"
 import type { BranchMatch, Stopped } from "../../route/Branch"
 import { sameAddress } from "../screen/Matches"
+import * as Wiring from "../../effect/Wiring"
 
 /** The parent is either the session scope or the concrete parent provider.
  * Two concurrent navigations can share this Layer before either has committed. */
@@ -99,4 +100,7 @@ const make: Effect.Effect<Registry, never, Scope.Scope> = /*#__PURE__*/ Effect.g
 export class Providers extends /*#__PURE__*/ Context.Service<Providers, Registry>()("adeptus/router/Providers") {}
 
 /** Built before the router's generations so it closes after their requests. */
-export const layer = /*#__PURE__*/ Layer.effect(Providers, make)
+export const piece = /*#__PURE__*/ Wiring.piece(Providers, make)
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

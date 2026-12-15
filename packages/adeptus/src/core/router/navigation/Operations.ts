@@ -1,21 +1,10 @@
-import {
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  FiberSet,
-  Layer,
-  MutableHashMap,
-  MutableRef,
-  Option,
-  Result,
-} from "effect"
+import { Cause, Context, Deferred, Effect, Exit, FiberSet, MutableHashMap, MutableRef, Option, Result } from "effect"
 import type { Fiber, Scope } from "effect"
 import { detached } from "../../effect/services"
 import { NavigationAborted } from "../../errors"
 import type { RouterInfo } from "../../Navigation"
 import type { Committed, DocumentLoad, FailedNavigationState } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 /** What `router.navigate` waits for, by the token it sends with its navigation. */
 export interface Operation {
@@ -110,7 +99,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Retu
         MutableHashMap.set(tokens, operation.value.token, { ...operation.value, attempt, href })
       }
     })
-  const settle = Effect.fn("Router.settle")(function* (info: RouterInfo, outcome: Outcome) {
+  const settle = Effect.fn("Router.settle", { captureStackTrace: false })(function* (
+    info: RouterInfo,
+    outcome: Outcome,
+  ) {
     yield* Option.match(operationOf(info), {
       onNone: () => Effect.void,
       onSome: (operation) =>
@@ -145,4 +137,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Retu
 export class NavigationOperations
   extends /*#__PURE__*/ Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(NavigationOperations, make())
+export const piece = /*#__PURE__*/ Wiring.piece(NavigationOperations, make())

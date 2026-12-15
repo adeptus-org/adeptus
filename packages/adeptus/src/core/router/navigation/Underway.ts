@@ -1,6 +1,7 @@
-import { Context, Effect, Layer, Match as Matching, MutableRef } from "effect"
+import { Context, Effect, Match as Matching, MutableRef } from "effect"
 import { NavigationId } from "../../Ids"
 import type { Decision } from "../../Navigation"
+import * as Wiring from "../../effect/Wiring"
 
 // Navigations in the order they started, and those still under way: from their
 // decision until they are drawn, abandoned or given up. The router's own count; the
@@ -71,4 +72,7 @@ export const make = (): Underway => {
 export class NavigationsUnderway
   extends /*#__PURE__*/ Context.Service<NavigationsUnderway, Underway>()("adeptus/router/NavigationsUnderway") {}
 
-export const layer = /*#__PURE__*/ Layer.sync(NavigationsUnderway, make)
+export const piece = /*#__PURE__*/ Wiring.piece(NavigationsUnderway, /*#__PURE__*/ Effect.sync(make))
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

@@ -55,7 +55,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (timing: Timing, f
     Invalid: (screen): ScreenData => screen,
     NotFound: (screen): ScreenData => screen,
   })
-  const onIdentity = Effect.fn("Router.onIdentity")(function* (next: string) {
+  const onIdentity = Effect.fn("Router.onIdentity", { captureStackTrace: false })(function* (next: string) {
     yield* Effect.when(
       Effect.gen(function* () {
         const { previous, next: nextGeneration } = yield* follow(next)

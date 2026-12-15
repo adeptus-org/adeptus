@@ -1,10 +1,11 @@
-import { Boolean as Bool, Context, Effect, Layer, Option, Result } from "effect"
+import { Boolean as Bool, Context, Effect, Option, Result } from "effect"
 import { fromPorts } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
 import { storageCodecOf, contractAt } from "./Queries"
 import type * as Shipped from "../firstscreen/Shipped"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import type { Found } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 // What a level of a screen has at hand without the network, and which reads an
 // activation forces to it: the one criterion the wait for the first screen and each
@@ -85,7 +86,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (shipped: Shipped.
 export class LevelAvailability
   extends /*#__PURE__*/ Context.Service<LevelAvailability, Availability>()("adeptus/router/Availability") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   LevelAvailability,
   /*#__PURE__*/ Effect.flatMap(ShippedAnswers, (shipped) => make(shipped.first)),
 )

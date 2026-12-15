@@ -9,7 +9,7 @@ const phaseOf = (name: string) =>
 /** A stage of a request, as a span named by its phase: a fixed vocabulary, so no data
  * of the app's becomes a label. Its timings are read from that span (`timed`). */
 export const stage = <A, E, R>(phase: Phase, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.withSpan(effect, prefix + phase)
+  Effect.withSpan(effect, prefix + phase, { captureStackTrace: false })
 
 /** An optional nested operation of an action. Only its category and elapsed time can leave the request.
  *

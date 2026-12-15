@@ -159,14 +159,15 @@ export const actionRefOf = <R extends AnyRoute, K extends IntentOf<R>>(
 ): ActionRef<R, K> => ref as unknown as ActionRef<R, K>
 
 /** The status of a screen nobody acts on: actions idle (or, for the screen drawn in
- * answer to a posted form, that form's), links idle, the page given. */
-export const staticRouterStatus = (
+ * answer to a posted form, that form's), links idle, the page given. Its refs are made
+ * by the fiber that asks for it, without a fiber each: a server asks for two a document. */
+export const staticRouterStatus = /*#__PURE__*/ Effect.fnUntraced(function* (
   page: PageInfo = emptyPage,
   submitted: Option.Option<Submitted> = Option.none(),
-): RouterStatusShape => {
-  const linkRef = Effect.runSync(SubscriptionRef.make<LinkStatus>(idleLink))
-  const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(page))
-  const navigationRef = Effect.runSync(SubscriptionRef.make<NavigationStatus>(idleNavigation))
+): Effect.fn.Return<RouterStatusShape> {
+  const linkRef = yield* SubscriptionRef.make<LinkStatus>(idleLink)
+  const pageRef = yield* SubscriptionRef.make<PageInfo>(page)
+  const navigationRef = yield* SubscriptionRef.make<NavigationStatus>(idleNavigation)
   const statusOf = (route: AnyRoute, intent: string): ActionStatus<unknown, unknown> =>
     Option.match(
       Option.filter(submitted, (posted) => posted.route === route && posted.intent === intent),
@@ -196,7 +197,7 @@ export const staticRouterStatus = (
     page: pageRef,
     navigation: navigationRef,
   }
-}
+})
 
 /** The router's status as a service of the views: each action's and form's latest run,
  * each link's status, the page shown and the navigation under way, as
@@ -220,10 +221,13 @@ export class RouterStatus
   extends /*#__PURE__*/ Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus")
 {
   /** Static status for SSR and isolated template tests: actions and links stay `Idle`. */
-  static readonly none: Layer.Layer<RouterStatus> = /*#__PURE__*/ Layer.sync(RouterStatus, () => staticRouterStatus())
+  static readonly none: Layer.Layer<RouterStatus> = /*#__PURE__*/ Layer.effect(
+    RouterStatus,
+    /*#__PURE__*/ staticRouterStatus(),
+  )
   /** Static status initialized with a server-rendered screen's `PageInfo`. */
   static readonly forPage = (page: PageInfo): Layer.Layer<RouterStatus> =>
-    Layer.sync(RouterStatus, () => staticRouterStatus(page))
+    Layer.effect(RouterStatus, staticRouterStatus(page))
 }
 
 /** Built-in services always provided by `WebRouter` and `ServerRouter` to every view and head.

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, MutableRef, PubSub, Scope } from "effect"
+import { Context, Effect, MutableRef, PubSub, Scope } from "effect"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportBackground } from "../Background"
@@ -9,6 +9,7 @@ import { KeysShown } from "./KeysShown"
 import type { Shown } from "./KeysShown"
 import type { Batch, Expiration } from "../../journal/Operations"
 import { JournalWriter } from "../../journal/Writer"
+import * as Wiring from "../../effect/Wiring"
 
 // The keys made old: what the screen shows of them loads again behind it, and every
 // navigation still being decided hears them, each batch at its turn.
@@ -97,4 +98,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ExpiriesHeard
   extends /*#__PURE__*/ Context.Service<ExpiriesHeard, Expired>()("adeptus/router/ExpiriesHeard") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ExpiriesHeard, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ExpiriesHeard, make())

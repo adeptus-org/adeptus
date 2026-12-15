@@ -253,7 +253,10 @@ export function createServerEntry<
     apiPrefixes: served.queryPaths,
     pages: pagesOf(app.tree.mounted),
     render: (request, template) =>
-      runtime.runPromise(served.document(request).pipe(Effect.provide(DocumentShell.layer(template)))),
+      // The shell is read for each request without a Layer: nothing is shared or released.
+      runtime.runPromise(
+        Effect.provideServiceEffect(served.document(request), DocumentShell, Effect.fromResult(marked(template))),
+      ),
     revalidate: (paths) =>
       runtime.runPromise(
         Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths)),

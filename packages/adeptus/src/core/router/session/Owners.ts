@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, MutableRef, Option } from "effect"
+import { Context, Effect, MutableRef, Option } from "effect"
 import { Lifetimes } from "./Generations"
 import type { Generation } from "./Generations"
 import type { ResourceRead } from "../resources/ResourceReads"
@@ -6,6 +6,7 @@ import { sameMatch, type Mounted } from "../screen/Matches"
 import { MatchHolds, type Holding } from "./MatchHolds"
 import { layoutsOf, Screen } from "../screen/State"
 import type { Found, ScreenData } from "../screen/State"
+import * as Wiring from "../../effect/Wiring"
 
 // Which match each part of the screen was mounted for, and what its resources read.
 
@@ -78,7 +79,7 @@ export const make = (generation: () => Generation, holds: Holding): Owning => {
 /** The owners of the parts of the screen. */
 export class Owners extends /*#__PURE__*/ Context.Service<Owners, Owning>()("adeptus/router/Owners") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(
+export const piece = /*#__PURE__*/ Wiring.piece(
   Owners,
   /*#__PURE__*/ Effect.gen(function* () {
     const { generation } = yield* Lifetimes

@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, MutableRef, Option } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, MutableRef, Option } from "effect"
 import { constTrue } from "effect/Function"
 import type { NavigationId } from "../../Ids"
 import type { ViewUnavailable } from "../../errors"
@@ -9,6 +9,7 @@ import { JournalWriter, ModuleLoadedHook, RenderPhaseHook } from "../../journal/
 import type { RenderPhase, ScreenReason } from "../../journal/Event"
 import type { ScreenPatch } from "./Screens"
 import { ScreenState } from "./Screens"
+import * as Wiring from "../../effect/Wiring"
 
 // What the renderer is asked: the views a screen needs, got ready before it is
 // committed, and the screen itself, published as the renderer shows it.
@@ -51,9 +52,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       onTrue: () =>
         Effect.suspend(() => renderer.prepare(target)).pipe(
           Effect.provideService(ModuleLoadedHook, onModuleLoaded),
-          Effect.withSpan("Router.prepare", {
-            attributes: { routeIds: target.routeIds.join(" "), state: target.state },
-          }),
+          Effect.withSpan(
+            "Router.prepare",
+            { attributes: { routeIds: target.routeIds.join(" "), state: target.state } },
+            { captureStackTrace: false },
+          ),
         ),
       onFalse: () => Effect.void,
     })
@@ -62,7 +65,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
    * it with `apply`. The patch is worked out again as it is published: a renderer
    * may publish later than it was asked, and what another navigation set meanwhile
    * (its pending) must stand. */
-  const show = Effect.fn("Router.show")(function* (
+  const show = Effect.fn("Router.show", { captureStackTrace: false })(function* (
     cause: ShowCause,
     id: NavigationId,
     reason: ScreenReason,
@@ -92,7 +95,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** A navigation has no further precondition. An arrival additionally
    * requires its own Loading screen to still be on display. */
-  const draw = Effect.fn("Router.draw")(function* (
+  const draw = Effect.fn("Router.draw", { captureStackTrace: false })(function* (
     makePatch: () => ScreenPatch,
     request: NavigationRequest,
     id: NavigationId,
@@ -112,4 +115,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ScreenDrawing
   extends /*#__PURE__*/ Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScreenDrawing, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ScreenDrawing, make())
+
+/** The piece made alone, as a Layer. */
+export const layer = /*#__PURE__*/ Wiring.layer(piece)

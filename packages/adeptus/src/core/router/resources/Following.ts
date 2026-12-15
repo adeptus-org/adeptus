@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, PubSub, Scope } from "effect"
+import { Context, Effect, Option, PubSub, Scope } from "effect"
 import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import { DataKey, ScreenId } from "../../Ids"
@@ -21,6 +21,7 @@ import { ScreenResources } from "./Resources"
 import { PendingChanges } from "../actions/PendingChanges"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeysShown } from "./KeysShown"
+import * as Wiring from "../../effect/Wiring"
 
 /** The screen following what its keys hold. */
 export interface Following {
@@ -86,7 +87,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     })
   }
 
-  const onChange = Effect.fn("Router.onChange")(function* (key: DataKey) {
+  const onChange = Effect.fn("Router.onChange", { captureStackTrace: false })(function* (key: DataKey) {
     const peeked = store.peek(key)
     if (Option.isNone(peeked)) return
     const held = peeked.value
@@ -154,4 +155,4 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 export class ScreenFollowing
   extends /*#__PURE__*/ Context.Service<ScreenFollowing, Following>()("adeptus/router/ScreenFollowing") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScreenFollowing, make())
+export const piece = /*#__PURE__*/ Wiring.piece(ScreenFollowing, make())

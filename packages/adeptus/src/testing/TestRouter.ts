@@ -108,7 +108,7 @@ export const router = <
     const base = ground(addressOf(options.url ?? "/").href)
     const given = servicesOf(options).pipe(Layer.provideMerge(base))
     const built = yield* Layer.build(app.router.layer.pipe(Layer.provide(given)))
-    const router = Context.get(built, app.router)
-    yield* router.firstScreen
-    return router
+    // The first screen is the host's to wait for: the app is handed only the navigator.
+    yield* Context.get(built, app.router.FirstScreen).firstScreen
+    return Context.get(built, app.router)
   })
