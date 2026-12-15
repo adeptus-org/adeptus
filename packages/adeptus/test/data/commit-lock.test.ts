@@ -213,3 +213,83 @@ it("an interrupted shared-to-exclusive upgrade does not corrupt permits", () =>
       expect(yield* lock.exclusive(Effect.succeed("clean"))).toBe("clean")
     }),
   ))
+
+// A fiber started inside a hold inherits it only while the hold lasts: started inside an
+// expiry, it asks after that expiry ended and waits behind the next one like any other.
+it("a fiber that asks after the hold it started in ended waits like any other", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const lock = yield* CommitLock.make
+      const ready = yield* Deferred.make<void>()
+      const order: Array<string> = []
+      const stale = yield* lock.exclusive(
+        Effect.forkChild(Effect.andThen(Deferred.await(ready), lock.shared(Effect.sync(() => order.push("write"))))),
+      )
+      yield* lock.exclusive(
+        Effect.gen(function* () {
+          order.push("begin")
+          yield* Deferred.succeed(ready, undefined)
+          yield* Effect.sleep("10 millis")
+          order.push("end")
+        }),
+      )
+      yield* Fiber.join(stale)
+      expect(order).toEqual(["begin", "end", "write"])
+    }),
+  ))
+
+// One that came in while the hold lasted keeps it until it is done: the next expiry does
+// not run beside what it still writes.
+it("a fiber that came into a hold keeps it until it is done", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const lock = yield* CommitLock.make
+      const inside = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const order: Array<string> = []
+      // The holder starts a fiber that comes in, and is done before it.
+      const holder = yield* Effect.forkChild(
+        lock.exclusive(
+          Effect.andThen(
+            Effect.forkChild(
+              lock.shared(
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(inside, undefined)
+                  yield* Deferred.await(finish)
+                  order.push("child done")
+                }),
+              ),
+            ),
+            Effect.andThen(
+              Deferred.await(inside),
+              Effect.sync(() => order.push("holder done")),
+            ),
+          ),
+        ),
+      )
+      yield* Deferred.await(inside)
+      const next = yield* Effect.forkChild(lock.exclusive(Effect.sync(() => order.push("next expiry"))))
+      yield* Effect.sleep("10 millis")
+      expect(order).toEqual(["holder done"])
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(holder)
+      yield* Fiber.join(next)
+      expect(order).toEqual(["holder done", "child done", "next expiry"])
+    }),
+  ))
+
+// The holder itself, and what it starts and waits for, still come in without asking.
+it("comes in again from the holder and from a fiber it waits for", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const lock = yield* CommitLock.make
+      const result = yield* lock.exclusive(
+        Effect.gen(function* () {
+          const nested = yield* lock.exclusive(lock.shared(Effect.succeed(1)))
+          const fiber = yield* Effect.forkChild(lock.exclusive(Effect.succeed(2)))
+          return nested + (yield* Fiber.join(fiber))
+        }),
+      )
+      expect(result).toBe(3)
+    }),
+  ))
