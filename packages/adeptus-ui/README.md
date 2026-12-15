@@ -141,7 +141,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `NumberInput` | Control `input`, Decrement `button`, Group `div`, HiddenInput `input`, Increment `button`, Root `div`, ScrubArea `div`, ScrubAreaCursor `div` |
 | `OtpInput` | Control `input`, Group `div`, Root `div`, Separator `hr`, Slot `div` |
 | `Pagination` | Ellipsis `span`, First `a` or `button`, Item `div`, Last `a` or `button`, Link `a` or `button`, List `div`, Next `a` or `button`, Previous `a` or `button`, Root `nav` |
-| `PasswordInput` | Control `div`, Root `div`, Toggle `button` |
+| `PasswordInput` | Control `input`, Root `div`, Toggle `button` |
 | `Popover` | Arrow `span`, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h3`, Trigger `button`, Viewport |
 | `Progress` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
 | `RadioGroup` | Group `div`, Indicator `span`, Input `input`, Root `button` |

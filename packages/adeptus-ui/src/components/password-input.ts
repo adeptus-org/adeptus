@@ -12,7 +12,7 @@ export type PasswordInputHandle = PrimitiveHandle<typeof passwordInput>
 
 const passwordInputParts = createParts(passwordInput, {
   root: "div",
-  control: "div",
+  control: "input",
   toggle: { tag: "button", defaultAttrs: { type: "button" } },
 })
 
