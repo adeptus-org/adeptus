@@ -83,6 +83,15 @@ Switch.Input(ui, newsletter)
 
 A checked switch submits `newsletter=on`, and an unchecked one submits nothing, like a native checkbox. Set `value` to submit something else, and `form` to tie the input to a form elsewhere on the page.
 
+## Join a control to its group
+
+A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, and a `Menu` with a `Menubar` as its `menubar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar.
+
+```ts
+const toppings = CheckboxGroup.local({ id: "toppings", name: "toppings" })
+const cheese = Checkbox.local({ id: "topping-cheese", value: "cheese", group: toppings })
+```
+
 ## Choose a local or a scoped control
 
 | | `X.local({ id, … })` | `X.make({ id, … })` |
@@ -103,7 +112,7 @@ Each part draws a fixed element that matches its role, listed below. A part with
 
 ## Every control and its parts
 
-Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so.
+Each control is a subpath, such as `@adeptus/ui/select`, and its parts are functions on it. A part listed without an element draws only while it is shown, such as a dialog's content while it is open, or needs slot props to be drawn at all. Pagination steps are links while the control has `getHref` and buttons otherwise. Repeated parts, such as tabs, list items or toolbar buttons, need the slot props that tell them apart, such as a `value` or an `id`; parts drawn without them act as one element, and the browser's log says so. A part inside another part of the same control takes the props it shares with it from that part, as the SDK's adapters do: an accordion's header, trigger and panel take the `value` of the item they sit in, a toast's title and close button take the toast's id, and a tree item takes the item around it as its `parent`. A prop given in `slotProps` wins.
 
 | Control | Parts |
 | --- | --- |
@@ -120,11 +129,11 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `ColorPicker` | Area `div`, AreaCanvas `canvas`, AreaThumb `div`, ChannelInput `input`, EyeDropper `button`, HiddenInput `input`, Input `input`, Root `div`, Slider `div`, SliderThumb `div`, Swatch `div`, SwatchItem `button`, Swatches `div` |
 | `Combobox` | Arrow `span`, Chip `div`, ChipRemove `button`, Chips `div`, ChipsOverflow `span`, Clear `button`, Content, Create `div`, Empty `div`, FormInput `input`, Group `div`, GroupLabel `div`, Header `div`, Input `input`, Item `div`, ItemIcon `span`, ItemIndicator `span`, ItemText `span`, Label `label`, List `div`, Root `div`, SelectAll `div`, Separator `hr`, Status `div`, Trigger `button`, Value `span`, ValueIcon `span`, ValueInput `input`, Viewport |
 | `Command` | Empty `div`, Group `div`, GroupLabel `div`, Input `input`, Item `div`, ItemIcon `span`, ItemText `div`, List `div`, Page `div`, Root `div`, Separator `hr`, Shortcut `span`, Status `div` |
-| `DateInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `DateInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `DatePicker` | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select` |
 | `Dialog` | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport |
 | `Drawer` | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport |
-| `Field` | Control `div`, Description `p`, Error `div`, Label `label`, Root `div` |
+| `Field` | Control `input`, Description `p`, Error `div`, Label `label`, Root `div` |
 | `FieldGroup` | Group `div` |
 | `FieldSet` | Description `p`, Legend `legend`, Set `fieldset` |
 | `FileInput` | Dropzone `div`, Input `input`, Item `div`, ItemRemove, List `div`, Root `div`, Trigger `button` |
@@ -141,7 +150,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `NumberInput` | Control `input`, Decrement `button`, Group `div`, HiddenInput `input`, Increment `button`, Root `div`, ScrubArea `div`, ScrubAreaCursor `div` |
 | `OtpInput` | Control `input`, Group `div`, Root `div`, Separator `hr`, Slot `div` |
 | `Pagination` | Ellipsis `span`, First `a` or `button`, Item `div`, Last `a` or `button`, Link `a` or `button`, List `div`, Next `a` or `button`, Previous `a` or `button`, Root `nav` |
-| `PasswordInput` | Control `div`, Root `div`, Toggle `button` |
+| `PasswordInput` | Control `input`, Root `div`, Toggle `button` |
 | `Popover` | Arrow `span`, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h3`, Trigger `button`, Viewport |
 | `Progress` | Indicator `span`, Label `label`, Root `div`, Track `div`, Value `div` |
 | `RadioGroup` | Group `div`, Indicator `span`, Input `input`, Root `button` |
@@ -155,7 +164,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `Switch` | Input `input`, Root `button`, Thumb `span` |
 | `Tabs` | Indicator `span`, List `div`, Panel `div`, Root `div`, Tab `button`, TabIcon `span` |
 | `Textarea` | Root `textarea` |
-| `TimeInput` | HiddenInput `input`, Root `div`, Segment `div` |
+| `TimeInput` | HiddenInput `input`, Root `div`, Segment `input`, or `span` for the text between segments |
 | `Timeline` | Connector `span`, Description `p`, Item `div`, Marker `span`, Root `div`, Time `div`, Title `h3` |
 | `Toast` | Action `button`, Close `button`, Description `p`, List `div`, Progress `div`, Region `div`, Root `div`, Title `h3` |
 | `Toggle` | Icon `span`, Root `button` |

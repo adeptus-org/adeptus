@@ -185,7 +185,7 @@ exports[`part catalog > draws every part of DateInput 1`] = `
 [
   "HiddenInput: <input>",
   "Root: <div> role=group",
-  "Segment: <div> aria-hidden=true",
+  "Segment: needs its slot props",
 ]
 `;
 
@@ -243,7 +243,7 @@ exports[`part catalog > draws every part of Drawer 1`] = `
 
 exports[`part catalog > draws every part of Field 1`] = `
 [
-  "Control: <div>",
+  "Control: <input>",
   "Description: <p>",
   "Error: <div>",
   "Label: <label>",
@@ -421,7 +421,7 @@ exports[`part catalog > draws every part of Pagination 1`] = `
 
 exports[`part catalog > draws every part of PasswordInput 1`] = `
 [
-  "Control: <div>",
+  "Control: <input>",
   "Root: <div>",
   "Toggle: <button> aria-pressed=false",
 ]
@@ -575,7 +575,7 @@ exports[`part catalog > draws every part of TimeInput 1`] = `
 [
   "HiddenInput: <input>",
   "Root: <div> role=group",
-  "Segment: <div> aria-hidden=true",
+  "Segment: needs its slot props",
 ]
 `;
 

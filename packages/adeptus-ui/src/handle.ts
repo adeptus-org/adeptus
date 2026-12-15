@@ -3,6 +3,7 @@ import { keep, release, unwatched } from "@ui-sdk/core/renderer"
 import { Boolean as Bool, Effect, Exit, Option, Scope, SubscriptionRef } from "effect"
 import { constFalse, constVoid } from "effect/Function"
 import { adapt, type EffectCallbacks, makeRunner, type Runner, slotSchema } from "./callbacks"
+import { settle } from "./inherit"
 import { makeStaleWatch } from "./stale"
 
 /**
@@ -26,6 +27,7 @@ export const handoff = Symbol("adeptus-ui/handoff")
 export const activation = Symbol("adeptus-ui/activation")
 export const runs = Symbol("adeptus-ui/runs")
 export const drawn = Symbol("adeptus-ui/drawn")
+export const waits = Symbol("adeptus-ui/waits")
 
 export interface PrimitiveParts<P extends Primitive> {
   readonly [handoff]: (() => void) | undefined
@@ -34,6 +36,9 @@ export interface PrimitiveParts<P extends Primitive> {
   readonly [runs]: <Props extends object>(slot: string, props: Props) => Props
   /** Tells the control that one of its parts was drawn. */
   readonly [drawn]: () => void
+  /** Whether a part may wait for a prop the part around it gives: only inside `render`, which
+   * draws every part still waiting once its draw returns. */
+  readonly [waits]: () => boolean
   readonly primitive: P
   readonly instance: ReturnType<P>
 }
@@ -89,12 +94,15 @@ const renderer = <P extends Primitive, T>(
   // it with its declared options and either a supplied id or a generated one.
   const instance = primitive(adapt(primitive.options, initial, runner, owner)) as ReturnType<P>
   let publish: (() => void) | undefined
+  let waiting = false
 
   const render = <A>(snapshot: Partial<PrimitiveOptions<P, T>>, draw: () => A): A => {
     const next = adapt(primitive.options, { ...initial, ...snapshot, id: initial.id }, runner, owner)
     // The renderer commits whichever part is mounted first. Abandoned
     // renders and server HTML have no commit, so the previous options stand.
     const outer = publish
+    const outerWaiting = waiting
+    waiting = false
     let committed = false
     publish = () => {
       if (!(committed || destroyed())) {
@@ -105,12 +113,17 @@ const renderer = <P extends Primitive, T>(
     try {
       // Children are evaluated before Root in TypeScript. Project the
       // snapshot around the entire draw, including parts that come and go.
+      const drawAll = () => {
+        const drawn = draw()
+        return waiting ? settle(instance, drawn) : drawn
+      }
       return Option.match(Option.fromUndefinedOr(instance.preview(next)), {
-        onNone: draw,
-        onSome: (state) => instance.view(state, draw),
+        onNone: drawAll,
+        onSome: (state) => instance.view(state, drawAll),
       })
     } finally {
       publish = outer
+      waiting = outerWaiting
     }
   }
 
@@ -121,6 +134,10 @@ const renderer = <P extends Primitive, T>(
     [activation]: active(instance),
     [runs]: (slot, props) => adapt(slotSchema(primitive.slots, slot), props, runner, owner),
     [drawn]: drew,
+    [waits]: () => {
+      if (publish !== undefined) waiting = true
+      return publish !== undefined
+    },
     get [handoff]() { return publish },
   }
 }

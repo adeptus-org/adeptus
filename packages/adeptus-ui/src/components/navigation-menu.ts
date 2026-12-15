@@ -1,4 +1,4 @@
-import { navigationMenu, type NavigationMenuOptions } from "@ui-sdk/core/navigation-menu"
+import { navigationMenu, type NavigationMenuOptions as SdkNavigationMenuOptions } from "@ui-sdk/core/navigation-menu"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -28,8 +28,8 @@ const navigationMenuParts = createParts(navigationMenu, {
  *
  * Follows the WAI-ARIA disclosure navigation pattern from `@ui-sdk/core`: `Root` is a `<nav>`,
  * each `Trigger` is a button with `aria-expanded` that shows its item's `Content`, and `Link`
- * draws an `<a>`. Pass the item's `value` to its trigger and content. It has no form input of
- * its own.
+ * draws an `<a>`. The trigger and content inside an item take its `value` from it. It has no
+ * form input of its own.
  *
  * @example
  * ```ts
@@ -46,8 +46,8 @@ const navigationMenuParts = createParts(navigationMenu, {
  *   }, () => NavigationMenu.Root(ui, nav, { attrs: { "aria-label": "Main" } },
  *     NavigationMenu.List(ui, nav, {},
  *       NavigationMenu.Item(ui, nav, { slotProps: { value: "products" } },
- *         NavigationMenu.Trigger(ui, nav, { slotProps: { value: "products" } }, "Products"),
- *         NavigationMenu.Content(ui, nav, { slotProps: { value: "products" } },
+ *         NavigationMenu.Trigger(ui, nav, {}, "Products"),
+ *         NavigationMenu.Content(ui, nav, {},
  *           NavigationMenu.Link(ui, nav, { attrs: { href: "/products/cards" } }, "Cards"))),
  *       NavigationMenu.Item(ui, nav, { slotProps: { value: "pricing" } },
  *         NavigationMenu.Link(ui, nav, { attrs: { href: "/pricing" } }, "Pricing")))))
@@ -92,4 +92,14 @@ export const NavigationMenu = {
   ...navigationMenuParts,
 } as const
 
-export type { NavigationMenuOptions }
+/**
+ * The options of the `navigationMenu` primitive from `@ui-sdk/core/navigation-menu`, which
+ * `NavigationMenu.make` and `NavigationMenu.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type NavigationMenuOptions<T extends string = string> = SdkNavigationMenuOptions<T>

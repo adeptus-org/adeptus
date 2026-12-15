@@ -1,4 +1,4 @@
-import { waterfall, type WaterfallOptions } from "@ui-sdk/core/waterfall"
+import { waterfall, type WaterfallOptions as SdkWaterfallOptions } from "@ui-sdk/core/waterfall"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -29,8 +29,8 @@ const waterfallParts = createParts(waterfall, {
  *
  * Follows the WAI-ARIA treegrid pattern from `@ui-sdk/core`: `Root` has `role="treegrid"`,
  * each `Row` is a `row` with a `RowHeader`, and each `Bar` is a `gridcell` labelled with its
- * start and duration. Pass the row's `value` to its parts. `@ui-sdk/core` marks this control
- * experimental. It has no form input of its own.
+ * start and duration. The parts inside a row take its `value` from it. `@ui-sdk/core` marks
+ * this control experimental. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -49,8 +49,8 @@ const waterfallParts = createParts(waterfall, {
  *   const { trace } = ui.state.value
  *   return trace.render({}, () => Waterfall.Root(ui, trace, { attrs: { "aria-label": "Trace" } },
  *     ...["request", "query"].map(value => Waterfall.Row(ui, trace, { slotProps: { value } },
- *       Waterfall.RowHeader(ui, trace, { slotProps: { value } }, value),
- *       Waterfall.Bar(ui, trace, { slotProps: { value } })))))
+ *       Waterfall.RowHeader(ui, trace, {}, value),
+ *       Waterfall.Bar(ui, trace, {})))))
  * })
  * ```
  *
@@ -91,4 +91,14 @@ export const Waterfall = {
   ...waterfallParts,
 } as const
 
-export type { WaterfallOptions }
+/**
+ * The options of the `waterfall` primitive from `@ui-sdk/core/waterfall`, which
+ * `Waterfall.make` and `Waterfall.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type WaterfallOptions = SdkWaterfallOptions

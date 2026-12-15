@@ -1,4 +1,4 @@
-import { meter, type MeterOptions } from "@ui-sdk/core/meter"
+import { meter, type MeterOptions as SdkMeterOptions } from "@ui-sdk/core/meter"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -78,4 +78,14 @@ export const Meter = {
   ...meterParts,
 } as const
 
-export type { MeterOptions }
+/**
+ * The options of the `meter` primitive from `@ui-sdk/core/meter`, which
+ * `Meter.make` and `Meter.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type MeterOptions = SdkMeterOptions

@@ -3,13 +3,15 @@ import type { Page } from "@adeptus/core/web"
 import { describe, expect, it } from "vitest"
 import * as UI from "../src/index"
 
-type Drawn = { readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
+// An absent part draws an empty fragment, with no tag or attributes.
+type Drawn = { readonly _tag?: string; readonly tag: string; readonly attrs: Readonly<Record<string, unknown>> }
 
 // A template UI that records the element a part asks for instead of building it.
 const recorder = {
-  el: (tag: string, attrs: Readonly<Record<string, unknown>>): Drawn => ({ tag, attrs }),
-  when: (present: boolean, draw: () => Drawn) => present ? draw() : undefined,
+  el: (tag: string, attrs: Readonly<Record<string, unknown>>, ...children: ReadonlyArray<unknown>) => ({ _tag: "Element", tag, attrs, children }),
+  when: (present: boolean, draw: () => Drawn) => present ? draw() : { _tag: "Fragment", children: [] },
 } as unknown as Page.TemplateUI
+const shown = (drawn: Drawn | undefined): drawn is Drawn => drawn !== undefined && drawn._tag !== "Fragment"
 
 type PartFn = (ui: Page.TemplateUI, handle: unknown) => Drawn | undefined
 type Component = {
@@ -31,6 +33,8 @@ describe("part tags", () => {
     ["Textarea", "Root", "textarea"],
     ["NumberInput", "Control", "input"],
     ["OtpInput", "Control", "input"],
+    ["PasswordInput", "Control", "input"],
+    ["Field", "Control", "input"],
   ] as const)("%s.%s renders <%s>", async (name, part, tag) => {
     const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
     expect(drawn?.tag).toBe(tag)
@@ -48,6 +52,28 @@ describe("part tags", () => {
     }
   })
 
+  // The SDK focuses a typed segment natively and hides the text between segments.
+  const withText = {
+    el: (tag: string, attrs: Readonly<Record<string, unknown>>, ...children: ReadonlyArray<unknown>) => ({ tag, attrs, children }),
+  } as unknown as Page.TemplateUI
+  type Segment = { readonly editable: boolean; readonly text: string; readonly drawn: unknown }
+  it.each([
+    ["DateInput", Effect.map(UI.DateInput.make({ id: "date-segments" }), (handle): ReadonlyArray<Segment> =>
+      UI.readPartState(handle, "root").segments.map(segment =>
+        ({ ...segment, drawn: UI.DateInput.Segment(withText, handle, { slotProps: { segment } }) })))],
+    ["TimeInput", Effect.map(UI.TimeInput.make({ id: "time-segments" }), (handle): ReadonlyArray<Segment> =>
+      UI.readPartState(handle, "root").segments.map(segment =>
+        ({ ...segment, drawn: UI.TimeInput.Segment(withText, handle, { slotProps: { segment } }) })))],
+  ] as const)("draws %s's typed segments as inputs and the text between them as spans", async (_name, segments) => {
+    const drawn = await Effect.runPromise(Effect.scoped(segments))
+    expect(drawn.some(({ editable }) => editable)).toBe(true)
+    expect(drawn.some(({ editable }) => !editable)).toBe(true)
+    expect(drawn.map(({ drawn }) => {
+      const { tag, children } = drawn as Drawn & { readonly children: ReadonlyArray<unknown> }
+      return { tag, children }
+    })).toEqual(drawn.map(({ editable, text }) => editable ? { tag: "input", children: [] } : { tag: "span", children: [text] }))
+  })
+
   // A part the SDK gives an input mode is the element people type into.
   it("renders every typed-into part as a form control", async () => {
     const typed = await Effect.runPromise(Effect.forEach(components, ([name, component]) =>
@@ -55,7 +81,7 @@ describe("part tags", () => {
         Object.keys(component).filter(key => /^[A-Z]/.test(key)),
         part => Effect.map(
           Effect.exit(draw(component, part)),
-          exit => exit._tag === "Success" && exit.value !== undefined && "inputmode" in exit.value.attrs
+          exit => exit._tag === "Success" && shown(exit.value) && "inputmode" in exit.value.attrs
             ? [{ part: `${name}.${part}`, tag: exit.value.tag }]
             : [],
         ),
@@ -86,7 +112,7 @@ describe("part catalog", () => {
         Effect.flatMap(exit => exit._tag === "Success" ? Effect.succeed(exit) : Effect.exit(drawWith(component, part, { value: "a", index: 0 }))),
         Effect.map(exit =>
           exit._tag === "Failure" ? `${part}: needs its slot props`
-            : exit.value === undefined ? `${part}: absent until shown`
+            : !shown(exit.value) ? `${part}: absent until shown`
             : [`${part}: <${exit.value.tag}>`, ...aria(exit.value.attrs)].join(" ")),
       )))
     expect(catalog).toMatchSnapshot()

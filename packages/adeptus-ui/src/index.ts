@@ -1,4 +1,17 @@
-export { definePrimitive } from "@ui-sdk/core"
+import { definePrimitive as sdkDefinePrimitive } from "@ui-sdk/core"
+
+/**
+ * Defines a headless primitive from `@ui-sdk/core`: its options, state, api and slots,
+ * without markup.
+ *
+ * Pass the result to `createParts` for its parts, and to `makePrimitive` or `localPrimitive`
+ * for a handle that draws them. The SDK's `definePrimitive` documents the definition, and
+ * `node_modules/@ui-sdk/core/docs/core.md` walks through one.
+ *
+ * @since 0.1.0
+ * @category Parts
+ */
+export const definePrimitive: typeof sdkDefinePrimitive = sdkDefinePrimitive
 export {
   createParts,
   heading,
@@ -30,13 +43,14 @@ export {
   type CheckboxGroupHandle,
   type CheckboxGroupOptions,
   type CheckboxHandle,
+  type CheckboxInit,
   type CheckboxOptions,
 } from "./components/checkbox"
 export { Collapsible, type CollapsibleHandle, type CollapsibleOptions } from "./components/collapsible"
 export { ColorPicker, type ColorPickerHandle, type ColorPickerOptions } from "./components/color-picker"
 export { Combobox, type ComboboxHandle, type ComboboxOptions } from "./components/combobox"
 export { Command, type CommandHandle, type CommandOptions } from "./components/command"
-export { DateInput, type DateInputHandle, type DateInputOptions } from "./components/date-input"
+export { DateInput, type DateInputHandle, type DateInputOptions, type SegmentOptions } from "./components/date-input"
 export { DatePicker, type DatePickerHandle, type DatePickerOptions } from "./components/date-picker"
 export { Dialog, type DialogHandle, type DialogOptions } from "./components/dialog"
 export { Drawer, type DrawerHandle, type DrawerOptions } from "./components/drawer"
@@ -66,7 +80,7 @@ export {
 } from "./components/input"
 export { Label, type LabelHandle, type LabelOptions } from "./components/label"
 export { Listbox, type ListboxHandle, type ListboxOptions } from "./components/listbox"
-export { Menu, type MenuHandle, type MenuOptions } from "./components/menu"
+export { Menu, type MenuHandle, type MenuInit, type MenuOptions } from "./components/menu"
 export { Menubar, type MenubarHandle, type MenubarOptions } from "./components/menubar"
 export { Meter, type MeterHandle, type MeterOptions } from "./components/meter"
 export { NavigationMenu, type NavigationMenuHandle, type NavigationMenuOptions } from "./components/navigation-menu"
@@ -107,6 +121,7 @@ export {
   type ToggleGroupHandle,
   type ToggleGroupOptions,
   type ToggleHandle,
+  type ToggleInit,
   type ToggleOptions,
 } from "./components/toggle"
 export { TokenInput, type TokenInputHandle, type TokenInputOptions } from "./components/token-input"

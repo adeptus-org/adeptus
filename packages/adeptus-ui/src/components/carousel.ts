@@ -1,4 +1,4 @@
-import { carousel, type CarouselOptions } from "@ui-sdk/core/carousel"
+import { carousel, type CarouselOptions as SdkCarouselOptions } from "@ui-sdk/core/carousel"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -90,4 +90,14 @@ export const Carousel = {
   ...carouselParts,
 } as const
 
-export type { CarouselOptions }
+/**
+ * The options of the `carousel` primitive from `@ui-sdk/core/carousel`, which
+ * `Carousel.make` and `Carousel.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type CarouselOptions = SdkCarouselOptions

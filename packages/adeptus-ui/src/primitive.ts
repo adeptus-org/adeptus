@@ -12,7 +12,8 @@ import {
 import { Effect, Option } from "effect"
 import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { activation, drawn, handoff, type PrimitiveParts, runs } from "./handle"
+import { activation, drawn, handoff, type PrimitiveParts, runs, waits } from "./handle"
+import { awaiting, gives, type Heir, inheritances, passDown, type Props, withInherited } from "./inherit"
 export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
@@ -171,6 +172,46 @@ const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, slotProps: un
   return resolve(handle, slot, slotProps)
 }
 
+type Pass = <const C extends Children>(children: C) => C
+
+interface SlotDrawing<R> {
+  /** The part's element, from the resolved part, with its props handed to its children. */
+  readonly draw: (slotPart: ReturnType<typeof resolve>, pass: Pass) => R
+  /** What stands in for the part while it waits for a prop the part around it gives. */
+  readonly pending: () => R
+}
+
+/**
+ * Draws a part and hands its props down to the parts inside it that inherit them, such as an
+ * accordion item's `value` to its trigger. Children are drawn before the part they sit in, so
+ * a part that lacks an inherited prop is marked, and the part around it draws it again with
+ * the prop. Inside `render`, it waits unresolved, since a part resolved without the prop would
+ * keep those first props until it mounts, and `render` draws whatever still waits once its
+ * draw returns. `last` draws it with what it has.
+ */
+const drawSlot = <R extends TemplateNode<unknown, unknown>>(
+  handle: PrimitiveParts<Primitive>,
+  slot: string,
+  given: object | undefined,
+  inherited: Props,
+  last: boolean,
+  drawing: SlotDrawing<R>,
+): R => {
+  const { slots } = handle.primitive
+  const props = withInherited(given, inherited)
+  const owner = handle.instance
+  const needs = last ? [] : inheritances(slots, slot).filter(({ prop }) => props[prop] === undefined)
+  const waiting: Heir = {
+    owner,
+    needs,
+    redraw: (more, settles) => drawSlot(handle, slot, given, { ...inherited, ...more }, settles, drawing),
+  }
+  if (needs.length > 0 && handle[waits]()) return awaiting(drawing.pending(), waiting)
+  const pass: Pass = gives(slots, slot) ? children => passDown({ owner, slot, props }, children) : children => children
+  const node = drawing.draw(drawPart(handle, slot, props), pass)
+  return needs.length === 0 ? node : awaiting(node, waiting)
+}
+
 /**
  * Resolves a slot `Part` and checks presence.
  *
@@ -228,8 +269,10 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = drawPart(handle, slot, config.slotProps)
-  return ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children)
+  return drawSlot(handle, slot, config.slotProps, {}, false, {
+    draw: (slotPart, pass) => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children)),
+    pending: () => ui.el(config.tag, {}),
+  })
 }
 
 // A link part is an anchor only while the primitive gives it an href.
@@ -264,8 +307,11 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  const slotPart = drawPart(handle, slot, config.slotProps)
-  return ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...children))
+  return drawSlot(handle, slot, config.slotProps, {}, false, {
+    draw: (slotPart, pass) =>
+      ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children))),
+    pending: () => ui.when(false, () => ui.el(config.tag, {})),
+  })
 }
 
 // `createParts` factory --------------------------------------------------------------
@@ -460,9 +506,13 @@ export function createParts<
       if (unlinked === undefined) {
         return optional ? whenPart(ui, handle, slotName, config, ...children) : partEl(ui, handle, slotName, config, ...children)
       }
-      const slotPart = drawPart(handle, slotName, config.slotProps)
-      const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, children)
-      return optional ? ui.when(slotPart.present, draw) : draw()
+      return drawSlot(handle, slotName, config.slotProps, {}, false, {
+        draw: (slotPart, pass) => {
+          const draw = () => drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
+          return optional ? ui.when(slotPart.present, draw) : draw()
+        },
+        pending: () => optional ? ui.when(false, () => ui.el(tag, {})) : ui.el(tag, {}),
+      })
     }
 
     parts[toPascal(slotName)] = fn

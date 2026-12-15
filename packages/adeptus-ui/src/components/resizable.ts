@@ -1,4 +1,4 @@
-import { resizable, type ResizableOptions } from "@ui-sdk/core/resizable"
+import { resizable, type ResizableOptions as SdkResizableOptions } from "@ui-sdk/core/resizable"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -81,4 +81,14 @@ export const Resizable = {
   ...resizableParts,
 } as const
 
-export type { ResizableOptions }
+/**
+ * The options of the `resizable` primitive from `@ui-sdk/core/resizable`, which
+ * `Resizable.make` and `Resizable.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ResizableOptions = SdkResizableOptions

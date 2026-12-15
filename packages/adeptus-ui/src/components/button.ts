@@ -1,4 +1,4 @@
-import { button, type ButtonOptions } from "@ui-sdk/core/button"
+import { button, type ButtonOptions as SdkButtonOptions } from "@ui-sdk/core/button"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -71,4 +71,14 @@ export const Button = {
   ...buttonParts,
 } as const
 
-export type { ButtonOptions }
+/**
+ * The options of the `button` primitive from `@ui-sdk/core/button`, which
+ * `Button.make` and `Button.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ButtonOptions = SdkButtonOptions

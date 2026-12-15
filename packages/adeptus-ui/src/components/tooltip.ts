@@ -1,4 +1,4 @@
-import { tooltip, type TooltipOptions } from "@ui-sdk/core/tooltip"
+import { tooltip, type TooltipOptions as SdkTooltipOptions } from "@ui-sdk/core/tooltip"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -76,6 +76,21 @@ export const Tooltip = {
    */
   local: (options: PrimitiveInit<TooltipOptions>) => localPrimitive(tooltip, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Arrow: parts.Arrow,
+  /** @since 0.2.0 */
+  Shortcut: parts.Shortcut,
 } as const
 
-export type { TooltipOptions }
+/**
+ * The options of the `tooltip` primitive from `@ui-sdk/core/tooltip`, which
+ * `Tooltip.make` and `Tooltip.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TooltipOptions = SdkTooltipOptions

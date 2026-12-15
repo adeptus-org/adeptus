@@ -1,4 +1,4 @@
-import { radioGroup, type RadioGroupOptions } from "@ui-sdk/core/radio"
+import { radioGroup, type RadioGroupOptions as SdkRadioGroupOptions } from "@ui-sdk/core/radio"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -84,4 +84,14 @@ export const RadioGroup = {
   ...radioGroupParts,
 } as const
 
-export type { RadioGroupOptions }
+/**
+ * The options of the `radioGroup` primitive from `@ui-sdk/core/radio`, which
+ * `RadioGroup.make` and `RadioGroup.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type RadioGroupOptions<T extends string = string> = SdkRadioGroupOptions<T>

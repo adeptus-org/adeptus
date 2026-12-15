@@ -24,3 +24,12 @@ it("draws the placeholder as the value's text before anything is selected", asyn
 it("draws the author's children instead of the text", async () => {
   expect((await drawValue("Custom")).children).toEqual(["Custom"])
 })
+
+// A select owned by one component draws its value the same way.
+it("draws a local select's value", () => {
+  const select = Select.local({ id: "select-local" })
+  const drawn = select.render({ value: null }, () =>
+    Select.Value(recorder, select, { placeholder: "Pick a fruit" }) as unknown as Drawn)
+  expect(drawn.children).toEqual(["Pick a fruit"])
+  expect(drawn.attrs["data-placeholder"]).toBe("")
+})

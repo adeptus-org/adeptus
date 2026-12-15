@@ -1,4 +1,4 @@
-import { pagination, type PaginationOptions } from "@ui-sdk/core/pagination"
+import { pagination, type PaginationOptions as SdkPaginationOptions } from "@ui-sdk/core/pagination"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -87,4 +87,14 @@ export const Pagination = {
   ...paginationParts,
 } as const
 
-export type { PaginationOptions }
+/**
+ * The options of the `pagination` primitive from `@ui-sdk/core/pagination`, which
+ * `Pagination.make` and `Pagination.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type PaginationOptions = SdkPaginationOptions

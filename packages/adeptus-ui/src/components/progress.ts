@@ -1,4 +1,4 @@
-import { progress, type ProgressOptions } from "@ui-sdk/core/progress"
+import { progress, type ProgressOptions as SdkProgressOptions } from "@ui-sdk/core/progress"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -79,4 +79,14 @@ export const Progress = {
   ...progressParts,
 } as const
 
-export type { ProgressOptions }
+/**
+ * The options of the `progress` primitive from `@ui-sdk/core/progress`, which
+ * `Progress.make` and `Progress.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ProgressOptions = SdkProgressOptions

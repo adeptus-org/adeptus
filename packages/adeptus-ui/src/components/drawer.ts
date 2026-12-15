@@ -1,4 +1,4 @@
-import { drawer, type DrawerOptions } from "@ui-sdk/core/drawer"
+import { drawer, type DrawerOptions as SdkDrawerOptions } from "@ui-sdk/core/drawer"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -91,4 +91,14 @@ export const Drawer = {
   ...drawerParts,
 } as const
 
-export type { DrawerOptions }
+/**
+ * The options of the `drawer` primitive from `@ui-sdk/core/drawer`, which
+ * `Drawer.make` and `Drawer.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type DrawerOptions = SdkDrawerOptions

@@ -1,4 +1,4 @@
-import { slider, type SliderOptions } from "@ui-sdk/core/slider"
+import { slider, type SliderOptions as SdkSliderOptions } from "@ui-sdk/core/slider"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
 import type { PrimitiveParts } from "../handle"
@@ -131,6 +131,11 @@ export const Slider = {
   local: <V extends number | number[] = number>(options: PrimitiveInit<SliderOptions<V>>) =>
     localPrimitive<typeof slider, V>(slider, options),
   ...parts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Input: parts.Input,
+  /** @since 0.2.0 */
+  ThumbInput: parts.ThumbInput,
   /**
    * Draws a thumb with its hidden range input, `ThumbInput`, which has `role="slider"`.
    *
@@ -143,4 +148,14 @@ export const Slider = {
   Thumb,
 } as const
 
-export type { SliderOptions }
+/**
+ * The options of the `slider` primitive from `@ui-sdk/core/slider`, which
+ * `Slider.make` and `Slider.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type SliderOptions<Value extends number | number[] = number | number[]> = SdkSliderOptions<Value>

@@ -2,9 +2,9 @@ import {
   createToaster,
   toast,
   toastRegion,
-  type Toaster,
-  type ToastOptions as ToastMessageOptions,
-  type ToastRegionOptions as ToastOptions,
+  type Toaster as SdkToaster,
+  type ToastOptions as SdkToastMessageOptions,
+  type ToastRegionOptions as SdkToastOptions,
 } from "@ui-sdk/core/toast"
 import { Cause, Effect, Exit } from "effect"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
@@ -169,11 +169,12 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  * Toasts: short messages in a region of the screen, shown from any Effect.
  *
  * Draw the region once with `Toast.make` and its parts: `Region` takes `role="region"` while
- * it has toasts, `List` holds one `Root` per toast, and `Title`, `Description`, `Action`,
- * `Close` and `Progress` belong to a toast, so pass them its id, as the example does. Read the
- * toasts to draw with `readPartState(handle, "region")`. `Toast.success("Saved")`,
- * `Toast.error(...)` and the other functions show toasts on the shared queue, and
- * `Toast.track` follows an Effect from a loading toast to its outcome. It has no form input.
+ * it has toasts, and `List` holds one `Root` per toast, drawn with the toast's id. `Title`,
+ * `Description`, `Action` and `Close` take that id from the `Root` they sit in, and
+ * `Progress` takes it in its `slotProps`. Read the toasts to draw with
+ * `readPartState(handle, "region")`. `Toast.success("Saved")`, `Toast.error(...)` and the other
+ * functions show toasts on the shared queue, and `Toast.track` follows an Effect from a
+ * loading toast to its outcome. It has no form input.
  *
  * @example
  * ```ts
@@ -195,8 +196,8 @@ const toastsOf = <Content>(toaster: Toaster<Content>): Toasts<Content> => ({
  *     Toast.List(ui, toasts, {},
  *       ...readPartState(toasts, "region").toasts.map(({ toast }) =>
  *         Toast.Root(ui, toasts, { slotProps: { id: toast.id } },
- *           Toast.Title(ui, toasts, { slotProps: { id: toast.id } }, String(toast.title ?? "")),
- *           Toast.Close(ui, toasts, { slotProps: { toast: toast.id } }, "Dismiss")))))))
+ *           Toast.Title(ui, toasts, {}, String(toast.title ?? "")),
+ *           Toast.Close(ui, toasts, {}, "Dismiss")))))))
  *
  * export const save = (write: Effect.Effect<void, string>) =>
  *   write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))
@@ -238,6 +239,9 @@ export const Toast = {
    */
   local: (options: PrimitiveInit<ToastOptions>) => localPrimitive(toastRegion, options),
   ...toastRegionParts,
+  // Parts newer than the control. The API reference describes each from its slot.
+  /** @since 0.2.0 */
+  Progress: toastRegionParts.Progress,
   /** The shared queue, which a region without its own `toaster` shows. */
   ...toastsOf(toast),
   /**
@@ -251,4 +255,39 @@ export const Toast = {
     Effect.sync(() => toastsOf(createToaster<Content>(options))),
 } as const
 
-export type { Toaster, ToastMessageOptions, ToastOptions }
+/**
+ * A toast queue from `@ui-sdk/core/toast`: calling it shows a toast, and its methods update
+ * and dismiss toasts.
+ *
+ * `Toasts.toaster` is the queue behind `Toast` or `Toast.makeToaster`. Pass it to the
+ * region's `Toast.make` as `toaster`. Its methods change the queue directly, while `Toasts`
+ * makes the same changes as Effects.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type Toaster<Content = string> = SdkToaster<Content>
+
+/**
+ * The options of one toast from `@ui-sdk/core/toast`, such as its `title`, `description`,
+ * `type`, `duration` and `action`, which `Toast.show`, `Toast.success` and the other
+ * functions take.
+ *
+ * Each option's comment in the SDK describes its behaviour.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type ToastMessageOptions<Content = unknown> = SdkToastMessageOptions<Content>
+
+/**
+ * The options of the `toastRegion` primitive from `@ui-sdk/core/toast`, which `Toast.make`
+ * and `Toast.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type ToastOptions = SdkToastOptions

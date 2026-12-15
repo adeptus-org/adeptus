@@ -1,4 +1,4 @@
-import { timeline, type TimelineOptions } from "@ui-sdk/core/timeline"
+import { timeline, type TimelineOptions as SdkTimelineOptions } from "@ui-sdk/core/timeline"
 import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -24,8 +24,8 @@ const timelineParts = createParts(timeline, {
  * A list of events in order, each with a marker, a title and a time.
  *
  * `Root` has `role="list"` and each `Item` is a `listitem` labelled by its `Title` and
- * described by its `Time`. Pass the item's `value` to each of its parts. It has no form input
- * of its own.
+ * described by its `Time`. The parts inside an item take its `value` from it. It has no form
+ * input of its own.
  *
  * @example
  * ```ts
@@ -43,9 +43,9 @@ const timelineParts = createParts(timeline, {
  *   const { timeline } = ui.state.value
  *   return timeline.render({}, () => Timeline.Root(ui, timeline, { attrs: { "aria-label": "Shipment" } },
  *     ...events.map(({ id, title, time }) => Timeline.Item(ui, timeline, { slotProps: { value: id } },
- *       Timeline.Marker(ui, timeline, { slotProps: { value: id } }),
- *       Timeline.Title(ui, timeline, { slotProps: { value: id } }, title),
- *       Timeline.Time(ui, timeline, { slotProps: { value: id } }, time)))))
+ *       Timeline.Marker(ui, timeline, {}),
+ *       Timeline.Title(ui, timeline, {}, title),
+ *       Timeline.Time(ui, timeline, {}, time)))))
  * })
  * ```
  *
@@ -86,4 +86,14 @@ export const Timeline = {
   ...timelineParts,
 } as const
 
-export type { TimelineOptions }
+/**
+ * The options of the `timeline` primitive from `@ui-sdk/core/timeline`, which
+ * `Timeline.make` and `Timeline.local` take with an `id`.
+ *
+ * Each option's comment in the SDK describes its behaviour. A callback among them may return
+ * an Effect, which the control runs.
+ *
+ * @since 0.1.0
+ * @category Controls
+ */
+export type TimelineOptions = SdkTimelineOptions
