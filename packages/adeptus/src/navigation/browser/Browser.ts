@@ -34,7 +34,7 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
     /** While a blocker is held, the page asks the browser to confirm before it leaves the
      * document (`beforeunload`): only then, as the listener keeps a page out of the
      * back/forward cache in some browsers. */
-    const departures = Departures.make()
+    const departures = yield* Departures.make
     const unloading = (blocker: Blocker) =>
       listeningIn(window, "beforeunload", (event) => {
         // A navigation the page started is asked about by its navigate event, where it goes.
