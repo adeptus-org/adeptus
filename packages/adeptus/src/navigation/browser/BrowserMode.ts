@@ -16,11 +16,11 @@ import { Context, Option, Schema } from "effect"
  *   and the cancelled first navigation fires the window's `navigateerror` with an
  *   `AbortError`, which is the emulation's own and no failure of the app.
  */
-export const CommitMode = Schema.Literals(["native", "emulated"])
+export const CommitMode = /*#__PURE__*/ Schema.Literals(["native", "emulated"])
 export type CommitMode = typeof CommitMode.Type
 
 /** The browser has no Navigation API. Every engine has shipped it (Safari in 26.2). */
-export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
+export class NavigationUnsupported extends /*#__PURE__*/ Schema.TaggedError<NavigationUnsupported>()("NavigationUnsupported", {}) {
   override get message() {
     return "This browser has no Navigation API."
   }
@@ -29,8 +29,8 @@ export class NavigationUnsupported extends Schema.TaggedError<NavigationUnsuppor
 /** The document has no current history entry, or the entry no URL: the Navigation
  * API leaves them null only for a document that is not fully active, where no router
  * runs. Reading one there is a defect. */
-export class NoCurrentEntry extends Schema.TaggedError<NoCurrentEntry>()("NoCurrentEntry", {
-  missing: Schema.Literals(["entry", "URL"]),
+export class NoCurrentEntry extends /*#__PURE__*/ Schema.TaggedError<NoCurrentEntry>()("NoCurrentEntry", {
+  missing: /*#__PURE__*/ Schema.Literals(["entry", "URL"]),
 }) {
   override get message() {
     return `The document's current history entry has no ${this.missing}`
@@ -38,7 +38,7 @@ export class NoCurrentEntry extends Schema.TaggedError<NoCurrentEntry>()("NoCurr
 }
 
 /** How the browser's history commits its navigations, as `layerBrowser` chose. */
-export class BrowserNavigation extends Context.Service<BrowserNavigation, {
+export class BrowserNavigation extends /*#__PURE__*/ Context.Service<BrowserNavigation, {
   readonly mode: CommitMode
 }>()("adeptus/BrowserNavigation") {}
 

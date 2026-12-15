@@ -24,7 +24,7 @@ export const withFetchOptions = <A, E, R>(ctx: Pick<Fetch, "signal" | "cache">, 
 /** Use a generated HttpApiClient call with responseMode "decoded-and-response"
  * inside a query. Plain APIs contribute HTTP freshness. Router reads carry the
  * remaining lifetime of their dependencies independently of HTTP revalidation. */
-export const fromHttpApi = Effect.fnUntraced(function*<A, E, R>(
+export const fromHttpApi = /*#__PURE__*/ Effect.fnUntraced(function*<A, E, R>(
   ctx: Fetch,
   call: Effect.Effect<readonly [A, HttpClientResponse.HttpClientResponse], E, R>,
 ) {

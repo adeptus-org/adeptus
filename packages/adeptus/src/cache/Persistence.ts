@@ -41,7 +41,7 @@ const finite = (n: number) => Bool.match(Number.isFinite(n), { onTrue: () => n, 
 export const expiryNames = (name: string, tags: Iterable<string>) => new Set([...levelsOf(name), ...tags])
 
 /** The storage, revisions and expiry epochs of one Store session. */
-export const open = Effect.fnUntraced(function*(
+export const open = /*#__PURE__*/ Effect.fnUntraced(function*(
   identity: string, kvs: KeyValueStore.KeyValueStore, persistence: Persistence.Persistence["Service"], random: Random.Random,
 ) {
   const prefix = Bool.match(identity === "", { onTrue: () => "adeptus", onFalse: () => `adeptus.${identity}` })
@@ -151,6 +151,6 @@ export const open = Effect.fnUntraced(function*(
 export type Storage = Effect.Success<ReturnType<typeof open>>
 
 /** One session's storage, as its pieces read it: each names only what it uses. */
-export class SessionStorage extends Context.Service<SessionStorage, Storage>()("adeptus/cache/SessionStorage") {}
+export class SessionStorage extends /*#__PURE__*/ Context.Service<SessionStorage, Storage>()("adeptus/cache/SessionStorage") {}
 
 export const layer = (...given: Parameters<typeof open>) => Layer.effect(SessionStorage, open(...given))

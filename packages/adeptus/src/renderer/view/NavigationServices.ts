@@ -40,9 +40,9 @@ export const inertNavigator: NavigatorShape = {
   block: () => Effect.void,
 }
 
-export class Navigator extends Context.Service<Navigator, NavigatorShape>()("adeptus/Navigator") {
+export class Navigator extends /*#__PURE__*/ Context.Service<Navigator, NavigatorShape>()("adeptus/Navigator") {
   /** Inert navigator for SSR and isolated template tests: every navigation is a no-op. */
-  static readonly none: Layer.Layer<Navigator> = Layer.succeed(Navigator, inertNavigator)
+  static readonly none: Layer.Layer<Navigator> = /*#__PURE__*/ Layer.succeed(Navigator, inertNavigator)
 }
 
 /**
@@ -50,10 +50,10 @@ export class Navigator extends Context.Service<Navigator, NavigatorShape>()("ade
  * loading its data (`phase: "loading"`, the screen and the URL have not moved yet) or
  * drawing its screen (`phase: "committing"`). What a page-wide progress bar shows.
  */
-export const NavigationStatus = Schema.Union([
-  Schema.TaggedStruct("Idle", {}),
-  Schema.TaggedStruct("Pending", { href: Schema.String, phase: Schema.Literals(["loading", "committing"]) }),
-]).pipe(Schema.toTaggedUnion("_tag"))
+export const NavigationStatus = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Pending", { href: Schema.String, phase: /*#__PURE__*/ Schema.Literals(["loading", "committing"]) }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type NavigationStatus = typeof NavigationStatus.Type
 
 export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>>
@@ -147,9 +147,9 @@ export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option
   }
 }
 
-export class RouterStatus extends Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus") {
+export class RouterStatus extends /*#__PURE__*/ Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus") {
   /** Static status for SSR and isolated template tests: actions and links stay `Idle`. */
-  static readonly none: Layer.Layer<RouterStatus> = Layer.sync(RouterStatus, () => staticRouterStatus())
+  static readonly none: Layer.Layer<RouterStatus> = /*#__PURE__*/ Layer.sync(RouterStatus, () => staticRouterStatus())
   /** Static status initialized with a server-rendered screen's `PageInfo`. */
   static readonly forPage = (page: PageInfo): Layer.Layer<RouterStatus> =>
     Layer.sync(RouterStatus, () => staticRouterStatus(page))

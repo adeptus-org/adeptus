@@ -62,7 +62,7 @@ export const drawable = (found: Found, chain: ChainLoaded, views: Effect.Effect<
 
 /** Asks for the ready views of a screen. They load beside the data in the router's
  * scope, so what a navigation no longer waits for goes on loading for a retry. */
-export const ready = Effect.fnUntraced(function*(
+export const ready = /*#__PURE__*/ Effect.fnUntraced(function*(
   prepare: Drawing["prepare"], scope: Scope.Scope, found: Found, layouts: ReadonlyArray<Found>,
   timing: Timing, navigation: NavigationId,
 ): Effect.fn.Return<Views> {

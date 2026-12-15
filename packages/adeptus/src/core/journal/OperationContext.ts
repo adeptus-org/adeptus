@@ -9,9 +9,9 @@ export type Active = Data.TaggedEnum<{
   Operation: { readonly operation: Operation }
   RefreshRead: { readonly operation: Operation; readonly key: DataKey }
 }>
-export const Active = Data.taggedEnum<Active>()
+export const Active = /*#__PURE__*/ Data.taggedEnum<Active>()
 
-export const Current = Context.Reference<Option.Option<Active>>("adeptus/journal/Operation", {
+export const Current = /*#__PURE__*/ Context.Reference<Option.Option<Active>>("adeptus/journal/Operation", {
   defaultValue: Option.none,
 })
 

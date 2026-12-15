@@ -2,13 +2,13 @@ import { Array as Arr, HashMap, Option, Schema } from "effect"
 import { VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 
-const Held = Schema.Struct({
+const Held = /*#__PURE__*/ Schema.Struct({
   /** The value as written. */
   data: Schema.Unknown,
   freshUntil: Schema.Number,
   usableUntil: Schema.Number,
   version: VersionToken,
-  epochs: Schema.Record(Schema.String, VersionToken),
+  epochs: /*#__PURE__*/ Schema.Record(Schema.String, VersionToken),
 })
 export type Held = typeof Held.Type
 
@@ -41,7 +41,7 @@ export const withReads = (s: State, name: string, reads: ReadonlyMap<string, str
   builtFrom: reads.size ? HashMap.set(s.builtFrom, name, reads) : HashMap.remove(s.builtFrom, name),
 })
 
-const emptyEntry: Entry = { storesValue: false, known: false, held: Option.none(), tags: new Set(), schema: Option.none(), loadedFrom: 0 }
+const emptyEntry: Entry = { storesValue: false, known: false, held: /*#__PURE__*/ Option.none(), tags: new Set(), schema: /*#__PURE__*/ Option.none(), loadedFrom: 0 }
 
 export const entryOf = (state: State, name: string): Entry => Option.getOrElse(HashMap.get(state.entries, name), () => emptyEntry)
 

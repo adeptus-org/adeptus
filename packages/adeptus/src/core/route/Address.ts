@@ -10,7 +10,7 @@ import { chainOf, paramName, segments, type Selected } from "./Selection"
 // Which route an address leads to, and its params and query decoded with the route's
 // schemas: what the router loads, or why it does not decode.
 
-const decodeSegment = Option.liftThrowable(decodeURIComponent)
+const decodeSegment = /*#__PURE__*/ Option.liftThrowable(decodeURIComponent)
 
 /** A route an address leads to: with its address decoded, or with why it does not
  * decode. Told apart by `_tag`, as every kind of thing here is. */

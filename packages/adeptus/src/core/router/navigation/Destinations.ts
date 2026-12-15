@@ -36,7 +36,7 @@ export type Destinations = (
   found: Found,
 ) => Effect.Effect<Decision>
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const { publishFailure } = yield* ScreenState
   const { failed } = yield* ScreenNames
@@ -161,6 +161,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** How a destination a route leads to is decided: guarded, read and drawn. */
-export class DestinationDecisions extends Context.Service<DestinationDecisions, Destinations>()("adeptus/router/DestinationDecisions") {}
+export class DestinationDecisions extends /*#__PURE__*/ Context.Service<DestinationDecisions, Destinations>()("adeptus/router/DestinationDecisions") {}
 
-export const layer = Layer.effect(DestinationDecisions, make())
+export const layer = /*#__PURE__*/ Layer.effect(DestinationDecisions, make())

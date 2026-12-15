@@ -16,10 +16,10 @@ import { Array as Arr, Boolean as Bool, Match, Option, Schema, SchemaGetter } fr
  * Nothing on the server has to know about the router: these are the headers any
  * API or CDN sends. Without them, the route's `staleTime` applies as before.
  */
-export const Freshness = Schema.Struct({
+export const Freshness = /*#__PURE__*/ Schema.Struct({
   /** Milliseconds it is fresh from now; null when the response does not say, and the
    * route's `staleTime` applies. */
-  freshFor: Schema.NullOr(Schema.Number),
+  freshFor: /*#__PURE__*/ Schema.NullOr(Schema.Number),
   /** Milliseconds after that during which it may be drawn while it loads again. */
   staleFor: Schema.Number,
   /** False for `no-store`. */
@@ -33,31 +33,31 @@ const GREATEST_DELTA = 2147483648
 
 /** `delta-seconds`: one or more decimal digits, and nothing else (no sign, no point,
  * no exponent: `1e3` is not a number of seconds). */
-export const Seconds = Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
-  Schema.decodeTo(Schema.Number, {
-    decode: SchemaGetter.transform((digits) => Math.min(Number(digits), GREATEST_DELTA)),
-    encode: SchemaGetter.transform((seconds) => String(seconds)),
+export const Seconds = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^[0-9]+$/)).pipe(
+  /*#__PURE__*/ Schema.decodeTo(Schema.Number, {
+    decode: /*#__PURE__*/ SchemaGetter.transform((digits) => Math.min(Number(digits), GREATEST_DELTA)),
+    encode: /*#__PURE__*/ SchemaGetter.transform((seconds) => String(seconds)),
   }),
 )
-const Flag = Schema.Literal(true)
+const Flag = /*#__PURE__*/ Schema.Literal(true)
 
 /** `no-cache`, with or without the fields it names (`no-cache="Set-Cookie"`): the
  * router keeps no fields apart from the body, so either is read as plain `no-cache`,
  * the stricter reading. */
-const NoCache = Schema.Union([Flag, Schema.String]).pipe(
-  Schema.decodeTo(Flag, {
-    decode: SchemaGetter.transform((): true => true),
-    encode: SchemaGetter.transform((): true => true),
+const NoCache = /*#__PURE__*/ Schema.Union([Flag, Schema.String]).pipe(
+  /*#__PURE__*/ Schema.decodeTo(Flag, {
+    decode: /*#__PURE__*/ SchemaGetter.transform((): true => true),
+    encode: /*#__PURE__*/ SchemaGetter.transform((): true => true),
   }),
 )
 
 /** The directives of `Cache-Control` the router reads, decoded from the header. */
-export const CacheControl = Schema.Struct({
-  "max-age": Schema.optionalKey(Seconds),
-  "stale-while-revalidate": Schema.optionalKey(Seconds),
-  "no-cache": Schema.optionalKey(NoCache),
-  "no-store": Schema.optionalKey(Flag),
-  "must-revalidate": Schema.optionalKey(Flag),
+export const CacheControl = /*#__PURE__*/ Schema.Struct({
+  "max-age": /*#__PURE__*/ Schema.optionalKey(Seconds),
+  "stale-while-revalidate": /*#__PURE__*/ Schema.optionalKey(Seconds),
+  "no-cache": /*#__PURE__*/ Schema.optionalKey(NoCache),
+  "no-store": /*#__PURE__*/ Schema.optionalKey(Flag),
+  "must-revalidate": /*#__PURE__*/ Schema.optionalKey(Flag),
 })
 export type CacheControl = typeof CacheControl.Type
 
@@ -194,5 +194,5 @@ export const combined = (a: Option.Option<Freshness>, b: Option.Option<Freshness
 
 /** How long a route's data is fresh: its `staleTime`, or what its response's
  * `Cache-Control` says. */
-export const FreshnessMode = Schema.Literals(["staleTime", "http"])
+export const FreshnessMode = /*#__PURE__*/ Schema.Literals(["staleTime", "http"])
 export type FreshnessMode = typeof FreshnessMode.Type

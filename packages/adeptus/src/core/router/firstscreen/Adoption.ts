@@ -29,7 +29,7 @@ export interface Adoption {
 /** The same rules apply to inline and streamed data. A codec can suspend.
  * Check ownership after every operation that can yield, and commit against
  * the version observed before decoding. A lost race is a cache miss. */
-export const make = Effect.fnUntraced(function*(store: StoreShape): Effect.fn.Return<Adoption> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape): Effect.fn.Return<Adoption> {
   const clock = yield* Clock.Clock
   const journal = yield* Effect.serviceOption(JournalWriter)
   const now = () => clock.currentTimeMillisUnsafe()

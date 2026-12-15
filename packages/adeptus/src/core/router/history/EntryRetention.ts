@@ -42,7 +42,7 @@ export interface EntryRetention {
   readonly fromEntry: (found: Found, url: URL, entryState: unknown) => Effect.Effect<Option.Option<Restored>>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const backend = yield* Navigation
   // The session the router draws data of now, the state, and how a resource is read.
   const { identity } = yield* Lifetimes
@@ -214,9 +214,9 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** What a route that persists keeps of its screen in its history entry. */
-export class EntryHistory extends Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}
+export class EntryHistory extends /*#__PURE__*/ Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}
 
-export const layer = Layer.effect(EntryHistory, make())
+export const layer = /*#__PURE__*/ Layer.effect(EntryHistory, make())
 
 /** An answer drawn, and written to the history entry after it: but a copy nobody may
  * keep (`no-store`) is taken away from the entry before its answer is drawn. */

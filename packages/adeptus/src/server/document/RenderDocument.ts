@@ -51,6 +51,7 @@ import type { DocumentScreen, Drawn, MountedViews, ResourceStates, RouteRegion }
 import { accessDenied, unlessInterrupted } from "../Request"
 import type { HandlerOptions } from "../HandlerOptions"
 import type { Rejected } from "../Actions"
+import type { BuiltPayload } from "./PublicJournal"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
@@ -156,7 +157,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     const clientOnly = (status: number, screen: ServerPayload["screen"], routeId: RouteId | null, initial: Option.Option<AppScreen>) => {
       // A refused form whose page the client would load answers with its form page.
       if (Option.isSome(rejected)) return Effect.succeed(done(rejected.value.fallback, Option.some({ routeId, reason: "a posted form" })))
-      const payload: ServerPayload = {
+      const payload: BuiltPayload = {
         href: url.pathname + url.search, status, screen, routeId, rendered: false, render, identity, entries: [], pending: [],
         ...(config !== undefined ? { config } : {}),
       }
@@ -380,9 +381,15 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         const reusable = yield* Effect.when(options.reusable, Effect.succeed(Option.isNone(personal) && late.length === 0))
         const now = yield* Clock.currentTimeMillis
         const entries = payload.entries.map(entry => publicEntry(entryAt(entry, now), disclosed))
+        // The status of the form the screen was drawn in answer to, for the client to go
+        // on showing once it hydrates. A screen that failed to load itself shows none.
+        const withAction = Option.match(Option.filter(rejected, () => screen._tag === "Ready"), {
+          onNone: () => ({}),
+          onSome: (posted) => ({ action: posted.shipped }),
+        })
         const withJournal = serverEvents !== undefined && serverEvents.length > 0 ? { journal: serverEvents } : {}
         return serializeDocument({
-          ...payload, ...withJournal, entries, rendered,
+          ...payload, ...withJournal, ...withAction, entries, rendered,
           ...(Option.contains(reusable, true) && { sentAt: now }),
           ...(rendered && initialData.length > 0 && { initialData }),
         })

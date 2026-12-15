@@ -21,7 +21,7 @@ interface LoaderObservations {
  * Each event goes to the span it happens in, as a span event (what a tracer exports),
  * and to the journal, if there is one, with that span's ids. Built once per router.
  */
-export class JournalWriter extends Context.Service<JournalWriter, {
+export class JournalWriter extends /*#__PURE__*/ Context.Service<JournalWriter, {
   readonly operations: Operations
   readonly write: (body: EventBody) => Effect.Effect<void>
   /** The number of the last event written: 0 before any. */
@@ -33,13 +33,13 @@ export class JournalWriter extends Context.Service<JournalWriter, {
 }>()("adeptus/journal/JournalWriter") {}
 
 /** Ambient hook provided by `ScreenDrawing.prepare` so lazy view slots can record `ModuleLoaded` without requiring `JournalWriter` in their type. */
-export const ModuleLoadedHook = Context.Reference<(route: RouteId, millis: number) => Effect.Effect<void>>(
+export const ModuleLoadedHook = /*#__PURE__*/ Context.Reference<(route: RouteId, millis: number) => Effect.Effect<void>>(
   "adeptus/journal/ModuleLoadedHook",
   { defaultValue: () => () => Effect.void },
 )
 
 /** Ambient hook provided by `ScreenDrawing.show` so render/transition layers can record `RenderPhaseRecorded` without coupling to `JournalWriter`. */
-export const RenderPhaseHook = Context.Reference<(phase: RenderPhase, label: string, millis: number) => Effect.Effect<void>>(
+export const RenderPhaseHook = /*#__PURE__*/ Context.Reference<(phase: RenderPhase, label: string, millis: number) => Effect.Effect<void>>(
   "adeptus/journal/RenderPhaseHook",
   { defaultValue: () => () => Effect.void },
 )
@@ -121,6 +121,6 @@ const make = (journal: RouterJournal) =>
     })
   })
 
-export const layer = Layer.effect(JournalWriter, Effect.gen(function*() {
+export const layer = /*#__PURE__*/ Layer.effect(JournalWriter, /*#__PURE__*/ Effect.gen(function*() {
   return yield* make(yield* RouterJournal)
 }))

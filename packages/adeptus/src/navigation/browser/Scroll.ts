@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect"
 import { ListenerInputs } from "./Inputs"
 
 /** A scroll position: the window's, or a container's. */
-const Position = Schema.Struct({ left: Schema.Number, top: Schema.Number })
+const Position = /*#__PURE__*/ Schema.Struct({ left: Schema.Number, top: Schema.Number })
 type Position = typeof Position.Type
 
 /** Where an entry was left: its window, and each container with a scroll of its own
@@ -21,7 +21,7 @@ const containersIn = (document: Document): ReadonlyArray<readonly [string, Eleme
   Array.from(document.querySelectorAll("[data-router-scroll]"), (element) => [element.getAttribute("data-router-scroll") ?? "", element] as const)
 
 /** Positions and dispose listeners belong to one active browser history listener. */
-export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globalThis.navigation, window: Window) {
+export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation: typeof globalThis.navigation, window: Window) {
   // Where each entry was left, by its key. Chromium's own restoration, called with
   // `event.scroll()` once the screen is drawn, put a list back where the page
   // left behind it had been scrolled, not where the list was left; this is the
@@ -90,6 +90,6 @@ export const positionsFor = Effect.fnUntraced(function*(navigation: typeof globa
 })
 
 /** Where each entry was left, and what puts it back once its screen is drawn. */
-export class ScrollPositions extends Context.Service<ScrollPositions, Effect.Success<ReturnType<typeof positionsFor>>>()("adeptus/navigation/browser/ScrollPositions") {}
+export class ScrollPositions extends /*#__PURE__*/ Context.Service<ScrollPositions, Effect.Success<ReturnType<typeof positionsFor>>>()("adeptus/navigation/browser/ScrollPositions") {}
 
-export const layer = Layer.effect(ScrollPositions, Effect.flatMap(ListenerInputs, ({ navigation, window }) => positionsFor(navigation, window)))
+export const layer = /*#__PURE__*/ Layer.effect(ScrollPositions, /*#__PURE__*/ Effect.flatMap(ListenerInputs, ({ navigation, window }) => positionsFor(navigation, window)))

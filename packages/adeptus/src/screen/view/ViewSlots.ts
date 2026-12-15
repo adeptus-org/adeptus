@@ -12,9 +12,9 @@ const isViewLike = (value: unknown): value is View<never> | Draw<never> =>
 
 const isLazy = (input: unknown): input is Lazy<unknown> => Predicate.isTagged(input, "LazyView")
 
-const reasonOf: (error: unknown) => string = Match.type<unknown>().pipe(
-  Match.when(Match.instanceOf(Error), (error) => error.message),
-  Match.orElse((error) => String(error)),
+const reasonOf: (error: unknown) => string = /*#__PURE__*/ Match.type<unknown>().pipe(
+  /*#__PURE__*/ Match.when(/*#__PURE__*/ Match.instanceOf(Error), (error) => error.message),
+  /*#__PURE__*/ Match.orElse((error) => String(error)),
 )
 
 /** A view given at once: here now, and loaded already. */

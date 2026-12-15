@@ -25,7 +25,7 @@ export interface ResourceReads {
   readonly retainedRead: (found: Found, url: URL, name: string, resource: Resource, keys: Set<string>) => Effect.Effect<ResourceRead>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const prepare = Effect.fnUntraced(function*(owner: Found, url: URL, name: string, resource: Resource, retained: Option.Option<Set<string>>) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
@@ -66,6 +66,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** How a resource of a mounted match is read. */
-export class ResourceReading extends Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
+export class ResourceReading extends /*#__PURE__*/ Context.Service<ResourceReading, ResourceReads>()("adeptus/router/ResourceReading") {}
 
-export const layer = Layer.effect(ResourceReading, make())
+export const layer = /*#__PURE__*/ Layer.effect(ResourceReading, make())

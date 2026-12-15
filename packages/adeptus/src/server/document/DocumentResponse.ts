@@ -34,7 +34,7 @@ export type Reply = Data.TaggedEnum<{
     readonly last: string
   }
 }>
-export const Reply = Data.taggedEnum<Reply>()
+export const Reply = /*#__PURE__*/ Data.taggedEnum<Reply>()
 
 export const done = (response: Response, personal: Option.Option<Personal> = Option.none()): Reply => Reply.Done({ response, personal })
 
@@ -47,7 +47,7 @@ interface StreamingDocument<E> {
 }
 
 /** The first screen now, and each entry still loading after it, in the same response. */
-export const streaming = Effect.fnUntraced(function*<E>({
+export const streaming = /*#__PURE__*/ Effect.fnUntraced(function*<E>({
   routeId, document, status, chunks, timeout,
 }: StreamingDocument<E>): Effect.fn.Return<Reply, never, Scope.Scope> {
   // Started now, in the request's scope: not when the client reads that far. Each is

@@ -18,7 +18,7 @@ export const claiming = (owner: object, schema?: Codec) => (entry: Entry): Entry
 
 /** Whether `owner` may claim an entry with `schema`: the same owner, or none yet whose
  * schema and value agree. A defect otherwise. */
-export const checkContract = Effect.fnUntraced(function*(name: string, entry: Entry, owner: object, schema?: Codec) {
+export const checkContract = /*#__PURE__*/ Effect.fnUntraced(function*(name: string, entry: Entry, owner: object, schema?: Codec) {
   if (entry.owner === owner) return
   if (entry.owner !== undefined || Option.exists(entry.schema, (registered) => registered.ast !== schema?.ast)) {
     return yield* Effect.die(contractMismatch(name))
@@ -29,7 +29,7 @@ export const checkContract = Effect.fnUntraced(function*(name: string, entry: En
   }
 })
 
-export const make = Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function*() {
   const entries = yield* SessionEntries
   const { state, used, peekEntry, entryNow, serially } = entries
 
@@ -67,6 +67,6 @@ export const make = Effect.gen(function*() {
 
 export type Contracts = Effect.Success<typeof make>
 
-export class SessionContracts extends Context.Service<SessionContracts, Contracts>()("adeptus/cache/SessionContracts") {}
+export class SessionContracts extends /*#__PURE__*/ Context.Service<SessionContracts, Contracts>()("adeptus/cache/SessionContracts") {}
 
-export const layer = Layer.effect(SessionContracts, make)
+export const layer = /*#__PURE__*/ Layer.effect(SessionContracts, make)

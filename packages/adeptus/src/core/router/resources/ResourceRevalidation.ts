@@ -45,7 +45,7 @@ export interface Revalidations {
   ) => Effect.Effect<Fiber.Fiber<void>>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const store = yield* fromPorts
   const { now, publishWith, behindScreen } = yield* ScreenState
   const { generation } = yield* Lifetimes
@@ -106,6 +106,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** A displayed answer read again, and delivered where it is still shown. */
-export class ResourceRevalidation extends Context.Service<ResourceRevalidation, Revalidations>()("adeptus/router/ResourceRevalidation") {}
+export class ResourceRevalidation extends /*#__PURE__*/ Context.Service<ResourceRevalidation, Revalidations>()("adeptus/router/ResourceRevalidation") {}
 
-export const layer = Layer.effect(ResourceRevalidation, make())
+export const layer = /*#__PURE__*/ Layer.effect(ResourceRevalidation, make())

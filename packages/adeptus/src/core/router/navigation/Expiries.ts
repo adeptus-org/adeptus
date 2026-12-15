@@ -35,7 +35,7 @@ interface Account {
   readonly listening: Option.Option<PubSub.Subscription<ExpiredBefore>>
 }
 
-const empty: Account = { received: new Map(), expired: new Set(), causes: [], listening: Option.none() }
+const empty: Account = { received: new Map(), expired: new Set(), causes: [], listening: /*#__PURE__*/ Option.none() }
 
 /** The account with a batch of keys made old taken in, judged for this branch. */
 const takenIn = (branch: ReadonlyArray<Found>, account: Account, events: ReadonlyArray<ExpiredBefore>): Account => {
@@ -52,7 +52,7 @@ const takenIn = (branch: ReadonlyArray<Found>, account: Account, events: Readonl
   }
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const heard = yield* ExpiriesHeard
   const { refreshBehind } = yield* Refreshing
   const { generation } = yield* Lifetimes
@@ -91,9 +91,9 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** What of each destination was made old while it was being decided. */
-export class DestinationExpiries extends Context.Service<DestinationExpiries, {
+export class DestinationExpiries extends /*#__PURE__*/ Context.Service<DestinationExpiries, {
   /** What of a destination's levels was made old while it was decided. */
   readonly forBranch: (branch: ReadonlyArray<Found>) => Effect.Effect<Expiries>
 }>()("adeptus/router/DestinationExpiries") {}
 
-export const layer = Layer.effect(DestinationExpiries, Effect.map(make(), (forBranch) => ({ forBranch })))
+export const layer = /*#__PURE__*/ Layer.effect(DestinationExpiries, /*#__PURE__*/ Effect.map(make(), (forBranch) => ({ forBranch })))

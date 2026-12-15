@@ -12,24 +12,24 @@ export const STATE_KEY = "adeptus"
  * value in it is encoded with its own route's schema, and decoded with it in turn.
  * `usableUntil` is when its response let it be drawn no more, by this device's clock
  * (`null`: as long as nothing replaces it). */
-export const Snapshot = Schema.Struct({
-  usableUntil: Schema.optional(Schema.NullOr(Schema.Number)),
+export const Snapshot = /*#__PURE__*/ Schema.Struct({
+  usableUntil: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.NullOr(Schema.Number)),
   value: Schema.Unknown,
 })
 
 export type Snapshot = typeof Snapshot.Type
 
-export const OwnState = Schema.Struct({
+export const OwnState = /*#__PURE__*/ Schema.Struct({
   /** The session it was written for: another session's is not read as its own. */
-  identity: Schema.optional(Schema.String),
+  identity: /*#__PURE__*/ Schema.optional(Schema.String),
   /** The loader's data, as the screen showed it under its key. */
-  data: Schema.optional(Schema.Struct({ href: Schema.String, key: DataKey, ...Snapshot.fields })),
-  resources: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ ...Snapshot.fields, key: Schema.optional(DataKey) }))),
+  data: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Struct({ href: Schema.String, key: DataKey, ...Snapshot.fields })),
+  resources: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Record(Schema.String, /*#__PURE__*/ Schema.Struct({ ...Snapshot.fields, key: /*#__PURE__*/ Schema.optional(DataKey) }))),
 })
 
 export type OwnState = typeof OwnState.Type
 
-export const EntryState = Schema.Struct({ [STATE_KEY]: OwnState })
+export const EntryState = /*#__PURE__*/ Schema.Struct({ [STATE_KEY]: OwnState })
 
 export const ownState = (entryState: unknown): OwnState =>
   Option.match(Schema.decodeUnknownOption(EntryState)(entryState), {

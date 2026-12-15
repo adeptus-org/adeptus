@@ -24,7 +24,7 @@ export interface RequestLifecycle {
   readonly armBackstop: (lifetime: Duration.Duration) => Effect.Effect<void>
 }
 
-export const make: Effect.Effect<RequestLifecycle> = Effect.gen(function*() {
+export const make: Effect.Effect<RequestLifecycle> = /*#__PURE__*/ Effect.gen(function*() {
   const scope = yield* Scope.make()
   const routerScope = yield* Scope.fork(scope)
   const loads = MutableRef.make<Effect.Effect<void>>(Effect.void)

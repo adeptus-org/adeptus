@@ -43,7 +43,7 @@ interface ActionRuntime<Tree extends AnyRoute> {
 
 /** Runs the actions sent from the screen: each authorized by its guards and run
  * with the services its Layers provide, its optimistic change shown and taken back if it fails. */
-export const make = Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*<Services, Rt extends AnyRoute, Layouts extends AnyRoute>(deps: {
   readonly tree: RouteTree<Rt, unknown, unknown, Layouts>
   /** Actions run with the services of their authorized branch. */
   readonly openAction: Effect.Success<ReturnType<typeof Branches.make<Services>>>["openAction"]

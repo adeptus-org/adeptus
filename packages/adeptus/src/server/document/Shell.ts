@@ -22,7 +22,7 @@ const HEAD = "<!--router-head-->"
 const NONCE = "__ROUTER_NONCE__"
 
 /** The document's HTML as a response sends it: up to the end of its body, and the rest. */
-export const DocumentParts = Schema.Struct({
+export const DocumentParts = /*#__PURE__*/ Schema.Struct({
   /** The document up to the end of its body: the view, the payload, the queue. */
   first: Schema.String,
   /** The end of the body, and of the document. */
@@ -31,8 +31,8 @@ export const DocumentParts = Schema.Struct({
 export type DocumentParts = typeof DocumentParts.Type
 
 /** A shell whose marks are not one `<!--router-view-->` followed by one `<!--router-tail-->`. */
-export class InvalidShell extends Schema.TaggedError<InvalidShell>()("InvalidShell", {
-  reason: Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
+export class InvalidShell extends /*#__PURE__*/ Schema.TaggedError<InvalidShell>()("InvalidShell", {
+  reason: /*#__PURE__*/ Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
 }) {
   override get message() {
     return `The SSR shell needs one ${VIEW} followed by one ${TAIL} (${this.reason})`
@@ -40,7 +40,7 @@ export class InvalidShell extends Schema.TaggedError<InvalidShell>()("InvalidShe
 }
 
 /** A marked shell, cut at its marks. */
-export const Marked = Schema.TaggedStruct("Marked", {
+export const Marked = /*#__PURE__*/ Schema.TaggedStruct("Marked", {
   /** Up to the view's mark. */
   before: Schema.String,
   /** From the view's mark to the tail's. */
@@ -85,7 +85,7 @@ export const withNonce = (shell: Shell, nonce: string): Shell => Match.valueTags
 })
 
 /** Where a server's render writes the documents it sends. */
-export class DocumentShell extends Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell") {
+export class DocumentShell extends /*#__PURE__*/ Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell") {
   /** The app's HTML with `<!--router-view-->` inside the outlet's element and
    * `<!--router-tail-->` before the end of the body. */
   static readonly layer = (template: string): Layer.Layer<DocumentShell, InvalidShell> =>

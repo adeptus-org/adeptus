@@ -42,7 +42,7 @@ export interface MountInspector {
 }
 
 /** The inspection the mounts drawn with these services are told by, if any. */
-export const Inspection = Context.Reference<MountInspector | undefined>("adeptus/dom/Inspection", {
+export const Inspection = /*#__PURE__*/ Context.Reference<MountInspector | undefined>("adeptus/dom/Inspection", {
   defaultValue: () => undefined,
 })
 

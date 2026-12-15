@@ -32,7 +32,7 @@ export interface Publication {
 export const terminal = (reason: Extract<ScreenReason, "not-found" | "invalid" | "failed">, screen: () => ScreenData): Effect.Effect<Publication> =>
   Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
@@ -146,6 +146,6 @@ export type Committing = (prepare: Effect.Effect<Publication>) => Commit
 export type Commits = (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => Committing
 
 /** How each navigation commits, for the decisions that end in one. */
-export class CommitSteps extends Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}
+export class CommitSteps extends /*#__PURE__*/ Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}
 
-export const layer = Layer.effect(CommitSteps, make())
+export const layer = /*#__PURE__*/ Layer.effect(CommitSteps, make())

@@ -22,7 +22,7 @@ type Refresh = Data.TaggedEnum<{
   AllExcept: { readonly except: ReadonlySet<string> }
   Keys: { readonly keys: ReadonlySet<string>; readonly force: boolean; readonly batch: Batch }
 }>
-export const Refresh = Data.taggedEnum<Refresh>()
+export const Refresh = /*#__PURE__*/ Data.taggedEnum<Refresh>()
 
 /** What is on screen, loaded again behind what it shows. */
 export interface Refreshes {
@@ -31,7 +31,7 @@ export interface Refreshes {
   readonly refreshBehind: (request: Refresh) => Effect.Effect<void>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
   const { read } = yield* KeyReads
@@ -87,6 +87,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** Loading again what is on screen, behind it: after a change, a save or a session. */
-export class Refreshing extends Context.Service<Refreshing, Refreshes>()("adeptus/router/Refreshing") {}
+export class Refreshing extends /*#__PURE__*/ Context.Service<Refreshing, Refreshes>()("adeptus/router/Refreshing") {}
 
-export const layer = Layer.effect(Refreshing, make())
+export const layer = /*#__PURE__*/ Layer.effect(Refreshing, make())

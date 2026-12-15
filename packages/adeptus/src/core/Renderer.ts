@@ -21,13 +21,13 @@ import type { Screen } from "./router/screen/State"
 /** Why a screen is shown. `first`: the first screen the router draws, which nothing
  * moved to. `navigation`: a navigation committed. `arrived`: the data of an
  * `immediate` commit came, and replaces its loading screen in place. */
-export const Cause = Schema.Literals(["first", "navigation", "arrived"])
+export const Cause = /*#__PURE__*/ Schema.Literals(["first", "navigation", "arrived"])
 export type Cause = typeof Cause.Type
 
 /** What a change of screen is, besides the screens: why. What a platform knows of
  * the navigation behind it (on the web, what was pressed) its renderer reads from
  * the platform's own services, never from the core. */
-export const ChangeInfo = Schema.Struct({
+export const ChangeInfo = /*#__PURE__*/ Schema.Struct({
   cause: Cause,
 })
 export type ChangeInfo = typeof ChangeInfo.Type
@@ -40,13 +40,13 @@ export interface Change extends ChangeInfo {
 }
 
 /** The state the page of a screen about to be drawn is in. */
-export const TargetState = Schema.Literals(["ready", "loading", "error"])
+export const TargetState = /*#__PURE__*/ Schema.Literals(["ready", "loading", "error"])
 export type TargetState = typeof TargetState.Type
 
 /** What a screen about to be drawn needs: its routes, the layouts outermost first and
  * the page last, and the state the page is drawn in. */
-export const Target = Schema.Struct({
-  routeIds: Schema.Array(RouteId),
+export const Target = /*#__PURE__*/ Schema.Struct({
+  routeIds: /*#__PURE__*/ Schema.Array(RouteId),
   state: TargetState,
 })
 export type Target = typeof Target.Type
@@ -57,7 +57,7 @@ export type Target = typeof Target.Type
  * `headless`. The service declares what a renderer does (Effects from the router's
  * changes, so a schema describes none of it), and `RendererShape` is derived from it.
  */
-export class Renderer extends Context.Service<Renderer, {
+export class Renderer extends /*#__PURE__*/ Context.Service<Renderer, {
   readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
   /**
    * Gets ready to draw a screen (loads the code of its views, say) before it is

@@ -14,7 +14,7 @@ import { type Built, requestHandlers } from "./ServerRouter"
 /** The shell a refused native form's page is drawn in: by default the request's
  * `DocumentShell`, if it has one. A host that reads its shell only when it is needed
  * gives that read instead. None: the refusal is answered with its form page. */
-export const RefusedFormShell = Context.Reference<Effect.Effect<Option.Option<Shell>>>("adeptus/server/RefusedFormShell", {
+export const RefusedFormShell = /*#__PURE__*/ Context.Reference<Effect.Effect<Option.Option<Shell>>>("adeptus/server/RefusedFormShell", {
   defaultValue: () => Effect.serviceOption(DocumentShell),
 })
 
@@ -33,7 +33,7 @@ export type RoutesOptions<Routes extends AnyRoute, CE, CR, B extends Bindings, Q
     readonly authorizeQuery?: Authorize<QA>
   }
 
-const notFound = HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } })
+const notFound = /*#__PURE__*/ HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } })
 
 /** A response made by the app's handlers, handed to the router as it is. */
 const passed = (response: Response) => HttpServerResponse.raw(response, { status: response.status })

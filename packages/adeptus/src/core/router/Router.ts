@@ -36,6 +36,7 @@ import * as Following from "./resources/Following"
 import * as KeysShown from "./resources/KeysShown"
 import * as ExpiredKeys from "./resources/ExpiredKeys"
 import * as Actions from "./actions/Actions"
+import * as Adopted from "./actions/Adopted"
 import * as Optimism from "./actions/Optimism"
 import * as PendingChanges from "./actions/PendingChanges"
 import * as Availability from "./reads/Availability"
@@ -115,36 +116,36 @@ interface Engine<R> {
  * pieces need no fibers to be made. What differs between routers (where it starts,
  * whose session, its config) is given to each build, between what reads the screen's
  * state and what that state reads. */
-const overState = Owners.layer.pipe(
-  Layer.provideMerge(Availability.layer),
-  Layer.provideMerge(EntryRetention.layer),
+const overState = /*#__PURE__*/ Owners.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Availability.layer),
+  /*#__PURE__*/ Layer.provideMerge(EntryRetention.layer),
 )
-const underState = ScreenNames.layer.pipe(
-  Layer.provideMerge(Shipped.layer),
-  Layer.provideMerge(ResourceReads.layer),
-  Layer.provideMerge(PendingChanges.layer),
-  Layer.provideMerge(Operations.layer),
-  Layer.provideMerge(JournalWriter.layer),
-  Layer.provideMerge(Providers.layer),
+const underState = /*#__PURE__*/ ScreenNames.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Shipped.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceReads.layer),
+  /*#__PURE__*/ Layer.provideMerge(PendingChanges.layer),
+  /*#__PURE__*/ Layer.provideMerge(Operations.layer),
+  /*#__PURE__*/ Layer.provideMerge(JournalWriter.layer),
+  /*#__PURE__*/ Layer.provideMerge(Providers.layer),
 )
 
 /** The pieces over the engine and the router's branches, composed once the same way.
  * A server's render runs no action: what only actions read (`Runs`) is built with them. */
-const piecesLayer = Navigations.layer.pipe(
-  Layer.provideMerge(ExpiredKeys.layer),
-  Layer.provideMerge(Optimism.layer),
-  Layer.provideMerge(Following.layer),
-  Layer.provideMerge(KeysShown.layer),
-  Layer.provideMerge(Refresh.layer),
-  Layer.provideMerge(ResourceRevalidation.layer),
-  Layer.provideMerge(Resources.layer),
-  Layer.provideMerge(ResourceStart.layer),
-  Layer.provideMerge(Refreshes.layer),
-  Layer.provideMerge(ResourceSources.layer),
-  Layer.provideMerge(Loads.layer),
+const piecesLayer = /*#__PURE__*/ Navigations.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(ExpiredKeys.layer),
+  /*#__PURE__*/ Layer.provideMerge(Optimism.layer),
+  /*#__PURE__*/ Layer.provideMerge(Following.layer),
+  /*#__PURE__*/ Layer.provideMerge(KeysShown.layer),
+  /*#__PURE__*/ Layer.provideMerge(Refresh.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceRevalidation.layer),
+  /*#__PURE__*/ Layer.provideMerge(Resources.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceStart.layer),
+  /*#__PURE__*/ Layer.provideMerge(Refreshes.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceSources.layer),
+  /*#__PURE__*/ Layer.provideMerge(Loads.layer),
 )
 
-const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
+const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
   start: Config.Startup,
@@ -204,7 +205,10 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
     ? Option.none()
     : Option.some(yield* Layer.build(Runs.layer).pipe(
       Effect.provide(pieces),
-      Effect.flatMap((runs) => Actions.make({ tree, openAction: branches.openAction }).pipe(Effect.provide(Context.merge(pieces, runs)))),
+      Effect.flatMap((runs) => Effect.map(
+        Actions.make({ tree, openAction: branches.openAction }).pipe(Effect.provide(Context.merge(pieces, runs))),
+        (made) => ({ ...made, runs }),
+      )),
     ))
 
   // The first screen of the document is numbered before anything can be heard: a
@@ -237,6 +241,12 @@ const makeEngine = Effect.fn("Router.make")(function*<Rt extends AnyRoute, Servi
   const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), client => client.hydrate)
   for (const payload of Option.toArray(hydrate)) {
     yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
+    // A form the server did not save, told before the first screen is drawn: its page
+    // shows it from the start.
+    const told = Option.all({ chain: initial, shipped: Option.fromUndefinedOr(payload.action), running: actions })
+    for (const { chain, shipped, running } of Option.toArray(told)) {
+      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(Context.merge(pieces, running.runs)))
+    }
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
   yield* Sessions.make(timing, firstId).pipe(Effect.provide(pieces))
@@ -376,7 +386,7 @@ export const Service = <Self>() =>
   const Base = Context.Service<Self, RouterOf<Rt, Services, Reads, Layouts>>()(id)
   return class extends Base {
     static readonly tree = tree
-    static readonly layer = Layer.effect(Base, make({ routes: tree }))
+    static readonly layer = /*#__PURE__*/ Layer.effect(Base, make({ routes: tree }))
   }
 }
 

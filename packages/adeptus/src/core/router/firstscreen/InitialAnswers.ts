@@ -49,7 +49,7 @@ export interface InitialAnswers {
 }
 
 /** Decisions shared by layouts and page until the first navigation finishes. */
-export const make = Effect.fnUntraced(function*(store: StoreShape, adoption: Adoption): Effect.fn.Return<InitialAnswers> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape, adoption: Adoption): Effect.fn.Return<InitialAnswers> {
   const clock = yield* Clock.Clock
   // What was decided of each key a render shipped: the first to ask decides (put it,
   // record its failure, take its `no-store` value, or refuse it), and every other

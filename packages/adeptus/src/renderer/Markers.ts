@@ -8,15 +8,15 @@ import type { RouteId } from "../core/Ids"
  */
 
 /** One HTTP render, told apart from any other: what a late entry and a patch name. */
-export const RenderId = Schema.NonEmptyString.pipe(Schema.brand("RenderId"))
+export const RenderId = /*#__PURE__*/ Schema.NonEmptyString.pipe(/*#__PURE__*/ Schema.brand("RenderId"))
 export type RenderId = typeof RenderId.Type
 
 /** Where a view stands in a screen: a layout, the page's frame, or the page. */
-export const ViewKind = Schema.Literals(["layout", "frame", "page"])
+export const ViewKind = /*#__PURE__*/ Schema.Literals(["layout", "frame", "page"])
 export type ViewKind = typeof ViewKind.Type
 
 /** A view's place within a render: its kind and its route's id, encoded (`page:detail`). */
-export const ViewScope = Schema.TemplateLiteral([ViewKind, ":", Schema.String]).pipe(Schema.brand("ViewScope"))
+export const ViewScope = /*#__PURE__*/ Schema.TemplateLiteral([ViewKind, ":", Schema.String]).pipe(/*#__PURE__*/ Schema.brand("ViewScope"))
 export type ViewScope = typeof ViewScope.Type
 
 /** The scope of a route's view of that kind; a screen of no route (not found) has an empty id. */
@@ -24,17 +24,17 @@ export const viewScope = (kind: ViewKind, routeId: Option.Option<RouteId>): View
   ViewScope.make(`${kind}:${encodeURIComponent(Option.getOrElse(routeId, () => ""))}`)
 
 /** A resource's region within a render: unique in it, chosen by the renderer. */
-export const RegionId = Schema.String.pipe(Schema.brand("RegionId"))
+export const RegionId = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("RegionId"))
 export type RegionId = typeof RegionId.Type
 
 /** How far a resource has come, as a region shows it. */
-export const RegionState = Schema.Literals(["Loading", "Ready", "Failed"])
+export const RegionState = /*#__PURE__*/ Schema.Literals(["Loading", "Ready", "Failed"])
 export type RegionState = typeof RegionState.Type
 
 /** The DOM outlet and the HTML writer look for the same attribute, in document order. */
 export const slotAttributes = { outlet: "data-router-outlet", frame: "data-router-slot" } as const
 export type Slots = { readonly [K in keyof typeof slotAttributes]: Option.Option<string> }
-export const noSlots: Slots = { outlet: Option.none(), frame: Option.none() }
+export const noSlots: Slots = { outlet: /*#__PURE__*/ Option.none(), frame: /*#__PURE__*/ Option.none() }
 
 /** Internal mount context. Only the first marker requested by the enclosing
  * layout or frame owns another mounted view. */

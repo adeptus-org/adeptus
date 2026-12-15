@@ -39,7 +39,7 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
 
 /** The store over the cache and the loads provided: how the router reads. */
 export const fromPorts: Effect.Effect<StoreShape, never, Cache | Loads.Loads> =
-  Effect.map(Effect.all([Cache, Loads.Loads]), ([cache, loads]) => over(cache, loads))
+  /*#__PURE__*/ Effect.map(/*#__PURE__*/ Effect.all([Cache, Loads.Loads]), ([cache, loads]) => over(cache, loads))
 
 /** A store as the cache and the loads it is made of, and as itself. */
 export const context = (store: StoreShape): Context.Context<Cache | Loads.Loads | Store> =>
@@ -51,7 +51,7 @@ export const provide = (store: StoreShape) =>
   Effect.provide(effect, context(store))
 
 /** The store over the cache and the loads provided, as a Layer. */
-export const layer: Layer.Layer<Store, never, Ports> = Layer.effect(Store, fromPorts)
+export const layer: Layer.Layer<Store, never, Ports> = /*#__PURE__*/ Layer.effect(Store, fromPorts)
 
 /** The ports a router reads through: the cache given, and the loads in flight the
  * framework adds under it (a cache that coordinates with them, `@adeptus/core/cache`'s,

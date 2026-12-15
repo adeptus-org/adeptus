@@ -5,7 +5,7 @@ import { Redirect, type RedirectStatus } from "./Redirect"
 import type { Values } from "./Schemas"
 import type { MountedRoute } from "./Shapes"
 
-const BranchPhase = Schema.Literals(["guard", "provides"])
+const BranchPhase = /*#__PURE__*/ Schema.Literals(["guard", "provides"])
 type BranchPhase = typeof BranchPhase.Type
 
 /** Opening a branch yields the assembled Context, a redirect, or a refusal
@@ -60,7 +60,7 @@ export const buildLevel = <Services>(
 
 /** SSR and direct submissions each own a new request scope. The renderer
  * passes these contexts to its first screen, avoiding a second acquisition. */
-export const openRequestBranch = Effect.fn("Route.openRequestBranch")(function*<Services>(
+export const openRequestBranch = /*#__PURE__*/ Effect.fn("Route.openRequestBranch")(function*<Services>(
   branch: ReadonlyArray<BranchMatch>,
   url: URL,
   start: Context.Context<Services>,

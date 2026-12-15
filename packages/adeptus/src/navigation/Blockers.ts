@@ -30,7 +30,7 @@ export const passesBlockers = (info: RouterInfo): boolean =>
 export const refuses = (blocker: Blocker, attempt: NavigationAttempt): boolean =>
   Result.getOrElse(Result.try(() => blocker(attempt)), () => true)
 
-export const make: Effect.Effect<Blockers> = Effect.map(Ref.make<ReadonlyArray<Registered>>([]), (registered) => ({
+export const make: Effect.Effect<Blockers> = /*#__PURE__*/ Effect.map(/*#__PURE__*/ Ref.make<ReadonlyArray<Registered>>([]), (registered) => ({
   register: (blocker, held) =>
     Effect.andThen(
       Effect.acquireRelease(

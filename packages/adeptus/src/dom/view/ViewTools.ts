@@ -16,7 +16,7 @@ import type { Listeners, Watch } from "./ViewListeners"
 import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 
 /** What each view is handed: the router's tools, with the document of `Dom`. */
-export const toolsFor = Effect.fnUntraced(function*<Rt extends AnyRoute>(
+export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends AnyRoute>(
   router: Pick<Router<Rt>, "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store"> & {
     readonly services: Context.Context<RouterStatus>
   },

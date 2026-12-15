@@ -16,7 +16,7 @@ export interface VitestCodegenOptions {
   readonly settleMillis?: number | undefined
 }
 
-const encodeRecording = Schema.encodeSync(Schema.toCodecJson(Recording))
+const encodeRecording = /*#__PURE__*/ Schema.encodeSync(/*#__PURE__*/ Schema.toCodecJson(Recording))
 
 /**
  * Turns a recorded browser session into a standalone, deterministic Vitest regression test
@@ -44,7 +44,7 @@ import { ${appExport} } from ${JSON.stringify(appImport)}
 
 const recordedJson = ${encoded} as const
 
-const recording = Schema.decodeUnknownSync(Schema.toCodecJson(Replay.Recording))(recordedJson)
+const recording = /*#__PURE__*/ Schema.decodeUnknownSync(Schema.toCodecJson(Replay.Recording))(recordedJson)
 
 const formOf = (intent: string, fields: Readonly<Record<string, string>>): FormData => {
   const data = new FormData()

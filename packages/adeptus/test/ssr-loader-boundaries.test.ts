@@ -83,7 +83,7 @@ it("keeps app values, private keys, service names and trace fields out of an SSR
     ],
   })
   expect(text).not.toContain(secret)
-  const events = decode(text).journal ?? []
+  const events = Journal.decodeShipped(decode(text).journal ?? [])
   const start = events.find(e => e._tag === "LoaderStarted")
   expect(start?.operationId).toEqual(expect.any(String))
   expect(start?.parentIds).toHaveLength(1)
@@ -139,6 +139,7 @@ it("checks once before a server load and reuses the decision without reporting a
   const payload = decode(payloadText(await response.text()))
   expect(payload.screen).toBe("Ready")
   expect(order).toEqual(["check", "load"])
-  expect(payload.journal?.filter(event => event._tag === "GuardEvaluated")).toMatchObject([{ route: "checked", outcome: "reused" }])
-  expect(payload.journal?.some(event => event._tag === "ScopeChanged")).toBe(false)
+  const events = Journal.decodeShipped(payload.journal ?? [])
+  expect(events.filter(event => event._tag === "GuardEvaluated")).toMatchObject([{ route: "checked", outcome: "reused" }])
+  expect(events.some(event => event._tag === "ScopeChanged")).toBe(false)
 })

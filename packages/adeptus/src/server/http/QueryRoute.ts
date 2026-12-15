@@ -10,7 +10,7 @@ const problem = (status: number, message: string, headers?: Record<string, strin
   HttpServerResponse.text(message, { status, headers: { "cache-control": "no-store", ...headers } })
 
 // A signal aborted before handler startup can precede the host's listener.
-const clientAbort = Effect.failCauseSync(() => Cause.annotate(Cause.interrupt(), HttpServerError.ClientAbort.annotation))
+const clientAbort = /*#__PURE__*/ Effect.failCauseSync(() => Cause.annotate(Cause.interrupt(), HttpServerError.ClientAbort.annotation))
 
 type RequestNeeds<R> = HttpRouter.Request.From<"Requires", Exclude<R, Ports | HttpRouter.Provided>>
 

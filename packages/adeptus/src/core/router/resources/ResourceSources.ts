@@ -39,7 +39,7 @@ export interface Sources {
   readonly streamed: (name: string, read: ResourceRead, wait: Effect.Effect<Arrival>) => Effect.Effect<Arrival>
 }
 
-export const make = Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const clock = yield* Clock.Clock
   const { now } = yield* ScreenState
   const { readKey } = yield* KeyReads
@@ -69,6 +69,6 @@ export const make = Effect.fnUntraced(function*() {
 })
 
 /** Where a resource's answer comes from besides the store. */
-export class ResourceSources extends Context.Service<ResourceSources, Sources>()("adeptus/router/ResourceSources") {}
+export class ResourceSources extends /*#__PURE__*/ Context.Service<ResourceSources, Sources>()("adeptus/router/ResourceSources") {}
 
-export const layer = Layer.effect(ResourceSources, make())
+export const layer = /*#__PURE__*/ Layer.effect(ResourceSources, make())

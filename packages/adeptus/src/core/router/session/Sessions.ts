@@ -16,7 +16,7 @@ import { ScreenNames } from "../screen/ScreenNames"
 
 /** Follows the app's session: another one ends the work of the one before at once and
  * decides the screen again for the new one. */
-export const make = Effect.fnUntraced(function*(timing: Timing, firstId: NavigationId) {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function*(timing: Timing, firstId: NavigationId) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope

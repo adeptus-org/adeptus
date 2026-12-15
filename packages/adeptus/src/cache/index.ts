@@ -54,7 +54,7 @@ export const memoryWith = (options: { readonly idleTime: Duration.Input }): Laye
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
  * let go of once nothing has used it for five minutes. */
-export const memory: Layer.Layer<Cache, never, Loads.Loads> = memoryWith({ idleTime: Duration.millis(IDLE_MILLIS) })
+export const memory: Layer.Layer<Cache, never, Loads.Loads> = memoryWith({ idleTime: /*#__PURE__*/ Duration.millis(IDLE_MILLIS) })
 
 /** A window's own tab storage: outlives a reload, not the tab. */
 export const sessionStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.Loads> =>
@@ -75,7 +75,7 @@ export const localStorage: Layer.Layer<Cache, never, Loads.Loads> =
 /** A store over a memory cache of its own, and loads of its own, over the
  * `KeyValueStore` provided: what a program that reads the store directly builds. */
 export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence> =
-  Effect.gen(function*() {
+  /*#__PURE__*/ Effect.gen(function*() {
     const loads = yield* Loads.make
     const cache = yield* Memory.make(() => loads.current(), stored)
     return Store.over(cache, loads)

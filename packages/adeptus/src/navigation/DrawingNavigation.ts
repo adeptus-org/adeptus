@@ -9,7 +9,7 @@ export interface Drawing {
   readonly source: Element | null
   readonly drawnByBrowser: boolean
 }
-export const DrawingNavigation = Context.Reference<Option.Option<Drawing>>("adeptus/DrawingNavigation", {
+export const DrawingNavigation = /*#__PURE__*/ Context.Reference<Option.Option<Drawing>>("adeptus/DrawingNavigation", {
   defaultValue: () => Option.none(),
 })
 
