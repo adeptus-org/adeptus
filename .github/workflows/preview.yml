@@ -1,0 +1,54 @@
+name: Preview packages
+# Installable builds of @adeptus/core, @adeptus/ui and @adeptus/devtools on pkg.pr.new,
+# without publishing to npm: one for each pull request from this repository, updated by
+# every push, and one for each commit on main. The bot's comment on the pull request
+# gives the install commands, for example:
+#
+#   npm i https://pkg.pr.new/@adeptus/core@<pr-number-or-sha>
+#
+# Publishing needs the pkg.pr.new GitHub App installed on the repository. Pull requests
+# from forks get no preview: their code would be published under this repository's name.
+on:
+  pull_request:
+    paths:
+      - packages/adeptus/**
+      - packages/adeptus-ui/**
+      - packages/adeptus-devtools/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/preview.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/adeptus/**
+      - packages/adeptus-ui/**
+      - packages/adeptus-devtools/**
+      - package.json
+      - package-lock.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  publish:
+    name: Publish to pkg.pr.new
+    if: github.repository == 'adeptus-org/adeptus' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      # Building the framework is the workspace's prepare script.
+      - run: npm ci
+      # One call for every package: pkg.pr.new rewrites the siblings' peer ranges
+      # (--peerDeps) to the preview URLs, so they install together.
+      - run: npm exec -- pkg-pr-new publish --peerDeps --compact ./packages/adeptus ./packages/adeptus-ui ./packages/adeptus-devtools
