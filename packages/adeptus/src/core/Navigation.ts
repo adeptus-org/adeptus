@@ -7,17 +7,32 @@ import { Context, Effect, Match, Option, Schema, Scope } from "effect"
  * (`navigation/Memory`), for tests and a server.
  */
 
+/** How a navigation moves the history: to a new entry (`push`), in place of the
+ * current one (`replace`), to the same entry again (`reload`), or to another entry
+ * of it (`traverse`: Back and Forward).
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const NavigationKind = /*#__PURE__*/ Schema.Literals(["push", "replace", "reload", "traverse"])
 export type NavigationKind = typeof NavigationKind.Type
 
 /** Which entry of the history is the current one: a new one for every push and
  * every replace, even at the same address. The history mints it; the router only
- * compares it. */
+ * compares it.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const EntryId = /*#__PURE__*/ Schema.String.pipe(/*#__PURE__*/ Schema.brand("EntryId"))
 export type EntryId = typeof EntryId.Type
 
 /** What the router puts in each navigation it starts, and reads back from it. Read
- * back from a history any code may write to, it is decoded. */
+ * back from a history any code may write to, it is decoded.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const RouterInfo = /*#__PURE__*/ Schema.Struct({
   /** The navigation started by `router.navigate`, so that its result can be told. */
   token: /*#__PURE__*/ Schema.optional(Schema.String),
@@ -32,7 +47,11 @@ export const RouterInfo = /*#__PURE__*/ Schema.Struct({
 })
 export type RouterInfo = typeof RouterInfo.Type
 
-/** A navigation the router is asked to decide. */
+/** A navigation the router is asked to decide.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const NavigationRequest = /*#__PURE__*/ Schema.Struct({
   url: /*#__PURE__*/ Schema.instanceOf(URL),
   kind: NavigationKind,
@@ -53,15 +72,28 @@ export const NavigationRequest = /*#__PURE__*/ Schema.Struct({
 })
 export type NavigationRequest = typeof NavigationRequest.Type
 
-/** What the router decided. `Cancel` is data; `Commit` carries the Effect that draws
- * the screen, and `Redirect` the one that navigates anew, which no schema describes, so
- * the union stays a type. */
+/** The router's decision to cancel a navigation: the URL and the history stay as they
+ * are. The one decision that is data (`Decision`).
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const Cancel = /*#__PURE__*/ Schema.TaggedStruct("Cancel", {})
 /** Only a render can say whether it kept the mounted screen. Another
- * navigation can publish between the decision and the history's commit. */
+ * navigation can publish between the decision and the history's commit.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const CommitOutcome = /*#__PURE__*/ Schema.Literals(["reused", "replaced", "superseded"])
 export type CommitOutcome = typeof CommitOutcome.Type
 
+/** The router's decision to commit a navigation: the history moves its URL and runs
+ * `render`, which draws the screen and says what became of the one mounted.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface Commit {
   readonly _tag: "Commit"
   readonly render: Effect.Effect<CommitOutcome>
@@ -75,6 +107,9 @@ export interface Commit {
  * is the way every history has: the navigation to `to` made anew, in place of this one,
  * which is then as good as cancelled. A history that can carry the redirect out inside
  * the navigation it holds does that instead.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export interface Redirect {
   readonly _tag: "Redirect"
@@ -86,16 +121,36 @@ export interface Redirect {
    * place meanwhile. Run apart from the decision that gave it, which it would stop. */
   readonly again: Effect.Effect<void>
 }
+/** What the router decided of a navigation: `Commit`, `Cancel` or `Redirect`. `Cancel`
+ * is data; `Commit` carries the Effect that draws the screen, and `Redirect` the one
+ * that navigates anew, which no schema describes, so the union stays a type.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export type Decision = Commit | typeof Cancel.Type | Redirect
 
+/** Whether a decision commits the navigation.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const isCommit = (decision: Decision): decision is Commit => decision._tag === "Commit"
 
 /** What a decision that no navigation of the history holds goes on to, when it
- * redirects: the navigation to where it leads, made anew. */
+ * redirects: the navigation to where it leads, made anew.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const redirectedAnew = (decision: Decision): Effect.Effect<void> =>
   Match.value(decision).pipe(Match.tag("Redirect", (redirect) => redirect.again), Match.orElse(() => Effect.void))
 
-/** What a decision the history will never commit is told: a Commit's `abandon`. */
+/** What a decision the history will never commit is told: a Commit's `abandon`.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const abandoned = (decision: Decision): Effect.Effect<void> =>
   Match.value(decision).pipe(
     Match.tag("Commit", (commit) => commit.abandon),
@@ -114,7 +169,7 @@ export const abandoned = (decision: Decision): Effect.Effect<void> =>
  *   only the browser's own prompt can stop it.
  *
  * @since 0.2.0
- * @category navigation
+ * @category Navigation
  */
 export const NavigationAttempt = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Navigate", { url: /*#__PURE__*/ Schema.instanceOf(URL), kind: NavigationKind, document: Schema.Boolean }),
@@ -124,7 +179,7 @@ export const NavigationAttempt = /*#__PURE__*/ Schema.Union([
  * A navigation a blocker is asked about: `Navigate` or `Unload`.
  *
  * @since 0.2.0
- * @category navigation
+ * @category Navigation
  */
 export type NavigationAttempt = typeof NavigationAttempt.Type
 
@@ -133,14 +188,24 @@ export type NavigationAttempt = typeof NavigationAttempt.Type
  * navigation starts. A blocker that throws refuses it.
  *
  * @since 0.2.0
- * @category navigation
+ * @category Navigation
  */
 export type Blocker = (attempt: NavigationAttempt) => boolean
 
 /** The navigation did not go on: its data failed at its origin, a newer one replaced
- * it, or the history refused it. */
+ * it, or the history refused it.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export class NavigationCancelled extends /*#__PURE__*/ Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
 
+/** What the router gives the history it listens to (`listen`): which addresses it
+ * answers for, how it decides a navigation, and how it runs a form's action.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface NavigationHandler {
   /** Whether the router answers for this address. Others are left to the history. */
   readonly claims: (url: URL) => boolean
@@ -155,7 +220,11 @@ export interface NavigationHandler {
 }
 
 /** What a navigation started with `navigate` comes to: done once its entry is the
- * current one, failed if it never is. */
+ * current one, failed if it never is.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface Started {
   readonly committed: Effect.Effect<void, NavigationCancelled>
 }
@@ -163,6 +232,9 @@ export interface Started {
 /**
  * The history, as an Effect service: the tag declares what it does, and
  * `NavigationShape` is derived from it.
+ *
+ * @since 0.1.0
+ * @category Navigation
  */
 export class Navigation extends /*#__PURE__*/ Context.Service<Navigation, {
   readonly currentUrl: () => URL
@@ -192,8 +264,18 @@ export class Navigation extends /*#__PURE__*/ Context.Service<Navigation, {
   readonly blocks: (attempt: NavigationAttempt) => boolean
 }>()("adeptus/Navigation") {}
 
-/** What the history does: the service's own shape, derived from its tag. */
+/** What the history does: the service's own shape, derived from its tag.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export type NavigationShape = Navigation["Service"]
 
+/** Whether a move from `from` to `to` changes only the fragment: the same origin,
+ * path and query, and another hash.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const changesFragment = (from: URL, to: URL): boolean =>
   from.origin === to.origin && from.pathname === to.pathname && from.search === to.search && from.hash !== to.hash

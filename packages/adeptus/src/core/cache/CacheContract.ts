@@ -14,7 +14,11 @@ export const cacheOwner: unique symbol = Symbol("adeptus/cache/owner")
 export const cacheFailureOwner: unique symbol = Symbol("adeptus/cache/failureOwner")
 
 /** A key's version: a count and a random part, one per write, so two tabs that read
- * the same count still write different versions. "" when none was written. */
+ * the same count still write different versions. "" when none was written.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const VersionToken = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^(?:\d+\.[0-9a-z-]+)?$/))
 export type VersionToken = typeof VersionToken.Type
 /** A version token read as its parts: how many writes it counts, and the random
@@ -25,7 +29,11 @@ export const CountedVersion = VersionToken.pipe(
 
 /** Where a read found its value. `network`: loaded for this read. `cache`: fresh in
  * memory. `stale-cache`: in memory past its time. `stored`: from the store, after a
- * reload or in another tab. The last two are loaded again behind what they show. */
+ * reload or in another tab. The last two are loaded again behind what they show.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const CacheSource = /*#__PURE__*/ Schema.Literals(["network", "cache", "stale-cache", "stored"])
 export type CacheSource = typeof CacheSource.Type
 
@@ -40,17 +48,29 @@ const FreshFor = /*#__PURE__*/ Schema.NullOr(Schema.Finite).pipe(
 
 /** How much longer a value is fresh, and may be drawn at all (`null`: as long as
  * nothing replaces it), in milliseconds from when it is told: relative, so two
- * machines' clocks never have to agree. */
+ * machines' clocks never have to agree.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const Lifetime = /*#__PURE__*/ Schema.Struct({
   freshFor: FreshFor,
   usableFor: /*#__PURE__*/ Schema.NullOr(Schema.Finite),
 })
 export type Lifetime = typeof Lifetime.Type
 
-/** No time left: what is told of a value nobody may reuse. */
+/** No time left: what is told of a value nobody may reuse.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const spent: Lifetime = { freshFor: 0, usableFor: 0 }
 
-/** The time a lifetime told at `at` has left at `now`, by one clock. */
+/** The time a lifetime told at `at` has left at `now`, by one clock.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifetime => {
   const passed = Math.max(0, now - at)
   return {
@@ -59,6 +79,13 @@ export const remainingAt = (lifetime: Lifetime, at: number, now: number): Lifeti
   }
 }
 
+/** What a read of the cache answers: the value, where it was found, its version,
+ * whether it is kept and may be stored, how long it may be reused from `at`, and the
+ * keys it was built from.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const CacheRead = /*#__PURE__*/ Schema.Struct({
   data: Schema.Unknown,
   source: CacheSource,
@@ -87,9 +114,18 @@ export type CacheRead = typeof CacheRead.Type
 export const inputsOfRead = (answer: Pick<CacheRead, "inputs" | "builtFrom">): ReadonlyArray<string> =>
   answer.inputs ?? answer.builtFrom
 
+/** Any schema a cached value is decoded and encoded with, its types erased.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export type Codec = Schema.Codec<unknown, unknown>
 
-/** A committed value's version and absolute reuse deadline on this device. */
+/** A committed value's version and absolute reuse deadline on this device.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const SnapshotStamp = /*#__PURE__*/ Schema.Struct({
   version: VersionToken,
   usableUntil: /*#__PURE__*/ Schema.NullOr(Schema.Number),
@@ -98,14 +134,22 @@ export const SnapshotStamp = /*#__PURE__*/ Schema.Struct({
 export type SnapshotStamp = typeof SnapshotStamp.Type
 
 /** How a read goes, as data: how long what it holds is fresh, and whether to load
- * anyway. */
+ * anyway.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export const ReadTiming = /*#__PURE__*/ Schema.Struct({
   staleMillis: Schema.Number,
   force: Schema.Boolean,
 })
 export type ReadTiming = typeof ReadTiming.Type
 
-/** A shared load failed and the reader has no schema proving that failure is its own. */
+/** A shared load failed and the reader has no schema proving that failure is its own.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export class IncompatibleLoadFailure extends /*#__PURE__*/ Schema.TaggedError<IncompatibleLoadFailure>()("IncompatibleLoadFailure", { key: DataKey }) {}
 
 /** A load a read started with its own services, as the read sees it. */
@@ -118,7 +162,11 @@ export interface LentLoad {
 }
 
 /** A read: its timing, and what it runs (the load, and what is asked of it once it
- * ends), which are Effects and functions, not data. */
+ * ends), which are Effects and functions, not data.
+ *
+ * @since 0.1.0
+ * @category Cache
+ */
 export interface ReadOptions extends ReadTiming {
   readonly [cacheOwner]?: object | undefined
   /** Plain route loaders have no error schema. Their own failure has their route's type. */

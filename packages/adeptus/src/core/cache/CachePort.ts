@@ -12,7 +12,7 @@ import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from ".
  * written at, with the time it has left and what it was built from.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface Landed {
   /** Observed inputs of this exact read, when known beyond its direct dependencies. */
@@ -34,7 +34,7 @@ export interface Landed {
  * said of its timing.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface Landing {
   readonly data: unknown
@@ -51,7 +51,7 @@ export interface Landing {
  * so a read never writes into the session that comes after it.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheSession {
   /** What the cache answers without loading, after claiming the reader's contract.
@@ -78,7 +78,7 @@ export interface CacheSession {
  * Read-only snapshot of a single cache entry for devtools and diagnostics.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheEntrySnapshot {
   readonly key: string
@@ -96,7 +96,7 @@ export interface CacheEntrySnapshot {
  * contract a value is read back with.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheReads {
   readonly current: () => CacheSession
@@ -115,7 +115,7 @@ export interface CacheReads {
  * What changes what it holds: the app's own writes, expiry, and a move to another session.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheWrites {
   readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
@@ -129,7 +129,7 @@ export interface CacheWrites {
  * value, and answers the network gave elsewhere.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheHydration {
   readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
@@ -141,7 +141,7 @@ export interface CacheHydration {
  * What follows it: the keys made old or changed, and what a screen keeps visible.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CacheEvents {
   readonly expirations: Effect.Effect<PubSub.Subscription<ExpiryBatch>, never, Scope.Scope>
@@ -153,7 +153,7 @@ export interface CacheEvents {
  * implements all of them; code that needs one face is typed by that face alone.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export interface CachePort extends CacheReads, CacheWrites, CacheHydration, CacheEvents {}
 
@@ -161,7 +161,7 @@ export interface CachePort extends CacheReads, CacheWrites, CacheHydration, Cach
  * The router's cache: the service an adapter implements and the store reads through.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export class Cache extends /*#__PURE__*/ Context.Service<Cache, CachePort>()("adeptus/Cache") {}
 
@@ -169,6 +169,6 @@ export class Cache extends /*#__PURE__*/ Context.Service<Cache, CachePort>()("ad
  * What a cache adapter implements: the `Cache` service's shape.
  *
  * @since 0.2.0
- * @category cache
+ * @category Cache
  */
 export type CacheShape = Cache["Service"]

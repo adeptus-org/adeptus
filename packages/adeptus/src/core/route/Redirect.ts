@@ -13,7 +13,11 @@ export type RedirectStatus = typeof RedirectStatus.Type
 
 /** A guard's way out to another address: `Route.redirect("/login")`. A load of its own
  * may take it too, once it has read what decides it. Not an error of the route's: the
- * router follows it, never shows it. */
+ * router follows it, never shows it.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export class Redirect extends /*#__PURE__*/ Schema.TaggedError<Redirect>()("Redirect", { href: Schema.String, status: RedirectStatus }) {}
 
 /** The tree the router runs with, as its guards see it: what a redirect to a route
@@ -27,6 +31,9 @@ type Redirecting = HrefBuilder<AnyRoute, Effect.Effect<never, Redirect>> & ((hre
 /**
  * `Route.redirect` answered by a server with `status`: `Route.redirectWith(308)("/new")`
  * or `Route.redirectWith(301)(post, { slug })` for an address that has moved for good.
+ *
+ * @since 0.2.0
+ * @category Routing
  */
 export const redirectWith = (status: RedirectStatus): Redirecting => (target: string | AnyRoute, ...args: ReadonlyArray<unknown>) =>
   Matching.value(target).pipe(
@@ -50,5 +57,8 @@ export const redirectWith = (status: RedirectStatus): Redirecting => (target: st
  * and `{ search }`, typed by it: `Route.redirect(login, { search: { next } })`, its
  * address where the router's tree mounts it. A route the tree does not mount, or
  * params its schema will not encode, are a bug of the app's: a defect.
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 export const redirect: Redirecting = redirectWith(302)

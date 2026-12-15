@@ -10,7 +10,13 @@ import type { Loads } from "../loads/Loads"
 
 const BoundQuery: unique symbol = Symbol("adeptus/RouteQuery")
 
-/** Initial delivery of a deferred query. HTTP freshness and retention apply independently. */
+/** How a resource's query reaches the first screen: read by the server (`auto`), left
+ * to the browser (`client`), or shipped in the document even when its answer may not
+ * be stored (`hydrate-no-store`). HTTP freshness and retention apply independently.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export const ResourceDelivery = /*#__PURE__*/ Schema.Literals(["auto", "client", "hydrate-no-store"])
 export type ResourceDelivery = typeof ResourceDelivery.Type
 
@@ -31,7 +37,12 @@ export interface QueryBinding<A, E, R> {
   readonly args: unknown
 }
 
-/** Only automatic delivery is valid for a blocking loader. */
+/** A query bound to a route's arguments with `auto` delivery: what `Route.query`
+ * returns without options, and the only binding a route's blocking `query` takes.
+ *
+ * @since 0.1.0
+ * @category Data
+ */
 export interface RouteQuery<A, E, R> extends QueryBinding<A, E, R> {
   readonly delivery: "auto"
 }
@@ -61,6 +72,9 @@ export const allowsNoStore = (query: AnyRouteQuery) => query.delivery === "hydra
  * SSR read. With `{ delivery: "hydrate-no-store" }` a no-store success can reach
  * the initial readers through private HTML. Every encoded field is visible in
  * the document. Cacheable responses keep their normal freshness rules.
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 export function query<Args, A, E, Acquire, Run>(
   source: Query.Source<Args, A, E, Acquire, Run>, args: NoInfer<Args>,

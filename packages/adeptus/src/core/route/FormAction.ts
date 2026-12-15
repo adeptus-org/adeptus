@@ -23,7 +23,11 @@ export const ReceiveRedirect = /*#__PURE__*/ Context.Reference<(to: URL) => void
 )
 
 /** A transport or HTTP error, separate from the domain error declared by the form.
- * `status` is 0 when no response came; `cause` says what went wrong underneath. */
+ * `status` is 0 when no response came; `cause` says what went wrong underneath.
+ *
+ * @since 0.1.0
+ * @category Forms
+ */
 export class FormRequestError extends /*#__PURE__*/ Schema.TaggedError<FormRequestError>()("FormRequestError", {
   status: Schema.Number,
   message: Schema.String,
@@ -73,7 +77,28 @@ const replyBody = /*#__PURE__*/ Schema.fromJsonString(/*#__PURE__*/ Schema.Union
   /*#__PURE__*/ Schema.TaggedStruct("Failure", { value: Schema.Unknown }),
 ]))
 
-/** The browser and the server share codecs. Only the server binds the operation that writes. */
+/**
+ * A form's contract, shared by the browser and the server: the `input` its fields
+ * decode to, and the `success` and `error` it answers with. Only the server binds the
+ * operation that writes (`ServerActions.bind`); the browser posts the form and decodes
+ * the answer. Throws `InvalidDeclaration` when the success or error codec holds a
+ * `Redacted` value.
+ *
+ * @example
+ * ```ts
+ * import { FormAction } from "@adeptus/core"
+ * import { Schema } from "effect"
+ *
+ * export const rename = FormAction.define({
+ *   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
+ *   success: Schema.Struct({ id: Schema.String, title: Schema.String }),
+ *   error: Schema.String,
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Forms
+ */
 export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec>(
   options: { readonly input: I; readonly success: A; readonly error: E },
 ): Definition<I, A, E> => {
@@ -132,6 +157,9 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
  * ```ts
  * input: Schema.Struct({ tags: FormAction.many(Schema.String), photos: FormAction.many(Schema.File) })
  * ```
+ *
+ * @since 0.2.0
+ * @category Forms
  */
 export const many = <S extends Schema.Codec<unknown, string> | Schema.Codec<unknown, File>>(item: S) =>
   Schema.Union([Schema.Array(item), item]).pipe(
@@ -147,4 +175,23 @@ export const many = <S extends Schema.Codec<unknown, string> | Schema.Codec<unkn
 const listOf = <A>(sent: A | ReadonlyArray<A>): ReadonlyArray<A> =>
   Schema.is(Schema.Array(Schema.Unknown))(sent) ? sent as ReadonlyArray<A> : [sent as A]
 
-export const FormAction = { define, many, Fetch: FormFetch }
+/**
+ * Forms whose contract the browser and the server share: `define` one, decode a field
+ * sent any number of times with `many`, and set the `fetch` a form posts with through
+ * `Fetch`.
+ *
+ * @since 0.1.0
+ * @category Forms
+ */
+export const FormAction = {
+  define,
+  many,
+  /**
+   * The `fetch` a form posts with: the global one unless a Layer provides another (a
+   * test's, or one that adds a header to every submission). Read when the form is sent.
+   *
+   * @since 0.2.0
+   * @category Forms
+   */
+  Fetch: FormFetch,
+}

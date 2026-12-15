@@ -10,6 +10,9 @@ import { decodeShipped } from "./Shipped"
  * keeps no event. `record` is called synchronously and must not throw. The router
  * also tells each event to the span it happens in, journal or not: that is what
  * production sees, through Effect's tracer.
+ *
+ * @since 0.1.0
+ * @category Inspection
  */
 export interface RouterJournal {
   readonly enabled: boolean
@@ -23,19 +26,31 @@ export interface RouterJournal {
   readonly shipped?: (encoded: ReadonlyArray<unknown>) => ReadonlyArray<RouterEvent>
 }
 
-/** Tells a journal the events a server's render carried, as the server's. */
+/** Tells a journal the events a server's render carried, as the server's.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export const recordShipped = (journal: RouterJournal, encoded: ReadonlyArray<unknown>): void => {
   for (const event of journal.shipped?.(encoded) ?? []) journal.record({ ...event, origin: "server" })
 }
 
-/** The journal that writes nothing. */
+/** The journal that writes nothing.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const noop: RouterJournal = { enabled: false, record: () => {} }
 
 export const RouterJournal = /*#__PURE__*/ Context.Reference<RouterJournal>("adeptus/RouterJournal", {
   defaultValue: () => noop,
 })
 
-/** A journal that keeps its last events and is heard as a stream. */
+/** A journal that keeps its last events and is heard as a stream.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface Kept extends RouterJournal {
   /** What it keeps now, oldest first. */
   readonly events: Effect.Effect<ReadonlyArray<RouterEvent>>
@@ -44,7 +59,11 @@ export interface Kept extends RouterJournal {
 }
 
 /** A journal over a `PubSub` that replays its last `size` events (1,000 by default)
- * to whoever subscribes: one sink for reading back and for following. */
+ * to whoever subscribes: one sink for reading back and for following.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const make = (options?: { readonly size?: number | undefined }): Effect.Effect<Kept> => {
   const size = Math.max(1, options?.size ?? 1_000)
   return Effect.map(PubSub.unbounded<RouterEvent>({ replay: size }), (pubsub) => ({
@@ -58,13 +77,32 @@ export const make = (options?: { readonly size?: number | undefined }): Effect.E
   }))
 }
 
-/** One kept journal for every router made under it. */
+/** One kept journal for every router made under it.
+ *
+ * @example
+ * ```ts
+ * import { Journal } from "@adeptus/core"
+ * import { Effect } from "effect"
+ *
+ * // Every router made under this Layer writes to one journal of its last 200 events.
+ * export const journal = Journal.layer({ size: 200 })
+ *
+ * export const lastEvents = Effect.flatMap(Journal.make({ size: 50 }), (kept) => kept.events)
+ * ```
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const layer = (options?: { readonly size?: number | undefined }): Layer.Layer<never> =>
   Layer.effect(RouterJournal, make(options))
 
 /** Writes every event to several journals; enabled when any of them is, and reading
  * shipped events when one of them does. Two layers of one reference do not compose:
- * this is how a panel and a test's journal hear the same router. */
+ * this is how a panel and a test's journal hear the same router.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const fanout = (...journals: ReadonlyArray<RouterJournal>): RouterJournal => {
   const enabled = journals.filter((journal) => journal.enabled)
   const record = (event: RouterEvent) => enabled.forEach((journal) => journal.record(event))

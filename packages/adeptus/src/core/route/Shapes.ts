@@ -25,7 +25,11 @@ export type CacheKeyError = InvalidQueryArgs | AsyncQueryKey | QueryKeyDefect
 
 /** What every route has, whatever its params, data and errors: a descriptor of what an
  * address loads, with no address of its own. The app's tree (`Route.tree`) gives it its
- * path and its place. */
+ * path and its place.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export interface AnyRoute extends RouteDescriptor {
   readonly id: RouteId | undefined
   readonly params: ParamsSchema | undefined
@@ -81,6 +85,13 @@ type Needs<R, GR, P extends Layer.Any> = External<Exclude<R, Provided<P>>> | Lev
 export type IdOf<R> = R extends { readonly id: infer Id extends RouteId } ? Id
   : R extends { readonly "~mountedId"?: infer Id extends RouteId } ? Id : RouteId
 
+/** A route as `Route.define` returns it, typed by what it declares: its params and
+ * search schemas, its id, its data and error, the services it needs, its resources
+ * and its actions.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type DefinedRoute<
   S extends ParamsSchema | undefined,
   Id extends RouteId | undefined,
@@ -129,15 +140,51 @@ export type DefinedRoute<
   readonly cacheKeyEffect: (context: CacheKeyContext<Decoded<S>, DecodedSearch<SS>>) => Effect.Effect<CacheKey<Data>, InvalidQueryArgs>
 } : {})
 
+/** A route's path params, as its schema decodes them; `Values` for a route of no known types.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ParamsOf<Rt> = Rt extends { readonly "~types": { readonly params: infer P extends Values } } ? P : Values
+/** A route's query, as its `search` schema decodes it; `Values` for a route of no known types.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type SearchOf<Rt> = Rt extends { readonly "~types": { readonly search: infer S extends Values } } ? S : Values
+/** What a route's load gives: the data its views read.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type DataOf<Rt> = Rt extends { readonly "~types": { readonly data: infer D } } ? D : unknown
+/** What a route's load, guards and Layer may fail with, redirects left out: what its
+ * error view is drawn with.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ErrorOf<Rt> = Rt extends { readonly "~types": { readonly error: infer E } } ? E : unknown
 export type LevelServicesOf<Rt> = Rt extends { readonly "~types": { readonly levelNeeds: infer R } } ? R : unknown
+/** The services a route needs of the app: those of its load, resources, actions,
+ * guards and Layer, less what its own Layer provides.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ServicesOf<Rt> = Rt extends { readonly "~types": { readonly services: infer R } } ? R : unknown
 /** What reading a route needs (its guards, loads and resources), without what only its
- * actions use. */
+ * actions use.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ReadServicesOf<Rt> = Rt extends { readonly "~types": { readonly reads: infer R } } ? R : unknown
+/** The state of each resource a route declares, by name.
+ *
+ * @since 0.1.0
+ * @category Routing
+ */
 export type ResourcesOf<Rt> = Rt extends { readonly "~types": { readonly resources: infer X } } ? X : Readonly<Record<string, ResourceState<unknown, unknown>>>
 type DeclaredGives<Rt> = Rt extends { readonly "~types": { readonly gives: infer G } } ? G : never
 type MissingGives<Rt, Possible> = Rt extends unknown ? Exclude<Possible, DeclaredGives<Rt>> : never

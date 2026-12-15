@@ -43,12 +43,27 @@ const emptyLoad = () => routeQuery(EmptyRouteData, {})
  * app's tree (`Route.tree`, `WebRouter.define`) gives it that path and its place, and
  * checks the two agree.
  *
+ * @example
  * ```ts
+ * import { Query, Route } from "@adeptus/core"
+ * import { Effect, Schema } from "effect"
+ *
+ * const Project = Schema.Struct({ id: Schema.String, name: Schema.String })
+ *
+ * const ProjectById = Query.define("demo/ProjectById", {
+ *   args: { id: Schema.String },
+ *   success: Project,
+ *   fetch: ({ id }) => Effect.succeed({ id, name: "Adeptus" }),
+ * })
+ *
  * export const project = Route.define({
- *   params: Schema.Struct({ id: ProjectId }),
+ *   params: Schema.Struct({ id: Schema.String }),
  *   query: ({ params }) => Route.query(ProjectById, { id: params.id }),
  * })
  * ```
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 // A route with no data first: a mistake in a route that loads is then told by the
 // overload of loads, the last one, which names what is wrong with its source.

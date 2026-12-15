@@ -14,6 +14,12 @@ import type { FirstRedirect } from "./navigation/Redirects"
 import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
 import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
 
+/** What `Router.make` builds a router from: the app's routes, and the entries a
+ * server's render shipped for the first screen.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
   /** The app's routes, each at its path (`Route.tree`). */
   readonly routes: RouteTree<Rt, Services, Reads, Layouts>
@@ -30,7 +36,11 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
 export type NavigateHistory = "auto" | "push" | "replace"
 
 /** What app code does with a router: read its state, move it, run its actions, and
- * reach the store it reads through. What a `Router.Service` gives whoever asks for it. */
+ * reach the store it reads through. What a `Router.Service` gives whoever asks for it.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> {
   /** The tree it was made from: what matches and links its addresses. */
   readonly tree: Tree
@@ -99,7 +109,11 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
 }
 
 /** What a renderer asks of a router besides: the state inside a commit, what a link
- * and a resource show, and fibers that live as long as the screen. */
+ * and a resource show, and fibers that live as long as the screen.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface Drawing<Rt extends AnyRoute> {
   /** The write capability of a mounted page or layout, for its renderer. */
   readonly [dataKeyOfMatch]: ViewKey
@@ -125,7 +139,11 @@ export interface Drawing<Rt extends AnyRoute> {
   readonly stateAt: (seq: number) => Option.Option<RouterState<Rt>>
 }
 
-/** What a host that renders the document's first screen (a server) waits for. */
+/** What a host that renders the document's first screen (a server) waits for.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export interface FirstScreenHost {
   readonly firstScreen: Effect.Effect<void>
   /** Where a guard or a load led the first screen instead, and the status to answer with. */

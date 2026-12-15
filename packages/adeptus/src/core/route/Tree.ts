@@ -112,13 +112,29 @@ const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
  * cannot know its enclosing layouts: use `Route.redirect(routes.href(...))`
  * when a redirect needs their fields.
  *
+ * @example
  * ```ts
- * const routes = Route.tree([
- *   { path: "/", route: catalog },
+ * import { Route } from "@adeptus/core"
+ * import { Effect, Schema } from "effect"
+ *
+ * const home = Route.define({ load: () => Effect.succeed({ title: "Projects" }) })
+ * const projectLayout = Route.define({
+ *   params: Schema.Struct({ id: Schema.String }),
+ *   load: ({ params }) => Effect.succeed({ id: params.id }),
+ * })
+ * const project = Route.define({ params: Schema.Struct({ id: Schema.String }) })
+ * const projectEdit = Route.define({ params: Schema.Struct({ id: Schema.String }) })
+ *
+ * export const routes = Route.tree([
+ *   { path: "/", route: home },
  *   { path: "/projects/:id", layout: projectLayout, index: project, children: [{ path: "edit", route: projectEdit }] },
  * ])
- * routes.href(projectEdit, { id })   // /projects/<id>/edit
+ *
+ * routes.href(projectEdit, { id: "adeptus" }) // "/projects/adeptus/edit"
  * ```
+ *
+ * @since 0.1.0
+ * @category Routing
  */
 export function tree<const Entries extends ReadonlyArray<TreeEntry>>(
   entries: Entries & ValidEntries<Entries>,

@@ -97,6 +97,10 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function*(preferred: CommitM
 /** The browser's Navigation API, with the native deferred commit where the
  * browser has it and the emulation elsewhere. `prefer` forces one of the two. It
  * provides the history, and how it commits (`BrowserNavigation`). The history is the
- * window's given (an iframe's, a popup's), and the page's own by default. */
+ * window's given (an iframe's, a popup's), and the page's own by default.
+ *
+ * @since 0.1.0
+ * @category Navigation
+ */
 export const layerBrowser = (prefer?: CommitMode, window?: Window): Layer.Layer<Navigation | BrowserNavigation, NavigationUnsupported> =>
   Layer.effectContext(makeBrowser(prefer, Option.fromNullishOr(window)))
