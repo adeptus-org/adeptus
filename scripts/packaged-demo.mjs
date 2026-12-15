@@ -10,7 +10,16 @@ import { fileURLToPath } from "node:url"
 const require = createRequire(import.meta.url)
 const vp = join(dirname(require.resolve("vite-plus/package.json")), "bin/vp")
 const workspace = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"))
-const excluded = new Set(["node_modules", "dist", ".vp", ".vite", ".vite-temp", ".wrangler", ".cloudflare", ".DS_Store"])
+const excluded = new Set([
+  "node_modules",
+  "dist",
+  ".vp",
+  ".vite",
+  ".vite-temp",
+  ".wrangler",
+  ".cloudflare",
+  ".DS_Store",
+])
 export const demos = ["docs", "playground", "market", "supply"]
 export const examples = [...demos, "weather", "orbit"]
 /** What an example reads from the repository besides itself: the docs show the starter. */
@@ -25,7 +34,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
   try {
     await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
       recursive: true,
-      filter: source => !excluded.has(basename(source)),
+      filter: (source) => !excluded.has(basename(source)),
     })
     for (const path of borrowed[name] ?? []) {
       await cp(new URL(`../${path}/`, import.meta.url), join(sandbox, path), { recursive: true })
@@ -54,7 +63,8 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
       if (!Object.hasOwn(project.dependencies, dependency)) continue
       assert.ok(path.endsWith(".tgz"), `Expected a local .tgz package for ${dependency}`)
       const archive = await readFile(path)
-      const filename = dependency === "@adeptus/core" ? "framework.tgz" : `${dependency.replace(/^@/, "").replace("/", "-")}.tgz`
+      const filename =
+        dependency === "@adeptus/core" ? "framework.tgz" : `${dependency.replace(/^@/, "").replace("/", "-")}.tgz`
       project.dependencies[dependency] = "file:" + filename
       archives.set(dependency, "sha512-" + createHash("sha512").update(archive).digest("base64"))
       await writeFile(join(directory, filename), archive)
@@ -62,7 +72,9 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     project.packageManager ??= workspace.packageManager
     // cf uses the workspace manifest to find the Vite plugin for nested Workers.
     const prefix = `examples/${name}/`
-    const nested = workspace.workspaces.filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length))
+    const nested = workspace.workspaces
+      .filter((path) => path.startsWith(prefix))
+      .map((path) => path.slice(prefix.length))
     if (nested.length) project.workspaces = [...new Set([...(project.workspaces ?? []), ...nested])]
     await writeFile(pkgPath, JSON.stringify(project))
 

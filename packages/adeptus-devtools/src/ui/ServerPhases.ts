@@ -38,7 +38,11 @@ export const serverPhases = (ui: TemplateUI, { totalMs, phases }: Report): Child
       const start = `Starts at +${serverMillis(startMs)}`
       return ui.el(
         "div",
-        { class: "server-phase", "data-phase": phase, title: `${labels[phase]} · ${start} · ${serverMillis(durationMs)}` },
+        {
+          class: "server-phase",
+          "data-phase": phase,
+          title: `${labels[phase]} · ${start} · ${serverMillis(durationMs)}`,
+        },
         ui.el("span", { class: "server-name" }, labels[phase]),
         ui.el(
           "span",

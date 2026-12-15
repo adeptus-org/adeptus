@@ -8,15 +8,32 @@ const navigations = (count: number) => {
     const at = n * 100
     const route = n % 2 === 0 ? "even" : "odd"
     const key = `query:${route}:{"n":${n}}`
-    store.pushEvent({ _tag: "NavigationStarted", seq: 4 * n, at, navigation: n, href: `/${route}/${n}`, kind: "push", by: "user" })
+    store.pushEvent({
+      _tag: "NavigationStarted",
+      seq: 4 * n,
+      at,
+      navigation: n,
+      href: `/${route}/${n}`,
+      kind: "push",
+      by: "user",
+    })
     store.pushEvent({ _tag: "LoaderStarted", seq: 4 * n + 1, at: at + 1, route, key })
     store.pushEvent({
-      _tag: "LoaderEnded", seq: 4 * n + 2, at: at + 20, route, key,
-      outcome: n === 7 ? "failure" : "success", millis: 19,
+      _tag: "LoaderEnded",
+      seq: 4 * n + 2,
+      at: at + 20,
+      route,
+      key,
+      outcome: n === 7 ? "failure" : "success",
+      millis: 19,
     })
     store.pushEvent({
-      _tag: "NavigationEnded", seq: 4 * n + 3, at: at + 22, navigation: n,
-      outcome: n === 7 ? "failed" : "committed", screen: n === 7 ? "Failed" : "Ready",
+      _tag: "NavigationEnded",
+      seq: 4 * n + 3,
+      at: at + 22,
+      navigation: n,
+      outcome: n === 7 ? "failed" : "committed",
+      screen: n === 7 ? "Failed" : "Ready",
     })
   }
   return store
@@ -37,7 +54,10 @@ describe("get_trace", () => {
     expect(readTrace(store, { navigation: 7 })).toMatchObject({ count: 2 })
     const ends = readTrace(store, { tags: ["NavigationEnded"], limit: 5, cursor: 0 })
     expect(ends).toMatchObject({ count: 5, more: true, cursor: 20 })
-    expect(readTrace(store, { tags: ["NavigationEnded"], limit: 5, cursor: ends.cursor })).toMatchObject({ count: 5, cursor: 40 })
+    expect(readTrace(store, { tags: ["NavigationEnded"], limit: 5, cursor: ends.cursor })).toMatchObject({
+      count: 5,
+      cursor: 40,
+    })
     expect(readTrace(store, { route: "even", tags: ["LoaderEnded"] })).toMatchObject({ count: 10 })
     expect(readTrace(store, { origin: "server" })).toMatchObject({ count: 0 })
   })
@@ -47,8 +67,13 @@ describe("get_trace", () => {
     expect(summary).toMatchObject({
       count: 40,
       byTag: { NavigationStarted: 10, LoaderEnded: 10 },
-      navigations: expect.arrayContaining([{ navigation: 7, origin: "client", href: "/odd/7", kind: "push", outcome: "failed", screen: "Failed", ms: 22 }]),
-      failures: [{ _tag: "LoaderEnded", outcome: "failure" }, { _tag: "NavigationEnded", outcome: "failed" }],
+      navigations: expect.arrayContaining([
+        { navigation: 7, origin: "client", href: "/odd/7", kind: "push", outcome: "failed", screen: "Failed", ms: 22 },
+      ]),
+      failures: [
+        { _tag: "LoaderEnded", outcome: "failure" },
+        { _tag: "NavigationEnded", outcome: "failed" },
+      ],
     })
     expect(summary).not.toHaveProperty("events")
   })

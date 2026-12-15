@@ -8,7 +8,8 @@ import { querySource } from "./TraceDetails"
 const phaseScope: Record<Journal.RouterPhase, string> = {
   "ssr-seed": "Time spent reading the document's data and reserving the resources still in the stream.",
   "first-screen-check": "Time spent checking the history entry and looking for cached page and layout data.",
-  "resources-start": "Time spent retaining the screen data, starting its resources and handling pending refreshes. Some resource reads can overlap this interval.",
+  "resources-start":
+    "Time spent retaining the screen data, starting its resources and handling pending refreshes. Some resource reads can overlap this interval.",
   "views-queue": "Time between scheduling the view fiber and the fiber starting to prepare its views.",
   "views-prepare": "Wall time spent preparing these views, including any waits for modules.",
   "screen-prepare": "Wall time spent building the screen and binding its resources before publication.",
@@ -17,7 +18,8 @@ const phaseScope: Record<Journal.RouterPhase, string> = {
   "session-queue": "Time between scheduling the session fiber and starting the session check.",
   "session-sync": "Wall time spent checking the session and reconciling the router.",
   "inspector-attach": "Time spent attaching the inspector to the router.",
-  "hydration-check": "Time spent checking whether the server document can be adopted. The DOM adoption runs separately.",
+  "hydration-check":
+    "Time spent checking whether the server document can be adopted. The DOM adoption runs separately.",
 }
 
 const screenScope: Record<Journal.ScreenReason, string> = {
@@ -40,18 +42,25 @@ const screenScope: Record<Journal.ScreenReason, string> = {
 
 const renderScope: Record<Journal.RenderPhase, string> = {
   "dom-patch": "Synchronous outlet work, excluding browser paint.",
-  "view-transition": "Time until the view transition update callback finishes. This includes the outlet draw and excludes the rest of the animation.",
+  "view-transition":
+    "Time until the view transition update callback finishes. This includes the outlet draw and excludes the rest of the animation.",
   decode: "Time spent decoding data shipped by the server.",
   template: "Time spent describing the template.",
 }
 
 const streamScope = Match.type<Extract<Journal.RouterEvent, { readonly _tag: "LateEntrySettled" }>>().pipe(
-  Match.when({ outcome: "omitted", reason: "no-store" }, () =>
-    "SSR withheld a no-store response. The client can now request it while the document continues streaming."),
-  Match.when({ outcome: "omitted", reason: "encode" }, () =>
-    "The server could not encode this result. The client can request it again."),
-  Match.when({ outcome: "arrived", once: true }, () =>
-    "SSR sent a value for this screen only. Later visits must read it again."),
+  Match.when(
+    { outcome: "omitted", reason: "no-store" },
+    () => "SSR withheld a no-store response. The client can now request it while the document continues streaming.",
+  ),
+  Match.when(
+    { outcome: "omitted", reason: "encode" },
+    () => "The server could not encode this result. The client can request it again.",
+  ),
+  Match.when(
+    { outcome: "arrived", once: true },
+    () => "SSR sent a value for this screen only. Later visits must read it again.",
+  ),
   Match.when({ outcome: "released" }, () => "The reservation ended without a matching entry or an omission signal."),
   Match.orElse(() => ""),
 )
@@ -60,30 +69,44 @@ export const measurementScope = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     RouterPhaseRecorded: (event) => phaseScope[event.phase],
     ScreenIdentityRecorded: (event) => screenScope[event.reason],
-    HttpReadRecorded: ({ originStatus }) => Option.match(Option.fromNullOr(originStatus), {
-      onNone: () => "No matching origin response was observed. Only explicit evidence can establish reuse.",
-      onSome: () => "Fetch reports the response delivered to the caller. The origin status is independently observed for this request.",
-    }),
-    TransportRecorded: ({ phase }) => Match.value(phase).pipe(
-      Match.when("open", () => "Time to open this connection attempt, outside navigation timing."),
-      Match.when("closed", () => "Time since opening, or since the attempt started if it never opened. Includes idle time."),
-      Match.when("activity", () => "Message counts in this window. Elapsed time includes idle time."),
-      Match.when("gap", () => "Missing sequence numbers at receipt. A later replay can fill this range."),
-      Match.orElse(() => "Connection attempt, outside navigation timing."),
-    ),
-    ResourceReadRecorded: ({ source }) => Match.value(source).pipe(
-      Match.when("network", () => "This resource read ran the query producer. Fetch can return a cached response. Its status alone cannot establish an origin request."),
-      Match.orElse(() => "How the router satisfied this resource read. Concurrent reads may share work or overlap other phases."),
-    ),
+    HttpReadRecorded: ({ originStatus }) =>
+      Option.match(Option.fromNullOr(originStatus), {
+        onNone: () => "No matching origin response was observed. Only explicit evidence can establish reuse.",
+        onSome: () =>
+          "Fetch reports the response delivered to the caller. The origin status is independently observed for this request.",
+      }),
+    TransportRecorded: ({ phase }) =>
+      Match.value(phase).pipe(
+        Match.when("open", () => "Time to open this connection attempt, outside navigation timing."),
+        Match.when(
+          "closed",
+          () => "Time since opening, or since the attempt started if it never opened. Includes idle time.",
+        ),
+        Match.when("activity", () => "Message counts in this window. Elapsed time includes idle time."),
+        Match.when("gap", () => "Missing sequence numbers at receipt. A later replay can fill this range."),
+        Match.orElse(() => "Connection attempt, outside navigation timing."),
+      ),
+    ResourceReadRecorded: ({ source }) =>
+      Match.value(source).pipe(
+        Match.when(
+          "network",
+          () =>
+            "This resource read ran the query producer. Fetch can return a cached response. Its status alone cannot establish an origin request.",
+        ),
+        Match.orElse(
+          () => "How the router satisfied this resource read. Concurrent reads may share work or overlap other phases.",
+        ),
+      ),
     RenderPhaseRecorded: (event) => renderScope[event.phase],
-    LateEntrySettled: (event) => [
-      streamScope(event),
-      "The bar measures client wait. The server read can overlap it.",
-    ].filter(Boolean).join(" "),
-    HydrationDecided: () => "Decision on using the server document. Look for the separate adoption draw to measure DOM work.",
+    LateEntrySettled: (event) =>
+      [streamScope(event), "The bar measures client wait. The server read can overlap it."].filter(Boolean).join(" "),
+    HydrationDecided: () =>
+      "Decision on using the server document. Look for the separate adoption draw to measure DOM work.",
   }),
-  Match.when({ _tag: "NavigationEnded", outcome: "committed" }, () =>
-    "Logical commit of the router state. Initial DOM adoption or resource delivery may follow."),
+  Match.when(
+    { _tag: "NavigationEnded", outcome: "committed" },
+    () => "Logical commit of the router state. Initial DOM adoption or resource delivery may follow.",
+  ),
   Match.orElse(constUndefined),
 )
 
@@ -97,32 +120,73 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
   Match.tags({
     NavigationStarted: ({ navigation }) => ({ navigation }),
     ScreenIdentityRecorded: (event) => ({
-      navigation: event.navigation, reason: event.reason,
-      "previous screen": event.previousScreenId, "next screen": event.screenId,
-      "previous route": event.previousRoute ?? "—", "next route": event.nextRoute ?? "—",
-      "previous key": event.previousKey ?? "—", "next key": event.nextKey ?? "—",
+      navigation: event.navigation,
+      reason: event.reason,
+      "previous screen": event.previousScreenId,
+      "next screen": event.screenId,
+      "previous route": event.previousRoute ?? "—",
+      "next route": event.nextRoute ?? "—",
+      "previous key": event.previousKey ?? "—",
+      "next key": event.nextKey ?? "—",
     }),
     NavigationEnded: ({ navigation, outcome }) => ({ navigation, outcome }),
     ActionRun: ({ run, intent, status, fieldsRedacted }) => ({
-      run, intent, status, ...(fieldsRedacted && { "form fields": "removed" }),
+      run,
+      intent,
+      status,
+      ...(fieldsRedacted && { "form fields": "removed" }),
     }),
     OptimisticUpdated: ({ phase }) => ({ phase }),
     RouterPhaseRecorded: ({ navigation, fiberId, phase, label }) => ({
-      navigation, fiber: fiberId, phase, target: label,
+      navigation,
+      fiber: fiberId,
+      phase,
+      target: label,
     }),
     TransportRecorded: (event) => ({
-      transport: event.transport, scope: event.scopeId, channel: event.channelId,
-      attempt: event.attempt, phase: event.phase,
-      messages: event.messages, replayed: event.replayed, missing: event.missing,
-      "first sequence": event.firstSequence, "last sequence": event.lastSequence,
+      transport: event.transport,
+      scope: event.scopeId,
+      channel: event.channelId,
+      attempt: event.attempt,
+      phase: event.phase,
+      messages: event.messages,
+      replayed: event.replayed,
+      missing: event.missing,
+      "first sequence": event.firstSequence,
+      "last sequence": event.lastSequence,
       // The common inspector already shows route and the timed opening span.
-      "elapsed (ms)": Match.value(event.phase).pipe(Match.when("open", constUndefined), Match.orElse(() => event.elapsedMs)),
+      "elapsed (ms)": Match.value(event.phase).pipe(
+        Match.when("open", constUndefined),
+        Match.orElse(() => event.elapsedMs),
+      ),
     }),
     HttpReadRecorded: ({ cacheLayer, fetchStatus, originStatus, representation }) => ({
-      "HTTP cache": cacheLayer, "Fetch status": fetchStatus, "origin status": originStatus ?? "unobserved", representation,
+      "HTTP cache": cacheLayer,
+      "Fetch status": fetchStatus,
+      "origin status": originStatus ?? "unobserved",
+      representation,
     }),
-    ResourceReadRecorded: ({ navigation, fiberId, outcome, resource, query, source, forced, storable, stale, fetchStatus }) => ({
-      navigation, fiber: fiberId, outcome, resource, query, "query source": querySource(source), forced, storable, stale,
+    ResourceReadRecorded: ({
+      navigation,
+      fiberId,
+      outcome,
+      resource,
+      query,
+      source,
+      forced,
+      storable,
+      stale,
+      fetchStatus,
+    }) => ({
+      navigation,
+      fiber: fiberId,
+      outcome,
+      resource,
+      query,
+      "query source": querySource(source),
+      forced,
+      storable,
+      stale,
       ...fetchFields(fetchStatus),
     }),
     RenderPhaseRecorded: (event) => ({
@@ -138,7 +202,8 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
     }),
     HydrationDecided: ({ reason, entries, pending }) => ({ decision: reason, entries, pending }),
     LoaderEnded: ({ outcome, simulatedMillis, fetchStatus }) => ({
-      outcome, ...fetchFields(fetchStatus),
+      outcome,
+      ...fetchFields(fetchStatus),
       simulated: Option.match(Option.fromUndefinedOr(simulatedMillis), {
         onSome: (ms) => `${ms}ms`,
         onNone: constUndefined,
@@ -147,7 +212,9 @@ const sampleFields = Match.type<Journal.RouterEvent>().pipe(
   }),
   Match.tag("GuardEvaluated", ({ outcome }) => ({ outcome })),
   Match.tag("LateEntrySettled", ({ outcome, reason, serverMillis, once }) => ({
-    outcome, reason, once,
+    outcome,
+    reason,
+    once,
     "SSR read": Option.match(Option.fromUndefinedOr(serverMillis), {
       onSome: (ms) => `${ms}ms`,
       onNone: constUndefined,
@@ -162,14 +229,23 @@ export const measurementFields = (event: Journal.RouterEvent) =>
     ...sampleFields(event),
     trace: event.traceId,
     span: event.spanId,
-  }).filter(([, value]) => value !== undefined)
+  })
+    .filter(([, value]) => value !== undefined)
     .map(([name, value]): readonly [string, string] => [name, String(value)])
 
 export const matchesEntry = (entry: TimelineEntry, query: string): boolean => {
   const { row, raw } = entry
   const includes = (field?: string) => field?.toLowerCase().includes(query)
-  if ("_tag" in raw && raw._tag === "ActionRun" && raw.server?.phases.some(({ phase }) => includes(`phase=${phase}`))) return true
-  return [row.title, row.detail, row.tag, row.kind, row.badge, entry.key, entry.route].some(includes) ||
-    ("_tag" in raw && (includes(raw._tag) || Object.entries(raw).some(([k,v]) =>
-      (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && includes(`${k}=${v}`)) || measurementFields(raw).some(([name, value]) => includes(`${name} ${value}`))))
+  if ("_tag" in raw && raw._tag === "ActionRun" && raw.server?.phases.some(({ phase }) => includes(`phase=${phase}`)))
+    return true
+  return (
+    [row.title, row.detail, row.tag, row.kind, row.badge, entry.key, entry.route].some(includes) ||
+    ("_tag" in raw &&
+      (includes(raw._tag) ||
+        Object.entries(raw).some(
+          ([k, v]) =>
+            (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && includes(`${k}=${v}`),
+        ) ||
+        measurementFields(raw).some(([name, value]) => includes(`${name} ${value}`))))
+  )
 }

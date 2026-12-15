@@ -35,15 +35,28 @@ export interface State {
 }
 
 export const noReads: ReadonlyMap<string, string> = new Map()
-export const withReads = (s: State, name: string, reads: ReadonlyMap<string, string>, queries: ReadonlyArray<string> = []): State => ({
+export const withReads = (
+  s: State,
+  name: string,
+  reads: ReadonlyMap<string, string>,
+  queries: ReadonlyArray<string> = [],
+): State => ({
   ...s,
   queryFamilies: queries.length ? HashMap.set(s.queryFamilies, name, queries) : HashMap.remove(s.queryFamilies, name),
   builtFrom: reads.size ? HashMap.set(s.builtFrom, name, reads) : HashMap.remove(s.builtFrom, name),
 })
 
-const emptyEntry: Entry = { storesValue: false, known: false, held: /*#__PURE__*/ Option.none(), tags: new Set(), schema: /*#__PURE__*/ Option.none(), loadedFrom: 0 }
+const emptyEntry: Entry = {
+  storesValue: false,
+  known: false,
+  held: /*#__PURE__*/ Option.none(),
+  tags: new Set(),
+  schema: /*#__PURE__*/ Option.none(),
+  loadedFrom: 0,
+}
 
-export const entryOf = (state: State, name: string): Entry => Option.getOrElse(HashMap.get(state.entries, name), () => emptyEntry)
+export const entryOf = (state: State, name: string): Entry =>
+  Option.getOrElse(HashMap.get(state.entries, name), () => emptyEntry)
 
 export const withEntry = (state: State, name: string, change: (entry: Entry) => Entry): State => ({
   ...state,
@@ -65,13 +78,25 @@ export const touchedSince = (state: State, names: Iterable<string>, since: numbe
 
 /** A value as it is held: what was written, with its times and its version. */
 export const heldOf = (
-  data: unknown, freshUntil: number, usableUntil: number, version: string, epochs: Held["epochs"],
+  data: unknown,
+  freshUntil: number,
+  usableUntil: number,
+  version: string,
+  epochs: Held["epochs"],
 ): Held => ({ data, freshUntil, usableUntil, version, epochs })
 
-export const holding = (entry: Entry, held: Held): Entry => ({ ...entry, once: false, known: true, held: Option.some(held) })
+export const holding = (entry: Entry, held: Held): Entry => ({
+  ...entry,
+  once: false,
+  known: true,
+  held: Option.some(held),
+})
 
 /** No longer fresh: drawn, and loaded again behind what it shows. */
-export const staled = (entry: Entry): Entry => ({ ...entry, held: Option.map(entry.held, (held) => ({ ...held, freshUntil: 0 })) })
+export const staled = (entry: Entry): Entry => ({
+  ...entry,
+  held: Option.map(entry.held, (held) => ({ ...held, freshUntil: 0 })),
+})
 
 /** Made old: nothing is held, and the next read loads it again. */
 export const expiredEntry = (entry: Entry): Entry => ({ ...entry, held: Option.none() })

@@ -152,12 +152,7 @@ const controls = (ui: Tools, model: Model) => {
   return ui.el(
     "section",
     { class: "probe-panel probe-controls" },
-    ui.el(
-      "div",
-      { class: "probe-heading" },
-      ui.el("h2", {}, icon(ui, "streams"), "Request"),
-      targetPicker(ui, model),
-    ),
+    ui.el("div", { class: "probe-heading" }, ui.el("h2", {}, icon(ui, "streams"), "Request"), targetPicker(ui, model)),
     ui.el(
       "div",
       { class: "probe-details" },

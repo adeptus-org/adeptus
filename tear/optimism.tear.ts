@@ -13,7 +13,11 @@ type Act =
   | { op: "nav"; href: string }
   | { op: "back" }
 
-interface App { router: RouterApp; server: Server; page: AnyRoute }
+interface App {
+  router: RouterApp
+  server: Server
+  page: AnyRoute
+}
 type Snap = View & { server: number }
 
 const snap = (app: App): Snap => ({ ...app.router.view(), server: app.server.total })
@@ -30,10 +34,18 @@ const optimismHost = host<App, Act, Snap, Snap>({
   },
   async act(app, a) {
     switch (a.op) {
-      case "act": app.router.act(app.page, a.intent, "/total", { n: String(app.router.acted.length) }); break
-      case "settle": await app.router.settle(a.id, a.ok); break
-      case "nav": app.router.navigate(a.href); break
-      case "back": app.router.back(); break
+      case "act":
+        app.router.act(app.page, a.intent, "/total", { n: String(app.router.acted.length) })
+        break
+      case "settle":
+        await app.router.settle(a.id, a.ok)
+        break
+      case "nav":
+        app.router.navigate(a.href)
+        break
+      case "back":
+        app.router.back()
+        break
     }
     await drain()
     return snap(app)

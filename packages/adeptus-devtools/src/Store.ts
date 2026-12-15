@@ -3,16 +3,7 @@ import { Boolean as Bool, Clock, Context, Effect, Layer, Match, Schedule, Subscr
 import { constVoid } from "effect/Function"
 import type { Inspector } from "@adeptus/core"
 import type * as ChannelProtocol from "./ChannelProtocol"
-import {
-  Accordion,
-  Popover,
-  Resizable,
-  ScrollArea,
-  Separator,
-  Tabs,
-  Toolbar,
-  Tree,
-} from "@adeptus/ui"
+import { Accordion, Popover, Resizable, ScrollArea, Separator, Tabs, Toolbar, Tree } from "@adeptus/ui"
 import type {
   AccordionHandle,
   PopoverHandle,
@@ -95,7 +86,7 @@ export interface StoreOptions {
   readonly redaction: Redaction
 }
 
-const make = Effect.fnUntraced(function*(options: StoreOptions) {
+const make = Effect.fnUntraced(function* (options: StoreOptions) {
   const open = yield* SubscriptionRef.make(options.mode === "popout" || options.initialOpen)
   const claimed = yield* SubscriptionRef.make(false)
   const snapshot = yield* SubscriptionRef.make<Inspector.RouterInspectionSnapshot | null>(null)
@@ -129,21 +120,27 @@ const make = Effect.fnUntraced(function*(options: StoreOptions) {
   const drawerInset = yield* SubscriptionRef.make(0)
 
   // Scoped adeptus-ui headless primitive handles
-  const mainTabs = yield* Tabs.make<TabId>({ id: "devtools-main-tabs",
+  const mainTabs = yield* Tabs.make<TabId>({
+    id: "devtools-main-tabs",
     defaultValue: "timeline",
     orientation: Bool.match(options.mode === "popout", {
       onTrue: (): "vertical" => "vertical",
       onFalse: (): "horizontal" => "horizontal",
     }),
-    onValueChange: val => Match.value(val).pipe(
-      Match.whenOr("timeline", "navigation", "connections", constVoid),
-      Match.when("instances", () => options.controls.requestInstances()),
-      Match.orElse(() => options.controls.command({ _tag: "RequestSnapshot" })),
-    ),
+    onValueChange: (val) =>
+      Match.value(val).pipe(
+        Match.whenOr("timeline", "navigation", "connections", constVoid),
+        Match.when("instances", () => options.controls.requestInstances()),
+        Match.orElse(() => options.controls.command({ _tag: "RequestSnapshot" })),
+      ),
   })
   const inspectorTabs = yield* Tabs.make<InspectorTabId>({ id: "devtools-inspector-tabs", defaultValue: "event" })
   const tabPopover = yield* Popover.make({ id: "devtools-tab-popover" })
-  const splitPane = yield* Resizable.make({ id: "devtools-split-pane", orientation: "horizontal", autoSaveId: "adeptus:devtools:inspector" })
+  const splitPane = yield* Resizable.make({
+    id: "devtools-split-pane",
+    orientation: "horizontal",
+    autoSaveId: "adeptus:devtools:inspector",
+  })
   const topToolbar = yield* Toolbar.make({ id: "devtools-top-toolbar", orientation: "horizontal" })
   const inspectorScroll = yield* ScrollArea.make({ id: "devtools-inspector-scroll" })
   const cacheAccordion = yield* Accordion.make({ id: "devtools-cache-accordion", multiple: true })
@@ -164,7 +161,9 @@ const make = Effect.fnUntraced(function*(options: StoreOptions) {
     paletteOpen: palette.paletteOpen,
     paletteQuery: palette.paletteQuery,
     paletteDialog: palette.paletteDialog,
-    get paletteCommands() { return palette.paletteCommands },
+    get paletteCommands() {
+      return palette.paletteCommands
+    },
     mode: options.mode,
     controls: options.controls,
     open,
@@ -205,5 +204,6 @@ const make = Effect.fnUntraced(function*(options: StoreOptions) {
  * @category DevTools
  */
 export class DevtoolsStore extends Context.Service<DevtoolsStore, DevtoolsStoreShape>()("adeptus-devtools/Store") {
-  static readonly layer = (options: StoreOptions): Layer.Layer<DevtoolsStore> => Layer.effect(DevtoolsStore, make(options))
+  static readonly layer = (options: StoreOptions): Layer.Layer<DevtoolsStore> =>
+    Layer.effect(DevtoolsStore, make(options))
 }

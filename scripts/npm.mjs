@@ -6,9 +6,10 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 
-const bundled = process.platform === "win32"
-  ? join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js")
-  : join(dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js")
+const bundled =
+  process.platform === "win32"
+    ? join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js")
+    : join(dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js")
 const invoked = process.env.npm_execpath
 const cli = invoked !== undefined && /npm-cli\.[cm]?js$/.test(invoked) ? invoked : bundled
 if (!existsSync(cli)) throw new Error("Cannot find npm's entry: run this script with `npm run`")

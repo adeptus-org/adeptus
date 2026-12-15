@@ -32,7 +32,7 @@ const decode = Schema.decodeUnknownOption(Journal.HttpObservation)
  * })
  * ```
  */
-export const record = Effect.fnUntraced(function*(observation: Journal.HttpObservation) {
+export const record = Effect.fnUntraced(function* (observation: Journal.HttpObservation) {
   const journal = yield* Journal.RouterJournal
   const sample = decode(observation)
   if (Option.isSome(sample) && journal.enabled) {

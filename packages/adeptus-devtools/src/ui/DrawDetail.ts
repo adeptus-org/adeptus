@@ -41,16 +41,20 @@ export const drawDetail = (ui: TemplateUI, event: RenderEvent): Child => {
           { class: "draw-metric" },
           ui.el("span", { class: "draw-value" }, event[key] ?? "—"),
           ui.el("span", { class: "draw-label" }, label),
-        )),
+        ),
+      ),
     ),
     ui.el("div", { class: "draw-context" }, "Context"),
     ui.el(
       "div",
       { class: "kv-grid" },
-      ...context.flatMap(([key, value]) =>
-        [ui.el("span", { class: "kv-k" }, key), ui.el("span", { class: "kv-v" }, value)]),
+      ...context.flatMap(([key, value]) => [
+        ui.el("span", { class: "kv-k" }, key),
+        ui.el("span", { class: "kv-v" }, value),
+      ]),
     ),
     ui.option(Option.fromUndefinedOr(measurementScope(event)), (scope) =>
-      ui.el("p", { class: "measurement-scope" }, scope)),
+      ui.el("p", { class: "measurement-scope" }, scope),
+    ),
   )
 }

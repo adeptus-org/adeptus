@@ -16,7 +16,7 @@ import { ScreenNames } from "../screen/ScreenNames"
 
 /** Follows the app's session: another one ends the work of the one before at once and
  * decides the screen again for the new one. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(timing: Timing, firstId: NavigationId) {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (timing: Timing, firstId: NavigationId) {
   const store = yield* fromPorts
   const session = yield* SessionIdentity
   const scope = yield* Scope.Scope
@@ -32,16 +32,32 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(timing: Timing, fi
   // state at once, and is decided again for Bob, as a reload would.
   /** A screen with nothing of the session before: one that had data waits for it again. */
   const cleared = Screen.match({
-    Ready: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search, layouts: [] }),
-    Failed: (screen): ScreenData => ({ _tag: "Loading", screenId: nextScreen(), href: screen.href, routeId: screen.routeId, params: screen.params, search: screen.search, layouts: [] }),
+    Ready: (screen): ScreenData => ({
+      _tag: "Loading",
+      screenId: nextScreen(),
+      href: screen.href,
+      routeId: screen.routeId,
+      params: screen.params,
+      search: screen.search,
+      layouts: [],
+    }),
+    Failed: (screen): ScreenData => ({
+      _tag: "Loading",
+      screenId: nextScreen(),
+      href: screen.href,
+      routeId: screen.routeId,
+      params: screen.params,
+      search: screen.search,
+      layouts: [],
+    }),
     // The layouts it kept were read for the session before.
     Loading: (screen): ScreenData => ({ ...screen, layouts: [] }),
     Invalid: (screen): ScreenData => screen,
     NotFound: (screen): ScreenData => screen,
   })
-  const onIdentity = Effect.fn("Router.onIdentity")(function*(next: string) {
+  const onIdentity = Effect.fn("Router.onIdentity")(function* (next: string) {
     yield* Effect.when(
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const { previous, next: nextGeneration } = yield* follow(next)
         // What a server's render answered was for the session before.
         shipped.first.end()
@@ -51,14 +67,21 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(timing: Timing, fi
         // one generation).
         // Its actions' changes were the session before's: none is shown, nor taken back, here.
         yield* resetOptimism
-        yield* publish({ screen: cleared(now().screen), actions: {}, runs: [], pending: null, origin: null, linkFailure: null })
-          .pipe(Effect.catchCause(reportDrawFailure))
+        yield* publish({
+          screen: cleared(now().screen),
+          actions: {},
+          runs: [],
+          pending: null,
+          origin: null,
+          linkFailure: null,
+        }).pipe(Effect.catchCause(reportDrawFailure))
         // The new session is ready only once its store is its own; what waits for it is
         // told how that ended, a failure too. A cleanup of the session before that fails
         // is logged: it does not keep the new one from starting.
-        yield* Effect.gen(function*() {
-          yield* Scope.close(previous.scope, Exit.interrupt())
-            .pipe(Effect.catchCause(reportBackground("The session before could not be cleaned up")))
+        yield* Effect.gen(function* () {
+          yield* Scope.close(previous.scope, Exit.interrupt()).pipe(
+            Effect.catchCause(reportBackground("The session before could not be cleaned up")),
+          )
           yield* shipped.endReservations
           yield* endScreenWork
           yield* store.rotate(next)
@@ -77,24 +100,31 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(timing: Timing, fi
   // read; what it tells waits in order for the consumer.
   const heard = yield* Queue.unbounded<string>()
   yield* Effect.forkIn(
-    detached(Stream.runForEach(session.changes, (next) => Queue.offer(heard, next)).pipe(
-      // The end of the app's own stream, were it to break: logged, as nobody waits for it.
-      Effect.catchCause(reportBackground("The session's identity is no longer followed")),
-    )),
+    detached(
+      Stream.runForEach(session.changes, (next) => Queue.offer(heard, next)).pipe(
+        // The end of the app's own stream, were it to break: logged, as nobody waits for it.
+        Effect.catchCause(reportBackground("The session's identity is no longer followed")),
+      ),
+    ),
     scope,
     { startImmediately: true },
   )
   // One change that fails is logged, and the next one is still followed.
   const reconcile = (next: string) =>
-    onIdentity(next).pipe(Effect.catchCause(reportBackground("The router could not move to the session's new identity")))
+    onIdentity(next).pipe(
+      Effect.catchCause(reportBackground("The router could not move to the session's new identity")),
+    )
   // The router is handed over once the identity read as it starts is followed.
   const caughtUp = yield* Deferred.make<void>()
   yield* Effect.forkIn(
-    detached(Effect.andThen(
-      timing.scheduled(Effect.flatMap(session.current, reconcile), "session-queue", "session-sync", firstId)
-        .pipe(Effect.ensuring(Deferred.succeed(caughtUp, undefined))),
-      Effect.forever(Effect.flatMap(Queue.take(heard), reconcile)),
-    ).pipe(Effect.catchCause(reportBackground("The session's identity is no longer followed")))),
+    detached(
+      Effect.andThen(
+        timing
+          .scheduled(Effect.flatMap(session.current, reconcile), "session-queue", "session-sync", firstId)
+          .pipe(Effect.ensuring(Deferred.succeed(caughtUp, undefined))),
+        Effect.forever(Effect.flatMap(Queue.take(heard), reconcile)),
+      ).pipe(Effect.catchCause(reportBackground("The session's identity is no longer followed"))),
+    ),
     scope,
   )
   yield* Deferred.await(caughtUp)

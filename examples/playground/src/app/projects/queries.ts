@@ -59,7 +59,7 @@ export const ProjectWithOwner = Query.define("demo/ProjectWithOwner", {
   error: ProjectFailure,
   staleTime: "1 minute",
   fetch: ({ id }) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       // Joins the layout's read of the project: one fetch for both.
       const project = yield* ProjectById.get({ id })
       const owner = yield* OwnerOf.get({ artwork: project.artwork })

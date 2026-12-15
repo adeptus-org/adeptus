@@ -37,13 +37,15 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
   const changed = new Set<E>()
 
   const drawAll = (elements: ReadonlyArray<E>) => {
-    const failed = Result.getFailure(Result.try(() => {
-      for (const element of elements) {
-        const followed = lives.get(element)
-        if (followed !== undefined) host.draw(element, followed.live)
-      }
-      host.drawn()
-    }))
+    const failed = Result.getFailure(
+      Result.try(() => {
+        for (const element of elements) {
+          const followed = lives.get(element)
+          if (followed !== undefined) host.draw(element, followed.live)
+        }
+        host.drawn()
+      }),
+    )
     if (Option.isSome(failed)) host.failed(failed.value)
   }
 

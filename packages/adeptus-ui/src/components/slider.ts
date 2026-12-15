@@ -2,7 +2,14 @@ import { slider, type SliderOptions as SdkSliderOptions } from "@ui-sdk/core/sli
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
 import type { PrimitiveParts } from "../handle"
-import { createParts, localPrimitive, makePrimitive, partEl, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  localPrimitive,
+  makePrimitive,
+  partEl,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Slider.make` returns. Parts take it, or a `Slider.local` handle, as their second
@@ -43,12 +50,10 @@ export interface SliderThumbOptions<CN = never> {
  * Renders the slider thumb together with its hidden accessible range input (`thumb-input`).
  * Place inside `Slider.Track` so core positions the thumb relative to the track.
  */
-function Thumb<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>>(
-  ui: Page.TemplateUI,
-  handle: PrimitiveParts<typeof slider>,
-  options?: SliderThumbOptions<CN>,
-  ...children: C
-) {
+function Thumb<
+  CN = never,
+  const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
+>(ui: Page.TemplateUI, handle: PrimitiveParts<typeof slider>, options?: SliderThumbOptions<CN>, ...children: C) {
   const index = options?.index ?? 0
   const slotProps = { index, id: String(index) }
   const inputAttrs: Attributes<HTMLInputElement> = options?.ariaLabel

@@ -21,13 +21,22 @@ function fixture(server: { count: number }) {
     tags: () => [counterTag],
     staleTime: "1 hour",
     dataSchema: Counter,
-    load: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), { count: server.count, at: new Date(server.count * 1000) })),
+    load: () =>
+      Effect.suspend(() =>
+        Effect.as(Effect.sleep("20 millis"), { count: server.count, at: new Date(server.count * 1000) }),
+      ),
     actions: ({ action }) => ({
-      bump: action({ run: ({ formData }) => Effect.sync(() => server.count += Number(formData.get("by") ?? 1)), invalidates: () => [counterTag] }),
+      bump: action({
+        run: ({ formData }) => Effect.sync(() => (server.count += Number(formData.get("by") ?? 1))),
+        invalidates: () => [counterTag],
+      }),
     }),
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-  return Route.tree([{ path: "/counter", route: counter }, { path: "/", route: home }])
+  return Route.tree([
+    { path: "/counter", route: counter },
+    { path: "/", route: home },
+  ])
 }
 type R = RoutesOfTree<ReturnType<typeof fixture>>
 
@@ -36,10 +45,12 @@ const session = <A>(
   layers: Layer.Layer<never>,
   body: (router: RouterService<R>) => Effect.Effect<A, unknown, import("effect").Scope.Scope>,
 ) => {
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
     const memory = yield* Navigation.makeMemory("https://app.test/")
-    const router = yield* Router.make({ routes: fixture(server) }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    const router = yield* Router.make({ routes: fixture(server) }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
     return yield* body(router)
   })
   const services = storeLayer.pipe(
@@ -64,8 +75,14 @@ const shown = (router: RouterService<R>) => {
 
 describe("a recorded session, played again", () => {
   const pending = {
-    _tag: "ActionRun", seq: 1, at: 0, run: RunId.make(1), route: "counter", href: "/counter",
-    intent: "bump", status: "pending",
+    _tag: "ActionRun",
+    seq: 1,
+    at: 0,
+    run: RunId.make(1),
+    route: "counter",
+    href: "/counter",
+    intent: "bump",
+    status: "pending",
   } as const
 
   it("skips a redacted submit and asks for test inputs before the generated test can run", async () => {
@@ -73,11 +90,19 @@ describe("a recorded session, played again", () => {
     const recording = Schema.decodeUnknownSync(codec)({ start: "/", events: [{ ...pending, fieldsRedacted: true }] })
     expect(Replay.inputsOf(recording)).toEqual([])
     const submitted: Array<string> = []
-    await Effect.runPromise(Effect.scoped(Replay.drive(recording, {
-      navigate: () => Effect.void,
-      traverse: () => Effect.void,
-      submit: (_, intent) => Effect.sync(() => submitted.push(intent)),
-    }, 0)))
+    await Effect.runPromise(
+      Effect.scoped(
+        Replay.drive(
+          recording,
+          {
+            navigate: () => Effect.void,
+            traverse: () => Effect.void,
+            submit: (_, intent) => Effect.sync(() => submitted.push(intent)),
+          },
+          0,
+        ),
+      ),
+    )
     expect(submitted).toEqual([])
     const test = Replay.toVitest(recording)
     expect(test).toContain('"fieldsRedacted": true')
@@ -96,14 +121,15 @@ describe("a recorded session, played again", () => {
     // The session as the reader lived it.
     const journal = Effect.runSync(Journal.make())
     const lived = await session({ count: 1 }, Layer.succeed(Journal.RouterJournal, journal), (router) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* Effect.sleep("50 millis")
         yield* router.navigate("/counter")
         yield* Effect.sleep("30 millis")
         yield* router.submit("/counter", form("bump", { by: "5" }))
         yield* Effect.sleep("100 millis")
         return shown(router)
-      }))
+      }),
+    )
     expect(lived).toEqual({ count: 6, at: new Date(6000) })
 
     // Saved as JSON, as the devtools export it, and read back.
@@ -115,15 +141,23 @@ describe("a recorded session, played again", () => {
     // Played again against a server that says something else today.
     const replayed = Effect.runSync(Journal.make())
     const server = { count: 100 }
-    const again = await session(server, Layer.mergeAll(Layer.succeed(Journal.RouterJournal, replayed), Replay.answers(recording)), (router) =>
-      Effect.gen(function*() {
-        yield* Replay.drive(recording, {
-          navigate: (href, history) => router.navigate(href, { history }),
-          traverse: (href) => router.navigate(href),
-          submit: (href, intent, fields) => router.submit(href, form(intent, fields)),
-        }, 100)
-        return shown(router)
-      }))
+    const again = await session(
+      server,
+      Layer.mergeAll(Layer.succeed(Journal.RouterJournal, replayed), Replay.answers(recording)),
+      (router) =>
+        Effect.gen(function* () {
+          yield* Replay.drive(
+            recording,
+            {
+              navigate: (href, history) => router.navigate(href, { history }),
+              traverse: (href) => router.navigate(href),
+              submit: (href, intent, fields) => router.submit(href, form(intent, fields)),
+            },
+            100,
+          )
+          return shown(router)
+        }),
+    )
     // The screen shows what the loaders answered then, the date decoded by its schema.
     expect(again).toEqual(lived)
     expect(Replay.outline(Effect.runSync(replayed.events))).toEqual(Replay.outline(Effect.runSync(journal.events)))

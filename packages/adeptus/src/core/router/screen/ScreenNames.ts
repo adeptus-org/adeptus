@@ -25,16 +25,36 @@ export const make = /*#__PURE__*/ Effect.sync((): Names => {
   const nextScreen = (): ScreenId => ScreenId.make(MutableRef.incrementAndGet(screens))
 
   /** `layouts`: those of the screen before that it keeps (see `LoadingScreen`). */
-  const loading = (url: URL, found: Found, layouts: ReadonlyArray<LayoutScreen>): LoadingData =>
-    ({ _tag: "Loading", screenId: nextScreen(), href: address(url), routeId: found.route.id, params: found.params, search: found.search, layouts })
+  const loading = (url: URL, found: Found, layouts: ReadonlyArray<LayoutScreen>): LoadingData => ({
+    _tag: "Loading",
+    screenId: nextScreen(),
+    href: address(url),
+    routeId: found.route.id,
+    params: found.params,
+    search: found.search,
+    layouts,
+  })
   const notFound = (url: URL): ScreenData => {
     const href = address(url)
     return { _tag: "NotFound", screenId: nextScreen(), href, routeId: null, error: new RouteNotFound({ href }) }
   }
-  const invalid = (url: URL, found: InvalidMatch): ScreenData =>
-    ({ _tag: "Invalid", screenId: nextScreen(), href: address(url), routeId: found.route.id, error: found.error })
-  const failed = (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData =>
-    ({ _tag: "Failed", screenId: nextScreen(), href: address(url), routeId: at.route.id, params: at.params, search: at.search, error, layouts })
+  const invalid = (url: URL, found: InvalidMatch): ScreenData => ({
+    _tag: "Invalid",
+    screenId: nextScreen(),
+    href: address(url),
+    routeId: found.route.id,
+    error: found.error,
+  })
+  const failed = (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData => ({
+    _tag: "Failed",
+    screenId: nextScreen(),
+    href: address(url),
+    routeId: at.route.id,
+    params: at.params,
+    search: at.search,
+    error,
+    layouts,
+  })
 
   return { nextScreen, loading, notFound, invalid, failed }
 })

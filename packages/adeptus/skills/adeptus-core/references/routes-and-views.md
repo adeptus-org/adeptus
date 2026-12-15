@@ -8,19 +8,21 @@ import { Query, Route, Router } from "@adeptus/core"
 import { Motion, Page, WebRouter } from "@adeptus/core/web"
 
 class Missing extends Schema.TaggedError<Missing>()("Missing", { id: Schema.String }) {
-  get message() { return "No project " + this.id }
+  get message() {
+    return "No project " + this.id
+  }
 }
 const Project = Query.define("app/Project", {
   args: { id: Schema.String },
   success: Schema.String,
   error: Missing,
-  fetch: ({ id }) => id === "0" ? Effect.fail(new Missing({ id })) : Effect.succeed("Project " + id),
+  fetch: ({ id }) => (id === "0" ? Effect.fail(new Missing({ id })) : Effect.succeed("Project " + id)),
 })
 export const project = Route.define({
   id: "project",
   params: Schema.Struct({ id: Schema.String }),
   query: ({ params }) => Route.query(Project, params),
-  onLoadError: error => error._tag === "Missing" ? "destination" : "origin",
+  onLoadError: (error) => (error._tag === "Missing" ? "destination" : "origin"),
 })
 export const tree = Route.tree([{ path: "/projects/:id", route: project }])
 export class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}

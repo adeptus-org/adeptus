@@ -26,8 +26,7 @@ const hints = {
   reverse:
     "SSR discovers no-store when reading Frequency. Compare the start of the browser request with the end of the HTML stream.",
   once: "SSR can include Frequency in this visit’s HTML. The browser requests the no-store response again when you return.",
-  client:
-    "The server leaves Frequency pending. The browser starts the read, even on a server-rendered page.",
+  client: "The server leaves Frequency pending. The browser starts the read, even on a server-rendered page.",
   cacheable: "Same delays as Fast frequency, with an 8-second freshness window.",
   zero: "Same delays. The result may arrive in a patch and already be stale at hydration.",
   random: "Each run uses different delays. Reopen the same URL to repeat them.",
@@ -104,9 +103,7 @@ export const streamingView = Page.template(streaming, (page, ui) => {
         ui.el(
           "strong",
           {},
-          import.meta.env.MODE === "csr"
-            ? "This server uses CSR."
-            : "Reload after switching scenarios to test SSR.",
+          import.meta.env.MODE === "csr" ? "This server uses CSR." : "Reload after switching scenarios to test SSR.",
         ),
       ),
     ),
@@ -142,17 +139,9 @@ export const streamingView = Page.template(streaming, (page, ui) => {
     ui.el(
       "div",
       { class: "stream-guide" },
-      ui.el(
-        "p",
-        {},
-        "To reuse the same keys, open Operations and go Back. New run creates fresh keys.",
-      ),
+      ui.el("p", {}, "To reuse the same keys, open Operations and go Back. New run creates fresh keys."),
       ui.when(mode === "fault", () =>
-        ui.el(
-          "a",
-          { class: "orb-btn", href: href("normal", next), "data-router-link": "recover" },
-          "Reset sensors",
-        ),
+        ui.el("a", { class: "orb-btn", href: href("normal", next), "data-router-link": "recover" }, "Reset sensors"),
       ),
     ),
   )

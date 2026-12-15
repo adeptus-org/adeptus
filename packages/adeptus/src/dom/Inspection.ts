@@ -153,7 +153,7 @@ const handles = <Fields extends object, E extends Element = Element>(prefix: str
     },
     at: (element: Element) => byNode.get(element),
     get: (id: string) => Option.fromUndefinedOr(byId.get(id)),
-    mounted: () => Array.from(byId.values()).filter(handle => handle.element.isConnected),
+    mounted: () => Array.from(byId.values()).filter((handle) => handle.element.isConnected),
     forget,
     clear: () => {
       for (const { element } of byId.values()) forget(element)
@@ -264,10 +264,16 @@ const makeTables = (clock: Clock.Clock) => {
     resetAllRedrawStats: () => {
       for (const cmp of components.mounted()) redrawTrackers.delete(cmp.element)
     },
-    recordPatch: () => { patches++ },
+    recordPatch: () => {
+      patches++
+    },
     patchCount: () => patches,
-    recordListenerChange: () => { listenerChanges++ },
-    recordRefChange: () => { refChanges++ },
+    recordListenerChange: () => {
+      listenerChanges++
+    },
+    recordRefChange: () => {
+      refChanges++
+    },
     workCounts: () => ({ patches, listenerChanges, refChanges }),
     recordComponentRedraw,
     getComponentRedrawStats,
@@ -298,7 +304,7 @@ const makeTables = (clock: Clock.Clock) => {
     getRegionById: regions.get,
     getScreenById: screens.get,
     findTemplateByRouteId: (id: string, root?: Element) =>
-      Option.fromUndefinedOr(templates.mounted().find(t => t.routeId === id && (!root || root.contains(t.element)))),
+      Option.fromUndefinedOr(templates.mounted().find((t) => t.routeId === id && (!root || root.contains(t.element)))),
   }
 }
 /** The tables of an inspection: what the devtools read and what a mount registers.
@@ -368,12 +374,15 @@ export const sanitizeValue = (value: unknown, depth = 0): unknown => {
     Match.when(Predicate.isNull, () => null),
     Match.when(Predicate.isString, (s) => s),
     Match.when(Predicate.isBoolean, (b) => b),
-    Match.when(Predicate.isNumber, (n) => Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => String(n) })),
+    Match.when(Predicate.isNumber, (n) =>
+      Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => String(n) }),
+    ),
     Match.when(Predicate.isFunction, (fn) =>
       Bool.match(fn.name.length > 0, {
         onTrue: () => `[Function ${fn.name}]`,
         onFalse: () => "[Function]",
-      })),
+      }),
+    ),
     Match.when(Predicate.isSymbol, (sym) => sym.toString()),
     Match.when(Array.isArray, (arr) => arr.slice(0, 50).map((item) => sanitizeValue(item, depth + 1))),
     Match.when(Predicate.isDate, (d) => d.toISOString()),

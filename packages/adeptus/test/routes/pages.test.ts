@@ -18,7 +18,14 @@ const outer = Route.define({ id: "outer", load: () => Effect.succeed("outer") })
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 const routes = [
   { path: "/", route: home },
-  { path: "/a", layout: outer, children: [{ path: "b", route: child }, { path: "c", layout: inner, children: [{ path: "d", route: grandchild }] }] },
+  {
+    path: "/a",
+    layout: outer,
+    children: [
+      { path: "b", route: child },
+      { path: "c", layout: inner, children: [{ path: "d", route: grandchild }] },
+    ],
+  },
 ] satisfies ReadonlyArray<TreeEntry>
 // The same id as `grandchild`, another route.
 const impostor = Route.define({ id: "grandchild", load: () => Effect.succeed("other") })
@@ -37,10 +44,25 @@ const build = (
   root: string | HTMLElement = document.createElement("main"),
   tree: ReadonlyArray<(typeof routes)[number] | { path: string; route: typeof impostor }> = routes,
 ) =>
-  Effect.runPromise(Effect.provide(Effect.exit(Effect.scoped(Layer.build(
-    WebRouter.layer(WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }), { root })
-      .pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))),
-  ))), headless))
+  Effect.runPromise(
+    Effect.provide(
+      Effect.exit(
+        Effect.scoped(
+          Layer.build(
+            WebRouter.layer(
+              WebRouter.define({ router: routerOf(tree), pages: pages as PagesOf<RoutesOf<typeof tree>> }),
+              { root },
+            ).pipe(
+              Layer.provide(
+                WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
+              ),
+            ),
+          ),
+        ),
+      ),
+      headless,
+    ),
+  )
 
 const failure = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail")?.error : undefined
@@ -51,7 +73,12 @@ it("builds with one page for each route of the tree", async () => {
 
 it("fails, typed, with a page missing or under an id no route has", async () => {
   const { grandchild: _left, ...missing } = all
-  expect(failure(await build(missing))).toMatchObject({ _tag: "InvalidPages", missing: ["grandchild"], extra: [], shared: [] })
+  expect(failure(await build(missing))).toMatchObject({
+    _tag: "InvalidPages",
+    missing: ["grandchild"],
+    extra: [],
+    shared: [],
+  })
 
   const extra = failure(await build({ ...all, stray: { views: { ready: text("stray") } } }))
   expect(extra).toBeInstanceOf(InvalidPages)

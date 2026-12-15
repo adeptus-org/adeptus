@@ -16,13 +16,15 @@ export const testCache: Layer.Layer<Cache | Loads> = Bool.match(testCacheMode, {
   onFalse: () => Store.none,
 })
 
-
 /** The memory cache, for a test that checks what a cache keeps. */
 export const memoryCache: Layer.Layer<Cache | Loads> = Store.ports(Caches.memory)
 
 /** The store over a memory cache, its cache and its loads: what a test of the router's
  * reads through a cache that keeps them provides. */
-export const layerMemory: Layer.Layer<Store.Store | Cache | Loads> = Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.memory)))
+export const layerMemory: Layer.Layer<Store.Store | Cache | Loads> = Store.layer.pipe(
+  Layer.provideMerge(Store.ports(Caches.memory)),
+)
 
 /** The same over the `KeyValueStore` provided. */
-export const storeLayer: Layer.Layer<Store.Store | Cache | Loads, never, KeyValueStore.KeyValueStore> = Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.layer)))
+export const storeLayer: Layer.Layer<Store.Store | Cache | Loads, never, KeyValueStore.KeyValueStore> =
+  Store.layer.pipe(Layer.provideMerge(Store.ports(Caches.layer)))

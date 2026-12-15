@@ -13,12 +13,22 @@ const output = resolve(process.env.QA_OUTPUT ?? target.report("benchmark"))
 const lock = JSON.parse(await readFile("package-lock.json", "utf8")).packages
 const targetLock = JSON.parse(await readFile(`examples/${target.name}-market/package-lock.json`, "utf8")).packages
 const results = {
-  complete: false, packages: {
-    effect: lock["node_modules/effect"].version, vite: lock["node_modules/vite"].version,
+  complete: false,
+  packages: {
+    effect: lock["node_modules/effect"].version,
+    vite: lock["node_modules/vite"].version,
     ...Object.fromEntries(target.packages.map((pkg) => [pkg, targetLock[`node_modules/${pkg}`].version])),
   },
-  started: new Date().toISOString(), node: process.version, os: os.platform() + " " + os.release(),
-  cpu: os.cpus()[0].model, latencyMs: latency, pairs, engines: {}, contracts: {}, samples: [], summary: {},
+  started: new Date().toISOString(),
+  node: process.version,
+  os: os.platform() + " " + os.release(),
+  cpu: os.cpus()[0].model,
+  latencyMs: latency,
+  pairs,
+  engines: {},
+  contracts: {},
+  samples: [],
+  summary: {},
 }
 const clean = []
 try {
@@ -51,7 +61,9 @@ try {
         }
         console.log("pair", i, "/", pairs)
       }
-    } finally { await browser.close() }
+    } finally {
+      await browser.close()
+    }
   }
   const summarize = (values) => {
     values.sort((a, b) => a - b)
@@ -61,14 +73,23 @@ try {
   }
   for (const key of Object.keys(results.samples[0]).filter((key) => key.endsWith("Ms"))) {
     const values = (name) => results.samples.filter((s) => s.name === name).map((s) => s[key])
-    const effect = values("effect"), compared = values(target.name)
+    const effect = values("effect"),
+      compared = values(target.name)
     results.summary[key] = {
-      effect: summarize([...effect]), [target.name]: summarize([...compared]),
+      effect: summarize([...effect]),
+      [target.name]: summarize([...compared]),
       [`paired${target.label}MinusEffect`]: summarize(compared.map((v, i) => v - effect[i])),
     }
   }
   results.complete = true
-  console.table(Object.fromEntries(Object.entries(results.summary).map(([k, v]) => [k, { Effect: v.effect.median.toFixed(1), [target.label]: v[target.name].median.toFixed(1) }])))
+  console.table(
+    Object.fromEntries(
+      Object.entries(results.summary).map(([k, v]) => [
+        k,
+        { Effect: v.effect.median.toFixed(1), [target.label]: v[target.name].median.toFixed(1) },
+      ]),
+    ),
+  )
 } finally {
   for (const close of clean.reverse()) await close()
   results.finished = new Date().toISOString()

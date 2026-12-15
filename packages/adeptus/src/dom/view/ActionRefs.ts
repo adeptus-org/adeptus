@@ -1,4 +1,16 @@
-import { Array as Arr, Boolean as Bool, Effect, Equivalence, MutableHashMap, MutableRef, Option, Order, Record as Rec, type Schema, SubscriptionRef } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Effect,
+  Equivalence,
+  MutableHashMap,
+  MutableRef,
+  Option,
+  Order,
+  Record as Rec,
+  type Schema,
+  SubscriptionRef,
+} from "effect"
 import { contractOf, type ActionStatus, type AnyRoute, type FormContract, type IntentOf } from "../../core/route/Route"
 import { rootsOf, type MountedTree } from "../../core/route/Mount"
 import type { MountedRoute as MountedNode } from "../../core/route/Shapes"
@@ -15,25 +27,42 @@ const sameRun = /*#__PURE__*/ Option.makeEquivalence(/*#__PURE__*/ Equivalence.s
 const byRun = /*#__PURE__*/ Order.mapInput(Order.Number, (run: ActionRunData) => run.id)
 
 /** The same intent can belong to different routes on the same path. */
-const selected = ({ intent, routeId }: Selection): Select => (state, base) =>
-  Rec.get(state.actions, actionKeyOf(new URL(state.screen.href, base), intent)).pipe(
-    Option.filter(run => run.routeId === routeId),
-  )
+const selected =
+  ({ intent, routeId }: Selection): Select =>
+  (state, base) =>
+    Rec.get(state.actions, actionKeyOf(new URL(state.screen.href, base), intent)).pipe(
+      Option.filter((run) => run.routeId === routeId),
+    )
 
 /** The routes of a tree by id, for the runs that name theirs by it. */
 const nodesById = (nodes: ReadonlyArray<MountedNode>): ReadonlyMap<string, MountedNode> => {
-  const all = (level: ReadonlyArray<MountedNode>): ReadonlyArray<MountedNode> => level.flatMap(node => [node, ...all(node.children)])
-  return new Map(all(nodes).map(node => [node.id, node]))
+  const all = (level: ReadonlyArray<MountedNode>): ReadonlyArray<MountedNode> =>
+    level.flatMap((node) => [node, ...all(node.children)])
+  return new Map(all(nodes).map((node) => [node.id, node]))
 }
 
 /** The latest run on the shown path of an action declared with this contract, whatever
  * its route and intent. */
-const declaredWith = (nodes: ReadonlyMap<string, MountedNode>, contract: FormContract): Select => (state, base) => {
-  const url = new URL(state.screen.href, base)
-  const runs = Rec.toEntries(state.actions).filter(([key, run]) =>
-    key === actionKeyOf(url, run.intent) && nodes.get(run.routeId)?.actionsOf[run.intent]?.[contractOf] === contract)
-  return Arr.match(runs, { onEmpty: Option.none, onNonEmpty: (found) => Option.some(Arr.max(Arr.map(found, ([, run]) => run), byRun)) })
-}
+const declaredWith =
+  (nodes: ReadonlyMap<string, MountedNode>, contract: FormContract): Select =>
+  (state, base) => {
+    const url = new URL(state.screen.href, base)
+    const runs = Rec.toEntries(state.actions).filter(
+      ([key, run]) =>
+        key === actionKeyOf(url, run.intent) &&
+        nodes.get(run.routeId)?.actionsOf[run.intent]?.[contractOf] === contract,
+    )
+    return Arr.match(runs, {
+      onEmpty: Option.none,
+      onNonEmpty: (found) =>
+        Option.some(
+          Arr.max(
+            Arr.map(found, ([, run]) => run),
+            byRun,
+          ),
+        ),
+    })
+  }
 
 const watch = (select: Select) => {
   const last = MutableRef.make(Option.none<ActionRunData>())
@@ -70,20 +99,24 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
     })
 
   const observe = <R extends AnyRoute, K extends IntentOf<R>>(route: R, intent: K): ActionRef<R, K> =>
-    actionRefOf(Option.match(tree.mountedOf(route), {
-      onNone: () => Effect.runSync(SubscriptionRef.make<ActionStatus<unknown, unknown>>({ _tag: "Idle" })),
-      // New views mount before the outlet publishes to surviving views.
-      // Read the new path even when a previous view has already used this ref.
-      onSome: ({ id }) => Effect.runSync(watcher({ intent, routeId: id })(snapshot(), base())),
-    }))
-  function observeForm<S extends Schema.Top, E extends Schema.Top>(form: DeclaredForm<S, E>): SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"], E["Type"]>>
+    actionRefOf(
+      Option.match(tree.mountedOf(route), {
+        onNone: () => Effect.runSync(SubscriptionRef.make<ActionStatus<unknown, unknown>>({ _tag: "Idle" })),
+        // New views mount before the outlet publishes to surviving views.
+        // Read the new path even when a previous view has already used this ref.
+        onSome: ({ id }) => Effect.runSync(watcher({ intent, routeId: id })(snapshot(), base())),
+      }),
+    )
+  function observeForm<S extends Schema.Top, E extends Schema.Top>(
+    form: DeclaredForm<S, E>,
+  ): SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"], E["Type"]>>
   function observeForm(form: DeclaredForm<Schema.Top, Schema.Top>) {
     return Effect.runSync(formWatcher(form[contractOf])(snapshot(), base()))
   }
   const sync = (state: State) => {
     const url = base()
     const updates = [...MutableHashMap.values(entries), ...forms.values()]
-    Effect.runSync(Effect.forEach(updates, update => update(state, url), { discard: true }))
+    Effect.runSync(Effect.forEach(updates, (update) => update(state, url), { discard: true }))
   }
   return { observe, observeForm, sync }
 }

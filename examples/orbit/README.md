@@ -13,13 +13,13 @@ npm run dev:orbit
 npm run dev:orbit:csr
 ```
 
-| Page | SSR with hydration | Client rendering |
-| --- | --- | --- |
-| Monitor | [5180](http://localhost:5180/) | [5181](http://localhost:5181/) |
-| Operations | [5180](http://localhost:5180/operations) | [5181](http://localhost:5181/operations) |
-| Streaming | [5180](http://localhost:5180/streaming?mode=reverse) | [5181](http://localhost:5181/streaming?mode=reverse) |
-| Regions | [5180](http://localhost:5180/regions?example=nested) | [5181](http://localhost:5181/regions?example=nested) |
-| HTTP cache | [5180](http://localhost:5180/cache) | [5181](http://localhost:5181/cache) |
+| Page       | SSR with hydration                                   | Client rendering                                     |
+| ---------- | ---------------------------------------------------- | ---------------------------------------------------- |
+| Monitor    | [5180](http://localhost:5180/)                       | [5181](http://localhost:5181/)                       |
+| Operations | [5180](http://localhost:5180/operations)             | [5181](http://localhost:5181/operations)             |
+| Streaming  | [5180](http://localhost:5180/streaming?mode=reverse) | [5181](http://localhost:5181/streaming?mode=reverse) |
+| Regions    | [5180](http://localhost:5180/regions?example=nested) | [5181](http://localhost:5181/regions?example=nested) |
+| HTTP cache | [5180](http://localhost:5180/cache)                  | [5181](http://localhost:5181/cache)                  |
 
 Each process has its own in-memory logbook. To try collaboration, open two tabs **on the same port**. Every console connected to that instance can see the notes. The server keeps the last 16 edits until it restarts. Use sample data.
 
@@ -36,13 +36,13 @@ Each process has its own in-memory logbook. To try collaboration, open two tabs 
 
 Open a URL on port 5180 or choose **Reload with SSR** after switching scenarios. Page links and **New run** use client navigation. On port 5181 every visit starts in the browser. The panel reports the observed mode. Compare the Frequency row across these five documents. Inspect each policy in the view or [resource definitions](src/timing/resources.ts). Omitting the third argument of `Route.query` is equivalent to passing `{ delivery: "auto" }`.
 
-| Scenario | Frequency policy | What to expect on an SSR visit |
-| --- | --- | --- |
-| [Fast frequency](http://localhost:5180/streaming?mode=reverse) | `no-store` with `delivery: "auto"` | The server finishes Frequency first. The omission signal releases the client read before the rest of the HTML arrives. |
-| [Deliver once](http://localhost:5180/streaming?mode=once) | `no-store` with `delivery: "hydrate-no-store"` | One read and an SSR patch. Visit another screen and go Back to see a new read. |
-| [Client only](http://localhost:5180/streaming?mode=client) | `no-store` with `delivery: "client"` | One browser request. Frequency has no SSR bar, reservation, or patch. |
-| [Cached](http://localhost:5180/streaming?mode=cacheable) | `max-age=8, must-revalidate` | The patch arrives first. One read suffices if the result is still fresh at hydration. |
-| [Zero freshness](http://localhost:5180/streaming?mode=zero) | `max-age=0, must-revalidate` | The patch arrives. The client requests the stale resource again. |
+| Scenario                                                       | Frequency policy                               | What to expect on an SSR visit                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [Fast frequency](http://localhost:5180/streaming?mode=reverse) | `no-store` with `delivery: "auto"`             | The server finishes Frequency first. The omission signal releases the client read before the rest of the HTML arrives. |
+| [Deliver once](http://localhost:5180/streaming?mode=once)      | `no-store` with `delivery: "hydrate-no-store"` | One read and an SSR patch. Visit another screen and go Back to see a new read.                                         |
+| [Client only](http://localhost:5180/streaming?mode=client)     | `no-store` with `delivery: "client"`           | One browser request. Frequency has no SSR bar, reservation, or patch.                                                  |
+| [Cached](http://localhost:5180/streaming?mode=cacheable)       | `max-age=8, must-revalidate`                   | The patch arrives first. One read suffices if the result is still fresh at hydration.                                  |
+| [Zero freshness](http://localhost:5180/streaming?mode=zero)    | `max-age=0, must-revalidate`                   | The patch arrives. The client requests the stale resource again.                                                       |
 
 The [scenario code](src/timing/delays.ts) sets the same delays of 1,650, 940, and 260 ms in all five cases. [Random](http://localhost:5180/streaming?mode=random&run=3) varies the delays with the `run` seed. Reopen the same URL to reproduce them. No scenario sorts the results. The [view](src/streaming.ts) declares all three regions in the same positions.
 

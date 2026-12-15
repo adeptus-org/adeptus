@@ -23,8 +23,15 @@ export const count = (activity: Activity, event: RouterEvent): Activity => ({
 })
 
 /** Each event of a journal with the activity counted up to and including it. */
-export const tally = <E, R>(events: Stream.Stream<RouterEvent, E, R>): Stream.Stream<readonly [RouterEvent, Activity], E, R> =>
-  events.pipe(Stream.mapAccum(() => none, (activity, event) => {
-    const next = count(activity, event)
-    return [next, [[event, next] as const]] as const
-  }))
+export const tally = <E, R>(
+  events: Stream.Stream<RouterEvent, E, R>,
+): Stream.Stream<readonly [RouterEvent, Activity], E, R> =>
+  events.pipe(
+    Stream.mapAccum(
+      () => none,
+      (activity, event) => {
+        const next = count(activity, event)
+        return [next, [[event, next] as const]] as const
+      },
+    ),
+  )

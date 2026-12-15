@@ -9,10 +9,10 @@ Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed vers
 
 ## Know where code runs
 
-| Code | Runs in |
-| --- | --- |
-| `src/app.ts`: pages, `load`, `query`, `view` | The server for the first document, then the browser |
-| `run` of a callback action `action({ run })` | **The browser only** |
+| Code                                                             | Runs in                                                  |
+| ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `src/app.ts`: pages, `load`, `query`, `view`                     | The server for the first document, then the browser      |
+| `run` of a callback action `action({ run })`                     | **The browser only**                                     |
 | `src/**/*.actions.server.ts`, `src/app.server.ts`, `*.server.ts` | The server only. The client build refuses to import them |
 
 Keep credentials, database clients and writes in server modules. Only data declared by `dataSchema` or a query's `success` schema reaches the browser.
@@ -35,9 +35,12 @@ export const editor = Page.define({
     }),
   },
   view: (page, { el }) =>
-    el("form", { method: "post" },
+    el(
+      "form",
+      { method: "post" },
       el("input", { name: "name", "aria-label": "Display name" }),
-      el("button", page.intent("rename"), "Save")),
+      el("button", page.intent("rename"), "Save"),
+    ),
 })
 export const app = App.define({ pages: [editor] })
 ```
@@ -50,12 +53,15 @@ import { Context, Effect } from "effect"
 import { ServerActions } from "@adeptus/core/server"
 import { editor } from "./app"
 
-export class Profiles extends Context.Service<Profiles, {
-  readonly rename: (name: string) => Effect.Effect<string, string>
-}>()("app/Profiles") {}
+export class Profiles extends Context.Service<
+  Profiles,
+  {
+    readonly rename: (name: string) => Effect.Effect<string, string>
+  }
+>()("app/Profiles") {}
 
 export default ServerActions.forPage(editor, {
-  rename: ({ input }) => Effect.flatMap(Profiles, profiles => profiles.rename(input.name)),
+  rename: ({ input }) => Effect.flatMap(Profiles, (profiles) => profiles.rename(input.name)),
 })
 ```
 
@@ -64,7 +70,7 @@ export default ServerActions.forPage(editor, {
 import { Effect, Layer } from "effect"
 import { Profiles } from "./profile.actions.server"
 
-export const services = Layer.succeed(Profiles, { rename: name => Effect.succeed(name) })
+export const services = Layer.succeed(Profiles, { rename: (name) => Effect.succeed(name) })
 ```
 
 - The plugin discovers `*.actions.server.ts` modules. `npm run typecheck` runs `adeptus sync` first and checks that `services` supplies what the handlers need.

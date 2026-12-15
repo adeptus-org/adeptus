@@ -42,13 +42,25 @@ export const isDecoded = <A extends DecodedAddress>(match: Match<A>): match is A
 
 /** The address's raw segments for a route's params. Fails with the names of those
  * that cannot be decoded, or are empty: no schema can say anything of them. */
-const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.Result<Record<string, string>, ReadonlyArray<string>> => {
+const rawParams = (
+  { parts }: Selected,
+  actual: ReadonlyArray<string>,
+): Result.Result<Record<string, string>, ReadonlyArray<string>> => {
   const named = parts.flatMap((part, i) =>
-    Option.toArray(Option.map(paramName(part), (key) =>
-      // A segment that is not valid percent-encoding is none: decodeURIComponent throws.
-      Tuple.make(key, Option.filter(decodeSegment(actual[i] ?? ""), (text) => text !== "")))))
+    Option.toArray(
+      Option.map(paramName(part), (key) =>
+        // A segment that is not valid percent-encoding is none: decodeURIComponent throws.
+        Tuple.make(
+          key,
+          Option.filter(decodeSegment(actual[i] ?? ""), (text) => text !== ""),
+        ),
+      ),
+    ),
+  )
   const malformed = named.filter(([, value]) => Option.isNone(value)).map(([key]) => key)
-  const raw = addressFields(named.flatMap(([key, value]) => Option.toArray(Option.map(value, (text) => Tuple.make(key, text)))))
+  const raw = addressFields(
+    named.flatMap(([key, value]) => Option.toArray(Option.map(value, (text) => Tuple.make(key, text)))),
+  )
   return Arr.match(malformed, { onEmpty: () => Result.succeed(raw), onNonEmpty: (names) => Result.fail(names) })
 }
 
@@ -56,17 +68,23 @@ const rawParams = ({ parts }: Selected, actual: ReadonlyArray<string>): Result.R
  * asynchronous: the router waits for them before the loader runs. Neither needs
  * services. The first that does not decode is what the match says is invalid.
  * Nothing of the route but its schemas runs: no load is described, no key made. */
-const decodeAddress = (selected: Selected, actual: ReadonlyArray<string>, url: URL): Effect.Effect<Match<DecodedAddress>> => {
+const decodeAddress = (
+  selected: Selected,
+  actual: ReadonlyArray<string>,
+  url: URL,
+): Effect.Effect<Match<DecodedAddress>> => {
   const { route } = selected
   const params = Result.match(rawParams(selected, actual), {
     onFailure: (malformed) => Effect.fail(new InvalidRouteParams({ path: route.path, fields: malformed })),
-    onSuccess: (raw) => Option.match(Option.fromNullishOr(route.params), {
-      onNone: () => Effect.succeed<Values>(raw),
-      onSome: (schema) => Effect.mapError(
-        Schema.decodeUnknownEffect(schema, { errors: "all" })(raw),
-        (error) => new InvalidRouteParams({ path: route.path, ...addressIssues(error, schema.fields) }),
-      ),
-    }),
+    onSuccess: (raw) =>
+      Option.match(Option.fromNullishOr(route.params), {
+        onNone: () => Effect.succeed<Values>(raw),
+        onSome: (schema) =>
+          Effect.mapError(
+            Schema.decodeUnknownEffect(schema, { errors: "all" })(raw),
+            (error) => new InvalidRouteParams({ path: route.path, ...addressIssues(error, schema.fields) }),
+          ),
+      }),
   })
   const search = route.decodeSearch(url.searchParams)
   return Effect.all({ params, search }).pipe(
@@ -85,39 +103,62 @@ const decodeAt = (selected: Selected, actual: ReadonlyArray<string>, url: URL): 
       Invalid: Effect.succeed,
       Decoded: (address) => {
         const { route, params, search } = address
-        return Effect.map(prepare(route.source, { params, search, url }, route.id), (prepared) => ({ ...address, prepared }))
+        return Effect.map(prepare(route.source, { params, search, url }, route.id), (prepared) => ({
+          ...address,
+          prepared,
+        }))
       },
-    }))
+    }),
+  )
 
-type Decode<A extends DecodedAddress> = (selected: Selected, actual: ReadonlyArray<string>, url: URL) => Effect.Effect<Match<A>>
+type Decode<A extends DecodedAddress> = (
+  selected: Selected,
+  actual: ReadonlyArray<string>,
+  url: URL,
+) => Effect.Effect<Match<A>>
 
-export type Chain<A extends DecodedAddress = DecodedMatch> = { readonly layouts: ReadonlyArray<A>; readonly page: Match<A> }
+export type Chain<A extends DecodedAddress = DecodedMatch> = {
+  readonly layouts: ReadonlyArray<A>
+  readonly page: Match<A>
+}
 
 /** The page an address leads to, with its params decoded. */
 export const match = (routes: ReadonlyArray<MountedRoute>, url: URL): Effect.Effect<Option.Option<Match>> =>
-  Effect.map(matchChain(routes, url), Option.map((chain) => chain.page))
+  Effect.map(
+    matchChain(routes, url),
+    Option.map((chain) => chain.page),
+  )
 
 /** The page and the layouts around it, each with its own params decoded by `decode`.
  * A layout whose params do not decode is left out: its page says why. */
-const chainWith = <A extends DecodedAddress>(decode: Decode<A>) => (routes: ReadonlyArray<MountedRoute>, url: URL): Effect.Effect<Option.Option<Chain<A>>> => {
-  const actual = segments(url.pathname)
-  return Option.match(chainOf(routes, actual), {
-    onNone: () => Effect.succeedNone,
-    onSome: (selection) =>
-      // A layout whose params do not decode stops the chain there: it is the page that
-      // says why, under the layouts above it, and nothing below it loads.
-      Effect.reduce(selection.layouts, (): ReadonlyArray<A> => [], (layouts, layout) =>
-        Effect.flatMap(decode(layout, actual, url), (decoded) =>
-          Option.match(Option.liftPredicate(decoded, isDecoded), {
-            onSome: (valid) => Effect.succeed([...layouts, valid]),
-            onNone: () => Effect.fail<Chain<A>>({ layouts, page: decoded }),
-          }))).pipe(
-        Effect.flatMap((layouts) => Effect.map(decode(selection.page, actual, url), (page): Chain<A> => ({ layouts, page }))),
-        Effect.catch((stopped) => Effect.succeed(stopped)),
-        Effect.asSome,
-      ),
-  })
-}
+const chainWith =
+  <A extends DecodedAddress>(decode: Decode<A>) =>
+  (routes: ReadonlyArray<MountedRoute>, url: URL): Effect.Effect<Option.Option<Chain<A>>> => {
+    const actual = segments(url.pathname)
+    return Option.match(chainOf(routes, actual), {
+      onNone: () => Effect.succeedNone,
+      onSome: (selection) =>
+        // A layout whose params do not decode stops the chain there: it is the page that
+        // says why, under the layouts above it, and nothing below it loads.
+        Effect.reduce(
+          selection.layouts,
+          (): ReadonlyArray<A> => [],
+          (layouts, layout) =>
+            Effect.flatMap(decode(layout, actual, url), (decoded) =>
+              Option.match(Option.liftPredicate(decoded, isDecoded), {
+                onSome: (valid) => Effect.succeed([...layouts, valid]),
+                onNone: () => Effect.fail<Chain<A>>({ layouts, page: decoded }),
+              }),
+            ),
+        ).pipe(
+          Effect.flatMap((layouts) =>
+            Effect.map(decode(selection.page, actual, url), (page): Chain<A> => ({ layouts, page })),
+          ),
+          Effect.catch((stopped) => Effect.succeed(stopped)),
+          Effect.asSome,
+        ),
+    })
+  }
 
 /** The router's chain: each decoded route has its data's key made. */
 export const matchChain = chainWith(decodeAt)
@@ -134,13 +175,20 @@ const routeAt = ({ route, params, search }: DecodedAddress): LayoutMatch<AnyRout
 })
 
 /** Where an address leads in a tree, told by `tree.match`. */
-export const addressOf = (url: URL, routes: ReadonlyArray<MountedRoute>): Effect.Effect<TreeMatch<AnyRoute, AnyRoute>> =>
+export const addressOf = (
+  url: URL,
+  routes: ReadonlyArray<MountedRoute>,
+): Effect.Effect<TreeMatch<AnyRoute, AnyRoute>> =>
   Effect.map(addressChain(routes, url), (chain) =>
     Option.match(chain, {
       onNone: (): TreeMatch<AnyRoute, AnyRoute> => ({ _tag: "NotFound" }),
       onSome: ({ layouts, page }) =>
         Matching.valueTags(page, {
-          Decoded: (decoded): TreeMatch<AnyRoute, AnyRoute> => ({ _tag: "Matched", ...routeAt(decoded), layouts: layouts.map(routeAt) }),
+          Decoded: (decoded): TreeMatch<AnyRoute, AnyRoute> => ({
+            _tag: "Matched",
+            ...routeAt(decoded),
+            layouts: layouts.map(routeAt),
+          }),
           Invalid: ({ route, error }): TreeMatch<AnyRoute, AnyRoute> => ({
             _tag: "Invalid",
             routeId: route.id,
@@ -149,4 +197,5 @@ export const addressOf = (url: URL, routes: ReadonlyArray<MountedRoute>): Effect
             error,
           }),
         }),
-    }))
+    }),
+  )

@@ -33,10 +33,7 @@ const relativeToHtml = (at: number, end?: number) =>
 const summary = (sample: Sample) => {
   const { ssr, http, patch, dom } = readsOf(sample, "spectrum")
   return Match.value(sample.origin).pipe(
-    Match.when(
-      "missing",
-      () => "Couldn’t fetch server timing data. Reload the page to repeat the test.",
-    ),
+    Match.when("missing", () => "Couldn’t fetch server timing data. Reload the page to repeat the test."),
     Match.when("pending", () => "Measuring regions. The server reports its reads when the HTML stream ends."),
     Match.orElse(() =>
       Match.value({
@@ -57,13 +54,16 @@ const summary = (sample: Sample) => {
         Match.when(
           { server: true, request: true, patched: true },
           () =>
-            "Frequency received a patch at " + ms(patch) + " and the browser requested it over HTTP at " + ms(http[0].start) + ".",
+            "Frequency received a patch at " +
+            ms(patch) +
+            " and the browser requested it over HTTP at " +
+            ms(http[0].start) +
+            ".",
         ),
         Match.when({ waiting: true }, () => "Waiting for Frequency to appear in the DOM…"),
         Match.when(
           { server: true, patched: true },
-          () =>
-            "Frequency arrived in a patch at " + ms(patch) + ". No further browser request was detected.",
+          () => "Frequency arrived in a patch at " + ms(patch) + ". No further browser request was detected.",
         ),
         Match.when(
           { document: true, server: false, request: true },
@@ -73,10 +73,7 @@ const summary = (sample: Sample) => {
             relativeToHtml(http[0].start, sample.documentEnd) +
             ".",
         ),
-        Match.when(
-          { server: true },
-          () => "The server resolved Frequency. No further browser request was detected.",
-        ),
+        Match.when({ server: true }, () => "The server resolved Frequency. No further browser request was detected."),
         Match.when(
           { request: true },
           () =>

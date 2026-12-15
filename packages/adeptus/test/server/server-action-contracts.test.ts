@@ -8,10 +8,13 @@ import { headless } from "../support/headless"
 import { routerOf } from "../support/router"
 
 const origin = "https://actions.test"
-const post = (signal?: AbortSignal) => new Request(origin + "/", {
-  method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
-  body: new URLSearchParams({ intent: "save" }), signal: signal ?? null,
-})
+const post = (signal?: AbortSignal) =>
+  new Request(origin + "/", {
+    method: "POST",
+    headers: { origin, accept: "application/vnd.adeptus.action+json" },
+    body: new URLSearchParams({ intent: "save" }),
+    signal: signal ?? null,
+  })
 const form = FormAction.define({ input: Schema.Struct({}), success: Schema.String, error: Schema.Never })
 const page = Route.define({ id: "page", actions: ({ action }) => ({ save: action({ ...form }) }) })
 const pages = { page: { views: { ready: Page.template(page, (_, ui) => ui.el("p", {}, "Page")) } } }
@@ -22,12 +25,19 @@ const platform = Layer.merge(headless, shell)
 it("refuses ambiguous intents in either server entry point before any action runs", () => {
   const layout = Route.define({ id: "layout", actions: ({ action }) => ({ save: action({ ...form }) }) })
   const router = routerOf([{ path: "/", layout, index: page }])
-  const site = WebRouter.define({ router, pages: {
-    ...pages, layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", {})) } },
-  } })
+  const site = WebRouter.define({
+    router,
+    pages: {
+      ...pages,
+      layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", {})) } },
+    },
+  })
   const write = vi.fn(() => Effect.succeed("saved"))
   const actions = [ServerActions.bind(page, "save", form, write)]
-  const error = expect.objectContaining({ _tag: "InvalidRoutes", intents: [{ intent: "save", routeIds: ["layout", "page"] }] })
+  const error = expect.objectContaining({
+    _tag: "InvalidRoutes",
+    intents: [{ intent: "save", routeIds: ["layout", "page"] }],
+  })
   expect(() => ServerActions.handler(router.tree, actions)).toThrow(error)
   expect(() => ServerRouter.handler(site, { actions })).toThrow(error)
   expect(() => ServerRouter.handler(site, {})).toThrow(error)
@@ -36,12 +46,23 @@ it("refuses ambiguous intents in either server entry point before any action run
 
 it("rejects duplicate route ids and allows the same intent on sibling pages", async () => {
   const duplicate = Route.define({ id: "page" })
-  const tree = Route.tree([{ path: "/", route: page }, { path: "/other", route: duplicate }])
+  const tree = Route.tree([
+    { path: "/", route: page },
+    { path: "/other", route: duplicate },
+  ])
   const save = ServerActions.bind(page, "save", form, () => Effect.succeed("saved"))
-  expect(() => ServerActions.handler(tree, [save])).toThrow(expect.objectContaining({ _tag: "InvalidRoutes", shared: ["page"] }))
+  expect(() => ServerActions.handler(tree, [save])).toThrow(
+    expect.objectContaining({ _tag: "InvalidRoutes", shared: ["page"] }),
+  )
   const sibling = Route.define({ id: "sibling", actions: ({ action }) => ({ save: action({ ...form }) }) })
-  const siblings = Route.tree([{ path: "/", route: page }, { path: "/other", route: sibling }])
-  const dispatch = ServerActions.handler(siblings, [save, ServerActions.bind(sibling, "save", form, () => Effect.succeed("other"))])
+  const siblings = Route.tree([
+    { path: "/", route: page },
+    { path: "/other", route: sibling },
+  ])
+  const dispatch = ServerActions.handler(siblings, [
+    save,
+    ServerActions.bind(sibling, "save", form, () => Effect.succeed("other")),
+  ])
   const response = await Effect.runPromise(dispatch(post()))
   expect(await response.json()).toEqual({ _tag: "Success", value: "saved" })
 })
@@ -49,11 +70,14 @@ it("rejects duplicate route ids and allows the same intent on sibling pages", as
 it("shares one configured cache across acquisition, guards and actions, isolated per POST", async () => {
   let reads = 0
   const name = Query.define("actions/request-name", {
-    success: Schema.String, staleTime: "1 minute", fetch: () => Effect.sync(() => String(++reads)),
+    success: Schema.String,
+    staleTime: "1 minute",
+    fetch: () => Effect.sync(() => String(++reads)),
   })
   const read = Effect.orDie(name.get({}))
   const guarded = Route.define({
-    id: "guarded", guard: () => Effect.asVoid(read),
+    id: "guarded",
+    guard: () => Effect.asVoid(read),
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
   const site = WebRouter.define({
@@ -61,7 +85,8 @@ it("shares one configured cache across acquisition, guards and actions, isolated
     pages: { guarded: { views: { ready: Page.template(guarded, (_, ui) => ui.el("main", {})) } } },
   })
   const handle = ServerRouter.handler(site, {
-    cache: memoryCache, requestLayer: () => Layer.merge(platform, Layer.effectDiscard(read)),
+    cache: memoryCache,
+    requestLayer: () => Layer.merge(platform, Layer.effectDiscard(read)),
     headers: () => ({ "x-document-only": "yes" }),
     actions: [ServerActions.bind(guarded, "save", form, () => Effect.andThen(read, read))],
   })
@@ -73,38 +98,55 @@ it("shares one configured cache across acquisition, guards and actions, isolated
   expect(reads).toBe(2)
 })
 
-it.each(["acquisition", "action"] as const)("interrupts a POST during %s and releases the layer once with the actual exit", async (step) => {
-  const controller = new AbortController()
-  const started = Promise.withResolvers<void>()
-  const waiting = Effect.andThen(Effect.sync(() => started.resolve()), Effect.never)
-  const released: Array<Exit.Exit<unknown, unknown>> = []
-  const services = Layer.effectDiscard(Effect.gen(function*() {
-    yield* Effect.addFinalizer(exit => Effect.sync(() => { released.push(exit) }))
-    if (step === "acquisition") yield* waiting
-  }))
-  const handle = ServerRouter.handler(app, {
-    requestLayer: () => Layer.merge(platform, services),
-    actions: [ServerActions.bind(page, "save", form, () => waiting)],
-  })
-  const run = Effect.runPromiseExit(handle(post(controller.signal)))
-  await started.promise
-  controller.abort()
-  const exit = await run
-  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
-  expect(released).toHaveLength(1)
-  expect(Exit.isFailure(released[0]) && Cause.hasInterruptsOnly(released[0].cause)).toBe(true)
-})
+it.each(["acquisition", "action"] as const)(
+  "interrupts a POST during %s and releases the layer once with the actual exit",
+  async (step) => {
+    const controller = new AbortController()
+    const started = Promise.withResolvers<void>()
+    const waiting = Effect.andThen(
+      Effect.sync(() => started.resolve()),
+      Effect.never,
+    )
+    const released: Array<Exit.Exit<unknown, unknown>> = []
+    const services = Layer.effectDiscard(
+      Effect.gen(function* () {
+        yield* Effect.addFinalizer((exit) =>
+          Effect.sync(() => {
+            released.push(exit)
+          }),
+        )
+        if (step === "acquisition") yield* waiting
+      }),
+    )
+    const handle = ServerRouter.handler(app, {
+      requestLayer: () => Layer.merge(platform, services),
+      actions: [ServerActions.bind(page, "save", form, () => waiting)],
+    })
+    const run = Effect.runPromiseExit(handle(post(controller.signal)))
+    await started.promise
+    controller.abort()
+    const exit = await run
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    expect(released).toHaveLength(1)
+    expect(Exit.isFailure(released[0]) && Cause.hasInterruptsOnly(released[0].cause)).toBe(true)
+  },
+)
 
 it("drains the POST's pending query before releasing the request layer", async () => {
   const events: Array<string> = []
   const started = Promise.withResolvers<void>()
   const controller = new AbortController()
   const lookup = Query.define("actions/slow", {
-    success: Schema.String, fetch: () => Effect.andThen(Effect.sync(() => started.resolve()), Effect.never)
-      .pipe(Effect.ensuring(Effect.sync(() => events.push("drained")))),
+    success: Schema.String,
+    fetch: () =>
+      Effect.andThen(
+        Effect.sync(() => started.resolve()),
+        Effect.never,
+      ).pipe(Effect.ensuring(Effect.sync(() => events.push("drained")))),
   })
   const handle = ServerRouter.handler(app, {
-    requestLayer: () => Layer.merge(platform, Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => events.push("released"))))),
+    requestLayer: () =>
+      Layer.merge(platform, Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => events.push("released"))))),
     actions: [ServerActions.bind(page, "save", form, () => Effect.orDie(lookup.get({})))],
   })
   const run = Effect.runPromiseExit(handle(post(controller.signal)))
@@ -119,9 +161,16 @@ it("asks only for the bound branches' external services and keeps requirements s
   class Account extends Context.Service<Account, string>()("actions/Account") {}
   class Viewer extends Context.Service<Viewer, string>()("actions/Viewer") {}
   class Unrelated extends Context.Service<Unrelated, string>()("actions/Unrelated") {}
-  const layout = Route.define({ id: "layout", provides: Layer.effect(Viewer, Effect.map(Account, id => "viewer " + id)) })
+  const layout = Route.define({
+    id: "layout",
+    provides: Layer.effect(
+      Viewer,
+      Effect.map(Account, (id) => "viewer " + id),
+    ),
+  })
   const child = Route.define({
-    id: "child", guard: () => Effect.asVoid(Viewer),
+    id: "child",
+    guard: () => Effect.asVoid(Viewer),
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
   const unrelated = Route.define({ id: "unrelated", guard: () => Effect.asVoid(Unrelated) })
@@ -150,9 +199,13 @@ it("counts layout services and a request-provided document shell in the integrat
   })
   const response = ServerRouter.handler(site, {
     requestLayer: () => platform,
-    actions: [ServerActions.bind(page, "save", form, () => Effect.gen(function*() {
-      return (yield* Writer) + (yield* Viewer)
-    }))],
+    actions: [
+      ServerActions.bind(page, "save", form, () =>
+        Effect.gen(function* () {
+          return (yield* Writer) + (yield* Viewer)
+        }),
+      ),
+    ],
   })(post())
   expectTypeOf<Effect.Services<typeof response>>().toEqualTypeOf<Writer>()
   const result = await Effect.runPromise(Effect.provideService(response, Writer, "saved "))
@@ -166,33 +219,53 @@ it("checks access before acquiring a fresh page service for each SSR request and
   const closed: string[] = []
   const checked: number[] = []
   const editor = Route.define({
-    id: "editor", params: Schema.Struct({ id: Schema.NumberFromString }),
-    guard: ({ params }) => Effect.gen(function*() {
-      checked.push(params.id)
-      yield* Effect.when(Effect.fail(new Denied()), Effect.succeed(params.id === 0))
-    }),
-    provides: ({ params }) => Layer.effect(Draft, Effect.acquireRelease(
-      Effect.sync(() => {
-        const value = params.id.toFixed(0) + "/" + (opened.length + 1)
-        opened.push(value)
-        return value
+    id: "editor",
+    params: Schema.Struct({ id: Schema.NumberFromString }),
+    guard: ({ params }) =>
+      Effect.gen(function* () {
+        checked.push(params.id)
+        yield* Effect.when(Effect.fail(new Denied()), Effect.succeed(params.id === 0))
       }),
-      value => Effect.sync(() => { closed.push(value) }),
-    )),
-    ssr: true, dataSchema: Schema.String, load: () => Draft,
+    provides: ({ params }) =>
+      Layer.effect(
+        Draft,
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const value = params.id.toFixed(0) + "/" + (opened.length + 1)
+            opened.push(value)
+            return value
+          }),
+          (value) =>
+            Effect.sync(() => {
+              closed.push(value)
+            }),
+        ),
+      ),
+    ssr: true,
+    dataSchema: Schema.String,
+    load: () => Draft,
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
   const router = routerOf([{ path: "/:id", route: editor }])
-  const site = WebRouter.define({ router, pages: {
-    editor: { views: { ready: Page.template(editor, ({ data }, ui) => ui.el("main", {}, data)) } },
-  } })
+  const site = WebRouter.define({
+    router,
+    pages: {
+      editor: { views: { ready: Page.template(editor, ({ data }, ui) => ui.el("main", {}, data)) } },
+    },
+  })
   const render = ServerRouter.handler(site, {})
   const submit = ServerActions.handler(router.tree, [ServerActions.bind(editor, "save", form, () => Draft)])
   const get = (id: number) => Effect.runPromise(render(new Request(origin + "/" + id)).pipe(Effect.provide(platform)))
-  const send = (id: number) => Effect.runPromise(submit(new Request(origin + "/" + id, {
-    method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
-    body: new URLSearchParams({ intent: "save" }),
-  })))
+  const send = (id: number) =>
+    Effect.runPromise(
+      submit(
+        new Request(origin + "/" + id, {
+          method: "POST",
+          headers: { origin, accept: "application/vnd.adeptus.action+json" },
+          body: new URLSearchParams({ intent: "save" }),
+        }),
+      ),
+    )
   const denied = await get(0)
   await denied.text()
   expect(denied.status).toBe(403)
@@ -216,9 +289,12 @@ it("keeps service failures distinct from access refusals on SSR and POST", async
     actions: ({ action }) => ({ save: action({ ...form }) }),
   })
   const router = routerOf([{ path: "/", route: editor }])
-  const site = WebRouter.define({ router, pages: {
-    editor: { views: { ready: Page.template(editor, (_, ui) => ui.el("main", {}, "editor")) } },
-  } })
+  const site = WebRouter.define({
+    router,
+    pages: {
+      editor: { views: { ready: Page.template(editor, (_, ui) => ui.el("main", {}, "editor")) } },
+    },
+  })
   const render = ServerRouter.handler(site, {})
   const submit = ServerActions.handler(router.tree, [
     ServerActions.bind(editor, "save", form, () => Effect.die("must not run")),

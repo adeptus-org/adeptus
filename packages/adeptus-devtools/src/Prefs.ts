@@ -26,7 +26,8 @@ const storedPrefs = Option.liftThrowable((doc: Document) => doc.defaultView?.loc
 const readPrefs = (doc: Document): DevtoolsPrefs =>
   Option.getOrElse(Option.flatMap(storedPrefs(doc), decodePrefs), () => ({}))
 const writePrefs = Option.liftThrowable((doc: Document, next: DevtoolsPrefs) =>
-  doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next)))
+  doc.defaultView?.localStorage?.setItem(PREFS_KEY, JSON.stringify(next)),
+)
 
 /** The panel's layout and view choices, kept in the page's storage across reloads. */
 export interface PrefsStore {
@@ -40,7 +41,7 @@ export interface PrefsStore {
   readonly followSwitch: SwitchHandle
 }
 
-export const makePrefs = Effect.fnUntraced(function*(options: {
+export const makePrefs = Effect.fnUntraced(function* (options: {
   readonly document: Document
   readonly setFollowFocused: (follow: boolean) => void
 }): Effect.fn.Return<PrefsStore, never, Scope.Scope> {
@@ -55,21 +56,24 @@ export const makePrefs = Effect.fnUntraced(function*(options: {
       return next
     })
 
-  const traceView = yield* SegmentedControl.make<TraceViewMode>({ id: "devtools-trace-view",
+  const traceView = yield* SegmentedControl.make<TraceViewMode>({
+    id: "devtools-trace-view",
     defaultValue: initial.traceView ?? "spans",
-    onValueChange: value => {
+    onValueChange: (value) => {
       const traceView = traceViewOf(value)
       if (Option.isSome(traceView)) Effect.runSync(savePref({ traceView: traceView.value }))
     },
   })
-  const scaleMode = yield* SegmentedControl.make<ScaleMode>({ id: "devtools-scale-mode",
+  const scaleMode = yield* SegmentedControl.make<ScaleMode>({
+    id: "devtools-scale-mode",
     defaultValue: initial.scaleMode ?? "fit",
-    onValueChange: value => {
+    onValueChange: (value) => {
       const scaleMode = scaleOf(value)
       if (Option.isSome(scaleMode)) Effect.runSync(savePref({ scaleMode: scaleMode.value }))
     },
   })
-  const followSwitch = yield* Switch.make({ id: "devtools-follow-switch",
+  const followSwitch = yield* Switch.make({
+    id: "devtools-follow-switch",
     defaultChecked: initial.followFocused ?? false,
     onCheckedChange: (checked) => {
       Effect.runSync(SubscriptionRef.set(followFocused, checked))
@@ -79,7 +83,7 @@ export const makePrefs = Effect.fnUntraced(function*(options: {
   })
 
   const resetLayout = (): Effect.Effect<void> =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       yield* SubscriptionRef.set(prefs, {})
       writePrefs(options.document, {})
       traceView.instance.api.setValue("spans")

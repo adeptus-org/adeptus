@@ -77,16 +77,24 @@ export const makeDocumentHead = (options: {
     evaluateActive(active)
 
     // Subscribe to any SubscriptionRefs followed by active heads.
-    const followed = new Map(active.flatMap(({ spec, services }) => spec.refs(services).map((ref) => [ref, services] as const)))
+    const followed = new Map(
+      active.flatMap(({ spec, services }) => spec.refs(services).map((ref) => [ref, services] as const)),
+    )
     if (followed.size > 0) {
       const controller = new AbortController()
       MutableRef.set(activeFollow, controller)
       for (const [ref, services] of followed) {
         const current = SubscriptionRef.getUnsafe(ref)
-        run(Effect.raceFirst(
-          Stream.runForEach(followedAfter(services, ref, current, controller.signal), () => Effect.sync(() => { if (!controller.signal.aborted) evaluateActive(active) })),
-          aborted(controller.signal),
-        ))
+        run(
+          Effect.raceFirst(
+            Stream.runForEach(followedAfter(services, ref, current, controller.signal), () =>
+              Effect.sync(() => {
+                if (!controller.signal.aborted) evaluateActive(active)
+              }),
+            ),
+            aborted(controller.signal),
+          ),
+        )
       }
     }
   }

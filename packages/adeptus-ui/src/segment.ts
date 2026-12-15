@@ -15,7 +15,10 @@ export interface SegmentOptions<CN = never> {
 }
 
 /** Segments share one slot: each is a part of its own only with its own id. */
-export const segmentProps = ({ id, ...props }: SegmentOptions["slotProps"]) => ({ ...props, id: id ?? props.segment.key })
+export const segmentProps = ({ id, ...props }: SegmentOptions["slotProps"]) => ({
+  ...props,
+  id: id ?? props.segment.key,
+})
 
 /** A segment people type in is an input, which the SDK focuses natively and binds to. The
  * text between segments is a span that holds it, hidden from assistive technology. */

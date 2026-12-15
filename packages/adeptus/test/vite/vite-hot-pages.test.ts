@@ -35,25 +35,39 @@ export const note = Page.define({
 `
 
 // A machine without Playwright's Chromium (`npx playwright install chromium`) cannot run it.
-it.skipIf(!existsSync(chromium.executablePath()))("draws a view edit over the page, keeping what is typed, the scroll and state; a data edit reloads", { timeout: 240_000 }, async ({ onTestFinished }) => {
-  // Inside the package, so that the project resolves the framework and effect.
-  const root = await mkdtemp(join(packageDir, ".hot-pages-"))
-  onTestFinished(() => rm(root, { recursive: true, force: true }))
-  await mkdir(join(root, "src"))
-  await writeFile(join(root, "index.html"), `<!doctype html><html><head><meta charset="utf-8"></head><body>
-<main id="view"><!--router-view--></main><script type="module" async src="/__adeptus/client.js"></script><!--router-tail--></body></html>`)
-  await writeFile(join(root, "src/counter.ts"), `
+it.skipIf(!existsSync(chromium.executablePath()))(
+  "draws a view edit over the page, keeping what is typed, the scroll and state; a data edit reloads",
+  { timeout: 240_000 },
+  async ({ onTestFinished }) => {
+    // Inside the package, so that the project resolves the framework and effect.
+    const root = await mkdtemp(join(packageDir, ".hot-pages-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await mkdir(join(root, "src"))
+    await writeFile(
+      join(root, "index.html"),
+      `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<main id="view"><!--router-view--></main><script type="module" async src="/__adeptus/client.js"></script><!--router-tail--></body></html>`,
+    )
+    await writeFile(
+      join(root, "src/counter.ts"),
+      `
 import { Page } from "@adeptus/core/web"
 export const Counter = Page.component({ state: () => 0 },
   (_props, _services, { el, state }) => el("button", { on: { click: () => state.update((n) => n + 1) } }, String(state.value)))
-`)
-  await writeFile(join(root, "src/note.ts"), note("First", "note"))
-  await writeFile(join(root, "src/app.ts"), `
+`,
+    )
+    await writeFile(join(root, "src/note.ts"), note("First", "note"))
+    await writeFile(
+      join(root, "src/app.ts"),
+      `
 import { App } from "@adeptus/core/web"
 import { note } from "./note"
 export const app = App.define({ pages: [note] })
-`)
-  await writeFile(join(root, "probe.mjs"), `
+`,
+    )
+    await writeFile(
+      join(root, "probe.mjs"),
+      `
     import { writeFile } from "node:fs/promises"
     import { createServer } from ${JSON.stringify(vite)}
     import { adeptus } from ${JSON.stringify(plugin)}
@@ -100,13 +114,19 @@ export const app = App.define({ pages: [note] })
       await server.close()
     }
     console.log("RESULT " + JSON.stringify(out))
-  `)
-  const run = spawnSync(process.execPath, [join(root, "probe.mjs")], { encoding: "utf8", cwd: root, timeout: 220_000 })
-  const line = run.stdout.split("\n").find((one) => one.startsWith("RESULT "))
-  expect(line, run.stdout + run.stderr).toBeDefined()
-  const result = JSON.parse(line!.slice("RESULT ".length))
-  expect(result.error, JSON.stringify(result)).toBeUndefined()
-  expect(result.view).toEqual({ sameInput: true, value: "draft", count: "2", scroll: 900 })
-  // The route's data changed: the document was loaded again, and nothing of it stayed.
-  expect(result.data).toEqual({ kept: false, value: "" })
-})
+  `,
+    )
+    const run = spawnSync(process.execPath, [join(root, "probe.mjs")], {
+      encoding: "utf8",
+      cwd: root,
+      timeout: 220_000,
+    })
+    const line = run.stdout.split("\n").find((one) => one.startsWith("RESULT "))
+    expect(line, run.stdout + run.stderr).toBeDefined()
+    const result = JSON.parse(line!.slice("RESULT ".length))
+    expect(result.error, JSON.stringify(result)).toBeUndefined()
+    expect(result.view).toEqual({ sameInput: true, value: "draft", count: "2", scroll: 900 })
+    // The route's data changed: the document was loaded again, and nothing of it stayed.
+    expect(result.data).toEqual({ kept: false, value: "" })
+  },
+)

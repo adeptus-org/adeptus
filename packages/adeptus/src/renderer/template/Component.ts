@@ -16,8 +16,15 @@ export const levelOf = Symbol("adeptus/template/level")
 
 /** A ref as an element follows it: told of each value after the one it was drawn
  * with, until the element is a component's no longer. */
-const following = <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Following => (tools, changed, until) =>
-  tools.run(Effect.raceFirst(Stream.runForEach(followedAfter(tools.services, ref, drawn, until), () => Effect.sync(changed)), aborted(until)))
+const following =
+  <A>(ref: SubscriptionRef.SubscriptionRef<A>, drawn: A): Following =>
+  (tools, changed, until) =>
+    tools.run(
+      Effect.raceFirst(
+        Stream.runForEach(followedAfter(tools.services, ref, drawn, until), () => Effect.sync(changed)),
+        aborted(until),
+      ),
+    )
 
 type ComponentKey = { readonly key?: string | number }
 /** A draw cannot require a prop that the renderer consumes before the call. */
@@ -101,8 +108,18 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  * ```
  */
 export function component<S, const U extends Uses = {}, F extends Follows<F> = {}, P = {}, N = never, CN = never>(
-  spec: { readonly name?: string; readonly uses?: U; readonly state: () => S; readonly follows?: (services: Resolved<U>, props: P) => F },
-  draw: (props: P, services: Resolved<U>, ui: TemplateUI & { readonly state: LocalState<S> }, now: Now<F>) => TemplateRoot<N, CN>,
+  spec: {
+    readonly name?: string
+    readonly uses?: U
+    readonly state: () => S
+    readonly follows?: (services: Resolved<U>, props: P) => F
+  },
+  draw: (
+    props: P,
+    services: Resolved<U>,
+    ui: TemplateUI & { readonly state: LocalState<S> },
+    now: Now<F>,
+  ) => TemplateRoot<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => Component<N | UsesOf<U>, CN>
 export function component<const U extends Uses, F extends Follows<F>, P = {}, N = never, CN = never>(
   spec: { readonly name?: string; readonly uses: U; readonly follows: (services: Resolved<U>, props: P) => F },
@@ -117,15 +134,28 @@ export function component<const U extends Uses, F extends Follows<F> = {}, P = {
   draw: (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN>,
 ): (ui: TemplateUI, props: ComponentInput<P>) => TemplateRoot<N | UsesOf<U>, CN>
 export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
-  spec: { readonly name?: string; readonly uses?: U; readonly state?: () => S; readonly follows?: (services: Resolved<U>, props: P) => F },
-  draw: ((props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN>)
-    | ((props: P, services: Resolved<U>, ui: TemplateUI & { readonly state: LocalState<S> }, now: Now<F>) => TemplateRoot<N, CN>),
+  spec: {
+    readonly name?: string
+    readonly uses?: U
+    readonly state?: () => S
+    readonly follows?: (services: Resolved<U>, props: P) => F
+  },
+  draw:
+    | ((props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN>)
+    | ((
+        props: P,
+        services: Resolved<U>,
+        ui: TemplateUI & { readonly state: LocalState<S> },
+        now: Now<F>,
+      ) => TemplateRoot<N, CN>),
 ) {
   const definition = {}
   const host = hostDefinition(definition)
   const cells = Option.map(Option.fromUndefinedOr(spec.state), localCells)
   // The overloads pair a local initializer with a draw that receives its state.
-  const plain = (_render: typeof draw): _render is (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN> =>
+  const plain = (
+    _render: typeof draw,
+  ): _render is (props: P, services: Resolved<U>, ui: TemplateUI, now: Now<F>) => TemplateRoot<N, CN> =>
     spec.state === undefined
   return (ui: TemplateUI, given: ComponentInput<P>): TemplateRoot<N | UsesOf<U>, CN> => {
     const { services: level, inspecting } = ui[levelOf]
@@ -134,7 +164,9 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
     const value = inspecting ? inspectedValue(props) : undefined
     const select = (input: P) => {
       const refs = spec.follows?.(services, input)
-      const names = Object.keys(refs ?? {}).filter((key): key is Extract<keyof F, string> => refs !== undefined && key in refs)
+      const names = Object.keys(refs ?? {}).filter(
+        (key): key is Extract<keyof F, string> => refs !== undefined && key in refs,
+      )
       return { input, refs, names }
     }
     let selected = select(props)
@@ -158,35 +190,46 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       boundary?: Component<N, CN>,
     ): TemplateRoot<N, CN> => {
       const reactive = selected.refs !== undefined || local !== undefined
-      const inner: TemplateUI = reactive ? {
-        ...tools,
-        // A page may project regions into a component but the component cannot own them.
-        stream: (resource, branches, attrs) => tools.stream(resource, branches, attrs).madeByComponent(),
-      } : tools
+      const inner: TemplateUI = reactive
+        ? {
+            ...tools,
+            // A page may project regions into a component but the component cannot own them.
+            stream: (resource, branches, attrs) => tools.stream(resource, branches, attrs).madeByComponent(),
+          }
+        : tools
       const again = (): TemplateRoot<N, CN> => boundary ?? rooted()
       const bind = (drawn: TemplateElement<N, CN>, now: Now<F>): TemplateElement<N, CN> => {
-        const root = value === undefined ? rootOf(drawn) : { ...rootOf(drawn), inspected: { ...drawn.inspected, component: {
-          name: spec.name ?? draw.name,
-          uses: Object.keys(spec.uses ?? {}),
-          getProps: value.current,
-          getOriginalProps: value.original,
-          hasPropOverride: value.active,
-          setProps: value.set,
-          resetProps: value.reset,
-          getFollows: () => heldNow(selected.refs),
-          setFollow: (name: string, next: unknown) => {
-            const { refs, names } = selected
-            const key = names.find(key => key === name)
-            const ref: unknown = key === undefined ? undefined : refs?.[key]
-            return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
-          },
-          drawAgain: again,
-        } } }
+        const root =
+          value === undefined
+            ? rootOf(drawn)
+            : {
+                ...rootOf(drawn),
+                inspected: {
+                  ...drawn.inspected,
+                  component: {
+                    name: spec.name ?? draw.name,
+                    uses: Object.keys(spec.uses ?? {}),
+                    getProps: value.current,
+                    getOriginalProps: value.original,
+                    hasPropOverride: value.active,
+                    setProps: value.set,
+                    resetProps: value.reset,
+                    getFollows: () => heldNow(selected.refs),
+                    setFollow: (name: string, next: unknown) => {
+                      const { refs, names } = selected
+                      const key = names.find((key) => key === name)
+                      const ref: unknown = key === undefined ? undefined : refs?.[key]
+                      return SubscriptionRef.isSubscriptionRef(ref) ? SubscriptionRef.set(ref, next) : Effect.void
+                    },
+                    drawAgain: again,
+                  },
+                },
+              }
         // A transparent wrapper can draw a live child as its own root.
         const nested = drawn.live
         if (!reactive && !nested) return root
         const { refs, names } = selected
-        const follows = refs ? names.map(name => following<HeldBy<F[typeof name]>>(refs[name], now[name])) : []
+        const follows = refs ? names.map((name) => following<HeldBy<F[typeof name]>>(refs[name], now[name])) : []
         if (local) follows.push(local)
         if (nested) follows.push(...nested.follows)
         return { ...root, live: { follows, again } }
@@ -201,7 +244,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
           _tag: "Component",
           definition,
           key: given.key,
-          draw: owner => bind(next.draw(nestedOwner(owner, next)), now),
+          draw: (owner) => bind(next.draw(nestedOwner(owner, next)), now),
         }
       }
       return rooted()
@@ -224,10 +267,13 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       _tag: "Component",
       definition,
       key: given.key,
-      draw: token => {
+      draw: (token) => {
         const cell = get(token.cell)
-        const result = render((props, inner, now) =>
-          draw(props, services, { ...inner, state: cell.snapshot() }, now), cell.follow, boundary)
+        const result = render(
+          (props, inner, now) => draw(props, services, { ...inner, state: cell.snapshot() }, now),
+          cell.follow,
+          boundary,
+        )
         if (result._tag === "Component") return result.draw(token)
         token.child = undefined
         return result

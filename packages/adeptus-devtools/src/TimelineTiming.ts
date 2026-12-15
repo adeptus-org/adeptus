@@ -22,8 +22,10 @@ const labels: Record<Milestone["kind"], string> = {
 // and two intervals from concurrent fibers can cover the same wall time.
 const measuredAfter = (events: ReadonlyArray<Journal.RouterEvent>, commit: number) => {
   const intervals = events
-    .filter((event): event is Journal.RouterEvent & { readonly millis: number } =>
-      "millis" in event && event.millis !== undefined && event.millis > 0 && event.at > commit)
+    .filter(
+      (event): event is Journal.RouterEvent & { readonly millis: number } =>
+        "millis" in event && event.millis !== undefined && event.millis > 0 && event.at > commit,
+    )
     .map((event) => ({ from: event.at - event.millis, to: event.at }))
   let cursor = commit
   let total = 0
@@ -50,7 +52,9 @@ export const timelineTiming = (events: ReadonlyArray<Journal.RouterEvent>) => {
       end = commit = Option.some(at)
       mark("commit", at)
     }),
-    Match.when({ _tag: "ActionRun", status: "pending" }, ({ at }) => { start = Option.some(at) }),
+    Match.when({ _tag: "ActionRun", status: "pending" }, ({ at }) => {
+      start = Option.some(at)
+    }),
     Match.when({ _tag: "RenderPhaseRecorded", plan: "adopt" }, ({ at }) => mark("adoption", at)),
     Match.tags({
       NavigationStarted: ({ at }) => {
@@ -62,7 +66,9 @@ export const timelineTiming = (events: ReadonlyArray<Journal.RouterEvent>) => {
         mark("end", at)
       },
       HydrationDecided: ({ at }) => mark("hydration", at),
-      ActionRun: ({ at }) => { end = Option.some(at) },
+      ActionRun: ({ at }) => {
+        end = Option.some(at)
+      },
     }),
     Match.orElse(constVoid),
   )
@@ -82,7 +88,7 @@ export const timeLabel = Match.type<number>().pipe(
 
 export const percentage = (ms: number, scale: number) =>
   Bool.match(scale > 0, {
-    onTrue: () => Math.max(0, Math.min(100, ms / scale * 100)),
+    onTrue: () => Math.max(0, Math.min(100, (ms / scale) * 100)),
     onFalse: () => 0,
   })
 
@@ -94,7 +100,7 @@ export const spanPosition = (start: number, duration: number, scale: number) => 
 
 const steps = [5, 10, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000]
 const regularTicks = (scale: number) => {
-  const step = steps.find(candidate => scale / candidate <= 4.5) ?? Math.ceil(scale / 4)
+  const step = steps.find((candidate) => scale / candidate <= 4.5) ?? Math.ceil(scale / 4)
   return Array.from({ length: Math.floor(scale / step) + 1 }, (_, index) => {
     const ms = index * step
     return { ms, label: formatMs(ms), pct: percentage(ms, scale) }
@@ -119,7 +125,9 @@ export type RulerTick = ReturnType<typeof regularTicks>[number]
  */
 export const rulerTicks = Match.type<number>().pipe(
   Match.when((scale) => scale >= 10, regularTicks),
-  Match.when((scale) => scale > 0, (scale) =>
-    [0, scale / 2, scale].map((ms) => ({ ms, label: timeLabel(ms), pct: percentage(ms, scale) }))),
+  Match.when(
+    (scale) => scale > 0,
+    (scale) => [0, scale / 2, scale].map((ms) => ({ ms, label: timeLabel(ms), pct: percentage(ms, scale) })),
+  ),
   Match.orElse(() => [{ ms: 0, label: timeLabel(0), pct: 0 }]),
 )

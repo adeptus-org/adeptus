@@ -1,40 +1,36 @@
 {
   "name": "@adeptus/core",
   "version": "0.1.3",
+  "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
+  "keywords": [
+    "adeptus",
+    "effect",
+    "router",
+    "ssr",
+    "typescript",
+    "vite"
+  ],
+  "homepage": "https://github.com/adeptus-org/adeptus#readme",
+  "bugs": {
+    "url": "https://github.com/adeptus-org/adeptus/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adeptus-org/adeptus.git",
     "directory": "packages/adeptus"
   },
-  "homepage": "https://github.com/adeptus-org/adeptus#readme",
-  "bugs": {
-    "url": "https://github.com/adeptus-org/adeptus/issues"
+  "bin": {
+    "adeptus": "adeptus.mjs"
   },
-  "keywords": [
-    "adeptus",
-    "effect",
-    "typescript",
-    "router",
-    "vite",
-    "ssr"
-  ],
-  "publishConfig": {
-    "access": "public"
-  },
-  "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
-  "type": "module",
-  "engines": {
-    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
-  },
-  "sideEffects": false,
-  "bin": { "adeptus": "adeptus.mjs" },
   "files": [
     "AGENTS.md",
     "adeptus.mjs",
     "dist",
     "skills"
   ],
+  "type": "module",
+  "sideEffects": false,
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -109,21 +105,15 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "vp pack",
     "dev": "vp pack --watch",
     "prepack": "vp pack",
     "test": "vp test run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json"
-  },
-  "peerDependencies": {
-    "effect": "^4.2.0",
-    "vite": "^8.0.0"
-  },
-  "peerDependenciesMeta": {
-    "vite": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -134,5 +124,17 @@
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",
     "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   }
 }

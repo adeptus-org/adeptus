@@ -31,15 +31,25 @@ export async function hydration(browser, site, fixture) {
     const response = await page.goto(site + "/public-demo/item/BTC-USD", { waitUntil: "commit" })
     assert.equal(response.status(), 200)
     await page.locator('[data-testid="trades"][data-state="Loading"]').waitFor()
-    await Promise.race([trades.entered, delay(7000, undefined, { ref: false }).then(() => {
-      throw new Error("The SSR trades request did not start")
-    })])
+    await Promise.race([
+      trades.entered,
+      delay(7000, undefined, { ref: false }).then(() => {
+        throw new Error("The SSR trades request did not start")
+      }),
+    ])
     const before = await page.evaluateHandle(() => {
-      if (document.documentElement.hasAttribute("data-app-ready")) throw new Error("Client started before the SSR snapshot")
+      if (document.documentElement.hasAttribute("data-app-ready"))
+        throw new Error("Client started before the SSR snapshot")
       const selectors = {
-        html: "html", body: "body", siteHeader: ".topbar", outlet: "#view",
-        detail: '[data-testid="detail"]', heading: "#view h1", price: "#view dd",
-        refreshButton: "#view .refresh button", tradesPanel: '[data-testid="trades"]',
+        html: "html",
+        body: "body",
+        siteHeader: ".topbar",
+        outlet: "#view",
+        detail: '[data-testid="detail"]',
+        heading: "#view h1",
+        price: "#view dd",
+        refreshButton: "#view .refresh button",
+        tradesPanel: '[data-testid="trades"]',
       }
       const nodes = {}
       for (const [name, selector] of Object.entries(selectors)) {
@@ -57,11 +67,17 @@ export async function hydration(browser, site, fixture) {
     const result = await before.evaluate(({ selectors, nodes, elements }) => {
       const after = new Set(document.querySelectorAll("#view *"))
       const kept = elements.filter((element) => after.has(element)).length
-      const sameElements = Object.fromEntries(Object.entries(selectors).map(
-        ([name, selector]) => [name, nodes[name] === document.querySelector(selector)],
-      ))
+      const sameElements = Object.fromEntries(
+        Object.entries(selectors).map(([name, selector]) => [name, nodes[name] === document.querySelector(selector)]),
+      )
       return {
-        outletDescendants: { before: elements.length, after: after.size, kept, removed: elements.length - kept, added: after.size - kept },
+        outletDescendants: {
+          before: elements.length,
+          after: after.size,
+          kept,
+          removed: elements.length - kept,
+          added: after.size - kept,
+        },
         sameElements,
         originalRefreshButtonStillFocused: document.activeElement === nodes.refreshButton,
         currentRefreshButtonFocused: document.activeElement === document.querySelector(selectors.refreshButton),

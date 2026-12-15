@@ -34,7 +34,11 @@ const kindGroups: Readonly<Record<string, string>> = {
 /** Where a symbol is listed: its `@category`, else what kind of thing it is. */
 const categoryOf = (symbol: ApiSymbol) => symbol.category ?? kindGroups[symbol.kind] ?? "Other"
 
-const slugOf = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+const slugOf = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
 
 function grouped(symbols: ReadonlyArray<ApiSymbol>) {
   const groups = new Map<string, Array<ApiSymbol>>()
@@ -121,9 +125,15 @@ export function apiModulePage(el: El, module: ApiModule) {
   return layout(
     el,
     [
-      el("a", { class: "article-group", href: apiHref() }, "API reference · " + (packageNames[module.pkg] ?? module.pkg)),
+      el(
+        "a",
+        { class: "article-group", href: apiHref() },
+        "API reference · " + (packageNames[module.pkg] ?? module.pkg),
+      ),
       el("h1", { tabindex: -1, "data-router-focus": true }, moduleTitle(module)),
-      ...(module.module === "journal-events" ? [] : [el("p", { class: "lead" }, el("code", {}, `import { … } from "${module.specifier}"`))]),
+      ...(module.module === "journal-events"
+        ? []
+        : [el("p", { class: "lead" }, el("code", {}, `import { … } from "${module.specifier}"`))]),
       ...paragraphs(el, module.doc || module.summary),
     ],
     groups.map(([category, symbols]) =>

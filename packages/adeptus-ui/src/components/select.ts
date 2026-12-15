@@ -1,9 +1,27 @@
-import { selectArrow, selectClear, selectEmpty, selectItemIcons, selectItemIndicator, selectItemText, selectSearch, selectSelectAll, selectStatus } from "@ui-sdk/core/renderer"
+import {
+  selectArrow,
+  selectClear,
+  selectEmpty,
+  selectItemIcons,
+  selectItemIndicator,
+  selectItemText,
+  selectSearch,
+  selectSelectAll,
+  selectStatus,
+} from "@ui-sdk/core/renderer"
 import { select, type SelectOptions as SdkSelectOptions } from "@ui-sdk/core/select"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
 import type { PrimitiveParts } from "../handle"
-import { createParts, localPrimitive, makePrimitive, partEl, readPartState, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  localPrimitive,
+  makePrimitive,
+  partEl,
+  readPartState,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Select.make` returns. Parts take it, or a `Select.local` handle, as their second
@@ -59,16 +77,15 @@ export interface SelectValueOptions<CN = never> {
  * Renders the selected labels, or the placeholder, as the value's text. The
  * server draws them and the browser keeps them current. Children replace the text.
  */
-function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>>(
-  ui: Page.TemplateUI,
-  handle: PrimitiveParts<typeof select>,
-  options?: SelectValueOptions<CN>,
-  ...children: C
-) {
+function Value<
+  CN = never,
+  const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>,
+>(ui: Page.TemplateUI, handle: PrimitiveParts<typeof select>, options?: SelectValueOptions<CN>, ...children: C) {
   const placeholder = options?.placeholder
-  const slotProps = placeholder === undefined ? { text: children.length === 0 } : { placeholder, text: children.length === 0 }
+  const slotProps =
+    placeholder === undefined ? { text: children.length === 0 } : { placeholder, text: children.length === 0 }
   const state = readPartState(handle, "value", slotProps)
-  const text = state.placeholder ? placeholder ?? "" : state.label
+  const text = state.placeholder ? (placeholder ?? "") : state.label
   return children.length === 0
     ? partEl(ui, handle, "value", { tag: "div", slotProps, attrs: options?.attrs }, text)
     : partEl(ui, handle, "value", { tag: "div", slotProps, attrs: options?.attrs }, ...children)

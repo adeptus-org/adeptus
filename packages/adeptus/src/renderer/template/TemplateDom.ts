@@ -1,4 +1,15 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Fiber, Match, MutableRef, Option, Predicate, Result } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Context,
+  Effect,
+  Fiber,
+  Match,
+  MutableRef,
+  Option,
+  Predicate,
+  Result,
+} from "effect"
 import { aborted } from "../../core/effect/signals"
 import type { ViewTools } from "../view/DomHost"
 import { whenPlaced, withLifetime } from "../view/View"
@@ -22,15 +33,16 @@ import type { MountObserver } from "./MountInspection"
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg"
-const elementOf = (node: Option.Option<Node>): Option.Option<Element> =>
-  Option.filter(node, isElement)
+const elementOf = (node: Option.Option<Node>): Option.Option<Element> => Option.filter(node, isElement)
 
 const isText = (node: Node): node is Text => node.nodeType === 3
 
 /** What a handler returned, when it is an Effect to run. */
 const runs = (said: ReturnType<Handler>): said is Effect.Effect<unknown> => Effect.isEffect(said)
-const isInput = (element: Element): element is HTMLInputElement => element.localName === "input" && element.namespaceURI !== SVG_NS
-const isTextarea = (element: Element): element is HTMLTextAreaElement => element.localName === "textarea" && element.namespaceURI !== SVG_NS
+const isInput = (element: Element): element is HTMLInputElement =>
+  element.localName === "input" && element.namespaceURI !== SVG_NS
+const isTextarea = (element: Element): element is HTMLTextAreaElement =>
+  element.localName === "textarea" && element.namespaceURI !== SVG_NS
 
 /** The attributes that name an element to the router: such an element is only ever
  * reused for the same name, never for an ordinary sibling of the same tag. */
@@ -40,13 +52,17 @@ const domKey = (node: Node): Option.Option<string> =>
   Option.flatMap(elementOf(Option.some(node)), (element) =>
     Arr.findFirst(keys, (name) => element.hasAttribute(name)).pipe(
       Option.map((name) => name + ":" + element.getAttribute(name)),
-    ))
+    ),
+  )
 
 const templateKey = (node: Description): Option.Option<string> =>
   Match.valueTags(node, {
     Text: () => Option.none(),
     Element: (element) =>
-      Option.map(Arr.findFirst(keys, (name) => Object.hasOwn(element.attributes, name)), (name) => name + ":" + element.attributes[name]),
+      Option.map(
+        Arr.findFirst(keys, (name) => Object.hasOwn(element.attributes, name)),
+        (name) => name + ":" + element.attributes[name],
+      ),
   })
 
 /** Controls whose identity is their name, type and form: one of another is never reused. */
@@ -69,7 +85,11 @@ export interface Mounted {
  * @since 0.1.0
  * @category Components
  */
-export function mountDescription(props: ViewTools & SlotOwner, existing: Option.Option<Element>, initial: ElementDescription): Mounted {
+export function mountDescription(
+  props: ViewTools & SlotOwner,
+  existing: Option.Option<Element>,
+  initial: ElementDescription,
+): Mounted {
   const { document, signal } = props
   const render = attribute(existing, "data-router-render")
   const slot = props[childSlot]
@@ -89,7 +109,7 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
    * as the view is on screen. The same listener for the same handler, so a handler
    * kept across a drawing is neither removed nor added. */
   const heard = new WeakMap<Handler, (event: Event) => void>()
-  const listenerOf = (handler: Handler): (event: Event) => void =>
+  const listenerOf = (handler: Handler): ((event: Event) => void) =>
     Option.getOrElse(Option.fromNullishOr(heard.get(handler)), () => {
       const listener = (event: Event) => {
         const said = handler(event)
@@ -116,14 +136,19 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** The components of this template that follow refs: each drawn again by itself. */
   const live = liveElements<Element>({
     within: (outer, inner) => outer.contains(inner),
-    follow: (component, changed, until) => { for (const follow of component.follows) follow(props, changed, until) },
+    follow: (component, changed, until) => {
+      for (const follow of component.follows) follow(props, changed, until)
+    },
     draw: (element, component) => drawAgain(element, component.again),
     drawn: () => flush(),
     failed: (error) => props.run(Effect.logError("A component that follows refs could not be drawn again", error)),
   })
 
   const previousElement = (element: Node): Option.Option<ElementDescription> =>
-    Option.filter(Option.fromNullishOr(previous.get(element)), (old): old is ElementDescription => old._tag === "Element")
+    Option.filter(
+      Option.fromNullishOr(previous.get(element)),
+      (old): old is ElementDescription => old._tag === "Element",
+    )
 
   // Resolve a state owner from the last committed DOM, including any local
   // redraws. Index siblings once, only when a child actually needs a lookup.
@@ -191,10 +216,17 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const sameControl = !controls.has(next.tag) || ["name", "type", "form"].every(same)
     const sameNs = (el: Element) => (next.ns === "svg") === (el.namespaceURI === SVG_NS)
     return Option.getOrElse(
-      Option.filter(candidate, (element) => element.localName === next.tag && sameNs(element) && sameControl &&
-        same("data-router-region") && same("data-router-key") &&
-        !Option.exists(previousElement(element), old => !sameDefinition(old, next))),
-      () => next.ns === "svg" ? document.createElementNS(SVG_NS, next.tag) : document.createElement(next.tag),
+      Option.filter(
+        candidate,
+        (element) =>
+          element.localName === next.tag &&
+          sameNs(element) &&
+          sameControl &&
+          same("data-router-region") &&
+          same("data-router-key") &&
+          !Option.exists(previousElement(element), (old) => !sameDefinition(old, next)),
+      ),
+      () => (next.ns === "svg" ? document.createElementNS(SVG_NS, next.tag) : document.createElement(next.tag)),
     )
   }
 
@@ -208,24 +240,42 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     const loading = Option.contains(state, "Loading")
     // A region still loading in the render that wrote this document: the server may
     // insert its HTML before the router adopts its data.
-    const fromThisRender = Option.exists(render, (render) => Option.contains(attribute(Option.some(element), "data-router-render"), render))
+    const fromThisRender = Option.exists(render, (render) =>
+      Option.contains(attribute(Option.some(element), "data-router-render"), render),
+    )
     if (Option.isNone(old) && loading && fromThisRender) pending.add(element)
     // Patched by the server already: those nodes stay until a Ready or Failed description binds them.
-    const patchedByServer = pending.has(element) && loading && !Option.contains(attribute(Option.some(element), "data-router-state"), "Loading")
-    return Bool.match(patchedByServer, { onTrue: () => element, onFalse: () => patch(element, old, next, state, loading) })
+    const patchedByServer =
+      pending.has(element) &&
+      loading &&
+      !Option.contains(attribute(Option.some(element), "data-router-state"), "Loading")
+    return Bool.match(patchedByServer, {
+      onTrue: () => element,
+      onFalse: () => patch(element, old, next, state, loading),
+    })
   }
 
   /** Brings `element` to `next`: its attributes, what the user typed, its children,
    * its ref and its listeners. */
-  const patch = (element: Element, old: Option.Option<ElementDescription>, next: ElementDescription, state: Option.Option<string>, loading: boolean): Element => {
+  const patch = (
+    element: Element,
+    old: Option.Option<ElementDescription>,
+    next: ElementDescription,
+    state: Option.Option<string>,
+    loading: boolean,
+  ): Element => {
     if (Option.isSome(state) && !loading) {
       pending.delete(element)
       element.removeAttribute("data-router-render")
     }
-    const names = Option.match(old, { onNone: () => element.getAttributeNames(), onSome: (was) => Object.keys(was.attributes) })
+    const names = Option.match(old, {
+      onNone: () => element.getAttributeNames(),
+      onSome: (was) => Object.keys(was.attributes),
+    })
     // Preserve user-toggled `open` on <details>/<dialog> during hydration when the template does not declare it.
     const preserveOpen = Option.isNone(old) && (element.localName === "details" || element.localName === "dialog")
-    for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one) && !(preserveOpen && one === "open"))) element.removeAttribute(name)
+    for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one) && !(preserveOpen && one === "open")))
+      element.removeAttribute(name)
     const written = Object.entries(next.attributes).filter(([name, value]) => {
       // Only a still-pending server-owned region may receive an incoming server patch.
       const allowed = name !== "data-router-render" || pending.has(element)
@@ -238,29 +288,50 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     // declared value is a new value, even over a control the user has edited.
     if (Option.isSome(old)) {
       if (isInput(element)) {
-        if (old.value.attributes.value !== next.attributes.value && element.type !== "file") element.value = next.attributes.value ?? ""
-        if (old.value.attributes.checked !== next.attributes.checked) element.checked = Object.hasOwn(next.attributes, "checked")
+        if (old.value.attributes.value !== next.attributes.value && element.type !== "file")
+          element.value = next.attributes.value ?? ""
+        if (old.value.attributes.checked !== next.attributes.checked)
+          element.checked = Object.hasOwn(next.attributes, "checked")
       }
     }
     if (identityOf(next)?.token) localRoots.add(element)
     previous.set(element, next)
     // The outlet will put its child in the first matching element. Keep that same
     // element's children through updates; other marks belong to this template.
-    const marked = Option.exists(Option.fromNullishOr(slot), (slot) => !voidTags.has(next.tag) && Object.hasOwn(next.attributes, slotAttributes[slot]))
+    const marked = Option.exists(
+      Option.fromNullishOr(slot),
+      (slot) => !voidTags.has(next.tag) && Object.hasOwn(next.attributes, slotAttributes[slot]),
+    )
     if (Option.isNone(MutableRef.get(owner)) && marked) MutableRef.set(owner, Option.some(element))
-    const sameChildren = Option.exists(old, (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0))
-    if (!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren) placeChildren(element, next.children)
+    const sameChildren = Option.exists(
+      old,
+      (was) => was.children === next.children || (was.children.length === 0 && next.children.length === 0),
+    )
+    if (!Option.exists(MutableRef.get(owner), (marked) => marked === element) && !sameChildren)
+      placeChildren(element, next.children)
     // Child text initializes the field. After a user edit it only updates the
     // default, so synchronize a changed declaration without moving the caret.
-    if (next.textareaValue !== undefined && Option.isSome(old) && old.value.textareaValue !== next.textareaValue &&
-      isTextarea(element) && element.value !== next.textareaValue) {
+    if (
+      next.textareaValue !== undefined &&
+      Option.isSome(old) &&
+      old.value.textareaValue !== next.textareaValue &&
+      isTextarea(element) &&
+      element.value !== next.textareaValue
+    ) {
       element.value = next.textareaValue
     }
     if (Option.isSome(next.ref)) {
       const commit = next.ref.value.commit
-      if (commit) queued.push(() => { if (!signal.aborted && previous.get(element) === next) commit(element) })
+      if (commit)
+        queued.push(() => {
+          if (!signal.aborted && previous.get(element) === next) commit(element)
+        })
     }
-    bindRef(element, Option.flatMap(old, (was) => was.ref), next.ref)
+    bindRef(
+      element,
+      Option.flatMap(old, (was) => was.ref),
+      next.ref,
+    )
     // What its component follows now: the description it was just brought to says how
     // it is described again.
     if (next.live !== undefined || live.has(element)) live.follow(element, Option.fromNullishOr(next.live))
@@ -298,23 +369,27 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
             })
             // The outlet supervises this whole fiber, including asynchronous releases.
             // A quick A -> B -> C must still wait for A if B ends before mounting.
-            tools.run(Effect.gen(function*() {
-              const before = refFibers.get(element)
-              const fiber = yield* Effect.fiber
-              refFibers.set(element, fiber)
-              fiber.addObserver(() => {
-                if (refFibers.get(element) === fiber) refFibers.delete(element)
-              })
-              if (before !== undefined) yield* Effect.uninterruptible(Fiber.await(before))
-              if (lifetime.signal.aborted) return
-              // ClientNeeds is checked by WebRouter for this level before the
-              // description erases its specific ref and the level's context.
-              const services = props.services as Context.Context<unknown>
-              yield* Effect.scoped(Effect.andThen(
-                Effect.provide(ref.value.run(element, tools, lifetime.signal), services),
-                aborted(lifetime.signal),
-              ))
-            }))
+            tools.run(
+              Effect.gen(function* () {
+                const before = refFibers.get(element)
+                const fiber = yield* Effect.fiber
+                refFibers.set(element, fiber)
+                fiber.addObserver(() => {
+                  if (refFibers.get(element) === fiber) refFibers.delete(element)
+                })
+                if (before !== undefined) yield* Effect.uninterruptible(Fiber.await(before))
+                if (lifetime.signal.aborted) return
+                // ClientNeeds is checked by WebRouter for this level before the
+                // description erases its specific ref and the level's context.
+                const services = props.services as Context.Context<unknown>
+                yield* Effect.scoped(
+                  Effect.andThen(
+                    Effect.provide(ref.value.run(element, tools, lifetime.signal), services),
+                    aborted(lifetime.signal),
+                  ),
+                )
+              }),
+            )
           }
         })
       }
@@ -348,12 +423,14 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   /** The node each wanted child is brought to, if one is there: the one in its place
    * while the keys agree (the common case, in order), then the one of its key wherever
    * it is. Text, and server nodes before hydration, are taken where they stand. */
-  const matchChildren = (was: ReadonlyArray<ChildNode>, wanted: ReadonlyArray<Description>): ReadonlyArray<ChildNode | undefined> => {
-    const position = (child: Description) =>
-      child._tag === "Element" ? identityOf(child)?.position : undefined
+  const matchChildren = (
+    was: ReadonlyArray<ChildNode>,
+    wanted: ReadonlyArray<Description>,
+  ): ReadonlyArray<ChildNode | undefined> => {
+    const position = (child: Description) => (child._tag === "Element" ? identityOf(child)?.position : undefined)
     const keyOf = (node: ChildNode) => {
       const old = previous.get(node)
-      return old ? Option.getOrUndefined(templateKey(old)) ?? position(old) : Option.getOrUndefined(domKey(node))
+      return old ? (Option.getOrUndefined(templateKey(old)) ?? position(old)) : Option.getOrUndefined(domKey(node))
     }
     const used = new Set<ChildNode>()
     /** The first node not taken yet, from the place reached in order. */
@@ -380,7 +457,10 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
       // Before hydration, only explicit keys are present on the server DOM.
       if (explicit === undefined && !previous.has(at) && Option.isNone(domKey(at))) return take(at, at)
       if (!remaining && keyOf(at) === key) return take(at, at)
-      remaining ??= Map.groupBy(was.slice(next).filter((node) => !used.has(node)), keyOf)
+      remaining ??= Map.groupBy(
+        was.slice(next).filter((node) => !used.has(node)),
+        keyOf,
+      )
       const same = remaining.get(key)
       while (same !== undefined && same.length > 0 && used.has(same[0] as ChildNode)) same.shift()
       return take(same?.shift(), at)
@@ -393,7 +473,10 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   const arrange = (parent: Element, was: ReadonlyArray<ChildNode>, placed: ReadonlyArray<Node>) => {
     const before = new Map<Node, number>(was.map((node, i) => [node, i]))
     const places = placed.map((node) => before.get(node) ?? -1)
-    const focused = document.activeElement === null ? -1 : placed.findIndex((node, i) => places[i] !== -1 && node.contains(document.activeElement))
+    const focused =
+      document.activeElement === null
+        ? -1
+        : placed.findIndex((node, i) => places[i] !== -1 && node.contains(document.activeElement))
     const stays = staying(places, focused)
     let anchor: Node | null = null
     for (let i = placed.length - 1; i >= 0; i--) {
@@ -403,18 +486,21 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
     }
   }
 
-  const flush = () => { for (const ref of queued.splice(0)) ref() }
+  const flush = () => {
+    for (const ref of queued.splice(0)) ref()
+  }
   /** Who is told what this mount does: an inspector, when one is provided. */
   const observer: MountObserver = Option.match(Option.fromUndefinedOr(Context.get(props.services, Inspection)), {
     onNone: () => unobserved,
-    onSome: (inspector) => inspector.observe({
-      previous: previousElement,
-      bound: (element) => bindings.has(element),
-      drawAgain,
-      bindAgain: (element, ref) => bindRef(element, Option.none(), Option.some(ref)),
-      placeChildren,
-      flush,
-    }),
+    onSome: (inspector) =>
+      inspector.observe({
+        previous: previousElement,
+        bound: (element) => bindings.has(element),
+        drawAgain,
+        bindAgain: (element, ref) => bindRef(element, Option.none(), Option.some(ref)),
+        placeChildren,
+        flush,
+      }),
   })
   const root = MutableRef.make<Node>(reconcile(existing, initial))
   const releasePending = () => {
@@ -433,7 +519,9 @@ export function mountDescription(props: ViewTools & SlotOwner, existing: Option.
   if (Predicate.isNotNullish(later)) later(flush)
   else flush()
   return {
-    get root() { return MutableRef.get(root) },
+    get root() {
+      return MutableRef.get(root)
+    },
     prior: () => priorOf(MutableRef.get(root)),
     update(next, changedInputs) {
       // The resource arguments can depend on data and search. Late HTML belongs to the prior inputs.

@@ -21,33 +21,43 @@ const segmentOf = (value: unknown): Option.Option<string> =>
     Option.flatMap(encodeSegment),
   )
 
-export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>, search: ReadonlyArray<SearchSchema>, inherited?: URLSearchParams) => {
+export const encoder = (
+  path: string,
+  paramsSchema: Option.Option<ParamsSchema>,
+  search: ReadonlyArray<SearchSchema>,
+  inherited?: URLSearchParams,
+) => {
   // Preserve each level's checks and transforms. Shared fields appear only once.
   const encoders = search.map((schema) => ({
-    schema, encode: Schema.encodeUnknownEffect(schema, { errors: "all" }),
+    schema,
+    encode: Schema.encodeUnknownEffect(schema, { errors: "all" }),
   }))
   /** The path with the route's params in it, each encoded as one segment. */
-  const pathWith = Effect.fnUntraced(function*(schema: ParamsSchema, given: unknown) {
+  const pathWith = Effect.fnUntraced(function* (schema: ParamsSchema, given: unknown) {
     const encoded = yield* Schema.encodeUnknownEffect(schema, { errors: "all" })(given ?? {}).pipe(
       Effect.mapError((error) => new InvalidRouteParams({ path, ...addressIssues(error, schema.fields) })),
     )
     const parts = yield* Effect.forEach(path.split("/"), (part) =>
       Option.match(paramName(part), {
         onNone: () => Effect.succeed(part),
-        onSome: (key) => Effect.fromOption(segmentOf(encoded[key]), () => new InvalidRouteParams({ path, fields: [key] })),
-      }))
+        onSome: (key) =>
+          Effect.fromOption(segmentOf(encoded[key]), () => new InvalidRouteParams({ path, fields: [key] })),
+      }),
+    )
     return parts.join("/")
   })
   // `(params, { search })` for a route with params, `({ search })` for one without.
-  const searchArgumentAt = Option.match(paramsSchema, { onNone: () => 0, onSome: (schema) => Object.keys(schema.fields).length ? 1 : 0 })
-  const link = Effect.fnUntraced(function*(...args: ReadonlyArray<unknown>) {
+  const searchArgumentAt = Option.match(paramsSchema, {
+    onNone: () => 0,
+    onSome: (schema) => (Object.keys(schema.fields).length ? 1 : 0),
+  })
+  const link = Effect.fnUntraced(function* (...args: ReadonlyArray<unknown>) {
     const address = yield* Option.match(paramsSchema, {
       onNone: () => Effect.succeed(path),
       onSome: (schema) => pathWith(schema, args[0]),
     })
-    const given = Option.flatMap(
-      Schema.decodeUnknownOption(SearchArgument)(args[searchArgumentAt]),
-      (argument) => Option.fromUndefinedOr(argument.search),
+    const given = Option.flatMap(Schema.decodeUnknownOption(SearchArgument)(args[searchArgumentAt]), (argument) =>
+      Option.fromUndefinedOr(argument.search),
     )
     const query = new URLSearchParams(inherited)
     for (const { schema, encode } of encoders) {
@@ -69,7 +79,7 @@ export const encoder = (path: string, paramsSchema: Option.Option<ParamsSchema>,
   })
   return {
     link,
-    hrefResult: (...args: ReadonlyArray<unknown>) => synchronousResult(link(...args), (_, asynchronous) => new HrefEncoderError({ path, asynchronous })),
+    hrefResult: (...args: ReadonlyArray<unknown>) =>
+      synchronousResult(link(...args), (_, asynchronous) => new HrefEncoderError({ path, asynchronous })),
   }
 }
-

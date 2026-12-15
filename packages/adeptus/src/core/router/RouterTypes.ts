@@ -12,7 +12,16 @@ import type { ActionError, InvalidHref, NavigationAborted, RouteNotFound } from 
 import type { Hydrate } from "./firstscreen/Shipped"
 import type { FirstRedirect } from "./navigation/Redirects"
 import type { Committed, DocumentLoad, LinkFailure, LinkState, OriginError, Pending, RouterState } from "./screen/State"
-import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout, ErrorOf, IntentOf, RouteTree } from "../route/Route"
+import type {
+  ActionErrorOf,
+  ActionFailureOf,
+  ActionResultOf,
+  AnyRoute,
+  AsLayout,
+  ErrorOf,
+  IntentOf,
+  RouteTree,
+} from "../route/Route"
 
 /** What `Router.make` builds a router from: the app's routes, and the entries a
  * server's render shipped for the first screen.
@@ -20,7 +29,12 @@ import type { ActionErrorOf, ActionFailureOf, ActionResultOf, AnyRoute, AsLayout
  * @since 0.1.0
  * @category Navigation
  */
-export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknown, Reads = unknown, Layouts extends AnyRoute = AnyRoute> {
+export interface RouterOptions<
+  Rt extends AnyRoute = AnyRoute,
+  Services = unknown,
+  Reads = unknown,
+  Layouts extends AnyRoute = AnyRoute,
+> {
   /** The app's routes, each at its path (`Route.tree`). */
   readonly routes: RouteTree<Rt, Services, Reads, Layouts>
   /** Entries a server's render shipped (`ServerPayload.entries`): those the first
@@ -28,7 +42,6 @@ export interface RouterOptions<Rt extends AnyRoute = AnyRoute, Services = unknow
    * decided, so it is drawn from them at once. */
   readonly hydrate?: Hydrate
 }
-
 
 /** How a navigation enters the history: a new entry (`push`), in place of the current
  * one (`replace`), or `auto`, the default: in its place when it is to the address the
@@ -124,7 +137,11 @@ export interface Drawing<Rt extends AnyRoute> {
   /** A renderer's synchronous drawing is part of the commit: it says whether it drew,
    * and a failure it gives fails the commit (as a defect of its navigation). */
   readonly subscribeRenderer: (render: (state: RouterState<Rt>) => Result.Result<void, unknown>) => () => void
-  readonly link: <E>(state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null }, href: string, key?: string) => LinkState<E>
+  readonly link: <E>(
+    state: { readonly pending: Pending | null; readonly linkFailure: LinkFailure<E> | null },
+    href: string,
+    key?: string,
+  ) => LinkState<E>
   /** Re-read only the mounted resources bound to this query key. */
   readonly retryResource: (key: string) => Effect.Effect<void>
   /** A mounted layout or page sees application services and the Layers from
@@ -154,8 +171,8 @@ export interface FirstScreenHost {
 export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>>
   extends Navigator<Rt, Tree>, Drawing<Rt>, FirstScreenHost {}
 
-
 /** The tree describes route addresses. Router state also marks the routes mounted as layouts. */
-export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> =
-  Router<Rt | AsLayout<Layouts>, RouteTree<Rt, Services, Reads, Layouts>>
-
+export type RouterOf<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute> = Router<
+  Rt | AsLayout<Layouts>,
+  RouteTree<Rt, Services, Reads, Layouts>
+>

@@ -14,14 +14,17 @@ export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, u
   }
   const controller = new AbortController()
   if (outgoing.destroyed) controller.abort()
-  else outgoing.once("close", () => {
-    if (!outgoing.writableFinished) controller.abort()
-  })
+  else
+    outgoing.once("close", () => {
+      if (!outgoing.writableFinished) controller.abort()
+    })
   const method = incoming.method ?? "GET"
   const body = method === "GET" || method === "HEAD" ? undefined : Readable.toWeb(incoming)
   if (body && !(body instanceof ReadableStream)) throw new TypeError("Expected a Web request stream")
   const init = {
-    method, headers, signal: controller.signal,
+    method,
+    headers,
+    signal: controller.signal,
     ...(body ? { body, duplex: "half" } : {}),
   }
   return new Request(url, init)

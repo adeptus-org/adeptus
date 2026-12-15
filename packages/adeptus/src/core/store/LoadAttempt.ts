@@ -11,7 +11,10 @@ export interface Report {
 
 /** Bound by the Store to this invocation of a loader. A nested read or a retry
  * gets its own recipient, even when readers share the same load options. */
-export const LoadAttempt = /*#__PURE__*/ Context.Reference<{
-  readonly key: DataKey
-  readonly complete: (report: Report) => void
-} | undefined>("adeptus/Store/LoadAttempt", { defaultValue: () => undefined })
+export const LoadAttempt = /*#__PURE__*/ Context.Reference<
+  | {
+      readonly key: DataKey
+      readonly complete: (report: Report) => void
+    }
+  | undefined
+>("adeptus/Store/LoadAttempt", { defaultValue: () => undefined })

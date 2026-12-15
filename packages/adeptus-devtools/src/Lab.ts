@@ -22,10 +22,14 @@ const profileId = "profile-network"
 
 /** The network profile a router snapshot's chaos rules amount to. */
 export const profileOf = (snapshot: Inspector.RouterInspectionSnapshot): NetworkProfile => {
-  const rule = snapshot.rules.find((r) =>
-    r.id === profileId && r.enabled !== false && r.target === "loader" && r.match === "*")
+  const rule = snapshot.rules.find(
+    (r) => r.id === profileId && r.enabled !== false && r.target === "loader" && r.match === "*",
+  )
   return Match.value(rule).pipe(
-    Match.when(rule => rule?.fail !== undefined, (): NetworkProfile => "offline"),
+    Match.when(
+      (rule) => rule?.fail !== undefined,
+      (): NetworkProfile => "offline",
+    ),
     Match.when({ delayMillis: 150 }, (): NetworkProfile => "fast-3g"),
     Match.when({ delayMillis: 800 }, (): NetworkProfile => "slow-3g"),
     Match.orElse((): NetworkProfile => "off"),
@@ -46,22 +50,24 @@ export interface LabShape {
   readonly observe: (snapshot: Inspector.RouterInspectionSnapshot) => Effect.Effect<void>
 }
 
-const make = Effect.gen(function*() {
+const make = Effect.gen(function* () {
   const { controls } = yield* DevtoolsStore
   const networkProfile = yield* SubscriptionRef.make<NetworkProfile>("off")
 
-  const setNetworkProfile = Effect.fnUntraced(function*(profile: NetworkProfile) {
+  const setNetworkProfile = Effect.fnUntraced(function* (profile: NetworkProfile) {
     yield* SubscriptionRef.set(networkProfile, profile)
-    controls.command(Match.value(profile).pipe(
-      Match.when("off", (): BridgeCommand => ({ _tag: "RemoveChaosRule", id: profileId })),
-      Match.orElse((active): BridgeCommand => ({
-        _tag: "SetChaosRule",
-        rule: { id: profileId, target: "loader", match: "*", enabled: true, ...networkRules[active] },
-      })),
-    ))
+    controls.command(
+      Match.value(profile).pipe(
+        Match.when("off", (): BridgeCommand => ({ _tag: "RemoveChaosRule", id: profileId })),
+        Match.orElse((active): BridgeCommand => ({
+          _tag: "SetChaosRule",
+          rule: { id: profileId, target: "loader", match: "*", enabled: true, ...networkRules[active] },
+        })),
+      ),
+    )
   })
 
-  const observe = Effect.fnUntraced(function*(snapshot: Inspector.RouterInspectionSnapshot) {
+  const observe = Effect.fnUntraced(function* (snapshot: Inspector.RouterInspectionSnapshot) {
     const profile = profileOf(snapshot)
     if ((yield* SubscriptionRef.get(networkProfile)) !== profile) yield* SubscriptionRef.set(networkProfile, profile)
   })

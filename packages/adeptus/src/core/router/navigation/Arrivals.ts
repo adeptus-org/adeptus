@@ -1,4 +1,17 @@
-import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Fiber, Layer, Match as Matching, Option, Ref, Result, Scope } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Cause,
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  Match as Matching,
+  Option,
+  Ref,
+  Result,
+  Scope,
+} from "effect"
 import type { DataKey, NavigationId, ScreenId } from "../../Ids"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { LoadDefect } from "../../errors"
@@ -69,14 +82,18 @@ export type Load = (pageForce: boolean) => Effect.Effect<ChainLoaded>
 
 /** The layouts on screen that the destination has too, outermost first, down to the
  * first it does not: ready already, they stay drawn around its loading view. */
-export const sharedLayouts = (screen: ScreenData, to: Pick<Destination, "layouts" | "url">): ReadonlyArray<LayoutScreen> =>
+export const sharedLayouts = (
+  screen: ScreenData,
+  to: Pick<Destination, "layouts" | "url">,
+): ReadonlyArray<LayoutScreen> =>
   Arr.takeWhile(Arr.zip(layoutsOf(screen), to.layouts), ([shown, layout]) =>
     sameLayout(shown, {
       routeId: layout.route.id,
       key: dataKeyOf(layout, to.url),
       scoped: Option.isSome(layout.route.provides),
       params: layout.params,
-    })).map(([shown]) => shown)
+    }),
+  ).map(([shown]) => shown)
 
 /** How a destination arrives: drawn at once, or once its reads are in. */
 export interface Arrivals {
@@ -84,10 +101,15 @@ export interface Arrivals {
   readonly immediate: (to: Destination, load: Load) => Effect.Effect<Decision>
   /** A navigation that waits for its data before it moves the URL (a deferred
    * commit), or that already moved it and waits to draw (Back, a reload). */
-  readonly waited: (to: Destination, load: Load, force: boolean, restored: Option.Option<Restored>) => Effect.Effect<Decision>
+  readonly waited: (
+    to: Destination,
+    load: Load,
+    force: boolean,
+    restored: Option.Option<Restored>,
+  ) => Effect.Effect<Decision>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { server } = yield* EngineConfig
   const { now, publish, publishScreen, publishFailure, behindScreen, lastShown } = yield* ScreenState
   const { loading, failed, nextScreen } = yield* ScreenNames
@@ -113,7 +135,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     Option.match(redirectIn(error), {
       onNone: () => Result.fail(error),
       onSome: (redirect) =>
-        Result.mapError(to.leadsTo(redirect), (loop): OriginErrorData => new LoadDefect({ routeId: at.route.id, cause: Cause.die(loop) })),
+        Result.mapError(
+          to.leadsTo(redirect),
+          (loop): OriginErrorData => new LoadDefect({ routeId: at.route.id, cause: Cause.die(loop) }),
+        ),
     })
 
   /** Tells whoever asked (a server) which read each level of a screen is drawn with:
@@ -130,27 +155,49 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 
   /** A failed confirmation belongs to the match that projected it. Use the live
    * ancestors, which may have received their own answers while it was pending. */
-  const recheck = (to: Destination, chain: ChainLoaded, at: Found, key: DataKey, page: Option.Option<ScreenId>, source: Source) => {
-    const ancestors = (screen: ScreenData) => Option.map(partAt(screen, at, page), () =>
-      Arr.takeWhile(layoutsOf(screen), (layout) => !sameMatch(layout, at)))
+  const recheck = (
+    to: Destination,
+    chain: ChainLoaded,
+    at: Found,
+    key: DataKey,
+    page: Option.Option<ScreenId>,
+    source: Source,
+  ) => {
+    const ancestors = (screen: ScreenData) =>
+      Option.map(partAt(screen, at, page), () => Arr.takeWhile(layoutsOf(screen), (layout) => !sameMatch(layout, at)))
     const policy = Bool.match(source === "placeholder", {
       onFalse: () => Revalidation.Refresh(),
-      onTrue: () => Revalidation.Confirm({
-        fail: (error) => Effect.suspend(() => Option.match(ancestors(now().screen), {
-          onNone: () => Effect.void,
-          onSome: (held) => Effect.andThen(prepareError(at, held),
-            publishScreen(to.id, "failed", (state) => Option.map(ancestors(state.screen), (current) => ({
-              screen: failed(to.url, at, error, current),
-            })))),
-        })),
-      }),
+      onTrue: () =>
+        Revalidation.Confirm({
+          fail: (error) =>
+            Effect.suspend(() =>
+              Option.match(ancestors(now().screen), {
+                onNone: () => Effect.void,
+                onSome: (held) =>
+                  Effect.andThen(
+                    prepareError(at, held),
+                    publishScreen(to.id, "failed", (state) =>
+                      Option.map(ancestors(state.screen), (current) => ({
+                        screen: failed(to.url, at, error, current),
+                      })),
+                    ),
+                  ),
+              }),
+            ),
+        }),
     })
     return revalidate(at, to.url, page, policy, Option.fromUndefinedOr(chain.early.revalidations.get(key)))
   }
 
-  const startLayouts = (to: Destination, chain: ChainLoaded) => Effect.andThen(chain.startLayouts,
-    Effect.forEach(chain.recheck, ({ layout, screen, source }) =>
-      recheck(to, chain, layout, screen.key, Option.none(), source), { discard: true }))
+  const startLayouts = (to: Destination, chain: ChainLoaded) =>
+    Effect.andThen(
+      chain.startLayouts,
+      Effect.forEach(
+        chain.recheck,
+        ({ layout, screen, source }) => recheck(to, chain, layout, screen.key, Option.none(), source),
+        { discard: true },
+      ),
+    )
 
   const behindPage = (to: Destination, chain: ChainLoaded, screenId: ScreenId, source: Source) =>
     Bool.match(loadedAgain[source] || (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)), {
@@ -161,79 +208,114 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** An immediate commit moves the URL now and loads in place. It loads what a
    * deferred one would: its layouts and its page, side by side. */
   const immediate = (to: Destination, load: Load): Effect.Effect<Decision> =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const { url, found } = to
       // Nothing is waited for: what the renderer does not have yet, it draws as it can.
       yield* Effect.forkIn(Effect.ignore(prepare({ routeIds: [found.route.id], state: "loading" })), scope)
       const views = yield* ScreenViews.ready(prepare, scope, found, to.layouts, timing, to.id)
-      const arrive = (loadingId: ScreenId) => Effect.gen(function*() {
-        const stillLoading = () => now().screen.screenId === loadingId
-        const chain = yield* load(false)
-        // It cannot wait at its origin: a page view that could not be had takes the
-        // screen as a failure, never a Ready screen without it.
-        const outcome = yield* ScreenViews.drawable(found, chain, ScreenViews.waitFor(views, false))
-        yield* Effect.when(
-          Result.match(outcome, {
-            onFailure: ({ at, error: met }) =>
-              Result.match(ledBy(to, at, met), {
-                // Its load led elsewhere: that address takes this one's entry.
-                // Decided after the history let this navigation go: nothing holds it.
-                onSuccess: (target) => Effect.flatMap(to.follow(target, true), redirectedAnew),
-                onFailure: (error) =>
-                  Effect.gen(function*() {
-                    yield* prepareError(at, chain.held)
-                    const screen = failed(url, at, error, chain.held)
-                    yield* tellReads(to, screen.screenId, chain, Option.none())
-                    yield* publishScreen(to.id, "failed", (state) => Option.map(Option.liftPredicate(state.screen, isScreen(loadingId)), () => ({ screen })))
-                    yield* Effect.when(startLayouts(to, chain), Effect.sync(() => now().screen.screenId === screen.screenId))
-                  }),
-              }),
-            onSuccess: (answer) =>
-              Effect.gen(function*() {
-                const ready = yield* timing.measure(readyScreen(found, url, {
-                  data: answer.data,
-                  layouts: chain.held,
-                  storable: answer.storable,
-                  lifetime: answer.lifetime,
-                  at: answer.at,
-                  screenId: nextScreen(),
-                  early: chain.early,
-                }), "screen-prepare", to.id, found.route.id)
-                yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
-                // The loading view goes, and the focus it held with it: the renderer moves it to the page.
-                const published = yield* timing.measure(
-                  show("arrived", to.id, "arrived", () => ({ screen: ready.screen, source: answer.source }), stillLoading),
-                  "screen-publish", to.id, found.route.id,
-                )
-                yield* Effect.when(
-                  Effect.andThen(startLayouts(to, chain), Effect.andThen(ready.start,
-                    Effect.andThen(behindPage(to, chain, ready.screen.screenId, answer.source), to.expiries.catchExpired))),
-                  Effect.sync(() => published && now().screen.screenId === ready.screen.screenId),
-                )
-              }),
-          }),
-          // Only into the Loading screen it was started for.
-          Effect.sync(stillLoading),
-        )
-      })
+      const arrive = (loadingId: ScreenId) =>
+        Effect.gen(function* () {
+          const stillLoading = () => now().screen.screenId === loadingId
+          const chain = yield* load(false)
+          // It cannot wait at its origin: a page view that could not be had takes the
+          // screen as a failure, never a Ready screen without it.
+          const outcome = yield* ScreenViews.drawable(found, chain, ScreenViews.waitFor(views, false))
+          yield* Effect.when(
+            Result.match(outcome, {
+              onFailure: ({ at, error: met }) =>
+                Result.match(ledBy(to, at, met), {
+                  // Its load led elsewhere: that address takes this one's entry.
+                  // Decided after the history let this navigation go: nothing holds it.
+                  onSuccess: (target) => Effect.flatMap(to.follow(target, true), redirectedAnew),
+                  onFailure: (error) =>
+                    Effect.gen(function* () {
+                      yield* prepareError(at, chain.held)
+                      const screen = failed(url, at, error, chain.held)
+                      yield* tellReads(to, screen.screenId, chain, Option.none())
+                      yield* publishScreen(to.id, "failed", (state) =>
+                        Option.map(Option.liftPredicate(state.screen, isScreen(loadingId)), () => ({ screen })),
+                      )
+                      yield* Effect.when(
+                        startLayouts(to, chain),
+                        Effect.sync(() => now().screen.screenId === screen.screenId),
+                      )
+                    }),
+                }),
+              onSuccess: (answer) =>
+                Effect.gen(function* () {
+                  const ready = yield* timing.measure(
+                    readyScreen(found, url, {
+                      data: answer.data,
+                      layouts: chain.held,
+                      storable: answer.storable,
+                      lifetime: answer.lifetime,
+                      at: answer.at,
+                      screenId: nextScreen(),
+                      early: chain.early,
+                    }),
+                    "screen-prepare",
+                    to.id,
+                    found.route.id,
+                  )
+                  yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
+                  // The loading view goes, and the focus it held with it: the renderer moves it to the page.
+                  const published = yield* timing.measure(
+                    show(
+                      "arrived",
+                      to.id,
+                      "arrived",
+                      () => ({ screen: ready.screen, source: answer.source }),
+                      stillLoading,
+                    ),
+                    "screen-publish",
+                    to.id,
+                    found.route.id,
+                  )
+                  yield* Effect.when(
+                    Effect.andThen(
+                      startLayouts(to, chain),
+                      Effect.andThen(
+                        ready.start,
+                        Effect.andThen(
+                          behindPage(to, chain, ready.screen.screenId, answer.source),
+                          to.expiries.catchExpired,
+                        ),
+                      ),
+                    ),
+                    Effect.sync(() => published && now().screen.screenId === ready.screen.screenId),
+                  )
+                }),
+            }),
+            // Only into the Loading screen it was started for.
+            Effect.sync(stillLoading),
+          )
+        })
       // An immediate commit closes the attempt after drawing Loading. Its arrival
       // owns the claims until Ready is published or another screen interrupts it.
-      return to.commit(Effect.sync(() => {
-        const screen = loading(url, found, sharedLayouts(now().screen, to))
-        const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
-        return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
-      }))
+      return to.commit(
+        Effect.sync(() => {
+          const screen = loading(url, found, sharedLayouts(now().screen, to))
+          const work = Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId)))
+          return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
+        }),
+      )
     })
 
   /** Kept at the origin: the URL does not move, and the link says why. */
-  const failAtOrigin = Effect.fn("Router.failAtOrigin")(function*(to: Destination, error: OriginErrorData) {
+  const failAtOrigin = Effect.fn("Router.failAtOrigin")(function* (to: Destination, error: OriginErrorData) {
     const { id, href, request } = to
     const state = now()
     const publication = yield* publishFailure({
       pending: others(state.pending, id),
       linkFailure: { href, key: Option.getOrNull(request.key), error },
-      origin: Option.getOrNull(Option.map(Option.fromNullOr(state.origin), (origin) =>
-        Bool.match(origin.id === id, { onTrue: () => ({ ...origin, phase: "failed" as const, error }), onFalse: () => origin }))),
+      origin: Option.getOrNull(
+        Option.map(Option.fromNullOr(state.origin), (origin) =>
+          Bool.match(origin.id === id, {
+            onTrue: () => ({ ...origin, phase: "failed" as const, error }),
+            onFalse: () => origin,
+          }),
+        ),
+      ),
     })
     yield* settle(request.info, Result.fail(publication))
     return cancel
@@ -250,21 +332,35 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         pending: { href, key: Option.getOrNull(request.key), id },
         linkFailure: null,
         // A newer navigation supersedes the one under way, and whatever failed before.
-        origin: { id, phase: "pending", href, key: Option.getOrNull(request.key), source: request.source ?? null, error: null },
+        origin: {
+          id,
+          phase: "pending",
+          href,
+          key: Option.getOrNull(request.key),
+          source: request.source ?? null,
+          error: null,
+        },
       }),
       Effect.flatMap(lastShown, (last) =>
         Ref.modify(marked, (newest) =>
           Bool.match(Math.max(last, newest) <= id, {
             onTrue: () => [true, id] as const,
             onFalse: () => [false, newest] as const,
-          }))),
+          }),
+        ),
+      ),
     )
   }
 
   /** A navigation that waits for its data before it moves the URL (a deferred
    * commit), or that already moved it and waits to draw (Back, a reload). */
-  const waited = (to: Destination, load: Load, force: boolean, restored: Option.Option<Restored>): Effect.Effect<Decision> =>
-    Effect.gen(function*() {
+  const waited = (
+    to: Destination,
+    load: Load,
+    force: boolean,
+    restored: Option.Option<Restored>,
+  ): Effect.Effect<Decision> =>
+    Effect.gen(function* () {
       const { request, url } = to
       yield* markPending(to)
       // Start the data read before an immediately rejected import can cancel its waiter.
@@ -273,52 +369,67 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       // A navigation that can still be held cannot commit without its views: if they
       // fail first, it fails at its origin then, without waiting for its data, whose
       // load goes on into the store. Whichever fails first is the one told.
-      const loaded = Effect.map(Fiber.join(loadingData), (chain): Result.Result<ChainLoaded, ViewUnavailable> => Result.succeed(chain))
+      const loaded = Effect.map(Fiber.join(loadingData), (chain): Result.Result<ChainLoaded, ViewUnavailable> =>
+        Result.succeed(chain),
+      )
       const chain = yield* Bool.match(request.deferred, {
         onTrue: () =>
-          Effect.raceFirst(loaded, Effect.map(ScreenViews.firstFailure(views), (error): Result.Result<ChainLoaded, ViewUnavailable> => Result.fail(error))),
+          Effect.raceFirst(
+            loaded,
+            Effect.map(ScreenViews.firstFailure(views), (error): Result.Result<ChainLoaded, ViewUnavailable> =>
+              Result.fail(error),
+            ),
+          ),
         onFalse: () => loaded,
       })
       return yield* Result.match(chain, {
         onFailure: (error): Effect.Effect<Decision> => failAtOrigin(to, error),
         onSuccess: (chain) =>
-          Effect.flatMap(ScreenViews.drawable(to.found, chain, ScreenViews.waitFor(views, request.deferred)), Result.match({
-            onFailure: ({ at, error: met }): Effect.Effect<Decision> =>
-              Result.match(ledBy(to, at, met), {
-                // Its load led elsewhere: the navigation goes on there, as from a guard.
-                onSuccess: (target) => to.follow(target, false),
-                onFailure: (error) =>
-                  Bool.match(to.staysAtOrigin(at, error), {
-                    onTrue: () => failAtOrigin(to, error),
-                    onFalse: () =>
-                      Effect.as(
-                        prepareError(at, chain.held),
-                        to.commit(Effect.gen(function*() {
-                          const screen = failed(url, at, error, chain.held)
-                          yield* tellReads(to, screen.screenId, chain, Option.none())
-                          return { patch: { screen }, after: startLayouts(to, chain), reason: "failed" }
-                        })),
-                      ),
-                  }),
-              }),
-            // The data and its views are here; the data is in the store too, so a retry
-            // after views that could not be had finds it while it is fresh. Those keep a
-            // navigation that can still be held at its origin; one that cannot (Back, a
-            // reload) draws them as its failure.
-            // Drawn from what the entry kept, when that is what the page read.
-            onSuccess: (answer): Effect.Effect<Decision> => {
-              const fromEntry = Option.exists(restored, (restored) => Object.is(restored.answer, answer))
-              return Effect.succeed(to.commit(arrived(to, chain, answer, fromEntry)))
-            },
-          })),
+          Effect.flatMap(
+            ScreenViews.drawable(to.found, chain, ScreenViews.waitFor(views, request.deferred)),
+            Result.match({
+              onFailure: ({ at, error: met }): Effect.Effect<Decision> =>
+                Result.match(ledBy(to, at, met), {
+                  // Its load led elsewhere: the navigation goes on there, as from a guard.
+                  onSuccess: (target) => to.follow(target, false),
+                  onFailure: (error) =>
+                    Bool.match(to.staysAtOrigin(at, error), {
+                      onTrue: () => failAtOrigin(to, error),
+                      onFalse: () =>
+                        Effect.as(
+                          prepareError(at, chain.held),
+                          to.commit(
+                            Effect.gen(function* () {
+                              const screen = failed(url, at, error, chain.held)
+                              yield* tellReads(to, screen.screenId, chain, Option.none())
+                              return { patch: { screen }, after: startLayouts(to, chain), reason: "failed" }
+                            }),
+                          ),
+                        ),
+                    }),
+                }),
+              // The data and its views are here; the data is in the store too, so a retry
+              // after views that could not be had finds it while it is fresh. Those keep a
+              // navigation that can still be held at its origin; one that cannot (Back, a
+              // reload) draws them as its failure.
+              // Drawn from what the entry kept, when that is what the page read.
+              onSuccess: (answer): Effect.Effect<Decision> => {
+                const fromEntry = Option.exists(restored, (restored) => Object.is(restored.answer, answer))
+                return Effect.succeed(to.commit(arrived(to, chain, answer, fromEntry)))
+              },
+            }),
+          ),
       })
     })
 
   /** Its data and its views are here: the screen it draws. */
   const arrived = (to: Destination, chain: ChainLoaded, answer: BranchAnswer, fromEntry: boolean) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const { found, url } = to
-      const source: Source = Matching.value({ fromEntry, stored: chain.storedByLayout && answer.source === "stale-cache" }).pipe(
+      const source: Source = Matching.value({
+        fromEntry,
+        stored: chain.storedByLayout && answer.source === "stale-cache",
+      }).pipe(
         Matching.when({ fromEntry: true }, () => "persisted" as const),
         Matching.when({ stored: true }, () => "stored" as const),
         Matching.orElse(() => answer.source),
@@ -326,23 +437,34 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       const previous = now().screen
       const reason = pageIdentity(previous, to, chain.held)
       const screenId = Bool.match(reason === "reused", { onTrue: () => previous.screenId, onFalse: nextScreen })
-      const ready = yield* timing.measure(readyScreen(found, url, {
-        data: answer.data,
-        layouts: chain.held,
-        storable: answer.storable,
-        lifetime: answer.lifetime,
-        at: answer.at,
-        screenId,
-        early: chain.early,
-      }), "screen-prepare", to.id, found.route.id)
+      const ready = yield* timing.measure(
+        readyScreen(found, url, {
+          data: answer.data,
+          layouts: chain.held,
+          storable: answer.storable,
+          lifetime: answer.lifetime,
+          at: answer.at,
+          screenId,
+          early: chain.early,
+        }),
+        "screen-prepare",
+        to.id,
+        found.route.id,
+      )
       yield* tellReads(to, ready.screen.screenId, chain, Option.some(answer))
       return {
         patch: { screen: ready.screen, source },
         reason,
         after: timing.measure(
-          Effect.andThen(startLayouts(to, chain), Effect.andThen(ready.start,
-            Effect.andThen(behindPage(to, chain, screenId, source), to.expiries.catchExpired))),
-          "resources-start", to.id,
+          Effect.andThen(
+            startLayouts(to, chain),
+            Effect.andThen(
+              ready.start,
+              Effect.andThen(behindPage(to, chain, screenId, source), to.expiries.catchExpired),
+            ),
+          ),
+          "resources-start",
+          to.id,
         ),
       }
     })
@@ -351,6 +473,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** How a destination arrives: drawn at once, or once its reads are in. */
-export class ScreenArrivals extends /*#__PURE__*/ Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}
+export class ScreenArrivals
+  extends /*#__PURE__*/ Context.Service<ScreenArrivals, Arrivals>()("adeptus/router/ScreenArrivals") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ScreenArrivals, make())

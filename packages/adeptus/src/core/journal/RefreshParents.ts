@@ -14,6 +14,16 @@ export const parentsOf = (batch: Batch, local: Local) =>
   Arr.reduce(batch, HashMap.empty<string, Operation["parentIds"]>(), (parents, { keys, operation }) =>
     Option.match(local(operation), {
       onNone: () => parents,
-      onSome: ({ operationId }) => Arr.reduce(keys, parents, (index, key) =>
-        HashMap.modifyAt(index, key, ids => Option.some(Arr.union(Option.getOrElse(ids, () => []), [operationId])))),
-    }))
+      onSome: ({ operationId }) =>
+        Arr.reduce(keys, parents, (index, key) =>
+          HashMap.modifyAt(index, key, (ids) =>
+            Option.some(
+              Arr.union(
+                Option.getOrElse(ids, () => []),
+                [operationId],
+              ),
+            ),
+          ),
+        ),
+    }),
+  )

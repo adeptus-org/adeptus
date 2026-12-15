@@ -33,7 +33,11 @@ export interface QueryBinding<A, E, R> {
   readonly tags: () => ReadonlyArray<QueryTag>
   readonly placeholder: (peek: Query.PlaceholderPeek) => Option.Option<A>
   readonly fetch: (options: Query.Fetch) => Effect.Effect<A, E, R | Scope.Scope>
-  readonly read: () => Effect.Effect<{ readonly data: A; readonly keep: boolean }, E | InvalidQueryArgs, R | Cache | Loads>
+  readonly read: () => Effect.Effect<
+    { readonly data: A; readonly keep: boolean },
+    E | InvalidQueryArgs,
+    R | Cache | Loads
+  >
   readonly args: unknown
 }
 
@@ -77,13 +81,18 @@ export const allowsNoStore = (query: AnyRouteQuery) => query.delivery === "hydra
  * @category Routing
  */
 export function query<Args, A, E, Acquire, Run>(
-  source: Query.Source<Args, A, E, Acquire, Run>, args: NoInfer<Args>,
+  source: Query.Source<Args, A, E, Acquire, Run>,
+  args: NoInfer<Args>,
 ): RouteQuery<A, E, Acquire | Run>
 export function query<Args, A, E, Acquire, Run, const D extends ResourceDelivery>(
-  source: Query.Source<Args, A, E, Acquire, Run>, args: NoInfer<Args>, options: { readonly delivery: D },
+  source: Query.Source<Args, A, E, Acquire, Run>,
+  args: NoInfer<Args>,
+  options: { readonly delivery: D },
 ): QueryBinding<A, E, Acquire | Run> & { readonly delivery: D }
 export function query<Args, A, E, Acquire, Run>(
-  source: Query.Source<Args, A, E, Acquire, Run>, args: NoInfer<Args>, options?: { readonly delivery: ResourceDelivery },
+  source: Query.Source<Args, A, E, Acquire, Run>,
+  args: NoInfer<Args>,
+  options?: { readonly delivery: ResourceDelivery },
 ): QueryBinding<A, E, Acquire | Run> {
   return {
     delivery: options?.delivery ?? "auto",
@@ -92,7 +101,10 @@ export function query<Args, A, E, Acquire, Run>(
     source,
     args,
     tags: () => source.definition.tags(args),
-    placeholder: (peek) => Option.flatMap(Option.fromUndefinedOr(source.definition.placeholder), placeholder => placeholder({ args, peek })),
+    placeholder: (peek) =>
+      Option.flatMap(Option.fromUndefinedOr(source.definition.placeholder), (placeholder) =>
+        placeholder({ args, peek }),
+      ),
     fetch: (options) => Effect.flatMap(source.fetcher, (fetcher) => fetcher(args, options)),
     read: () => Effect.flatMap(source.fetcher, (fetcher) => read(source.definition, args, fetcher)),
   }
@@ -112,7 +124,7 @@ export type Invalidated = QueryTag | AnyRouteQuery | Pick<Query.Any, "definition
 /** The key or the tag an action named: what the store is told is old. */
 export const invalidatedName = (named: Invalidated): Effect.Effect<string, InvalidQueryArgs> =>
   Match.value(named).pipe(
-    Match.when(Predicate.isString, name => Effect.succeed(name)),
-    Match.when(isRouteQuery, binding => entryKey(binding.source.definition, binding.args)),
-    Match.orElse(source => Effect.succeed(tagOf(source.definition.name))),
+    Match.when(Predicate.isString, (name) => Effect.succeed(name)),
+    Match.when(isRouteQuery, (binding) => entryKey(binding.source.definition, binding.args)),
+    Match.orElse((source) => Effect.succeed(tagOf(source.definition.name))),
   )

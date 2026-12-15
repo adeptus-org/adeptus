@@ -32,7 +32,7 @@ expectTypeOf<typeof Status.cases.Succeeded.Encoded.result>().toEqualTypeOf<strin
 expectTypeOf(Status.cases.Succeeded.fields.result).toEqualTypeOf(Schema.FiniteFromString)
 
 declare const tools: ViewTools
-tools.actionState(editor, "save", state => {
+tools.actionState(editor, "save", (state) => {
   if (state._tag === "Succeeded") expectTypeOf(state.result.id).toEqualTypeOf<number>()
 })
 // @ts-expect-error The same contract governs element refs and components.
@@ -50,16 +50,20 @@ const profile = Page.define({
   view: (page, ui): Page.TemplateRoot<RouterStatus> =>
     ui.el("form", {}, ui.el("button", page.intent("rename"), "Save"), Feedback(ui, {})),
 })
-const Feedback = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.action(profile, "rename") }),
-}, (_, __, ui, { action }) => {
-  if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<boolean>()
-  // The form's declared error, without the request that did not come back (that is Failed).
-  if (action._tag === "Refused") expectTypeOf(action.error).toEqualTypeOf<string>()
-  if (action._tag === "Invalid") expectTypeOf(action.issues.map((issue) => issue.message)).toEqualTypeOf<Array<string>>()
-  return ui.el("p", {}, action._tag)
-})
+const Feedback = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.action(profile, "rename") }),
+  },
+  (_, __, ui, { action }) => {
+    if (action._tag === "Succeeded") expectTypeOf(action.result).toEqualTypeOf<boolean>()
+    // The form's declared error, without the request that did not come back (that is Failed).
+    if (action._tag === "Refused") expectTypeOf(action.error).toEqualTypeOf<string>()
+    if (action._tag === "Invalid")
+      expectTypeOf(action.issues.map((issue) => issue.message)).toEqualTypeOf<Array<string>>()
+    return ui.el("p", {}, action._tag)
+  },
+)
 
 // A component the page draws follows the page's form by its contract: neither names the
 // other's type, so the page's view needs no annotation and a helper may read the status.
@@ -70,14 +74,17 @@ const retitle = FormAction.define({
 })
 const message = (action: ActionStatus<number, string>) =>
   action._tag === "Succeeded" ? `Saved as ${action.result}` : action._tag === "Pending" ? "Saving…" : ""
-const Saved = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.form(retitle) }),
-}, (_props: {}, _services, ui, { action }) => {
-  // The contract types both the result and the refusal.
-  expectTypeOf(action).toEqualTypeOf<ActionStatus<number, string>>()
-  return ui.el("p", { role: "status" }, message(action))
-})
+const Saved = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.form(retitle) }),
+  },
+  (_props: {}, _services, ui, { action }) => {
+    // The contract types both the result and the refusal.
+    expectTypeOf(action).toEqualTypeOf<ActionStatus<number, string>>()
+    return ui.el("p", { role: "status" }, message(action))
+  },
+)
 export const titled = Page.define({
   path: "/titled",
   actions: { retitle },

@@ -24,17 +24,26 @@ export const pendingRuns = (state: State): State["runs"] => state.runs.filter(is
 
 /** The page's summary of an intent: its latest run that may be told, or none. None:
  * no change. */
-const intentPatch = (actions: State["actions"], actionKey: string, run: Option.Option<ActionRunData>): Option.Option<State["actions"]> =>
+const intentPatch = (
+  actions: State["actions"],
+  actionKey: string,
+  run: Option.Option<ActionRunData>,
+): Option.Option<State["actions"]> =>
   Option.match(run, {
     onSome: (run) => Option.some({ ...actions, [actionKey]: run }),
-    onNone: () => Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), (actions) => Rec.remove(actions, actionKey)),
+    onNone: () =>
+      Option.map(Option.liftPredicate(actions, Rec.has(actionKey)), (actions) => Rec.remove(actions, actionKey)),
   })
 
 /** A run as the page's summary of its intent tells it: without what sent it. */
 const withoutSource = (run: ActionRunData): ActionRunData => ({ ...run, source: null })
 
 /** A source's run in `runs`: its latest that may be told, or none. None: no change. */
-const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<ActionRunData>): Option.Option<State["runs"]> => {
+const sourcePatch = (
+  runs: State["runs"],
+  source: unknown,
+  run: Option.Option<ActionRunData>,
+): Option.Option<State["runs"]> => {
   const shown = Arr.findFirst(runs, (other) => other.source === source)
   return Option.match(run, {
     onNone: () => Option.map(shown, () => runs.filter((other) => other.source !== source)),
@@ -42,8 +51,10 @@ const sourcePatch = (runs: State["runs"], source: unknown, run: Option.Option<Ac
       Option.match(shown, {
         onNone: () => Option.some([...runs, run]),
         onSome: (before) =>
-          Option.map(Option.liftPredicate(run, (run) => run !== before), (run) =>
-            runs.map((other) => (other === before ? run : other))),
+          Option.map(
+            Option.liftPredicate(run, (run) => run !== before),
+            (run) => runs.map((other) => (other === before ? run : other)),
+          ),
       }),
   })
 }
@@ -67,7 +78,11 @@ interface Ledger {
 }
 
 /** A group's runs after a change to them: a group left with none is let go. */
-const retold = <K>(groups: ReadonlyMap<K, Told>, group: K, change: (told: Told) => Told): readonly [ReadonlyMap<K, Told>, Told] => {
+const retold = <K>(
+  groups: ReadonlyMap<K, Told>,
+  group: K,
+  change: (told: Told) => Told,
+): readonly [ReadonlyMap<K, Told>, Told] => {
   const told = change(groups.get(group) ?? [])
   const next = new Map(groups)
   if (Arr.isReadonlyArrayNonEmpty(told)) next.set(group, told)
@@ -79,7 +94,8 @@ const retold = <K>(groups: ReadonlyMap<K, Told>, group: K, change: (told: Told) 
  * was of starts empty, and a screen committed after the one its sources' runs were
  * told on keeps only what still runs of them. */
 const ledgerFor = (ledger: Ledger, generation: Generation, state: State): Ledger => {
-  if (ledger.generation !== generation) return { generation, navigation: state.navigation, byIntent: new Map(), bySource: new Map() }
+  if (ledger.generation !== generation)
+    return { generation, navigation: state.navigation, byIntent: new Map(), bySource: new Map() }
   if (ledger.navigation === state.navigation) return ledger
   const bySource = new Map<unknown, Told>()
   for (const [source, told] of ledger.bySource) {
@@ -89,49 +105,79 @@ const ledgerFor = (ledger: Ledger, generation: Generation, state: State): Ledger
   return { ...ledger, navigation: state.navigation, bySource }
 }
 
-const told = (run: ActionRunData) => (others: Told): Told =>
-  [...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)), run]
-const untold = (id: RunId) => (others: Told): Told => others.filter((run) => run.id !== id)
+const told =
+  (run: ActionRunData) =>
+  (others: Told): Told => [
+    ...others.filter((other) => other.id !== run.id && (isPending(run) || other.id > run.id)),
+    run,
+  ]
+const untold =
+  (id: RunId) =>
+  (others: Told): Told =>
+    others.filter((run) => run.id !== id)
 
 /** The runs each intent on each page, and each source, may still tell, and what the
  * state shows of them: the page's summary and the button's run change together, in
  * one publication. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now, publishWith, subscribeDrawer } = yield* ScreenState
   const { generation } = yield* Lifetimes
   // Changed only inside the state's own change, in the same synchronous step as the
   // state it goes with, and brought up to each state as it is drawn: the one place it
   // is kept.
-  const ledger = MutableRef.make<Ledger>({ generation: generation(), navigation: now().navigation, byIntent: new Map(), bySource: new Map() })
+  const ledger = MutableRef.make<Ledger>({
+    generation: generation(),
+    navigation: now().navigation,
+    byIntent: new Map(),
+    bySource: new Map(),
+  })
   // A screen committed, or a session followed, lets go at once of what the sources of
   // the one before said: nothing of theirs is held past their screen.
   yield* Effect.acquireRelease(
-    Effect.sync(() => subscribeDrawer((state) => {
-      MutableRef.set(ledger, ledgerFor(MutableRef.get(ledger), generation(), state))
-      return Result.succeed(undefined)
-    }, false)),
+    Effect.sync(() =>
+      subscribeDrawer((state) => {
+        MutableRef.set(ledger, ledgerFor(MutableRef.get(ledger), generation(), state))
+        return Result.succeed(undefined)
+      }, false),
+    ),
     (stop) => Effect.sync(stop),
   )
 
   /** Publishes a run's intent and source together while its generation is current. */
   const ofSession = (isCurrent: () => boolean) => {
-    const show = (actionKey: string, source: Option.Option<unknown>, changeIntent: (others: Told) => Told, changeSource = changeIntent) =>
+    const show = (
+      actionKey: string,
+      source: Option.Option<unknown>,
+      changeIntent: (others: Told) => Told,
+      changeSource = changeIntent,
+    ) =>
       publishWith((state) => {
         // The generation, the ledger, and the state are checked and changed in the
         // same synchronous step, even when this publication had to wait.
         if (!isCurrent()) return Option.none()
         const before = ledgerFor(MutableRef.get(ledger), generation(), state)
         const [byIntent, ofIntent] = retold(before.byIntent, actionKey, changeIntent)
-        const ofSource = Option.map(source, (source) => ({ source, retold: retold(before.bySource, source, changeSource) }))
+        const ofSource = Option.map(source, (source) => ({
+          source,
+          retold: retold(before.bySource, source, changeSource),
+        }))
         MutableRef.set(ledger, {
           ...before,
           byIntent,
-          bySource: Option.match(ofSource, { onNone: () => before.bySource, onSome: ({ retold: [bySource] }) => bySource }),
+          bySource: Option.match(ofSource, {
+            onNone: () => before.bySource,
+            onSome: ({ retold: [bySource] }) => bySource,
+          }),
         })
         const nextActions = intentPatch(state.actions, actionKey, latestOf(ofIntent))
-        const nextRuns = Option.flatMap(ofSource, ({ source, retold: [, runs] }) => sourcePatch(state.runs, source, latestOf(runs)))
+        const nextRuns = Option.flatMap(ofSource, ({ source, retold: [, runs] }) =>
+          sourcePatch(state.runs, source, latestOf(runs)),
+        )
         if (Option.isNone(nextActions) && Option.isNone(nextRuns)) return Option.none()
-        return Option.some({ actions: Option.getOrElse(nextActions, () => state.actions), runs: Option.getOrElse(nextRuns, () => state.runs) })
+        return Option.some({
+          actions: Option.getOrElse(nextActions, () => state.actions),
+          runs: Option.getOrElse(nextRuns, () => state.runs),
+        })
       }).pipe(Effect.withSpan("Router.showRun"))
 
     return {
@@ -139,8 +185,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       tell: (actionKey: string, source: Option.Option<unknown>, run: ActionRunData) =>
         show(actionKey, source, told(withoutSource(run)), told(run)),
       /** A run let go of (interrupted): the run before it, if any, speaks again. */
-      untell: (actionKey: string, source: Option.Option<unknown>, id: RunId) =>
-        show(actionKey, source, untold(id)),
+      untell: (actionKey: string, source: Option.Option<unknown>, id: RunId) => show(actionKey, source, untold(id)),
     }
   }
 

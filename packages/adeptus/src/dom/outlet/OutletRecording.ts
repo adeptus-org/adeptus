@@ -15,19 +15,17 @@ export interface OutletMetrics {
 
 /** Count synchronous work for this outlet only. A journal without the template
  * inspector can still time custom views and observe their DOM writes. */
-export const recording = (
-  outlet: HTMLElement,
-  journal: RouterJournal,
-  clock: Clock.Clock,
-  metrics?: OutletMetrics,
-) => {
+export const recording = (outlet: HTMLElement, journal: RouterJournal, clock: Clock.Clock, metrics?: OutletMetrics) => {
   const Observer = outlet.ownerDocument.defaultView?.MutationObserver
   const observer = Observer && new Observer(() => {})
   const now = Bool.match(typeof performance === "undefined", {
     onTrue: () => () => clock.currentTimeMillisUnsafe(),
     onFalse: () => () => performance.now(),
   })
-  return <S extends State>(state: S, draw: (state: S) => Result.Result<Work, unknown>): Result.Result<Work, unknown> => {
+  return <S extends State>(
+    state: S,
+    draw: (state: S) => Result.Result<Work, unknown>,
+  ): Result.Result<Work, unknown> => {
     const before = metrics?.workCounts?.()
     observer?.observe(outlet, { subtree: true, childList: true, attributes: true, characterData: true })
     try {
@@ -55,11 +53,12 @@ export const recording = (
         ...(metrics?.cause && { cause: metrics.cause(state) }),
         screenId: state.screen.screenId,
         ...(navigation !== undefined && { navigation }),
-        ...(before && after && {
-          patches: after.patches - before.patches,
-          listenerChanges: after.listenerChanges - before.listenerChanges,
-          refChanges: after.refChanges - before.refChanges,
-        }),
+        ...(before &&
+          after && {
+            patches: after.patches - before.patches,
+            listenerChanges: after.listenerChanges - before.listenerChanges,
+            refChanges: after.refChanges - before.refChanges,
+          }),
         ...(observer && { mutations: observer.takeRecords().length }),
         origin: "client",
       })

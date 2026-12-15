@@ -9,23 +9,36 @@ import { headless } from "../support/headless"
 // Schema contracts at the edges of routes, forms and errors. Where a type promised
 // more than it held, the case is now a type error, kept as one.
 
-const asyncText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-  decode: SchemaGetter.transformEffect((s) => Effect.as(Effect.sleep("1 millis"), s)),
-  encode: SchemaGetter.transform((s) => s),
-}))
+const asyncText = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transformEffect((s) => Effect.as(Effect.sleep("1 millis"), s)),
+    encode: SchemaGetter.transform((s) => s),
+  }),
+)
 
 it("accepts a legitimate asynchronous param decoder just as effectful decode does", async () => {
   const params = Schema.Struct({ value: asyncText })
   const route = Route.define({ id: "a", params, load: ({ params }) => Effect.succeed(params.value) })
   expect(await Effect.runPromise(Schema.decodeUnknownEffect(params)({ value: "abc" }))).toEqual({ value: "abc" })
   // Adapted: matching is an Effect now, since a params schema may be asynchronous.
-  expect(Option.getOrNull(await Effect.runPromise(match(rootsOf(Route.tree([{ path: "/:value", route }])), new URL("https://app.test/abc"))))?.params).toEqual({ value: "abc" })
+  expect(
+    Option.getOrNull(
+      await Effect.runPromise(
+        match(rootsOf(Route.tree([{ path: "/:value", route }])), new URL("https://app.test/abc")),
+      ),
+    )?.params,
+  ).toEqual({ value: "abc" })
   // And the router waits for it before the loader runs.
-  const screen = await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/:value", route }]) })
-    yield* router.firstScreen
-    return router.snapshot().screen
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), layerMemory, headless))))
+  const screen = await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/:value", route }]) })
+      yield* router.firstScreen
+      return router.snapshot().screen
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/abc"), layerMemory, headless)),
+    ),
+  )
   expect(screen._tag === "Ready" && screen.data).toBe("abc")
 })
 
@@ -37,7 +50,7 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
       save: action({ input: Schema.Struct({ text: asyncText }), run: ({ input }) => Effect.succeed(input.text) }),
     }),
   })
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
@@ -46,9 +59,14 @@ it("settles a POST that uses a valid asynchronous field decoder", async () => {
     form.set("intent", "save")
     form.set("text", "abc")
     const exit = yield* Effect.exit(router.submit("/", form))
-    return { value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause), status: router.snapshot().actions["/#save"]?.status }
+    return {
+      value: Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause),
+      status: router.snapshot().actions["/#save"]?.status,
+    }
   })
-  const observation = await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))))
+  const observation = await Effect.runPromise(
+    Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))),
+  )
   expect(observation).toEqual({ value: "abc", status: "done" })
 })
 
@@ -103,7 +121,7 @@ it("a no-schema action receives the form's fields, as strings", async () => {
       }),
     }),
   })
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     const backend = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, backend.backend)),
@@ -113,14 +131,18 @@ it("a no-schema action receives the form's fields, as strings", async () => {
     form.set("amount", "42")
     return yield* router.submit("/", form)
   })
-  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))))).toBe("42")
+  expect(await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(Layer.merge(layerMemory, headless))))).toBe(
+    "42",
+  )
 })
 
 class Extra extends Context.Service<Extra, { s: string }>()("Extra") {}
-const servicesNeeded = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-  decode: SchemaGetter.transformEffect((s) => Effect.as(Extra, s)),
-  encode: SchemaGetter.transform((s) => s),
-}))
+const servicesNeeded = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transformEffect((s) => Effect.as(Extra, s)),
+    encode: SchemaGetter.transform((s) => s),
+  }),
+)
 export function rejectsContext() {
   // @ts-expect-error This contract accepts no decoding or encoding services.
   Route.define("/:id", { id: "services", params: Schema.Struct({ id: servicesNeeded }), load: () => Effect.void })

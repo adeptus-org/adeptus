@@ -12,12 +12,12 @@ import type { Found, LayoutScreen, Part, ReadyData, ResourceShown, ScreenData, S
  * scope would hold services already released. */
 type LayoutIdentity = Pick<LayoutScreen, "routeId" | "key" | "scoped" | "params">
 export const sameLayout = (a: LayoutIdentity, b: LayoutIdentity) =>
-  a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped &&
-  (!a.scoped || sameAddress(a, b))
+  a.routeId === b.routeId && a.key === b.key && a.scoped === b.scoped && (!a.scoped || sameAddress(a, b))
 export const sameLayouts = /*#__PURE__*/ Arr.makeEquivalence(sameLayout)
 
 /** The page of a screen that has its data. */
-export const pageOf = (screen: ScreenData): Option.Option<ReadyData> => Option.liftPredicate(screen, Screen.guards.Ready)
+export const pageOf = (screen: ScreenData): Option.Option<ReadyData> =>
+  Option.liftPredicate(screen, Screen.guards.Ready)
 
 /** The screens that have layouts: those whose layouts loaded, and a loading one with
  * those it kept (see `layoutsOf`). */
@@ -48,10 +48,14 @@ export const withPart = (
     onSome: (screenId): Option.Option<ScreenData> => Option.map(shownPage(screen, found, screenId), change),
     onNone: () =>
       Option.map(
-        Option.filter(Option.liftPredicate(screen, hasLayouts), (screen) => screen.layouts.some((layout) => sameMatch(layout, found))),
+        Option.filter(Option.liftPredicate(screen, hasLayouts), (screen) =>
+          screen.layouts.some((layout) => sameMatch(layout, found)),
+        ),
         (screen) => ({
           ...screen,
-          layouts: screen.layouts.map((layout) => Bool.match(sameMatch(layout, found), { onTrue: () => change(layout), onFalse: () => layout })),
+          layouts: screen.layouts.map((layout) =>
+            Bool.match(sameMatch(layout, found), { onTrue: () => change(layout), onFalse: () => layout }),
+          ),
         }),
       ),
   })

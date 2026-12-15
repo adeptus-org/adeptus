@@ -26,14 +26,14 @@ inBrowsers((current) => {
       await list.locator(`a[href="${detail}"]`).first().waitFor()
       assert.deepEqual(calls, ["/products"])
       const originUrl = page.url()
-      const request = page.waitForRequest(r => new URL(r.url()).pathname === "/public-demo/_data/detail")
+      const request = page.waitForRequest((r) => new URL(r.url()).pathname === "/public-demo/_data/detail")
       await click(list.locator(`a[href="${detail}"]`).first())
       await request
       assert.equal(page.url(), originUrl)
       assert.equal(await list.isVisible(), true)
       critical.resolve()
       await page.getByTestId("detail").waitFor()
-      await page.locator('[data-testid=trades][data-state=Loading]').waitFor()
+      await page.locator("[data-testid=trades][data-state=Loading]").waitFor()
       secondary.resolve()
       await page.locator('[data-testid=trades][data-state=Ready] [data-trade-id="97"]').waitFor()
       const before = [...calls]
@@ -79,11 +79,14 @@ inBrowsers((current) => {
     })
     await page.goto(base + detail)
     await page.getByTestId("detail").waitFor()
-    await page.locator('[data-testid=trades][data-state=Failed]').waitFor()
+    await page.locator("[data-testid=trades][data-state=Failed]").waitFor()
     const history = await page.evaluate(() => navigation.entries().length)
     failRefresh = true
-    const state = (testid, tag) => page.waitForFunction(([id, expected]) =>
-      document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected, [testid, tag])
+    const state = (testid, tag) =>
+      page.waitForFunction(
+        ([id, expected]) => document.querySelector(`[data-testid="${id}"]`)?.dataset.state === expected,
+        [testid, tag],
+      )
     try {
       await state("action-feedback", "Idle")
       // The router claims the form as it is submitted: no navigation is left for the
@@ -112,20 +115,25 @@ inBrowsers((current) => {
     fixtures()
     const subscriptions = []
     const closed = Promise.withResolvers()
-    await page.routeWebSocket((url) => url.origin === feed, (ws) => {
-      ws.onClose(() => { if (subscriptions.length === 2) closed.resolve() })
-      ws.onMessage((message) => {
-        subscriptions.push(JSON.parse(message))
-        const tick = (id, product_id) => JSON.stringify({ ...trade(id), type: "ticker", product_id })
-        ws.send(JSON.stringify({ type: "subscriptions", channels: [] }))
-        ws.send(tick(24, "SOL-USD"))
-        ws.send(tick(25, "BTC-USD"))
-        ws.send(tick(26, "BTC-USD"))
-        if (subscriptions.length === 1) ws.close({ code: 1000, reason: "End of test" })
-      })
-    })
+    await page.routeWebSocket(
+      (url) => url.origin === feed,
+      (ws) => {
+        ws.onClose(() => {
+          if (subscriptions.length === 2) closed.resolve()
+        })
+        ws.onMessage((message) => {
+          subscriptions.push(JSON.parse(message))
+          const tick = (id, product_id) => JSON.stringify({ ...trade(id), type: "ticker", product_id })
+          ws.send(JSON.stringify({ type: "subscriptions", channels: [] }))
+          ws.send(tick(24, "SOL-USD"))
+          ws.send(tick(25, "BTC-USD"))
+          ws.send(tick(26, "BTC-USD"))
+          if (subscriptions.length === 1) ws.close({ code: 1000, reason: "End of test" })
+        })
+      },
+    )
     await page.goto(base + live)
-    await page.locator('[data-testid=live][data-state=failed]').waitFor()
+    await page.locator("[data-testid=live][data-state=failed]").waitFor()
     await click(page.getByRole("button", { name: "Reconnect" }))
     const active = page.locator('[data-testid=live][data-state=live][data-count="2"]')
     await active.waitFor()

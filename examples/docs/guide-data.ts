@@ -43,12 +43,18 @@ export async function writeGuides(root: string) {
   })
   const articles = decodeArticles(module.articles)
   await mkdir(pages, { recursive: true })
-  const index: ReadonlyArray<ArticleSummary> = articles.map(({ slug, title, summary, group }) => ({ slug, title, summary, group }))
+  const index: ReadonlyArray<ArticleSummary> = articles.map(({ slug, title, summary, group }) => ({
+    slug,
+    title,
+    summary,
+    group,
+  }))
   const search: SearchIndex = articles.map(({ slug, sections }) => ({ slug, sections: sections.map(searchSection) }))
   await writeChanged(join(output, "index.json"), JSON.stringify(index) + "\n")
   await writeChanged(join(output, "search.json"), JSON.stringify(search) + "\n")
   const files = new Set(articles.map(({ slug }) => slug + ".json"))
-  for (const article of articles) await writeChanged(join(pages, article.slug + ".json"), JSON.stringify(article) + "\n")
+  for (const article of articles)
+    await writeChanged(join(pages, article.slug + ".json"), JSON.stringify(article) + "\n")
   for (const file of await readdir(pages)) if (!files.has(file)) await rm(join(pages, file))
   return new Set(dependencies.map((file) => resolve(root, file)))
 }

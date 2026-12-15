@@ -43,8 +43,11 @@ const toolbar = (
   pinned: boolean,
 ) => {
   const live = Match.value(travelling).pipe(
-    Match.when(() => pinned, () => ({ class: "live-pill past", text: "AT COMMIT" })),
-    Match.when(Match.number, seq => ({ class: "live-pill past", text: `AT #${seq}` })),
+    Match.when(
+      () => pinned,
+      () => ({ class: "live-pill past", text: "AT COMMIT" }),
+    ),
+    Match.when(Match.number, (seq) => ({ class: "live-pill past", text: `AT #${seq}` })),
     Match.orElse(() => ({ class: "live-pill", text: "LIVE" })),
   )
   const hints = Bool.match(store.mode === "popout", {
@@ -56,10 +59,16 @@ const toolbar = (
     timeline.scrubToolbar,
     { attrs: { class: "scrub-top", "aria-label": "Time-travel controls" } },
     ...controls.map(({ id, title, icon, delta }) =>
-      Toolbar.Button(ui, timeline.scrubToolbar, {
-        slotProps: { id },
-        attrs: { class: "icon-btn", title, on: { click: () => timeline.stepTravel(delta) } },
-      }, svgIcon(ui, icon, 13))),
+      Toolbar.Button(
+        ui,
+        timeline.scrubToolbar,
+        {
+          slotProps: { id },
+          attrs: { class: "icon-btn", title, on: { click: () => timeline.stepTravel(delta) } },
+        },
+        svgIcon(ui, icon, 13),
+      ),
+    ),
     ui.el("span", { class: "scrub-info" }, label),
     ui.el("span", { class: "scrub-hints" }, hints),
     Toolbar.Button(
@@ -67,10 +76,16 @@ const toolbar = (
       timeline.scrubToolbar,
       {
         slotProps: { id: "live" },
-        attrs: { class: live.class, on: { click: () => Bool.match(pinned, {
-          onTrue: () => SubscriptionRef.set(store.connections, initialConnections),
-          onFalse: () => timeline.travelTo(undefined),
-        }) } },
+        attrs: {
+          class: live.class,
+          on: {
+            click: () =>
+              Bool.match(pinned, {
+                onTrue: () => SubscriptionRef.set(store.connections, initialConnections),
+                onFalse: () => timeline.travelTo(undefined),
+              }),
+          },
+        },
       },
       ui.el("span", { class: "dot", "aria-hidden": "true" }),
       live.text,
@@ -84,10 +99,17 @@ const barHeight = Match.type<TimelineEntry>().pipe(
   Match.orElse(() => 7),
 )
 
-const miniBar = (ui: Page.TemplateUI, timeline: TimelineShape, entry: TimelineEntry, travelling: number | undefined) => {
+const miniBar = (
+  ui: Page.TemplateUI,
+  timeline: TimelineShape,
+  entry: TimelineEntry,
+  travelling: number | undefined,
+) => {
   const seq = Option.fromUndefinedOr(entry.journalSeq)
   return ui.el("span", {
-    class: ["mini-bar", travelling !== undefined && entry.journalSeq === travelling && "here"].filter(Boolean).join(" "),
+    class: ["mini-bar", travelling !== undefined && entry.journalSeq === travelling && "here"]
+      .filter(Boolean)
+      .join(" "),
     title: Option.match(seq, {
       onSome: (id) => `#${id} ${entry.row.title}`,
       onNone: () => entry.row.title,
@@ -122,13 +144,15 @@ const miniNav = (
     ev.preventDefault()
     return timeline.toggleCompareGroup(group.id)
   }
-  const travel = () => Option.match(Arr.last(steps), {
-    onSome: ({ journalSeq }) => Bool.match(latest && travelling !== undefined, {
-      onTrue: () => timeline.travelTo(undefined),
-      onFalse: () => timeline.travelTo(journalSeq),
-    }),
-    onNone: () => Effect.void,
-  })
+  const travel = () =>
+    Option.match(Arr.last(steps), {
+      onSome: ({ journalSeq }) =>
+        Bool.match(latest && travelling !== undefined, {
+          onTrue: () => timeline.travelTo(undefined),
+          onFalse: () => timeline.travelTo(journalSeq),
+        }),
+      onNone: () => Effect.void,
+    })
   return ui.el(
     "button",
     {
@@ -138,14 +162,16 @@ const miniNav = (
       "aria-pressed": isA || isB,
       "aria-keyshortcuts": "Meta+Enter Control+Enter",
       on: {
-        click: (ev) => Bool.match(ev.metaKey || ev.ctrlKey, {
-          onTrue: () => toggleCompare(ev),
-          onFalse: travel,
-        }),
-        keydown: (ev) => Bool.match(ev.key === "Enter" && (ev.metaKey || ev.ctrlKey), {
-          onTrue: () => toggleCompare(ev),
-          onFalse: () => Effect.void,
-        }),
+        click: (ev) =>
+          Bool.match(ev.metaKey || ev.ctrlKey, {
+            onTrue: () => toggleCompare(ev),
+            onFalse: travel,
+          }),
+        keydown: (ev) =>
+          Bool.match(ev.key === "Enter" && (ev.metaKey || ev.ctrlKey), {
+            onTrue: () => toggleCompare(ev),
+            onFalse: () => Effect.void,
+          }),
       },
     },
     ui.el(
@@ -196,20 +222,28 @@ const stepStrip = (
             timeline.scrubSlider,
             { attrs: { class: "ui-scrub-track" } },
             Slider.Indicator(ui, timeline.scrubSlider, { attrs: { class: "ui-scrub-ind" } }),
-            Slider.Thumb(ui, timeline.scrubSlider, { ariaLabel: "Time-travel step", attrs: { class: "ui-scrub-thumb" } }),
+            Slider.Thumb(ui, timeline.scrubSlider, {
+              ariaLabel: "Time-travel step",
+              attrs: { class: "ui-scrub-thumb" },
+            }),
           ),
         ),
-      )),
+      ),
+    ),
     ui.el(
       "div",
       { class: "tick-strip" },
-      ...steps.latest(80).map((entry) => ui.el("button", {
-        class: ["tick", entry.boundary && "boundary", entry.journalSeq === travelling && "active"].filter(Boolean).join(" "),
-        type: "button",
-        title: `#${entry.journalSeq} ${entry.row.title}`,
-        style: `background:${colorOf(entry.row.kind)};border:0;padding:0;cursor:pointer`,
-        on: { click: () => timeline.travelTo(entry.journalSeq) },
-      })),
+      ...steps.latest(80).map((entry) =>
+        ui.el("button", {
+          class: ["tick", entry.boundary && "boundary", entry.journalSeq === travelling && "active"]
+            .filter(Boolean)
+            .join(" "),
+          type: "button",
+          title: `#${entry.journalSeq} ${entry.row.title}`,
+          style: `background:${colorOf(entry.row.kind)};border:0;padding:0;cursor:pointer`,
+          on: { click: () => timeline.travelTo(entry.journalSeq) },
+        }),
+      ),
     ),
   )
 
@@ -231,7 +265,8 @@ export const ScrubberBar = Page.component(
     const commit = Option.getOrUndefined(Option.filter(Option.fromUndefinedOr(connections.commit), () => inConnections))
     const position = commit?.journalSeq ?? travelling
     const label = Bool.match(inConnections && steps.size === 0 && rows.size > 0, {
-      onTrue: () => "Retained history", onFalse: () => stepLabel(steps, position),
+      onTrue: () => "Retained history",
+      onFalse: () => stepLabel(steps, position),
     })
     const popout = store.mode === "popout"
     return ui.el(
@@ -240,11 +275,18 @@ export const ScrubberBar = Page.component(
       toolbar(ui, store, timeline, label, travelling, commit !== undefined),
       Bool.match(popout && rows.size > 0, {
         onTrue: () => {
-          const groups = Array.from(Iterable.take(Iterable.filter(recording.groups.newestFirst(), (group) => !group.independent), 12)).reverse()
+          const groups = Array.from(
+            Iterable.take(
+              Iterable.filter(recording.groups.newestFirst(), (group) => !group.independent),
+              12,
+            ),
+          ).reverse()
           return ui.el(
             "div",
             { class: "nav-minimap", role: "group", "aria-label": "Navigation minimap" },
-            ...groups.map((group, index) => miniNav(ui, timeline, group, index === groups.length - 1, position, comparePair)),
+            ...groups.map((group, index) =>
+              miniNav(ui, timeline, group, index === groups.length - 1, position, comparePair),
+            ),
           )
         },
         onFalse: () => stepStrip(ui, timeline, steps, position),

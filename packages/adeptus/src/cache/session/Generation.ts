@@ -42,24 +42,29 @@ interface Services {
 
 /** One session's cache: what a read goes through, what the app does to it, and what
  * a test may inspect of it (`dependencies`). */
-export type Generation =
-  & CacheSession
-  & Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile">
-  & {
+export type Generation = CacheSession &
+  Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile"> & {
     readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
     readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
   }
 
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
-export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services): Effect.fn.Return<Generation, never, Scope.Scope> {
-  const session = yield* Layer.build(Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
-    Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
-    Layer.provideMerge(Entries.layer),
-    Layer.provideMerge(Layer.mergeAll(
-      Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads, retention }),
-      Durable.layer(identity, kvs, persistence, random),
-    )),
-  ))
+export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
+  identity: string,
+  { clock, kvs, persistence, random, consumers, changed, batches, loads, retention }: Services,
+): Effect.fn.Return<Generation, never, Scope.Scope> {
+  const session = yield* Layer.build(
+    Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer).pipe(
+      Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer)),
+      Layer.provideMerge(Entries.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads, retention }),
+          Durable.layer(identity, kvs, persistence, random),
+        ),
+      ),
+    ),
+  )
   const durable = Context.get(session, Durable.SessionStorage)
   const entries = Context.get(session, Entries.SessionEntries)
   const { state, now, used, peekEntry, entryNow, readsOf, readsCurrent, reading, exclusively } = entries
@@ -89,26 +94,35 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, 
       const at = now()
       return Option.map(
         Option.filter(held, (held) => at < held.usableUntil),
-        (held) => transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
+        (held) =>
+          transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
       )
     },
     knows: (name) => peekEntry(name).known,
-    holds: Effect.fn("Store.holds")(function*(name: string, schema?: Codec) {
+    holds: Effect.fn("Store.holds")(function* (name: string, schema?: Codec) {
       const asked = Option.fromNullishOr(schema)
       const held = (yield* entryNow(name)).held
       return yield* Option.match(held, {
         onSome: (held) => Effect.map(fits(asked, held.data), (mine) => mine && now() < held.usableUntil),
-        onNone: () => Option.match(asked, {
-          onNone: () => Effect.succeed(false),
-          onSome: (schema) => Effect.map(durable.fromStore(name, schema), (stored) => Option.exists(stored, (saved) => now() < saved.usableUntil)),
-        }),
+        onNone: () =>
+          Option.match(asked, {
+            onNone: () => Effect.succeed(false),
+            onSome: (schema) =>
+              Effect.map(durable.fromStore(name, schema), (stored) =>
+                Option.exists(stored, (saved) => now() < saved.usableUntil),
+              ),
+          }),
       })
     }),
     snapshot: (name, data) => {
       const entry = peekEntry(name)
       return Option.map(
         Option.filter(entry.held, (held) => Object.is(data, held.data) && now() < held.usableUntil),
-        (held) => ({ version: held.version, usableUntil: Option.getOrNull(ending(held.usableUntil)), epochs: held.epochs }),
+        (held) => ({
+          version: held.version,
+          usableUntil: Option.getOrNull(ending(held.usableUntil)),
+          epochs: held.epochs,
+        }),
       )
     },
     adopt: mutations.adopt,
@@ -148,7 +162,10 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, 
           key,
           stale: at >= held.freshUntil,
           freshLeftMillis: Number.isFinite(left.freshFor) ? Math.max(0, Math.round(left.freshFor)) : 86_400_000,
-          usableLeftMillis: left.usableFor === null || !Number.isFinite(left.usableFor) ? null : Math.max(0, Math.round(left.usableFor)),
+          usableLeftMillis:
+            left.usableFor === null || !Number.isFinite(left.usableFor)
+              ? null
+              : Math.max(0, Math.round(left.usableFor)),
           builtFrom,
           dependents: reverse.get(key) ?? [],
           families: [...families],
@@ -168,9 +185,12 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function*(identity: string, 
         for (const [key] of s.entries) if (retains(key)) active.add(key)
         return [...dependentsOf(s, names, active)].sort()
       }),
-    dependOn: (name, reads) => exclusively(Effect.gen(function*() {
-      yield* Ref.update(state, (s) => withReads(s, name, reads))
-      if (!(yield* readsCurrent(reads))) yield* expiry.expireLocked([name], "dependency")
-    })),
+    dependOn: (name, reads) =>
+      exclusively(
+        Effect.gen(function* () {
+          yield* Ref.update(state, (s) => withReads(s, name, reads))
+          if (!(yield* readsCurrent(reads))) yield* expiry.expireLocked([name], "dependency")
+        }),
+      ),
   } satisfies Generation
 })

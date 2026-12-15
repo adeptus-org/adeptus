@@ -10,25 +10,40 @@ import { viewerCookie } from "./viewer"
 const maxAge = "7 days"
 
 export default [
-  ...ServerActions.forPage(login, {
-    signIn: ({ input, request }) => Effect.gen(function*() {
-      const user = yield* Effect.flatMap(Accounts, (accounts) => accounts.check(input.name, input.password))
-      const session = yield* SignedSession
-      const headers = yield* ResponseHeaders
-      yield* Effect.orDie(session.signIn(user))
-      yield* Effect.orDie(headers.setCookie(viewerCookie, user, {
-        path: "/", sameSite: "lax", maxAge, secure: new URL(request.url).protocol === "https:",
-      }))
-      return user
-    }),
-  }, { signIn: { redirect: "/tasks", fields: ["name"] } }),
-  ...ServerActions.forPage(workspace.layout, {
-    signOut: () => Effect.gen(function*() {
-      const session = yield* SignedSession
-      const headers = yield* ResponseHeaders
-      yield* Effect.orDie(session.signOut)
-      yield* Effect.orDie(headers.expireCookie(viewerCookie, { path: "/" }))
-      return true
-    }),
-  }, { signOut: { redirect: "/login" } }),
+  ...ServerActions.forPage(
+    login,
+    {
+      signIn: ({ input, request }) =>
+        Effect.gen(function* () {
+          const user = yield* Effect.flatMap(Accounts, (accounts) => accounts.check(input.name, input.password))
+          const session = yield* SignedSession
+          const headers = yield* ResponseHeaders
+          yield* Effect.orDie(session.signIn(user))
+          yield* Effect.orDie(
+            headers.setCookie(viewerCookie, user, {
+              path: "/",
+              sameSite: "lax",
+              maxAge,
+              secure: new URL(request.url).protocol === "https:",
+            }),
+          )
+          return user
+        }),
+    },
+    { signIn: { redirect: "/tasks", fields: ["name"] } },
+  ),
+  ...ServerActions.forPage(
+    workspace.layout,
+    {
+      signOut: () =>
+        Effect.gen(function* () {
+          const session = yield* SignedSession
+          const headers = yield* ResponseHeaders
+          yield* Effect.orDie(session.signOut)
+          yield* Effect.orDie(headers.expireCookie(viewerCookie, { path: "/" }))
+          return true
+        }),
+    },
+    { signOut: { redirect: "/login" } },
+  ),
 ]

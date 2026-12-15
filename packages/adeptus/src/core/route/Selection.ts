@@ -3,7 +3,10 @@ import type { MountedRoute } from "./Shapes"
 
 /** The name of the param a path's part stands for, if it is one (`:id`). */
 export const paramName = (part: string): Option.Option<string> =>
-  Option.map(Option.liftPredicate(part, (text) => text.startsWith(":")), (text) => text.slice(1))
+  Option.map(
+    Option.liftPredicate(part, (text) => text.startsWith(":")),
+    (text) => text.slice(1),
+  )
 
 /** Empty segments are significant in both the pattern and the address. */
 export const segments = (path: string): ReadonlyArray<string> => path.split("/")
@@ -18,7 +21,7 @@ interface Selection {
   readonly page: Selected
 }
 
-const score = (parts: ReadonlyArray<string>) => parts.map((part) => part.startsWith(":") ? "1" : "2").join("")
+const score = (parts: ReadonlyArray<string>) => parts.map((part) => (part.startsWith(":") ? "1" : "2")).join("")
 
 export const rank = (routes: ReadonlyArray<MountedRoute>): ReadonlyArray<MountedRoute> =>
   [...routes].sort((a, b) => score(segments(b.path)).localeCompare(score(segments(a.path))))
@@ -49,8 +52,12 @@ const pagesOf = (routes: ReadonlyArray<MountedRoute>): ReadonlyArray<Selection> 
 }
 
 export const chainOf = (routes: ReadonlyArray<MountedRoute>, actual: ReadonlyArray<string>): Option.Option<Selection> =>
-  Option.fromUndefinedOr(pagesOf(routes).find(({ page: { parts } }) =>
-    parts.length === actual.length && parts.every((part, i) => part.startsWith(":") || part === actual[i])))
+  Option.fromUndefinedOr(
+    pagesOf(routes).find(
+      ({ page: { parts } }) =>
+        parts.length === actual.length && parts.every((part, i) => part.startsWith(":") || part === actual[i]),
+    ),
+  )
 
 export const selectRoute = (routes: ReadonlyArray<MountedRoute>, pathname: string): Option.Option<Selection> =>
   chainOf(routes, segments(pathname))

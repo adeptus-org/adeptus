@@ -16,13 +16,16 @@ const isForm = (target: EventTarget | null): target is HTMLFormElement =>
 
 /** A submitter's own `form…` attribute, else the form's: as the browser picks them. */
 const attributeOf = (form: HTMLFormElement, submitter: HTMLElement | null, name: "action" | "method" | "target") =>
-  Option.orElse(Option.fromNullishOr(submitter?.getAttribute(`form${name}`)), () => Option.fromNullOr(form.getAttribute(name)))
+  Option.orElse(Option.fromNullishOr(submitter?.getAttribute(`form${name}`)), () =>
+    Option.fromNullOr(form.getAttribute(name)),
+  )
 
 /** The browsing context a form posts into: its own target, else the document's base
  * target. Empty or `_self`: this one. */
 const postsHere = (form: HTMLFormElement, submitter: HTMLElement | null, document: Document) => {
   const target = Option.orElse(attributeOf(form, submitter, "target"), () =>
-    Option.fromNullishOr(document.querySelector("base[target]")?.getAttribute("target")))
+    Option.fromNullishOr(document.querySelector("base[target]")?.getAttribute("target")),
+  )
   return Option.match(target, { onNone: () => true, onSome: (name) => name === "" || name.toLowerCase() === "_self" })
 }
 
@@ -39,7 +42,10 @@ export const postedOf = (event: SubmitEvent, document: Document): Option.Option<
   const { submitter } = event
   const post = Option.exists(attributeOf(form, submitter, "method"), (method) => method.toLowerCase() === "post")
   if (!post || !postsHere(form, submitter, document)) return Option.none()
-  const action = Option.getOrElse(Option.filter(attributeOf(form, submitter, "action"), (action) => action !== ""), () => document.URL)
+  const action = Option.getOrElse(
+    Option.filter(attributeOf(form, submitter, "action"), (action) => action !== ""),
+    () => document.URL,
+  )
   return Option.map(Option.liftThrowable(() => new URL(action, document.baseURI))(), (url) => ({
     url,
     formData: new FormData(form, submitter),

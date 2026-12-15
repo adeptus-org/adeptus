@@ -143,7 +143,7 @@ export const spanBranch = (
           "button",
           {
             class: "branch-row",
-            "data-linked": String(state.chain.size > 1 && branch.rows.some(row => state.chain.has(row.entry.raw))),
+            "data-linked": String(state.chain.size > 1 && branch.rows.some((row) => state.chain.has(row.entry.raw))),
             type: "button",
             "aria-expanded": String(!closed),
             on: { click: toggle },

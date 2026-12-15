@@ -46,19 +46,23 @@ export interface PopoutOptions {
  * @since 0.1.0
  * @category DevTools
  */
-export const mountPopout = (
-  document: Document,
-  options: PopoutOptions = {},
-): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.gen(function*() {
+export const mountPopout = (document: Document, options: PopoutOptions = {}): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.gen(function* () {
     const view = document.defaultView
-    const portOpt = yield* Channel.openBroadcast(options.channelName ?? ChannelProtocol.DEFAULT_CHANNEL_NAME, view ?? undefined)
+    const portOpt = yield* Channel.openBroadcast(
+      options.channelName ?? ChannelProtocol.DEFAULT_CHANNEL_NAME,
+      view ?? undefined,
+    )
     if (Option.isSome(portOpt)) yield* connectPanel(document, options, portOpt.value)
   })
 
 type Controller = Effect.Success<ReturnType<typeof Channel.attachPopout>>
 
-const connectPanel = Effect.fnUntraced(function*(document: Document, options: PopoutOptions, port: Channel.ChannelPort) {
+const connectPanel = Effect.fnUntraced(function* (
+  document: Document,
+  options: PopoutOptions,
+  port: Channel.ChannelPort,
+) {
   const popoutId = `popout-${yield* Clock.currentTimeMillis}-${Math.random().toString(36).slice(2, 6)}`
 
   let keptEvents: Array<Journal.RouterEvent> = []
@@ -70,74 +74,82 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   const send = (command: Parameters<Controller["sendCommand"]>[0]) => runCmd(controller?.sendCommand(command))
 
   const buildRecording = (): Replay.Recording => ({
-    start: keptEvents.find(e => e._tag === "NavigationStarted")?.href ?? "/",
+    start: keptEvents.find((e) => e._tag === "NavigationStarted")?.href ?? "/",
     events: keptEvents,
   })
 
-  const panel = yield* Panel.mount(document, {
-    runId: undefined,
-    command: command => {
-      send(command)
-      // The state diff of a step back in time arrives after the step.
-      if (command._tag === "Travel") runCmd(controller?.requestDiff(Math.max(0, command.seq - 1), command.seq))
+  const panel = yield* Panel.mount(
+    document,
+    {
+      runId: undefined,
+      command: (command) => {
+        send(command)
+        // The state diff of a step back in time arrives after the step.
+        if (command._tag === "Travel") runCmd(controller?.requestDiff(Math.max(0, command.seq - 1), command.seq))
+      },
+      simulateInvalidate: (key) => runCmd(controller?.requestSimulate([key])),
+      diffAt: (fromSeq, toSeq) => diffCache.get(`${fromSeq}:${toSeq}`) ?? [],
+      vitestTest: (use) => use(Replay.toVitest(buildRecording())),
+      requestInstances: () => runCmd(controller?.requestInstances),
+      revealInstance: (id) => runCmd(controller?.revealInstance(id)),
+      highlightAncestor: (request) => runCmd(controller?.highlightAncestor(request)),
+      popout: Option.none(),
+      selectTab: (tabId) => runCmd(controller?.selectTab(tabId)),
+      setFollowFocused: (follow) => runCmd(controller?.setFollowFocused(follow)),
+      dockBack: () => {
+        runCmd(controller?.release)
+        options.onClose?.()
+      },
     },
-    simulateInvalidate: key => runCmd(controller?.requestSimulate([key])),
-    diffAt: (fromSeq, toSeq) => diffCache.get(`${fromSeq}:${toSeq}`) ?? [],
-    vitestTest: (use) => use(Replay.toVitest(buildRecording())),
-    requestInstances: () => runCmd(controller?.requestInstances),
-    revealInstance: id => runCmd(controller?.revealInstance(id)),
-    highlightAncestor: request => runCmd(controller?.highlightAncestor(request)),
-    popout: Option.none(),
-    selectTab: tabId => runCmd(controller?.selectTab(tabId)),
-    setFollowFocused: follow => runCmd(controller?.setFollowFocused(follow)),
-    dockBack: () => {
-      runCmd(controller?.release)
-      options.onClose?.()
-    },
-  }, { mode: "popout", open: true, standalone: true })
+    { mode: "popout", open: true, standalone: true },
+  )
 
   const feed = yield* popoutFeed(panel, options.initialTabId)
   let selected = options.initialTabId
-  controller = yield* Channel.attachPopout(port, {
-    onTabsChanged: (tabs, selectedTabId, connected, lastSeen) => {
-      if (!connected || selectedTabId !== selected) panel.setPicked(null)
-      if (selectedTabId !== selected) {
-        keptEvents = []
-        diffCache.clear()
-        selected = selectedTabId
-      }
-      feed.onTabsChanged(tabs, selectedTabId, connected, lastSeen)
+  controller = yield* Channel.attachPopout(
+    port,
+    {
+      onTabsChanged: (tabs, selectedTabId, connected, lastSeen) => {
+        if (!connected || selectedTabId !== selected) panel.setPicked(null)
+        if (selectedTabId !== selected) {
+          keptEvents = []
+          diffCache.clear()
+          selected = selectedTabId
+        }
+        feed.onTabsChanged(tabs, selectedTabId, connected, lastSeen)
+      },
+      onHistory: (events, snapshot) => {
+        keptEvents = events.slice(-5_000)
+        feed.onHistory(events, snapshot)
+      },
+      onEvent: (event) => {
+        keptEvents.push(event)
+        keptEvents.splice(0, Math.max(0, keptEvents.length - 5_000))
+        feed.onEvent(event)
+      },
+      onSnapshot: feed.onSnapshot,
+      onDiff: (fromSeq, toSeq, diffs) => {
+        diffCache.set(`${fromSeq}:${toSeq}`, diffs)
+        panel.refreshDiff()
+      },
+      onImpacted: (keys) => {
+        panel.impacted(keys)
+      },
+      onInstances: (snapshot) => panel.setInstances(snapshot),
+      onVisibility: (handleId, status) => panel.setHighlightStatus(handleId, status),
+      onPicked: (info) => {
+        panel.setPicked(info)
+      },
+      onDockBack: () => {
+        options.onClose?.()
+      },
     },
-    onHistory: (events, snapshot) => {
-      keptEvents = events.slice(-5_000)
-      feed.onHistory(events, snapshot)
+    {
+      popoutId,
+      initialTabId: options.initialTabId,
+      followFocused: options.followFocused,
     },
-    onEvent: (event) => {
-      keptEvents.push(event)
-      keptEvents.splice(0, Math.max(0, keptEvents.length - 5_000))
-      feed.onEvent(event)
-    },
-    onSnapshot: feed.onSnapshot,
-    onDiff: (fromSeq, toSeq, diffs) => {
-      diffCache.set(`${fromSeq}:${toSeq}`, diffs)
-      panel.refreshDiff()
-    },
-    onImpacted: (keys) => {
-      panel.impacted(keys)
-    },
-    onInstances: snapshot => panel.setInstances(snapshot),
-    onVisibility: (handleId, status) => panel.setHighlightStatus(handleId, status),
-    onPicked: (info) => {
-      panel.setPicked(info)
-    },
-    onDockBack: () => {
-      options.onClose?.()
-    },
-  }, {
-    popoutId,
-    initialTabId: options.initialTabId,
-    followFocused: options.followFocused,
-  })
+  )
   // A navigation may skip beforeunload. Post the release synchronously before
   // the browser freezes the document, then reclaim on a back/forward restore.
   const session = controller
@@ -145,20 +157,26 @@ const connectPanel = Effect.fnUntraced(function*(document: Document, options: Po
   if (view !== null) {
     const onHide = () => Effect.runSync(session.release)
     const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) runCmd(Effect.flatMap(session.selectedTabId, Option.match({ onNone: () => Effect.void, onSome: session.selectTab })))
+      if (event.persisted)
+        runCmd(
+          Effect.flatMap(session.selectedTabId, Option.match({ onNone: () => Effect.void, onSome: session.selectTab })),
+        )
     }
     view.addEventListener("pagehide", onHide)
     view.addEventListener("pageshow", onShow)
-    yield* Effect.addFinalizer(() => Effect.sync(() => {
-      view.removeEventListener("pagehide", onHide)
-      view.removeEventListener("pageshow", onShow)
-    }))
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        view.removeEventListener("pagehide", onHide)
+        view.removeEventListener("pageshow", onShow)
+      }),
+    )
   }
 })
 
 const paintDarkShell = (doc: Document, title: string) => {
   doc.title = title
-  doc.documentElement.style.cssText = "margin:0;padding:0;height:100%;background:#0E0F12;color-scheme:dark;overflow:hidden;"
+  doc.documentElement.style.cssText =
+    "margin:0;padding:0;height:100%;background:#0E0F12;color-scheme:dark;overflow:hidden;"
   doc.body.style.cssText = "margin:0;padding:0;height:100%;background:#0E0F12;color:#E8E9ED;overflow:hidden;"
 }
 
@@ -177,9 +195,13 @@ const mountWindow = (popup: Window, title: string, options: Omit<PopoutOptions, 
       ),
     ),
   )
-  popup.addEventListener("beforeunload", () => {
-    void Effect.runPromise(Fiber.interrupt(fiber))
-  }, { once: true })
+  popup.addEventListener(
+    "beforeunload",
+    () => {
+      void Effect.runPromise(Fiber.interrupt(fiber))
+    },
+    { once: true },
+  )
   return popup
 }
 
@@ -198,23 +220,28 @@ const mountWindow = (popup: Window, title: string, options: Omit<PopoutOptions, 
 export const openPopoutWindow = (
   openerDocument: Document,
   options: Omit<PopoutOptions, "onClose"> = {},
-): Window | null => Option.getOrNull(Option.flatMap(Option.fromNullOr(openerDocument.defaultView), opener => {
-  const title = `Router devtools · ${openerDocument.title || "adeptus"}`
-  const target = Option.map(Option.filter(Option.fromUndefinedOr(options.url), Str.isNonEmpty), url => {
-    const target = new URL(url, openerDocument.location.href)
-    for (const [key, value] of Object.entries({ channel: options.channelName, tab: options.initialTabId })) {
-      if (value !== undefined && Str.isNonEmpty(value)) target.searchParams.set(key, value)
-    }
-    return target
-  })
-  const opened = opener.open("", "adeptus-devtools", "width=1280,height=820,resizable=yes")
-  return Option.map(Option.fromNullOr(opened), popup => Option.match(target, {
-    onNone: () => mountWindow(popup, title, options),
-    onSome: url => {
-      // A reused cross-origin window may reject styling before navigation.
-      Option.liftThrowable(() => paintDarkShell(popup.document, title))()
-      popup.location.replace(url.href)
-      return popup
-    },
-  }))
-}))
+): Window | null =>
+  Option.getOrNull(
+    Option.flatMap(Option.fromNullOr(openerDocument.defaultView), (opener) => {
+      const title = `Router devtools · ${openerDocument.title || "adeptus"}`
+      const target = Option.map(Option.filter(Option.fromUndefinedOr(options.url), Str.isNonEmpty), (url) => {
+        const target = new URL(url, openerDocument.location.href)
+        for (const [key, value] of Object.entries({ channel: options.channelName, tab: options.initialTabId })) {
+          if (value !== undefined && Str.isNonEmpty(value)) target.searchParams.set(key, value)
+        }
+        return target
+      })
+      const opened = opener.open("", "adeptus-devtools", "width=1280,height=820,resizable=yes")
+      return Option.map(Option.fromNullOr(opened), (popup) =>
+        Option.match(target, {
+          onNone: () => mountWindow(popup, title, options),
+          onSome: (url) => {
+            // A reused cross-origin window may reject styling before navigation.
+            Option.liftThrowable(() => paintDarkShell(popup.document, title))()
+            popup.location.replace(url.href)
+            return popup
+          },
+        }),
+      )
+    }),
+  )

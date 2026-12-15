@@ -30,10 +30,19 @@ npm run dev`,
         table: {
           headers: ["Template", "What `npm run build` produces"],
           rows: [
-            ["`app`", "Server rendering and browser navigation on Node.js. `npm start` runs the built server. Includes DevTools, `@adeptus/ui` and the MCP endpoint in development."],
-            ["`static`", "A home page, one HTML page per trail and a `404.html` in `dist/`. JavaScript is optional. See [static hosts](/docs/deployment#static-hosts)."],
+            [
+              "`app`",
+              "Server rendering and browser navigation on Node.js. `npm start` runs the built server. Includes DevTools, `@adeptus/ui` and the MCP endpoint in development.",
+            ],
+            [
+              "`static`",
+              "A home page, one HTML page per trail and a `404.html` in `dist/`. JavaScript is optional. See [static hosts](/docs/deployment#static-hosts).",
+            ],
             ["`spa`", "A browser-only app in `dist/`. Point the host's navigation fallback at `index.html`."],
-            ["`cloudflare`", "A Worker with static assets, deployed with the Cloudflare CLI (`npm run deploy`). See [Cloudflare Workers](/docs/deploy-targets#cloudflare)."],
+            [
+              "`cloudflare`",
+              "A Worker with static assets, deployed with the Cloudflare CLI (`npm run deploy`). See [Cloudflare Workers](/docs/deploy-targets#cloudflare).",
+            ],
           ],
         },
       },
@@ -50,7 +59,7 @@ npm run dev`,
         body: "`Page.define` keeps the URL, loader, and view together. The home page calls `page.href(trail, { name })` to build a typed link for each trail. At `/trails/Calima`, the `trail` page decodes `params.name` and loads the heading. The view and the document title both read that string from `page.data`.\n\n`ssr: true` lets the server run this loader. `dataSchema` describes the public result sent to the browser so it can reuse the data during hydration. Keep private fields out of that result. The headings carry `data-router-focus`, so keyboard and screen reader users land on the new heading after each navigation. `App.define` assembles the two pages into the app the plugin loads.",
         callout: {
           kind: "tip",
-          body: "Add `\"La Cumbre\"` to `trails` and save. The list grows, and the new link points to `/trails/La%20Cumbre`: `page.href` encodes the name for you.",
+          body: 'Add `"La Cumbre"` to `trails` and save. The list grows, and the new link points to `/trails/La%20Cumbre`: `page.href` encodes the name for you.',
         },
         file: "src/app.ts",
         code: source.trim(),
@@ -84,9 +93,15 @@ export default defineConfig({
           headers: ["File", "What it is for"],
           rows: [
             ["`src/app.test.ts`", "A Vitest test that navigates the app in memory. Run it with `npm test`."],
-            ["`src/app.server.ts`", "Server-only services: `appLayer`, built once for the server, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry)."],
+            [
+              "`src/app.server.ts`",
+              "Server-only services: `appLayer`, built once for the server, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
+            ],
             ["`src/style.css`", "A global stylesheet, included by the generated document."],
-            ["`AGENTS.md`, `CLAUDE.md`", "Instructions for coding agents: the commands, the files and where the installed guides live. See [Connect your agent](/docs/agents)."],
+            [
+              "`AGENTS.md`, `CLAUDE.md`",
+              "Instructions for coding agents: the commands, the files and where the installed guides live. See [Connect your agent](/docs/agents).",
+            ],
             ["`.mcp.json`", "Registers the DevTools MCP endpoint of the dev server for agents that read it."],
           ],
         },
@@ -184,8 +199,14 @@ const title: Effect.Effect<string, never, never> =
         table: {
           headers: ["Style", "When to use it"],
           rows: [
-            ["`Page.define` and `App.define` from `@adeptus/core/web`", "The default. A page declares its URL, data, actions, screens and view together, and `App.layout` nests pages. The starters, [Quick start](/docs/quick-start), [Directory structure](/docs/directory-structure), the project editor from [Pages and URLs](/docs/routes) to [Errors and loading](/docs/errors) and [Authentication](/docs/auth) use it."],
-            ["`Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, drawn with `WebRouter.define` and `Page.template`", "When the route contract must exist without its view: a routes module that a server, tests or another renderer import without the templates, or one route tree shared by several apps. [Route trees and WebRouter](/docs/route-tree) shows the project editor written this way."],
+            [
+              "`Page.define` and `App.define` from `@adeptus/core/web`",
+              "The default. A page declares its URL, data, actions, screens and view together, and `App.layout` nests pages. The starters, [Quick start](/docs/quick-start), [Directory structure](/docs/directory-structure), the project editor from [Pages and URLs](/docs/routes) to [Errors and loading](/docs/errors) and [Authentication](/docs/auth) use it.",
+            ],
+            [
+              "`Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, drawn with `WebRouter.define` and `Page.template`",
+              "When the route contract must exist without its view: a routes module that a server, tests or another renderer import without the templates, or one route tree shared by several apps. [Route trees and WebRouter](/docs/route-tree) shows the project editor written this way.",
+            ],
           ],
         },
         callout: {
@@ -200,12 +221,24 @@ const title: Effect.Effect<string, never, never> =
         table: {
           headers: ["Code", "Where it runs"],
           rows: [
-            ["A page or route `load`, `query` fetcher and `resources`", "On the server for the first document when the data has a public schema (`ssr: true` with `dataSchema`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema."],
+            [
+              "A page or route `load`, `query` fetcher and `resources`",
+              "On the server for the first document when the data has a public schema (`ssr: true` with `dataSchema`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema.",
+            ],
             ["`guard`", "On the server for documents and form posts, and in the browser before each navigation."],
-            ["A `Query.Service` implementation", "Where you provide it: on the server in `src/app.server.ts`, in the browser through its `Query.endpoint` (`queries` in `src/app.ts`) or `client.provide`."],
+            [
+              "A `Query.Service` implementation",
+              "Where you provide it: on the server in `src/app.server.ts`, in the browser through its `Query.endpoint` (`queries` in `src/app.ts`) or `client.provide`.",
+            ],
             ["Server action handlers (`ServerActions.forPage`)", "Only on the server. The browser posts the form."],
-            ["An action's own `run` in the callback form of `actions`", "Only in the browser. See [optimistic actions](/docs/actions#attach-an-action)."],
-            ["The view, `head` and components", "On the server to render HTML, and in the browser to hydrate and redraw. `Page.ref` and `Page.elementResource` run only in the browser."],
+            [
+              "An action's own `run` in the callback form of `actions`",
+              "Only in the browser. See [optimistic actions](/docs/actions#attach-an-action).",
+            ],
+            [
+              "The view, `head` and components",
+              "On the server to render HTML, and in the browser to hydrate and redraw. `Page.ref` and `Page.elementResource` run only in the browser.",
+            ],
           ],
         },
         callout: {

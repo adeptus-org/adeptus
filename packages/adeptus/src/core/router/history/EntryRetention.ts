@@ -1,4 +1,15 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Layer, Option, Predicate, Record as Rec, Struct } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Record as Rec,
+  Struct,
+} from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
@@ -35,14 +46,27 @@ export interface Restored {
 /** What a route that persists keeps of its screen in its history entry. */
 export interface EntryRetention {
   /** Keeps a page's data in its entry, while that page of this screen shows the key. */
-  readonly persistData: (found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) => Effect.Effect<void>
+  readonly persistData: (
+    found: Found,
+    url: URL,
+    screenId: ScreenId,
+    key: DataKey,
+    answer: Retained,
+  ) => Effect.Effect<void>
   /** Keeps a resource's answer in the entry of the screen it was drawn on. */
-  readonly persistResource: (route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained) => Effect.Effect<void>
+  readonly persistResource: (
+    route: MountedRoute,
+    href: string,
+    screenId: ScreenId,
+    read: ResourceRead,
+    name: string,
+    answer: Retained,
+  ) => Effect.Effect<void>
   /** What the entry kept for this address, for this session, if it decodes. */
   readonly fromEntry: (found: Found, url: URL, entryState: unknown) => Effect.Effect<Option.Option<Restored>>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const backend = yield* Navigation
   // The session the router draws data of now, the state, and how a resource is read.
   const { identity } = yield* Lifetimes
@@ -87,8 +111,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
    * entry and the session it was shown in are still there once its encoder ends, and
    * no later answer was asked to be written there meanwhile. One nobody may keep
    * (`no-store`) takes the entry's copy away instead. */
-  const retain = Effect.fnUntraced(function*(
-    href: string, slot: string, screenId: ScreenId, schema: Codec, answer: Retained,
+  const retain = Effect.fnUntraced(function* (
+    href: string,
+    slot: string,
+    screenId: ScreenId,
+    schema: Codec,
+    answer: Retained,
     merge: (own: OwnState, snapshot: Option.Option<Snapshot>) => Option.Option<OwnState>,
   ) {
     const place = `${href}\u0000${slot}`
@@ -100,22 +128,40 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       here() && identity() === session && backend.currentEntryId() === entryId && latest.get(place) === ask
     yield* Effect.acquireUseRelease(
       Effect.sync(() => latest.set(place, ask)),
-      () => Effect.gen(function*() {
-        const snapshot = yield* Option.match(Option.liftPredicate(answer, (answer) => answer.storable), {
-          onNone: () => Effect.succeed(Option.none<Snapshot>()),
-          onSome: (kept) => Effect.map(encoded(schema, kept.data), Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept) }))),
-        })
-        const written = Option.isSome(snapshot) || !answer.storable
-        yield* Effect.when(writeOwn(href, (own) => merge(own, snapshot)), Effect.sync(() => written && unmoved()))
-      }),
-      () => Effect.sync(() => {
-        if (latest.get(place) === ask) latest.delete(place)
-      }),
+      () =>
+        Effect.gen(function* () {
+          const snapshot = yield* Option.match(
+            Option.liftPredicate(answer, (answer) => answer.storable),
+            {
+              onNone: () => Effect.succeed(Option.none<Snapshot>()),
+              onSome: (kept) =>
+                Effect.map(
+                  encoded(schema, kept.data),
+                  Option.map((value): Snapshot => ({ value, usableUntil: usableUntil(kept) })),
+                ),
+            },
+          )
+          const written = Option.isSome(snapshot) || !answer.storable
+          yield* Effect.when(
+            writeOwn(href, (own) => merge(own, snapshot)),
+            Effect.sync(() => written && unmoved()),
+          )
+        }),
+      () =>
+        Effect.sync(() => {
+          if (latest.get(place) === ask) latest.delete(place)
+        }),
     )
   })
 
   /** The page's data, kept if its route persists and the screen still shows it. */
-  const persistData = Effect.fn("Router.persistData")(function*(found: Found, url: URL, screenId: ScreenId, key: DataKey, answer: Retained) {
+  const persistData = Effect.fn("Router.persistData")(function* (
+    found: Found,
+    url: URL,
+    screenId: ScreenId,
+    key: DataKey,
+    answer: Retained,
+  ) {
     const href = address(url)
     const shows = Option.exists(pageOf(now().screen), (page) => page.key === key && page.screenId === screenId)
     const schema = persistedCodecOf(found)
@@ -123,14 +169,24 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       yield* retain(href, "data", screenId, schema.value, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) => Option.some({ ...own, data: { href, key, ...snapshot } }),
-          onNone: () => Option.map(Option.liftPredicate(own, (own) => own.data !== undefined), (own) => Struct.omit(own, ["data"])),
-        }))
+          onNone: () =>
+            Option.map(
+              Option.liftPredicate(own, (own) => own.data !== undefined),
+              (own) => Struct.omit(own, ["data"]),
+            ),
+        }),
+      )
     }
   })
 
   /** A resource's value, kept with its query's own schema if the route persists. */
-  const persistResource = Effect.fn("Router.persistResource")(function*(
-    route: MountedRoute, href: string, screenId: ScreenId, read: ResourceRead, name: string, answer: Retained,
+  const persistResource = Effect.fn("Router.persistResource")(function* (
+    route: MountedRoute,
+    href: string,
+    screenId: ScreenId,
+    read: ResourceRead,
+    name: string,
+    answer: Retained,
   ) {
     const key = read.key
     if (route.persists) {
@@ -142,7 +198,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
               Option.filter(Option.fromUndefinedOr(own.resources), (resources) => Object.hasOwn(resources, name)),
               (resources) => ({ ...own, resources: Rec.remove(resources, name) }),
             ),
-        }))
+        }),
+      )
     }
   })
 
@@ -155,15 +212,23 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** The time a kept value has left to be drawn, stale from the start. */
   const leftOf = (kept: Snapshot): Lifetime => ({
     freshFor: 0,
-    usableFor: Option.getOrNull(Option.map(Option.fromNullishOr(kept.usableUntil), (until) => Math.max(0, until - clock.currentTimeMillisUnsafe()))),
+    usableFor: Option.getOrNull(
+      Option.map(Option.fromNullishOr(kept.usableUntil), (until) =>
+        Math.max(0, until - clock.currentTimeMillisUnsafe()),
+      ),
+    ),
   })
 
   /** What the entry kept for this address, for this session, if it decodes: drawn as
    * stale, and loaded again behind it. Its resources come with it. */
-  const fromEntry = Effect.fn("Router.fromEntry")(function*(found: Found, url: URL, entryState: unknown) {
+  const fromEntry = Effect.fn("Router.fromEntry")(function* (found: Found, url: URL, entryState: unknown) {
     const own = ownState(entryState)
     const key = dataKeyOf(found, url)
-    const byHttp = Option.match(queryAt(found), { onNone: () => found.route.freshness, onSome: (asked) => asked.source.definition.freshness }) === "http"
+    const byHttp =
+      Option.match(queryAt(found), {
+        onNone: () => found.route.freshness,
+        onSome: (asked) => asked.source.definition.freshness,
+      }) === "http"
     const kept = Option.all({ schema: persistedCodecOf(found), kept: Option.fromUndefinedOr(own.data) }).pipe(
       // Taken for another session: never drawn for this one.
       Option.filter(() => mine(own)),
@@ -173,16 +238,28 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     return yield* Option.match(kept, {
       onNone: () => Effect.succeedNone,
       onSome: ({ schema, kept }) =>
-        Effect.flatMap(decoded(schema, kept.value), Option.match({
-          onNone: () => Effect.succeedNone,
-          onSome: (data) =>
-            Effect.map(resourcesOf(found, url, data, own), (resources) =>
-              Option.some<Restored>({
-                key,
-                answer: { data, source: "stale-cache", keep: true, storable: true, lifetime: leftOf(kept), at: clock.currentTimeMillisUnsafe(), builtFrom: [] },
-                resources,
-              })),
-        })),
+        Effect.flatMap(
+          decoded(schema, kept.value),
+          Option.match({
+            onNone: () => Effect.succeedNone,
+            onSome: (data) =>
+              Effect.map(resourcesOf(found, url, data, own), (resources) =>
+                Option.some<Restored>({
+                  key,
+                  answer: {
+                    data,
+                    source: "stale-cache",
+                    keep: true,
+                    storable: true,
+                    lifetime: leftOf(kept),
+                    at: clock.currentTimeMillisUnsafe(),
+                    builtFrom: [],
+                  },
+                  resources,
+                }),
+              ),
+          }),
+        ),
     })
   })
 
@@ -192,21 +269,25 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const kept = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
       .filter(() => found.route.persists)
       .flatMap(([name, resource]) =>
-        Option.toArray(Option.all({
-          raw: Option.fromUndefinedOr(own.resources?.[name]),
-          asked: Option.liftPredicate(resource, isRouteQuery),
-        })).map(({ raw, asked }) => ({ name, raw, asked })))
+        Option.toArray(
+          Option.all({
+            raw: Option.fromUndefinedOr(own.resources?.[name]),
+            asked: Option.liftPredicate(resource, isRouteQuery),
+          }),
+        ).map(({ raw, asked }) => ({ name, raw, asked })),
+      )
       .filter(({ raw, asked }) => usable(raw, asked.source.definition.freshness === "http"))
     return Effect.map(
       Effect.forEach(kept, ({ name, raw, asked }) =>
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const value = yield* decoded(asked.source.definition.success, raw.value)
           const read = yield* resourceRead(found, url, name, asked)
           return Option.map(
             Option.filter(value, () => Option.isNone(read.keyError) && (raw.key === undefined || raw.key === read.key)),
             (value) => [read.key, value] as const,
           )
-        })),
+        }),
+      ),
       (pairs) => new Map(Arr.getSomes(pairs)),
     )
   }
@@ -215,13 +296,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** What a route that persists keeps of its screen in its history entry. */
-export class EntryHistory extends /*#__PURE__*/ Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}
+export class EntryHistory
+  extends /*#__PURE__*/ Context.Service<EntryHistory, EntryRetention>()("adeptus/router/EntryHistory") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(EntryHistory, make())
 
 /** An answer drawn, and written to the history entry after it: but a copy nobody may
  * keep (`no-store`) is taken away from the entry before its answer is drawn. */
-export const drawnThenRetained = (answer: Pick<CacheRead, "storable">, draw: Effect.Effect<void>, retain: Effect.Effect<void>) =>
+export const drawnThenRetained = (
+  answer: Pick<CacheRead, "storable">,
+  draw: Effect.Effect<void>,
+  retain: Effect.Effect<void>,
+) =>
   Bool.match(answer.storable, {
     onTrue: () => Effect.andThen(draw, retain),
     onFalse: () => Effect.andThen(retain, draw),

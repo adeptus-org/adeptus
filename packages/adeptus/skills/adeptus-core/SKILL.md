@@ -26,11 +26,14 @@ const trail = Page.define({
   load: ({ params }) => Effect.succeed("Notes for " + params.name),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
+  head: (page) => ({ title: page.data }),
   view: (page, { el }) =>
-    el("article", {},
+    el(
+      "article",
+      {},
       el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
-      el("a", { href: page.hrefSelf({ search: { tab: "map" } }) }, "Map")),
+      el("a", { href: page.hrefSelf({ search: { tab: "map" } }) }, "Map"),
+    ),
 })
 const home = Page.define({
   path: "/",
@@ -46,12 +49,12 @@ export const app = App.define({ pages: [home, trail] })
 
 ## 3. Decide what stays visible
 
-| Option | Behavior |
-| --- | --- |
-| `commit: "when-ready"` (default) | The current screen stays until the data is ready, then URL and view change together. |
-| `commit: "immediate"` | The URL changes at once and `screens.loading` shows. |
+| Option                            | Behavior                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `commit: "when-ready"` (default)  | The current screen stays until the data is ready, then URL and view change together.             |
+| `commit: "immediate"`             | The URL changes at once and `screens.loading` shows.                                             |
 | `onLoadError: "origin"` (default) | A failed `"when-ready"` load keeps the current screen. The link gets `data-navigation="failed"`. |
-| `onLoadError: "destination"` | The failure moves to the new URL and shows `screens.error`. |
+| `onLoadError: "destination"`      | The failure moves to the new URL and shows `screens.error`.                                      |
 
 Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. Read [references/navigation.md](references/navigation.md) for the error screens, a function `onLoadError`, `RouterStatus` and a test.
 

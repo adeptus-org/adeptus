@@ -7,15 +7,43 @@
 const skipped = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "LINK", "META", "SVG"])
 
 const inputRoles: Readonly<Record<string, string>> = {
-  checkbox: "checkbox", radio: "radio", range: "slider", button: "button", submit: "button", reset: "button",
-  image: "button", search: "searchbox", number: "spinbutton",
+  checkbox: "checkbox",
+  radio: "radio",
+  range: "slider",
+  button: "button",
+  submit: "button",
+  reset: "button",
+  image: "button",
+  search: "searchbox",
+  number: "spinbutton",
 }
 
 const tagRoles: Readonly<Record<string, string>> = {
-  BUTTON: "button", NAV: "navigation", MAIN: "main", HEADER: "banner", FOOTER: "contentinfo", ASIDE: "complementary",
-  FORM: "form", UL: "list", OL: "list", LI: "listitem", TABLE: "table", TR: "row", TD: "cell", TH: "columnheader",
-  IMG: "img", DIALOG: "dialog", SELECT: "combobox", TEXTAREA: "textbox", ARTICLE: "article", FIELDSET: "group",
-  LABEL: "label", SUMMARY: "button", DETAILS: "group", OPTION: "option", PROGRESS: "progressbar",
+  BUTTON: "button",
+  NAV: "navigation",
+  MAIN: "main",
+  HEADER: "banner",
+  FOOTER: "contentinfo",
+  ASIDE: "complementary",
+  FORM: "form",
+  UL: "list",
+  OL: "list",
+  LI: "listitem",
+  TABLE: "table",
+  TR: "row",
+  TD: "cell",
+  TH: "columnheader",
+  IMG: "img",
+  DIALOG: "dialog",
+  SELECT: "combobox",
+  TEXTAREA: "textbox",
+  ARTICLE: "article",
+  FIELDSET: "group",
+  LABEL: "label",
+  SUMMARY: "button",
+  DETAILS: "group",
+  OPTION: "option",
+  PROGRESS: "progressbar",
 }
 
 const roleOf = (element: Element): string | undefined => {
@@ -24,8 +52,12 @@ const roleOf = (element: Element): string | undefined => {
   const tag = element.tagName.toUpperCase()
   if (/^H[1-6]$/.test(tag)) return "heading"
   if (tag === "A") return element.hasAttribute("href") ? "link" : undefined
-  if (tag === "INPUT") return element.getAttribute("type") === "hidden" ? undefined : inputRoles[element.getAttribute("type") ?? ""] ?? "textbox"
-  if (tag === "SECTION") return element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby") ? "region" : undefined
+  if (tag === "INPUT")
+    return element.getAttribute("type") === "hidden"
+      ? undefined
+      : (inputRoles[element.getAttribute("type") ?? ""] ?? "textbox")
+  if (tag === "SECTION")
+    return element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby") ? "region" : undefined
   return tagRoles[tag]
 }
 
@@ -35,8 +67,11 @@ const squash = (text: string, max = 80) => {
 }
 
 const labelledBy = (element: Element) =>
-  (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
-    .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "").join(" ")
+  (element.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "")
+    .join(" ")
 
 const labelFor = (element: Element) => {
   const id = element.getAttribute("id")
@@ -45,18 +80,34 @@ const labelFor = (element: Element) => {
 }
 
 /** Text a role takes its name from, when nothing names it otherwise. */
-const namedByContent = new Set(["link", "button", "heading", "cell", "columnheader", "option", "listitem", "label", "tab", "menuitem"])
+const namedByContent = new Set([
+  "link",
+  "button",
+  "heading",
+  "cell",
+  "columnheader",
+  "option",
+  "listitem",
+  "label",
+  "tab",
+  "menuitem",
+])
 
 const nameOf = (element: Element, role: string) =>
   squash(
     element.getAttribute("aria-label") ||
       labelledBy(element) ||
-      (element.tagName === "IMG" ? element.getAttribute("alt") ?? "" : "") ||
-      (role === "textbox" || role === "checkbox" || role === "radio" || role === "combobox" || role === "searchbox" ||
-          role === "spinbutton" || role === "slider"
+      (element.tagName === "IMG" ? (element.getAttribute("alt") ?? "") : "") ||
+      (role === "textbox" ||
+      role === "checkbox" ||
+      role === "radio" ||
+      role === "combobox" ||
+      role === "searchbox" ||
+      role === "spinbutton" ||
+      role === "slider"
         ? labelFor(element) || element.getAttribute("placeholder") || ""
         : "") ||
-      (namedByContent.has(role) ? element.textContent ?? "" : "") ||
+      (namedByContent.has(role) ? (element.textContent ?? "") : "") ||
       element.getAttribute("title") ||
       "",
   )
@@ -65,7 +116,8 @@ const stateOf = (element: Element, role: string): ReadonlyArray<string> => {
   const states: Array<string> = []
   if (role === "heading") states.push(`level=${element.getAttribute("aria-level") ?? element.tagName.slice(1)}`)
   if (element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true") states.push("disabled")
-  if (("checked" in element && element.checked === true) || element.getAttribute("aria-checked") === "true") states.push("checked")
+  if (("checked" in element && element.checked === true) || element.getAttribute("aria-checked") === "true")
+    states.push("checked")
   for (const name of ["expanded", "selected", "pressed", "invalid"]) {
     const value = element.getAttribute(`aria-${name}`)
     if (value !== null && value !== "false") states.push(value === "true" ? name : `${name}=${value}`)
@@ -78,12 +130,17 @@ const stateOf = (element: Element, role: string): ReadonlyArray<string> => {
 }
 
 const hidden = (element: Element) =>
-  skipped.has(element.tagName.toUpperCase()) || element.hasAttribute("hidden") ||
-  element.getAttribute("aria-hidden") === "true" || element.hasAttribute("data-adeptus-devtools")
+  skipped.has(element.tagName.toUpperCase()) ||
+  element.hasAttribute("hidden") ||
+  element.getAttribute("aria-hidden") === "true" ||
+  element.hasAttribute("data-adeptus-devtools")
 
 /** The text an element holds directly, outside its child elements. */
 const ownText = (element: Element) =>
-  squash(Array.from(element.childNodes, (node) => node.nodeType === 3 ? node.textContent ?? "" : " ").join(" "), 120)
+  squash(
+    Array.from(element.childNodes, (node) => (node.nodeType === 3 ? (node.textContent ?? "") : " ")).join(" "),
+    120,
+  )
 
 export interface DomOutline {
   readonly outline: string
@@ -106,7 +163,9 @@ export const outline = (root: Element, maxNodes: number): DomOutline => {
       const name = nameOf(element, role)
       const href = role === "link" ? ` ${element.getAttribute("href")}` : ""
       const states = stateOf(element, role)
-      lines.push(`${indent}- ${role}${name ? ` "${name}"` : ""}${href}${states.length > 0 ? ` [${states.join(", ")}]` : ""}`)
+      lines.push(
+        `${indent}- ${role}${name ? ` "${name}"` : ""}${href}${states.length > 0 ? ` [${states.join(", ")}]` : ""}`,
+      )
       // A name read from the content already says what its text says.
       if (namedByContent.has(role) && element.children.length === 0) return
     } else {

@@ -72,7 +72,9 @@ export const make = (options?: { readonly size?: number | undefined }): Effect.E
     record: (event) => {
       PubSub.publishUnsafe(pubsub, event)
     },
-    events: Effect.scoped(Effect.flatMap(PubSub.subscribe(pubsub), (subscription) => PubSub.takeUpTo(subscription, size))),
+    events: Effect.scoped(
+      Effect.flatMap(PubSub.subscribe(pubsub), (subscription) => PubSub.takeUpTo(subscription, size)),
+    ),
     stream: Stream.fromPubSub(pubsub),
   }))
 }
@@ -106,8 +108,11 @@ export const layer = (options?: { readonly size?: number | undefined }): Layer.L
 export const fanout = (...journals: ReadonlyArray<RouterJournal>): RouterJournal => {
   const enabled = journals.filter((journal) => journal.enabled)
   const record = (event: RouterEvent) => enabled.forEach((journal) => journal.record(event))
-  return Option.match(Arr.findFirst(enabled, (journal) => Option.fromUndefinedOr(journal.shipped)), {
-    onNone: (): RouterJournal => ({ enabled: enabled.length > 0, record }),
-    onSome: (shipped): RouterJournal => ({ enabled: true, record, shipped }),
-  })
+  return Option.match(
+    Arr.findFirst(enabled, (journal) => Option.fromUndefinedOr(journal.shipped)),
+    {
+      onNone: (): RouterJournal => ({ enabled: enabled.length > 0, record }),
+      onSome: (shipped): RouterJournal => ({ enabled: true, record, shipped }),
+    },
+  )
 }

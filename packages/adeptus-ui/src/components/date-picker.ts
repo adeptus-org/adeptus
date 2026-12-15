@@ -1,5 +1,12 @@
 import { datePicker, type DatePickerOptions as SdkDatePickerOptions } from "@ui-sdk/core/date-picker"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `DatePicker.make` returns. Parts take it, or a `DatePicker.local` handle, as

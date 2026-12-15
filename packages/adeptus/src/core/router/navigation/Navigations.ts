@@ -1,4 +1,15 @@
-import { Boolean as Bool, Cause, Context, Deferred, Effect, Exit, Layer, Match as Matching, Option, Scope } from "effect"
+import {
+  Boolean as Bool,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Match as Matching,
+  Option,
+  Scope,
+} from "effect"
 import type { NavigationId } from "../../Ids"
 import { Navigation } from "../../Navigation"
 import type { Decision, NavigationRequest } from "../../Navigation"
@@ -39,7 +50,11 @@ import type { NavigationBy, NavigationOutcome } from "../../journal/Event"
  * the navigation it leads to, if it redirects. Nothing holds it: there is no history's
  * navigation to carry the redirect out in. */
 export const rendering = (decided: Decision): Effect.Effect<void> =>
-  Matching.valueTags(decided, { Commit: (commit) => Effect.asVoid(commit.render), Cancel: () => Effect.void, Redirect: (redirect) => redirect.again })
+  Matching.valueTags(decided, {
+    Commit: (commit) => Effect.asVoid(commit.render),
+    Cancel: () => Effect.void,
+    Redirect: (redirect) => redirect.again,
+  })
 
 /** Decides each navigation the history hands over, and draws the screen it commits. */
 /** The one authority over navigations, as the router and its sessions use it. */
@@ -56,7 +71,12 @@ export interface Navigations {
   /** Decides a navigation the history holds. */
   readonly decide: (request: NavigationRequest) => Effect.Effect<Decision>
   /** Decides a navigation already numbered, from the chain its address resolves to. */
-  readonly decideAs: (request: NavigationRequest, id: NavigationId, by: NavigationBy, resolve: Effect.Effect<Option.Option<Chain>>) => Effect.Effect<Decision>
+  readonly decideAs: (
+    request: NavigationRequest,
+    id: NavigationId,
+    by: NavigationBy,
+    resolve: Effect.Effect<Option.Option<Chain>>,
+  ) => Effect.Effect<Decision>
   /** Decides the address on display again, as a reload would, and draws it, in `owner`. */
   readonly redecide: (owner: Scope.Scope) => Effect.Effect<void>
   /** Where a guard or loader led the document's first screen instead, if one did. */
@@ -65,7 +85,7 @@ export interface Navigations {
   readonly navigateFragment: HistoryMoves["Service"]["navigateFragment"]
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const backend = yield* Navigation
   const scope = yield* Scope.Scope
   const { routes, claims } = yield* EngineConfig
@@ -84,15 +104,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const journal = yield* JournalWriter
   /** How a navigation ended, told to the journal. Its drawing tells whether it drew
    * its screen or another's (`Commits`): here, only what stopped it before. */
-  const ended = (navigation: NavigationId, outcome: NavigationOutcome) => journal.write({ _tag: "NavigationEnded", navigation, outcome })
+  const ended = (navigation: NavigationId, outcome: NavigationOutcome) =>
+    journal.write({ _tag: "NavigationEnded", navigation, outcome })
   /** A deciding or a drawing that did not succeed: how it stopped. */
-  const stopped = (navigation: NavigationId) => <A, E>(exit: Exit.Exit<A, E>) =>
-    Matching.value(outcomeOf(exit)).pipe(
-      Matching.when("success", () => Effect.void),
-      Matching.when("interrupted", () => ended(navigation, "interrupted")),
-      Matching.when("failure", () => ended(navigation, "failed")),
-      Matching.exhaustive,
-    )
+  const stopped =
+    (navigation: NavigationId) =>
+    <A, E>(exit: Exit.Exit<A, E>) =>
+      Matching.value(outcomeOf(exit)).pipe(
+        Matching.when("success", () => Effect.void),
+        Matching.when("interrupted", () => ended(navigation, "interrupted")),
+        Matching.when("failure", () => ended(navigation, "failed")),
+        Matching.exhaustive,
+      )
 
   /** The address in the URL bar without its fragment, as screens are told apart. */
   const urlPath = () => {
@@ -125,27 +148,37 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     Bool.match(!underway.idle() || pathOf(now().screen.href) === urlPath(), {
       onTrue: () => Effect.void,
       onFalse: () => Effect.flatMap(counted(decideNew(ownRequest("traverse"), nextNavigation(), "router")), rendering),
-    })
+    }),
   ).pipe(Effect.withSpan("Router.resync"))
-  const resyncLater: Effect.Effect<void> = Effect.suspend(() => Effect.forkIn(Effect.andThen(Effect.yieldNow, resync), scope)).pipe(Effect.asVoid)
+  const resyncLater: Effect.Effect<void> = Effect.suspend(() =>
+    Effect.forkIn(Effect.andThen(Effect.yieldNow, resync), scope),
+  ).pipe(Effect.asVoid)
 
   const decide = (request: NavigationRequest): Effect.Effect<Decision> =>
     Effect.suspend(() => {
       const id = nextNavigation()
       // Given up by whoever waits for it (`router.navigate`, interrupted) while it is
       // still being decided: stopped there, as Stop would, and nothing moves.
-      const deciding = Effect.raceFirst(counted(decideNew(request, id, askedBy(request))),
-        Effect.andThen(abandonedBy(request.info), Effect.interrupt))
+      const deciding = Effect.raceFirst(
+        counted(decideNew(request, id, askedBy(request))),
+        Effect.andThen(abandonedBy(request.info), Effect.interrupt),
+      )
       return deciding.pipe(
         Effect.onError((cause) =>
           Bool.match(Cause.hasInterruptsOnly(cause), {
             onTrue: () => Effect.andThen(releasing(id), resyncLater),
             onFalse: () => Effect.andThen(breakOperation(request.info, cause), releasing(id)),
-          })
+          }),
         ),
         // Neither draws: the URL may be left without its screen (Back, then a redirect
         // that a newer navigation supersedes).
-        Effect.tap((decided) => Matching.valueTags(decided, { Cancel: () => resyncLater, Redirect: () => resyncLater, Commit: () => Effect.void })),
+        Effect.tap((decided) =>
+          Matching.valueTags(decided, {
+            Cancel: () => resyncLater,
+            Redirect: () => resyncLater,
+            Commit: () => Effect.void,
+          }),
+        ),
       )
     })
 
@@ -165,55 +198,94 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const decideNew = (request: NavigationRequest, id: NavigationId, by: NavigationBy) =>
     decideAs(request, id, by, matchChain(routes, request.url))
 
-  const decideAs = (request: NavigationRequest, id: NavigationId, by: NavigationBy, resolve: Effect.Effect<Option.Option<Chain>>): Effect.Effect<Decision> => {
+  const decideAs = (
+    request: NavigationRequest,
+    id: NavigationId,
+    by: NavigationBy,
+    resolve: Effect.Effect<Option.Option<Chain>>,
+  ): Effect.Effect<Decision> => {
     // Each navigation is a span, deciding and then drawing: what a trace shows of it,
     // with what the router tells of it as its events.
-    const attributes = { "router.navigation": id, "router.href": address(request.url), "router.kind": request.kind, "router.by": by }
-    return decideIn(request, id, by, attributes, resolve).pipe(Effect.withSpan("Router.decide", { attributes }), journal.operations.start)
+    const attributes = {
+      "router.navigation": id,
+      "router.href": address(request.url),
+      "router.kind": request.kind,
+      "router.by": by,
+    }
+    return decideIn(request, id, by, attributes, resolve).pipe(
+      Effect.withSpan("Router.decide", { attributes }),
+      journal.operations.start,
+    )
   }
 
   /** Decides a navigation in the generation that is current as it starts: its attempt
    * is a scope of that generation's, closed once what it decided is drawn or dropped. */
-  const decideIn = (request: NavigationRequest, id: NavigationId, by: NavigationBy, attributes: Record<string, unknown>, resolve: Effect.Effect<Option.Option<Chain>>): Effect.Effect<Decision> =>
-    Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
-      yield* journal.write({ _tag: "NavigationStarted", navigation: id, href: address(request.url), kind: request.kind, by })
-      const owner = generation()
-      const attempt = yield* Scope.fork(owner.scope, "sequential")
-      const decision = yield* restore(owned(owner.scope,
-        Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt, resolve)),
-      )).pipe(Effect.onError((cause) => Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause)))))
-      // The history can run these callbacks later, on another fiber.
-      const resume = journal.operations.resume(yield* journal.operations.current)
-      /** A decision that draws nothing of its own: its attempt ends here. */
-      const undrawn = (decided: Decision): Effect.Effect<Decision> =>
-        Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), decided)
-      return yield* Matching.valueTags(decision, {
-        Cancel: undrawn,
-        Redirect: undrawn,
-        Commit: (commit): Effect.Effect<Decision> =>
-          Effect.succeed({
-            ...commit,
-            render: owned(owner.scope, commit.render).pipe(
-              Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit))),
-              Effect.withSpan("Router.render", { attributes }), resume,
-            ),
-            // The browser never committed it: the URL may be left without its screen.
-            abandon: commit.abandon.pipe(
-              Effect.ensuring(ended(id, "abandoned")),
-              Effect.ensuring(resyncLater),
-              Effect.ensuring(Scope.close(attempt, Exit.interrupt())),
-              Effect.withSpan("Router.abandon", { attributes }), resume,
-            ),
-          }),
-      })
-    }))
+  const decideIn = (
+    request: NavigationRequest,
+    id: NavigationId,
+    by: NavigationBy,
+    attributes: Record<string, unknown>,
+    resolve: Effect.Effect<Option.Option<Chain>>,
+  ): Effect.Effect<Decision> =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* journal.write({
+          _tag: "NavigationStarted",
+          navigation: id,
+          href: address(request.url),
+          kind: request.kind,
+          by,
+        })
+        const owner = generation()
+        const attempt = yield* Scope.fork(owner.scope, "sequential")
+        const decision = yield* restore(
+          owned(owner.scope, Effect.andThen(Deferred.await(owner.ready), decideAttempt(request, id, attempt, resolve))),
+        ).pipe(
+          Effect.onError((cause) =>
+            Effect.andThen(stopped(id)(Exit.failCause(cause)), Scope.close(attempt, Exit.failCause(cause))),
+          ),
+        )
+        // The history can run these callbacks later, on another fiber.
+        const resume = journal.operations.resume(yield* journal.operations.current)
+        /** A decision that draws nothing of its own: its attempt ends here. */
+        const undrawn = (decided: Decision): Effect.Effect<Decision> =>
+          Effect.as(Effect.andThen(ended(id, "cancelled"), Scope.close(attempt, Exit.interrupt())), decided)
+        return yield* Matching.valueTags(decision, {
+          Cancel: undrawn,
+          Redirect: undrawn,
+          Commit: (commit): Effect.Effect<Decision> =>
+            Effect.succeed({
+              ...commit,
+              render: owned(owner.scope, commit.render).pipe(
+                Effect.onExit((exit) => Effect.andThen(stopped(id)(exit), Scope.close(attempt, exit))),
+                Effect.withSpan("Router.render", { attributes }),
+                resume,
+              ),
+              // The browser never committed it: the URL may be left without its screen.
+              abandon: commit.abandon.pipe(
+                Effect.ensuring(ended(id, "abandoned")),
+                Effect.ensuring(resyncLater),
+                Effect.ensuring(Scope.close(attempt, Exit.interrupt())),
+                Effect.withSpan("Router.abandon", { attributes }),
+                resume,
+              ),
+            }),
+        })
+      }),
+    )
 
   /** An address no route matches draws Not Found; one whose params do not decode, its
    * route's error view; any other is a destination to decide. */
-  const decideAttempt = Effect.fn("Router.decideAttempt")(function*(request: NavigationRequest, id: NavigationId, attempt: Scope.Scope, resolve: Effect.Effect<Option.Option<Chain>>): Effect.fn.Return<Decision> {
+  const decideAttempt = Effect.fn("Router.decideAttempt")(function* (
+    request: NavigationRequest,
+    id: NavigationId,
+    attempt: Scope.Scope,
+    resolve: Effect.Effect<Option.Option<Chain>>,
+  ): Effect.fn.Return<Decision> {
     const { url } = request
     return yield* Option.match(yield* resolve, {
-      onNone: () => Effect.succeed(commits(request, id, Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))),
+      onNone: () =>
+        Effect.succeed(commits(request, id, Option.none(), [])(Commits.terminal("not-found", () => notFound(url)))),
       onSome: (chain) =>
         Matching.valueTags(chain.page, {
           // Drawn by the route's error view: its code is got ready first, as any screen's.
@@ -230,22 +302,41 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   /** Decides the address on display again, as a reload would, and draws what it decides,
    * in `owner` (a new session's generation): nobody waits for it. */
   const redecide = (owner: Scope.Scope) =>
-    Effect.suspend(() => Effect.forkIn(Effect.flatMap(counted(decideNew(ownRequest("reload"), nextNavigation(), "router")), rendering), owner)).pipe(Effect.asVoid)
+    Effect.suspend(() =>
+      Effect.forkIn(
+        Effect.flatMap(counted(decideNew(ownRequest("reload"), nextNavigation(), "router")), rendering),
+        owner,
+      ),
+    ).pipe(Effect.asVoid)
 
   /** A POST replaces its entry. Wait for the new screen before expiring keys
    * that could trigger a read of the page the write just removed. */
-  const afterAction = (to: URL) => claims(to)
-    ? Effect.ignore(awaitOperation(address(to), token => moves.navigateBackend(to, "replace", { token, afterAction: true })))
-    : Effect.sync(() => { moves.navigateBackend(to, "replace", {}) })
+  const afterAction = (to: URL) =>
+    claims(to)
+      ? Effect.ignore(
+          awaitOperation(address(to), (token) => moves.navigateBackend(to, "replace", { token, afterAction: true })),
+        )
+      : Effect.sync(() => {
+          moves.navigateBackend(to, "replace", {})
+        })
 
   return RouterNavigations.of({
-    nextNavigation, latest: underway.latest, afterAction, ownRequest, decide, decideAs, redecide, firstRedirect,
-    navigateBackend: moves.navigateBackend, navigateFragment: moves.navigateFragment,
+    nextNavigation,
+    latest: underway.latest,
+    afterAction,
+    ownRequest,
+    decide,
+    decideAs,
+    redecide,
+    firstRedirect,
+    navigateBackend: moves.navigateBackend,
+    navigateFragment: moves.navigateFragment,
   })
 })
 
 /** The one authority over navigations, as the router and its sessions use it. */
-export class RouterNavigations extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
+export class RouterNavigations
+  extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
 
 /** What the navigations use, each made once, after what it reads, and one at a time:
  * a server makes a router for each request, and its pieces need no fibers to be made. */

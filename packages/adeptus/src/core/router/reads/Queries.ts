@@ -11,33 +11,43 @@ import type { Found } from "../screen/State"
 // kept with, and the levels of a chain that load. Pure: no service, no store.
 
 /** What a query's entry answers to besides its key: the query, and its own tags. */
-export const queryTags = (asked: Pick<AnyRouteQuery, "source" | "tags">): ReadonlyArray<string> =>
-  [tagOf(asked.source.definition.name), ...asked.tags()]
+export const queryTags = (asked: Pick<AnyRouteQuery, "source" | "tags">): ReadonlyArray<string> => [
+  tagOf(asked.source.definition.name),
+  ...asked.tags(),
+]
 
 export const answerTags = (asked: DataContract, value: unknown): ReadonlyArray<string> =>
   Match.value(asked).pipe(
-    Match.when((contract) => "loaderTags" in contract, ({ loaderTags }) => loaderTags(value)),
+    Match.when(
+      (contract) => "loaderTags" in contract,
+      ({ loaderTags }) => loaderTags(value),
+    ),
     Match.orElse(queryTags),
   )
 
 /** Serialization requires a codec and tags, never a fetcher. A plain load keeps
  * its own key and freshness even when it can travel with the document. */
-export type DataContract = Pick<AnyRouteQuery, "source"> & (
-  | Pick<AnyRouteQuery, "tags">
-  | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> }
-)
+export type DataContract = Pick<AnyRouteQuery, "source"> &
+  (Pick<AnyRouteQuery, "tags"> | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> })
 
 export const contractAt = (found: Found): Option.Option<DataContract> => {
   const { route, params, search } = found
   return Option.match(Option.fromUndefinedOr(route.transport), {
     onNone: () => queryAt(found),
-    onSome: transport => Option.some<DataContract>({
-      source: { definition: {
-        name: `router/loader/${route.id}`, args: Schema.Never, ...transport,
-        staleMillis: route.staleMillis, freshness: route.freshness, whenStale: "draw",
-      } },
-      loaderTags: data => route.tagsOf(params, data, search),
-    }),
+    onSome: (transport) =>
+      Option.some<DataContract>({
+        source: {
+          definition: {
+            name: `router/loader/${route.id}`,
+            args: Schema.Never,
+            ...transport,
+            staleMillis: route.staleMillis,
+            freshness: route.freshness,
+            whenStale: "draw",
+          },
+        },
+        loaderTags: (data) => route.tagsOf(params, data, search),
+      }),
   })
 }
 
@@ -45,7 +55,10 @@ export const contractAt = (found: Found): Option.Option<DataContract> => {
 export const queryAt = (found: Found) => Option.map(bindingOf(found.prepared), ({ query }) => query)
 /** The contract for the value, including ordinary routes that opt into sharing a memory key. */
 export const dataCodecOf = (found: Found): Option.Option<Codec> =>
-  Option.orElse(Option.map(queryAt(found), (asked) => asked.source.definition.success), () => Option.fromUndefinedOr(found.route.dataSchema))
+  Option.orElse(
+    Option.map(queryAt(found), (asked) => asked.source.definition.success),
+    () => Option.fromUndefinedOr(found.route.dataSchema),
+  )
 /** Query values may also be kept in the Store backing this router. */
 export const storageCodecOf = (found: Found): Option.Option<Codec> =>
   Option.map(queryAt(found), (asked) => asked.source.definition.success)

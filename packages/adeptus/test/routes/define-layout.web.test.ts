@@ -20,7 +20,7 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
   const edit = Page.define({
     path: "/teams/:team/edit",
     params,
-    load: () => Effect.map(Team, name => "Edit " + name),
+    load: () => Effect.map(Team, (name) => "Edit " + name),
     ssr: true,
     dataSchema: Schema.String,
     view: (page, ui) => ui.el("h1", {}, page.data),
@@ -34,16 +34,16 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
     path: "/teams/:team",
     params,
     provides: ({ params }) => Layer.succeed(Team, params.team),
-    load: () => Effect.map(Team, name => "Team " + name),
+    load: () => Effect.map(Team, (name) => "Team " + name),
     ssr: true,
     dataSchema: Schema.String,
     head: ({ data }) => ({ title: data }),
     view: (page, { el, outlet }) => el("section", {}, el("header", {}, page.data), outlet()),
     pages: [team, edit],
   })
-  const app = App.define({ pages: [
-    App.layout({ path: "/", view: (_, ui) => ui.outlet("main"), pages: [home, teams] }),
-  ] })
+  const app = App.define({
+    pages: [App.layout({ path: "/", view: (_, ui) => ui.outlet("main"), pages: [home, teams] })],
+  })
   const first = app.href(team, { team: "Blue skies" })
   const second = app.href(edit, { team: "Blue skies" })
   expect(first).toBe("/teams/Blue%20skies")
@@ -53,7 +53,7 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
   expect(match._tag).toBe("Matched")
   if (match._tag === "Matched") {
     expect(match.route).toBe(team)
-    expect(match.layouts.map(layout => layout.routeId)).toEqual(["layout:/", "layout:/teams/:team"])
+    expect(match.layouts.map((layout) => layout.routeId)).toEqual(["layout:/", "layout:/teams/:team"])
   }
   const render = served(ServerRouter.handler(app, {}), shell)
   const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
@@ -97,14 +97,20 @@ it("preserves shared search fields exactly once in typed links under a layout", 
   const shellWithLanguage = App.layout({ path: "/", search, view: outlet, pages: [index, target] })
   const app = App.define({ pages: [shellWithLanguage] })
   const render = served(ServerRouter.handler(app, {}), shell)
-  const response = await Effect.runPromise(Effect.provide(render(new Request("https://example.org/?lang=es")), headless))
+  const response = await Effect.runPromise(
+    Effect.provide(render(new Request("https://example.org/?lang=es")), headless),
+  )
   const html = new DOMParser().parseFromString(await response.text(), "text/html")
   expect(html.querySelector("a")?.getAttribute("href")).toBe("/guide?lang=es")
   expect(app.href(target, { search: { lang: "es" } })).toBe("/guide?lang=es")
 })
 
 it("keeps native form intents on an index page under a root layout", async () => {
-  const save = FormAction.define({ input: Schema.Struct({ title: Schema.String }), success: Schema.String, error: Schema.String })
+  const save = FormAction.define({
+    input: Schema.Struct({ title: Schema.String }),
+    success: Schema.String,
+    error: Schema.String,
+  })
   const index = Page.define({
     path: "/",
     actions: { save },
@@ -125,11 +131,11 @@ it("rejects invalid layout boundaries and duplicate index pages at definition ti
   const below = (path: `/${string}`) => App.define({ pages: [App.layout({ path, view: outlet, pages: [child] })] })
   expect(below("/").href(child)).toBe("/work/")
   expect(() => below("/work")).toThrow(/exact layout path/)
-  expect(() => App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [home, home] })] }))
-    .toThrow(InvalidTree)
+  expect(() => App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [home, home] })] })).toThrow(
+    InvalidTree,
+  )
   const group = App.layout({ path: "/", view: outlet, pages: [home] })
-  expect(() => App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [group] })] }))
-    .toThrow(InvalidRoutes)
+  expect(() => App.define({ pages: [App.layout({ path: "/", view: outlet, pages: [group] })] })).toThrow(InvalidRoutes)
   // Untyped consumers might build an empty list dynamically.
   const empty = { ...group, pages: [] }
   expect(() => Reflect.apply(App.define, undefined, [{ pages: [empty] }])).toThrow(/at least one page/)

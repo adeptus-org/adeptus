@@ -88,8 +88,10 @@ const repeatedDrawFinding = (passes: ReturnType<typeof repeatedOf>[number]): Adv
     severity: "suggestion",
     title: `${passes.length} updates on ${first.label} with zero mutation records`,
     detail: Bool.match(changes > 0, {
-      onTrue: () => "The renderer changed listeners or refs during these draws. Check which bindings changed before considering reuse.",
-      onFalse: () => "Check which inputs triggered these draws. Mutation records only cover changes observed in the outlet subtree.",
+      onTrue: () =>
+        "The renderer changed listeners or refs during these draws. Check which bindings changed before considering reuse.",
+      onFalse: () =>
+        "Check which inputs triggered these draws. Mutation records only cover changes observed in the outlet subtree.",
     }),
     gain: `${formatMs(stats.totalMs)} measured`,
     evidence: [`navigation #${first.navigation}`, `screen #${first.screenId}`, ...Rows.drawDetails(stats), ...causes],
@@ -136,15 +138,19 @@ const failureFinding = ({ route, seq, key, cause, origin }: Load): AdvisorFindin
 
 const freshnessFinding = (snapshot: Inspector.RouterInspectionSnapshot | null) => {
   const stale = snapshot?.cache.filter((entry) => entry.stale) ?? []
-  return Option.map(Option.liftPredicate(stale, (entries) => entries.length >= 2), (entries): AdvisorFinding => ({
-    id: `stale-cache:${entries.length}`,
-    severity: "suggestion",
-    title: `${entries.length} cache entries are stale`,
-    detail: "Check whether these keys are read again and revalidated. Consider a longer staleTime if the data rarely changes.",
-    gain: "Review freshness",
-    evidence: entries.slice(0, 3).map((entry) => parseReadableKey(entry.key).name),
-    targetTab: "cache",
-  }))
+  return Option.map(
+    Option.liftPredicate(stale, (entries) => entries.length >= 2),
+    (entries): AdvisorFinding => ({
+      id: `stale-cache:${entries.length}`,
+      severity: "suggestion",
+      title: `${entries.length} cache entries are stale`,
+      detail:
+        "Check whether these keys are read again and revalidated. Consider a longer staleTime if the data rarely changes.",
+      gain: "Review freshness",
+      evidence: entries.slice(0, 3).map((entry) => parseReadableKey(entry.key).name),
+      targetTab: "cache",
+    }),
+  )
 }
 
 /**

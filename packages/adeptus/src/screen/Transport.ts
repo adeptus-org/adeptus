@@ -21,7 +21,8 @@ export const LATE_QUEUE = "__adeptusLate"
  * and listens for the rest. When the router claims a POST during parsing, the
  * browser can stop consuming the document without dispatching DOMContentLoaded.
  */
-export const lateQueueScript = `(function(){var nav=self.navigation,q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
+export const lateQueueScript =
+  `(function(){var nav=self.navigation,q=self.${LATE_QUEUE}={items:[],ended:false,listeners:[],` +
   `take:function(s){var t={text:s.previousElementSibling.textContent,at:performance.now()};q.items.push(t);q.listeners.forEach(function(l){l(t)})},` +
   `end:function(){if(q.ended)return;q.ended=true;if(nav)nav.removeEventListener("navigate",onNavigate);q.listeners.forEach(function(l){l(null)})}};` +
   // The navigation listener for the router runs after the inline bootstrap.

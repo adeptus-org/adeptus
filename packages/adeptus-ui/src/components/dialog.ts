@@ -1,5 +1,12 @@
 import { dialog, type DialogOptions as SdkDialogOptions } from "@ui-sdk/core/dialog"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Dialog.make` returns. Parts take it, or a `Dialog.local` handle, as their second

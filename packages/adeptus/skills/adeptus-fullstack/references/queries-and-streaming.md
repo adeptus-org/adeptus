@@ -45,13 +45,16 @@ export const project = Page.define({
   dataSchema: Schema.String,
   resources: ({ params }) => ({ report: Route.query(Report, { id: params.id }) }),
   view: (page, ui) =>
-    ui.el("article", {},
+    ui.el(
+      "article",
+      {},
       ui.el("h1", {}, page.data),
       ui.stream(page.resources.report, {
         loading: () => ui.el("p", {}, "Loading the report…"),
-        ready: report => ui.el("p", {}, report),
+        ready: (report) => ui.el("p", {}, report),
         error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
-      })),
+      }),
+    ),
 })
 ```
 

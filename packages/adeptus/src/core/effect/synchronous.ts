@@ -23,5 +23,9 @@ export const synchronousResult = <A, E, X>(
   Exit.match(synchronousExit(effect), {
     onSuccess: (value): Result.Result<A, E | X> => Result.succeed(value),
     onFailure: (cause): Result.Result<A, E | X> =>
-      Result.fail(Option.getOrElse(Cause.findErrorOption(cause), (): E | X => otherwise(cause, Option.isSome(leftWaiting(cause))))),
+      Result.fail(
+        Option.getOrElse(Cause.findErrorOption(cause), (): E | X =>
+          otherwise(cause, Option.isSome(leftWaiting(cause))),
+        ),
+      ),
   })

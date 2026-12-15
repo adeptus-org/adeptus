@@ -22,13 +22,17 @@ export type Startup = Data.TaggedEnum<{
 }>
 export const Startup = /*#__PURE__*/ Data.taggedEnum<Startup>()
 
-export class EngineConfig extends /*#__PURE__*/ Context.Service<EngineConfig, {
-  readonly routes: ReadonlyArray<MountedRoute>
-  /** The address the router started at: its first screen's. */
-  readonly initialUrl: URL
-  /** Whether an address is the router's: of this origin, and of one of its routes. */
-  readonly claims: (url: URL) => boolean
-  readonly server: Option.Option<ServerRender>
-}>()("adeptus/router/EngineConfig") {}
+export class EngineConfig
+  extends /*#__PURE__*/ Context.Service<
+    EngineConfig,
+    {
+      readonly routes: ReadonlyArray<MountedRoute>
+      /** The address the router started at: its first screen's. */
+      readonly initialUrl: URL
+      /** Whether an address is the router's: of this origin, and of one of its routes. */
+      readonly claims: (url: URL) => boolean
+      readonly server: Option.Option<ServerRender>
+    }
+  >()("adeptus/router/EngineConfig") {}
 
 export const layer = (config: EngineConfig["Service"]) => Layer.succeed(EngineConfig, config)

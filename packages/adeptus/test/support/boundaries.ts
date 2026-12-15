@@ -10,11 +10,15 @@ import { Context } from "effect"
 export const src = resolve(dirname(fileURLToPath(import.meta.url)), "../../src")
 
 export const filesIn = (dir: string): ReadonlyArray<string> =>
-  readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts")).map((name) => join(dir, name))
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => join(dir, name))
 
 /** The modules of a folder that are pieces: those that declare a service. */
 export const piecesIn = (dir: string): ReadonlySet<string> =>
-  new Set(filesIn(dir).filter((file) => /extends (?:\/\*#__PURE__\*\/ )?Context\.Service</.test(readFileSync(file, "utf8"))))
+  new Set(
+    filesIn(dir).filter((file) => /extends (?:\/\*#__PURE__\*\/ )?Context\.Service</.test(readFileSync(file, "utf8"))),
+  )
 
 interface Imported {
   readonly from: string
@@ -26,12 +30,17 @@ const importsOf = (file: string): ReadonlyArray<Imported> => {
   const found: Array<Imported> = []
   new Visitor({
     ImportDeclaration: (node) => {
-      const values = node.importKind === "type" ? [] : node.specifiers.flatMap((specifier) => {
-        if (specifier.type === "ImportNamespaceSpecifier") return ["*"]
-        if (specifier.type === "ImportDefaultSpecifier") return ["default"]
-        if (specifier.importKind === "type") return []
-        return [specifier.imported.type === "Identifier" ? specifier.imported.name : String(specifier.imported.value)]
-      })
+      const values =
+        node.importKind === "type"
+          ? []
+          : node.specifiers.flatMap((specifier) => {
+              if (specifier.type === "ImportNamespaceSpecifier") return ["*"]
+              if (specifier.type === "ImportDefaultSpecifier") return ["default"]
+              if (specifier.importKind === "type") return []
+              return [
+                specifier.imported.type === "Identifier" ? specifier.imported.name : String(specifier.imported.value),
+              ]
+            })
       found.push({ from: node.source.value, values })
     },
   }).visit(parseSync(file, readFileSync(file, "utf8")).program)
@@ -45,7 +54,9 @@ const target = (file: string, specifier: string) => {
 
 /** The modules a module imports from inside the package, types included. */
 export const localImportsOf = (file: string): ReadonlyArray<string> =>
-  importsOf(file).filter(({ from }) => from.startsWith(".")).map(({ from }) => target(file, from))
+  importsOf(file)
+    .filter(({ from }) => from.startsWith("."))
+    .map(({ from }) => target(file, from))
 
 /** The modules a module depends on inside the package: what it imports, and what it
  * exports again from another module (`export … from`), types included. */
@@ -71,7 +82,9 @@ export const namesIn = (file: string): ReadonlySet<string> => {
     if (!computed && node.type === "Identifier") keys.add(node.start)
   }
   new Visitor({
-    Identifier: (node) => { said.push({ name: node.name, start: node.start }) },
+    Identifier: (node) => {
+      said.push({ name: node.name, start: node.start })
+    },
     Property: (node) => key(node.key, node.computed),
     MemberExpression: (node) => key(node.property, node.computed),
     TSPropertySignature: (node) => key(node.key, node.computed),
@@ -84,29 +97,47 @@ export const namesIn = (file: string): ReadonlySet<string> => {
 /** Every import, outside the roots, of how a piece is built: its builders, or the
  * whole module by value. */
 export const breaches = (pieces: ReadonlySet<string>, roots: ReadonlySet<string>, builders: ReadonlySet<string>) =>
-  filesIn(src).filter((file) => !roots.has(file)).flatMap((file) =>
-    importsOf(file)
-      .filter(({ from }) => from.startsWith("."))
-      .filter(({ from }) => pieces.has(target(file, from)))
-      .flatMap(({ from, values }) =>
-        values.filter((name) => name === "*" || builders.has(name)).map((name) => `${relative(src, file)} → ${name} of ${from}`)
-      )
-  )
+  filesIn(src)
+    .filter((file) => !roots.has(file))
+    .flatMap((file) =>
+      importsOf(file)
+        .filter(({ from }) => from.startsWith("."))
+        .filter(({ from }) => pieces.has(target(file, from)))
+        .flatMap(({ from, values }) =>
+          values
+            .filter((name) => name === "*" || builders.has(name))
+            .map((name) => `${relative(src, file)} → ${name} of ${from}`),
+        ),
+    )
 
 /** The package's entry points, as an app imports them. */
-const entries = ["index.ts", "web/index.ts", "web/advanced.ts", "server/index.ts", "navigation/index.ts", "advanced.ts", "cache/index.ts", "renderer/index.ts", "internal.ts"]
+const entries = [
+  "index.ts",
+  "web/index.ts",
+  "web/advanced.ts",
+  "server/index.ts",
+  "navigation/index.ts",
+  "advanced.ts",
+  "cache/index.ts",
+  "renderer/index.ts",
+  "internal.ts",
+]
 
 /** The keys of the services the package exports under a prefix, one level into namespaces. */
 export const exportedKeys = async (prefix: string) => {
-  const exported = await Promise.all(entries.map(async (entry) => Object.values(await import(join(src, entry)) as Record<string, unknown>)))
-  const values = exported.flat().flatMap((value) =>
-    typeof value === "object" && value !== null ? [value, ...Object.values(value)] : [value]
+  const exported = await Promise.all(
+    entries.map(async (entry) => Object.values((await import(join(src, entry))) as Record<string, unknown>)),
   )
-  return values.flatMap((value) => Context.isKey(value) && value.key.startsWith(prefix) ? [value.key] : [])
+  const values = exported
+    .flat()
+    .flatMap((value) => (typeof value === "object" && value !== null ? [value, ...Object.values(value)] : [value]))
+  return values.flatMap((value) => (Context.isKey(value) && value.key.startsWith(prefix) ? [value.key] : []))
 }
 
 /** The keys of the services the pieces declare. */
 export const declaredKeys = async (pieces: ReadonlySet<string>) => {
-  const modules = await Promise.all([...pieces].map(async (file) => Object.values(await import(file) as Record<string, unknown>)))
-  return modules.flat().flatMap((value) => Context.isKey(value) ? [value.key] : [])
+  const modules = await Promise.all(
+    [...pieces].map(async (file) => Object.values((await import(file)) as Record<string, unknown>)),
+  )
+  return modules.flat().flatMap((value) => (Context.isKey(value) ? [value.key] : []))
 }

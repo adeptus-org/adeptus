@@ -20,7 +20,10 @@ const impuritiesIn = (file: string): ReadonlySet<Impurity> => {
   new Visitor({
     MemberExpression: (node) => {
       if (node.computed) return
-      const said = node.object.type === "Identifier" && node.property.type === "Identifier" ? `${node.object.name}.${node.property.name}` : ""
+      const said =
+        node.object.type === "Identifier" && node.property.type === "Identifier"
+          ? `${node.object.name}.${node.property.name}`
+          : ""
       if (said.startsWith("console.")) found.add("console")
       if (said === "Date.now") found.add("Date.now")
       if (said === "Math.random") found.add("Math.random")
@@ -28,7 +31,8 @@ const impuritiesIn = (file: string): ReadonlySet<Impurity> => {
       if (node.property.type === "Identifier" && timers.has(node.property.name)) found.add("timer")
     },
     NewExpression: (node) => {
-      if (node.callee.type === "Identifier" && node.callee.name === "Date" && node.arguments.length === 0) found.add("new Date()")
+      if (node.callee.type === "Identifier" && node.callee.name === "Date" && node.arguments.length === 0)
+        found.add("new Date()")
     },
     CallExpression: (node) => {
       if (node.callee.type === "Identifier" && timers.has(node.callee.name)) found.add("timer")
@@ -82,14 +86,17 @@ describe("the package's code", () => {
   it("steps outside Effect only at the runtime's edges", () => {
     const outside = files.flatMap((file) => {
       const may = edges.get(file)?.may ?? []
-      return [...impuritiesIn(file)].filter((said) => !may.includes(said)).map((said) => `${relative(src, file)}: ${said}`)
+      return [...impuritiesIn(file)]
+        .filter((said) => !may.includes(said))
+        .map((said) => `${relative(src, file)}: ${said}`)
     })
     expect(outside).toEqual([])
   })
 
   it("names no edge that keeps to Effect", () => {
     const needless = [...edges].flatMap(([file, { may }]) =>
-      may.filter((kind) => !impuritiesIn(file).has(kind)).map((kind) => `${relative(src, file)}: ${kind}`))
+      may.filter((kind) => !impuritiesIn(file).has(kind)).map((kind) => `${relative(src, file)}: ${kind}`),
+    )
     expect(needless).toEqual([])
   })
 })

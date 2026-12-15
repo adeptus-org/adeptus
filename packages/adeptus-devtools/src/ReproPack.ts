@@ -6,7 +6,8 @@ import { Inspector, Journal } from "@adeptus/core"
  * credentials, tokens, keys, sessions, cookies and contact details, however cased or
  * joined (`accessToken`, `refresh_token`, `x-api-key`, `sessionId`). A cache `key`
  * alone is not one. */
-export const sensitiveName = /token|secret|passw(?:or)?d|pwd|session|cookie|credential|auth|bearer|api[-_]?key|private[-_]?key|access[-_]?key|signature|email/i
+export const sensitiveName =
+  /token|secret|passw(?:or)?d|pwd|session|cookie|credential|auth|bearer|api[-_]?key|private[-_]?key|access[-_]?key|signature|email/i
 
 /** The names an app adds to `sensitiveName`: a field or query parameter that matches
  * any of them is withheld too. */
@@ -28,7 +29,8 @@ export const fromRules = (rules: ReadonlyArray<RedactionRule>): Redaction =>
 const redacted = "[REDACTED]"
 
 const sensitive = (redaction: Redaction) => (name: string) =>
-  sensitiveName.test(name) || redaction.some((pattern) => {
+  sensitiveName.test(name) ||
+  redaction.some((pattern) => {
     // A global or sticky pattern remembers where its last match ended.
     pattern.lastIndex = 0
     return pattern.test(name)
@@ -49,12 +51,12 @@ const redactQuery = (isSensitive: (name: string) => boolean) => (text: string) =
 /** Recursively redacts sensitive fields, and sensitive query parameters of addresses,
  * before exporting a shareable `.repro.json` pack: the names `sensitiveName` matches
  * and those the app's `redaction` adds. */
-export const redactValue = (redaction: Redaction): (value: unknown) => unknown => {
+export const redactValue = (redaction: Redaction): ((value: unknown) => unknown) => {
   const isSensitive = sensitive(redaction)
   const redact: (value: unknown) => unknown = Match.type<unknown>().pipe(
-    Match.when(Array.isArray, values => values.map(redact)),
+    Match.when(Array.isArray, (values) => values.map(redact)),
     Match.when(Predicate.isString, redactQuery(isSensitive)),
-    Match.when(Predicate.isObject, value => {
+    Match.when(Predicate.isObject, (value) => {
       const out: Record<string, unknown> = Object.create(null)
       for (const [key, child] of Object.entries(value)) {
         out[key] = isSensitive(key) ? redacted : redact(child)
@@ -84,7 +86,7 @@ export class InvalidReproPack extends Schema.TaggedError<InvalidReproPack>()("In
 const wire = Schema.fromJsonString(ReproPack)
 const decode = Schema.decodeUnknownEffect(wire)
 export const decodeReproPack = (raw: string) =>
-  decode(raw).pipe(Effect.mapError(error => new InvalidReproPack({ issue: error.message })))
+  decode(raw).pipe(Effect.mapError((error) => new InvalidReproPack({ issue: error.message })))
 
 export const parseReproPack = Schema.decodeUnknownOption(wire)
 const eventOf = Schema.decodeUnknownSync(Journal.RouterEvent)

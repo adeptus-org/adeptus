@@ -19,12 +19,23 @@ export interface Drawing {
   readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
   /** Hands the next screen to the renderer, which publishes it as it shows it, only
    * while `owns` holds: says whether it was published. */
-  readonly show: (cause: ShowCause, id: NavigationId, reason: ScreenReason, makePatch: () => ScreenPatch, owns: () => boolean) => Effect.Effect<boolean>
+  readonly show: (
+    cause: ShowCause,
+    id: NavigationId,
+    reason: ScreenReason,
+    makePatch: () => ScreenPatch,
+    owns: () => boolean,
+  ) => Effect.Effect<boolean>
   /** Shows a navigation's screen, which has no precondition of its own. */
-  readonly draw: (makePatch: () => ScreenPatch, request: NavigationRequest, id: NavigationId, reason: ScreenReason) => Effect.Effect<boolean>
+  readonly draw: (
+    makePatch: () => ScreenPatch,
+    request: NavigationRequest,
+    id: NavigationId,
+    reason: ScreenReason,
+  ) => Effect.Effect<boolean>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now, publishScreen } = yield* ScreenState
   const renderer = yield* Renderer
   const journal = yield* JournalWriter
@@ -40,7 +51,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
       onTrue: () =>
         Effect.suspend(() => renderer.prepare(target)).pipe(
           Effect.provideService(ModuleLoadedHook, onModuleLoaded),
-          Effect.withSpan("Router.prepare", { attributes: { routeIds: target.routeIds.join(" "), state: target.state } }),
+          Effect.withSpan("Router.prepare", {
+            attributes: { routeIds: target.routeIds.join(" "), state: target.state },
+          }),
         ),
       onFalse: () => Effect.void,
     })
@@ -49,7 +62,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
    * it with `apply`. The patch is worked out again as it is published: a renderer
    * may publish later than it was asked, and what another navigation set meanwhile
    * (its pending) must stand. */
-  const show = Effect.fn("Router.show")(function*(
+  const show = Effect.fn("Router.show")(function* (
     cause: ShowCause,
     id: NavigationId,
     reason: ScreenReason,
@@ -60,25 +73,35 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     // Set inside the state change the renderer publishes, which runs synchronously:
     // a cell, read once the renderer is done.
     const published = MutableRef.make(false)
-    yield* renderer.show(
-      { cause, from: now().screen, to },
-      publishScreen(id, reason, (state) =>
-        Option.map(
-          Option.liftPredicate(state, () => !MutableRef.get(published) && owns()),
-          () => {
-            MutableRef.set(published, true)
-            return makePatch()
-          },
-        )
-      ),
-    ).pipe(Effect.provideService(RenderPhaseHook, onRenderPhase))
+    yield* renderer
+      .show(
+        { cause, from: now().screen, to },
+        publishScreen(id, reason, (state) =>
+          Option.map(
+            Option.liftPredicate(state, () => !MutableRef.get(published) && owns()),
+            () => {
+              MutableRef.set(published, true)
+              return makePatch()
+            },
+          ),
+        ),
+      )
+      .pipe(Effect.provideService(RenderPhaseHook, onRenderPhase))
     return MutableRef.get(published)
   })
 
   /** A navigation has no further precondition. An arrival additionally
    * requires its own Loading screen to still be on display. */
-  const draw = Effect.fn("Router.draw")(function*(makePatch: () => ScreenPatch, request: NavigationRequest, id: NavigationId, reason: ScreenReason) {
-    const cause: ShowCause = Bool.match(request.initial === true, { onTrue: () => "first" as const, onFalse: () => "navigation" as const })
+  const draw = Effect.fn("Router.draw")(function* (
+    makePatch: () => ScreenPatch,
+    request: NavigationRequest,
+    id: NavigationId,
+    reason: ScreenReason,
+  ) {
+    const cause: ShowCause = Bool.match(request.initial === true, {
+      onTrue: () => "first" as const,
+      onFalse: () => "navigation" as const,
+    })
     return yield* show(cause, id, reason, makePatch, constTrue)
   })
 
@@ -86,6 +109,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 })
 
 /** What the renderer is asked, and the screen it draws. */
-export class ScreenDrawing extends /*#__PURE__*/ Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
+export class ScreenDrawing
+  extends /*#__PURE__*/ Context.Service<ScreenDrawing, Drawing>()("adeptus/router/ScreenDrawing") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(ScreenDrawing, make())

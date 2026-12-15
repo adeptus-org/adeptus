@@ -24,29 +24,29 @@ npm run build
 SESSION_SECRET="$(openssl rand -base64 48)" npm start
 ```
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Serve the app with server rendering and hot reload. |
-| `npm run build` | Build the Node server in `dist/` and the single-page app in `spa/dist/`. |
-| `npm start` | Run the built server on port 3000 or `PORT`. Set `SESSION_SECRET` (32 characters or more). |
-| `npm run dev:spa` | Serve the single-page app. |
-| `npm run preview:spa` | Preview the built single-page app. |
-| `npm run typecheck` | Generate the server entries with `adeptus sync`, then type-check the app, its server code and tests. |
-| `npm test` | Run the server and navigation tests. |
+| Command               | What it does                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `npm run dev`         | Serve the app with server rendering and hot reload.                                                  |
+| `npm run build`       | Build the Node server in `dist/` and the single-page app in `spa/dist/`.                             |
+| `npm start`           | Run the built server on port 3000 or `PORT`. Set `SESSION_SECRET` (32 characters or more).           |
+| `npm run dev:spa`     | Serve the single-page app.                                                                           |
+| `npm run preview:spa` | Preview the built single-page app.                                                                   |
+| `npm run typecheck`   | Generate the server entries with `adeptus sync`, then type-check the app, its server code and tests. |
+| `npm test`            | Run the server and navigation tests.                                                                 |
 
 ## Where things are
 
-| File | What it holds |
-| --- | --- |
-| `src/app.ts` | The pages, the `/tasks` layout with its guard, and the browser's session. |
-| `src/tasks.ts` | The task schema and the form contracts the browser and the server share, with a message for each refused value. |
-| `src/queries.ts` | The two reads and their endpoints, which the browser uses after the first document. |
-| `src/viewer.ts` | Who is signed in, as the server and the browser each know it. |
-| `src/app.server.ts` | `appLayer` (store, accounts, signing key), built once, and `services` (the request's session and reads), built per request. |
-| `src/store.server.ts` | The in-memory task store, the demo accounts and the session secret. |
-| `src/tasks.actions.server.ts` | The writes. Optimistic list actions are bound one by one with `ServerActions.bind`; the detail page's with `ServerActions.forPage`. |
-| `src/session.actions.server.ts` | Sign-in and sign-out, which set cookies through `SignedSession` and `ResponseHeaders`. |
-| `spa/` | The single-page build. |
+| File                            | What it holds                                                                                                                       |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app.ts`                    | The pages, the `/tasks` layout with its guard, and the browser's session.                                                           |
+| `src/tasks.ts`                  | The task schema and the form contracts the browser and the server share, with a message for each refused value.                     |
+| `src/queries.ts`                | The two reads and their endpoints, which the browser uses after the first document.                                                 |
+| `src/viewer.ts`                 | Who is signed in, as the server and the browser each know it.                                                                       |
+| `src/app.server.ts`             | `appLayer` (store, accounts, signing key), built once, and `services` (the request's session and reads), built per request.         |
+| `src/store.server.ts`           | The in-memory task store, the demo accounts and the session secret.                                                                 |
+| `src/tasks.actions.server.ts`   | The writes. Optimistic list actions are bound one by one with `ServerActions.bind`; the detail page's with `ServerActions.forPage`. |
+| `src/session.actions.server.ts` | Sign-in and sign-out, which set cookies through `SignedSession` and `ResponseHeaders`.                                              |
+| `spa/`                          | The single-page build.                                                                                                              |
 
 ### Sessions
 

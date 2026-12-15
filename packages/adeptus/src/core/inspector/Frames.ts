@@ -8,7 +8,7 @@ const capacity = 500
 
 /** One scoped observer per inspected router. Keep only published states, paired
  * with the last journal event written when each state reached the screen. */
-export const record = /*#__PURE__*/ Effect.gen(function*() {
+export const record = /*#__PURE__*/ Effect.gen(function* () {
   const { now, subscribeDrawer } = yield* ScreenState
   const writer = yield* JournalWriter
   const frames: Array<{ readonly seq: number; readonly state: State }> = []
@@ -22,18 +22,21 @@ export const record = /*#__PURE__*/ Effect.gen(function*() {
       keep(now())
       return subscribeDrawer(keep, false)
     }),
-    (unsubscribe) => Effect.sync(() => {
-      unsubscribe()
-      frames.length = 0
-    }),
+    (unsubscribe) =>
+      Effect.sync(() => {
+        unsubscribe()
+        frames.length = 0
+      }),
   )
-  const stateAt = (seq: number) => Option.map(
-    Option.orElse(Arr.findLast(frames, (frame) => frame.seq <= seq), () => Arr.head(frames)),
-    (frame) => frame.state,
-  )
-  const diffAt = (from: number, to: number) => Option.getOrElse(
-    Option.zipWith(stateAt(from), stateAt(to), diffStates),
-    () => [],
-  )
+  const stateAt = (seq: number) =>
+    Option.map(
+      Option.orElse(
+        Arr.findLast(frames, (frame) => frame.seq <= seq),
+        () => Arr.head(frames),
+      ),
+      (frame) => frame.state,
+    )
+  const diffAt = (from: number, to: number) =>
+    Option.getOrElse(Option.zipWith(stateAt(from), stateAt(to), diffStates), () => [])
   return { stateAt, diffAt }
 })

@@ -20,15 +20,20 @@ export const withFetchOptions = <A, E, R>(ctx: Pick<Fetch, "signal" | "cache">, 
     // The runtime's own `fetch` when no layer gives one, read now (as FetchHttpClient
     // does): the reference's default is the `fetch` of when it was first read.
     const send = Context.getOrUndefined(services, FetchHttpClient.Fetch) ?? globalThis.fetch
-    const transport: typeof fetch = (input, init) => send(input, {
-      ...init,
-      ...Bool.match(ctx.cache === "default" || init?.cache === "no-store", {
-        onTrue: () => ({}),
-        onFalse: () => ({ cache: ctx.cache }),
-      }),
-      signal: AbortSignal.any([ctx.signal, ...Option.toArray(Option.fromNullishOr(init?.signal))]),
-    })
-    return Effect.provideService(call, FetchHttpClient.Fetch, FetchStatus.bind(services, FetchHttpClient.Fetch, transport))
+    const transport: typeof fetch = (input, init) =>
+      send(input, {
+        ...init,
+        ...Bool.match(ctx.cache === "default" || init?.cache === "no-store", {
+          onTrue: () => ({}),
+          onFalse: () => ({ cache: ctx.cache }),
+        }),
+        signal: AbortSignal.any([ctx.signal, ...Option.toArray(Option.fromNullishOr(init?.signal))]),
+      })
+    return Effect.provideService(
+      call,
+      FetchHttpClient.Fetch,
+      FetchStatus.bind(services, FetchHttpClient.Fetch, transport),
+    )
   })
 
 /**
@@ -39,7 +44,7 @@ export const withFetchOptions = <A, E, R>(ctx: Pick<Fetch, "signal" | "cache">, 
  * @since 0.2.0
  * @category Data
  */
-export const fromHttpApi = /*#__PURE__*/ Effect.fnUntraced(function*<A, E, R>(
+export const fromHttpApi = /*#__PURE__*/ Effect.fnUntraced(function* <A, E, R>(
   ctx: Fetch,
   call: Effect.Effect<readonly [A, HttpClientResponse.HttpClientResponse], E, R>,
 ) {

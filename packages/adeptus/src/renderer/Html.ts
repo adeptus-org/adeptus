@@ -5,8 +5,22 @@
  */
 
 /** Elements that cannot contain text, children or a composed view. */
-const voidNames = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] as const
-export type VoidTag = typeof voidNames[number]
+const voidNames = [
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "source",
+  "track",
+  "wbr",
+] as const
+export type VoidTag = (typeof voidNames)[number]
 export const voidTags: ReadonlySet<string> = new Set(voidNames)
 
 /** Text between tags: `&`, `<` and `>` escaped.

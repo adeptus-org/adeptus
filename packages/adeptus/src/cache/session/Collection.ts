@@ -12,11 +12,11 @@ import { SessionInputs } from "./Inputs"
 /** How long an entry nothing uses stays, unless the cache says otherwise. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
 
-const start = /*#__PURE__*/ Effect.gen(function*() {
+const start = /*#__PURE__*/ Effect.gen(function* () {
   const { state, now, access, readers, retained, locks } = yield* SessionEntries
   const { loads, retention } = yield* SessionInputs
   const durable = yield* SessionStorage
-  const collect = Effect.gen(function*() {
+  const collect = Effect.gen(function* () {
     const at = now()
     // Where the clock stood before the checks below. They yield, so a read, a load or
     // a write may start after them: its clock is at least this one, and every touch
@@ -27,8 +27,12 @@ const start = /*#__PURE__*/ Effect.gen(function*() {
     // An entry stays while something of it is going on, it was used lately, or a
     // consumer still shows it.
     const stays = (key: string, active: ReadonlySet<string>) =>
-      readers.has(key) || busy.has(key) || loads().loading(DataKey.make(key)) ||
-      at - (access.get(key) ?? 0) < retention.idleMillis || retained(key) || active.has(key)
+      readers.has(key) ||
+      busy.has(key) ||
+      loads().loading(DataKey.make(key)) ||
+      at - (access.get(key) ?? 0) < retention.idleMillis ||
+      retained(key) ||
+      active.has(key)
     const before = yield* Ref.get(state)
     const kept = yield* Ref.updateAndGet(state, (s) => {
       const active = retainedInputs(s, retained)
@@ -48,9 +52,12 @@ const start = /*#__PURE__*/ Effect.gen(function*() {
         }),
       }
     })
-    for (const key of [...access.keys()].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key))) access.delete(key)
+    for (const key of [...access.keys()].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key)))
+      access.delete(key)
     if (!retention.forgetsStored) return
-    const forgotten = [...HashMap.keys(before.entries)].filter((key) => !HashMap.has(kept.entries, key) && !busy.has(key))
+    const forgotten = [...HashMap.keys(before.entries)].filter(
+      (key) => !HashMap.has(kept.entries, key) && !busy.has(key),
+    )
     yield* Effect.forEach(forgotten, durable.forget, { discard: true })
   })
   yield* Effect.forkIn(Effect.schedule(collect, Schedule.spaced(retention.idleMillis)), yield* Scope.Scope)

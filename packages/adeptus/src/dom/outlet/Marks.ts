@@ -42,14 +42,14 @@ const speaking = (runs: ReadonlyArray<typeof ActionRun.Type>): ReadonlyArray<rea
       Option.filter(() => run.status !== "done"),
       Option.map((source) => [source, run.status] as const),
       Option.toArray,
-    )
+    ),
   )
 
 export const make = <Rt extends AnyRoute>(
   router: Pick<Router<Rt>, "snapshot">,
   options: { readonly pendingAfter: Duration.Duration; readonly run: (effect: Effect.Effect<unknown>) => unknown },
 ): Effect.Effect<Marks<Rt>, never, Scope.Scope> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     // The element that started the navigation under way says its phase, as
     // `data-navigation` ("pending", "committing", "failed"), for its own animation:
     // CSS reads it, and a view that needs more listens with `linkState`.
@@ -75,14 +75,18 @@ export const make = <Rt extends AnyRoute>(
       pending: (element, id) => {
         if (element.getAttribute("data-navigation") === "pending" || MutableRef.get(waiting)) return
         MutableRef.set(waiting, true)
-        later(Effect.andThen(
-          Effect.sleep(options.pendingAfter),
-          Effect.sync(() => {
-            MutableRef.set(waiting, false)
-            const still = Option.exists(MutableRef.get(marked), (mark) => mark.id === id) && router.snapshot().origin?.phase === "pending"
-            if (still) element.setAttribute("data-navigation", "pending")
-          }),
-        ))
+        later(
+          Effect.andThen(
+            Effect.sleep(options.pendingAfter),
+            Effect.sync(() => {
+              MutableRef.set(waiting, false)
+              const still =
+                Option.exists(MutableRef.get(marked), (mark) => mark.id === id) &&
+                router.snapshot().origin?.phase === "pending"
+              if (still) element.setAttribute("data-navigation", "pending")
+            }),
+          ),
+        )
       },
       // Only where it was seen pending: a navigation that was quick never says so.
       committing: (element) => {
@@ -98,7 +102,11 @@ export const make = <Rt extends AnyRoute>(
     const markNavigation = (state: RouterState<Rt>) => {
       const started = Option.fromNullishOr(state.origin).pipe(
         Option.flatMap((origin) =>
-          Option.map(Option.liftPredicate(origin.source, isElement), (element) => ({ element, id: origin.id, phase: origin.phase }))
+          Option.map(Option.liftPredicate(origin.source, isElement), (element) => ({
+            element,
+            id: origin.id,
+            phase: origin.phase,
+          })),
         ),
       )
       if (Option.isNone(started)) {
@@ -108,7 +116,10 @@ export const make = <Rt extends AnyRoute>(
       const { element, id, phase } = started.value
       // Another element, or another navigation of the same one: what was said goes.
       if (Option.exists(MutableRef.get(marked), (mark) => mark.element !== element || mark.id !== id)) unmark()
-      MutableRef.update(marked, Option.orElseSome(() => ({ element, id })))
+      MutableRef.update(
+        marked,
+        Option.orElseSome(() => ({ element, id })),
+      )
       sayPhase[phase](element, id)
     }
 
@@ -127,7 +138,7 @@ export const make = <Rt extends AnyRoute>(
     }
 
     /** The state as the router's schema has it: a run of any route. */
-    const runsOf = (state: RouterState<Rt>): typeof RouterStateSchema.Type["runs"] => state.runs
+    const runsOf = (state: RouterState<Rt>): (typeof RouterStateSchema.Type)["runs"] => state.runs
 
     return {
       follow: (state) => {

@@ -10,7 +10,18 @@ import { transitions } from "./transitions"
 import { interfaces } from "./interfaces"
 import { production } from "./production"
 import { examples } from "./examples"
-import { agents, auth, comparison, deployTargets, extending, performance, security, troubleshooting, versioning, vitePlugin } from "./guides"
+import {
+  agents,
+  auth,
+  comparison,
+  deployTargets,
+  extending,
+  performance,
+  security,
+  troubleshooting,
+  versioning,
+  vitePlugin,
+} from "./guides"
 import type { Article } from "./article-model"
 
 export type { Article } from "./article-model"
@@ -57,13 +68,22 @@ npm install -D @adeptus/devtools @adeptus/ui`,
         table: {
           headers: ["Export", "What it does"],
           rows: [
-            ["`Route.define`", "Declare a route with optional `params`, `search`, `query`, `load`, `resources`, `guard`, and `provides`."],
+            [
+              "`Route.define`",
+              "Declare a route with optional `params`, `search`, `query`, `load`, `resources`, `guard`, and `provides`.",
+            ],
             ["`Route.tree`", "Attach routes and layouts to URL paths and get typed `match` and `href` helpers."],
             ["`Router.Service`", "Wrap a route tree in a typed Effect service tag."],
-            ["`Query.define`", "Define a reusable, schema-checked read with optional `staleTime`, `whenStale`, and `tags`."],
+            [
+              "`Query.define`",
+              "Define a reusable, schema-checked read with optional `staleTime`, `whenStale`, and `tags`.",
+            ],
             ["`Route.query`", "Connect a query and its arguments to a route's primary data or streamed resources."],
             ["`Session.anonymous`", "Default session identity layer for public apps."],
-            ["`Journal`, `Inspector`, `Replay`", "Record structured router events, scrub time-travel snapshots, inject chaos rules, and export Vitest tests (`Replay.toVitest`)."],
+            [
+              "`Journal`, `Inspector`, `Replay`",
+              "Record structured router events, scrub time-travel snapshots, inject chaos rules, and export Vitest tests (`Replay.toVitest`).",
+            ],
           ],
         },
         file: "@adeptus/core",
@@ -77,17 +97,44 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
         table: {
           headers: ["Export", "What it does"],
           rows: [
-            ["`Page.define` / `App.define`", "Declare a page with its path, data, metadata, and view, then group pages into an app."],
-            ["`App.layout` / `ui.outlet()`", "Share a view across child pages and choose where to draw the active child."],
+            [
+              "`Page.define` / `App.define`",
+              "Declare a page with its path, data, metadata, and view, then group pages into an app.",
+            ],
+            [
+              "`App.layout` / `ui.outlet()`",
+              "Share a view across child pages and choose where to draw the active child.",
+            ],
             ["`page.intent`", "Build a submit button's attributes from an action name declared on this page."],
-            ["`WebRouter.define`", "Connect a router service to one page entry per route ID plus app-wide fallback screens."],
-            ["`Page.template`", "Render a route's ready view with typed `page.data`, `page.params`, `page.search`, and `page.resources`."],
+            [
+              "`WebRouter.define`",
+              "Connect a router service to one page entry per route ID plus app-wide fallback screens.",
+            ],
+            [
+              "`Page.template`",
+              "Render a route's ready view with typed `page.data`, `page.params`, `page.search`, and `page.resources`.",
+            ],
             ["`Page.component`", "Define a component with local `state`, service `uses`, and reactive `follows`."],
-            ["`Page.ref` / `Page.elementResource`", "Attach Effect-scoped DOM behaviors and imperative third-party widget lifecycles in the browser."],
-            ["`Page.screen` / `Page.lazy` / `Page.head`", "Fallback screens, code-split view modules, and composable document `<head>` metadata."],
-            ["`Motion`", "View Transition presets (`fadeIn`, `fadeOut`, `slideIn`, `slideOut`, `named`) with automatic outlet scoping."],
-            ["`Navigator` / `RouterStatus`", "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page`, `status.action(page, intent)` and `status.form(contract)`."],
-            ["`start` / `WebRouter.layer`", "Mount the app into a root element with Promises (`start`) or compose it into an Effect app (`WebRouter.layer`)."],
+            [
+              "`Page.ref` / `Page.elementResource`",
+              "Attach Effect-scoped DOM behaviors and imperative third-party widget lifecycles in the browser.",
+            ],
+            [
+              "`Page.screen` / `Page.lazy` / `Page.head`",
+              "Fallback screens, code-split view modules, and composable document `<head>` metadata.",
+            ],
+            [
+              "`Motion`",
+              "View Transition presets (`fadeIn`, `fadeOut`, `slideIn`, `slideOut`, `named`) with automatic outlet scoping.",
+            ],
+            [
+              "`Navigator` / `RouterStatus`",
+              "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page`, `status.action(page, intent)` and `status.form(contract)`.",
+            ],
+            [
+              "`start` / `WebRouter.layer`",
+              "Mount the app into a root element with Promises (`start`) or compose it into an Effect app (`WebRouter.layer`).",
+            ],
           ],
         },
         file: "@adeptus/core/web",
@@ -98,7 +145,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
         subsection: true,
         title: "Document metadata",
         body: "The [starter](/docs/quick-start) passes `head` directly to `Page.define`. In a `WebRouter.define` view table, put `head` next to `views` and use `Page.head` to access the same loaded data and decoded URL parameters. Layout and page metadata merge from the outside in. This version adds a description to the detail page.",
-        file: "WebRouter.define · pages[\"/trails/:name\"]",
+        file: 'WebRouter.define · pages["/trails/:name"]',
         code: `"/trails/:name": {
   views: { ready: detail },
   head: Page.head(trail, ({ data }) => ({
@@ -122,9 +169,18 @@ import { Session } from "@adeptus/core"`,
         table: {
           headers: ["Export", "What it does"],
           rows: [
-            ["`ServerRouter.handler`", "Turn a `WebRouter` app into an Effect that handles a Web `Request` and streams HTML."],
-            ["`DocumentShell.layer`", "Validate and provide an HTML shell with `<!--router-view-->` and `<!--router-tail-->`."],
-            ["`ServerActions.bind`", "Connect a page's named form to a typed server writer. Pass the contract explicitly for custom client actions."],
+            [
+              "`ServerRouter.handler`",
+              "Turn a `WebRouter` app into an Effect that handles a Web `Request` and streams HTML.",
+            ],
+            [
+              "`DocumentShell.layer`",
+              "Validate and provide an HTML shell with `<!--router-view-->` and `<!--router-tail-->`.",
+            ],
+            [
+              "`ServerActions.bind`",
+              "Connect a page's named form to a typed server writer. Pass the contract explicitly for custom client actions.",
+            ],
             ["`ServerActions.handler`", "Dispatch incoming `POST` form requests to your bound server writers."],
             ["`queryRoute`", "Expose a `Query.endpoint` on Effect's `HttpRouter` for browser navigations."],
             ["`mount`", "Export `handleRequest` and `dispose` beside your server `render` function."],

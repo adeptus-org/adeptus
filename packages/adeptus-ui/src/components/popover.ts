@@ -1,5 +1,12 @@
 import { popover, type PopoverOptions as SdkPopoverOptions } from "@ui-sdk/core/popover"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Popover.make` returns. Parts take it, or a `Popover.local` handle, as their

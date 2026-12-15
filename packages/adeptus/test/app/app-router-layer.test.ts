@@ -20,11 +20,13 @@ it("an App.define app's router has a Layer of its own, for tests that navigate i
   const services = app.router.layer.pipe(
     Layer.provide(Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)),
   )
-  const screen = await Effect.runPromise(Effect.gen(function*() {
-    const router = yield* app.router
-    yield* router.navigate(app.href(trail, { name: "calima" }))
-    return (yield* router.state).screen
-  }).pipe(Effect.provide(services)))
+  const screen = await Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* app.router
+      yield* router.navigate(app.href(trail, { name: "calima" }))
+      return (yield* router.state).screen
+    }).pipe(Effect.provide(services)),
+  )
   expect(screen._tag).toBe("Ready")
   expect(screen._tag === "Ready" && screen.href).toBe("/trails/calima")
   expect(screen._tag === "Ready" && screen.data).toBe("CALIMA")

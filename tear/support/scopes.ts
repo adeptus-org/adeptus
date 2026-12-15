@@ -14,39 +14,49 @@ export interface Drawers {
 
 export const drawers = (): Drawers => ({ built: [], released: [] })
 
-export const scopesTree = (counted: Drawers) => (held: ReturnType<typeof holder>): AnyTree => {
-  let next = 0
-  const drawer = (shop: string) => Layer.effect(
-    Drawer,
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const one = { id: ++next, shop }
-        counted.built.push(one)
-        return one
-      }),
-      (one) => Effect.sync(() => void counted.released.push(one.id)),
-    ),
-  )
-  const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-  const shop = Route.define({
-    id: "shop",
-    params: Schema.Struct({ s: Schema.String }),
-    load: () => Effect.void,
-    provides: ({ params }) => drawer(params.s),
-  })
-  const pageOf = (id: string) =>
-    Route.define({
-      id,
+export const scopesTree =
+  (counted: Drawers) =>
+  (held: ReturnType<typeof holder>): AnyTree => {
+    let next = 0
+    const drawer = (shop: string) =>
+      Layer.effect(
+        Drawer,
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const one = { id: ++next, shop }
+            counted.built.push(one)
+            return one
+          }),
+          (one) => Effect.sync(() => void counted.released.push(one.id)),
+        ),
+      )
+    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+    const shop = Route.define({
+      id: "shop",
       params: Schema.Struct({ s: Schema.String }),
-      load: () => Effect.flatMap(Drawer, (d) => Effect.as(held(`${id} with drawer ${d.id}`), d.id)),
+      load: () => Effect.void,
+      provides: ({ params }) => drawer(params.s),
     })
-  const moved = Route.define({
-    id: "moved",
-    load: () => Effect.andThen(held("moved"), Route.redirect("/shop/x/a")),
-  })
-  return Route.tree([
-    { path: "/", route: home },
-    { path: "/moved", route: moved },
-    { path: "/shop/:s", layout: shop, children: [{ path: "a", route: pageOf("a") }, { path: "b", route: pageOf("b") }] },
-  ]) as unknown as AnyTree
-}
+    const pageOf = (id: string) =>
+      Route.define({
+        id,
+        params: Schema.Struct({ s: Schema.String }),
+        load: () => Effect.flatMap(Drawer, (d) => Effect.as(held(`${id} with drawer ${d.id}`), d.id)),
+      })
+    const moved = Route.define({
+      id: "moved",
+      load: () => Effect.andThen(held("moved"), Route.redirect("/shop/x/a")),
+    })
+    return Route.tree([
+      { path: "/", route: home },
+      { path: "/moved", route: moved },
+      {
+        path: "/shop/:s",
+        layout: shop,
+        children: [
+          { path: "a", route: pageOf("a") },
+          { path: "b", route: pageOf("b") },
+        ],
+      },
+    ]) as unknown as AnyTree
+  }

@@ -44,9 +44,10 @@ export function client<const Q extends ReadonlyArray<ClientEndpoint<never>>>(
 ): Layer.Layer<Layer.Success<ReturnType<Q[number][typeof clientLayer]>>>
 export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
   const names = new Set<string>()
-  const layers = endpoints.map(endpoint => {
+  const layers = endpoints.map((endpoint) => {
     const { name } = endpoint.query.definition
-    if (names.has(name)) throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: name })
+    if (names.has(name))
+      throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: name })
     names.add(name)
     // Untyped callers (the generated browser entry) can pass a Query.define endpoint.
     if (!Predicate.isFunction(endpoint[clientLayer])) {
@@ -65,10 +66,11 @@ export function client(endpoints: ReadonlyArray<ClientEndpoint<never>>) {
  * @since 0.2.0
  * @category Data
  */
-export class TransportError extends /*#__PURE__*/ Schema.TaggedError<TransportError>()("QueryTransportError", {
-  path: Schema.String,
-  message: Schema.String,
-}) {}
+export class TransportError
+  extends /*#__PURE__*/ Schema.TaggedError<TransportError>()("QueryTransportError", {
+    path: Schema.String,
+    message: Schema.String,
+  }) {}
 
 interface Options<E> {
   readonly path: `/${string}`
@@ -123,29 +125,44 @@ export function endpoint<Args, A, E, Acquire, Run>(
 ): Endpoint<Args, A, E, Acquire, Run> & Bindable<E, Acquire | Run>
 // The overloads take a path alone only for a query whose error includes TransportError.
 export function endpoint<Args, A, E, Acquire, Run>(
-  query: Source<Args, A, E | TransportError, Acquire, Run> & { readonly toLayer?: ToLayer<Args, A, E | TransportError, Acquire> },
+  query: Source<Args, A, E | TransportError, Acquire, Run> & {
+    readonly toLayer?: ToLayer<Args, A, E | TransportError, Acquire>
+  },
   options: Options<E> | PathOnly,
 ) {
   const { path } = options
-  const onTransportError = (cause: unknown): E | TransportError => "onTransportError" in options
-    ? options.onTransportError(cause)
-    : new TransportError({ path, message: `The query endpoint ${path} could not be read: ${String(cause)}` })
+  const onTransportError = (cause: unknown): E | TransportError =>
+    "onTransportError" in options
+      ? options.onTransportError(cause)
+      : new TransportError({ path, message: `The query endpoint ${path} could not be read: ${String(cause)}` })
   // Query arguments travel in the search string. Never register a dynamic
   // pattern or a wildcard with the HTTP router for one of these static paths.
   const url = URL.parse(path, "https://app.invalid")
   Match.value(path).pipe(
-    Match.when((p) => !p.startsWith("/") || url?.origin !== "https://app.invalid" || url.pathname !== p,
-      () => { throw new InvalidDeclaration({ api: "Query.endpoint", reason: "path-not-same-origin", subject: path }) }),
-    Match.when((p) => /[:*]/.test(p),
-      () => { throw new InvalidDeclaration({ api: "Query.endpoint", reason: "path-not-static", subject: path }) }),
-    Match.when(() => [query.args, query.success, query.error].some(holdsRedacted),
-      () => { throw new InvalidDeclaration({ api: "Query.endpoint", reason: "redacted-schema", subject: path }) }),
+    Match.when(
+      (p) => !p.startsWith("/") || url?.origin !== "https://app.invalid" || url.pathname !== p,
+      () => {
+        throw new InvalidDeclaration({ api: "Query.endpoint", reason: "path-not-same-origin", subject: path })
+      },
+    ),
+    Match.when(
+      (p) => /[:*]/.test(p),
+      () => {
+        throw new InvalidDeclaration({ api: "Query.endpoint", reason: "path-not-static", subject: path })
+      },
+    ),
+    Match.when(
+      () => [query.args, query.success, query.error].some(holdsRedacted),
+      () => {
+        throw new InvalidDeclaration({ api: "Query.endpoint", reason: "redacted-schema", subject: path })
+      },
+    ),
     Match.orElse(() => undefined),
   )
   const argsJson = Schema.fromJsonString(Schema.toCodecJson(query.args))
   const successJson = Schema.fromJsonString(Schema.toCodecJson(query.success))
   const errorJson = Schema.fromJsonString(Schema.toCodecJson(query.error))
-  const fetcher: Fetcher<Args, A, E | TransportError> = Effect.fnUntraced(function*(args, ctx) {
+  const fetcher: Fetcher<Args, A, E | TransportError> = Effect.fnUntraced(function* (args, ctx) {
     const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
     const url = path + "?" + new URLSearchParams({ args: encoded })
     const send = FetchStatus.observe(yield* Effect.context<never>(), fetch)
@@ -153,25 +170,39 @@ export function endpoint<Args, A, E, Acquire, Run>(
     const { response, body } = yield* Effect.tryPromise({
       try: async (signal) => {
         const response = await send(url, {
-          headers: { accept: "application/json" }, method: "GET", mode: "same-origin",
-          credentials: "same-origin", redirect: "error", cache: ctx.cache, signal: AbortSignal.any([ctx.signal, signal]),
+          headers: { accept: "application/json" },
+          method: "GET",
+          mode: "same-origin",
+          credentials: "same-origin",
+          redirect: "error",
+          cache: ctx.cache,
+          signal: AbortSignal.any([ctx.signal, signal]),
         })
         return { response, body: await response.text() }
       },
       catch: onTransportError,
     })
     return yield* Bool.match(response.ok, {
-      onFalse: () => Schema.decodeUnknownEffect(errorJson)(body).pipe(
-        Effect.mapError(onTransportError), Effect.flatMap(Effect.fail)),
-      onTrue: () => Schema.decodeUnknownEffect(successJson)(body).pipe(
-        Effect.tap(() => restrictLifetime(response.headers, started)),
-        Effect.mapError(onTransportError)),
+      onFalse: () =>
+        Schema.decodeUnknownEffect(errorJson)(body).pipe(
+          Effect.mapError(onTransportError),
+          Effect.flatMap(Effect.fail),
+        ),
+      onTrue: () =>
+        Schema.decodeUnknownEffect(successJson)(body).pipe(
+          Effect.tap(() => restrictLifetime(response.headers, started)),
+          Effect.mapError(onTransportError),
+        ),
     })
   })
   const toLayer = query.toLayer
-  const binding = { path, query, [bindQuery]: bind => bind(query) } satisfies Bindable<E | TransportError, Acquire | Run>
+  const binding = { path, query, [bindQuery]: (bind) => bind(query) } satisfies Bindable<
+    E | TransportError,
+    Acquire | Run
+  >
   return {
-    ...binding, fetch: fetcher,
+    ...binding,
+    fetch: fetcher,
     ...(toLayer && { [clientLayer]: () => toLayer(fetcher) }),
   }
 }

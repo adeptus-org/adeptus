@@ -1,4 +1,19 @@
-import { Context, Duration, Effect, Exit, Fiber, Layer, Match, MutableHashSet, MutableRef, Option, Predicate, Schema, Scope, Stream } from "effect"
+import {
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Match,
+  MutableHashSet,
+  MutableRef,
+  Option,
+  Predicate,
+  Schema,
+  Scope,
+  Stream,
+} from "effect"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
 import { none as CacheNone } from "../core/cache/Cache"
@@ -30,7 +45,9 @@ export type { HandlerOptions } from "./HandlerOptions"
 
 // CSP accepts standard and URL-safe base64. Validate middleware input before putting
 // it into both an HTML attribute and an HTTP header.
-const decodeNonce = /*#__PURE__*/ Schema.decodeUnknownSync(/*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^[A-Za-z0-9+/_-]+={0,2}$/u)))
+const decodeNonce = /*#__PURE__*/ Schema.decodeUnknownSync(
+  /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Schema.isPattern(/^[A-Za-z0-9+/_-]+={0,2}$/u)),
+)
 
 function nonceFor(option: boolean | ((request: Request) => string) | undefined, request: Request) {
   if (Predicate.isFunction(option)) return decodeNonce(option(request))
@@ -79,8 +96,10 @@ interface Direct {
   readonly _tag: "Direct"
   readonly response: Response
 }
-type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
-  Omit<HandlerOptions<Routes, CE, CR>, "actions"> & { readonly actions?: B }
+type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> = Omit<
+  HandlerOptions<Routes, CE, CR>,
+  "actions"
+> & { readonly actions?: B }
 
 /**
  * A request handler that renders a route's first screen on the server: `(request) =>
@@ -119,165 +138,295 @@ type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> =
  * @since 0.1.0
  * @category Server
  */
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE = never, CR = never, const B extends Bindings = readonly []>(
+export function handler<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  Out,
+  E,
+  In,
+  CE = never,
+  CR = never,
+  const B extends Bindings = readonly [],
+>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & {
     /** Acquired per request and released after the entire response body, including streamed queries. */
     readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   },
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | ActionNeeds<Routes, B[number]> | SessionIdentity | ViewRenderer | DocumentShell, Out | Built> | Exclude<In, Built> | Exclude<CR, Loads>>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, CE = never, CR = never, const B extends Bindings = readonly []>(
+): (
+  request: Request,
+) => Effect.Effect<
+  Response,
+  never,
+  | Exclude<Reads | PR | ActionNeeds<Routes, B[number]> | SessionIdentity | ViewRenderer | DocumentShell, Out | Built>
+  | Exclude<In, Built>
+  | Exclude<CR, Loads>
+>
+export function handler<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  CE = never,
+  CR = never,
+  const B extends Bindings = readonly [],
+>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B>,
-): (request: Request) => Effect.Effect<Response, never, Exclude<Reads | PR | ActionNeeds<Routes, B[number]>, Built> | SessionIdentity | Exclude<CR, Loads> | DocumentShell | ViewRenderer>
-export function handler<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, B extends Bindings>(
+): (
+  request: Request,
+) => Effect.Effect<
+  Response,
+  never,
+  | Exclude<Reads | PR | ActionNeeds<Routes, B[number]>, Built>
+  | SessionIdentity
+  | Exclude<CR, Loads>
+  | DocumentShell
+  | ViewRenderer
+>
+export function handler<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  Out,
+  E,
+  In,
+  CE,
+  CR,
+  B extends Bindings,
+>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In> },
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & {
+    readonly requestLayer?: (request: Request) => Layer.Layer<Out, E, In>
+  },
 ) {
   const routes = requestHandlers(app, { ...options, requestLayer: options.requestLayer ?? (() => Layer.empty) })
-  return (request: Request) => routes.action(request, Effect.asSome(Effect.service(DocumentShell))) ?? routes.document(request)
+  return (request: Request) =>
+    routes.action(request, Effect.asSome(Effect.service(DocumentShell))) ?? routes.document(request)
 }
 
 /** Documents, forms and HTTP reads share the request's acquisition, cancellation
  * and teardown. Only a document needs a shell or has a streaming lifetime. */
-export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, Out, E, In, CE, CR, B extends Bindings>(
+export function requestHandlers<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  Out,
+  E,
+  In,
+  CE,
+  CR,
+  B extends Bindings,
+>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & { readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In> },
+  options: OptionsFor<Routes | AsLayout<Layouts>, CE, CR, B> & {
+    readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
+  },
 ) {
   // What this handler has said once of the queries that hold a `Schema.Redacted`.
   const told = MutableHashSet.empty<string>()
   const appMemoMap = options.appMemoMap ?? Layer.makeMemoMapUnsafe()
   // Validate the tree once, before even a document-only request can run guards.
-  const dispatch = dispatcher(app.tree, options.actions ?? [], { maxFormBytes: options.maxFormBytes ?? DEFAULT_MAX_FORM_BYTES })
-  const run = Effect.fnUntraced(function*<R>(
-    request: Request,
-    document: boolean,
-    respondTo: (scope: Scope.Scope, reusable: Effect.Effect<boolean>, nonce?: string) => Effect.Effect<Reply | Direct, unknown, R>,
-  ) {
-    // A form's answer can be a document too: the page it was posted from, drawn again.
-    const nonce = nonceFor(options.scriptNonce, request)
-    const lifecycle = yield* RequestLifecycle.make
-    const { scope, routerScope, drain, close } = lifecycle
-    // What the app adds to this response: its cookies and headers.
-    const appHeaders = yield* collectHeaders
-    const privateRead = MutableRef.make(false)
-    // A reusable document needs its emission time in the payload. Both the
-    // encoder and the final response consult the same per-request headers.
-    const declared = yield* Effect.cached(Effect.sync(() => new Headers(options.headers?.(request, nonce))))
-    const reusable = Effect.map(declared, headers =>
-      !MutableRef.get(privateRead) && !directivesOf(headers.get("cache-control") ?? PRIVATE["cache-control"]).has("no-store"))
-    const prepare = Effect.gen(function*() {
-      // A child of the application's MemoMap: a request reuses what the application
-      // built once, and what it builds itself is its own. Its cache and loads are
-      // never looked up in the parent, so no request can see another's store.
-      const requestCache = options.cache ?? CacheNone
-      const memo = Layer.forkMemoMapUnsafe(appMemoMap, { fresh: [requestCache, LoadsLayer] })
-      // The request's cache: one that keeps nothing unless the handler says otherwise,
-      // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
-      const cache = Store.ports(requestCache)
-      const privateLayers = Layer.mergeAll(Memory.layerMemory(request.url), Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)))
-      // The request's own store and history, built first: what its `requestLayer` is
-      // built over, and so released last, after the services it gave.
-      const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
-      const store = Context.get(local, Loads)
-      lifecycle.setEndLoads(store.interruptLoads)
-      const reply = respondTo(routerScope, reusable, nonce)
-      const services = yield* stage("services", Effect.suspend(() =>
-        Layer.buildWithMemoMap(options.requestLayer(request), memo, scope))).pipe(
-        Effect.provide(local),
-        // Released after the branch Layers, and after the loads their finalizers
-        // started and did not wait for: those use these services too.
-        Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
+  const dispatch = dispatcher(app.tree, options.actions ?? [], {
+    maxFormBytes: options.maxFormBytes ?? DEFAULT_MAX_FORM_BYTES,
+  })
+  const run = Effect.fnUntraced(
+    function* <R>(
+      request: Request,
+      document: boolean,
+      respondTo: (
+        scope: Scope.Scope,
+        reusable: Effect.Effect<boolean>,
+        nonce?: string,
+      ) => Effect.Effect<Reply | Direct, unknown, R>,
+    ) {
+      // A form's answer can be a document too: the page it was posted from, drawn again.
+      const nonce = nonceFor(options.scriptNonce, request)
+      const lifecycle = yield* RequestLifecycle.make
+      const { scope, routerScope, drain, close } = lifecycle
+      // What the app adds to this response: its cookies and headers.
+      const appHeaders = yield* collectHeaders
+      const privateRead = MutableRef.make(false)
+      // A reusable document needs its emission time in the payload. Both the
+      // encoder and the final response consult the same per-request headers.
+      const declared = yield* Effect.cached(Effect.sync(() => new Headers(options.headers?.(request, nonce))))
+      const reusable = Effect.map(
+        declared,
+        (headers) =>
+          !MutableRef.get(privateRead) &&
+          !directivesOf(headers.get("cache-control") ?? PRIVATE["cache-control"]).has("no-store"),
       )
-      return yield* Effect.provide(reply, Context.merge(services, local))
-    }).pipe(
-      Effect.provideService(NoStoreSeen, Option.some(privateRead)),
-      Effect.provideService(ResponseHeaders, appHeaders.service),
-      Effect.provideService(Scope.Scope, scope),
-      Effect.provideService(CurrentRequest, Option.some(request)),
-    )
+      const prepare = Effect.gen(function* () {
+        // A child of the application's MemoMap: a request reuses what the application
+        // built once, and what it builds itself is its own. Its cache and loads are
+        // never looked up in the parent, so no request can see another's store.
+        const requestCache = options.cache ?? CacheNone
+        const memo = Layer.forkMemoMapUnsafe(appMemoMap, { fresh: [requestCache, LoadsLayer] })
+        // The request's cache: one that keeps nothing unless the handler says otherwise,
+        // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
+        const cache = Store.ports(requestCache)
+        const privateLayers = Layer.mergeAll(
+          Memory.layerMemory(request.url),
+          Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(cache)),
+        )
+        // The request's own store and history, built first: what its `requestLayer` is
+        // built over, and so released last, after the services it gave.
+        const local = yield* Layer.buildWithMemoMap(privateLayers, memo, scope)
+        const store = Context.get(local, Loads)
+        lifecycle.setEndLoads(store.interruptLoads)
+        const reply = respondTo(routerScope, reusable, nonce)
+        const services = yield* stage(
+          "services",
+          Effect.suspend(() => Layer.buildWithMemoMap(options.requestLayer(request), memo, scope)),
+        ).pipe(
+          Effect.provide(local),
+          // Released after the branch Layers, and after the loads their finalizers
+          // started and did not wait for: those use these services too.
+          Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
+        )
+        return yield* Effect.provide(reply, Context.merge(services, local))
+      }).pipe(
+        Effect.provideService(NoStoreSeen, Option.some(privateRead)),
+        Effect.provideService(ResponseHeaders, appHeaders.service),
+        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(CurrentRequest, Option.some(request)),
+      )
 
-    // Keep cleanup outside the mask so a pending interruption during response setup
-    // still closes the scope before the handler hands the response to its caller.
-    return yield* Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
-      yield* Effect.when(Effect.interrupt, Effect.sync(() => request.signal.aborted))
-      // A Layer can be lending its services to a store-owned load. Keep a handle to
-      // preparation so either interruption can stop the reader and its load together.
-      const preparation = yield* Effect.forkChild(prepare)
-      const stop = Effect.all([
-        Effect.exit(Fiber.interrupt(preparation)),
-        Effect.exit(drain),
-      ], { concurrency: "unbounded" }).pipe(Effect.flatMap(Exit.asVoidAll))
-      // A document's first screen has a deadline: a blocking loader cannot hold the
-      // connection and its services forever. A form or a query runs to its end.
-      const settled = document
-        ? Effect.timeoutOption(Fiber.join(preparation), options.firstScreenTimeout ?? DEFAULT_FIRST_SCREEN_TIMEOUT)
-        : Effect.asSome(Fiber.join(preparation))
-      const outcome = yield* restore(Effect.raceFirst(
-        settled,
-        Effect.andThen(aborted(request.signal), Effect.interrupt),
-      )).pipe(Effect.onInterrupt(() => stop))
-      if (Option.isNone(outcome)) {
-        yield* stop
-        yield* Effect.logWarning(`The first screen of ${new URL(request.url).pathname} was not ready in time; the request was answered 504 and its loads were interrupted.`)
-        return yield* Effect.as(close(Exit.void), new Response("Gateway Timeout", {
-          status: 504, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
-        }))
-      }
-      const reply = outcome.value
-      if (reply._tag === "Direct") {
-        yield* appHeaders.writeTo(reply.response.headers)
-        return yield* Effect.as(stage("release", close(Exit.void)), reply.response)
-      }
-      const said = yield* declared
-      if (nonce !== undefined && !said.has("content-security-policy")) {
-        said.set("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`)
-      }
-      // The app's own headers and cookies go last. A document that sets a cookie is
-      // its reader's alone: private, no-store.
-      const sent = (headers: Headers) => Effect.gen(function*() {
-        const out = (yield* appHeaders.setsCookies) ? privately(headers) : new Headers(headers)
-        yield* appHeaders.writeTo(out)
-        return out
-      })
-      // A document nobody may keep goes so, whatever the app's headers say of it.
-      const kept =(personal: Option.Option<Personal>) =>
-        Option.match(Option.orElse(personal, () => Option.as(Option.liftPredicate(MutableRef.get(privateRead), Boolean),
-          { routeId: null, reason: "a no-store read" as const })), {
-          onNone: () => Effect.succeed(said),
-          onSome: ({ routeId, reason }) =>
-            Effect.as(
-              Effect.when(
-                Effect.logWarning(`The document of ${new URL(request.url).pathname} (route ${routeId ?? "none"}) was drawn with ${reason}: it goes private, no-store, not ${said.get("cache-control")} as its headers asked.`),
-                Effect.sync(() => said.has("cache-control") && said.get("cache-control") !== PRIVATE["cache-control"]),
-              ),
-              privately(said),
-            ),
-        }).pipe(Effect.flatMap(sent))
-      return yield* Match.value(reply).pipe(
-        Match.tag("Done", ({ response, personal }) =>
-          Effect.flatMap(kept(personal), (headers) => Effect.as(close(Exit.void), headed(response, withDefaults(headers, { ...PRIVATE, ...DOCUMENT }))))),
-        Match.tag("Streamed", (streamed) => Effect.gen(function*() {
-          const headers = yield* kept(streamed.personal)
-          const body = Stream.make(streamed.first).pipe(
-            Stream.concat(streamed.late),
-            Stream.concat(Stream.make(streamed.last)),
-            Stream.encodeText,
-            Stream.onExit(close),
+      // Keep cleanup outside the mask so a pending interruption during response setup
+      // still closes the scope before the handler hands the response to its caller.
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          yield* Effect.when(
+            Effect.interrupt,
+            Effect.sync(() => request.signal.aborted),
           )
-          const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), { signal: request.signal })
-          const lifetime = Duration.times(Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT), 2)
-          yield* lifecycle.armBackstop(lifetime)
-          return new Response(readable, { status: streamed.status, headers: withDefaults(headers, { ...PRIVATE, ...HTML, ...DOCUMENT }) })
-        })),
-        Match.exhaustive,
-      )
-    })).pipe(Effect.onError((cause) => stage("release", close(Exit.failCause(cause)))))
-  }, Effect.catchCause(unlessInterrupted((cause) =>
-    Effect.as(
-      Effect.logError("The server could not render the page.", cause),
-      new Response("Internal Server Error", { status: 500, headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" } }),
-    ))))
+          // A Layer can be lending its services to a store-owned load. Keep a handle to
+          // preparation so either interruption can stop the reader and its load together.
+          const preparation = yield* Effect.forkChild(prepare)
+          const stop = Effect.all([Effect.exit(Fiber.interrupt(preparation)), Effect.exit(drain)], {
+            concurrency: "unbounded",
+          }).pipe(Effect.flatMap(Exit.asVoidAll))
+          // A document's first screen has a deadline: a blocking loader cannot hold the
+          // connection and its services forever. A form or a query runs to its end.
+          const settled = document
+            ? Effect.timeoutOption(Fiber.join(preparation), options.firstScreenTimeout ?? DEFAULT_FIRST_SCREEN_TIMEOUT)
+            : Effect.asSome(Fiber.join(preparation))
+          const outcome = yield* restore(
+            Effect.raceFirst(settled, Effect.andThen(aborted(request.signal), Effect.interrupt)),
+          ).pipe(Effect.onInterrupt(() => stop))
+          if (Option.isNone(outcome)) {
+            yield* stop
+            yield* Effect.logWarning(
+              `The first screen of ${new URL(request.url).pathname} was not ready in time; the request was answered 504 and its loads were interrupted.`,
+            )
+            return yield* Effect.as(
+              close(Exit.void),
+              new Response("Gateway Timeout", {
+                status: 504,
+                headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
+              }),
+            )
+          }
+          const reply = outcome.value
+          if (reply._tag === "Direct") {
+            yield* appHeaders.writeTo(reply.response.headers)
+            return yield* Effect.as(stage("release", close(Exit.void)), reply.response)
+          }
+          const said = yield* declared
+          if (nonce !== undefined && !said.has("content-security-policy")) {
+            said.set("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`)
+          }
+          // The app's own headers and cookies go last. A document that sets a cookie is
+          // its reader's alone: private, no-store.
+          const sent = (headers: Headers) =>
+            Effect.gen(function* () {
+              const out = (yield* appHeaders.setsCookies) ? privately(headers) : new Headers(headers)
+              yield* appHeaders.writeTo(out)
+              return out
+            })
+          // A document nobody may keep goes so, whatever the app's headers say of it.
+          const kept = (personal: Option.Option<Personal>) =>
+            Option.match(
+              Option.orElse(personal, () =>
+                Option.as(Option.liftPredicate(MutableRef.get(privateRead), Boolean), {
+                  routeId: null,
+                  reason: "a no-store read" as const,
+                }),
+              ),
+              {
+                onNone: () => Effect.succeed(said),
+                onSome: ({ routeId, reason }) =>
+                  Effect.as(
+                    Effect.when(
+                      Effect.logWarning(
+                        `The document of ${new URL(request.url).pathname} (route ${routeId ?? "none"}) was drawn with ${reason}: it goes private, no-store, not ${said.get("cache-control")} as its headers asked.`,
+                      ),
+                      Effect.sync(
+                        () => said.has("cache-control") && said.get("cache-control") !== PRIVATE["cache-control"],
+                      ),
+                    ),
+                    privately(said),
+                  ),
+              },
+            ).pipe(Effect.flatMap(sent))
+          return yield* Match.value(reply).pipe(
+            Match.tag("Done", ({ response, personal }) =>
+              Effect.flatMap(kept(personal), (headers) =>
+                Effect.as(close(Exit.void), headed(response, withDefaults(headers, { ...PRIVATE, ...DOCUMENT }))),
+              ),
+            ),
+            Match.tag("Streamed", (streamed) =>
+              Effect.gen(function* () {
+                const headers = yield* kept(streamed.personal)
+                const body = Stream.make(streamed.first).pipe(
+                  Stream.concat(streamed.late),
+                  Stream.concat(Stream.make(streamed.last)),
+                  Stream.encodeText,
+                  Stream.onExit(close),
+                )
+                const readable = Stream.toReadableStreamWith(body, yield* Effect.context<never>(), {
+                  signal: request.signal,
+                })
+                const lifetime = Duration.times(
+                  Duration.fromInputUnsafe(options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT),
+                  2,
+                )
+                yield* lifecycle.armBackstop(lifetime)
+                return new Response(readable, {
+                  status: streamed.status,
+                  headers: withDefaults(headers, { ...PRIVATE, ...HTML, ...DOCUMENT }),
+                })
+              }),
+            ),
+            Match.exhaustive,
+          )
+        }),
+      ).pipe(Effect.onError((cause) => stage("release", close(Exit.failCause(cause)))))
+    },
+    Effect.catchCause(
+      unlessInterrupted((cause) =>
+        Effect.as(
+          Effect.logError("The server could not render the page.", cause),
+          new Response("Internal Server Error", {
+            status: 500,
+            headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
+          }),
+        ),
+      ),
+    ),
+  )
 
   const asDirect = (response: Response): Reply | Direct => ({ _tag: "Direct", response })
   const direct = <R>(request: Request, response: Effect.Effect<Response, unknown, R>) =>
@@ -289,24 +438,42 @@ export function requestHandlers<Routes extends AnyRoute, Services, Reads, PR, La
      * (`RouterStatus.action`), or with its form page when there is no shell. */
     action: <SR>(request: Request, shell: Effect.Effect<Option.Option<Shell.Shell>, never, SR>) => {
       if (!options.actions?.length || request.method === "GET" || request.method === "HEAD") return undefined
-      const answered = run(request, false, (scope, _reusable, nonce) => Effect.flatMap(dispatch(request), Answer.$match({
-        Answered: ({ response }) => Effect.succeed(asDirect(response)),
-        Rejected: (rejected) => Effect.flatMap(shell, Option.match({
-          onNone: () => Effect.succeed(asDirect(rejected.fallback)),
-          onSome: (template) => respond(app, { ...options, reusable: Effect.succeed(false) }, request, scope, told, nonce, Option.some(rejected)).pipe(
-            Effect.provideService(DocumentShell, template),
-          ),
-        })),
-      }))).pipe(served("action", request))
+      const answered = run(request, false, (scope, _reusable, nonce) =>
+        Effect.flatMap(
+          dispatch(request),
+          Answer.$match({
+            Answered: ({ response }) => Effect.succeed(asDirect(response)),
+            Rejected: (rejected) =>
+              Effect.flatMap(
+                shell,
+                Option.match({
+                  onNone: () => Effect.succeed(asDirect(rejected.fallback)),
+                  onSome: (template) =>
+                    respond(
+                      app,
+                      { ...options, reusable: Effect.succeed(false) },
+                      request,
+                      scope,
+                      told,
+                      nonce,
+                      Option.some(rejected),
+                    ).pipe(Effect.provideService(DocumentShell, template)),
+                }),
+              ),
+          }),
+        ),
+      ).pipe(served("action", request))
       // Its stages' timings, read from their spans, only for an entry built to tell them.
       return options.actionTimings === true && asksTimings(request) ? timed(answered) : answered
     },
-    document: (request: Request) => Option.match(canonicalOf(options.trailingSlash ?? "ignore", new URL(request.url)), {
-      // An address the trailing-slash policy moves is answered before anything runs.
-      onSome: (to) => Effect.succeed(movedTo(to)),
-      onNone: () => run(request, true, (scope, reusable, nonce) =>
-        respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none())).pipe(served("document", request)),
-    }),
+    document: (request: Request) =>
+      Option.match(canonicalOf(options.trailingSlash ?? "ignore", new URL(request.url)), {
+        // An address the trailing-slash policy moves is answered before anything runs.
+        onSome: (to) => Effect.succeed(movedTo(to)),
+        onNone: () =>
+          run(request, true, (scope, reusable, nonce) =>
+            respond(app, { ...options, reusable }, request, scope, told, nonce, Option.none()),
+          ).pipe(served("document", request)),
+      }),
   }
 }
-

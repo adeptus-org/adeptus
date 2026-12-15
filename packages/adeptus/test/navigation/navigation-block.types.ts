@@ -5,7 +5,7 @@ import type { Blocker } from "../../src"
 import { Navigator, Page } from "../../src/web"
 import type { App } from "../../src/web"
 
-type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
 const routes = Route.tree([{ path: "/", route: home }])
@@ -31,21 +31,23 @@ export const refused = new NavigationAborted({ href: "/", reason: "blocked" })
 
 // The README's ref: held while the form is on screen, with the Navigator of every view.
 const edited = (form: HTMLFormElement) =>
-  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
-    .some((field) => field.value !== field.defaultValue)
+  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).some(
+    (field) => field.value !== field.defaultValue,
+  )
 
 const keepEdits = Page.ref<HTMLFormElement>()((form) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const nav = yield* Navigator
-    yield* nav.block((attempt) =>
-      edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")))
-  }))
+    yield* nav.block(
+      (attempt) => edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")),
+    )
+  }),
+)
 
 export const note = Page.define({
   path: "/notes/new",
   view: (_, ui) =>
-    ui.el("form", { method: "post", ref: keepEdits() },
-      ui.el("textarea", { name: "body", "aria-label": "Note" })),
+    ui.el("form", { method: "post", ref: keepEdits() }, ui.el("textarea", { name: "body", "aria-label": "Note" })),
 })
 
 export { dirty, late, routes }

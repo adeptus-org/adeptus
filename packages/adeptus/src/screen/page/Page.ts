@@ -79,15 +79,23 @@ export const State = /*#__PURE__*/ Schema.Literals(["ready", "loading", "error",
 export type State = typeof State.Type
 
 /** What a page's view of that state is given, for a view written apart. */
-export type Props<R extends AnyRoute, S extends State, T extends ViewTools = ViewTools> = S extends "ready" ? ReadyProps<R, T>
-  : S extends "error" ? ErrorViewProps<ErrorOf<R>, T>
-  : FrameProps<R, T>
+export type Props<R extends AnyRoute, S extends State, T extends ViewTools = ViewTools> = S extends "ready"
+  ? ReadyProps<R, T>
+  : S extends "error"
+    ? ErrorViewProps<ErrorOf<R>, T>
+    : FrameProps<R, T>
 
 /** A page's view of that state, written apart: `const projectView: Page.View<typeof project, "ready"> = (props) => …`. */
 export type View<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools> = Draw<Props<R, S, T>>
 
 /** A page's view of that state, given at once or lazily. */
-export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = ViewInput<Props<R, S, T>, Needs, ClientNeeds>
+export type Input<
+  R extends AnyRoute,
+  S extends State = "ready",
+  T extends ViewTools = ViewTools,
+  Needs = unknown,
+  ClientNeeds = unknown,
+> = ViewInput<Props<R, S, T>, Needs, ClientNeeds>
 
 // Every route has its page ----------------------------------------------------
 
@@ -97,21 +105,25 @@ export type Input<R extends AnyRoute, S extends State = "ready", T extends ViewT
  * @since 0.1.0
  * @category Errors
  */
-export class InvalidPages extends /*#__PURE__*/ Schema.TaggedError<InvalidPages>()("InvalidPages", {
-  /** Routes of the tree with no page. */
-  missing: /*#__PURE__*/ Schema.Array(Schema.String),
-  /** Pages under an id no route of the tree has. */
-  extra: /*#__PURE__*/ Schema.Array(Schema.String),
-  /** Ids that more than one route of the tree has: an id names one route only. */
-  shared: /*#__PURE__*/ Schema.Array(Schema.String),
-}) {
+export class InvalidPages
+  extends /*#__PURE__*/ Schema.TaggedError<InvalidPages>()("InvalidPages", {
+    /** Routes of the tree with no page. */
+    missing: /*#__PURE__*/ Schema.Array(Schema.String),
+    /** Pages under an id no route of the tree has. */
+    extra: /*#__PURE__*/ Schema.Array(Schema.String),
+    /** Ids that more than one route of the tree has: an id names one route only. */
+    shared: /*#__PURE__*/ Schema.Array(Schema.String),
+  })
+{
   override get message() {
     // Each thing that is wrong, said only if some route has it.
     const said = [
       { what: "routes with an id another route of the tree also has", ids: this.shared },
       { what: "routes with no page", ids: this.missing },
       { what: "pages for ids that are not in routes", ids: this.extra },
-    ].filter(({ ids }) => ids.length > 0).map(({ what, ids }) => `${what}: ${ids.join(", ")}`)
+    ]
+      .filter(({ ids }) => ids.length > 0)
+      .map(({ what, ids }) => `${what}: ${ids.join(", ")}`)
     return `The pages are not one per route. ${said.join("; ")}.`
   }
 }
@@ -128,10 +140,14 @@ export class ForeignViews extends /*#__PURE__*/ Schema.TaggedError<ForeignViews>
   }
 }
 
-
 /** One page for each route of the tree, layouts and their children included, under
  * the route's id: each typed by its route. */
 /** A page for each route. `Needs` is what their ready views' components may use: any,
  * for what the app is handed (`WebRouter.define` reads what each says); none, for a
  * table the app types by hand (`PagesOf` on the web). */
-export type PagesOf<Routes extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> = { readonly [R in Routes as IdOf<R>]: Spec<R, T, Needs, ClientNeeds> }
+export type PagesOf<
+  Routes extends AnyRoute,
+  T extends ViewTools = ViewTools,
+  Needs = unknown,
+  ClientNeeds = unknown,
+> = { readonly [R in Routes as IdOf<R>]: Spec<R, T, Needs, ClientNeeds> }

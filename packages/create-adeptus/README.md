@@ -11,11 +11,11 @@ npm run dev
 
 The npm package is `create-adeptus`. The equivalent direct command is `npx create-adeptus@latest my-app --template app`. Use a new or empty directory. Omit `--template` to choose interactively. The generated README describes the selected template. Start with `src/app.ts`, then visit `/trails/Calima` to check the result.
 
-| Template | Build output |
-| --- | --- |
-| `app` | SSR and browser navigation. Run `npm start` after building. |
-| `static` | A home page, one page per trail and a 404 page in `dist`. JavaScript is optional. |
-| `spa` | A browser app in `dist`. Point the host's navigation fallback at `index.html`. |
+| Template     | Build output                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `app`        | SSR and browser navigation. Run `npm start` after building.                                                  |
+| `static`     | A home page, one page per trail and a 404 page in `dist`. JavaScript is optional.                            |
+| `spa`        | A browser app in `dist`. Point the host's navigation fallback at `index.html`.                               |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
 Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.1.3.tgz` with `adeptus-ui-0.1.3.tgz` and `adeptus-devtools-0.1.3.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
@@ -39,7 +39,7 @@ Create a project with `--template static`. In `src/app.ts`, add `"La Cumbre"` to
 The home page and the exported `pagePaths` use the same data. The router encodes each trail name when it builds the URL.
 
 ```ts
-export const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]
+export const pagePaths = [app.href(home), ...trails.map((name) => app.href(trail, { name }))]
 ```
 
 Deploy `dist/` to a static host that serves directory indexes and uses `404.html` for missing pages. By default the pages work without JavaScript. For client-side navigation, set `adeptus({ output: "static", hydrate: true })` in `vite.config.ts` and rebuild.

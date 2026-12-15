@@ -8,15 +8,16 @@ import { actions } from "./.adeptus/actions.server"
 import { servicesForRequest, statusForScreen } from "./app/services.server"
 
 // A Worker supplies the visitor's Durable Object. Node uses the local HTTP API.
-export const entryFor = (transport?: ApiTransport) => createServerEntry(app, {
-  actions,
-  cache: Cache.memory,
-  requestLayer: request => servicesForRequest(request, transport),
-  status: statusForScreen,
-  includeJournal: import.meta.env.DEV,
-  // The dev server lets only its own loopback forms ask for their stages' timings.
-  actionTimings: import.meta.env.DEV,
-})
+export const entryFor = (transport?: ApiTransport) =>
+  createServerEntry(app, {
+    actions,
+    cache: Cache.memory,
+    requestLayer: (request) => servicesForRequest(request, transport),
+    status: statusForScreen,
+    includeJournal: import.meta.env.DEV,
+    // The dev server lets only its own loopback forms ask for their stages' timings.
+    actionTimings: import.meta.env.DEV,
+  })
 
 const local = entryFor()
 export const render = local.render

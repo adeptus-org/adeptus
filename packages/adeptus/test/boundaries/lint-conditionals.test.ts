@@ -26,12 +26,21 @@ new RuleTester().run("no-match-as-if", rule("no-match-as-if"), {
   ],
   invalid: [
     { code: `Bool.match(ready, { onTrue: () => start(), onFalse: constVoid })`, errors: [{ messageId: "noOp" }] },
-    { code: `const f = () => Bool.match(ready, { onTrue: constVoid, onFalse: () => stop() })`, errors: [{ messageId: "noOp" }] },
+    {
+      code: `const f = () => Bool.match(ready, { onTrue: constVoid, onFalse: () => stop() })`,
+      errors: [{ messageId: "noOp" }],
+    },
     { code: `Option.match(found, { onNone: () => {}, onSome: (n) => use(n) })`, errors: [{ messageId: "noOp" }] },
     { code: `pipe(found, Option.match({ onNone: Function.constVoid, onSome: use }))`, errors: [{ messageId: "noOp" }] },
     { code: `Arr.match(items, { onEmpty: constVoid, onNonEmpty: drawAll })`, errors: [{ messageId: "noOp" }] },
-    { code: `Bool.match(count > 0, { onTrue: () => keep(), onFalse: () => drop() })`, errors: [{ messageId: "dropped" }] },
-    { code: `Option.match(kept, { onNone: () => reset(), onSome: (left) => restore(left) })`, errors: [{ messageId: "dropped" }] },
+    {
+      code: `Bool.match(count > 0, { onTrue: () => keep(), onFalse: () => drop() })`,
+      errors: [{ messageId: "dropped" }],
+    },
+    {
+      code: `Option.match(kept, { onNone: () => reset(), onSome: (left) => restore(left) })`,
+      errors: [{ messageId: "dropped" }],
+    },
   ],
 })
 

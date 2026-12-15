@@ -25,15 +25,19 @@ export interface Mounted {
  * @since 0.1.0
  * @category HTTP
  */
-export const mount = (prefix: `/${string}`, api: {
-  readonly handler: (request: Request) => Promise<Response>
-  readonly dispose: () => Promise<void>
-}): Mounted => ({
+export const mount = (
+  prefix: `/${string}`,
+  api: {
+    readonly handler: (request: Request) => Promise<Response>
+    readonly dispose: () => Promise<void>
+  },
+): Mounted => ({
   apiPrefixes: [prefix],
-  handleRequest: (request: Request) => Bool.match(matchesPrefix(new URL(request.url).pathname, prefix), {
-    onTrue: () => api.handler(request),
-    onFalse: () => undefined,
-  }),
+  handleRequest: (request: Request) =>
+    Bool.match(matchesPrefix(new URL(request.url).pathname, prefix), {
+      onTrue: () => api.handler(request),
+      onFalse: () => undefined,
+    }),
   dispose: api.dispose,
 })
 

@@ -23,7 +23,7 @@ const routes = Route.tree([
 ])
 class Teams extends Router.Service<Teams>()("types/implicit/Teams", routes) {}
 
-type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 type Placed = RoutesOfTree<typeof routes>
 export const keys: Same<keyof PagesOf<Placed>, "/" | "layout:/teams/:team" | "/teams/:team/:member"> = true
 export const given: Same<GivenAt<Placed, "/teams/:team/:member">, Team> = true
@@ -32,7 +32,9 @@ export const needs: Same<ServicesOfTree<typeof routes>, never> = true
 
 const pages = {
   "/": { views: { ready: Page.template(home, (_, ui) => ui.el("p", {}, "Home")) } },
-  "layout:/teams/:team": { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
+  "layout:/teams/:team": {
+    views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) },
+  },
   "/teams/:team/:member": { views: { ready: Page.template(member, (page, ui) => ui.el("p", {}, page.data)) } },
 }
 WebRouter.define({ router: Teams, pages })

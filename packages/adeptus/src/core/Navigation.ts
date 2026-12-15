@@ -144,7 +144,10 @@ export const isCommit = (decision: Decision): decision is Commit => decision._ta
  * @category Navigation
  */
 export const redirectedAnew = (decision: Decision): Effect.Effect<void> =>
-  Match.value(decision).pipe(Match.tag("Redirect", (redirect) => redirect.again), Match.orElse(() => Effect.void))
+  Match.value(decision).pipe(
+    Match.tag("Redirect", (redirect) => redirect.again),
+    Match.orElse(() => Effect.void),
+  )
 
 /** What a decision the history will never commit is told: a Commit's `abandon`.
  *
@@ -172,7 +175,11 @@ export const abandoned = (decision: Decision): Effect.Effect<void> =>
  * @category Navigation
  */
 export const NavigationAttempt = /*#__PURE__*/ Schema.Union([
-  /*#__PURE__*/ Schema.TaggedStruct("Navigate", { url: /*#__PURE__*/ Schema.instanceOf(URL), kind: NavigationKind, document: Schema.Boolean }),
+  /*#__PURE__*/ Schema.TaggedStruct("Navigate", {
+    url: /*#__PURE__*/ Schema.instanceOf(URL),
+    kind: NavigationKind,
+    document: Schema.Boolean,
+  }),
   /*#__PURE__*/ Schema.TaggedStruct("Unload", {}),
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 /**
@@ -198,7 +205,8 @@ export type Blocker = (attempt: NavigationAttempt) => boolean
  * @since 0.1.0
  * @category Navigation
  */
-export class NavigationCancelled extends /*#__PURE__*/ Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
+export class NavigationCancelled
+  extends /*#__PURE__*/ Schema.TaggedError<NavigationCancelled>()("NavigationCancelled", {}) {}
 
 /** What the router gives the history it listens to (`listen`): which addresses it
  * answers for, how it decides a navigation, and how it runs a form's action.
@@ -236,33 +244,42 @@ export interface Started {
  * @since 0.1.0
  * @category Navigation
  */
-export class Navigation extends /*#__PURE__*/ Context.Service<Navigation, {
-  readonly currentUrl: () => URL
-  /** Identity of the current entry, including replacement at the same address. */
-  readonly currentEntryId: () => EntryId
-  readonly currentState: () => unknown
-  /** The address of the entry `delta` steps from the current one (`-1`: where Back
-   * goes), when the history has one there that is this document's. */
-  readonly urlAt: (delta: number) => Option.Option<URL>
-  /** How the document itself was reached: a reload, a traversal, a push. */
-  readonly activation: () => NavigationKind
-  /** Writes the current entry's state. False when the entry could not keep it (a value
-   * that cannot be cloned, a browser's limit). */
-  readonly setState: (state: unknown) => boolean
-  readonly listen: (handler: NavigationHandler) => Effect.Effect<void, never, Scope.Scope>
-  readonly navigate: (
-    url: string,
-    options: { readonly history?: "push" | "replace" | "auto"; readonly info: RouterInfo; readonly state?: unknown; readonly onAbort?: () => void },
-  ) => Started
-  readonly traverse: (delta: number) => void
-  readonly reload: (info: RouterInfo) => void
-  /** Refuses the navigations `blocker` says to, for as long as the scope lasts: before
-   * anything of them runs, and the URL stays where it is. Where the history cannot
-   * refuse one (a Back the browser does not let a page cancel), it goes on. */
-  readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
-  /** Whether a blocker of the history refuses this navigation now. */
-  readonly blocks: (attempt: NavigationAttempt) => boolean
-}>()("adeptus/Navigation") {}
+export class Navigation
+  extends /*#__PURE__*/ Context.Service<
+    Navigation,
+    {
+      readonly currentUrl: () => URL
+      /** Identity of the current entry, including replacement at the same address. */
+      readonly currentEntryId: () => EntryId
+      readonly currentState: () => unknown
+      /** The address of the entry `delta` steps from the current one (`-1`: where Back
+       * goes), when the history has one there that is this document's. */
+      readonly urlAt: (delta: number) => Option.Option<URL>
+      /** How the document itself was reached: a reload, a traversal, a push. */
+      readonly activation: () => NavigationKind
+      /** Writes the current entry's state. False when the entry could not keep it (a value
+       * that cannot be cloned, a browser's limit). */
+      readonly setState: (state: unknown) => boolean
+      readonly listen: (handler: NavigationHandler) => Effect.Effect<void, never, Scope.Scope>
+      readonly navigate: (
+        url: string,
+        options: {
+          readonly history?: "push" | "replace" | "auto"
+          readonly info: RouterInfo
+          readonly state?: unknown
+          readonly onAbort?: () => void
+        },
+      ) => Started
+      readonly traverse: (delta: number) => void
+      readonly reload: (info: RouterInfo) => void
+      /** Refuses the navigations `blocker` says to, for as long as the scope lasts: before
+       * anything of them runs, and the URL stays where it is. Where the history cannot
+       * refuse one (a Back the browser does not let a page cancel), it goes on. */
+      readonly block: (blocker: Blocker) => Effect.Effect<void, never, Scope.Scope>
+      /** Whether a blocker of the history refuses this navigation now. */
+      readonly blocks: (attempt: NavigationAttempt) => boolean
+    }
+  >()("adeptus/Navigation") {}
 
 /** What the history does: the service's own shape, derived from its tag.
  *

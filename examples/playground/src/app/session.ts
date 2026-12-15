@@ -12,10 +12,16 @@ export class SignedIn extends Context.Service<SignedIn, SubscriptionRef.Subscrip
 /** Who a cookie header says is signed in, the page's or a request's: Alice when it
  * says no one, or someone the demo does not know. */
 export const userFromCookie = (cookie: string | null | undefined): DemoUser =>
-  Option.getOrElse(Schema.decodeUnknownOption(DemoUser)(cookie?.match(/(?:^|; )demo-user=(\w+)/)?.[1]), () => "alice" as const)
+  Option.getOrElse(
+    Schema.decodeUnknownOption(DemoUser)(cookie?.match(/(?:^|; )demo-user=(\w+)/)?.[1]),
+    () => "alice" as const,
+  )
 
 /** The app's session, which the router follows: its identity is who is signed in. */
 export const SessionLive = Layer.effect(
   Session.SessionIdentity,
-  Effect.map(SignedIn, (signedIn) => ({ current: SubscriptionRef.get(signedIn), changes: SubscriptionRef.changes(signedIn) })),
+  Effect.map(SignedIn, (signedIn) => ({
+    current: SubscriptionRef.get(signedIn),
+    changes: SubscriptionRef.changes(signedIn),
+  })),
 )

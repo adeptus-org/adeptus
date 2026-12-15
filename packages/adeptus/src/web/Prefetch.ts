@@ -45,12 +45,13 @@ const hrefOf = (link: HTMLAnchorElement) => link.getAttribute("href") ?? ""
 /** Warms the destinations of the links drawn under `root`, as each link or the app's
  * default says, for as long as the scope lasts. One warming per address and mode at a
  * time, each told apart by its address. */
-export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
+export const install = /*#__PURE__*/ Effect.fnUntraced(function* (
   root: HTMLElement,
   preload: (href: string) => Effect.Effect<void>,
   fallback: PrefetchMode,
 ) {
-  const modeOf = (link: HTMLAnchorElement): PrefetchMode => Option.getOrElse(modeIn(link.dataset.routerPrefetch), () => fallback)
+  const modeOf = (link: HTMLAnchorElement): PrefetchMode =>
+    Option.getOrElse(modeIn(link.dataset.routerPrefetch), () => fallback)
   const fork = yield* detached(FiberSet.makeRuntime<never>())
   const intents = yield* FiberMap.make<string>()
   const runIntent = yield* detached(FiberMap.runtime(intents)<never>())
@@ -67,21 +68,31 @@ export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
     // Where the pointer or the focus went: still in the link (a child of it), it stays.
     const to = Option.liftPredicate(Reflect.get(event, "relatedTarget"), isElement)
     const link = linkAt(event.target)
-    if (Option.isSome(link) && !Option.exists(to, (element) => link.value.contains(element))) fork(FiberMap.remove(intents, hrefOf(link.value)))
+    if (Option.isSome(link) && !Option.exists(to, (element) => link.value.contains(element)))
+      fork(FiberMap.remove(intents, hrefOf(link.value)))
   }
-  const listened = [["pointerover", intended], ["focusin", intended], ["pointerout", left], ["focusout", left]] as const
+  const listened = [
+    ["pointerover", intended],
+    ["focusin", intended],
+    ["pointerout", left],
+    ["focusout", left],
+  ] as const
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       for (const [type, listener] of listened) root.addEventListener(type, listener)
     }),
-    () => Effect.sync(() => {
-      for (const [type, listener] of listened) root.removeEventListener(type, listener)
-    }),
+    () =>
+      Effect.sync(() => {
+        for (const [type, listener] of listened) root.removeEventListener(type, listener)
+      }),
   )
 
   // Viewport: each link once it is on screen, given up if no link to it is drawn any more.
   const view = root.ownerDocument.defaultView
-  const observers = Option.all([Option.fromNullishOr(view?.IntersectionObserver), Option.fromNullishOr(view?.MutationObserver)])
+  const observers = Option.all([
+    Option.fromNullishOr(view?.IntersectionObserver),
+    Option.fromNullishOr(view?.MutationObserver),
+  ])
   if (Option.isSome(observers)) {
     const [IntersectionObserver, MutationObserver] = observers.value
     const shown = yield* FiberMap.make<string>()
@@ -95,7 +106,9 @@ export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
       }
     })
     const scan = () => {
-      const links = Array.from(root.querySelectorAll<HTMLAnchorElement>("a[href]")).filter((link) => followable(link) && modeOf(link) === "viewport")
+      const links = Array.from(root.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(
+        (link) => followable(link) && modeOf(link) === "viewport",
+      )
       for (const link of links) seen.observe(link)
       const drawn = new Set(links.map(hrefOf))
       const gone = Array.from(shown, ([href]) => href).filter((href) => !drawn.has(href))
@@ -107,10 +120,11 @@ export const install = /*#__PURE__*/ Effect.fnUntraced(function*(
         drawing.observe(root, { childList: true, subtree: true })
         scan()
       }),
-      () => Effect.sync(() => {
-        drawing.disconnect()
-        seen.disconnect()
-      }),
+      () =>
+        Effect.sync(() => {
+          drawing.disconnect()
+          seen.disconnect()
+        }),
     )
   }
 })

@@ -5,15 +5,14 @@ import type { State } from "../router/screen/State"
 import { layoutsOf } from "../router/screen/State"
 import { pageOf } from "../router/screen/Parts"
 
-const toJson = (value: unknown): Schema.Json | undefined =>
-  Option.getOrUndefined(Json.encode(Option.none(), value))
+const toJson = (value: unknown): Schema.Json | undefined => Option.getOrUndefined(Json.encode(Option.none(), value))
 
 const summarize = (state: State): Record<string, Schema.Json | undefined> => {
   const screen = state.screen
   const summary: Record<string, Schema.Json | undefined> = {
     "screen._tag": screen._tag,
     "screen.href": screen.href,
-    "pending": state.pending !== null ? state.pending.href : null,
+    pending: state.pending !== null ? state.pending.href : null,
   }
   if (screen._tag === "Ready") {
     summary["screen.routeId"] = screen.routeId

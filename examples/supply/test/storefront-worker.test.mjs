@@ -130,11 +130,17 @@ test("invalid cart submissions do not write inventory or establish a bag", async
     assert.equal(result.status, 422, JSON.stringify(quantity))
     // The product page is drawn again with the refused field marked and its reason.
     const page = await result.text()
-    assert.match(page, /name="quantity"[^>]*aria-invalid="true"[^>]*aria-describedby="buy-quantity-issues"|aria-describedby="buy-quantity-issues"[^>]*aria-invalid="true"/)
+    assert.match(
+      page,
+      /name="quantity"[^>]*aria-invalid="true"[^>]*aria-describedby="buy-quantity-issues"|aria-describedby="buy-quantity-issues"[^>]*aria-invalid="true"/,
+    )
     assert.match(page, /id="buy-quantity-issues"[^>]*>[^<]+</)
     assert.equal(result.headers.has("set-cookie"), false)
     // Drawing the product page again reads inventory; nothing is written to it.
-    assert.deepEqual(calls.filter((call) => call.method !== "GET"), [])
+    assert.deepEqual(
+      calls.filter((call) => call.method !== "GET"),
+      [],
+    )
   }
 })
 

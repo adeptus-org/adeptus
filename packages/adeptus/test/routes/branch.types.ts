@@ -2,17 +2,23 @@ import { Boolean as Bool, Context, Effect, Layer, Schema } from "effect"
 import { Route } from "../../src"
 import type { ErrorOf, GivenAt, ReadServicesOfTree, RoutesOfTree, ServicesOf, ServicesOfTree } from "../../src"
 
-type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 class Denied extends Schema.TaggedError<Denied>()("Denied", {}) {}
 class Offline extends Schema.TaggedError<Offline>()("Offline", {}) {}
 class Tenant extends Context.Service<Tenant, string>()("types/Tenant") {}
-class Access extends Context.Service<Access, {
-  allow(tenant: string, id: number, tab: "edit" | "read"): Effect.Effect<void, Denied>
-}>()("types/Access") {}
+class Access extends Context.Service<
+  Access,
+  {
+    allow(tenant: string, id: number, tab: "edit" | "read"): Effect.Effect<void, Denied>
+  }
+>()("types/Access") {}
 class Editor extends Context.Service<Editor, number>()("types/Editor") {}
-class Files extends Context.Service<Files, {
-  open(tenant: string, id: number): Effect.Effect<number, Offline>
-}>()("types/Files") {}
+class Files extends Context.Service<
+  Files,
+  {
+    open(tenant: string, id: number): Effect.Effect<number, Offline>
+  }
+>()("types/Files") {}
 
 const tenant = Route.define({
   id: "tenant",
@@ -23,18 +29,23 @@ const project = Route.define({
   id: "project",
   params: Schema.Struct({ org: Schema.String, id: Schema.NumberFromString }),
   search: Schema.Struct({ tab: Schema.Literals(["edit", "read"]) }),
-  guard: ({ params, search, url }) => Effect.gen(function*() {
-    yield* Effect.when(Route.redirect("/"), Effect.succeed(url.pathname === "/old"))
-    const access = yield* Access
-    yield* access.allow(yield* Tenant, params.id, search.tab)
-    // @ts-expect-error a numeric path field has already been decoded
-    params.id.toUpperCase()
-  }),
-  provides: ({ params }) => Layer.effect(Editor, Effect.gen(function*() {
-    const files = yield* Files
-    return yield* files.open(yield* Tenant, params.id)
-  })),
-  load: () => Effect.map(Editor, value => value + 1),
+  guard: ({ params, search, url }) =>
+    Effect.gen(function* () {
+      yield* Effect.when(Route.redirect("/"), Effect.succeed(url.pathname === "/old"))
+      const access = yield* Access
+      yield* access.allow(yield* Tenant, params.id, search.tab)
+      // @ts-expect-error a numeric path field has already been decoded
+      params.id.toUpperCase()
+    }),
+  provides: ({ params }) =>
+    Layer.effect(
+      Editor,
+      Effect.gen(function* () {
+        const files = yield* Files
+        return yield* files.open(yield* Tenant, params.id)
+      }),
+    ),
+  load: () => Effect.map(Editor, (value) => value + 1),
   key: ({ params }) => String(params.id),
 })
 const tree = Route.tree([{ path: "/:org", layout: tenant, children: [{ path: ":id", route: project }] }])
@@ -79,9 +90,17 @@ Route.define({ id: "optional-index", ...(active && { provides: primary }) })
 // Schemas used to infer the address must be present for every declaration.
 const fields = Schema.Struct({ key: Schema.String })
 // @ts-expect-error An optional params schema could give the guard an undecoded address.
-Route.define({ id: "bad-params", ...(active && { params: fields }), guard: ({ params }) => Effect.asVoid(Effect.succeed(params.key)) })
+Route.define({
+  id: "bad-params",
+  ...(active && { params: fields }),
+  guard: ({ params }) => Effect.asVoid(Effect.succeed(params.key)),
+})
 // @ts-expect-error Search fields also depend on their schema being present.
-Route.define({ id: "bad-search", ...(active && { search: fields }), guard: ({ search }) => Effect.asVoid(Effect.succeed(search.key)) })
+Route.define({
+  id: "bad-search",
+  ...(active && { search: fields }),
+  guard: ({ search }) => Effect.asVoid(Effect.succeed(search.key)),
+})
 
 // A redirect's status is one a server may answer a redirect with.
 Route.define({ id: "moved", guard: () => Route.redirectWith(308)("/moved") })

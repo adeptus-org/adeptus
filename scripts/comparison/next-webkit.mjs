@@ -11,16 +11,26 @@ const output = resolve(process.env.QA_OUTPUT ?? "docs/qa/next-webkit-hidratacion
 const started = new Date().toISOString()
 const lock = JSON.parse(await readFile("examples/next-market/package-lock.json", "utf8"))
 const evidence = {
-  started, node: process.version, next: lock.packages["node_modules/next"].version,
-  engine: "webkit", version: null, contract: id, comparisonRuns: [], runs: [], observerControl: [],
+  started,
+  node: process.version,
+  next: lock.packages["node_modules/next"].version,
+  engine: "webkit",
+  version: null,
+  contract: id,
+  comparisonRuns: [],
+  runs: [],
+  observerControl: [],
 }
 // Optionally retain the corresponding row from earlier full-matrix invocations,
 // including incomplete runs. Never replace the original benchmark artifact.
 for (const file of process.argv.slice(2)) {
   const run = JSON.parse(await readFile(file, "utf8"))
   evidence.comparisonRuns.push({
-    started: run.started, finished: run.finished, complete: run.complete,
-    version: run.engines.webkit, next: run.packages.next,
+    started: run.started,
+    finished: run.finished,
+    complete: run.complete,
+    version: run.engines.webkit,
+    next: run.packages.next,
     result: run.contracts["webkit/next"].find((row) => row.id === id),
   })
 }

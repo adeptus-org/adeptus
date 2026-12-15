@@ -12,20 +12,30 @@ import { headless } from "../support/headless"
 const counts = { guards: 0, loads: 0, described: 0, fetched: 0, encoded: 0 }
 
 /** Text whose encoding is asynchronous and counted: what making a query's key runs. */
-const countedText = Schema.String.pipe(Schema.decodeTo(Schema.String, {
-  decode: SchemaGetter.transform((text) => text),
-  encode: SchemaGetter.transformEffect((text) => Effect.sync(() => (counts.encoded++, text))),
-}))
+const countedText = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((text) => text),
+    encode: SchemaGetter.transformEffect((text) => Effect.sync(() => (counts.encoded++, text))),
+  }),
+)
 /** A finite number whose decoding is asynchronous. */
-const laterNumber = Schema.String.pipe(Schema.decodeTo(Schema.Finite, {
-  decode: SchemaGetter.transformEffect((text) => Effect.promise(() => Promise.resolve(Number(text)))),
-  encode: SchemaGetter.transform((value) => String(value)),
-}))
+const laterNumber = Schema.String.pipe(
+  Schema.decodeTo(Schema.Finite, {
+    decode: SchemaGetter.transformEffect((text) => Effect.promise(() => Promise.resolve(Number(text)))),
+    encode: SchemaGetter.transform((value) => String(value)),
+  }),
+)
 
 class User extends Context.Service<User, string>()("test/tree-match/User") {}
-const signedIn = () => Effect.sync(() => { counts.guards++ })
+const signedIn = () =>
+  Effect.sync(() => {
+    counts.guards++
+  })
 
-class ByName extends Query.Service<ByName>()("test/tree-match/ByName", { args: { name: countedText }, success: Schema.String }) {
+class ByName extends Query.Service<ByName>()("test/tree-match/ByName", {
+  args: { name: countedText },
+  success: Schema.String,
+}) {
   static readonly layer = this.toLayer(({ name }) => Effect.sync(() => (counts.fetched++, name)))
 }
 
@@ -47,7 +57,11 @@ const issue = Route.define({
   search: Schema.Struct({ tab: Schema.Literals(["comments", "history"]) }),
   load: ({ params }) => Effect.sync(() => (counts.loads++, params.number)),
 })
-const newIssue = Route.define({ id: "new-issue", params: Schema.Struct({ team: Schema.String }), load: () => Effect.succeed("new") })
+const newIssue = Route.define({
+  id: "new-issue",
+  params: Schema.Struct({ team: Schema.String }),
+  load: () => Effect.succeed("new"),
+})
 const home = Route.define({ id: "home", load: () => Effect.sync(() => (counts.loads++, "home")) })
 
 // `new` is given after `:number`: the static segment still wins.
@@ -71,7 +85,18 @@ it("needs nothing to run, and is typed by the tree", () => {
   // Each route as the tree holds it, marked with what its place gives it: the team's
   // Layer gives the User to the layout and to the routes under it, and nothing to home.
   type Under<R> = Given<R, User>
-  expectTypeOf(matching).toEqualTypeOf<Effect.Effect<TreeMatch<Given<typeof home, never> | Under<typeof team> | Under<typeof issue> | Under<typeof newIssue> | Under<typeof member>, typeof team>>>()
+  expectTypeOf(matching).toEqualTypeOf<
+    Effect.Effect<
+      TreeMatch<
+        | Given<typeof home, never>
+        | Under<typeof team>
+        | Under<typeof issue>
+        | Under<typeof newIssue>
+        | Under<typeof member>,
+        typeof team
+      >
+    >
+  >()
 })
 
 it("says an address no route takes is not found", async () => {
@@ -101,7 +126,11 @@ it("decodes a page's params and query with its schemas, asynchronous ones includ
 })
 
 it("ranks a static segment over a param, whatever order the routes were given in", async () => {
-  expect(await at("/teams/core/issues/new")).toMatchObject({ _tag: "Matched", routeId: "new-issue", params: { team: "core" } })
+  expect(await at("/teams/core/issues/new")).toMatchObject({
+    _tag: "Matched",
+    routeId: "new-issue",
+    params: { team: "core" },
+  })
   expect(await at("/teams/core/issues/7?tab=comments")).toMatchObject({ _tag: "Matched", routeId: "issue" })
 })
 
@@ -124,7 +153,11 @@ it("runs no guard, no load, no description of a query, no key codec and no fetch
   counts.guards = counts.loads = counts.described = counts.fetched = counts.encoded = 0
   await at("/")
   await at("/teams/core/issues/12?tab=history")
-  expect(await at("/teams/core/members/grace")).toMatchObject({ _tag: "Matched", routeId: "member", params: { name: "grace" } })
+  expect(await at("/teams/core/members/grace")).toMatchObject({
+    _tag: "Matched",
+    routeId: "member",
+    params: { name: "grace" },
+  })
   expect(counts).toEqual({ guards: 0, loads: 0, described: 0, fetched: 0, encoded: 0 })
 
   // The router's own matching, by contrast, describes the load and makes its key.
@@ -132,53 +165,68 @@ it("runs no guard, no load, no description of a query, no key codec and no fetch
   expect([counts.described, counts.encoded]).toEqual([1, 1])
 })
 
-it.each([true, false])("selects the most specific complete page and keeps its layout (generic first: %s)", (genericFirst) => {
-  const generic = Route.define({ id: "product", params: Schema.Struct({ id: Schema.String }), load: ({ params }) => Effect.succeed(params.id) })
-  const layout = Route.define({ id: "shop", load: () => Effect.succeed({ title: "Shop" }) })
-  const labels = Query.define("test/tree-match/labels", {
-    args: { price: Schema.Number }, success: Schema.String, fetch: ({ price }) => Effect.succeed(String(price)),
-  })
-  const special = Route.define({
-    id: "new-product",
-    search: Schema.Struct({ price: Schema.FiniteFromString }),
-    load: ({ search }) => search.price < 0 ? Effect.fail("negative" as const) : Effect.succeed(search.price),
-    resources: ({ data }) => ({ label: Route.query(labels, { price: data }) }),
-    onLoadError: "destination",
-  })
-  const branch = { path: "/shop", layout, children: [{ path: "new", route: special }] } as const
-  const fallback = { path: "/shop/:id", route: generic } as const
-  const routes = genericFirst ? Route.tree([fallback, branch]) : Route.tree([branch, fallback])
-  const platform = Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/shop/ordinary"))
-  return Effect.runPromise(Effect.gen(function*() {
-    const url = new URL("https://app.test/shop/new?price=8")
-    const matched = yield* routes.match(url)
-    if (matched._tag !== "Matched" || matched.routeId !== special.id) throw new Error("Expected the static page")
-    expect(matched.route).toBe(special)
-    expectTypeOf(matched.search.price).toEqualTypeOf<number>()
-    expect(matched.layouts.map((one) => one.route)).toEqual([layout])
-    expect(yield* routes.match(new URL("/shop/new?price=x", url))).toMatchObject({ _tag: "Invalid", route: special })
+it.each([true, false])(
+  "selects the most specific complete page and keeps its layout (generic first: %s)",
+  (genericFirst) => {
+    const generic = Route.define({
+      id: "product",
+      params: Schema.Struct({ id: Schema.String }),
+      load: ({ params }) => Effect.succeed(params.id),
+    })
+    const layout = Route.define({ id: "shop", load: () => Effect.succeed({ title: "Shop" }) })
+    const labels = Query.define("test/tree-match/labels", {
+      args: { price: Schema.Number },
+      success: Schema.String,
+      fetch: ({ price }) => Effect.succeed(String(price)),
+    })
+    const special = Route.define({
+      id: "new-product",
+      search: Schema.Struct({ price: Schema.FiniteFromString }),
+      load: ({ search }) => (search.price < 0 ? Effect.fail("negative" as const) : Effect.succeed(search.price)),
+      resources: ({ data }) => ({ label: Route.query(labels, { price: data }) }),
+      onLoadError: "destination",
+    })
+    const branch = { path: "/shop", layout, children: [{ path: "new", route: special }] } as const
+    const fallback = { path: "/shop/:id", route: generic } as const
+    const routes = genericFirst ? Route.tree([fallback, branch]) : Route.tree([branch, fallback])
+    const platform = Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://app.test/shop/ordinary"))
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const url = new URL("https://app.test/shop/new?price=8")
+        const matched = yield* routes.match(url)
+        if (matched._tag !== "Matched" || matched.routeId !== special.id) throw new Error("Expected the static page")
+        expect(matched.route).toBe(special)
+        expectTypeOf(matched.search.price).toEqualTypeOf<number>()
+        expect(matched.layouts.map((one) => one.route)).toEqual([layout])
+        expect(yield* routes.match(new URL("/shop/new?price=x", url))).toMatchObject({
+          _tag: "Invalid",
+          route: special,
+        })
 
-    const router = yield* Router.make({ routes })
-    yield* router.firstScreen
-    const before = router.snapshot().screen
-    if (before._tag !== "Ready" || before.routeId !== generic.id) throw new Error("Expected the generic page")
-    expectTypeOf(before.params.id).toEqualTypeOf<string>()
-    expect(before.data).toBe("ordinary")
-    yield* router.navigate(url.href)
-    const after = router.snapshot().screen
-    if (after._tag !== "Ready" || after.routeId !== special.id) throw new Error("Expected the static page")
-    expectTypeOf(after.data).toEqualTypeOf<number>()
-    expect(after.data).toBe(8)
-    expect(after.layouts.map((one) => one.data.title)).toEqual(["Shop"])
-    expect(after.resources.label).toBeDefined()
-    if (after.resources.label._tag === "Ready") expectTypeOf(after.resources.label.value).toEqualTypeOf<string>()
-    yield* Effect.result(router.navigate("/shop/new?price=-1"))
-    const failed = router.snapshot().screen
-    if (failed._tag !== "Failed" || failed.routeId !== special.id || failed.error._tag !== "LoadFailed") throw new Error("Expected the static page's error")
-    expectTypeOf(failed.error.error).toEqualTypeOf<"negative">()
-    expect(failed.error.error).toBe("negative")
-  }).pipe(Effect.scoped, Effect.provide(platform)))
-})
+        const router = yield* Router.make({ routes })
+        yield* router.firstScreen
+        const before = router.snapshot().screen
+        if (before._tag !== "Ready" || before.routeId !== generic.id) throw new Error("Expected the generic page")
+        expectTypeOf(before.params.id).toEqualTypeOf<string>()
+        expect(before.data).toBe("ordinary")
+        yield* router.navigate(url.href)
+        const after = router.snapshot().screen
+        if (after._tag !== "Ready" || after.routeId !== special.id) throw new Error("Expected the static page")
+        expectTypeOf(after.data).toEqualTypeOf<number>()
+        expect(after.data).toBe(8)
+        expect(after.layouts.map((one) => one.data.title)).toEqual(["Shop"])
+        expect(after.resources.label).toBeDefined()
+        if (after.resources.label._tag === "Ready") expectTypeOf(after.resources.label.value).toEqualTypeOf<string>()
+        yield* Effect.result(router.navigate("/shop/new?price=-1"))
+        const failed = router.snapshot().screen
+        if (failed._tag !== "Failed" || failed.routeId !== special.id || failed.error._tag !== "LoadFailed")
+          throw new Error("Expected the static page's error")
+        expectTypeOf(failed.error.error).toEqualTypeOf<"negative">()
+        expect(failed.error.error).toBe("negative")
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+  },
+)
 
 it("keeps an empty layout mounted without claiming a URL or shadowing a page", async () => {
   const empty = Route.define({ id: "empty", load: () => Effect.succeed("layout") })

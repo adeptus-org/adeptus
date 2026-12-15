@@ -26,7 +26,13 @@ export type Recording = typeof Recording.Type
 export type Input =
   | { readonly _tag: "Navigate"; readonly at: number; readonly href: string; readonly history: "push" | "replace" }
   | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
-  | { readonly _tag: "Submit"; readonly at: number; readonly href: string; readonly intent: string; readonly fields: Readonly<Record<string, string>> }
+  | {
+      readonly _tag: "Submit"
+      readonly at: number
+      readonly href: string
+      readonly intent: string
+      readonly fields: Readonly<Record<string, string>>
+    }
 
 /** Skip submissions whose inputs DevTools removed. Older recordings may omit
  * fields for an empty form without marking it redacted.
@@ -39,15 +45,33 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
     Match.value(event).pipe(
       Match.when({ _tag: "NavigationStarted", by: "user" }, (started): ReadonlyArray<Input> =>
         Match.value(started.kind).pipe(
-          Match.when("traverse", (): ReadonlyArray<Input> => [{ _tag: "Traverse", at: started.at, href: started.href }]),
-          Match.when("reload", (): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history: "replace" }]),
-          Match.orElse((history): ReadonlyArray<Input> => [{ _tag: "Navigate", at: started.at, href: started.href, history }]),
-        )),
-      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> => run.fieldsRedacted ? [] : [{
-        _tag: "Submit", at: run.at, href: run.href, intent: run.intent, fields: run.fields ?? {},
-      }]),
+          Match.when("traverse", (): ReadonlyArray<Input> => [
+            { _tag: "Traverse", at: started.at, href: started.href },
+          ]),
+          Match.when("reload", (): ReadonlyArray<Input> => [
+            { _tag: "Navigate", at: started.at, href: started.href, history: "replace" },
+          ]),
+          Match.orElse((history): ReadonlyArray<Input> => [
+            { _tag: "Navigate", at: started.at, href: started.href, history },
+          ]),
+        ),
+      ),
+      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> =>
+        run.fieldsRedacted
+          ? []
+          : [
+              {
+                _tag: "Submit",
+                at: run.at,
+                href: run.href,
+                intent: run.intent,
+                fields: run.fields ?? {},
+              },
+            ],
+      ),
       Match.orElse((): ReadonlyArray<Input> => []),
-    ))
+    ),
+  )
 
 /** What each loader answered, by key, in the order it answered.
  *
@@ -77,7 +101,8 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
   events.map((event) =>
     Match.valueTags(event, {
       NavigationStarted: (e) => `navigation ${e.href} ${e.kind} by ${e.by}`,
-      NavigationEnded: (e) => `navigation ended ${e.outcome}${Option.match(Option.fromUndefinedOr(e.screen), { onNone: () => "", onSome: (screen) => ` ${screen}` })}`,
+      NavigationEnded: (e) =>
+        `navigation ended ${e.outcome}${Option.match(Option.fromUndefinedOr(e.screen), { onNone: () => "", onSome: (screen) => ` ${screen}` })}`,
       LoaderStarted: (e) => `loader ${e.route} ${e.key}`,
       LoaderEnded: (e) => `loader ${e.route} ${e.key} ${e.outcome}`,
       ActionRun: (e) => `action ${e.intent} ${e.href} ${e.status}`,
@@ -95,4 +120,5 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       HttpReadRecorded: (e) => `http ${e.route} ${e.cacheLayer} ${e.fetchStatus} ${e.representation}`,
       TransportRecorded: (e) => `transport ${e.route} ${e.transport} ${e.phase}`,
       RenderPhaseRecorded: (e) => `phase ${e.phase} ${e.label}`,
-    }))
+    }),
+  )

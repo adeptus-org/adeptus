@@ -69,14 +69,22 @@ export type DocumentHeadInput = Omit<DocumentHead, "meta" | "links"> & {
 
 /** A tag's attributes as the document gets them: only those it defines, and an
  * address that would run script written as an inert one. */
-const definedAttributes = (element: "meta" | "link") => (tag: HeadTagInput): HeadTag =>
-  Object.fromEntries(Object.entries(tag)
-    .filter((entry): entry is [string, string] => Predicate.isString(entry[1]))
-    .map(([name, value]) => [name, safeAttribute(element, name, value)]))
+const definedAttributes =
+  (element: "meta" | "link") =>
+  (tag: HeadTagInput): HeadTag =>
+    Object.fromEntries(
+      Object.entries(tag)
+        .filter((entry): entry is [string, string] => Predicate.isString(entry[1]))
+        .map(([name, value]) => [name, safeAttribute(element, name, value)]),
+    )
 
 const safeHtmlAttributes = (attributes: Readonly<Record<string, HeadAttr>>): Record<string, HeadAttr> =>
-  Object.fromEntries(Object.entries(attributes)
-    .map(([name, value]) => [name, Predicate.isString(value) ? safeAttribute("html", name, value) : value]))
+  Object.fromEntries(
+    Object.entries(attributes).map(([name, value]) => [
+      name,
+      Predicate.isString(value) ? safeAttribute("html", name, value) : value,
+    ]),
+  )
 
 /** The head as the document gets it: each tag with only the attributes it defines, and
  * no address in it that would run script. The server's HTML and the browser's head both
@@ -171,8 +179,10 @@ export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follow
   _route: R,
   ...args:
     | [compute: (page: HeadPage<R>) => DocumentHeadInput]
-    | [spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
-       compute: (page: HeadPage<R>, services: Resolved<U>, ...now: ReadonlyArray<Now<F>>) => DocumentHeadInput]
+    | [
+        spec: { readonly uses: U; readonly follows?: (services: Resolved<U>) => F },
+        compute: (page: HeadPage<R>, services: Resolved<U>, ...now: ReadonlyArray<Now<F>>) => DocumentHeadInput,
+      ]
 ): HeadSpec<R, UsesOf<U>> {
   // The registry erases the route when storing its spec. Both renderers look
   // up that spec by the same route id as the decoded data, params and search.
@@ -190,9 +200,11 @@ export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follow
     _tag: "HeadSpec" as const,
     evaluate: (page: AnyHeadPage, services: Context.Context<never>) => {
       const resolved = resolveUses(spec.uses, services)
-      return headOf(spec.follows === undefined
-        ? compute(pageOf(page), resolved)
-        : compute(pageOf(page), resolved, heldNow(spec.follows(resolved))))
+      return headOf(
+        spec.follows === undefined
+          ? compute(pageOf(page), resolved)
+          : compute(pageOf(page), resolved, heldNow(spec.follows(resolved))),
+      )
     },
     refs: (services: Context.Context<never>) => {
       if (spec.follows === undefined) return Arr.empty()
@@ -278,7 +290,9 @@ export const renderHeadTags = (head: DocumentHead, render = ""): string => {
   for (const meta of head.meta ?? []) parts.push(renderTag("meta", meta, render))
   for (const link of head.links ?? []) parts.push(renderTag("link", link, render))
   for (const data of head.jsonLd ?? []) {
-    parts.push(`<script type="${jsonLdType}" data-router-head="${escapeAttribute(render)}">${jsonLdText(data)}</script>`)
+    parts.push(
+      `<script type="${jsonLdType}" data-router-head="${escapeAttribute(render)}">${jsonLdText(data)}</script>`,
+    )
   }
   return parts.join("")
 }

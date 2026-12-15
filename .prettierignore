@@ -1,0 +1,8 @@
+# Copies of third-party agent skills: kept as their authors wrote them.
+.agents/
+.claude/
+# Written by scripts: formatting them by hand would only fight the next run.
+scripts/api-docs-baseline.json
+docs/qa/*.json
+docs/comparison/*.json
+prototypes/**/results/

@@ -5,20 +5,50 @@ import { Store } from "@adeptus/core/advanced"
 import { analyzeSession } from "../src/Advisor"
 import { TabSummary } from "../src/ChannelProtocol"
 import {
-  buildReproPack, decodeReproPack, fromRules, InvalidReproPack, parseReproPack, toRules, type RedactionRule,
+  buildReproPack,
+  decodeReproPack,
+  fromRules,
+  InvalidReproPack,
+  parseReproPack,
+  toRules,
+  type RedactionRule,
 } from "../src/ReproPack"
 
 const decodeSummary = Schema.decodeUnknownSync(Schema.toCodecJson(TabSummary))
 const summaryOf = (redact: ReadonlyArray<RedactionRule>): TabSummary => ({
-  tabId: "tab-1", title: "App", href: "/", origin: "http://localhost:5173", focused: true,
-  failures: 0, heldCount: 0, eventCount: 0, lastSeen: 0, redact,
+  tabId: "tab-1",
+  title: "App",
+  href: "/",
+  origin: "http://localhost:5173",
+  focused: true,
+  failures: 0,
+  heldCount: 0,
+  eventCount: 0,
+  lastSeen: 0,
+  redact,
 })
 
 describe("DevTools Advisor (Screen 18)", () => {
   it("flags slow loaders and defects without guessing what legacy draw timings did", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: NavigationId.make(1), href: "/city/tokyo", kind: "push", by: "user" },
-      { _tag: "LoaderEnded", seq: 2, at: 1260, route: "weather-city", key: Store.DataKey.make("query:weather/city:{\"slug\":\"tokyo\"}"), outcome: "success", millis: 260 },
+      {
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 1000,
+        navigation: NavigationId.make(1),
+        href: "/city/tokyo",
+        kind: "push",
+        by: "user",
+      },
+      {
+        _tag: "LoaderEnded",
+        seq: 2,
+        at: 1260,
+        route: "weather-city",
+        key: Store.DataKey.make('query:weather/city:{"slug":"tokyo"}'),
+        outcome: "success",
+        millis: 260,
+      },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1270, phase: "dom-patch", label: "weather-city", millis: 25 },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1295, phase: "dom-patch", label: "weather-city", millis: 22 },
       { _tag: "RenderPhaseRecorded", seq: 0, at: 1320, phase: "dom-patch", label: "weather-city", millis: 20 },
@@ -27,7 +57,7 @@ describe("DevTools Advisor (Screen 18)", () => {
         seq: 3,
         at: 1340,
         route: "weather-city",
-        key: Store.DataKey.make("query:weather/air:{\"slug\":\"tokyo\"}"),
+        key: Store.DataKey.make('query:weather/air:{"slug":"tokyo"}'),
         outcome: "failure",
         millis: 15,
         cause: [{ kind: "die", message: "TypeError: reading temp of undefined" }],
@@ -42,9 +72,17 @@ describe("DevTools Advisor (Screen 18)", () => {
   })
 
   const draw = {
-    _tag: "RenderPhaseRecorded", seq: 0, at: 1000, phase: "dom-patch", label: "weather-city",
-    plan: "update", screenId: ScreenId.make(2), navigation: NavigationId.make(1),
-    millis: 12, patches: 251, mutations: 0,
+    _tag: "RenderPhaseRecorded",
+    seq: 0,
+    at: 1000,
+    phase: "dom-patch",
+    label: "weather-city",
+    plan: "update",
+    screenId: ScreenId.make(2),
+    navigation: NavigationId.make(1),
+    millis: 12,
+    patches: 251,
+    mutations: 0,
   } as const
 
   it("suggests investigating measured updates without promising a saving", () => {
@@ -74,23 +112,29 @@ describe("DevTools Advisor (Screen 18)", () => {
   })
 
   it("makes listener and ref work explicit when no mutation records were observed", () => {
-    const findings = analyzeSession([
-      { ...draw, listenerChanges: 2, refChanges: 0, cause: "resource" },
-      { ...draw, listenerChanges: 1, refChanges: 1, at: 1020, cause: "search" },
-    ], null)
+    const findings = analyzeSession(
+      [
+        { ...draw, listenerChanges: 2, refChanges: 0, cause: "resource" },
+        { ...draw, listenerChanges: 1, refChanges: 1, at: 1020, cause: "search" },
+      ],
+      null,
+    )
     expect(findings[0]?.detail).toContain("changed listeners or refs")
-    expect(findings[0]?.evidence).toEqual(expect.arrayContaining([
-      "3 listener changes", "1 ref change", "0 mutation records", "resource", "search",
-    ]))
+    expect(findings[0]?.evidence).toEqual(
+      expect.arrayContaining(["3 listener changes", "1 ref change", "0 mutation records", "resource", "search"]),
+    )
   })
 
   it("counts only the two zero-mutation updates when useful resource deliveries alternate with them", () => {
-    const findings = analyzeSession([
-      { ...draw, at: 980, patches: 374, mutations: 22 },
-      draw,
-      { ...draw, at: 1020, patches: 291, mutations: 15 },
-      { ...draw, at: 1040 },
-    ], null)
+    const findings = analyzeSession(
+      [
+        { ...draw, at: 980, patches: 374, mutations: 22 },
+        draw,
+        { ...draw, at: 1020, patches: 291, mutations: 15 },
+        { ...draw, at: 1040 },
+      ],
+      null,
+    )
     expect(findings).toHaveLength(1)
     expect(findings[0]?.title).toContain("2 updates")
     expect(findings[0]?.evidence).toContain("502 elements visited")
@@ -99,20 +143,46 @@ describe("DevTools Advisor (Screen 18)", () => {
 
   it("returns empty findings when a navigation is clean", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "NavigationStarted", seq: 1, at: 1000, navigation: NavigationId.make(1), href: "/", kind: "push", by: "initial" },
+      {
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 1000,
+        navigation: NavigationId.make(1),
+        href: "/",
+        kind: "push",
+        by: "initial",
+      },
       { _tag: "CacheHit", seq: 2, at: 1002, route: "home", key: Store.DataKey.make("query:home:{}"), stale: false },
-      { _tag: "NavigationEnded", seq: 3, at: 1008, navigation: NavigationId.make(1), outcome: "committed", screen: "Ready" },
+      {
+        _tag: "NavigationEnded",
+        seq: 3,
+        at: 1008,
+        navigation: NavigationId.make(1),
+        outcome: "committed",
+        screen: "Ready",
+      },
     ]
     expect(analyzeSession(events, null)).toEqual([])
   })
 
   it("retains the recorded delay after a rule is cleared and never applies new rules retroactively", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
-      { _tag: "LoaderEnded", seq: 1, at: 1828, route: "weather-city", key: Store.DataKey.make("query:weather/city:{\"slug\":\"tokyo\"}"), outcome: "success", millis: 828, simulatedMillis: 800 },
+      {
+        _tag: "LoaderEnded",
+        seq: 1,
+        at: 1828,
+        route: "weather-city",
+        key: Store.DataKey.make('query:weather/city:{"slug":"tokyo"}'),
+        outcome: "success",
+        millis: 828,
+        simulatedMillis: 800,
+      },
     ]
     const snapshot: Inspector.RouterInspectionSnapshot = {
       href: "/city/tokyo",
-      screen: "Ready", pending: null, origin: null,
+      screen: "Ready",
+      pending: null,
+      origin: null,
       levels: [],
       cache: [],
       rules: [{ id: "profile-network", target: "loader", match: "*", delayMillis: 800, enabled: true }],
@@ -125,7 +195,15 @@ describe("DevTools Advisor (Screen 18)", () => {
     expect(findings[0]?.severity).toBe("suggestion")
     expect(findings[0]?.detail).toContain("28ms")
     expect(findings[0]?.detail).toContain("+800ms")
-    const actual: Journal.RouterEvent = { _tag: "LoaderEnded", seq: 2, at: 2030, route: "weather-city", key: Store.DataKey.make("city"), outcome: "success", millis: 260 }
+    const actual: Journal.RouterEvent = {
+      _tag: "LoaderEnded",
+      seq: 2,
+      at: 2030,
+      route: "weather-city",
+      key: Store.DataKey.make("city"),
+      outcome: "success",
+      millis: 260,
+    }
     expect(analyzeSession([actual], snapshot)[0]?.severity).toBe("problem")
     expect(analyzeSession([...events, actual], snapshot)[0]?.targetSeq).toBe(2)
   })
@@ -158,19 +236,37 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
   it("redacts common secret names however they are written, and sensitive query values", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
       {
-        _tag: "NavigationStarted", seq: 1, at: 1, navigation: NavigationId.make(1),
-        href: "/callback?code=1&access_token=leak-a&state=ok#top", kind: "push", by: "user",
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 1,
+        navigation: NavigationId.make(1),
+        href: "/callback?code=1&access_token=leak-a&state=ok#top",
+        kind: "push",
+        by: "user",
       },
       {
-        _tag: "LoaderEnded", seq: 2, at: 2, route: "account", key: Store.DataKey.make("query:account:{}"),
-        outcome: "success", millis: 3,
+        _tag: "LoaderEnded",
+        seq: 2,
+        at: 2,
+        route: "account",
+        key: Store.DataKey.make("query:account:{}"),
+        outcome: "success",
+        millis: 3,
         data: {
-          accessToken: "leak-b", refresh_token: "leak-c", "x-api-key": "leak-d", session: "leak-e",
-          sessionId: "leak-f", Authorization: "Bearer leak-g", profile: { privateKey: "leak-h" }, keyboard: "visible",
+          accessToken: "leak-b",
+          refresh_token: "leak-c",
+          "x-api-key": "leak-d",
+          session: "leak-e",
+          sessionId: "leak-f",
+          Authorization: "Bearer leak-g",
+          profile: { privateKey: "leak-h" },
+          keyboard: "visible",
         },
       },
     ]
-    const raw = JSON.stringify(buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: [] }))
+    const raw = JSON.stringify(
+      buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: [] }),
+    )
     expect(raw).not.toMatch(/leak-/)
     // What replay needs stays: the cache key, other fields, and the rest of the address.
     expect(raw).toContain("query:account:{}")
@@ -181,12 +277,23 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
   it("withholds the names an app adds, also in a pop-out that received them", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
       {
-        _tag: "NavigationStarted", seq: 1, at: 1, navigation: NavigationId.make(1),
-        href: "/patients?ssn=leak-a&page=2", kind: "push", by: "user",
+        _tag: "NavigationStarted",
+        seq: 1,
+        at: 1,
+        navigation: NavigationId.make(1),
+        href: "/patients?ssn=leak-a&page=2",
+        kind: "push",
+        by: "user",
       },
       {
-        _tag: "LoaderEnded", seq: 2, at: 2, route: "patient", key: Store.DataKey.make("query:patient:{}"),
-        outcome: "success", millis: 3, data: { ssn: "leak-b", diagnosis: { code: "leak-c" }, ward: "east" },
+        _tag: "LoaderEnded",
+        seq: 2,
+        at: 2,
+        route: "patient",
+        key: Store.DataKey.make("query:patient:{}"),
+        outcome: "success",
+        millis: 3,
+        data: { ssn: "leak-b", diagnosis: { code: "leak-c" }, ward: "east" },
       },
     ]
     const redaction = [/^ssn$/i, /^diagnosis$/g]
@@ -195,7 +302,10 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
     expect(own).toContain(`"ward":"east"`)
     expect(own).toContain("page=2")
     // A pop-out learns the patterns from the tab's summary; one it cannot compile is dropped.
-    const summary = decodeSummary({ ...summaryOf(toRules(redaction)), redact: [...toRules(redaction), { source: "(", flags: "" }] })
+    const summary = decodeSummary({
+      ...summaryOf(toRules(redaction)),
+      redact: [...toRules(redaction), { source: "(", flags: "" }],
+    })
     const received = fromRules(summary.redact ?? [])
     expect(received).toHaveLength(2)
     const relayed = buildReproPack({ events, snapshot: null, origin: "http://localhost:5173", redaction: received })
@@ -205,9 +315,17 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
 
 it("rejects invalid recordings before replacing the current timeline", async () => {
   const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test", redaction: [] })
-  for (const raw of ["{", '{"version":1,"events":[null]}', ...[
-    { events: [null] }, { events: [{ _tag: "NavigationStarted" }] }, { rules: [{}] }, { version: 2 }, { cacheCount: -1 },
-  ].map(fields => JSON.stringify({ ...empty, ...fields }))]) {
+  for (const raw of [
+    "{",
+    '{"version":1,"events":[null]}',
+    ...[
+      { events: [null] },
+      { events: [{ _tag: "NavigationStarted" }] },
+      { rules: [{}] },
+      { version: 2 },
+      { cacheCount: -1 },
+    ].map((fields) => JSON.stringify({ ...empty, ...fields })),
+  ]) {
     expect(Option.isNone(parseReproPack(raw))).toBe(true)
     expect(await Effect.runPromise(Effect.flip(decodeReproPack(raw)))).toBeInstanceOf(InvalidReproPack)
   }

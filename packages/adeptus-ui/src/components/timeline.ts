@@ -1,5 +1,12 @@
 import { timeline, type TimelineOptions as SdkTimelineOptions } from "@ui-sdk/core/timeline"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Timeline.make` returns. Parts take it, or a `Timeline.local` handle, as their

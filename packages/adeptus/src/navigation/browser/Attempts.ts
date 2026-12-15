@@ -45,7 +45,7 @@ interface Replay {
   readonly envelope: object
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { navigation, claims } = yield* ListenerInputs
   const { runner } = yield* HistoryRunner
   const waiting = MutableRef.make(Option.none<Waiting>())
@@ -54,11 +54,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const resumeLater = yield* FiberHandle.runtime(resumeHandle)<never>()
 
   /** Stops an attempt, and tells what it decided that it was abandoned. */
-  const discard = (attempt: Attempt) => runner.fork(Effect.gen(function*() {
-    yield* Fiber.interrupt(attempt.fiber)
-    const exit = yield* Fiber.await(attempt.fiber)
-    yield* Exit.match(exit, { onFailure: () => Effect.void, onSuccess: abandoned })
-  }))
+  const discard = (attempt: Attempt) =>
+    runner.fork(
+      Effect.gen(function* () {
+        yield* Fiber.interrupt(attempt.fiber)
+        const exit = yield* Fiber.await(attempt.fiber)
+        yield* Exit.match(exit, { onFailure: () => Effect.void, onSuccess: abandoned })
+      }),
+    )
 
   /** Makes again the navigation whose decision is waiting, which a navigation that is
    * not the router's to decide (a fragment, an action) interrupted. */
@@ -71,17 +74,33 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const envelope = wrapInfo(request.info)
     MutableRef.set(replay, Option.some({ attempt, envelope }))
     const stillReplaying = () => Option.exists(MutableRef.get(replay), (one) => one.envelope === envelope)
-    resumeLater(Effect.asVoid(Effect.andThen(Effect.yieldNow, Effect.when(
-      Effect.sync(() => {
-        const result = navigation.navigate(request.url.href, { history: kind, state: request.entryState, info: envelope })
-        result.committed?.catch(claims.unlessClaimed(envelope, () => {
-          MutableRef.update(replay, Option.filter((one) => one.envelope !== envelope))
-          discard(attempt)
-        }))
-        quiet(result)
-      }),
-      Effect.sync(stillReplaying),
-    ))))
+    resumeLater(
+      Effect.asVoid(
+        Effect.andThen(
+          Effect.yieldNow,
+          Effect.when(
+            Effect.sync(() => {
+              const result = navigation.navigate(request.url.href, {
+                history: kind,
+                state: request.entryState,
+                info: envelope,
+              })
+              result.committed?.catch(
+                claims.unlessClaimed(envelope, () => {
+                  MutableRef.update(
+                    replay,
+                    Option.filter((one) => one.envelope !== envelope),
+                  )
+                  discard(attempt)
+                }),
+              )
+              quiet(result)
+            }),
+            Effect.sync(stillReplaying),
+          ),
+        ),
+      ),
+    )
   }
 
   /** Makes an attempt the one waiting, until it is detached. */
@@ -89,17 +108,26 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const owns = () => Option.exists(MutableRef.get(waiting), (one) => one === own)
     // The abort precedes the replacing navigate event. Allow that event
     // to take ownership if it is a local fragment or an intercepted action.
-    const abort = () => runner.fork(Effect.andThen(Effect.yieldNow, Effect.when(
-      Effect.sync(() => {
-        own.detach()
-        discard(attempt)
-      }),
-      Effect.sync(owns),
-    )))
+    const abort = () =>
+      runner.fork(
+        Effect.andThen(
+          Effect.yieldNow,
+          Effect.when(
+            Effect.sync(() => {
+              own.detach()
+              discard(attempt)
+            }),
+            Effect.sync(owns),
+          ),
+        ),
+      )
     const own: Waiting = {
       attempt,
       detach: () => {
-        MutableRef.update(waiting, Option.filter((one) => one !== own))
+        MutableRef.update(
+          waiting,
+          Option.filter((one) => one !== own),
+        )
         signal.removeEventListener("abort", abort)
       },
     }
@@ -110,8 +138,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 
   /** The decision an event's info carries on, if it is the replay of one: taken. */
   const resumedBy = (info: unknown): Option.Option<Attempt> => {
-    const resumed = Option.map(Option.filter(MutableRef.get(replay), (one) => one.envelope === info), (one) => one.attempt)
-    MutableRef.update(replay, Option.filter((one) => one.envelope !== info))
+    const resumed = Option.map(
+      Option.filter(MutableRef.get(replay), (one) => one.envelope === info),
+      (one) => one.attempt,
+    )
+    MutableRef.update(
+      replay,
+      Option.filter((one) => one.envelope !== info),
+    )
     return resumed
   }
 
@@ -139,6 +173,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 export type Attempts = Effect.Success<ReturnType<typeof make>>
 
 /** The decisions the router started and still waits for, and their replays. */
-export class HeldAttempts extends /*#__PURE__*/ Context.Service<HeldAttempts, Attempts>()("adeptus/navigation/browser/HeldAttempts") {}
+export class HeldAttempts
+  extends /*#__PURE__*/ Context.Service<HeldAttempts, Attempts>()("adeptus/navigation/browser/HeldAttempts") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(HeldAttempts, make())

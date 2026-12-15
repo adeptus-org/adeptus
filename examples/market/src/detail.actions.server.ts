@@ -9,5 +9,6 @@ import { MarketDetail } from "./data"
  * posted without JavaScript gets the page back. */
 export default [
   ServerActions.bind(detail, "refresh", refresh, ({ params }) =>
-    MarketDetail.get(params).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die))),
+    MarketDetail.get(params).pipe(Effect.catchTag("InvalidQueryArgs", Effect.die)),
+  ),
 ]

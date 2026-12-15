@@ -33,18 +33,15 @@ export const city = Route.define({
   persist: true,
   commit: "when-ready",
   // An unknown city is a 404, as the city's data endpoint answers it.
-  errorStatus: (error) => error instanceof WeatherError ? weatherStatus(error) : undefined,
+  errorStatus: (error) => (error instanceof WeatherError ? weatherStatus(error) : undefined),
   actions: ({ action }) => ({
     refresh: action({
       run: ({ params }) =>
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           yield* CityWeatherQuery.invalidate(params)
           yield* CityWeatherQuery.get(params)
         }),
-      invalidates: ({ params }) => [
-        Route.query(ExtendedForecastQuery, params),
-        Route.query(AirQualityQuery, params),
-      ],
+      invalidates: ({ params }) => [Route.query(ExtendedForecastQuery, params), Route.query(AirQualityQuery, params)],
     }),
   }),
 })

@@ -59,8 +59,14 @@ const OVERLAY_CSS = `
 `
 
 const heatColor = Match.type<number>().pipe(
-  Match.when((perSec) => perSec >= 20, () => ({ color: "#FF7A8A", cls: "box heat-hot" })),
-  Match.when((perSec) => perSec >= 5, () => ({ color: "#F2C14E", cls: "box heat-warm" })),
+  Match.when(
+    (perSec) => perSec >= 20,
+    () => ({ color: "#FF7A8A", cls: "box heat-hot" }),
+  ),
+  Match.when(
+    (perSec) => perSec >= 5,
+    () => ({ color: "#F2C14E", cls: "box heat-warm" }),
+  ),
   Match.orElse(() => ({ color: "#6FD6E8", cls: "box" })),
 )
 
@@ -105,16 +111,29 @@ export const start = (options: {
       }
 
       bar.append(
-        makeBtn("Layers", true, (b) => { showLayers = !showLayers; b.classList.toggle("on", showLayers) }),
-        makeBtn("Redraws", true, (b) => { showRedraws = !showRedraws; b.classList.toggle("on", showRedraws) }),
-        makeBtn("Streams", true, (b) => { showStreams = !showStreams; b.classList.toggle("on", showStreams) }),
+        makeBtn("Layers", true, (b) => {
+          showLayers = !showLayers
+          b.classList.toggle("on", showLayers)
+        }),
+        makeBtn("Redraws", true, (b) => {
+          showRedraws = !showRedraws
+          b.classList.toggle("on", showRedraws)
+        }),
+        makeBtn("Streams", true, (b) => {
+          showStreams = !showStreams
+          b.classList.toggle("on", showStreams)
+        }),
       )
       const sep = document.createElement("span")
       sep.className = "sep"
       bar.append(
         sep,
-        makeBtn("Reset counts", false, () => { options.inspection?.resetAllRedrawStats() }),
-        makeBtn("Close", false, () => { options.onClose?.() }),
+        makeBtn("Reset counts", false, () => {
+          options.inspection?.resetAllRedrawStats()
+        }),
+        makeBtn("Close", false, () => {
+          options.onClose?.()
+        }),
       )
 
       shadow.append(style, layer, legend, bar)
@@ -162,11 +181,13 @@ export const start = (options: {
             const follows = Object.keys(cmp.getFollows())
             const heat = heatColor(stats.perSecond)
             const refs = Bool.match(follows.length > 0, {
-              onTrue: () => `follows: ${follows.slice(0, 2).join(", ")}`, onFalse: () => "",
+              onTrue: () => `follows: ${follows.slice(0, 2).join(", ")}`,
+              onFalse: () => "",
             })
             const label = [cmp.name, refs].filter(Boolean).join(" · ")
             const badge = Bool.match(stats.perSecond >= 2, {
-              onTrue: () => `×${stats.perSecond}/s`, onFalse: () => `×${stats.total}`,
+              onTrue: () => `×${stats.perSecond}/s`,
+              onFalse: () => `×${stats.total}`,
             })
             paintBox(cmp.element.getBoundingClientRect(), heat.color, heat.cls, label, badge)
           }

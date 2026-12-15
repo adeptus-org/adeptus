@@ -45,11 +45,16 @@ interface Flight {
  * marked `data-router-flight` with the name it travels as, on the link or in it. */
 const flightOf = (source: unknown): Option.Option<Flight> =>
   Option.liftPredicate(source, isElement).pipe(
-    Option.flatMapNullishOr((pressed) =>
-      pressed.closest<HTMLElement>("[data-router-flight]") ?? pressed.querySelector<HTMLElement>("[data-router-flight]")
+    Option.flatMapNullishOr(
+      (pressed) =>
+        pressed.closest<HTMLElement>("[data-router-flight]") ??
+        pressed.querySelector<HTMLElement>("[data-router-flight]"),
     ),
     Option.flatMap((element) =>
-      Option.map(Option.liftPredicate(element.dataset.routerFlight ?? "", (name) => name !== ""), (name) => ({ element, name }))
+      Option.map(
+        Option.liftPredicate(element.dataset.routerFlight ?? "", (name) => name !== ""),
+        (name) => ({ element, name }),
+      ),
     ),
   )
 
@@ -64,7 +69,8 @@ const sharesLayout = (from: typeof Screen.Type, to: typeof Screen.Type): boolean
 /** Whether the document can move a screen now. Read each time a screen is shown: a
  * tab is hidden and a preference for less motion changes while the app runs. */
 const canMove = (document: Document): boolean =>
-  "startViewTransition" in document && !document.hidden &&
+  "startViewTransition" in document &&
+  !document.hidden &&
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
 /** What moves: the outlet alone under a layout that stays, or the whole root.
@@ -96,8 +102,12 @@ interface Movement {
  * @since 0.1.0
  * @category Views
  */
-export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionOptions, root: Option.Option<HTMLElement>) =>
-  Effect.gen(function*() {
+export const make = <Rt extends AnyRoute>(
+  views: Views<Rt>,
+  options: TransitionOptions,
+  root: Option.Option<HTMLElement>,
+) =>
+  Effect.gen(function* () {
     const { document } = yield* Dom
     // A view transition's update is a callback of the document's: it runs the
     // publishing in this scope, and ends with it.
@@ -126,7 +136,10 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
     const focusUnlessPlaced = (source: Option.Option<Element>) => {
       const active = document.activeElement
       // The element the screens are drawn in holds it only as the screen before's.
-      const placed = active !== null && active !== document.body && !Option.exists(root, (outlet) => outlet === active) &&
+      const placed =
+        active !== null &&
+        active !== document.body &&
+        !Option.exists(root, (outlet) => outlet === active) &&
         !Option.exists(source, (started) => started === active || started.contains(active))
       if (!placed) focus()
     }
@@ -145,7 +158,8 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
      * document that can move it now. */
     const movementOf = (change: Renderer.Change, drawing: Option.Option<Drawing>): Option.Option<Movement> => {
       // A screen of no route (an address none matches) has no views, so no motion.
-      const drawnAs = (screen: Renderer.Change["from"]) => Option.flatMap(Option.fromNullishOr(screen.routeId), (id) => motionsAt(views, id))
+      const drawnAs = (screen: Renderer.Change["from"]) =>
+        Option.flatMap(Option.fromNullishOr(screen.routeId), (id) => motionsAt(views, id))
       const motions = Arr.getSomes([
         Option.flatMap(drawnAs(change.from), (drawn) => drawn.exit),
         Option.flatMap(drawnAs(change.to), (drawn) => drawn.enter),
@@ -155,14 +169,19 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         onTrue: (): MovementScope => "outlet",
         onFalse: (): MovementScope => "root",
       })
-      return Option.liftPredicate({ motions, flight, scope }, () =>
-        change.cause === "navigation" && !Option.exists(drawing, ({ drawnByBrowser }) => drawnByBrowser) && (motions.length > 0 || Option.isSome(flight)) &&
-        canMove(document) && change.to.href !== change.from.href
+      return Option.liftPredicate(
+        { motions, flight, scope },
+        () =>
+          change.cause === "navigation" &&
+          !Option.exists(drawing, ({ drawnByBrowser }) => drawnByBrowser) &&
+          (motions.length > 0 || Option.isSome(flight)) &&
+          canMove(document) &&
+          change.to.href !== change.from.href,
       )
     }
 
     const move = ({ flight, motions, scope }: Movement, apply: Effect.Effect<void>) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis
         for (const motion of motions) install(document, motion)
         // A layout that stays: only the page inside it moves (its outlet carries the
@@ -182,16 +201,18 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
           },
         })
         transition.ready.catch(() => undefined)
-        transition.finished.catch(() => undefined).finally(() => {
-          delete root.dataset.routerScope
-        })
+        transition.finished
+          .catch(() => undefined)
+          .finally(() => {
+            delete root.dataset.routerScope
+          })
         yield* Effect.promise(() => transition.updateCallbackDone)
         const now = yield* Clock.currentTimeMillis
         const recordPhase = yield* RenderPhaseHook
         yield* recordPhase("view-transition", scope, Math.max(0, now - started))
       })
 
-    const show = Effect.fn("Transitions.show")(function*(change: Renderer.Change, apply: Effect.Effect<void>) {
+    const show = Effect.fn("Transitions.show")(function* (change: Renderer.Change, apply: Effect.Effect<void>) {
       // What the browser's history says of the navigation behind it, if one is.
       const drawing = yield* DrawingNavigation
       // The same screen updated in place (only its query changed): nothing comes or
@@ -200,7 +221,10 @@ export const make = <Rt extends AnyRoute>(views: Views<Rt>, options: TransitionO
         onTrue: () => apply,
         onFalse: () =>
           Effect.andThen(
-            Option.match(movementOf(change, drawing), { onNone: () => apply, onSome: (movement) => move(movement, apply) }),
+            Option.match(movementOf(change, drawing), {
+              onNone: () => apply,
+              onSome: (movement) => move(movement, apply),
+            }),
             Effect.sync(() => focusAfter(change.cause, drawing)),
           ),
       })

@@ -25,22 +25,25 @@ const makeLive = Effect.gen(function* () {
 
   const ingest = Effect.fnUntraced(function* (frame: Frame) {
     const { sequence } = yield* SubscriptionRef.get(link)
-    return yield* Effect.when(Effect.gen(function* () {
-      const skipped = Bool.match(sequence === 0, { onTrue: () => 0, onFalse: () => frame.sequence - sequence - 1 })
-      yield* SubscriptionRef.update(history, (was) =>
-        Bool.match(sequence === 0 || skipped > 0, {
-          onTrue: () => historyAt(frame.samples.aura.at),
-          onFalse: () => appendFrame(was, frame),
-        }),
-      )
-      yield* SubscriptionRef.update(link, (was) => ({
-        ...was,
-        sequence: frame.sequence,
-        replayed: was.replayed + Number(frame.replay),
-        gaps: was.gaps + skipped,
-      }))
-      return skipped
-    }), Effect.succeed(frame.sequence > sequence))
+    return yield* Effect.when(
+      Effect.gen(function* () {
+        const skipped = Bool.match(sequence === 0, { onTrue: () => 0, onFalse: () => frame.sequence - sequence - 1 })
+        yield* SubscriptionRef.update(history, (was) =>
+          Bool.match(sequence === 0 || skipped > 0, {
+            onTrue: () => historyAt(frame.samples.aura.at),
+            onFalse: () => appendFrame(was, frame),
+          }),
+        )
+        yield* SubscriptionRef.update(link, (was) => ({
+          ...was,
+          sequence: frame.sequence,
+          replayed: was.replayed + Number(frame.replay),
+          gaps: was.gaps + skipped,
+        }))
+        return skipped
+      }),
+      Effect.succeed(frame.sequence > sequence),
+    )
   })
 
   const sync = Effect.fnUntraced(function* (update: Update) {
@@ -77,8 +80,7 @@ const makeLive = Effect.gen(function* () {
     const command = validate({ note, version })
     if (Option.isNone(command)) return yield* inform("Invalid note. Use up to 180 characters.")
     const socket = active.current
-    if (!socket || socket.readyState !== WebSocket.OPEN)
-      return yield* inform("Offline. Try again after reconnecting.")
+    if (!socket || socket.readyState !== WebSocket.OPEN) return yield* inform("Offline. Try again after reconnecting.")
     yield* Effect.try(() => socket.send(JSON.stringify(command.value))).pipe(
       Effect.match({
         onFailure: () => "Couldn’t send the note. Try again.",

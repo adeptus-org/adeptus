@@ -19,11 +19,14 @@ export const canonical: (u: unknown) => Option.Option<string> = (u) =>
     Match.when(isPlainObject, (object) =>
       Option.map(
         Option.all(
-          Arr.sort(Object.entries(object).filter(([, value]) => value !== undefined), byName)
-            .map(([name, value]) => Option.map(canonical(value), (text) => `${JSON.stringify(name)}:${text}`)),
+          Arr.sort(
+            Object.entries(object).filter(([, value]) => value !== undefined),
+            byName,
+          ).map(([name, value]) => Option.map(canonical(value), (text) => `${JSON.stringify(name)}:${text}`)),
         ),
         (parts) => `{${parts.join(",")}}`,
-      )),
+      ),
+    ),
     Match.orElse(() => Option.none()),
   )
 
@@ -35,7 +38,8 @@ const byName: Order.Order<readonly [string, unknown]> = /*#__PURE__*/ Order.mapI
 /** A number JSON can carry, with `-0` kept apart from `0`. */
 const canonicalNumber = (n: number): Option.Option<string> =>
   Option.map(Option.liftPredicate(n, Number.isFinite), (finite) =>
-    Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }))
+    Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }),
+  )
 
 /** The tag every entry of a query answers to, for `invalidateAll` and an action's `invalidates`. */
 const prefix = "query:"
@@ -43,8 +47,10 @@ export const tagOf = (name: string) => `${prefix}${name}`
 
 /** A family carries no exact argument or durable revision. */
 export const queryNameOfTag = (key: string) =>
-  Option.map(Option.liftPredicate(key, key => key.startsWith(prefix) && Option.isNone(queryNameOfKey(key))),
-    tag => tag.slice(prefix.length))
+  Option.map(
+    Option.liftPredicate(key, (key) => key.startsWith(prefix) && Option.isNone(queryNameOfKey(key))),
+    (tag) => tag.slice(prefix.length),
+  )
 
 const decodeJson = /*#__PURE__*/ Schema.decodeUnknownOption(/*#__PURE__*/ Schema.fromJsonString(Schema.Unknown))
 
@@ -69,11 +75,14 @@ export const entryKey = (definition: Metadata, args: unknown): Effect.Effect<Dat
       Option.match(canonical(encoded), {
         onNone: () => Effect.fail(new InvalidQueryArgs({ query: definition.name, issue: "not JSON" })),
         onSome: (text) => Effect.succeed(DataKey.make(`${tagOf(definition.name)}:${text}`)),
-      })
+      }),
     ),
   )
 
 /** The synchronous adapter returns null if the arguments are invalid or encoding
  * suspends. entryKey exposes the full effectful contract. */
 export const keyOf = (definition: Metadata, args: unknown): DataKey | null =>
-  Exit.match(synchronousExit(entryKey(definition, args)), { onSuccess: (key): DataKey | null => key, onFailure: () => null })
+  Exit.match(synchronousExit(entryKey(definition, args)), {
+    onSuccess: (key): DataKey | null => key,
+    onFailure: () => null,
+  })

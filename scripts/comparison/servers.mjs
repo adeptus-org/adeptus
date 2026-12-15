@@ -26,10 +26,17 @@ export async function fixture() {
   let tradeId
   let cors = true
   const hold = (path, { once = false } = {}) => {
-    const entered = Promise.withResolvers(), gate = Promise.withResolvers()
+    const entered = Promise.withResolvers(),
+      gate = Promise.withResolvers()
     const held = { entered, gate, once }
     gates.set(path, held)
-    return { entered: entered.promise, release() { if (gates.get(path) === held) gates.delete(path); gate.resolve() } }
+    return {
+      entered: entered.promise,
+      release() {
+        if (gates.get(path) === held) gates.delete(path)
+        gate.resolve()
+      },
+    }
   }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://fixture.local")
@@ -47,9 +54,17 @@ export async function fixture() {
     await delay(latency[kind])
     try {
       const wire = wireResponse(url)
-      const body = kind === "stats" ? { ...wire, last }
-        : kind === "trades" && requestedTrade !== undefined ? wire.map(trade => ({ ...trade, trade_id: requestedTrade })) : wire
-      res.writeHead(fault ?? 200, { "content-type": "application/json", "cache-control": "public, max-age=5, must-revalidate", ...(cors ? { "access-control-allow-origin": "*" } : {}) })
+      const body =
+        kind === "stats"
+          ? { ...wire, last }
+          : kind === "trades" && requestedTrade !== undefined
+            ? wire.map((trade) => ({ ...trade, trade_id: requestedTrade }))
+            : wire
+      res.writeHead(fault ?? 200, {
+        "content-type": "application/json",
+        "cache-control": "public, max-age=5, must-revalidate",
+        ...(cors ? { "access-control-allow-origin": "*" } : {}),
+      })
       res.end(JSON.stringify(fault ? { message: "Service unavailable" } : body))
     } catch {
       res.writeHead(404, { "access-control-allow-origin": "*" }).end()
@@ -57,10 +72,19 @@ export async function fixture() {
   })
   const origin = await listen(server)
   return {
-    origin, log, faults, hold,
-    cors(value) { cors = value },
-    price(value) { last = value },
-    tradeId(value) { tradeId = value },
+    origin,
+    log,
+    faults,
+    hold,
+    cors(value) {
+      cors = value
+    },
+    price(value) {
+      last = value
+    },
+    tradeId(value) {
+      tradeId = value
+    },
     close() {
       server.closeAllConnections()
       return new Promise((done) => server.close(done))
@@ -77,23 +101,45 @@ export async function effectSite(upstream) {
     const client = join(out, "client")
     const dist = join(out, "server")
     await build({
-      root, configFile: false, define, logLevel: "warn", html: { cspNonce: "__ROUTER_NONCE__" },
+      root,
+      configFile: false,
+      define,
+      logLevel: "warn",
+      html: { cspNonce: "__ROUTER_NONCE__" },
       build: { outDir: client, emptyOutDir: true },
     })
     await build({
-      root, configFile: false, define, logLevel: "warn",
-      build: { ssr: join(root, "src/entry.server.ts"), outDir: dist, emptyOutDir: true,
-        rolldownOptions: { output: { entryFileNames: "render.mjs" } } },
+      root,
+      configFile: false,
+      define,
+      logLevel: "warn",
+      build: {
+        ssr: join(root, "src/entry.server.ts"),
+        outDir: dist,
+        emptyOutDir: true,
+        rolldownOptions: { output: { entryFileNames: "render.mjs" } },
+      },
     })
     host = await preview({
-      configFile: false, build: { outDir: client }, logLevel: "warn", preview: { host: loopback, port: 0 },
-      plugins: [routerPlugin({
-        apiPrefixes: ["/public-demo/_data"],
-        previewTemplate: join(client, "index.html"),
-        previewServerEntry: join(dist, "render.mjs"),
-      })],
+      configFile: false,
+      build: { outDir: client },
+      logLevel: "warn",
+      preview: { host: loopback, port: 0 },
+      plugins: [
+        routerPlugin({
+          apiPrefixes: ["/public-demo/_data"],
+          previewTemplate: join(client, "index.html"),
+          previewServerEntry: join(dist, "render.mjs"),
+        }),
+      ],
     })
-    return { origin: host.resolvedUrls.local[0].replace(/\/$/, ""), close: async () => { await host.close(); await rm(out, { recursive: true, force: true }) } }
+    return {
+      origin: host.resolvedUrls.local[0].replace(/\/$/, ""),
+      close: async () => {
+        await host.close()
+        await rm(out, { recursive: true, force: true })
+      },
+    }
   } catch (err) {
     await host?.close()
     await rm(out, { recursive: true, force: true })
@@ -137,10 +183,15 @@ async function productionSite(name, buildProcess, startOnPort) {
         // Route fallback may be a 404, which is enough to establish readiness.
         await (await fetch(origin + "/robots.txt", { signal: AbortSignal.timeout(2000) })).body?.cancel()
         return { origin, close }
-      } catch { await delay(100) }
+      } catch {
+        await delay(100)
+      }
     }
     throw new Error(`${name} did not become ready`)
-  } catch (err) { await close(); throw err }
+  } catch (err) {
+    await close()
+    throw err
+  }
 }
 
 export function nextSite(upstream) {
@@ -155,7 +206,20 @@ export async function remixSite(upstream) {
   const env = { ...providerEnv(upstream), NODE_ENV: "production", QA_REMIX_BUILD_DIR: out }
   try {
     const site = await productionSite("Remix", child("npm", ["run", "build"], remixRoot, env), (port) =>
-      child(process.execPath, [join(out, "server.mjs")], remixRoot, { ...env, HOST: loopback, PORT: port }))
-    return { origin: site.origin, async close() { try { await site.close() } finally { await remove() } } }
-  } catch (error) { await remove(); throw error }
+      child(process.execPath, [join(out, "server.mjs")], remixRoot, { ...env, HOST: loopback, PORT: port }),
+    )
+    return {
+      origin: site.origin,
+      async close() {
+        try {
+          await site.close()
+        } finally {
+          await remove()
+        }
+      },
+    }
+  } catch (error) {
+    await remove()
+    throw error
+  }
 }

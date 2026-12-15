@@ -21,31 +21,63 @@ const glyphs = {
 }
 
 const glyph = (ui: TemplateUI, name: keyof typeof glyphs) =>
-  ui.svg("svg", {
-    width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-    "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
-  }, ui.svg("path", { d: glyphs[name] }))
+  ui.svg(
+    "svg",
+    {
+      width: 14,
+      height: 14,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.8,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+    ui.svg("path", { d: glyphs[name] }),
+  )
 
 type Identity = NonNullable<PickedComponentInfo["identity"]>
 
 export const mountIdentity = (ui: TemplateUI, name: string, { kind, value, local }: Identity) =>
-  ui.el("div", { class: "xray-sec mount-identity" },
-    ui.el("div", { class: "xray-sec-head" },
+  ui.el(
+    "div",
+    { class: "xray-sec mount-identity" },
+    ui.el(
+      "div",
+      { class: "xray-sec-head" },
       ui.el("span", { class: "xray-sec-title" }, "Mount identity"),
-      ui.el("span", { class: "mount-state", "data-local": String(local) },
-        Bool.match(local, { onTrue: () => "Local state", onFalse: () => "No local state" })),
+      ui.el(
+        "span",
+        { class: "mount-state", "data-local": String(local) },
+        Bool.match(local, { onTrue: () => "Local state", onFalse: () => "No local state" }),
+      ),
     ),
-    ui.el("div", { class: "mount-row" }, "Component",
-      ui.el("span", { class: "mount-name" }, glyph(ui, "component"), name)),
+    ui.el(
+      "div",
+      { class: "mount-row" },
+      "Component",
+      ui.el("span", { class: "mount-name" }, glyph(ui, "component"), name),
+    ),
     Bool.match(kind === "key", {
-      onTrue: () => ui.el("div", { class: "mount-row" }, "Explicit key ",
-        ui.el("span", { class: "mount-key" }, glyph(ui, "key"), JSON.stringify(value))),
-      onFalse: () => ui.el("div", { class: "mount-row" }, "Logical position ",
-        ui.el("span", { class: "mount-position" }, value)),
+      onTrue: () =>
+        ui.el(
+          "div",
+          { class: "mount-row" },
+          "Explicit key ",
+          ui.el("span", { class: "mount-key" }, glyph(ui, "key"), JSON.stringify(value)),
+        ),
+      onFalse: () =>
+        ui.el("div", { class: "mount-row" }, "Logical position ", ui.el("span", { class: "mount-position" }, value)),
     }),
     ui.when(local && kind === "position", () =>
-      ui.el("p", { class: "mount-tip" }, glyph(ui, "tip"),
-        "If items can move, give each a stable key so its state moves with it.")),
+      ui.el(
+        "p",
+        { class: "mount-tip" },
+        glyph(ui, "tip"),
+        "If items can move, give each a stable key so its state moves with it.",
+      ),
+    ),
   )
 
 const locationMessage = {
@@ -76,83 +108,151 @@ export const AncestorTree = Page.component(
     const previewing = enabled && previewId !== null && previewId !== selected.id
     const clearPreview = () => selection.previewAncestor(null)
     const shortcut = (label: string, ...keys: string[]) =>
-      ui.el("span", {}, ...keys.map(key => ui.el("kbd", {}, key)), label)
+      ui.el("span", {}, ...keys.map((key) => ui.el("kbd", {}, key)), label)
 
-    return ui.el("section", { class: "ancestors" },
-      ui.el("div", { class: "anc-header" },
+    return ui.el(
+      "section",
+      { class: "ancestors" },
+      ui.el(
+        "div",
+        { class: "anc-header" },
         ui.el("span", { class: "xray-sec-title" }, "Ancestors"),
-        ui.el("button", {
-          class: "anc-toggle", type: "button", role: "switch", "aria-checked": String(enabled),
-          on: { click: () => selection.setHighlightEnabled(!enabled) },
-        }, "Highlight in app", ui.el("span", { class: "ui-switch", "aria-hidden": "true" },
-          ui.el("span", { "data-slot": "thumb" }))),
-      ),
-      Tree.Root(ui, tree, {
-        attrs: {
-          class: "anc-tree", "aria-label": "Component ancestor tree",
-          on: {
-            focusout: event => Bool.match(htmlElement(event.relatedTarget)?.closest(".anc-tree") === event.currentTarget, {
-              onTrue: () => Effect.void, onFalse: clearPreview,
-            }),
+        ui.el(
+          "button",
+          {
+            class: "anc-toggle",
+            type: "button",
+            role: "switch",
+            "aria-checked": String(enabled),
+            on: { click: () => selection.setHighlightEnabled(!enabled) },
           },
-        },
-      }, ...ancestors.map(({ id, label, kind, hint, component }, depth) => {
-        const active = selected.id === id
-        const preview = previewing && previewId === id
-        const identity = component?.identity
-        const key = Option.map(Option.filter(Option.fromUndefinedOr(identity), i => i.kind === "key"),
-          i => JSON.stringify(i.value))
-        const previewRow = () => selection.previewAncestor(id)
-        const description = [
-          kind, hint, ...Option.toArray(Option.map(key, k => `Key ${k}`)), identity?.local && "Local state",
-        ].filter(Boolean).join(" · ")
-        return Tree.Item(ui, tree, {
-          slotProps: { value: id, parent: ancestors[depth - 1]?.id ?? null, label, branch: depth < ancestors.length - 1 },
+          "Highlight in app",
+          ui.el("span", { class: "ui-switch", "aria-hidden": "true" }, ui.el("span", { "data-slot": "thumb" })),
+        ),
+      ),
+      Tree.Root(
+        ui,
+        tree,
+        {
           attrs: {
-            key: id,
-            class: ["anc-row", active && "on", preview && "preview"].filter(Boolean).join(" "),
-            style: `--depth:${depth}`,
-            title: `${label} · ${description}`,
-            "aria-description": description,
-            // Layout changes can move a different row under a stationary pointer.
-            // Preview only deliberate movement, and stop listening once active.
+            class: "anc-tree",
+            "aria-label": "Component ancestor tree",
             on: {
-              ...(!active && enabled && !preview && { pointermove: previewRow }),
-              pointerleave: clearPreview,
-              focus: previewRow,
+              focusout: (event) =>
+                Bool.match(htmlElement(event.relatedTarget)?.closest(".anc-tree") === event.currentTarget, {
+                  onTrue: () => Effect.void,
+                  onFalse: clearPreview,
+                }),
             },
           },
         },
-        ui.when(depth > 0, () => ui.el("span", { class: "anc-branch" }, glyph(ui, "branch"))),
-        glyph(ui, kind),
-        Tree.Label(ui, tree, { slotProps: { value: id }, attrs: { class: "anc-name" } }, label),
-        ui.el("span", { class: "anc-kind" }, kind),
-        ui.option(key, text => ui.el("span", { class: "anc-key" }, glyph(ui, "key"), ui.el("span", {}, text))),
-        ui.when(identity?.local === true, () => ui.el("span", { class: "anc-state" }, "state")),
-        ui.when(hint !== undefined && kind !== "component", () =>
-          ui.el("span", { class: "anc-hint" }, hint ?? "")),
-        ui.when(preview, () => ui.el("span", { class: "anc-preview" }, glyph(ui, "eye"), ui.el("span", {}, "Preview"))),
-        ui.when(active, () => ui.el("span", { class: "anc-selection", title: "Selected" },
-          Bool.match(previewing || !enabled, { onTrue: () => glyph(ui, "pin"), onFalse: () => svgIcon(ui, "target") }))),
-        )
-      })),
-      ui.el("div", { class: "anc-shortcuts" },
+        ...ancestors.map(({ id, label, kind, hint, component }, depth) => {
+          const active = selected.id === id
+          const preview = previewing && previewId === id
+          const identity = component?.identity
+          const key = Option.map(
+            Option.filter(Option.fromUndefinedOr(identity), (i) => i.kind === "key"),
+            (i) => JSON.stringify(i.value),
+          )
+          const previewRow = () => selection.previewAncestor(id)
+          const description = [
+            kind,
+            hint,
+            ...Option.toArray(Option.map(key, (k) => `Key ${k}`)),
+            identity?.local && "Local state",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+          return Tree.Item(
+            ui,
+            tree,
+            {
+              slotProps: {
+                value: id,
+                parent: ancestors[depth - 1]?.id ?? null,
+                label,
+                branch: depth < ancestors.length - 1,
+              },
+              attrs: {
+                key: id,
+                class: ["anc-row", active && "on", preview && "preview"].filter(Boolean).join(" "),
+                style: `--depth:${depth}`,
+                title: `${label} · ${description}`,
+                "aria-description": description,
+                // Layout changes can move a different row under a stationary pointer.
+                // Preview only deliberate movement, and stop listening once active.
+                on: {
+                  ...(!active && enabled && !preview && { pointermove: previewRow }),
+                  pointerleave: clearPreview,
+                  focus: previewRow,
+                },
+              },
+            },
+            ui.when(depth > 0, () => ui.el("span", { class: "anc-branch" }, glyph(ui, "branch"))),
+            glyph(ui, kind),
+            Tree.Label(ui, tree, { slotProps: { value: id }, attrs: { class: "anc-name" } }, label),
+            ui.el("span", { class: "anc-kind" }, kind),
+            ui.option(key, (text) => ui.el("span", { class: "anc-key" }, glyph(ui, "key"), ui.el("span", {}, text))),
+            ui.when(identity?.local === true, () => ui.el("span", { class: "anc-state" }, "state")),
+            ui.when(hint !== undefined && kind !== "component", () => ui.el("span", { class: "anc-hint" }, hint ?? "")),
+            ui.when(preview, () =>
+              ui.el("span", { class: "anc-preview" }, glyph(ui, "eye"), ui.el("span", {}, "Preview")),
+            ),
+            ui.when(active, () =>
+              ui.el(
+                "span",
+                { class: "anc-selection", title: "Selected" },
+                Bool.match(previewing || !enabled, {
+                  onTrue: () => glyph(ui, "pin"),
+                  onFalse: () => svgIcon(ui, "target"),
+                }),
+              ),
+            ),
+          )
+        }),
+      ),
+      ui.el(
+        "div",
+        { class: "anc-shortcuts" },
         shortcut(Bool.match(enabled, { onTrue: () => "Preview", onFalse: () => "Focus" }), "↑", "↓"),
         shortcut("Select", "Enter"),
         ui.when(enabled, () => shortcut("Hide highlight", "Esc")),
       ),
-      ui.option(Option.filter(Option.liftPredicate(status, s => s !== "visible"), () => enabled && !previewing), location =>
-        ui.el("div", { class: "anc-locate" },
-          ui.el("span", { role: "status" },
-            ui.when(location === "above" || location === "below", () =>
-              ui.el("span", { "aria-hidden": "true" }, Bool.match(location === "above", {
-                onTrue: () => "↑", onFalse: () => "↓",
-              }))),
-            ui.el("strong", {}, selected.label), ` ${locationMessage[location]}`),
-          ui.when(location !== "unavailable", () =>
-            ui.el("button", { type: "button", on: { click: () => selection.scrollToAncestor } },
-              svgIcon(ui, "target", 13), "Scroll into view")),
-        )),
+      ui.option(
+        Option.filter(
+          Option.liftPredicate(status, (s) => s !== "visible"),
+          () => enabled && !previewing,
+        ),
+        (location) =>
+          ui.el(
+            "div",
+            { class: "anc-locate" },
+            ui.el(
+              "span",
+              { role: "status" },
+              ui.when(location === "above" || location === "below", () =>
+                ui.el(
+                  "span",
+                  { "aria-hidden": "true" },
+                  Bool.match(location === "above", {
+                    onTrue: () => "↑",
+                    onFalse: () => "↓",
+                  }),
+                ),
+              ),
+              ui.el("strong", {}, selected.label),
+              ` ${locationMessage[location]}`,
+            ),
+            ui.when(location !== "unavailable", () =>
+              ui.el(
+                "button",
+                { type: "button", on: { click: () => selection.scrollToAncestor } },
+                svgIcon(ui, "target", 13),
+                "Scroll into view",
+              ),
+            ),
+          ),
+      ),
     )
   },
 )

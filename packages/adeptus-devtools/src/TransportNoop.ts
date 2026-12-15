@@ -8,5 +8,9 @@ import type { Observer } from "./TransportObserver"
  * @category DevTools
  */
 export const noopTransport: Observer = {
-  connecting: constVoid, open: constVoid, message: constVoid, sequenced: constVoid, closed: constVoid,
+  connecting: constVoid,
+  open: constVoid,
+  message: constVoid,
+  sequenced: constVoid,
+  closed: constVoid,
 }

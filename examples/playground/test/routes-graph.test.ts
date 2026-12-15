@@ -35,9 +35,11 @@ const routeModules = ["activity", "catalog", "inbox", "projects"].map((feature) 
 it("the demo's routes bring neither the web, nor a view, nor the fake API: a server, a link or a test can import them", () => {
   for (const entry of routeModules) {
     const modules = [...graph(entry)]
-    expect(modules.filter((file) =>
-      file.startsWith("@adeptus/core/web") || file.startsWith("playground/") || file.endsWith(".view.ts")
-    )).toEqual([])
+    expect(
+      modules.filter(
+        (file) => file.startsWith("@adeptus/core/web") || file.startsWith("playground/") || file.endsWith(".view.ts"),
+      ),
+    ).toEqual([])
   }
   expect([...graph("app/projects/routes.ts")]).toContain("app/api.ts")
 })

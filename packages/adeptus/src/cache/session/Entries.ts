@@ -11,12 +11,18 @@ import type { Entry, Held, State } from "./State"
 // One session's entries in memory: the state they are kept in, the clock they are
 // timed by, who reads or uses each, the locks a write takes, and who is told of a change.
 
-export const make = /*#__PURE__*/ Effect.gen(function*() {
+export const make = /*#__PURE__*/ Effect.gen(function* () {
   const deps = yield* SessionInputs
   // What the storage says of a key's version: all these entries ask of it.
   const { version } = yield* SessionStorage
   const scope = yield* Scope.Scope
-  const state = yield* Ref.make<State>({ clock: 0, entries: HashMap.empty(), touched: HashMap.empty(), builtFrom: HashMap.empty(), queryFamilies: HashMap.empty() })
+  const state = yield* Ref.make<State>({
+    clock: 0,
+    entries: HashMap.empty(),
+    touched: HashMap.empty(),
+    builtFrom: HashMap.empty(),
+    queryFamilies: HashMap.empty(),
+  })
 
   // The clock is the one the store was built with (a `TestClock` in tests): read
   // synchronously, since `peek` draws without running an Effect.
@@ -42,11 +48,12 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   /** A held value as a read answers it now. */
   const answering = (name: string, held: Held) => readHeld(held, now(), builtFromOf(name))
   /** One reader more, or one less, of a key: counted while its read lasts. */
-  const reading = (key: string, by: 1 | -1) => Effect.sync(() => {
-    const count = (readers.get(key) ?? 0) + by
-    if (count > 0) readers.set(key, count)
-    else readers.delete(key)
-  })
+  const reading = (key: string, by: 1 | -1) =>
+    Effect.sync(() => {
+      const count = (readers.get(key) ?? 0) + by
+      if (count > 0) readers.set(key, count)
+      else readers.delete(key)
+    })
 
   const locks = yield* KeyedLock.make
   // Different keys can commit together. Tag expiry takes exclusive access to the
@@ -55,8 +62,12 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   // it alone, and goes before the commits that come after it asked.
   const commits = yield* CommitLock.make
   const exclusively = commits.exclusive
-  const serially = (name: string, derived = false) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    locks.withLock(name)(Bool.match(derived, { onTrue: () => commits.exclusive(effect), onFalse: () => commits.shared(effect) }))
+  const serially =
+    (name: string, derived = false) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      locks.withLock(name)(
+        Bool.match(derived, { onTrue: () => commits.exclusive(effect), onFalse: () => commits.shared(effect) }),
+      )
 
   /** Memory, synchronously: for `peek` and `knows`, which are no Effects. */
   const peekEntry = (name: string): Entry => entryOf(Ref.getUnsafe(state), name)
@@ -64,7 +75,10 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   const entryNow = (name: string): Effect.Effect<Entry> => Effect.map(Ref.get(state), (s) => entryOf(s, name))
   /** Whether each read is still at the version it saw. */
   const readsCurrent = (reads: Iterable<readonly [string, string]>) =>
-    Effect.map(Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)), Option.isNone)
+    Effect.map(
+      Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)),
+      Option.isNone,
+    )
   /** Marks the load about to start for a key, and says where the clock stood: one step. */
   const markLoad = (name: string) =>
     Ref.modify(state, (s) => [s.clock, withEntry(s, name, (entry) => ({ ...entry, loadedFrom: s.clock }))] as const)
@@ -75,14 +89,33 @@ export const make = /*#__PURE__*/ Effect.gen(function*() {
   const tell = (name: string) => whileOpen(PubSub.publish(deps.changed, name))
 
   return {
-    state, now, access, readers, retained, readsOf, used, builtFromOf, answering, reading,
-    locks, exclusively, serially, peekEntry, entryNow, readsCurrent, markLoad, isOpen, whileOpen, tell,
+    state,
+    now,
+    access,
+    readers,
+    retained,
+    readsOf,
+    used,
+    builtFromOf,
+    answering,
+    reading,
+    locks,
+    exclusively,
+    serially,
+    peekEntry,
+    entryNow,
+    readsCurrent,
+    markLoad,
+    isOpen,
+    whileOpen,
+    tell,
   }
 })
 
 export type Entries = Effect.Success<typeof make>
 
 /** One session's entries in memory, as every other piece of it reads them. */
-export class SessionEntries extends /*#__PURE__*/ Context.Service<SessionEntries, Entries>()("adeptus/cache/SessionEntries") {}
+export class SessionEntries
+  extends /*#__PURE__*/ Context.Service<SessionEntries, Entries>()("adeptus/cache/SessionEntries") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(SessionEntries, make)

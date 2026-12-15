@@ -10,7 +10,7 @@ const trail = Page.define({
   load: ({ params }) => Effect.succeed(params.name),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
+  head: (page) => ({ title: page.data }),
   view: (page, { el }) => {
     expectTypeOf(page.data).toEqualTypeOf<string>()
     return el("h1", {}, page.data)
@@ -79,7 +79,7 @@ const city = Page.define({
   params: { id: Schema.NumberFromString },
   search: { lang: Schema.String },
   query: ({ params }) => Route.query(City, { id: params.id }),
-  errorStatus: error => {
+  errorStatus: (error) => {
     expectTypeOf(error).toEqualTypeOf<string>()
     return error === "missing" ? 404 : undefined
   },
@@ -94,7 +94,7 @@ const city = Page.define({
       return ui.el("p", {}, error.message)
     },
   },
-  head: page => {
+  head: (page) => {
     expectTypeOf(page.params.id).toEqualTypeOf<number>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
     return { title: page.data.toUpperCase() }
@@ -120,7 +120,7 @@ const city = Page.define({
 })
 const clientOnly = Page.define({
   path: "/client",
-  load: () => Effect.map(Local, x => x),
+  load: () => Effect.map(Local, (x) => x),
   view: (page, ui) => ui.el("div", {}, page.data),
 })
 const site = App.define({ pages: [city, clientOnly] })
@@ -164,7 +164,9 @@ const filtered = Page.define({
   view: (page, ui) => {
     // @ts-expect-error an invalid filter cannot be linked
     page.hrefSelf({ search: { status: "other" } })
-    return ui.el("nav", {},
+    return ui.el(
+      "nav",
+      {},
       ui.el("a", { href: page.hrefSelf() }, "All"),
       ui.el("a", { href: page.hrefSelf({ search: { status: "open" } }) }, "Open"),
     )

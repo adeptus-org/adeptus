@@ -24,13 +24,13 @@ const AN_HOUR = "max-age=3600"
  * while the second runs: after it was dropped.
  */
 const sourceOf = (later: Option.Option<string>, lateWord: boolean) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const started = yield* Deferred.make<void>()
     const proceed = yield* Deferred.make<void>()
     const attempts = { count: 0 }
     const dropped: Array<(response: Headers) => void> = []
     const first = (respond: (response: Headers) => void) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         dropped.push(respond)
         respond(new Headers({ "cache-control": AN_HOUR }))
         yield* Deferred.succeed(started, undefined)
@@ -72,7 +72,7 @@ const routerOf = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute
   routes: RouteTree<Rt, Services, Reads, Layouts>,
   services: Layer.Layer<Services, E>,
 ) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -84,33 +84,52 @@ const routerOf = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
 
-const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>>> = {
+const entries: Readonly<
+  Record<
+    string,
+    (
+      source: Source,
+    ) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>
+  >
+> = {
   "a query's `get`": (source) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const Feed = feedOf(source, "get")
       const services = yield* Layer.build(Feed.layer)
       return { key: yield* Feed.keyOfEffect({}), read: Effect.provide(Feed.get({}), services), unsaid: 0 }
     }),
   "a route's resource": (source) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const Feed = feedOf(source, "resource")
       const page = Route.define({
         id: "page",
         load: () => Effect.succeed("page"),
         resources: () => ({ feed: Route.query(Feed, {}) }),
       })
-      const router = yield* routerOf(Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]), Feed.layer)
+      const router = yield* routerOf(
+        Route.tree([
+          { path: "/", route: home },
+          { path: "/page", route: page },
+        ]),
+        Feed.layer,
+      )
       return { key: yield* Feed.keyOfEffect({}), read: router.navigate("/page"), unsaid: 0 }
     }),
   "a route whose data is the query": (source) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const Feed = feedOf(source, "route-data")
       const page = Route.define({ id: "page", query: () => Route.query(Feed, {}) })
-      const router = yield* routerOf(Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]), Feed.layer)
+      const router = yield* routerOf(
+        Route.tree([
+          { path: "/", route: home },
+          { path: "/page", route: page },
+        ]),
+        Feed.layer,
+      )
       return { key: yield* Feed.keyOfEffect({}), read: router.navigate("/page"), unsaid: 0 }
     }),
   "a route's own load over HTTP": (source) =>
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const page = Route.define({
         id: "page",
         key: () => "own-feed",
@@ -118,7 +137,13 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
         staleTime: "5 seconds",
         load: ({ respond }) => source.answer((response) => respond?.(response)),
       })
-      const router = yield* routerOf(Route.tree([{ path: "/", route: home }, { path: "/page", route: page }]), Layer.empty)
+      const router = yield* routerOf(
+        Route.tree([
+          { path: "/", route: home },
+          { path: "/page", route: page },
+        ]),
+        Layer.empty,
+      )
       return { key: "own-feed", read: router.navigate("/page"), unsaid: 5_000 }
     }),
 }
@@ -126,12 +151,14 @@ const entries: Readonly<Record<string, (source: Source) => Effect.Effect<Entry, 
 /** The entry's first load is made old in flight, and the store makes it again: how
  * long the entry is then fresh, once the second answer is the one it holds. */
 const freshAfterRetry = (
-  entry: (source: Source) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>,
+  entry: (
+    source: Source,
+  ) => Effect.Effect<Entry, unknown, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>,
   later: Option.Option<string>,
   lateWord = false,
 ) =>
   Effect.runPromise(
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const store = yield* Store.Store
       const source = yield* sourceOf(later, lateWord)
       const { key, read, unsaid } = yield* entry(source)
@@ -152,19 +179,22 @@ const freshAfterRetry = (
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())),
   )
 
-describe.each(Object.entries(entries))("a load made again after its key was made old in flight, read as %s", (_, entry) => {
-  it("is not fresh for what the dropped attempt's response said, when its own says nothing", async () => {
-    const after = await freshAfterRetry(entry, Option.none())
-    expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: after.unsaid, unsaid: after.unsaid })
-  })
+describe.each(Object.entries(entries))(
+  "a load made again after its key was made old in flight, read as %s",
+  (_, entry) => {
+    it("is not fresh for what the dropped attempt's response said, when its own says nothing", async () => {
+      const after = await freshAfterRetry(entry, Option.none())
+      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: after.unsaid, unsaid: after.unsaid })
+    })
 
-  it("is fresh for what its own response says", async () => {
-    const after = await freshAfterRetry(entry, Option.some("max-age=60"))
-    expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
-  })
+    it("is fresh for what its own response says", async () => {
+      const after = await freshAfterRetry(entry, Option.some("max-age=60"))
+      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
+    })
 
-  it("is not timed by a word the dropped attempt says late, while the next one runs", async () => {
-    const after = await freshAfterRetry(entry, Option.some("max-age=60"), true)
-    expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
-  })
-})
+    it("is not timed by a word the dropped attempt says late, while the next one runs", async () => {
+      const after = await freshAfterRetry(entry, Option.some("max-age=60"), true)
+      expect(after).toEqual({ attempts: 2, held: "answer 2", freshFor: 60_000, unsaid: after.unsaid })
+    })
+  },
+)

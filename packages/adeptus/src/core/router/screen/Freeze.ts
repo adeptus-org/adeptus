@@ -39,15 +39,18 @@ function freezeScreen(screen: State["screen"], previous: State["screen"] | undef
   freezeField(screen, "params")
   freezeField(screen, "search")
   const layoutsBefore = Option.flatMap(Option.fromUndefinedOr(previous), (previous) =>
-    Option.liftPredicate(Reflect.get(previous, "layouts"), Array.isArray))
+    Option.liftPredicate(Reflect.get(previous, "layouts"), Array.isArray),
+  )
   const layouts: unknown = Reflect.get(screen, "layouts")
   if (Array.isArray(layouts) && !Option.contains(layoutsBefore, layouts)) {
-    layouts.filter((layout) => !Object.isFrozen(layout)).forEach((layout) => {
-      freezeField(layout, "params")
-      freezeField(layout, "search")
-      freezeField(layout, "resources")
-      Object.freeze(layout)
-    })
+    layouts
+      .filter((layout) => !Object.isFrozen(layout))
+      .forEach((layout) => {
+        freezeField(layout, "params")
+        freezeField(layout, "search")
+        freezeField(layout, "resources")
+        Object.freeze(layout)
+      })
     Object.freeze(layouts)
   }
   freezeField(screen, "resources")

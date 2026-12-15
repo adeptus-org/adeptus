@@ -13,7 +13,7 @@ const engines = {
   node: "^22.18.0 || ^24.11.0 || >=26.0.0",
   cloudflare: "^22.23.0 || ^24.22.0 || ^26.12.0",
 }
-const nodeRange = template => template === "cloudflare" ? engines.cloudflare : engines.node
+const nodeRange = (template) => (template === "cloudflare" ? engines.cloudflare : engines.node)
 
 const usage = `npm create adeptus@latest <folder> -- --template <name>
 npx create-adeptus@latest <folder> --template <name>
@@ -30,16 +30,18 @@ Then run cd <folder>, npm install and npm run dev.`
 
 const nextSteps = {
   app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once for the server, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
-  static: "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
+  static:
+    "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
-  cloudflare: "Edit `src/app.server.ts`: `appLayer` for services the Worker keeps, `services` for each request. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
+  cloudflare:
+    "Edit `src/app.server.ts`: `appLayer` for services the Worker keeps, `services` for each request. Check the Worker name in `cloudflare.config.ts` and the account selected in the Cloudflare CLI before running `npm run deploy`.",
 }
 
 // Templates whose dev server runs on Node.js get the DevTools panel and its MCP
 // endpoint. The Vite bridge cannot load inside the Worker runtime of the
 // Cloudflare plugin, and the static template runs no JavaScript.
-const inspected = template => template === "app" || template === "spa" || template === "cloudflare"
-const serverCode = template => template === "app" || template === "cloudflare"
+const inspected = (template) => template === "app" || template === "spa" || template === "cloudflare"
+const serverCode = (template) => template === "app" || template === "cloudflare"
 
 function readme(name, template) {
   return `# ${name}
@@ -72,29 +74,42 @@ The guide for your installed version is \`node_modules/@adeptus/core/README.md\`
 function agentGuide(template) {
   const commands = [
     ["npm run dev", "Start the Vite dev server"],
-    ["npm run typecheck", serverCode(template) ? "Generate the server imports with `adeptus sync`, then run `tsc --noEmit`" : "Run `tsc --noEmit`"],
+    [
+      "npm run typecheck",
+      serverCode(template)
+        ? "Generate the server imports with `adeptus sync`, then run `tsc --noEmit`"
+        : "Run `tsc --noEmit`",
+    ],
     ["npm test", "Run the Vitest tests in `src/**/*.test.ts`"],
     ["npm run build", "Build for production"],
     ["npm run preview", "Serve the production build"],
-    ...template === "app" ? [["npm start", "Run the built Node.js server"]] : [],
-    ...template === "cloudflare" ? [["npm run deploy", "Build and deploy the Worker with the Cloudflare CLI. Ask before running it"]] : [],
+    ...(template === "app" ? [["npm start", "Run the built Node.js server"]] : []),
+    ...(template === "cloudflare"
+      ? [["npm run deploy", "Build and deploy the Worker with the Cloudflare CLI. Ask before running it"]]
+      : []),
   ]
   const files = [
     "- `src/app.ts`: the pages. `App.define` and `Page.define` from `@adeptus/core/web` declare URLs, data and views.",
     "- `src/style.css`: global styles, included automatically.",
     "- `src/app.test.ts`: a navigation test with `layerMemory`. Add tests next to it.",
-    ...serverCode(template) ? [
-      "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
-      "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
-    ] : [],
-    ...template === "static" ? ["- `pagePaths` in `src/app.ts`: every URL written at build time."] : [],
-    ...template === "cloudflare" ? ["- `cloudflare.config.ts` and `worker.ts`: the Worker. Use the `cf` CLI, not Wrangler."] : [],
+    ...(serverCode(template)
+      ? [
+          "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
+          "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
+        ]
+      : []),
+    ...(template === "static" ? ["- `pagePaths` in `src/app.ts`: every URL written at build time."] : []),
+    ...(template === "cloudflare"
+      ? ["- `cloudflare.config.ts` and `worker.ts`: the Worker. Use the `cf` CLI, not Wrangler."]
+      : []),
   ]
-  const devtools = inspected(template) ? `
+  const devtools = inspected(template)
+    ? `
 ## Inspect the running app
 
 \`npm run dev\` serves the DevTools MCP endpoint at \`http://localhost:5173/__adeptus/mcp\`, registered as \`adeptus\` in \`.mcp.json\`. Update the port there if Vite prints another one. Open the app in a browser tab, call \`list_tabs\`, then \`get_snapshot\`, \`navigate\` and \`get_trace\`. Follow \`node_modules/@adeptus/core/skills/adeptus-verify/references/mcp.md\`.
-` : ""
+`
+    : ""
   return `# Agent guide
 
 This is an Adeptus \`${template}\` project: a full-stack TypeScript framework on Effect and Vite. Do not translate React or Next.js patterns.
@@ -184,9 +199,9 @@ function frameworkSources(template, core) {
     if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(core)) {
       throw new Error("Pass a version like " + pkg.version + " or an .tgz file for --core.")
     }
-    return names.map(name => ({ name, range: core }))
+    return names.map((name) => ({ name, range: core }))
   }
-  return names.map(name => {
+  return names.map((name) => {
     const archive = join(dirname(core), basename(core).replace("adeptus-core-", "adeptus-" + name + "-"))
     if (!existsSync(archive)) throw new Error("Put " + basename(archive) + " next to " + basename(core) + ".")
     return { name, range: "file:./adeptus-" + name + ".tgz", archive }
@@ -194,8 +209,14 @@ function frameworkSources(template, core) {
 }
 
 function manifest(name, template, sources) {
-  const range = Object.fromEntries(sources.map(source => [source.name, source.range]))
-  const scripts = { dev: "vp dev", build: "vp build", preview: "vp preview", typecheck: "tsc --noEmit", test: "vp test run" }
+  const range = Object.fromEntries(sources.map((source) => [source.name, source.range]))
+  const scripts = {
+    dev: "vp dev",
+    build: "vp build",
+    preview: "vp preview",
+    typecheck: "tsc --noEmit",
+    test: "vp test run",
+  }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
   const devDependencies = {
     "@types/node": "^24.12.0",
@@ -229,10 +250,14 @@ function create({ folder, template, core }) {
   if (existing && (!existing.isDirectory() || readdirSync(folder).length)) {
     throw new Error("Choose a new or empty folder. " + folder + " already exists.")
   }
-  const name = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 63).replace(/^-|-$/g, "")
+  const name = basename(folder)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 63)
+    .replace(/^-|-$/g, "")
   if (!name) throw new Error("Use a project name with at least one letter or number.")
 
-  const read = file => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
+  const read = (file) => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
   const sources = frameworkSources(template, core)
   const files = {
     "README.md": readme(name, template),
@@ -251,7 +276,8 @@ function create({ folder, template, core }) {
   }
   if (serverCode(template)) files["src/app.server.ts"] = read("src/app.server.ts")
   if (template === "static") {
-    files["src/app.ts"] += "\nexport const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]\n"
+    files["src/app.ts"] +=
+      "\nexport const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]\n"
   }
   if (template === "cloudflare") {
     files["worker.ts"] = read("worker.ts.template")

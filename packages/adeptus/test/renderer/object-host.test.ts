@@ -18,40 +18,63 @@ const item = Route.define({
   params: Schema.Struct({ id: Schema.String }),
   load: ({ params }) => Effect.succeed({ name: params.id, price: params.id.length }),
 })
-const tree = Route.tree([{ path: "/", layout: shell, children: [{ path: "home", route: home }, { path: "item/:id", route: item }] }])
+const tree = Route.tree([
+  {
+    path: "/",
+    layout: shell,
+    children: [
+      { path: "home", route: home },
+      { path: "item/:id", route: item },
+    ],
+  },
+])
 
 const views = objectViews(tree, {
   shell: { view: { ready: (props) => node("app", node("title", props.data), props.child) } },
   home: { view: { ready: (props) => node("list", ...props.data.map((name) => node("row", name))) } },
-  item: { view: { ready: (props) => node("detail", node("name", props.data.name), node("price", String(props.data.price))) } },
+  item: {
+    view: { ready: (props) => node("detail", node("name", props.data.name), node("price", String(props.data.price))) },
+  },
 })
 
 /** The tree as text, to compare at a glance. */
 const said = (at: ObjectNode): string =>
-  at.tag === "text" ? at.text ?? "" : `${at.tag}(${at.children.map(said).join(" ")})`
+  at.tag === "text" ? (at.text ?? "") : `${at.tag}(${at.children.map(said).join(" ")})`
 
 it("draws the router's screens with a host that has no DOM", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    // No browser here: this file runs in Node, with no document to fall back on.
-    expect(Reflect.has(globalThis, "document")).toBe(false)
-    const memory = yield* Navigation.makeMemory("https://host.test/home")
-    const router = yield* Router.make({ routes: tree }).pipe(Effect.provideService(Navigation.Navigation, memory.backend))
-    const draw = yield* objectOutlet(router, views)
+  Effect.runPromise(
+    Effect.gen(function* () {
+      // No browser here: this file runs in Node, with no document to fall back on.
+      expect(Reflect.has(globalThis, "document")).toBe(false)
+      const memory = yield* Navigation.makeMemory("https://host.test/home")
+      const router = yield* Router.make({ routes: tree }).pipe(
+        Effect.provideService(Navigation.Navigation, memory.backend),
+      )
+      const draw = yield* objectOutlet(router, views)
 
-    yield* router.firstScreen
-    expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
+      yield* router.firstScreen
+      expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
 
-    yield* router.navigate("/item/teapot")
-    expect(said(draw())).toBe("app(title(Shop) detail(name(teapot) price(6)))")
-    expect(memory.entries()).toEqual(["/home", "/item/teapot"])
+      yield* router.navigate("/item/teapot")
+      expect(said(draw())).toBe("app(title(Shop) detail(name(teapot) price(6)))")
+      expect(memory.entries()).toEqual(["/home", "/item/teapot"])
 
-    yield* router.navigate("/home")
-    expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
+      yield* router.navigate("/home")
+      expect(said(draw())).toBe("app(title(Shop) list(row(kettle) row(teapot)))")
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+  ))
 
 it("types a view by its host: an object host's view returns its node, not a DOM one", () => {
-  // @ts-expect-error A view of this host returns an `ObjectNode`, so a string is refused.
-  void objectViews(tree, { shell: { view: { ready: () => "app" } }, home: { view: { ready: () => node("x") } }, item: { view: { ready: () => node("y") } } })
-  // @ts-expect-error This host gives no `document`: that is the DOM host's tool.
-  void objectViews(tree, { shell: { view: { ready: (props) => node(props.document.title) } }, home: { view: { ready: () => node("x") } }, item: { view: { ready: () => node("y") } } })
+  void objectViews(tree, {
+    // @ts-expect-error A view of this host returns an `ObjectNode`, so a string is refused.
+    shell: { view: { ready: () => "app" } },
+    home: { view: { ready: () => node("x") } },
+    item: { view: { ready: () => node("y") } },
+  })
+  void objectViews(tree, {
+    // @ts-expect-error This host gives no `document`: that is the DOM host's tool.
+    shell: { view: { ready: (props) => node(props.document.title) } },
+    home: { view: { ready: () => node("x") } },
+    item: { view: { ready: () => node("y") } },
+  })
 })

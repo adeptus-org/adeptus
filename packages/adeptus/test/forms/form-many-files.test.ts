@@ -10,21 +10,31 @@ import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"
 
 const post = FormAction.define({
-  input: Schema.Struct({ title: Schema.String, tags: FormAction.many(Schema.String), photos: FormAction.many(Schema.File) }),
+  input: Schema.Struct({
+    title: Schema.String,
+    tags: FormAction.many(Schema.String),
+    photos: FormAction.many(Schema.File),
+  }),
   success: Schema.String,
   error: Schema.Never,
 })
-const editor = Page.define({ path: "/posts", actions: { post }, view: (page, ui) => ui.el("button", page.intent("post"), "Post") })
+const editor = Page.define({
+  path: "/posts",
+  actions: { post },
+  view: (page, ui) => ui.el("button", page.intent("post"), "Post"),
+})
 const app = App.define({ pages: [editor] })
 const origin = "https://posts.test"
 const saved: Array<{ readonly tags: ReadonlyArray<string>; readonly photos: ReadonlyArray<string> }> = []
 const entry = createServerEntry(app, {
-  actions: [ServerActions.bind(editor, "post", ({ input }) => {
-    expectTypeOf(input.tags).toEqualTypeOf<ReadonlyArray<string>>()
-    expectTypeOf(input.photos).toEqualTypeOf<ReadonlyArray<File>>()
-    saved.push({ tags: input.tags, photos: input.photos.map((photo) => photo.name + ":" + photo.size) })
-    return Effect.succeed(input.title)
-  })],
+  actions: [
+    ServerActions.bind(editor, "post", ({ input }) => {
+      expectTypeOf(input.tags).toEqualTypeOf<ReadonlyArray<string>>()
+      expectTypeOf(input.photos).toEqualTypeOf<ReadonlyArray<File>>()
+      saved.push({ tags: input.tags, photos: input.photos.map((photo) => photo.name + ":" + photo.size) })
+      return Effect.succeed(input.title)
+    }),
+  ],
 })
 const form = (tags: ReadonlyArray<string>, photos: ReadonlyArray<File>) => {
   const data = new FormData()
@@ -38,7 +48,8 @@ const form = (tags: ReadonlyArray<string>, photos: ReadonlyArray<File>) => {
 it("decodes repeated names and files on a native POST", async () => {
   saved.length = 0
   const photo = new File(["abc"], "a.jpg", { type: "image/jpeg" })
-  const send = (data: FormData) => entry.handleRequest(new Request(origin + "/posts", { method: "POST", headers: { origin }, body: data }))
+  const send = (data: FormData) =>
+    entry.handleRequest(new Request(origin + "/posts", { method: "POST", headers: { origin }, body: data }))
   expect((await send(form(["sea", "sun"], [photo, new File(["de"], "b.jpg")])))?.status).toBe(303)
   expect((await send(form(["sea"], [photo])))?.status).toBe(303)
   expect((await send(form([], [])))?.status).toBe(303)
@@ -57,11 +68,16 @@ it("sends the same fields from the browser's router", async () => {
     return entry.handleRequest(request)!
   })
   try {
-    await Effect.runPromise(Effect.gen(function*() {
-      const router = yield* Router.make({ routes: app.tree })
-      yield* router.firstScreen
-      yield* router.submit("/posts", form(["a", "b"], [new File(["xyz"], "c.png")]))
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + "/posts")))))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const router = yield* Router.make({ routes: app.tree })
+        yield* router.firstScreen
+        yield* router.submit("/posts", form(["a", "b"], [new File(["xyz"], "c.png")]))
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + "/posts"))),
+      ),
+    )
     expect(saved).toEqual([{ tags: ["a", "b"], photos: ["c.png:3"] }])
   } finally {
     transport.mockRestore()

@@ -18,8 +18,14 @@ export function renderMarket(request: Request, wait: () => Promise<void>, templa
   const handle = ServerRouter.handler(app, {
     streamTimeout: "15 minutes",
     cache: Cache.memory,
-    requestLayer: () => marketReadsWith((args, ctx) =>
-      Effect.andThen(Effect.promise(wait), fetchTrades(args, ctx))).pipe(Layer.provide(fixture)),
+    requestLayer: () =>
+      marketReadsWith((args, ctx) => Effect.andThen(Effect.promise(wait), fetchTrades(args, ctx))).pipe(
+        Layer.provide(fixture),
+      ),
   })
-  return Effect.runPromise(handle(request).pipe(Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(template), Templates.layer))))
+  return Effect.runPromise(
+    handle(request).pipe(
+      Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(template), Templates.layer)),
+    ),
+  )
 }

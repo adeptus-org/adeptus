@@ -1,7 +1,19 @@
 import type { Effect, Option } from "effect"
 import type { ViewUnavailable } from "../../core/errors"
 import type { AnyRoute, IdOf, ErrorOf } from "../../core/route/Route"
-import type { AnyFrameProps, AnyReadyProps, DescribedView, DomView, Draw, ErrorViewProps, FrameProps, ReadyProps, ServerProps, View, ViewTools } from "../../renderer/view/View"
+import type {
+  AnyFrameProps,
+  AnyReadyProps,
+  DescribedView,
+  DomView,
+  Draw,
+  ErrorViewProps,
+  FrameProps,
+  ReadyProps,
+  ServerProps,
+  View,
+  ViewTools,
+} from "../../renderer/view/View"
 import type { AnyHeadSpec } from "../page/Head"
 import type { Motion, MotionInput } from "../page/Motion"
 
@@ -27,9 +39,14 @@ export interface Lazy<V> {
  * @since 0.1.0
  * @category Views
  */
-export type ViewInput<Props, Needs = unknown, ClientNeeds = unknown> = Given<Props, Needs, ClientNeeds> | Draw<Props> | Lazy<Given<Props, Needs, ClientNeeds> | Draw<Props>>
+export type ViewInput<Props, Needs = unknown, ClientNeeds = unknown> =
+  | Given<Props, Needs, ClientNeeds>
+  | Draw<Props>
+  | Lazy<Given<Props, Needs, ClientNeeds> | Draw<Props>>
 /** A view given at once: of its own DOM code, or described, with what its components and refs use. */
-export type Given<Props, Needs = unknown, ClientNeeds = unknown> = DomView<Props> | DescribedView<ServerProps<Props>, unknown, Needs, ClientNeeds>
+export type Given<Props, Needs = unknown, ClientNeeds = unknown> =
+  | DomView<Props>
+  | DescribedView<ServerProps<Props>, unknown, Needs, ClientNeeds>
 
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
  * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`.
@@ -50,7 +67,6 @@ export interface Slot<Props> {
   /** Loads it, once: what loaded is kept, what failed is asked again next time. */
   readonly load: Effect.Effect<View<Props>, ViewUnavailable>
 }
-
 
 /** A route's views as the outlet draws them: for any route, so with the props any
  * route's view is given. */
@@ -88,7 +104,12 @@ export interface AnyRouteViews<T extends ViewTools = ViewTools> {
  *
  * `loading` and `error` left out are the app's defaults.
  */
-export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools, Needs = unknown, ClientNeeds = unknown> {
+export interface RouteView<
+  R extends AnyRoute,
+  T extends ViewTools = ViewTools,
+  Needs = unknown,
+  ClientNeeds = unknown,
+> {
   readonly ready: ViewInput<ReadyProps<R, T>, Needs, ClientNeeds>
   // Drawn before the route has loaded, or once it failed: in no level. What a view of
   // these states uses is the app's to provide, whatever the layouts above provide.
@@ -96,7 +117,6 @@ export interface RouteView<R extends AnyRoute, T extends ViewTools = ViewTools, 
   readonly error?: ViewInput<ErrorViewProps<ErrorOf<R>, T>, Needs, ClientNeeds>
   readonly frame?: ViewInput<FrameProps<R, T>, Needs, ClientNeeds>
 }
-
 
 /** How one route is drawn, and how its screen comes in and goes out. */
 export interface RouteViews<R extends AnyRoute, T extends ViewTools = ViewTools> {
@@ -108,7 +128,9 @@ export interface RouteViews<R extends AnyRoute, T extends ViewTools = ViewTools>
 }
 
 /** One entry per route of the tree, layouts included, by the route's id. */
-export type ViewsTable<Rt extends AnyRoute, T extends ViewTools = ViewTools> = { readonly [R in Rt as IdOf<R>]: RouteViews<R, T> }
+export type ViewsTable<Rt extends AnyRoute, T extends ViewTools = ViewTools> = {
+  readonly [R in Rt as IdOf<R>]: RouteViews<R, T>
+}
 
 /** Loaded slots share the lifetime of one mounted table. */
 export interface DrawnSlots<Ready, Frame, Failure> {
@@ -122,4 +144,8 @@ export interface DrawnSlots<Ready, Frame, Failure> {
 }
 
 /** The internal renderer has established which descriptor supplied the screen. */
-export type DrawnRoute<T extends ViewTools = ViewTools> = DrawnSlots<AnyReadyProps<T>, AnyFrameProps<T>, ErrorViewProps<unknown, T>>
+export type DrawnRoute<T extends ViewTools = ViewTools> = DrawnSlots<
+  AnyReadyProps<T>,
+  AnyFrameProps<T>,
+  ErrorViewProps<unknown, T>
+>

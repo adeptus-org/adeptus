@@ -28,7 +28,8 @@ export const hostDefinition = (definition: object) => {
 }
 
 const sameHost = (a: Host | undefined, b: Host | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.definition === b.definition && a.key === b.key && sameHost(a.inner, b.inner))
+  a === b ||
+  (a !== undefined && b !== undefined && a.definition === b.definition && a.key === b.key && sameHost(a.inner, b.inner))
 
 /** A component can return a component directly. The two models share one DOM
  * host, but match independently. The next drawing only writes its own chain. */
@@ -66,11 +67,14 @@ export const identityOf = (node: ElementDescription): Identity | undefined => no
  * of the tag it draws, which can change when the model changes. */
 export const resolveRoot = (source: TemplateRoot<unknown, unknown>, slot: Position, prior?: Prior) =>
   Match.valueTags(source, {
-    Element: node => ({
-      node, definition: node[definitionOf]?.definition, key: node.attrs.key,
-      position: positionOf(node.attrs.key, slot), owner: undefined,
+    Element: (node) => ({
+      node,
+      definition: node[definitionOf]?.definition,
+      key: node.attrs.key,
+      position: positionOf(node.attrs.key, slot),
+      owner: undefined,
     }),
-    Component: component => {
+    Component: (component) => {
       const { key, definition } = component
       const position = positionOf(key, slot)
       const was = prior && identityOf(prior.node)
@@ -83,7 +87,7 @@ export const inspectionIdentity = (node: ElementDescription) => {
   const identity = identityOf(node)
   if (!identity) return undefined
   return {
-    kind: identity.key === undefined ? "position" as const : "key" as const,
+    kind: identity.key === undefined ? ("position" as const) : ("key" as const),
     value: String(identity.key ?? identity.position),
     local: identity.token !== undefined,
   }
@@ -94,13 +98,21 @@ export const inspectionIdentity = (node: ElementDescription) => {
 export const sameDefinition = (a: ElementDescription, b: ElementDescription) => {
   const was = identityOf(a)
   const next = identityOf(b)
-  return sameHost(was?.host, next?.host) ||
-    (!was?.token && !next?.token && (!was?.definition || !next?.definition))
+  return sameHost(was?.host, next?.host) || (!was?.token && !next?.token && (!was?.definition || !next?.definition))
 }
 
-export const matchingParent = (prior: Prior | undefined, node: TemplateElement<unknown, unknown>, position: Position) => {
+export const matchingParent = (
+  prior: Prior | undefined,
+  node: TemplateElement<unknown, unknown>,
+  position: Position,
+) => {
   const old = prior?.node
   const identity = old && identityOf(old)
-  return old && old.tag === node.tag && old.ns === node.ns &&
-    identity?.position === position && sameHost(identity.host, node[definitionOf]) ? prior : undefined
+  return old &&
+    old.tag === node.tag &&
+    old.ns === node.ns &&
+    identity?.position === position &&
+    sameHost(identity.host, node[definitionOf])
+    ? prior
+    : undefined
 }

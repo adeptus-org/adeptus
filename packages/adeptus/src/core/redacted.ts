@@ -21,9 +21,12 @@ const visiting = (seen: Set<SchemaAST.AST>) => {
   /** What a node is made of, by its kind: a kind that holds nothing holds no secret. */
   const inside: (node: SchemaAST.AST) => boolean = (node) =>
     Match.value(node).pipe(
-      Match.tag("Objects", (objects) =>
-        objects.propertySignatures.some((property) => visit(property.type)) ||
-        objects.indexSignatures.some((index) => visit(index.parameter) || visit(index.type))),
+      Match.tag(
+        "Objects",
+        (objects) =>
+          objects.propertySignatures.some((property) => visit(property.type)) ||
+          objects.indexSignatures.some((index) => visit(index.parameter) || visit(index.type)),
+      ),
       Match.tag("Arrays", (arrays) => arrays.elements.some(visit) || arrays.rest.some(visit)),
       Match.tag("Union", (union) => union.types.some(visit)),
       Match.tag("Suspend", (suspended) => visit(suspended.thunk())),

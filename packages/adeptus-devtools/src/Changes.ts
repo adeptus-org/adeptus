@@ -23,7 +23,9 @@ export const watch = (
             Match.orElse((node) => node.parentElement),
           )
           if (target !== null) touched.add(target)
-          Array.from<Node>(record.addedNodes).filter(isElement).forEach((node) => touched.add(node))
+          Array.from<Node>(record.addedNodes)
+            .filter(isElement)
+            .forEach((node) => touched.add(node))
         }
         const elements = Array.from(touched)
         if (Arr.isReadonlyArrayNonEmpty(elements)) changed(elements)

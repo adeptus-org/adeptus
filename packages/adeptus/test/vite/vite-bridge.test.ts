@@ -10,7 +10,11 @@ import { adeptus, type AdeptusOptions } from "../../src/vite"
 
 const attached = vi.hoisted(() => ({ count: 0 }))
 vi.mock("../../src/vite/DevtoolsBridge", () => ({
-  loadBridge: async () => ({ attachDevtoolsBridge: () => { attached.count++ } }),
+  loadBridge: async () => ({
+    attachDevtoolsBridge: () => {
+      attached.count++
+    },
+  }),
 }))
 
 const roots: Array<string> = []
@@ -44,11 +48,22 @@ const call = (handlers: ReadonlyArray<Connect.NextHandleFunction>, remoteAddress
   let status = 0
   let passed = false
   const req = {
-    url: "/__adeptus/mcp", method: "POST", headers: { host: "192.168.1.20:5173" },
+    url: "/__adeptus/mcp",
+    method: "POST",
+    headers: { host: "192.168.1.20:5173" },
     socket: { remoteAddress, localAddress: "192.168.1.20", localPort: 5173 },
   } as unknown as IncomingMessage
-  const res = { writeHead: (code: number) => ({ end: () => { status = code } }) } as unknown as ServerResponse
-  for (const handle of handlers) handle(req, res, () => { passed = true })
+  const res = {
+    writeHead: (code: number) => ({
+      end: () => {
+        status = code
+      },
+    }),
+  } as unknown as ServerResponse
+  for (const handle of handlers)
+    handle(req, res, () => {
+      passed = true
+    })
   return { status, passed }
 }
 

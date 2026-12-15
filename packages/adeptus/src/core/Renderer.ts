@@ -88,20 +88,24 @@ export type Target = typeof Target.Type
  * @since 0.1.0
  * @category Ports
  */
-export class Renderer extends /*#__PURE__*/ Context.Service<Renderer, {
-  readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
-  /**
-   * Gets ready to draw a screen (loads the code of its views, say) before it is
-   * committed. The router runs it beside the data of a navigation, and the commit
-   * waits for both: a `when-ready` navigation that cannot have it fails at its origin
-   * with `ViewUnavailable`, and the URL does not move. What cannot wait (Back, a
-   * reload, an `immediate` commit) takes the screen as a `Failed` one with that
-   * error when its page's view cannot be had, and is drawn without a layout's that
-   * cannot. A `Ready` screen has its views. A renderer with nothing to get ready
-   * succeeds at once.
-   */
-  readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
-}>()("adeptus/Renderer") {}
+export class Renderer
+  extends /*#__PURE__*/ Context.Service<
+    Renderer,
+    {
+      readonly show: (change: Change, apply: Effect.Effect<void>) => Effect.Effect<void>
+      /**
+       * Gets ready to draw a screen (loads the code of its views, say) before it is
+       * committed. The router runs it beside the data of a navigation, and the commit
+       * waits for both: a `when-ready` navigation that cannot have it fails at its origin
+       * with `ViewUnavailable`, and the URL does not move. What cannot wait (Back, a
+       * reload, an `immediate` commit) takes the screen as a `Failed` one with that
+       * error when its page's view cannot be had, and is drawn without a layout's that
+       * cannot. A `Ready` screen has its views. A renderer with nothing to get ready
+       * succeeds at once.
+       */
+      readonly prepare: (target: Target) => Effect.Effect<void, ViewUnavailable>
+    }
+  >()("adeptus/Renderer") {}
 
 /** What a renderer does: the service's own shape, derived from its tag.
  *

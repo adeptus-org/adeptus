@@ -14,10 +14,13 @@ export interface Moves {
   /** Starts a navigation the history hands back to be decided. One it aborts is told. */
   readonly navigateBackend: (url: URL, history: "auto" | "push" | "replace", info: RouterInfo) => Started
   /** Moves to a fragment of the screen on display: committed once the history has it. */
-  readonly navigateFragment: (url: URL, history: "auto" | "push" | "replace") => Effect.Effect<Committed, NavigationAborted>
+  readonly navigateFragment: (
+    url: URL,
+    history: "auto" | "push" | "replace",
+  ) => Effect.Effect<Committed, NavigationAborted>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { fork, abortAttempt } = yield* NavigationOperations
   const backend = yield* Navigation
 
@@ -26,7 +29,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     backend.navigate(url.href, { history, info, onAbort: () => fork(abortAttempt(info, address(url))) })
 
   /** Moves to a fragment of the screen on display: committed once the history has it. */
-  const navigateFragment = (url: URL, history: "auto" | "push" | "replace"): Effect.Effect<Committed, NavigationAborted> =>
+  const navigateFragment = (
+    url: URL,
+    history: "auto" | "push" | "replace",
+  ): Effect.Effect<Committed, NavigationAborted> =>
     Effect.suspend(() => {
       const href = address(url)
       const outcome: Committed = { _tag: "Committed", href }

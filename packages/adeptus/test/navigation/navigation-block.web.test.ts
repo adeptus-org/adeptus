@@ -14,10 +14,21 @@ it("refuses navigations while a blocker is held, and not once it is let go of", 
   try {
     await expect.poll(() => document.querySelector("h1")?.textContent).toBe("Home")
     const unblock = running.block((attempt) => attempt._tag === "Navigate")
-    await expect(running.navigate("/notes")).rejects.toMatchObject({ _tag: "NavigationAborted", href: "/notes", reason: "blocked" })
+    await expect(running.navigate("/notes")).rejects.toMatchObject({
+      _tag: "NavigationAborted",
+      href: "/notes",
+      reason: "blocked",
+    })
     expect(document.querySelector("h1")?.textContent).toBe("Home")
     unblock()
-    await expect.poll(() => running.navigate("/notes").then(() => "committed", () => "refused")).toBe("committed")
+    await expect
+      .poll(() =>
+        running.navigate("/notes").then(
+          () => "committed",
+          () => "refused",
+        ),
+      )
+      .toBe("committed")
     expect(document.querySelector("h1")?.textContent).toBe("Notes")
     running.block(() => true)
   } finally {

@@ -21,32 +21,40 @@ const visit = (path: string) =>
   })
 
 it("tells two visits to one address apart, and a copy of a part from another match", () =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const lifetimes = yield* Generations.make("")
-    const owners = Owners.make(lifetimes.generation)
-    const first = yield* visit("/projects/7")
-    const again = yield* visit("/projects/7")
-    expect(sameAddress(first, again)).toBe(true)
-    expect(sameMatch(first, again)).toBe(false)
-    const owner = owners.mountOwner(first)
-    // A part drawn for the first visit, copied as the state is: still its match's.
-    const part = { ...{ routeId: "project", params: first.params } }
-    expect(sameMatch(part, first)).toBe(true)
-    expect(owners.liveOwner(part)).toEqual(Option.some(owner))
-    // The second visit's, equal as it is, has no owner of the first.
-    expect(Option.isNone(owners.liveOwner(again))).toBe(true)
-    // A later answer for the match takes the turn of an earlier one.
-    const earlier = owner.receive()
-    const later = owner.receive()
-    expect([earlier(), later()]).toEqual([false, true])
-  }))))
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const lifetimes = yield* Generations.make("")
+        const owners = Owners.make(lifetimes.generation)
+        const first = yield* visit("/projects/7")
+        const again = yield* visit("/projects/7")
+        expect(sameAddress(first, again)).toBe(true)
+        expect(sameMatch(first, again)).toBe(false)
+        const owner = owners.mountOwner(first)
+        // A part drawn for the first visit, copied as the state is: still its match's.
+        const part = { ...{ routeId: "project", params: first.params } }
+        expect(sameMatch(part, first)).toBe(true)
+        expect(owners.liveOwner(part)).toEqual(Option.some(owner))
+        // The second visit's, equal as it is, has no owner of the first.
+        expect(Option.isNone(owners.liveOwner(again))).toBe(true)
+        // A later answer for the match takes the turn of an earlier one.
+        const earlier = owner.receive()
+        const later = owner.receive()
+        expect([earlier(), later()]).toEqual([false, true])
+      }),
+    ),
+  ))
 
 it("gives a match's owner up with the generation that mounted it", () =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const lifetimes = yield* Generations.make("alice")
-    const owners = Owners.make(lifetimes.generation)
-    const found = yield* visit("/projects/7")
-    owners.mountOwner(found)
-    yield* lifetimes.follow("bob")
-    expect(Option.isNone(owners.liveOwner(found))).toBe(true)
-  }))))
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const lifetimes = yield* Generations.make("alice")
+        const owners = Owners.make(lifetimes.generation)
+        const found = yield* visit("/projects/7")
+        owners.mountOwner(found)
+        yield* lifetimes.follow("bob")
+        expect(Option.isNone(owners.liveOwner(found))).toBe(true)
+      }),
+    ),
+  ))

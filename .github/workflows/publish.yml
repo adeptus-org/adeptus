@@ -2,8 +2,8 @@ name: Publish to npm
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v-oidc-check-*'
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v-oidc-check-*"
   workflow_dispatch:
 
 permissions:

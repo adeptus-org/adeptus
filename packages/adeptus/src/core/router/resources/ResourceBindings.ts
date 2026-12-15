@@ -21,14 +21,23 @@ export interface Binding {
 
 export interface BindingUpdate {
   readonly owner: Owner
-  readonly apply: (part: Part) => { readonly resources: Part["resources"]; readonly jobs: ReadonlyArray<Effect.Effect<void>> }
+  readonly apply: (part: Part) => {
+    readonly resources: Part["resources"]
+    readonly jobs: ReadonlyArray<Effect.Effect<void>>
+  }
 }
 
 export const sameRead = (current: ResourceRead | undefined, next: ResourceRead) =>
-  current?.key === next.key && Option.isSome(current.keyError) === Option.isSome(next.keyError) &&
-    current.asked.delivery === next.asked.delivery && sameQueryContract(current.asked.source.definition, next.asked.source.definition)
+  current?.key === next.key &&
+  Option.isSome(current.keyError) === Option.isSome(next.keyError) &&
+  current.asked.delivery === next.asked.delivery &&
+  sameQueryContract(current.asked.source.definition, next.asked.source.definition)
 
-export const bindingPlan = ({ store, prepare, load }: {
+export const bindingPlan = ({
+  store,
+  prepare,
+  load,
+}: {
   readonly store: Pick<StoreShape, "peek" | "retainWhile">
   readonly prepare: ReturnType<typeof prepareResources>
   readonly load: Option.Option<(binding: Binding, force: boolean) => Effect.Effect<void>>
@@ -36,7 +45,13 @@ export const bindingPlan = ({ store, prepare, load }: {
   // `force` says which keys load again even when bound and fresh.
   // Encoding query arguments may suspend. Prepare all keys before publishing the
   // data that declares them. Read current resource states only inside the commit.
-  return Effect.fnUntraced(function*(owner: Owner, url: URL, page: Option.Option<ScreenId>, data: unknown, force: (key: string) => boolean) {
+  return Effect.fnUntraced(function* (
+    owner: Owner,
+    url: URL,
+    page: Option.Option<ScreenId>,
+    data: unknown,
+    force: (key: string) => boolean,
+  ) {
     const found = owner.found
     const keys = new Set<string>()
     yield* store.retainWhile((key) => keys.has(key))
@@ -52,12 +67,18 @@ export const bindingPlan = ({ store, prepare, load }: {
         })
         const jobs = Option.match(load, {
           onNone: () => [],
-          onSome: start => rows
-            .filter(({ read, same, held }) => force(read.key) || (!same && !isFresh(held)))
-            .map(({ name, read, held }) => start({ found, url, page, name, read }, force(read.key) || Option.isSome(held))),
+          onSome: (start) =>
+            rows
+              .filter(({ read, same, held }) => force(read.key) || (!same && !isFresh(held)))
+              .map(({ name, read, held }) =>
+                start({ found, url, page, name, read }, force(read.key) || Option.isSome(held)),
+              ),
         })
-        const unchanged = plan.pending.length === 0 && Object.keys(part.resources).length === rows.length &&
-          owner.resources.size === rows.length && rows.every(({ same }) => same)
+        const unchanged =
+          plan.pending.length === 0 &&
+          Object.keys(part.resources).length === rows.length &&
+          owner.resources.size === rows.length &&
+          rows.every(({ same }) => same)
         return Bool.match(unchanged, {
           onTrue: () => ({ resources: part.resources, jobs }),
           onFalse: () => {

@@ -62,7 +62,11 @@ export const history = (root: HTMLElement) => {
   let last: Element | undefined
   let dirty = true
   const Observer = root.ownerDocument.defaultView?.MutationObserver
-  const changes = Observer && new Observer(() => { dirty = true })
+  const changes =
+    Observer &&
+    new Observer(() => {
+      dirty = true
+    })
   changes?.observe(root, { childList: true, subtree: true, attributes: true, characterData: true })
   const capture = (state: object) => {
     const pending = changes?.takeRecords()
@@ -78,30 +82,48 @@ export const history = (root: HTMLElement) => {
     }
     frames.set(state, last)
   }
-  const show = (state: object) => Effect.gen(function*() {
-    const frame = frames.get(state)
-    const copy = yield* beside(root)
-    if (!frame) {
-      copy.textContent = "No DOM snapshot was recorded for this step."
-      return
-    }
-    const snapshot = detached.importNode(frame, true)
-    // Inert suppresses user interaction, not script execution, custom element
-    // callbacks, autofocus, or membership in the live form's radio groups.
-    for (const element of snapshot.querySelectorAll("*")) {
-      if (element.localName.includes("-") || element.matches("script,style,link,base,meta,iframe,object,embed,[is]")) {
-        element.remove()
-        continue
+  const show = (state: object) =>
+    Effect.gen(function* () {
+      const frame = frames.get(state)
+      const copy = yield* beside(root)
+      if (!frame) {
+        copy.textContent = "No DOM snapshot was recorded for this step."
+        return
       }
-      for (const name of element.getAttributeNames()) {
-        if (name.startsWith("on") || name === "id" || name === "form" || name === "name" || name === "autofocus" || name === "autoplay") {
-          element.removeAttribute(name)
+      const snapshot = detached.importNode(frame, true)
+      // Inert suppresses user interaction, not script execution, custom element
+      // callbacks, autofocus, or membership in the live form's radio groups.
+      for (const element of snapshot.querySelectorAll("*")) {
+        if (
+          element.localName.includes("-") ||
+          element.matches("script,style,link,base,meta,iframe,object,embed,[is]")
+        ) {
+          element.remove()
+          continue
+        }
+        for (const name of element.getAttributeNames()) {
+          if (
+            name.startsWith("on") ||
+            name === "id" ||
+            name === "form" ||
+            name === "name" ||
+            name === "autofocus" ||
+            name === "autoplay"
+          ) {
+            element.removeAttribute(name)
+          }
         }
       }
-    }
-    copy.setAttribute("aria-hidden", "true")
-    if (frame.hasAttribute("data-route")) copy.dataset.route = frame.getAttribute("data-route") ?? ""
-    copy.replaceChildren(...Array.from(snapshot.childNodes))
-  })
-  return { capture, show, close: () => { changes?.disconnect(); last = undefined } }
+      copy.setAttribute("aria-hidden", "true")
+      if (frame.hasAttribute("data-route")) copy.dataset.route = frame.getAttribute("data-route") ?? ""
+      copy.replaceChildren(...Array.from(snapshot.childNodes))
+    })
+  return {
+    capture,
+    show,
+    close: () => {
+      changes?.disconnect()
+      last = undefined
+    },
+  }
 }

@@ -1,5 +1,12 @@
 import { drawer, type DrawerOptions as SdkDrawerOptions } from "@ui-sdk/core/drawer"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Drawer.make` returns. Parts take it, or a `Drawer.local` handle, as their second

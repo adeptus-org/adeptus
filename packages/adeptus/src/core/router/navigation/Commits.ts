@@ -29,10 +29,12 @@ export interface Publication {
 
 /** A terminal screen has no resource jobs. Allocate its id only when the
  * history renders the decision, just like a ready page. */
-export const terminal = (reason: Extract<ScreenReason, "not-found" | "invalid" | "failed">, screen: () => ScreenData): Effect.Effect<Publication> =>
-  Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
+export const terminal = (
+  reason: Extract<ScreenReason, "not-found" | "invalid" | "failed">,
+  screen: () => ScreenData,
+): Effect.Effect<Publication> => Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
@@ -46,7 +48,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
    * levels of it that load. */
-  return (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>): Committing => {
+  return (
+    request: NavigationRequest,
+    id: NavigationId,
+    page: Option.Option<Match>,
+    branch: ReadonlyArray<Found>,
+  ): Committing => {
     const href = address(request.url)
     /** Another navigation has the screen: this one lets go, and says it was stopped. */
     const superseded = Effect.andThen(
@@ -55,7 +62,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     )
 
     /** Drawn: mount the open levels and catch up changes before announcing the commit. */
-    const syncScreen = Effect.fnUntraced(function*(patch: Publication["patch"]) {
+    const syncScreen = Effect.fnUntraced(function* (patch: Publication["patch"]) {
       const depth = branch.findIndex((at) => at.route.id === patch.screen.routeId)
       const visible = Arr.findLast(branch.slice(0, depth + 1), isOpen)
       yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
@@ -68,49 +75,78 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     })
 
     const settled = (patch: Publication["patch"], after: Effect.Effect<unknown>) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* timing.measure(syncScreen(patch), "screen-sync", id)
-        yield* journal.write({ _tag: "NavigationEnded", navigation: id, outcome: "committed", screen: patch.screen._tag })
+        yield* journal.write({
+          _tag: "NavigationEnded",
+          navigation: id,
+          outcome: "committed",
+          screen: patch.screen._tag,
+        })
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
         yield* after
       })
 
     const drawing = ({ patch, after, reason }: Publication): Effect.Effect<CommitOutcome> =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* publishWith(({ origin }) =>
-          Option.map(Option.filter(Option.fromNullOr(origin), (origin) => origin.id === id), (origin) => ({
-            origin: { ...origin, phase: "committing" as const },
-          }))
+          Option.map(
+            Option.filter(Option.fromNullOr(origin), (origin) => origin.id === id),
+            (origin) => ({
+              origin: { ...origin, phase: "committing" as const },
+            }),
+          ),
         )
-        const drawn = yield* timing.measure(draw(() => ({
-          linkFailure: null,
-          source: "network",
-          runs: pendingRuns(now()),
-          ...patch,
-          navigation: id,
-          pending: others(now().pending, id),
-          // Drawn: it settled. A newer one under way stays.
-          origin: others(now().origin, id),
-        }), request, id, reason), "screen-publish", id)
+        const drawn = yield* timing.measure(
+          draw(
+            () => ({
+              linkFailure: null,
+              source: "network",
+              runs: pendingRuns(now()),
+              ...patch,
+              navigation: id,
+              pending: others(now().pending, id),
+              // Drawn: it settled. A newer one under way stays.
+              origin: others(now().origin, id),
+            }),
+            request,
+            id,
+            reason,
+          ),
+          "screen-publish",
+          id,
+        )
         // Not drawn: a newer navigation took the screen while this one was being drawn.
-        const outcome = Bool.match(reason === "reused", { onTrue: () => "reused" as const, onFalse: () => "replaced" as const })
-        return yield* Bool.match(drawn, { onTrue: () => Effect.as(settled(patch, after), outcome), onFalse: () => superseded })
+        const outcome = Bool.match(reason === "reused", {
+          onTrue: () => "reused" as const,
+          onFalse: () => "replaced" as const,
+        })
+        return yield* Bool.match(drawn, {
+          onTrue: () => Effect.as(settled(patch, after), outcome),
+          onFalse: () => superseded,
+        })
       })
 
     /** A render that failed: it lets go, and a defect is drawn at its committed
      * address if it still has the screen. A broken error view cannot prevent delivery
      * of the original defect. */
     const broken = (cause: Cause.Cause<never>) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* releasing(id).pipe(Effect.ignoreCause)
         const mine = (yield* lastShown) === id
-        yield* Effect.forEach(Option.toArray(Option.filter(page, () => mine)), (at) =>
-          Effect.andThen(
-            publishScreen(id, "failed", () => Option.some({
-              screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
-            })).pipe(Effect.ignoreCause),
-            mountBranches([], id).pipe(Effect.ignoreCause),
-          ), { discard: true })
+        yield* Effect.forEach(
+          Option.toArray(Option.filter(page, () => mine)),
+          (at) =>
+            Effect.andThen(
+              publishScreen(id, "failed", () =>
+                Option.some({
+                  screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
+                }),
+              ).pipe(Effect.ignoreCause),
+              mountBranches([], id).pipe(Effect.ignoreCause),
+            ),
+          { discard: true },
+        )
         yield* breakOperation(request.info, cause)
       })
 
@@ -118,18 +154,20 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     // the render. An older decision can publish until this point.
     return (prepare: Effect.Effect<Publication>): Commit => ({
       _tag: "Commit",
-      render: Effect.gen(function*() {
+      render: Effect.gen(function* () {
         const newer = yield* claimScreen(id)
         return yield* Bool.match(newer, {
           onTrue: () => superseded,
           onFalse: () => Effect.andThen(endScreenWork, Effect.flatMap(prepare, drawing)),
         })
-      }).pipe(Effect.onError((cause) =>
-        Bool.match(Cause.hasInterruptsOnly(cause), {
-          onTrue: () => Effect.andThen(Effect.ignoreCause(releasing(id)), abortAttempt(request.info, href)),
-          onFalse: () => broken(cause),
-        })
-      )),
+      }).pipe(
+        Effect.onError((cause) =>
+          Bool.match(Cause.hasInterruptsOnly(cause), {
+            onTrue: () => Effect.andThen(Effect.ignoreCause(releasing(id)), abortAttempt(request.info, href)),
+            onFalse: () => broken(cause),
+          }),
+        ),
+      ),
       // The browser never commits it (aborted once its precommit handler had
       // resolved): its render never runs, and it is told here instead.
       abandon: releasing(id).pipe(Effect.ensuring(abortAttempt(request.info, href))),
@@ -143,7 +181,12 @@ export type Committing = (prepare: Effect.Effect<Publication>) => Commit
 
 /** How each navigation commits: `page` is the route the address leads to, if it leads
  * to one, and `branch` the levels of it that load. */
-export type Commits = (request: NavigationRequest, id: NavigationId, page: Option.Option<Match>, branch: ReadonlyArray<Found>) => Committing
+export type Commits = (
+  request: NavigationRequest,
+  id: NavigationId,
+  page: Option.Option<Match>,
+  branch: ReadonlyArray<Found>,
+) => Committing
 
 /** How each navigation commits, for the decisions that end in one. */
 export class CommitSteps extends /*#__PURE__*/ Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}

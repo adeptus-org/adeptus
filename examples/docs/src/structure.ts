@@ -31,7 +31,7 @@ export const structure: Article = {
       id: "browser-entry",
       subsection: true,
       title: "The Vite plugin",
-      body: "`vite.config.ts` registers `adeptus()`. During development the plugin serves a generated document with a `<main id=\"view\">` outlet. Its browser entry imports `app` from `src/app.ts` and hydrates that outlet. Add `src/style.css` for a global stylesheet.\n\nIf you need to perform extra work before mounting, add a [custom browser entry](/docs/server-rendering#hydrate-the-client) in `src/entry.client.ts` and restart Vite.",
+      body: '`vite.config.ts` registers `adeptus()`. During development the plugin serves a generated document with a `<main id="view">` outlet. Its browser entry imports `app` from `src/app.ts` and hydrates that outlet. Add `src/style.css` for a global stylesheet.\n\nIf you need to perform extra work before mounting, add a [custom browser entry](/docs/server-rendering#hydrate-the-client) in `src/entry.client.ts` and restart Vite.',
     },
     {
       id: "routes-and-pages",

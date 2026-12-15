@@ -219,11 +219,7 @@ const mount = (document: Document, view: Window & typeof globalThis, report: Rep
 
 /** Only an active highlight owns DOM nodes, observers or a scheduled frame. It keeps
  * clear of the docked drawer. */
-export const make = Effect.fnUntraced(function* (
-  document: Document,
-  report: Report,
-  drawer: DrawerInset,
-) {
+export const make = Effect.fnUntraced(function* (document: Document, report: Report, drawer: DrawerInset) {
   let overlay: ReturnType<typeof mount> | undefined
   const clear = () => {
     overlay?.clear()

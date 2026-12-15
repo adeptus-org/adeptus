@@ -34,16 +34,17 @@ export class TelemetryFeed extends Context.Service<TelemetryFeed, Stream.Stream<
 
 /** A console's frames: the tail it missed (after the browser's `Last-Event-ID`, or the
  * `after` it first asked from), then each live one. */
-const framesFor = ({ request, lastEventId }: EventRequest) => Effect.gen(function* () {
-  const asked = new URL(request.url, "http://orbit").searchParams.get("after") ?? undefined
-  const after = Option.getOrElse(cursor(Option.getOrElse(lastEventId, () => asked)), () => 0)
-  const now = yield* second
-  const live = yield* TelemetryFeed
-  return Stream.fromIterable(catchUp(after, now)).pipe(
-    Stream.concat(Stream.filter(live, (frame) => frame.sequence > now)),
-    Stream.map((frame) => ({ id: String(frame.sequence), data: JSON.stringify(frame) })),
-  )
-})
+const framesFor = ({ request, lastEventId }: EventRequest) =>
+  Effect.gen(function* () {
+    const asked = new URL(request.url, "http://orbit").searchParams.get("after") ?? undefined
+    const after = Option.getOrElse(cursor(Option.getOrElse(lastEventId, () => asked)), () => 0)
+    const now = yield* second
+    const live = yield* TelemetryFeed
+    return Stream.fromIterable(catchUp(after, now)).pipe(
+      Stream.concat(Stream.filter(live, (frame) => frame.sequence > now)),
+      Stream.map((frame) => ({ id: String(frame.sequence), data: JSON.stringify(frame) })),
+    )
+  })
 
 /** The telemetry feed as a `text/event-stream` route, on any host the server entry runs on. */
 export const telemetryRoute = eventRoute(eventsPath, (opened) => Stream.unwrap(framesFor(opened))).pipe(

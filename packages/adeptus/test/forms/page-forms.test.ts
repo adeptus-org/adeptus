@@ -9,7 +9,8 @@ import { headless } from "../support/headless"
 
 const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.NonEmptyString }),
-  success: Schema.String, error: Schema.Literal("taken"),
+  success: Schema.String,
+  error: Schema.Literal("taken"),
 })
 const editor = Page.define({
   path: "/books/:book",
@@ -19,20 +20,28 @@ const editor = Page.define({
     rename,
     remove: FormAction.define({
       input: Schema.Struct({ revision: Schema.NumberFromString }),
-      success: Schema.Boolean, error: Schema.Never,
+      success: Schema.Boolean,
+      error: Schema.Never,
     }),
   },
-  view: (page, { el }) => el("form", { method: "post" },
-    el("input", { name: "title" }),
-    el("button", page.intent("rename"), "Save"),
-    el("button", { ...page.intent("remove"), class: "danger" }, "Remove")),
+  view: (page, { el }) =>
+    el(
+      "form",
+      { method: "post" },
+      el("input", { name: "title" }),
+      el("button", page.intent("rename"), "Save"),
+      el("button", { ...page.intent("remove"), class: "danger" }, "Remove"),
+    ),
 })
 const app = App.define({ pages: [editor] })
 const origin = "https://forms.test"
 const path = "/books/4?lang=en"
-const post = (intent: string, title = "Comets") => new Request(origin + path, {
-  method: "POST", headers: { origin }, body: new URLSearchParams({ intent, title }),
-})
+const post = (intent: string, title = "Comets") =>
+  new Request(origin + path, {
+    method: "POST",
+    headers: { origin },
+    body: new URLSearchParams({ intent, title }),
+  })
 
 it("infers each intent, decoded input, result, error and server requirements", () => {
   expectTypeOf<IntentOf<typeof editor>>().toEqualTypeOf<"rename" | "remove">()
@@ -60,7 +69,9 @@ export function invalidForms(conditional: { readonly actions?: { readonly rename
     // @ts-expect-error Narrow the intent before choosing the corresponding result.
     ServerActions.bind(editor, name, () => Effect.succeed("Saved"))
   }
-  const save = conditional.actions ? rename : FormAction.define({ input: rename.input, success: Schema.Boolean, error: Schema.Never })
+  const save = conditional.actions
+    ? rename
+    : FormAction.define({ input: rename.input, success: Schema.Boolean, error: Schema.Never })
   const ambiguous = Page.define({ path: "/", actions: { save }, view: (_, ui) => ui.el("p", {}) })
   // @ts-expect-error A single name can also be ambiguous when the contract is a union.
   ServerActions.bind(ambiguous, "save", () => Effect.succeed("Saved"))
@@ -73,7 +84,8 @@ export function invalidForms(conditional: { readonly actions?: { readonly rename
   // @ts-expect-error A callback must call action(rename) to prepare enhanced submissions.
   Page.define({ path: "/", actions: () => ({ rename }), view: (page, ui) => ui.el("button", page.intent("rename")) })
   const local = Page.define({
-    path: "/local", load: () => Effect.succeed("Title"),
+    path: "/local",
+    load: () => Effect.succeed("Title"),
     actions: ({ action }) => ({ submit: action({ run: () => Effect.succeed(true) }) }),
     view: (page, ui) => ui.el("button", page.intent("submit"), page.data),
   })
@@ -83,18 +95,22 @@ export function invalidForms(conditional: { readonly actions?: { readonly rename
   // @ts-expect-error A conditional spread cannot guarantee that a form exists.
   Page.define({ path: "/maybe", ...conditional, view: (page, ui) => ui.el("button", page.intent("rename")) })
   Page.define({
-    path: "/view", actions: { rename },
+    path: "/view",
+    actions: { rename },
     // @ts-expect-error The button must reference a declared intent.
     view: (page, ui) => ui.el("button", page.intent("typo"), "Oops"),
   })
   const loaded = Page.define({
-    path: "/loaded", load: () => Effect.succeed("Title"), actions: { rename },
+    path: "/loaded",
+    load: () => Effect.succeed("Title"),
+    actions: { rename },
     view: (page, ui) => ui.el("button", page.intent("rename"), page.data),
   })
   expectTypeOf<IntentOf<typeof loaded>>().toEqualTypeOf<"rename">()
   ServerActions.bind(loaded, "rename", ({ input }) => Effect.succeed(input.title))
   const advanced = Page.define({
-    path: "/custom", load: () => Effect.succeed("Title"),
+    path: "/custom",
+    load: () => Effect.succeed("Title"),
     actions: ({ action }) => ({ save: action({ ...rename, optimistic: ({ input }) => input.title }) }),
     view: (page, ui) => ui.el("button", page.intent("save"), page.data),
   })
@@ -103,15 +119,26 @@ export function invalidForms(conditional: { readonly actions?: { readonly rename
 
 it("uses the same form for SSR, native POST and enhanced client submissions", async () => {
   const save = vi.fn()
-  const action = ServerActions.bind(editor, "rename", ({ params, search, input }) => {
-    save(params.book, search.lang, input.title)
-    return input.title === "Taken" ? Effect.fail("taken" as const) : Effect.succeed(input.title)
-  }, { errorStatus: error => {
-    expectTypeOf(error).toEqualTypeOf<"taken">()
-    return 409
-  }, fields: ["title"] })
+  const action = ServerActions.bind(
+    editor,
+    "rename",
+    ({ params, search, input }) => {
+      save(params.book, search.lang, input.title)
+      return input.title === "Taken" ? Effect.fail("taken" as const) : Effect.succeed(input.title)
+    },
+    {
+      errorStatus: (error) => {
+        expectTypeOf(error).toEqualTypeOf<"taken">()
+        return 409
+      },
+      fields: ["title"],
+    },
+  )
   const entry = createServerEntry(app, { actions: [action] })
-  const response = await entry.render(new Request(origin + path), "<html><body><!--router-view--><!--router-tail--></body></html>")
+  const response = await entry.render(
+    new Request(origin + path),
+    "<html><body><!--router-view--><!--router-tail--></body></html>",
+  )
   const html = await response.text()
   expect(html).toContain('name="intent" value="rename"')
   expect(html).toContain('name="intent" value="remove"')
@@ -124,16 +151,25 @@ it("uses the same form for SSR, native POST and enhanced client submissions", as
     return entry.handleRequest(request)!
   })
   try {
-    await Effect.runPromise(Effect.gen(function*() {
-      const router = yield* Router.make({ routes: app.tree })
-      yield* router.firstScreen
-      const data = new FormData()
-      data.set("intent", "rename")
-      data.set("title", "Stars")
-      yield* router.submit(path, data)
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path)))))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const router = yield* Router.make({ routes: app.tree })
+        yield* router.firstScreen
+        const data = new FormData()
+        data.set("intent", "rename")
+        data.set("title", "Stars")
+        yield* router.submit(path, data)
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path))),
+      ),
+    )
     expect(transport).toHaveBeenCalledTimes(1)
-    expect(save.mock.calls).toEqual([[4, "en", "Taken"], [4, "en", "Comets"], [4, "en", "Stars"]])
+    expect(save.mock.calls).toEqual([
+      [4, "en", "Taken"],
+      [4, "en", "Comets"],
+      [4, "en", "Stars"],
+    ])
   } finally {
     transport.mockRestore()
   }
@@ -141,10 +177,17 @@ it("uses the same form for SSR, native POST and enhanced client submissions", as
 
 it("rejects unknown bindings and refuses unknown or unbound POST intents", async () => {
   // @ts-expect-error The server may only bind this page's forms.
-  expect(() => ServerActions.bind(editor, "toString", () => Effect.void)).toThrow(expect.objectContaining({
-    _tag: "InvalidDeclaration", api: "ServerActions.bind", reason: "contract-mismatch", subject: "toString",
-  }))
-  const entry = createServerEntry(app, { actions: [ServerActions.bind(editor, "rename", () => Effect.succeed("Saved"))] })
+  expect(() => ServerActions.bind(editor, "toString", () => Effect.void)).toThrow(
+    expect.objectContaining({
+      _tag: "InvalidDeclaration",
+      api: "ServerActions.bind",
+      reason: "contract-mismatch",
+      subject: "toString",
+    }),
+  )
+  const entry = createServerEntry(app, {
+    actions: [ServerActions.bind(editor, "rename", () => Effect.succeed("Saved"))],
+  })
   expect((await entry.handleRequest(post("toString")))?.status).toBe(404)
   expect((await entry.handleRequest(post("remove")))?.status).toBe(404)
 })
@@ -152,14 +195,19 @@ it("rejects unknown bindings and refuses unknown or unbound POST intents", async
 it("tells a submission whose request did not come back from the form's own refusal", async () => {
   const transport = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"))
   try {
-    const failed = await Effect.runPromise(Effect.gen(function*() {
-      const router = yield* Router.make({ routes: app.tree })
-      yield* router.firstScreen
-      const data = new FormData()
-      data.set("intent", "rename")
-      data.set("title", "Stars")
-      return yield* Effect.flip(router.submit(path, data))
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path)))))
+    const failed = await Effect.runPromise(
+      Effect.gen(function* () {
+        const router = yield* Router.make({ routes: app.tree })
+        yield* router.firstScreen
+        const data = new FormData()
+        data.set("intent", "rename")
+        data.set("title", "Stars")
+        return yield* Effect.flip(router.submit(path, data))
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(layerMemory, headless, Navigation.layerMemory(origin + path))),
+      ),
+    )
     expect(failed).toMatchObject({ _tag: "ActionRequestFailed", intent: "rename", status: 0 })
   } finally {
     transport.mockRestore()

@@ -11,12 +11,18 @@ import { headless } from "../support/headless"
 
 const title = Route.define({ id: "title", load: () => Effect.fail("unavailable") })
 const price = Route.define({ id: "price", load: () => Effect.succeed(42) })
-const tree = Route.tree([{ path: "/title", route: title }, { path: "/price", route: price }])
+const tree = Route.tree([
+  { path: "/title", route: title },
+  { path: "/price", route: price },
+])
 const views = Views.make(tree, {
-  title: { view: {
-    ready: () => document.createTextNode("title"),
-    error: ({ error }) => document.createTextNode(error._tag === "LoadFailed" ? error.error.toUpperCase() : error.message),
-  } },
+  title: {
+    view: {
+      ready: () => document.createTextNode("title"),
+      error: ({ error }) =>
+        document.createTextNode(error._tag === "LoadFailed" ? error.error.toUpperCase() : error.message),
+    },
+  },
   price: { view: { ready: ({ data }) => document.createTextNode(data.toFixed(2)) } },
 })
 
@@ -34,7 +40,8 @@ export function typeChecks(tools: ViewTools, id: "title" | "price", readyPrice: 
     available.value.draw(readyPrice)
   }
   const fallback = defaults.fallbacksOf<typeof title | typeof price>({
-    error: ({ error }) => document.createTextNode(error._tag === "LoadFailed" ? error.error.toUpperCase() : error.message),
+    error: ({ error }) =>
+      document.createTextNode(error._tag === "LoadFailed" ? error.error.toUpperCase() : error.message),
   }).errorView
   if (fallback._tag === "DomView") {
     // @ts-expect-error Fallbacks for this tree accept only its declared loader failures.
@@ -46,10 +53,14 @@ export function typeChecks(tools: ViewTools, id: "title" | "price", readyPrice: 
 
 export function erasedLookup(entries: ReadonlyArray<TreeEntry>) {
   const registry = Views.make(Route.tree(entries), {
-    title: { view: { ready: ({ data }) => {
-      expectTypeOf(data).toBeUnknown()
-      return document.createTextNode(String(data))
-    } } },
+    title: {
+      view: {
+        ready: ({ data }) => {
+          expectTypeOf(data).toBeUnknown()
+          return document.createTextNode(String(data))
+        },
+      },
+    },
   })
   const drawn = Option.getOrThrow(registry.of("title"))
   expectTypeOf(drawn.ready.load).not.toBeNever()
@@ -59,41 +70,57 @@ export function erasedLookup(entries: ReadonlyArray<TreeEntry>) {
   }
 }
 
-const env = Layer.mergeAll(layerMemory, headless, Navigation.layerMemory("https://views.test/price"),
-  Dom.layer({ document, base: () => new URL("https://views.test/") }))
+const env = Layer.mergeAll(
+  layerMemory,
+  headless,
+  Navigation.layerMemory("https://views.test/price"),
+  Dom.layer({ document, base: () => new URL("https://views.test/") }),
+)
 
-it("renders data and errors through the slots of their mounted descriptors", () => Effect.runPromise(
-  Effect.gen(function*() {
-    const router = yield* Router.make({ routes: tree })
-    yield* router.firstScreen
-    const host = document.createElement("main")
-    yield* Outlet.mount(router, host, views, defaults.fallbacksOf({}))
-    expect(host.textContent).toBe("42.00")
-    const initial = yield* Navigation.makeMemory("https://views.test/title")
-    const failing = yield* Router.make({ routes: tree }).pipe(Effect.provideService(Navigation.Navigation, initial.backend))
-    yield* failing.firstScreen
-    const other = document.createElement("main")
-    yield* Outlet.mount(failing, other, views, defaults.fallbacksOf({}))
-    expect(other.textContent).toBe("UNAVAILABLE")
-  }).pipe(Effect.scoped, Effect.provide(env)),
-))
+it("renders data and errors through the slots of their mounted descriptors", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const router = yield* Router.make({ routes: tree })
+      yield* router.firstScreen
+      const host = document.createElement("main")
+      yield* Outlet.mount(router, host, views, defaults.fallbacksOf({}))
+      expect(host.textContent).toBe("42.00")
+      const initial = yield* Navigation.makeMemory("https://views.test/title")
+      const failing = yield* Router.make({ routes: tree }).pipe(
+        Effect.provideService(Navigation.Navigation, initial.backend),
+      )
+      yield* failing.firstScreen
+      const other = document.createElement("main")
+      yield* Outlet.mount(failing, other, views, defaults.fallbacksOf({}))
+      expect(other.textContent).toBe("UNAVAILABLE")
+    }).pipe(Effect.scoped, Effect.provide(env)),
+  ))
 
 it("rejects a registry from another tree with the same route ids before drawing", async () => {
   const anotherPrice = Route.define({ id: "price", load: () => Effect.succeed(13) })
-  const otherTree = Route.tree([{ path: "/price", route: anotherPrice }, { path: "/title", route: title }])
-  await expect(Effect.runPromise(Effect.gen(function*() {
-    const router = yield* Router.make({ routes: otherTree })
-    yield* router.firstScreen
-    yield* Outlet.mount(router, document.createElement("main"), views, defaults.fallbacksOf({}))
-  }).pipe(Effect.scoped, Effect.provide(env)))).rejects.toThrow(/another route tree/)
+  const otherTree = Route.tree([
+    { path: "/price", route: anotherPrice },
+    { path: "/title", route: title },
+  ])
+  await expect(
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const router = yield* Router.make({ routes: otherTree })
+        yield* router.firstScreen
+        yield* Outlet.mount(router, document.createElement("main"), views, defaults.fallbacksOf({}))
+      }).pipe(Effect.scoped, Effect.provide(env)),
+    ),
+  ).rejects.toThrow(/another route tree/)
 })
 
 export function conditionalDescriptor(numeric: boolean) {
   const text = Route.define({ id: "same", load: () => Effect.succeed("a") })
   const number = Route.define({ id: "same", load: () => Effect.succeed(1) })
   const maybe = Route.tree([{ path: "/", route: numeric ? number : text }])
-  // @ts-expect-error The mounted alternative can return a string.
-  Views.make(maybe, { same: { view: { ready: (props: ReadyProps<typeof number>) => document.createTextNode(props.data.toFixed()) } } })
+  Views.make(maybe, {
+    // @ts-expect-error The mounted alternative can return a string.
+    same: { view: { ready: (props: ReadyProps<typeof number>) => document.createTextNode(props.data.toFixed()) } },
+  })
 }
 
 const otherPrice = Route.define({ id: "price", load: () => Effect.succeed("text") })

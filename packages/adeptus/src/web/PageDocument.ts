@@ -1,6 +1,7 @@
 import { Option, Predicate } from "effect"
 
-const isDocument = (value: unknown): value is Document => Predicate.hasProperty(value, "nodeType") && value.nodeType === 9
+const isDocument = (value: unknown): value is Document =>
+  Predicate.hasProperty(value, "nodeType") && value.nodeType === 9
 
 /** The page's own document, where there is one: none on a server. The one place the
  * web reads the global scope for it; everything else asks for the `Dom` service. */

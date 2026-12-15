@@ -1,5 +1,12 @@
 import { Array as Arr, Context, Effect, Layer, Match, Option, Result, Schema } from "effect"
-import { applyHtmlAttributes, isSafeAttrName, jsonLdText, jsonLdType, renderHeadTags, renderTitle } from "../../screen/page/Head"
+import {
+  applyHtmlAttributes,
+  isSafeAttrName,
+  jsonLdText,
+  jsonLdType,
+  renderHeadTags,
+  renderTitle,
+} from "../../screen/page/Head"
 import type { RenderId } from "../../renderer/Markers"
 import type { DocumentHead } from "../../screen/page/Head"
 import * as Scripts from "./DocumentScripts"
@@ -35,9 +42,11 @@ export type DocumentParts = typeof DocumentParts.Type
  * @since 0.1.0
  * @category Server
  */
-export class InvalidShell extends /*#__PURE__*/ Schema.TaggedError<InvalidShell>()("InvalidShell", {
-  reason: /*#__PURE__*/ Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
-}) {
+export class InvalidShell
+  extends /*#__PURE__*/ Schema.TaggedError<InvalidShell>()("InvalidShell", {
+    reason: /*#__PURE__*/ Schema.Literals(["MissingView", "MissingTail", "Repeated", "TailBeforeView"]),
+  })
+{
   override get message() {
     return `The SSR shell needs one ${VIEW} followed by one ${TAIL} (${this.reason})`
   }
@@ -82,28 +91,31 @@ export interface Parsed {
 export type Shell = Marked | Parsed
 
 /** Fill only the app's template, before the renderer inserts route HTML or streamed data. */
-export const withNonce = (shell: Shell, nonce: string): Shell => Match.valueTags(shell, {
-  Marked: ({ before, between, last }) => ({
-    _tag: "Marked" as const,
-    before: before.replaceAll(NONCE, nonce),
-    between: between.replaceAll(NONCE, nonce),
-    last: last.replaceAll(NONCE, nonce),
-  }),
-  Parsed: (parsed) => ({
-    ...parsed,
-    parse: Effect.map(parsed.parse, (dom) => {
-      for (const element of dom.document.querySelectorAll(`[nonce="${NONCE}"]`)) element.setAttribute("nonce", nonce)
-      return dom
+export const withNonce = (shell: Shell, nonce: string): Shell =>
+  Match.valueTags(shell, {
+    Marked: ({ before, between, last }) => ({
+      _tag: "Marked" as const,
+      before: before.replaceAll(NONCE, nonce),
+      between: between.replaceAll(NONCE, nonce),
+      last: last.replaceAll(NONCE, nonce),
     }),
-  }),
-})
+    Parsed: (parsed) => ({
+      ...parsed,
+      parse: Effect.map(parsed.parse, (dom) => {
+        for (const element of dom.document.querySelectorAll(`[nonce="${NONCE}"]`)) element.setAttribute("nonce", nonce)
+        return dom
+      }),
+    }),
+  })
 
 /** Where a server's render writes the documents it sends.
  *
  * @since 0.1.0
  * @category Server
  */
-export class DocumentShell extends /*#__PURE__*/ Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell") {
+export class DocumentShell
+  extends /*#__PURE__*/ Context.Service<DocumentShell, Shell>()("adeptus/server/DocumentShell")
+{
   /** The app's HTML with `<!--router-view-->` inside the outlet's element and
    * `<!--router-tail-->` before the end of the body. */
   static readonly layer = (template: string): Layer.Layer<DocumentShell, InvalidShell> =>
@@ -134,8 +146,13 @@ export const marked = (template: string): Result.Result<Marked, InvalidShell> =>
   const view = placeOf(template, VIEW)
   const tail = placeOf(template, TAIL)
   return Result.flatMap(
-    Result.fromOption(Option.all({ view: view.at, tail: tail.at }), () =>
-      new InvalidShell({ reason: Option.match(view.at, { onNone: () => "MissingView", onSome: () => "MissingTail" }) })),
+    Result.fromOption(
+      Option.all({ view: view.at, tail: tail.at }),
+      () =>
+        new InvalidShell({
+          reason: Option.match(view.at, { onNone: () => "MissingView", onSome: () => "MissingTail" }),
+        }),
+    ),
     (at) =>
       Arr.match(
         Arr.getSomes([
@@ -144,11 +161,13 @@ export const marked = (template: string): Result.Result<Marked, InvalidShell> =>
         ]),
         {
           onEmpty: () =>
-            Result.succeed(Marked.make({
-              before: template.slice(0, at.view),
-              between: template.slice(at.view + VIEW.length, at.tail),
-              last: template.slice(at.tail + TAIL.length),
-            })),
+            Result.succeed(
+              Marked.make({
+                before: template.slice(0, at.view),
+                between: template.slice(at.view + VIEW.length, at.tail),
+                last: template.slice(at.tail + TAIL.length),
+              }),
+            ),
           onNonEmpty: ([reason]) => Result.fail(new InvalidShell({ reason })),
         },
       ),
@@ -176,7 +195,13 @@ const withHead = (before: string, head: DocumentHead | undefined, render: Render
 /** A marked shell with the view written in, and the payload and the queue at the end of its body. */
 export const write = (
   shell: Marked,
-  body: { readonly html: string; readonly payload: string; readonly tail: Scripts.Tail; readonly render?: RenderId; readonly head?: DocumentHead | undefined },
+  body: {
+    readonly html: string
+    readonly payload: string
+    readonly tail: Scripts.Tail
+    readonly render?: RenderId
+    readonly head?: DocumentHead | undefined
+  },
   nonce?: string,
 ): DocumentParts => {
   const scripts = Scripts.initial(body.payload, body.tail, nonce)
@@ -197,7 +222,14 @@ export const tailOf = (pending: boolean, patches: boolean): Scripts.Tail =>
 
 /** A parsed document, its view drawn in already: the payload and the queue added, and
  * cut at the end of its body. */
-export const writeParsed = (dom: ServerDom, payload: string, pending: boolean, nonce?: string, head?: DocumentHead, render?: RenderId): DocumentParts => {
+export const writeParsed = (
+  dom: ServerDom,
+  payload: string,
+  pending: boolean,
+  nonce?: string,
+  head?: DocumentHead,
+  render?: RenderId,
+): DocumentParts => {
   if (head !== undefined) {
     if (head.title !== undefined) dom.document.title = head.title
     if (head.htmlAttributes !== undefined) {

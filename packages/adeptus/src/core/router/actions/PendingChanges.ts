@@ -1,7 +1,6 @@
 import { Context, Effect, HashMap, Layer, Option, Ref } from "effect"
 import type { DataKey, RunId } from "../../Ids"
 
-
 // The optimistic changes of the actions in flight, shown over the data on screen, as
 // `useOptimistic` does: the store never holds them. What a part shows while changes
 // are made over its key is what it showed before the first of them, with each change
@@ -38,12 +37,18 @@ export const overlays: Effect.Effect<Overlays> = /*#__PURE__*/ Effect.all({
   epochs: /*#__PURE__*/ Ref.make(/*#__PURE__*/ HashMap.empty<DataKey, number>()),
 })
 
-export const epochIn = (epochs: HashMap.HashMap<DataKey, number>, key: DataKey) => Option.getOrElse(HashMap.get(epochs, key), () => 0)
+export const epochIn = (epochs: HashMap.HashMap<DataKey, number>, key: DataKey) =>
+  Option.getOrElse(HashMap.get(epochs, key), () => 0)
 export const pendingOf = (overlay: Overlay) => overlay.changes.some((change) => !change.kept)
 
 /** A load reached the key: what it brought is newer than every change shown over it. */
-export const arrived = (state: Overlays) => (key: DataKey): Effect.Effect<void> =>
-  Ref.update(state.epochs, HashMap.modify(key, (epoch) => epoch + 1))
+export const arrived =
+  (state: Overlays) =>
+  (key: DataKey): Effect.Effect<void> =>
+    Ref.update(
+      state.epochs,
+      HashMap.modify(key, (epoch) => epoch + 1),
+    )
 
 /** Another session: the changes of the one before are nobody's now. */
 export const reset = (state: Overlays): Effect.Effect<void> =>
@@ -51,24 +56,40 @@ export const reset = (state: Overlays): Effect.Effect<void> =>
 
 /** What a screen about to be drawn shows of a key's data: with the changes still
  * pending over it, when it is the very data they were made over. */
-export const shownOver = (state: Overlays) => (key: DataKey, data: unknown): Effect.Effect<unknown> =>
-  Effect.map(Effect.all([Ref.get(state.overlays), Ref.get(state.epochs)]), ([all, epochs]) =>
-    Option.getOrElse(
-      Option.map(
-        Option.filter(HashMap.get(all, key), (overlay) => pendingOf(overlay) && overlay.epoch === epochIn(epochs, key) && Object.is(overlay.base, data)),
-        (overlay) => overlay.shown,
+export const shownOver =
+  (state: Overlays) =>
+  (key: DataKey, data: unknown): Effect.Effect<unknown> =>
+    Effect.map(Effect.all([Ref.get(state.overlays), Ref.get(state.epochs)]), ([all, epochs]) =>
+      Option.getOrElse(
+        Option.map(
+          Option.filter(
+            HashMap.get(all, key),
+            (overlay) => pendingOf(overlay) && overlay.epoch === epochIn(epochs, key) && Object.is(overlay.base, data),
+          ),
+          (overlay) => overlay.shown,
+        ),
+        () => data,
       ),
-      () => data,
-    ))
+    )
 
 /** The optimistic changes shown over the screen's data, as the screen's reads consult them. */
-export class PendingChanges extends /*#__PURE__*/ Context.Service<PendingChanges, {
-  readonly state: Overlays
-  readonly shownOver: (key: DataKey, data: unknown) => Effect.Effect<unknown>
-  readonly arrived: (key: DataKey) => Effect.Effect<void>
-  readonly reset: Effect.Effect<void>
-}>()("adeptus/router/PendingChanges") {}
+export class PendingChanges
+  extends /*#__PURE__*/ Context.Service<
+    PendingChanges,
+    {
+      readonly state: Overlays
+      readonly shownOver: (key: DataKey, data: unknown) => Effect.Effect<unknown>
+      readonly arrived: (key: DataKey) => Effect.Effect<void>
+      readonly reset: Effect.Effect<void>
+    }
+  >()("adeptus/router/PendingChanges") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(PendingChanges, /*#__PURE__*/ Effect.map(overlays, (state) => ({
-  state, shownOver: shownOver(state), arrived: arrived(state), reset: reset(state),
-})))
+export const layer = /*#__PURE__*/ Layer.effect(
+  PendingChanges,
+  /*#__PURE__*/ Effect.map(overlays, (state) => ({
+    state,
+    shownOver: shownOver(state),
+    arrived: arrived(state),
+    reset: reset(state),
+  })),
+)

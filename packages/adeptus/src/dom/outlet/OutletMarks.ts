@@ -32,11 +32,16 @@ const canHoldView = (element: Element): boolean => !voidTags.has(element.localNa
 export const findMark = (node: Option.Option<Node>, mark: Mark): Option.Option<HTMLElement> =>
   Option.flatMap(node, (at) =>
     Option.orElse(
-      Option.filter(Option.liftPredicate(at, isHtmlElement), (element) => element.hasAttribute(mark.attribute) && canHoldView(element)),
-      () => Option.flatMap(Option.liftPredicate(at, isParent), (parent) =>
-        Arr.findFirst(Array.from(parent.querySelectorAll<HTMLElement>(`[${mark.attribute}]`)), canHoldView)),
-    ))
+      Option.filter(
+        Option.liftPredicate(at, isHtmlElement),
+        (element) => element.hasAttribute(mark.attribute) && canHoldView(element),
+      ),
+      () =>
+        Option.flatMap(Option.liftPredicate(at, isParent), (parent) =>
+          Arr.findFirst(Array.from(parent.querySelectorAll<HTMLElement>(`[${mark.attribute}]`)), canHoldView),
+        ),
+    ),
+  )
 
 /** An element of the page's markup, as the outlet places its pages in. */
 export const isHtmlElement = (node: Node): node is HTMLElement => isElement(node)
-

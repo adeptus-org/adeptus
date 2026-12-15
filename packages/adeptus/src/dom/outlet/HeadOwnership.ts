@@ -50,10 +50,12 @@ export const ownDocumentHead = (document: Document, render?: string) => {
   shared.set(document, group)
   const owner = Symbol()
   group.owners.set(owner, {})
-  const tags = render !== undefined
-    ? Array.from(document.head.querySelectorAll("meta[data-router-head],link[data-router-head],script[data-router-head]"))
-      .filter((tag) => !group.claimed.has(tag) && tag.getAttribute("data-router-head") === render)
-    : []
+  const tags =
+    render !== undefined
+      ? Array.from(
+          document.head.querySelectorAll("meta[data-router-head],link[data-router-head],script[data-router-head]"),
+        ).filter((tag) => !group.claimed.has(tag) && tag.getAttribute("data-router-head") === render)
+      : []
   for (const tag of tags) group.claimed.add(tag)
 
   const apply = (head: DocumentHead) => {
@@ -72,9 +74,11 @@ export const ownDocumentHead = (document: Document, render?: string) => {
         else node.replaceWith(created)
         tags[index] = node = created
       }
-      const wanted = new Map(Object.entries(attrs)
-        .filter(([key]) => isSafeAttrName(key) && key.toLowerCase() !== "data-router-head")
-        .map(([key, value]) => [key.toLowerCase(), value]))
+      const wanted = new Map(
+        Object.entries(attrs)
+          .filter(([key]) => isSafeAttrName(key) && key.toLowerCase() !== "data-router-head")
+          .map(([key, value]) => [key.toLowerCase(), value]),
+      )
       for (const key of node.getAttributeNames()) {
         if (key !== "data-router-head" && !wanted.has(key)) node.removeAttribute(key)
       }

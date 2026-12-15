@@ -18,10 +18,16 @@ const top: Position = { left: 0, top: 0 }
  * a panel, a sheet over the page. The router keeps and puts back their scroll as it
  * does the window's. */
 const containersIn = (document: Document): ReadonlyArray<readonly [string, Element]> =>
-  Array.from(document.querySelectorAll("[data-router-scroll]"), (element) => [element.getAttribute("data-router-scroll") ?? "", element] as const)
+  Array.from(
+    document.querySelectorAll("[data-router-scroll]"),
+    (element) => [element.getAttribute("data-router-scroll") ?? "", element] as const,
+  )
 
 /** Positions and dispose listeners belong to one active browser history listener. */
-export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation: typeof globalThis.navigation, window: Window) {
+export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function* (
+  navigation: typeof globalThis.navigation,
+  window: Window,
+) {
   // Where each entry was left, by its key. Chromium's own restoration, called with
   // `event.scroll()` once the screen is drawn, put a list back where the page
   // left behind it had been scrolled, not where the list was left; this is the
@@ -32,7 +38,12 @@ export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation
     if (Predicate.isNotNullish(entry)) {
       positions.set(entry.key, {
         window: { left: window.scrollX, top: window.scrollY },
-        containers: new Map(containersIn(window.document).map(([name, element]) => [name, { left: element.scrollLeft, top: element.scrollTop }])),
+        containers: new Map(
+          containersIn(window.document).map(([name, element]) => [
+            name,
+            { left: element.scrollLeft, top: element.scrollTop },
+          ]),
+        ),
       })
     }
   }
@@ -57,16 +68,20 @@ export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation
   /** The scroll of the entry arrived at: where the router kept it, for Back and
    * Forward, or the browser's own, with every marked container at its top: another
    * page starts from its beginning. */
-  const scrolled = (event: NavigateEvent) => Effect.sync(() => {
-    const kept = Option.filter(Option.fromNullishOr(positions.get(event.destination.key)), () => event.navigationType === "traverse")
-    if (Option.isSome(kept)) {
-      window.scrollTo({ ...kept.value.window, behavior: "instant" })
-      scrollContainers(kept.value.containers)
-    } else {
-      event.scroll()
-      scrollContainers(new Map())
-    }
-  })
+  const scrolled = (event: NavigateEvent) =>
+    Effect.sync(() => {
+      const kept = Option.filter(
+        Option.fromNullishOr(positions.get(event.destination.key)),
+        () => event.navigationType === "traverse",
+      )
+      if (Option.isSome(kept)) {
+        window.scrollTo({ ...kept.value.window, behavior: "instant" })
+        scrollContainers(kept.value.containers)
+      } else {
+        event.scroll()
+        scrollContainers(new Map())
+      }
+    })
   const watchEntries = () => {
     for (const entry of navigation.entries()) {
       if (!watched.has(entry)) watch(entry)
@@ -77,17 +92,24 @@ export const positionsFor = /*#__PURE__*/ Effect.fnUntraced(function*(navigation
       navigation.addEventListener("currententrychange", watchEntries)
       watchEntries()
     }),
-    () => Effect.sync(() => {
-      navigation.removeEventListener("currententrychange", watchEntries)
-      for (const [entry, forget] of watched) entry.removeEventListener("dispose", forget)
-      watched.clear()
-      positions.clear()
-    }),
+    () =>
+      Effect.sync(() => {
+        navigation.removeEventListener("currententrychange", watchEntries)
+        for (const [entry, forget] of watched) entry.removeEventListener("dispose", forget)
+        watched.clear()
+        positions.clear()
+      }),
   )
   return { keepPosition, scrolled }
 })
 
 /** Where each entry was left, and what puts it back once its screen is drawn. */
-export class ScrollPositions extends /*#__PURE__*/ Context.Service<ScrollPositions, Effect.Success<ReturnType<typeof positionsFor>>>()("adeptus/navigation/browser/ScrollPositions") {}
+export class ScrollPositions
+  extends /*#__PURE__*/ Context.Service<ScrollPositions, Effect.Success<ReturnType<typeof positionsFor>>>()(
+    "adeptus/navigation/browser/ScrollPositions",
+  ) {}
 
-export const layer = /*#__PURE__*/ Layer.effect(ScrollPositions, /*#__PURE__*/ Effect.flatMap(ListenerInputs, ({ navigation, window }) => positionsFor(navigation, window)))
+export const layer = /*#__PURE__*/ Layer.effect(
+  ScrollPositions,
+  /*#__PURE__*/ Effect.flatMap(ListenerInputs, ({ navigation, window }) => positionsFor(navigation, window)),
+)

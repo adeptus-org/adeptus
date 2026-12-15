@@ -57,7 +57,14 @@ export const NavigationStarted = /*#__PURE__*/ Schema.TaggedStruct("NavigationSt
  * @since 0.1.0
  * @category Inspection
  */
-export const NavigationOutcome = /*#__PURE__*/ Schema.Literals(["committed", "superseded", "cancelled", "abandoned", "interrupted", "failed"])
+export const NavigationOutcome = /*#__PURE__*/ Schema.Literals([
+  "committed",
+  "superseded",
+  "cancelled",
+  "abandoned",
+  "interrupted",
+  "failed",
+])
 export type NavigationOutcome = typeof NavigationOutcome.Type
 
 /** A navigation ended, with its outcome and, once committed, the screen drawn.
@@ -79,9 +86,21 @@ export const NavigationEnded = /*#__PURE__*/ Schema.TaggedStruct("NavigationEnde
  * @category Inspection
  */
 export const ScreenReason = /*#__PURE__*/ Schema.Literals([
-  "initial", "reload", "route-changed", "scope-changed", "key-changed", "same-address",
-  "path-changed", "layouts-changed", "reused", "loading", "arrived", "failed",
-  "invalid", "not-found", "screen-changed",
+  "initial",
+  "reload",
+  "route-changed",
+  "scope-changed",
+  "key-changed",
+  "same-address",
+  "path-changed",
+  "layouts-changed",
+  "reused",
+  "loading",
+  "arrived",
+  "failed",
+  "invalid",
+  "not-found",
+  "screen-changed",
 ])
 export type ScreenReason = typeof ScreenReason.Type
 
@@ -412,9 +431,18 @@ export type RenderPhase = typeof RenderPhase.Type
  * @category Inspection
  */
 export const RouterPhase = /*#__PURE__*/ Schema.Literals([
-  "ssr-seed", "first-screen-check", "resources-start",
-  "views-queue", "views-prepare", "screen-prepare", "screen-publish", "screen-sync",
-  "session-queue", "session-sync", "inspector-attach", "hydration-check",
+  "ssr-seed",
+  "first-screen-check",
+  "resources-start",
+  "views-queue",
+  "views-prepare",
+  "screen-prepare",
+  "screen-publish",
+  "screen-sync",
+  "session-queue",
+  "session-sync",
+  "inspector-attach",
+  "hydration-check",
 ])
 export type RouterPhase = typeof RouterPhase.Type
 
@@ -448,7 +476,16 @@ export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceR
   route: RouteId,
   resource: Schema.String,
   query: Schema.String,
-  source: /*#__PURE__*/ Schema.Literals(["network", "cache", "stale-cache", "storage", "history", "stream", "ssr", "shared"]),
+  source: /*#__PURE__*/ Schema.Literals([
+    "network",
+    "cache",
+    "stale-cache",
+    "storage",
+    "history",
+    "stream",
+    "ssr",
+    "shared",
+  ]),
   outcome: Outcome,
   forced: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
   storable: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
@@ -534,4 +571,4 @@ export type RouterEvent = typeof RouterEvent.Type
  * @since 0.1.0
  * @category Inspection
  */
-export type EventBody = RouterEvent extends infer E ? E extends RouterEvent ? Omit<E, "seq" | "at"> : never : never
+export type EventBody = RouterEvent extends infer E ? (E extends RouterEvent ? Omit<E, "seq" | "at"> : never) : never

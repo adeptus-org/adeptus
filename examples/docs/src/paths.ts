@@ -55,8 +55,9 @@ const generatedIndex = import.meta.glob<unknown>("./generated/api/index.json", {
 const generatedModules = import.meta.glob<unknown>("./generated/api/*/*.json", { import: "default" })
 
 /** Every module of the reference, from the generated index (none before it is generated). */
-export const apiIndex: Effect.Effect<ApiIndex, Schema.SchemaError> =
-  Schema.decodeUnknownEffect(ApiIndex)(Object.values(generatedIndex)[0] ?? [])
+export const apiIndex: Effect.Effect<ApiIndex, Schema.SchemaError> = Schema.decodeUnknownEffect(ApiIndex)(
+  Object.values(generatedIndex)[0] ?? [],
+)
 
 export class ApiModuleMissing extends Schema.TaggedError<ApiModuleMissing>()("ApiModuleMissing", {
   pkg: Schema.String,
@@ -73,7 +74,9 @@ const ApiModuleById = Query.define("docs/ApiModuleById", {
   success: ApiModule,
   error: ApiModuleMissing,
   fetch: ({ pkg, module }) =>
-    Effect.fromNullishOr(module === "index" && pkg === "" ? undefined : generatedModules[`./generated/api/${pkg}/${module}.json`]).pipe(
+    Effect.fromNullishOr(
+      module === "index" && pkg === "" ? undefined : generatedModules[`./generated/api/${pkg}/${module}.json`],
+    ).pipe(
       Effect.mapError(() => new ApiModuleMissing({ pkg, module })),
       Effect.flatMap((load) => Effect.promise(load)),
       Effect.flatMap(Schema.decodeUnknownEffect(ApiModule)),
@@ -97,8 +100,7 @@ const articleAt = <const Id extends string>(id: Id) =>
 const introductionAt = <const Id extends string>(id: Id) =>
   Route.define({ id, query: () => Route.query(ArticleBySlug, { slug: "introduction" }) })
 
-const apiIndexAt = <const Id extends string>(id: Id) =>
-  Route.define({ id, query: () => Route.query(ApiReference, {}) })
+const apiIndexAt = <const Id extends string>(id: Id) => Route.define({ id, query: () => Route.query(ApiReference, {}) })
 
 const apiModuleAt = <const Id extends string>(id: Id) =>
   Route.define({
@@ -142,7 +144,8 @@ export const apiHref = (pkg?: string, module?: string) =>
 
 const apiHead = {
   title: "API reference · Adeptus",
-  description: "Every export of @adeptus/core, @adeptus/ui and @adeptus/devtools, with its declaration and documentation.",
+  description:
+    "Every export of @adeptus/core, @adeptus/ui and @adeptus/devtools, with its declaration and documentation.",
 }
 
 const missingHead = {

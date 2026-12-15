@@ -23,15 +23,22 @@ const makeCell = <A>(initial: A) => {
   let notify: () => void = constVoid
   const follow: Following = (_, changed, until) => {
     notify = changed
-    until.addEventListener("abort", () => { if (notify === changed) notify = constVoid }, { once: true })
+    until.addEventListener(
+      "abort",
+      () => {
+        if (notify === changed) notify = constVoid
+      },
+      { once: true },
+    )
   }
-  const update = (change: (current: A) => A) => Effect.sync(() => {
-    const next = change(value.current)
-    if (!Object.is(value.current, next)) {
-      MutableRef.set(value, next)
-      notify()
-    }
-  })
+  const update = (change: (current: A) => A) =>
+    Effect.sync(() => {
+      const next = change(value.current)
+      if (!Object.is(value.current, next)) {
+        MutableRef.set(value, next)
+        notify()
+      }
+    })
   const set = (next: A) => update(() => next)
   return { follow, snapshot: (): LocalState<A> => ({ value: value.current, set, update }) }
 }

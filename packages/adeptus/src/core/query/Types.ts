@@ -42,15 +42,16 @@ export type Fetcher<Args, A, E, R = never> = (args: Args, fetch: Fetch) => Effec
  */
 export type NoServices = Schema.Codec<unknown, unknown, never, never>
 
-
 /** The arguments schema of an `args` option: the schema, or the struct of its fields.
  *
  * @since 0.1.0
  * @category Data
  */
-export type ArgsSchema<Args> = Args extends Schema.Top ? Args
-  : Args extends Schema.Struct.Fields ? Schema.Struct<Args>
-  : never
+export type ArgsSchema<Args> = Args extends Schema.Top
+  ? Args
+  : Args extends Schema.Struct.Fields
+    ? Schema.Struct<Args>
+    : never
 
 /** What the router reads of any query: its definition, the types erased.
  *
@@ -134,7 +135,13 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
  * @since 0.1.0
  * @category Data
  */
-export interface Defined<in out Name extends string, in out Args, in out A, in out E, out R> extends Source<Args, A, E, never, R> {
+export interface Defined<in out Name extends string, in out Args, in out A, in out E, out R> extends Source<
+  Args,
+  A,
+  E,
+  never,
+  R
+> {
   readonly name: Name
 }
 
@@ -144,14 +151,18 @@ export interface Defined<in out Name extends string, in out Args, in out A, in o
  * @category Data
  */
 export interface Query<in out Self, in out Name extends string, in out Args, in out A, in out E>
-  extends Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Cache | Loads | Scope.Scope>>, Source<Args, A, E, Self, Cache | Loads | Scope.Scope>
-{
+  extends
+    Context.ServiceClass<Self, Name, Fetcher<Args, A, E, Cache | Loads | Scope.Scope>>,
+    Source<Args, A, E, Self, Cache | Loads | Scope.Scope> {
   /** Provides the fetcher, from a function or an Effect that builds one once (and may
    * use services: they are captured as the Layer is built). A query built from others
    * `get`s them in its fetcher: their services are the Layer's, and the store is the
    * router's own, the one each read runs in, never one captured here. */
   toLayer<R = never, LE = never, LR = never>(
-    build: Fetcher<Args, A, E> | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>) | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
+    build:
+      | Fetcher<Args, A, E>
+      | ((args: Args, fetch: Fetch) => Effect.Effect<A, E, R>)
+      | Effect.Effect<(args: Args, fetch: Fetch) => Effect.Effect<A, E, R>, LE, LR>,
   ): Layer.Layer<Self, LE, Exclude<LR, Scope.Scope> | Exclude<Exclude<R, Cache | Loads>, Scope.Scope>>
 }
 

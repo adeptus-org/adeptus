@@ -15,7 +15,9 @@ const write = (root: Description, slots: Slots) => {
   }
   const visit = (node: Description): string => {
     if (node._tag === "Text") return escapeText(node.text)
-    const open = `<${node.tag}${Object.entries(node.attributes).map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`).join("")}>`
+    const open = `<${node.tag}${Object.entries(node.attributes)
+      .map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
+      .join("")}>`
     if (voidTags.has(node.tag)) return open
     for (const [slot, html] of remaining) {
       if (Object.hasOwn(node.attributes, slotAttributes[slot])) {
@@ -41,7 +43,10 @@ const wrap = (open: string, tag: string, content: string): string =>
 export const htmlOf = (node: Description, slots: Slots = noSlots): string => write(node, slots).html
 
 /** A server view must contain a reachable marker for each child it was given. */
-export const writeView = (described: Described, target: ServerViewTarget): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> => {
+export const writeView = (
+  described: Described,
+  target: ServerViewTarget,
+): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> => {
   const root = { ...described.node, attributes: { ...described.node.attributes, ...rootAttributes(target) } }
   const { html, remaining } = write(root, target.slots)
   return remaining.size === 0

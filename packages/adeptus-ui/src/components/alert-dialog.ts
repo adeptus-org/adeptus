@@ -1,5 +1,12 @@
 import { alertDialog, type AlertDialogOptions as SdkAlertDialogOptions } from "@ui-sdk/core/alert-dialog"
-import { createParts, heading, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  heading,
+  localPrimitive,
+  makePrimitive,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `AlertDialog.make` returns. Parts take it, or a `AlertDialog.local` handle, as

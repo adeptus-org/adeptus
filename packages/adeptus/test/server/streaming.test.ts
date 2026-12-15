@@ -28,7 +28,9 @@ function app() {
     success: Schema.Struct({ id: Schema.String, artwork: Schema.String }),
     staleTime: "1 minute",
   }) {
-    static readonly layer = this.toLayer(({ id }) => Effect.sync(() => (fetches.project++, { id, artwork: `art-${id}` })))
+    static readonly layer = this.toLayer(({ id }) =>
+      Effect.sync(() => (fetches.project++, { id, artwork: `art-${id}` })),
+    )
   }
   class NotesOf extends Query.Service<NotesOf>()("test/stream/NotesOf", {
     args: { artwork: Schema.String },
@@ -37,12 +39,12 @@ function app() {
     staleTime: "1 minute",
   }) {
     static readonly layer = this.toLayer(({ artwork }) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         fetches.notes++
         yield* Deferred.await(gate)
         if (failNotes) return yield* new NotesMissing({ artwork })
         return [`note of ${artwork}`]
-      })
+      }),
     )
   }
   const project = Route.define({
@@ -54,15 +56,29 @@ function app() {
     }),
   })
   const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
-  const routes = [{ path: "/p/:id", route: project }, { path: "/other", route: other }] as const
-  const app = WebRouter.define({ router: routerOf(routes), pages: {
-    project: { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } },
-    other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
-  } })
+  const routes = [
+    { path: "/p/:id", route: project },
+    { path: "/other", route: other },
+  ] as const
+  const app = WebRouter.define({
+    router: routerOf(routes),
+    pages: {
+      project: { views: { ready: (props) => props.document.createTextNode(`project ${props.data.id}`) } },
+      other: { views: { ready: (props) => props.document.createTextNode(props.data) } },
+    },
+  })
   const services = Layer.mergeAll(ProjectOf.layer, NotesOf.layer)
-  const handle = served(ServerRouter.handler(app, { cache: testCache,
-    // Held until the body ends: a late resource's fetch outlives the handler's Effect.
-    requestLayer: () => services}), DocumentShell.layerDom({ template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`, parse: (html) => parseHTML(html) }))
+  const handle = served(
+    ServerRouter.handler(app, {
+      cache: testCache,
+      // Held until the body ends: a late resource's fetch outlives the handler's Effect.
+      requestLayer: () => services,
+    }),
+    DocumentShell.layerDom({
+      template: `<!doctype html><html><body><main id="view"></main><script type="module" src="/main.js"></script></body></html>`,
+      parse: (html) => parseHTML(html),
+    }),
+  )
   return { fetches, gate, failNotes: () => (failNotes = true), NotesOf, routes, handle, services }
 }
 
@@ -71,7 +87,7 @@ const chunks = (response: Response) => {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   return {
-    next: () => reader.read().then((chunk) => chunk.done ? null : decoder.decode(chunk.value)),
+    next: () => reader.read().then((chunk) => (chunk.done ? null : decoder.decode(chunk.value))),
     cancel: () => reader.cancel(),
   }
 }
@@ -79,33 +95,51 @@ const chunks = (response: Response) => {
 const restOf = async (body: ReturnType<typeof chunks>): Promise<string> =>
   Option.match(Option.fromNullOr(await body.next()), {
     onNone: () => "",
-    onSome: async (chunk) => chunk + await restOf(body),
+    onSome: async (chunk) => chunk + (await restOf(body)),
   })
-const payloadIn = (html: string) =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
+const payloadIn = (html: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
 const lateIn = (html: string) =>
   [...html.matchAll(/<script type="application\/json" data-router-late>(.*?)<\/script>/gs)].map((m) =>
-    Schema.decodeUnknownSync(Schema.fromJsonString(LateEntry))(m[1]!)
+    Schema.decodeUnknownSync(Schema.fromJsonString(LateEntry))(m[1]!),
   )
 
-const resourcesOf = (router: RouterService<AnyRoute>): Readonly<Record<string, { readonly _tag: string; readonly error?: any }>> | null => {
+const resourcesOf = (
+  router: RouterService<AnyRoute>,
+): Readonly<Record<string, { readonly _tag: string; readonly error?: any }>> | null => {
   const screen = router.snapshot().screen
   return screen._tag === "Ready" ? screen.resources : null
 }
 
 /** The client: a router hydrated from the payload, its late entries offered by the test. */
 const client = (a: ReturnType<typeof app>, payload: ServerPayload, late: Queue.Queue<LateEntry, Cause.Done>) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const memory = yield* Navigation.makeMemory(`https://app.test${payload.href}`)
     const router = yield* Router.make({
       routes: Route.tree(a.routes),
-      hydrate: { identity: payload.identity, entries: payload.entries, render: payload.render, pending: payload.pending, late: Stream.fromQueue(late) },
+      hydrate: {
+        identity: payload.identity,
+        entries: payload.entries,
+        render: payload.render,
+        pending: payload.pending,
+        late: Stream.fromQueue(late),
+      },
     }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     return { router, memory }
   })
 
-const runClient = <A>(a: ReturnType<typeof app>, body: Effect.Effect<A, unknown, Scope.Scope | Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Layer.Success<ReturnType<typeof app>["services"]>>) =>
-  Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, a.services))))
+const runClient = <A>(
+  a: ReturnType<typeof app>,
+  body: Effect.Effect<
+    A,
+    unknown,
+    | Scope.Scope
+    | Store.Store
+    | Store.Ports
+    | Session.SessionIdentity
+    | Drawing
+    | Layer.Success<ReturnType<typeof app>["services"]>
+  >,
+) => Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless, a.services))))
 
 describe("streaming a first screen's resources", () => {
   it("a) the page arrives before its notes, the notes follow in the same response, loaded once, on the server", async () => {
@@ -116,30 +150,38 @@ describe("streaming a first screen's resources", () => {
     // The page is drawn, its notes pending: nothing waited for them.
     expect(first).toContain("project 1")
     const payload = payloadIn(first)
-    expect(payload.pending).toEqual([{ key: 'query:test/stream/NotesOf:{"artwork":"art-1"}', query: "test/stream/NotesOf" }])
+    expect(payload.pending).toEqual([
+      { key: 'query:test/stream/NotesOf:{"artwork":"art-1"}', query: "test/stream/NotesOf" },
+    ])
     expect(first).not.toContain("data-router-late")
     await Effect.runPromise(Deferred.succeed(a.gate, undefined))
     const rest = await restOf(body)
     const [late] = lateIn(rest)
-    expect(late).toMatchObject({ render: payload.render, entry: { result: { _tag: "Success", value: ["note of art-1"] } } })
+    expect(late).toMatchObject({
+      render: payload.render,
+      entry: { result: { _tag: "Success", value: ["note of art-1"] } },
+    })
     expect(rest).toMatch(/<\/body><\/html>$/)
     expect(a.fetches).toEqual({ project: 1, notes: 1 })
 
     // The client adopts it: no fetch of its own, the notes Ready on the screen; the
     // Effect resource is the client's.
-    await runClient(a, Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
-      yield* Queue.offer(queue, late!)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-1"] })
-      expect(a.fetches.notes).toBe(1)
-      // e) A later read is the same entry of the store, with no fetch.
-      expect(yield* a.NotesOf.get({ artwork: "art-1" })).toEqual(["note of art-1"])
-      expect(a.fetches.notes).toBe(1)
-    }))
+    await runClient(
+      a,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
+        yield* Queue.offer(queue, late!)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-1"] })
+        expect(a.fetches.notes).toBe(1)
+        // e) A later read is the same entry of the store, with no fetch.
+        expect(yield* a.NotesOf.get({ artwork: "art-1" })).toEqual(["note of art-1"])
+        expect(a.fetches.notes).toBe(1)
+      }),
+    )
   })
 
   it("with a client cache that keeps nothing, a late entry is drawn as it came, and not loaded again", async () => {
@@ -152,16 +194,18 @@ describe("streaming a first screen's resources", () => {
     const [late] = lateIn(rest)
     expect(a.fetches.notes).toBe(1)
     const keepsNothing = Layer.effect(Store.Store, Store.fromPorts).pipe(Layer.provideMerge(Store.none))
-    await Effect.runPromise(Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
-      yield* Queue.offer(queue, late!)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-1"] })
-      expect(a.fetches.notes).toBe(1)
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(keepsNothing, headless, a.services))))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
+        yield* Queue.offer(queue, late!)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-1"] })
+        expect(a.fetches.notes).toBe(1)
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(keepsNothing, headless, a.services))),
+    )
   })
 
   it("b) notes that fail arrive as their typed failure", async () => {
@@ -173,15 +217,21 @@ describe("streaming a first screen's resources", () => {
     const payload = payloadIn(html)
     const [late] = lateIn(html)
     expect(late?.entry.result).toEqual({ _tag: "Failure", error: { _tag: "NotesMissing", artwork: "art-2" } })
-    await runClient(a, Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* Queue.offer(queue, late!)
-      yield* Effect.sleep("10 millis")
-      const notes = resourcesOf(router)?.notes
-      expect(notes?._tag === "Failed" && notes.error._tag === "LoadFailed" && notes.error.error).toMatchObject({ _tag: "NotesMissing", artwork: "art-2" })
-      expect(a.fetches.notes).toBe(1)
-    }))
+    await runClient(
+      a,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* Queue.offer(queue, late!)
+        yield* Effect.sleep("10 millis")
+        const notes = resourcesOf(router)?.notes
+        expect(notes?._tag === "Failed" && notes.error._tag === "LoadFailed" && notes.error.error).toMatchObject({
+          _tag: "NotesMissing",
+          artwork: "art-2",
+        })
+        expect(a.fetches.notes).toBe(1)
+      }),
+    )
   })
 
   it("c) a late entry that arrives once the page was left does not touch the new screen", async () => {
@@ -194,16 +244,19 @@ describe("streaming a first screen's resources", () => {
     const payload = payloadIn(html)
     const [late] = lateIn(html)
     expect(late).toBeDefined()
-    await runClient(a, Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* router.navigate("/other")
-      const before = router.snapshot().screen
-      yield* Queue.offer(queue, late!)
-      yield* Effect.sleep("10 millis")
-      expect(router.snapshot().screen).toBe(before)
-      expect(router.snapshot().screen.routeId).toBe("other")
-    }))
+    await runClient(
+      a,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* router.navigate("/other")
+        const before = router.snapshot().screen
+        yield* Queue.offer(queue, late!)
+        yield* Effect.sleep("10 millis")
+        expect(router.snapshot().screen).toBe(before)
+        expect(router.snapshot().screen.routeId).toBe("other")
+      }),
+    )
   })
 
   it("d) a response cut before an entry came: the client loads it itself, once the stream ends", async () => {
@@ -217,17 +270,20 @@ describe("streaming a first screen's resources", () => {
     // ...and the reader goes away: that load is interrupted, and nothing more is sent.
     await body.cancel()
     Effect.runSync(Deferred.succeed(a.gate, undefined))
-    await runClient(a, Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
-      // The stream ends with nothing for it: released, and loaded here.
-      yield* Queue.end(queue)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-4"] })
-      expect(a.fetches.notes).toBe(2)
-    }))
+    await runClient(
+      a,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Loading" })
+        // The stream ends with nothing for it: released, and loaded here.
+        yield* Queue.end(queue)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-4"] })
+        expect(a.fetches.notes).toBe(2)
+      }),
+    )
   })
 
   it("a late entry of another render is not adopted", async () => {
@@ -241,14 +297,17 @@ describe("streaming a first screen's resources", () => {
     const payload = payloadIn(html)
     const [late] = lateIn(html)
     expect(late).toBeDefined()
-    await runClient(a, Effect.gen(function*() {
-      const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
-      const { router } = yield* client(a, payload, queue)
-      yield* Queue.offer(queue, { ...late!, render: "another render" })
-      yield* Queue.end(queue)
-      yield* Effect.sleep("10 millis")
-      expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-5"] })
-      expect(a.fetches.notes).toBe(2)
-    }))
+    await runClient(
+      a,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()
+        const { router } = yield* client(a, payload, queue)
+        yield* Queue.offer(queue, { ...late!, render: "another render" })
+        yield* Queue.end(queue)
+        yield* Effect.sleep("10 millis")
+        expect(resourcesOf(router)?.notes).toEqual({ _tag: "Ready", value: ["note of art-5"] })
+        expect(a.fetches.notes).toBe(2)
+      }),
+    )
   })
 })

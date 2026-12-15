@@ -10,7 +10,11 @@ const allEngines = [chromium, firefox, webkit]
 const engines = engineName === undefined ? allEngines : allEngines.filter((engine) => engine.name() === engineName)
 if (engines.length === 0) throw new Error("E2E_ENGINE must be chromium, firefox or webkit")
 const PORT = Number(process.env.E2E_PORT ?? 5199)
-const server = await createServer({ cacheDir: "node_modules/.vite-demo-e2e", server: { port: PORT, strictPort: true }, logLevel: "error" })
+const server = await createServer({
+  cacheDir: "node_modules/.vite-demo-e2e",
+  server: { port: PORT, strictPort: true },
+  logLevel: "error",
+})
 await server.listen()
 const BASE = `http://localhost:${PORT}`
 const ORBIT = "/projects/732215c3-80d5-42c1-b515-10842e90b860"
@@ -73,7 +77,11 @@ async function scenario(type, mode) {
   const after = await read(page)
   const top = await page.evaluate(() => scrollY)
   const focused = await page.evaluate(() => document.activeElement?.tagName)
-  check("the navigation commits after loading, scrolls to the top and focuses the heading", after.path === ORBIT && top === 0 && (focused === "H1" || focused === "H2"), { after, top, focused })
+  check(
+    "the navigation commits after loading, scrolls to the top and focuses the heading",
+    after.path === ORBIT && top === 0 && (focused === "H1" || focused === "H2"),
+    { after, top, focused },
+  )
 
   // 2. Notes open state is kept in the entry; Back restores scroll after the data.
   // Opening a section writes it into the query (?open=notes), replacing the entry:
@@ -112,7 +120,11 @@ async function scenario(type, mode) {
   const members = await page.evaluate(() => document.querySelector("[data-section=members] .notes-content").textContent)
   check("resources arrive after commit", members.includes("Ana Ibarra"), members)
   const motion = await page.evaluate(() => document.querySelector("style[data-adeptus-motion]")?.textContent ?? "")
-  check("Motion generates CSS for each view transition type", motion.includes("active-view-transition-type(slide-in-end"), motion.slice(0, 80))
+  check(
+    "Motion generates CSS for each view transition type",
+    motion.includes("active-view-transition-type(slide-in-end"),
+    motion.slice(0, 80),
+  )
   await goBack(page)
   await settled(page, "Projects")
 
@@ -122,7 +134,11 @@ async function scenario(type, mode) {
   await press(page, "[data-project=prisma] a")
   await until(page, () => document.querySelector("[data-project=prisma][data-status=error]") !== null)
   const source = await read(page)
-  check("a link error keeps the URL and history intact", source.path === "/" && source.entries === entriesBefore && source.h1 === "Projects", source)
+  check(
+    "a link error keeps the URL and history intact",
+    source.path === "/" && source.entries === entriesBefore && source.h1 === "Projects",
+    source,
+  )
 
   // 4. A failure at the destination.
   await choose(page, "destination")
@@ -147,7 +163,11 @@ async function scenario(type, mode) {
   await press(page, "#via-router")
   await until(page, () => document.querySelector("#navigate-result").textContent.includes("Committed"))
   const routed = await read(page)
-  check("navigation.navigate, location.href and router.navigate reuse the current document", routed.path === ATLAS && routed.marker, routed)
+  check(
+    "navigation.navigate, location.href and router.navigate reuse the current document",
+    routed.path === ATLAS && routed.marker,
+    routed,
+  )
 
   // 7. An action: a POST form with an intent. Shown at once, sent to the server, and
   // the URL and the history stay as they are.
@@ -158,14 +178,27 @@ async function scenario(type, mode) {
     favorite: document.querySelector(".detail-meta").textContent.includes("Yes"),
     status: document.querySelector(".source-status[data-for=heart]")?.textContent,
     other: document.querySelector(".source-status[data-for=toggle]")?.textContent,
-    shared: [...document.querySelectorAll("#view .action-status:not(.source-status)")].map((node) => node.textContent).join(""),
+    shared: [...document.querySelectorAll("#view .action-status:not(.source-status)")]
+      .map((node) => node.textContent)
+      .join(""),
   }))
-  check("an optimistic update appears while the server saves the change", optimistic.favorite && optimistic.status === "Saving…", optimistic)
+  check(
+    "an optimistic update appears while the server saves the change",
+    optimistic.favorite && optimistic.status === "Saving…",
+    optimistic,
+  )
   check("only the submitting button shows “Saving…”", optimistic.other === "" && optimistic.shared === "", optimistic)
   await until(page, () => document.querySelector(".source-status[data-for=heart]")?.textContent === "")
   const afterPost = await read(page)
   const saved = await (await page.request.get(BASE + `/api/projects/${ATLAS.split("/").pop()}`)).json()
-  check("the server saves the change and the URL and history stay intact", saved.favorite === true && afterPost.path === beforePost.path && afterPost.entries === beforePost.entries && afterPost.marker, { saved: saved.favorite, before: beforePost, after: afterPost })
+  check(
+    "the server saves the change and the URL and history stay intact",
+    saved.favorite === true &&
+      afterPost.path === beforePost.path &&
+      afterPost.entries === beforePost.entries &&
+      afterPost.marker,
+    { saved: saved.favorite, before: beforePost, after: afterPost },
+  )
 
   // 7a. A change the server refuses is taken back, and the view says why.
   await choose(page, "action")
@@ -176,18 +209,28 @@ async function scenario(type, mode) {
     message: document.querySelector(".source-status[data-for=heart]").textContent,
     other: document.querySelector(".source-status[data-for=toggle]").textContent,
   }))
-  check("a rejected action rolls back the change and displays the typed error", refused.favorite && refused.message.includes("rejected") && refused.other === "", refused)
+  check(
+    "a rejected action rolls back the change and displays the typed error",
+    refused.favorite && refused.message.includes("rejected") && refused.other === "",
+    refused,
+  )
 
   // 7c. Two buttons of one intent: the router knows which sent it (sourceElement),
   // and each says how its own submission goes.
   await page.evaluate(() => {
     window.__marks = []
-    const name = (node) => node instanceof HTMLFormElement ? "form" : node.className
+    const name = (node) => (node instanceof HTMLFormElement ? "form" : node.className)
     new MutationObserver((records) => {
-      for (const record of records) window.__marks.push([name(record.target), record.target.getAttribute("data-router-action")])
-    }).observe(document.querySelector("#view"), { attributes: true, attributeFilter: ["data-router-action"], subtree: true })
+      for (const record of records)
+        window.__marks.push([name(record.target), record.target.getAttribute("data-router-action")])
+    }).observe(document.querySelector("#view"), {
+      attributes: true,
+      attributeFilter: ["data-router-action"],
+      subtree: true,
+    })
   })
-  const marked = (page, who, value) => until(page, ([who, value]) => window.__marks.some(([n, v]) => n.includes(who) && v === value), [who, value])
+  const marked = (page, who, value) =>
+    until(page, ([who, value]) => window.__marks.some(([n, v]) => n.includes(who) && v === value), [who, value])
   const quiet = (page) => until(page, () => document.querySelector("#view [data-router-action=pending]") === null)
   await choose(page, "action")
   await press(page, ".favorite-heart")
@@ -198,8 +241,11 @@ async function scenario(type, mode) {
     toggle: document.querySelector(".source-status[data-for=toggle]").textContent,
     heart: document.querySelector(".source-status[data-for=heart]").textContent,
   }))
-  check("the text button shows “Saving…” while the heart retains its error",
-    whileToggle.toggle === "Saving…" && whileToggle.heart !== "Saving…" && whileToggle.heart.includes("rejected"), whileToggle)
+  check(
+    "the text button shows “Saving…” while the heart retains its error",
+    whileToggle.toggle === "Saving…" && whileToggle.heart !== "Saving…" && whileToggle.heart.includes("rejected"),
+    whileToggle,
+  )
   await quiet(page)
   const apart = await page.evaluate(() => {
     const heart = document.querySelector(".favorite-heart")
@@ -212,8 +258,15 @@ async function scenario(type, mode) {
       toggleBusy: toggle.getAttribute("aria-busy"),
     }
   })
-  check("two buttons with the same intent track success and failure separately",
-    apart.heart === "failed" && apart.heartRetry && apart.toggle === null && !apart.toggleRetry && apart.toggleBusy === null, apart)
+  check(
+    "two buttons with the same intent track success and failure separately",
+    apart.heart === "failed" &&
+      apart.heartRetry &&
+      apart.toggle === null &&
+      !apart.toggleRetry &&
+      apart.toggleBusy === null,
+    apart,
+  )
   // Its retry sends the form again with the same button.
   await page.evaluate(() => (window.__marks = []))
   await press(page, ".source-retry[data-for=heart]")
@@ -223,7 +276,11 @@ async function scenario(type, mode) {
     heart: document.querySelector(".favorite-heart").dataset.routerAction ?? null,
     toggleTouched: window.__marks.some(([n]) => n.includes("favorite-toggle")),
   }))
-  check("retrying with form.requestSubmit updates only the original button", retried.heart === null && !retried.toggleTouched, retried)
+  check(
+    "retrying with form.requestSubmit updates only the original button",
+    retried.heart === null && !retried.toggleTouched,
+    retried,
+  )
   // Enter in the note: the form's default button sent it.
   await page.evaluate(() => (window.__marks = []))
   // Focused from the page: Playwright's own focus waits for the cancelled navigations.
@@ -231,10 +288,16 @@ async function scenario(type, mode) {
   await page.keyboard.press("Enter")
   await marked(page, "favorite-heart", "pending")
   await quiet(page)
-  check("pressing Enter submits with the default button", await page.evaluate(() => !window.__marks.some(([n]) => n.includes("favorite-toggle"))), null)
+  check(
+    "pressing Enter submits with the default button",
+    await page.evaluate(() => !window.__marks.some(([n]) => n.includes("favorite-toggle"))),
+    null,
+  )
   // requestSubmit(button), and requestSubmit() with no button: the form sent it.
   await page.evaluate(() => (window.__marks = []))
-  await page.evaluate(() => document.querySelector(".favorite-form").requestSubmit(document.querySelector(".favorite-toggle")))
+  await page.evaluate(() =>
+    document.querySelector(".favorite-form").requestSubmit(document.querySelector(".favorite-toggle")),
+  )
   await marked(page, "favorite-toggle", "pending")
   await quiet(page)
   await page.evaluate(() => (window.__marks = []))
@@ -245,7 +308,11 @@ async function scenario(type, mode) {
     buttons: window.__marks.some(([n]) => n.includes("favorite-")),
     form: document.querySelector(".favorite-form").dataset.routerAction ?? null,
   }))
-  check("requestSubmit(button) uses the button as the source and requestSubmit() uses the form", !byForm.buttons && byForm.form === null, byForm)
+  check(
+    "requestSubmit(button) uses the button as the source and requestSubmit() uses the form",
+    !byForm.buttons && byForm.form === null,
+    byForm,
+  )
 
   // 7b. A link to the address on screen does not add an entry either.
   await page.evaluate((href) => {
@@ -254,7 +321,11 @@ async function scenario(type, mode) {
     move.finished.catch(() => undefined)
   }, ATLAS)
   await page.waitForTimeout(400)
-  check("navigating to the current URL keeps a single history entry", (await read(page)).entries === afterPost.entries, await read(page))
+  check(
+    "navigating to the current URL keeps a single history entry",
+    (await read(page)).entries === afterPost.entries,
+    await read(page),
+  )
 
   // 8. A GET form.
   await page.goto(BASE + "/")
@@ -271,7 +342,13 @@ async function scenario(type, mode) {
   await press(page, "a[href='/activity']")
   await page.waitForTimeout(150)
   const immediate = await read(page)
-  check("immediate commit updates the URL and shows the loading view", immediate.path === "/activity" && immediate.h1 === "Activity" && (await page.evaluate(() => !!document.querySelector(".skeleton"))), immediate)
+  check(
+    "immediate commit updates the URL and shows the loading view",
+    immediate.path === "/activity" &&
+      immediate.h1 === "Activity" &&
+      (await page.evaluate(() => !!document.querySelector(".skeleton"))),
+    immediate,
+  )
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
   check("data replaces the loading view in place", true, null)
 
@@ -290,17 +367,29 @@ async function scenario(type, mode) {
     draft: document.querySelector("textarea[name=draft]")?.value,
     tab: document.querySelector(".tab[aria-current]")?.textContent,
   }))
-  check("switching child routes keeps the layout mounted and preserves its local state", stayed.same && stayed.draft === "draft" && stayed.tab === "Edit title", stayed)
+  check(
+    "switching child routes keeps the layout mounted and preserves its local state",
+    stayed.same && stayed.draft === "draft" && stayed.tab === "Edit title",
+    stayed,
+  )
   await page.$eval("input[name=title]", (input) => {
     input.value = "Orbit II"
     input.form.requestSubmit(input.form.querySelector("button[value=rename]"))
   })
   await settled(page, "Orbit II")
-  check("renaming a project updates the layout heading in place", await page.evaluate(() => document.querySelector(".detail-hero")?.dataset.mark === "same"), null)
+  check(
+    "renaming a project updates the layout heading in place",
+    await page.evaluate(() => document.querySelector(".detail-hero")?.dataset.mark === "same"),
+    null,
+  )
   await goBack(page)
   await until(page, () => document.querySelector("[data-section=notes]") !== null)
   const backed = await read(page)
-  check("Back to Details shows the updated title from the shared cache key", backed.path === ORBIT && backed.h1 === "Orbit II", backed)
+  check(
+    "Back to Details shows the updated title from the shared cache key",
+    backed.path === ORBIT && backed.h1 === "Orbit II",
+    backed,
+  )
 
   // 8d. The catalog's list answers to "projects", which renaming made old: it loads
   // again before it is drawn, with the new title.
@@ -308,7 +397,9 @@ async function scenario(type, mode) {
   // it again where it stands.
   await press(page, ".back-link")
   await settled(page, "Projects")
-  await until(page, () => [...document.querySelectorAll(".project-title")].some((title) => title.textContent === "Orbit II"))
+  await until(page, () =>
+    [...document.querySelectorAll(".project-title")].some((title) => title.textContent === "Orbit II"),
+  )
   check("invalidation refreshes the title in the catalog", true, null)
 
   // 9. Entered by its address with nothing kept: the route's skeleton, then the data.
@@ -319,8 +410,15 @@ async function scenario(type, mode) {
   })
   await page.request.post(BASE + "/api/reset")
   await page.goto(BASE + ATLAS, { waitUntil: "commit" })
-  await until(page, () => document.querySelector("#view .skeleton") !== null || document.querySelector("#view h1") !== null)
-  check("a cold start from a deep link shows the loading skeleton", await page.evaluate(() => document.querySelector("#view .skeleton") !== null), await read(page))
+  await until(
+    page,
+    () => document.querySelector("#view .skeleton") !== null || document.querySelector("#view h1") !== null,
+  )
+  check(
+    "a cold start from a deep link shows the loading skeleton",
+    await page.evaluate(() => document.querySelector("#view .skeleton") !== null),
+    await read(page),
+  )
   await settled(page, "Atlas")
 
   // 10. F5 draws what the entry kept at once, and loads it again behind it.
@@ -330,7 +428,10 @@ async function scenario(type, mode) {
   await page.$eval("[data-section=members]", (details) => (details.open = true))
   await page.waitForTimeout(100)
   await page.reload({ waitUntil: "commit" }) // the browser's own reload: a new document, like F5
-  await until(page, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
+  await until(
+    page,
+    () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null,
+  )
   const first = await page.evaluate(() => ({
     skeleton: document.querySelector("#view .skeleton") !== null,
     favorite: document.querySelector(".detail-meta")?.textContent,
@@ -339,7 +440,10 @@ async function scenario(type, mode) {
   }))
   check(
     "reload immediately restores the project and resources from history",
-    !first.skeleton && first.favorite?.includes("Yes") && first.members === "Ready" && first.source.includes("history entry"),
+    !first.skeleton &&
+      first.favorite?.includes("Yes") &&
+      first.members === "Ready" &&
+      first.source.includes("history entry"),
     first,
   )
   await until(page, () => document.querySelector("#source").textContent === "network")
@@ -364,7 +468,10 @@ async function anotherTab(type) {
   await until(first, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
   const second = await context.newPage()
   await second.goto(BASE + PRISM, { waitUntil: "commit" })
-  await until(second, () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null)
+  await until(
+    second,
+    () => document.querySelector("#view h1") !== null || document.querySelector("#view .skeleton") !== null,
+  )
   const seen = await second.evaluate(() => ({
     skeleton: document.querySelector("#view .skeleton") !== null,
     h1: document.querySelector("#view h1")?.textContent,
@@ -412,17 +519,28 @@ async function checkHttpFreshness(type, page) {
   await settled(page, "Projects")
   await press(page, "a[href='/activity']")
   await page.waitForTimeout(100)
-  check("within max-age the cache serves the data without a request", (await source()) === "cache" && (await stats()).full === first.full, await source())
+  check(
+    "within max-age the cache serves the data without a request",
+    (await source()) === "cache" && (await stats()).full === first.full,
+    await source(),
+  )
   await press(page, ".brand")
   await settled(page, "Projects")
   await page.waitForTimeout(Math.max(0, staleAt - Date.now()))
   await press(page, "a[href='/activity']")
   await page.waitForTimeout(100)
-  check("stale-while-revalidate displays stale data immediately", (await source()).includes("revalidating"), await source())
+  check(
+    "stale-while-revalidate displays stale data immediately",
+    (await source()).includes("revalidating"),
+    await source(),
+  )
   await until(page, () => document.querySelector("#source").textContent === "network")
   const after = await stats()
-  check("conditional revalidation with no-cache and ETag receives a 304",
-    after.notModified === first.notModified + 1 && after.full === first.full, { first, after })
+  check(
+    "conditional revalidation with no-cache and ETag receives a 304",
+    after.notModified === first.notModified + 1 && after.full === first.full,
+    { first, after },
+  )
 }
 
 // The session: Alice's inbox, Bob signs in on the same page while her answer is held,
@@ -433,7 +551,8 @@ async function sessionSwitch(type) {
   await page.goto(BASE + "/")
   await settled(page, "Projects")
   console.log(`${type.name()}, switching from Alice to Bob`)
-  const inboxItems = () => page.evaluate(() => [...document.querySelectorAll(".inbox-item")].map((item) => item.textContent))
+  const inboxItems = () =>
+    page.evaluate(() => [...document.querySelectorAll(".inbox-item")].map((item) => item.textContent))
   // Alice's answer is held: her inbox is still loading when Bob signs in.
   await press(page, "#hold-alice")
   await press(page, "a[href='/inbox']")
@@ -442,22 +561,38 @@ async function sessionSwitch(type) {
   await press(page, "input[name=user][value=bob]")
   await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
   const shown = await inboxItems()
-  check("switching users on the same page shows Bob’s inbox", shown.every((item) => item.startsWith("Bob:")), shown)
+  check(
+    "switching users on the same page shows Bob’s inbox",
+    shown.every((item) => item.startsWith("Bob:")),
+    shown,
+  )
   // Alice's answer arrives now.
   await press(page, "#hold-alice")
   await page.waitForTimeout(1200)
   const after = await inboxItems()
-  check("Alice’s late response stays hidden", after.every((item) => item.startsWith("Bob:")), after)
+  check(
+    "Alice’s late response stays hidden",
+    after.every((item) => item.startsWith("Bob:")),
+    after,
+  )
   await press(page, ".brand")
   await settled(page, "Projects")
   await goBack(page)
   await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
   const back = await inboxItems()
-  check("Back restores Bob’s inbox", back.every((item) => item.startsWith("Bob:")), back)
+  check(
+    "Back restores Bob’s inbox",
+    back.every((item) => item.startsWith("Bob:")),
+    back,
+  )
   await page.reload()
   await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
   const reloaded = await inboxItems()
-  check("reload keeps Bob’s inbox", reloaded.every((item) => item.startsWith("Bob:")), reloaded)
+  check(
+    "reload keeps Bob’s inbox",
+    reloaded.every((item) => item.startsWith("Bob:")),
+    reloaded,
+  )
   await browser.close()
 }
 
@@ -466,16 +601,20 @@ async function sessionSwitch(type) {
 // and draws the same screen without asking the API for the project again.
 const SSR = `http://localhost:${PORT - 1}`
 // Parse the response as HTML without executing the application or its streaming scripts.
-const serverMarkup = (page, html) => page.evaluate(markup => {
-  const document = new DOMParser().parseFromString(markup, "text/html")
-  return {
-    payload: JSON.parse(document.querySelector('script#router-state[type="application/json"]')?.textContent ?? "null"),
-    open: [...document.querySelectorAll("details[open]")].map(node => node.dataset.section),
-    patches: [...document.querySelectorAll("template[data-router-patch]")].map(node => ({
-      id: node.dataset.routerPatch, rows: node.content.querySelectorAll("li.note-item").length,
-    })),
-  }
-}, html)
+const serverMarkup = (page, html) =>
+  page.evaluate((markup) => {
+    const document = new DOMParser().parseFromString(markup, "text/html")
+    return {
+      payload: JSON.parse(
+        document.querySelector('script#router-state[type="application/json"]')?.textContent ?? "null",
+      ),
+      open: [...document.querySelectorAll("details[open]")].map((node) => node.dataset.section),
+      patches: [...document.querySelectorAll("template[data-router-patch]")].map((node) => ({
+        id: node.dataset.routerPatch,
+        rows: node.content.querySelectorAll("li.note-item").length,
+      })),
+    }
+  }, html)
 async function serverRendered(type) {
   const browser = await type.launch()
   const page = await browser.newPage()
@@ -486,10 +625,17 @@ async function serverRendered(type) {
   const { payload } = await serverMarkup(page, html)
   check(
     "SSR includes the project HTML and the query result in the payload",
-    view.includes('<h1 class="view-title">Atlas</h1>') && view.includes("Editorial design") && payload?.rendered === true &&
-      payload?.status === 200 && payload?.entries?.length === 1 && payload.entries[0].query === "demo/ProjectById" &&
+    view.includes('<h1 class="view-title">Atlas</h1>') &&
+      view.includes("Editorial design") &&
+      payload?.rendered === true &&
+      payload?.status === 200 &&
+      payload?.entries?.length === 1 &&
+      payload.entries[0].query === "demo/ProjectById" &&
       payload.entries[0].result._tag === "Success",
-    { view: view.slice(0, 200), payload: payload && { ...payload, entries: payload.entries?.map((entry) => entry.key) } },
+    {
+      view: view.slice(0, 200),
+      payload: payload && { ...payload, entries: payload.entries?.map((entry) => entry.key) },
+    },
   )
   // Streamed: the first chunk has the project drawn and its notes and members pending;
   // they follow in the same response, as late entries, once the server has them.
@@ -499,14 +645,22 @@ async function serverRendered(type) {
   const firstChunk = decoder.decode((await reader.read()).value)
   const { payload: firstPayload } = await serverMarkup(page, firstChunk)
   let restChunks = ""
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) restChunks += decoder.decode(chunk.value)
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+    restChunks += decoder.decode(chunk.value)
   const { patches } = await serverMarkup(page, firstChunk + restChunks)
   check(
     "SSR streams the project first, then notes and team members in the same response",
-    firstChunk.includes('<h1 class="view-title">Atlas</h1>') && !firstChunk.includes("data-router-late") &&
-      firstPayload?.pending?.map((one) => one.query).sort().join() === "demo/MembersOf,demo/NotesOf" &&
-      (restChunks.match(/data-router-late/g) ?? []).length === 2 && restChunks.trimEnd().endsWith("</html>") &&
-      patches.length === 2 && new Set(patches.map(patch => patch.id)).size === 2 && patches.every(patch => patch.rows > 0),
+    firstChunk.includes('<h1 class="view-title">Atlas</h1>') &&
+      !firstChunk.includes("data-router-late") &&
+      firstPayload?.pending
+        ?.map((one) => one.query)
+        .sort()
+        .join() === "demo/MembersOf,demo/NotesOf" &&
+      (restChunks.match(/data-router-late/g) ?? []).length === 2 &&
+      restChunks.trimEnd().endsWith("</html>") &&
+      patches.length === 2 &&
+      new Set(patches.map((patch) => patch.id)).size === 2 &&
+      patches.every((patch) => patch.rows > 0),
     { pending: firstPayload?.pending, patches },
   )
   const asked = []
@@ -514,23 +668,29 @@ async function serverRendered(type) {
     const path = new URL(request.url()).pathname
     if (path.startsWith("/api/projects")) asked.push({ method: request.method(), path })
   })
-  const openHtml = await (await page.request.get(SSR + ATLAS + "?open=members", { headers: { accept: "text/html" } })).text()
+  const openHtml = await (
+    await page.request.get(SSR + ATLAS + "?open=members", { headers: { accept: "text/html" } })
+  ).text()
   const { open } = await serverMarkup(page, openHtml)
-  check(
-    "SSR opens the team section for ?open=members",
-    open.length === 1 && open[0] === "members", open,
-  )
+  check("SSR opens the team section for ?open=members", open.length === 1 && open[0] === "members", open)
   await page.goto(SSR + ATLAS, { waitUntil: "commit" })
   // The server's HTML first: the title is there before the client runs.
   await until(page, () => document.querySelector("#view h1") !== null)
-  const before = await page.evaluate(() => ({ h1: document.querySelector("#view h1").textContent, skeleton: !!document.querySelector("#view .skeleton") }))
+  const before = await page.evaluate(() => ({
+    h1: document.querySelector("#view h1").textContent,
+    skeleton: !!document.querySelector("#view .skeleton"),
+  }))
   await until(page, () => document.querySelector("#view")?.dataset.route === "project")
   const after = await page.evaluate(() => ({
     h1: document.querySelector("#view h1")?.textContent,
     skeleton: !!document.querySelector("#view .skeleton"),
     source: document.querySelector("#source").textContent,
   }))
-  check("hydration keeps the project visible without a loading skeleton", before.h1 === "Atlas" && !before.skeleton && after.h1 === "Atlas" && !after.skeleton && after.source === "cache", { before, after })
+  check(
+    "hydration keeps the project visible without a loading skeleton",
+    before.h1 === "Atlas" && !before.skeleton && after.h1 === "Atlas" && !after.skeleton && after.source === "cache",
+    { before, after },
+  )
   await page.waitForTimeout(1500)
   check("hydration reuses the server’s project data", asked.length === 0, asked)
   // The notes and members came in the response: drawn without the client asking.
@@ -539,10 +699,20 @@ async function serverRendered(type) {
 
   const beforeReload = asked.length
   await page.reload()
-  await until(page, () => document.querySelector("#view")?.dataset.route === "project" &&
-    document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
-  const reloadedProject = asked.slice(beforeReload).filter(({ method, path }) => method === "GET" && path === "/api" + ATLAS)
-  check("reload hydrates the new document without refetching the project", reloadedProject.length === 0, reloadedProject)
+  await until(
+    page,
+    () =>
+      document.querySelector("#view")?.dataset.route === "project" &&
+      document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready",
+  )
+  const reloadedProject = asked
+    .slice(beforeReload)
+    .filter(({ method, path }) => method === "GET" && path === "/api" + ATLAS)
+  check(
+    "reload hydrates the new document without refetching the project",
+    reloadedProject.length === 0,
+    reloadedProject,
+  )
 
   // Interactive before the last chunk: the app has started and a link navigates while
   // the response is still open (its members are still on their way).
@@ -561,10 +731,15 @@ async function serverRendered(type) {
   // The change (a POST) and the screen's refresh after it (a GET of the project).
   for (let i = 0; i < 100 && asked.length < beforeAction + 2; i++) await page.waitForTimeout(50)
   const actionRequests = asked.slice(beforeAction)
-  check("the action and revalidation use the API after hydration",
+  check(
+    "the action and revalidation use the API after hydration",
     actionRequests.length === 2 &&
-    actionRequests[0].method === "POST" && actionRequests[0].path === "/api" + ATLAS + "/favorite" &&
-    actionRequests[1].method === "GET" && actionRequests[1].path === "/api" + ATLAS, actionRequests)
+      actionRequests[0].method === "POST" &&
+      actionRequests[0].path === "/api" + ATLAS + "/favorite" &&
+      actionRequests[1].method === "GET" &&
+      actionRequests[1].path === "/api" + ATLAS,
+    actionRequests,
+  )
 
   // A query built from two others: "Owner" is drawn on the server from the
   // project and its owner, and only that query's entry crosses; the client draws it
@@ -573,8 +748,11 @@ async function serverRendered(type) {
   const { payload: ownerPayload } = await serverMarkup(page, ownerHtml)
   check(
     "SSR renders the owner and ships the public result of the composite query",
-    ownerHtml.includes('<p class="owner-name">Lucía Ferrer</p>') && ownerPayload?.rendered === true &&
-      ownerPayload.entries.some((entry) => entry.query === "demo/ProjectWithOwner" && entry.result.value?.name === "Lucía Ferrer") &&
+    ownerHtml.includes('<p class="owner-name">Lucía Ferrer</p>') &&
+      ownerPayload?.rendered === true &&
+      ownerPayload.entries.some(
+        (entry) => entry.query === "demo/ProjectWithOwner" && entry.result.value?.name === "Lucía Ferrer",
+      ) &&
       !ownerHtml.includes("lucia@studio.example"),
     ownerPayload && ownerPayload.entries?.map((entry) => entry.query),
   )
@@ -605,8 +783,12 @@ async function serverRendered(type) {
   const { payload: missingPayload } = await serverMarkup(page, missingHtml)
   check(
     "SSR returns a 404 with an error view and a typed failure in the payload",
-    missingResponse.status() === 404 && missingPayload?.screen === "Failed" && missingPayload?.rendered === true &&
-      missingPayload.entries.some((entry) => entry.result._tag === "Failure" && entry.result.error?._tag === "ProjectFailure"),
+    missingResponse.status() === 404 &&
+      missingPayload?.screen === "Failed" &&
+      missingPayload?.rendered === true &&
+      missingPayload.entries.some(
+        (entry) => entry.result._tag === "Failure" && entry.result.error?._tag === "ProjectFailure",
+      ),
     { status: missingResponse.status(), entries: missingPayload?.entries?.map((entry) => entry.result._tag) },
   )
   const missing = await browser.newPage()
@@ -615,7 +797,12 @@ async function serverRendered(type) {
     if (new URL(request.url()).pathname.startsWith("/api/projects")) missingAsked.push(request.url())
   })
   await missing.goto(SSR + MISSING, { waitUntil: "commit" })
-  await until(missing, () => document.querySelector("#view")?.dataset.route === "project-layout" || document.querySelector("#view [role=alert], #view .error-screen") !== null)
+  await until(
+    missing,
+    () =>
+      document.querySelector("#view")?.dataset.route === "project-layout" ||
+      document.querySelector("#view [role=alert], #view .error-screen") !== null,
+  )
   await missing.waitForTimeout(1500)
   check("hydration displays the server error without refetching", missingAsked.length === 0, missingAsked)
   await missing.close()

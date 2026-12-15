@@ -1,4 +1,18 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Duration, Effect, Layer, Match, Option, PubSub, Stream, String as Str, SubscriptionRef } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  PubSub,
+  Stream,
+  String as Str,
+  SubscriptionRef,
+} from "effect"
 import type { Scope } from "effect"
 import { constUndefined } from "effect/Function"
 import type { Journal } from "@adeptus/core"
@@ -32,12 +46,14 @@ export interface TimelineEntry {
   readonly route?: string | undefined
   readonly journalSeq?: number | undefined
   readonly causedBySeq?: number | undefined
-  readonly groupHeader?: {
-    readonly verb: string
-    readonly href: string
-    readonly by?: string | undefined
-    readonly navId?: number | undefined
-  } | undefined
+  readonly groupHeader?:
+    | {
+        readonly verb: string
+        readonly href: string
+        readonly by?: string | undefined
+        readonly navId?: number | undefined
+      }
+    | undefined
 }
 
 /** The repro pack a recording was replaced with. */
@@ -50,27 +66,27 @@ export interface ReplayInfo {
 /** What one change did to the recording, for whoever follows it batch by batch. */
 export type TimelineChange =
   | {
-    readonly _tag: "Appended"
-    /** The events kept from the batch, and the rows kept of it: a row of a DOM
-     * change has no event. */
-    readonly events: ReadonlyArray<Journal.RouterEvent>
-    readonly entries: ReadonlyArray<TimelineEntry>
-    /** The oldest events and rows the batch pushed out, oldest first. */
-    readonly droppedEvents: ReadonlyArray<Journal.RouterEvent>
-    readonly droppedEntries: ReadonlyArray<TimelineEntry>
-    /** Events kept after it. */
-    readonly kept: number
-    /** The panel's own time to record it. */
-    readonly took: Duration.Duration
-  }
+      readonly _tag: "Appended"
+      /** The events kept from the batch, and the rows kept of it: a row of a DOM
+       * change has no event. */
+      readonly events: ReadonlyArray<Journal.RouterEvent>
+      readonly entries: ReadonlyArray<TimelineEntry>
+      /** The oldest events and rows the batch pushed out, oldest first. */
+      readonly droppedEvents: ReadonlyArray<Journal.RouterEvent>
+      readonly droppedEntries: ReadonlyArray<TimelineEntry>
+      /** Events kept after it. */
+      readonly kept: number
+      /** The panel's own time to record it. */
+      readonly took: Duration.Duration
+    }
   | {
-    readonly _tag: "Replaced"
-    /** The recording that took the place of the one before. */
-    readonly events: BoundedLog<Journal.RouterEvent>
-    readonly entries: BoundedLog<TimelineEntry>
-    readonly kept: number
-    readonly took: Duration.Duration
-  }
+      readonly _tag: "Replaced"
+      /** The recording that took the place of the one before. */
+      readonly events: BoundedLog<Journal.RouterEvent>
+      readonly entries: BoundedLog<TimelineEntry>
+      readonly kept: number
+      readonly took: Duration.Duration
+    }
 
 /** The items `next` no longer keeps of `previous` after `added` were appended to it, oldest first. */
 const pushedOut = <A>(previous: BoundedLog<A>, next: BoundedLog<A>, added: number) =>
@@ -135,15 +151,15 @@ const elementPreview = (el: Element): string => {
 }
 
 const sequences = (list: BoundedLog<TimelineEntry>) =>
-  Array.from(list, e => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
+  Array.from(list, (e) => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
 
 const keyOfEvent = Match.type<Journal.RouterEvent>().pipe(
-  Match.tag("LoaderStarted", "LoaderEnded", "CacheHit", "OptimisticUpdated", "LateEntrySettled", event => event.key),
-  Match.tag("KeysExpired", event => event.keys[0]),
+  Match.tag("LoaderStarted", "LoaderEnded", "CacheHit", "OptimisticUpdated", "LateEntrySettled", (event) => event.key),
+  Match.tag("KeysExpired", (event) => event.keys[0]),
   Match.orElse(constUndefined),
 )
 
-const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
+const make = Effect.fnUntraced(function* (options: { readonly size: number }) {
   const { connections, controls } = yield* DevtoolsStore
   const size = Math.max(0, Math.trunc(options.size))
   const entries = yield* SubscriptionRef.make(BoundedLog.empty<TimelineEntry>(size))
@@ -164,28 +180,34 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   const comparePair = yield* SubscriptionRef.make<readonly [string, string] | undefined>(undefined)
 
   const toggleCompareGroup = (groupId: string): Effect.Effect<void> =>
-    SubscriptionRef.update(comparePair, prev => Bool.match(prev?.includes(groupId) ?? false, {
-      onTrue: constUndefined,
-      onFalse: (): readonly [string, string] => [prev?.[1] ?? groupId, groupId],
-    }))
+    SubscriptionRef.update(comparePair, (prev) =>
+      Bool.match(prev?.includes(groupId) ?? false, {
+        onTrue: constUndefined,
+        onFalse: (): readonly [string, string] => [prev?.[1] ?? groupId, groupId],
+      }),
+    )
 
-  const travelTo = Effect.fnUntraced(function*(seq: number | undefined) {
-    yield* SubscriptionRef.update(connections, current =>
-      Bool.match(current.commit !== undefined, { onTrue: () => initialConnections, onFalse: () => current }))
+  const travelTo = Effect.fnUntraced(function* (seq: number | undefined) {
+    yield* SubscriptionRef.update(connections, (current) =>
+      Bool.match(current.commit !== undefined, { onTrue: () => initialConnections, onFalse: () => current }),
+    )
     yield* SubscriptionRef.set(travelling, seq)
-    controls.command(Option.match(Option.fromUndefinedOr(seq), {
-      onNone: (): BridgeCommand => ({ _tag: "Resume" }),
-      onSome: (target): BridgeCommand => ({ _tag: "Travel", seq: target }),
-    }))
+    controls.command(
+      Option.match(Option.fromUndefinedOr(seq), {
+        onNone: (): BridgeCommand => ({ _tag: "Resume" }),
+        onSome: (target): BridgeCommand => ({ _tag: "Travel", seq: target }),
+      }),
+    )
   })
 
   const scrubToolbar = yield* Toolbar.make({ id: "devtools-scrub-toolbar", orientation: "horizontal" })
-  const scrubSlider = yield* Slider.make({ id: "devtools-scrub-slider",
+  const scrubSlider = yield* Slider.make({
+    id: "devtools-scrub-slider",
     min: 0,
     max: 100,
     step: 1,
     defaultValue: 100,
-    onValueChange: val => {
+    onValueChange: (val) => {
       const seqs = sequences(SubscriptionRef.getUnsafe(entries))
       const last = seqs.length - 1
       const index = Math.min(last, Math.max(0, Math.round((val / 100) * last)))
@@ -201,7 +223,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   const actionStarts = new Map<string, number>()
   const owner = (event: Journal.RouterEvent, id: number) => `${event.origin ?? "client"}:${id}`
   const groupOf = Match.type<Journal.RouterEvent>().pipe(
-    Match.tag("NavigationStarted", event => {
+    Match.tag("NavigationStarted", (event) => {
       navigations.set(owner(event, event.navigation), event.at)
       const verb = Match.value(event.by).pipe(
         Match.when("initial", () => "INITIAL"),
@@ -210,7 +232,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       )
       return { verb, href: event.href, by: event.by, navId: event.navigation }
     }),
-    Match.when({ _tag: "ActionRun", status: "pending" }, event => {
+    Match.when({ _tag: "ActionRun", status: "pending" }, (event) => {
       actionStarts.set(owner(event, event.run), event.at)
       return { verb: "SUBMIT", href: event.href, by: "user" }
     }),
@@ -226,10 +248,10 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   const toTimelineEntry = (event: Journal.RouterEvent): TimelineEntry => {
     const groupHeader = groupOf(event)
     const row = Rows.rowOf(event, {
-      navigation: id => takeStart(navigations, owner(event, id)),
-      action: run => takeStart(actionStarts, owner(event, run)),
+      navigation: (id) => takeStart(navigations, owner(event, id)),
+      action: (run) => takeStart(actionStarts, owner(event, run)),
     })
-    const numbered = Option.liftPredicate(event.seq, seq => seq > 0)
+    const numbered = Option.liftPredicate(event.seq, (seq) => seq > 0)
     return {
       ...(event._tag === "TransportRecorded" && { captureId: ++captureId }),
       // A seq of zero marks an event outside the router's own numbering.
@@ -239,7 +261,12 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       raw: event,
       boundary: groupHeader !== undefined,
       key: keyOfEvent(event),
-      route: Option.getOrUndefined(Option.map(Option.liftPredicate(event, e => "route" in e), e => e.route)),
+      route: Option.getOrUndefined(
+        Option.map(
+          Option.liftPredicate(event, (e) => "route" in e),
+          (e) => e.route,
+        ),
+      ),
       // Server and client sequences both start at 1. Only the local router owns travel.
       journalSeq: Option.getOrUndefined(Option.filter(numbered, () => event.origin !== "server")),
       groupHeader,
@@ -250,8 +277,8 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     Effect.asVoid(Effect.when(publish, Effect.map(SubscriptionRef.get(paused), Bool.not)))
   // A standalone Panel can receive events or import a journal without Devtools.layer.
   const forPanel = (current: Policy, batch: ReadonlyArray<Journal.RouterEvent>) =>
-    batch.filter(event => accepts(current, event)).map(withoutActionFields)
-  const record = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
+    batch.filter((event) => accepts(current, event)).map(withoutActionFields)
+  const record = Effect.fnUntraced(function* (batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
     const current = yield* SubscriptionRef.get(policy)
     const events = forPanel(current, batch)
     if (events.length === 0) return Option.none()
@@ -271,7 +298,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       kept: next.size,
     })
   })
-  const publishEvents = Effect.fnUntraced(function*(batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
+  const publishEvents = Effect.fnUntraced(function* (batch: Arr.NonEmptyReadonlyArray<Journal.RouterEvent>) {
     const [took, recorded] = yield* Effect.timed(record(batch))
     if (Option.isSome(recorded)) {
       yield* PubSub.publish(changed, { _tag: "Appended", ...recorded.value, took })
@@ -280,7 +307,7 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
   const ingestEvents = (batch: ReadonlyArray<Journal.RouterEvent>) =>
     Arr.match(batch, { onEmpty: () => Effect.void, onNonEmpty: publishEvents })
 
-  const replace = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
+  const replace = Effect.fnUntraced(function* (list: ReadonlyArray<Journal.RouterEvent>) {
     navigations.clear()
     actionStarts.clear()
     // A replacement is a different recording. Never follow an operation
@@ -296,12 +323,12 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
     yield* SubscriptionRef.set(connections, initialConnections)
     return { events: retained, entries: rows, kept: retained.size }
   })
-  const replaceEvents = Effect.fnUntraced(function*(list: ReadonlyArray<Journal.RouterEvent>) {
+  const replaceEvents = Effect.fnUntraced(function* (list: ReadonlyArray<Journal.RouterEvent>) {
     const [took, replaced] = yield* Effect.timed(replace(list))
     yield* PubSub.publish(changed, { _tag: "Replaced", ...replaced, took })
   })
 
-  const publishDomChange = Effect.fnUntraced(function*(present: Arr.NonEmptyReadonlyArray<Element>) {
+  const publishDomChange = Effect.fnUntraced(function* (present: Arr.NonEmptyReadonlyArray<Element>) {
     // MutationObserver reports changes from the app as well as the router.
     // The last journal sequence is not evidence that it caused this mutation.
     const entry: TimelineEntry = {
@@ -322,22 +349,26 @@ const make = Effect.fnUntraced(function*(options: { readonly size: number }) {
       kept: (yield* SubscriptionRef.get(rawEvents)).size,
     }
   })
-  const recordDomChange = Effect.fnUntraced(function*(elements: ReadonlyArray<Element>) {
-    const present = elements.filter(el => el.isConnected)
+  const recordDomChange = Effect.fnUntraced(function* (elements: ReadonlyArray<Element>) {
+    const present = elements.filter((el) => el.isConnected)
     if (!Arr.isArrayNonEmpty(present)) return
     const [took, recorded] = yield* Effect.timed(publishDomChange(present))
     yield* PubSub.publish(changed, { _tag: "Appended", ...recorded, took })
   }, whenRecording)
 
-  const stepTravel = Effect.fnUntraced(function*(delta: number) {
+  const stepTravel = Effect.fnUntraced(function* (delta: number) {
     const seqs = sequences(yield* SubscriptionRef.get(entries))
     yield* Arr.match(seqs, {
       onEmpty: () => Effect.void,
-      onNonEmpty: seqs => Effect.flatMap(SubscriptionRef.get(travelling), current => {
-        const last = seqs.length - 1
-        const idx = Option.match(Option.fromUndefinedOr(current), { onNone: () => last, onSome: seq => seqs.indexOf(seq) })
-        return travelTo(seqs[Math.max(0, Math.min(last, idx + delta))])
-      }),
+      onNonEmpty: (seqs) =>
+        Effect.flatMap(SubscriptionRef.get(travelling), (current) => {
+          const last = seqs.length - 1
+          const idx = Option.match(Option.fromUndefinedOr(current), {
+            onNone: () => last,
+            onSome: (seq) => seqs.indexOf(seq),
+          })
+          return travelTo(seqs[Math.max(0, Math.min(last, idx + delta))])
+        }),
     })
   })
 

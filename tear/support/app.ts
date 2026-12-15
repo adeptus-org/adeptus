@@ -34,14 +34,17 @@ export const drain = async (rounds = 30) => {
 
 /** A load that waits until the test ends it (`RouterApp.settle`). */
 export const holder = (gates: Array<Gate>, counter: { next: number }) => (label: string) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const done = yield* Deferred.make<string, Boom>()
     const gate: Gate = { id: counter.next++, label, done }
     gates.push(gate)
-    return yield* Effect.ensuring(Deferred.await(done), Effect.sync(() => {
-      const i = gates.indexOf(gate)
-      if (i >= 0) gates.splice(i, 1)
-    }))
+    return yield* Effect.ensuring(
+      Deferred.await(done),
+      Effect.sync(() => {
+        const i = gates.indexOf(gate)
+        if (i >= 0) gates.splice(i, 1)
+      }),
+    )
   })
 
 export const routeTree = (held: ReturnType<typeof holder>) => {
@@ -51,9 +54,11 @@ export const routeTree = (held: ReturnType<typeof holder>) => {
     params: Schema.Struct({ n: Schema.String }),
     load: ({ params }) => held(`page ${params.n}`),
   })
-  return Route.tree([{ path: "/", route: home }, { path: "/p/:n", route: page }])
+  return Route.tree([
+    { path: "/", route: home },
+    { path: "/p/:n", route: page },
+  ])
 }
-
 
 export const services = Store.layer.pipe(
   Layer.provideMerge(Store.ports(Caches.layer)),
@@ -67,7 +72,8 @@ const ignoresTraverse = (backend: Navigation.Navigation["Service"]): Navigation.
   listen: (handler) =>
     backend.listen({
       ...handler,
-      decide: (request) => request.kind === "traverse" ? Effect.succeed({ _tag: "Cancel" } as never) : handler.decide(request),
+      decide: (request) =>
+        request.kind === "traverse" ? Effect.succeed({ _tag: "Cancel" } as never) : handler.decide(request),
     }),
 })
 
@@ -82,16 +88,25 @@ export class RouterApp {
   ) {}
 
   /** The router lives in one fiber, its layers and scope with it, until `close`. */
-  static async open(bug?: string, tree: (held: ReturnType<typeof holder>) => AnyTree = routeTree, initial = "/"): Promise<RouterApp> {
+  static async open(
+    bug?: string,
+    tree: (held: ReturnType<typeof holder>) => AnyTree = routeTree,
+    initial = "/",
+  ): Promise<RouterApp> {
     const gates: Array<Gate> = []
     const counter = { next: 0 }
     let ready!: (built: { router: RouterService<AnyRoute>; memory: RouterApp["memory"] }) => void
     const built = new Promise<Parameters<typeof ready>[0]>((resolve) => (ready = resolve))
     const life = Effect.runFork(
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const memory = yield* Navigation.makeMemory(`https://app.test${initial}`)
         const router = yield* Router.make({ routes: tree(holder(gates, counter)) }).pipe(
-          Effect.provide(Layer.succeed(Navigation.Navigation, bug === "ignores-traverse" ? ignoresTraverse(memory.backend) : memory.backend)),
+          Effect.provide(
+            Layer.succeed(
+              Navigation.Navigation,
+              bug === "ignores-traverse" ? ignoresTraverse(memory.backend) : memory.backend,
+            ),
+          ),
         )
         ready({ memory, router })
         return yield* Effect.never
@@ -176,7 +191,8 @@ export class RouterApp {
 }
 
 const failureTag = (exit: Exit.Failure<unknown, unknown>): string => {
-  const e = String(exit.cause); if (process.env.TEAR_DEBUG) console.error(e)
+  const e = String(exit.cause)
+  if (process.env.TEAR_DEBUG) console.error(e)
   const m = /(NavigationAborted|LoadError|LoadFailed|Interrupt\w*)/.exec(e)
   return m ? m[1]! : "Failure"
 }

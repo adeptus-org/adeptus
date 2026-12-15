@@ -1,7 +1,16 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
 import type { Blocker } from "../../core/Navigation"
-import { contractOf, type ActionFailureOf, type ActionResultOf, type ActionStatus, type AnyRoute, type FormContract, type IntentOf, type LinkStatus } from "../../core/route/Route"
+import {
+  contractOf,
+  type ActionFailureOf,
+  type ActionResultOf,
+  type ActionStatus,
+  type AnyRoute,
+  type FormContract,
+  type IntentOf,
+  type LinkStatus,
+} from "../../core/route/Route"
 import type { LinkStateOptions, PageInfo } from "./View"
 
 /** A form as `FormAction.define` declares it, apart from any page: its contract, and the
@@ -72,11 +81,16 @@ export class Navigator extends /*#__PURE__*/ Context.Service<Navigator, Navigato
  */
 export const NavigationStatus = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
-  /*#__PURE__*/ Schema.TaggedStruct("Pending", { href: Schema.String, phase: /*#__PURE__*/ Schema.Literals(["loading", "committing"]) }),
+  /*#__PURE__*/ Schema.TaggedStruct("Pending", {
+    href: Schema.String,
+    phase: /*#__PURE__*/ Schema.Literals(["loading", "committing"]),
+  }),
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type NavigationStatus = typeof NavigationStatus.Type
 
-export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>>
+export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<
+  ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>
+>
 
 /**
  * Reactive router status exposed as `SubscriptionRef`s so `Page.component({ uses, follows })`
@@ -100,7 +114,9 @@ export interface RouterStatusShape {
    *   (_props: {}, _services, ui, { action }) => ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""))
    * ```
    */
-  readonly form: <S extends Schema.Top, E extends Schema.Top>(form: DeclaredForm<S, E>) => SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"], E["Type"]>>
+  readonly form: <S extends Schema.Top, E extends Schema.Top>(
+    form: DeclaredForm<S, E>,
+  ) => SubscriptionRef.SubscriptionRef<ActionStatus<S["Type"], E["Type"]>>
   /** Reactive status of a link to `href` (`Idle | Loading | Failed`). */
   readonly link: (href: string, options?: LinkStateOptions) => SubscriptionRef.SubscriptionRef<LinkStatus>
   /** Reactive info of the currently displayed page (`href`, `routeId`, `params`). */
@@ -144,26 +160,38 @@ export const actionRefOf = <R extends AnyRoute, K extends IntentOf<R>>(
 
 /** The status of a screen nobody acts on: actions idle (or, for the screen drawn in
  * answer to a posted form, that form's), links idle, the page given. */
-export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option.Option<Submitted> = Option.none()): RouterStatusShape => {
+export const staticRouterStatus = (
+  page: PageInfo = emptyPage,
+  submitted: Option.Option<Submitted> = Option.none(),
+): RouterStatusShape => {
   const linkRef = Effect.runSync(SubscriptionRef.make<LinkStatus>(idleLink))
   const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(page))
   const navigationRef = Effect.runSync(SubscriptionRef.make<NavigationStatus>(idleNavigation))
   const statusOf = (route: AnyRoute, intent: string): ActionStatus<unknown, unknown> =>
-    Option.match(Option.filter(submitted, (posted) => posted.route === route && posted.intent === intent), {
-      onNone: () => ({ _tag: "Idle" }),
-      onSome: (posted) => posted.status,
-    })
+    Option.match(
+      Option.filter(submitted, (posted) => posted.route === route && posted.intent === intent),
+      {
+        onNone: () => ({ _tag: "Idle" }),
+        onSome: (posted) => posted.status,
+      },
+    )
   return {
     action: (route, intent) => actionRefOf(Effect.runSync(SubscriptionRef.make(statusOf(route, intent)))),
     // The posted form's status, when it was posted with this contract: what a refused
     // native form's page is drawn again with.
-    form: <S extends Schema.Top, E extends Schema.Top>(form: DeclaredForm<S, E>) => Effect.runSync(SubscriptionRef.make(
-      Option.match(Option.filter(submitted, (posted) => posted.contract === form[contractOf]), {
-        onNone: (): ActionStatus<S["Type"], E["Type"]> => ({ _tag: "Idle" }),
-        // The server decoded the posted status with this contract's own schemas.
-        onSome: (posted) => posted.status as ActionStatus<S["Type"], E["Type"]>,
-      }),
-    )),
+    form: <S extends Schema.Top, E extends Schema.Top>(form: DeclaredForm<S, E>) =>
+      Effect.runSync(
+        SubscriptionRef.make(
+          Option.match(
+            Option.filter(submitted, (posted) => posted.contract === form[contractOf]),
+            {
+              onNone: (): ActionStatus<S["Type"], E["Type"]> => ({ _tag: "Idle" }),
+              // The server decoded the posted status with this contract's own schemas.
+              onSome: (posted) => posted.status as ActionStatus<S["Type"], E["Type"]>,
+            },
+          ),
+        ),
+      ),
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,
@@ -188,7 +216,9 @@ export const staticRouterStatus = (page: PageInfo = emptyPage, submitted: Option
  *   ui.el("div", { role: "progressbar", hidden: nav._tag === "Idle" }))
  * ```
  */
-export class RouterStatus extends /*#__PURE__*/ Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus") {
+export class RouterStatus
+  extends /*#__PURE__*/ Context.Service<RouterStatus, RouterStatusShape>()("adeptus/RouterStatus")
+{
   /** Static status for SSR and isolated template tests: actions and links stay `Idle`. */
   static readonly none: Layer.Layer<RouterStatus> = /*#__PURE__*/ Layer.sync(RouterStatus, () => staticRouterStatus())
   /** Static status initialized with a server-rendered screen's `PageInfo`. */

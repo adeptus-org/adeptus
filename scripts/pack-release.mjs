@@ -8,21 +8,26 @@ const root = fileURLToPath(new URL("../", import.meta.url))
 const packages = ["@adeptus/core", "@adeptus/ui", "@adeptus/devtools", "create-adeptus"]
 
 export function releaseArchives(directory) {
-  return Object.fromEntries(packages.map(name => {
-    const filename = name.replace(/^@/, "").replace("/", "-") + "-" + manifest.version + ".tgz"
-    return [name, resolve(directory, filename)]
-  }))
+  return Object.fromEntries(
+    packages.map((name) => {
+      const filename = name.replace(/^@/, "").replace("/", "-") + "-" + manifest.version + ".tgz"
+      return [name, resolve(directory, filename)]
+    }),
+  )
 }
 
 // Build once before packing. Every consumer installs the same public files.
 export function packRelease(directory) {
   mkdirSync(directory, { recursive: true })
-  return Object.fromEntries(packages.map(name => {
-    const filename = npmSync([
-      "pack", "--workspace", name, "--silent", "--ignore-scripts", "--pack-destination", directory,
-    ], { cwd: root, encoding: "utf8" }).trim()
-    return [name, join(directory, filename)]
-  }))
+  return Object.fromEntries(
+    packages.map((name) => {
+      const filename = npmSync(
+        ["pack", "--workspace", name, "--silent", "--ignore-scripts", "--pack-destination", directory],
+        { cwd: root, encoding: "utf8" },
+      ).trim()
+      return [name, join(directory, filename)]
+    }),
+  )
 }
 
 if (import.meta.main) {

@@ -47,7 +47,10 @@ export const timelineModel = (groups: ReadonlyArray<VisibleGroup>, options: Time
           const key = keyFor(`${branch.key}:${compact}`)
           return { ...branch, key, compact, closed: compact !== collapsedGroups.has(key) }
         })
-        const scale = Bool.match(options.sharedScale && !grp.independent, { onTrue: () => shared, onFalse: () => collapsed.totalMs })
+        const scale = Bool.match(options.sharedScale && !grp.independent, {
+          onTrue: () => shared,
+          onFalse: () => collapsed.totalMs,
+        })
         return Option.some({ branches, gaps: collapsed.gaps, scale, ticks: rulerTicks(scale) })
       },
     })
@@ -55,7 +58,15 @@ export const timelineModel = (groups: ReadonlyArray<VisibleGroup>, options: Time
       onTrue: () => messageSum.combineAll(Iterable.map(raw, windowMessages)),
       onFalse: () => messageSum.initialValue,
     })
-    return { grp, key, isCollapsed, trace, messages, timing: timelineTiming(raw), hasSsr: raw.some((e) => e.origin === "server") }
+    return {
+      grp,
+      key,
+      isCollapsed,
+      trace,
+      messages,
+      timing: timelineTiming(raw),
+      hasSsr: raw.some((e) => e.origin === "server"),
+    }
   })
   const headers = traces.flatMap(({ trace }) =>
     Option.toArray(trace).flatMap((t) => t.branches.filter((b) => b.hasHeader)),

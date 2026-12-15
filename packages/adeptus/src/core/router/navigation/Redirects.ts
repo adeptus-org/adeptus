@@ -33,13 +33,18 @@ export interface FirstRedirect {
 export interface Redirects {
   /** The decision that leads a navigation on to `led.to`, its `redirects`-th redirect in a
    * row (this one counted). */
-  readonly follow: (request: NavigationRequest, id: NavigationId, redirects: number, led: Led) => Effect.Effect<Decision>
+  readonly follow: (
+    request: NavigationRequest,
+    id: NavigationId,
+    redirects: number,
+    led: Led,
+  ) => Effect.Effect<Decision>
   /** Where a guard or loader led the document's first screen instead, if one did: read
    * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
   readonly firstRedirect: () => Option.Option<FirstRedirect>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { claims, server: render } = yield* EngineConfig
   /** Where a guard or loader led the document's first screen instead, if one did: read
    * synchronously by `router.redirected()`, so a cell, written only inside an effect. */
@@ -50,32 +55,47 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const backend = yield* Navigation
 
   /** `redirects` counts this one. */
-  const follow = (request: NavigationRequest, id: NavigationId, redirects: number, { to, status }: Led): Effect.Effect<Decision> =>
-    Effect.gen(function*() {
+  const follow = (
+    request: NavigationRequest,
+    id: NavigationId,
+    redirects: number,
+    { to, status }: Led,
+  ): Effect.Effect<Decision> =>
+    Effect.gen(function* () {
       const first = request.initial === true
       // SSR returns Location. A second navigation would run a different branch
       // with the first request's services and transport permissions.
       const server = first && Option.isSome(render)
-      if (first) yield* Effect.sync(() => MutableRef.set(firstRedirect, Option.some({ href: server ? to.href : address(to), status })))
+      if (first)
+        yield* Effect.sync(() =>
+          MutableRef.set(firstRedirect, Option.some({ href: server ? to.href : address(to), status })),
+        )
       // The navigation that asked is told once, when the redirect's is drawn.
       yield* redirect(request.info, address(to), redirects)
       // A link (the URL has not moved) goes on to the target, leaving no entry of the
       // guarded address; Back, a reload or the first screen (it moved) replace it.
-      const history = Bool.match(request.deferred && !request.info.afterAction, { onTrue: () => "push" as const, onFalse: () => "replace" as const })
+      const history = Bool.match(request.deferred && !request.info.afterAction, {
+        onTrue: () => "push" as const,
+        onFalse: () => "replace" as const,
+      })
       const info = { ...request.info, key: Option.getOrNull(request.key), redirects }
       const redirecting = Effect.suspend(() =>
         Matching.value({ newer: !underway.isNewest(id), fragment: changesFragment(backend.currentUrl(), to) }).pipe(
           Matching.when({ newer: true }, () => abortAttempt(info, address(to))),
           Matching.when({ fragment: true }, () =>
-            Effect.flatMap(Effect.result(moves.navigateFragment(to, history)), (outcome) => settle(info, outcome))),
+            Effect.flatMap(Effect.result(moves.navigateFragment(to, history)), (outcome) => settle(info, outcome)),
+          ),
           Matching.orElse(() =>
             Effect.andThen(
               Effect.sync(() => moves.navigateBackend(to, history, info)),
               // Not the router's: the browser loads it as a document.
-              Effect.when(settle(info, Result.succeed({ _tag: "DocumentLoad", href: address(to) })), Effect.sync(() => !claims(to))),
-            )
+              Effect.when(
+                settle(info, Result.succeed({ _tag: "DocumentLoad", href: address(to) })),
+                Effect.sync(() => !claims(to)),
+              ),
+            ),
           ),
-        )
+        ),
       )
       return {
         _tag: "Redirect",
@@ -83,13 +103,19 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
         info,
         // Not inside the decision: the history starts the redirect's own decision,
         // which would otherwise stop this one.
-        again: server ? Effect.void : Effect.andThen(Effect.yieldNow, redirecting).pipe(Effect.onError((cause) => breakOperation(info, cause)), Effect.ignoreCause),
+        again: server
+          ? Effect.void
+          : Effect.andThen(Effect.yieldNow, redirecting).pipe(
+              Effect.onError((cause) => breakOperation(info, cause)),
+              Effect.ignoreCause,
+            ),
       }
     })
   return Redirecting.of({ follow, firstRedirect: () => MutableRef.get(firstRedirect) })
 })
 
 /** How a guard's redirect leads elsewhere. */
-export class Redirecting extends /*#__PURE__*/ Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}
+export class Redirecting
+  extends /*#__PURE__*/ Context.Service<Redirecting, Redirects>()("adeptus/router/Redirecting") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(Redirecting, make())

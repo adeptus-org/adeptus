@@ -48,7 +48,11 @@ export interface Needing<out N, out C = never> {
  * @category Components
  */
 export type NeedsOf<C> = C extends unknown
-  ? "~needs" extends keyof C ? C extends { readonly "~needs"?: () => infer N } ? N : never : never
+  ? "~needs" extends keyof C
+    ? C extends { readonly "~needs"?: () => infer N }
+      ? N
+      : never
+    : never
   : never
 
 /** What a child or ref needs on the client only: browser-only services from `Page.ref`.
@@ -57,7 +61,11 @@ export type NeedsOf<C> = C extends unknown
  * @category Components
  */
 export type ClientNeedsOf<C> = C extends unknown
-  ? "~clientNeeds" extends keyof C ? C extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never : never
+  ? "~clientNeeds" extends keyof C
+    ? C extends { readonly "~clientNeeds"?: () => infer CN }
+      ? CN
+      : never
+    : never
   : never
 
 /** An element of a template (`ui.el`, `ui.svg`): its tag, attributes and children,
@@ -102,11 +110,19 @@ export class Region<out N = never, out C = never> implements Needing<N, C> {
   }
 
   /** The same region, as a component that follows refs made it. */
-  madeByComponent(): Region<N, C> { return new Region(this.attrs, this.source, this.current, this.patch, true) }
+  madeByComponent(): Region<N, C> {
+    return new Region(this.attrs, this.source, this.current, this.patch, true)
+  }
 
-  belongsTo(resources: ReadonlySet<object> | undefined): boolean { return resources?.has(this.source) === true }
-  get name() { return this.source.name }
-  get state() { return this.source.state }
+  belongsTo(resources: ReadonlySet<object> | undefined): boolean {
+    return resources?.has(this.source) === true
+  }
+  get name() {
+    return this.source.name
+  }
+  get state() {
+    return this.source.state
+  }
 }
 
 export interface Text {
@@ -160,7 +176,6 @@ export const nodeOf = <N = never, C = never>(child: Child<N, C>): TemplateNode<N
     Match.when(Predicate.isNumber, (value): TemplateNode<N, C> => ({ _tag: "Text", text: String(value) })),
     Match.orElse((node) => node),
   )
-
 
 /** A component that follows refs, by the root it drew: what it follows, and its root
  * drawn again with what they hold by then (which says the same of itself). */

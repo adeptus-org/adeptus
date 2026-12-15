@@ -1,4 +1,17 @@
-import { comboboxArrow, comboboxChips, comboboxClear, comboboxCreate, comboboxEmpty, comboboxItemIcons, comboboxItemIndicator, comboboxItemText, comboboxSelectAll, comboboxStatus, comboboxTrigger, comboboxValue } from "@ui-sdk/core/renderer"
+import {
+  comboboxArrow,
+  comboboxChips,
+  comboboxClear,
+  comboboxCreate,
+  comboboxEmpty,
+  comboboxItemIcons,
+  comboboxItemIndicator,
+  comboboxItemText,
+  comboboxSelectAll,
+  comboboxStatus,
+  comboboxTrigger,
+  comboboxValue,
+} from "@ui-sdk/core/renderer"
 import { combobox, type ComboboxOptions as SdkComboboxOptions } from "@ui-sdk/core/combobox"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 

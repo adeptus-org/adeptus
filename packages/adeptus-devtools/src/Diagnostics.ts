@@ -75,17 +75,27 @@ export const diagnoseNavigation = (events: ReadonlyArray<RouterEvent>): Navigati
   const beforeCommit = commitIndex === -1 ? events : events.slice(0, commitIndex + 1)
   const afterCommit = commitIndex === -1 ? [] : events.slice(commitIndex + 1)
 
-  const blockingLoads = beforeCommit.filter((e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> => e._tag === "LoaderEnded")
-  const postCommitLoads = afterCommit.filter((e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> => e._tag === "LoaderEnded")
-  const staleHits = events.filter((e): e is Extract<RouterEvent, { readonly _tag: "CacheHit" }> => e._tag === "CacheHit" && e.stale)
-  const failedLoads = events.filter((e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> => e._tag === "LoaderEnded" && e.outcome === "failure")
+  const blockingLoads = beforeCommit.filter(
+    (e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> => e._tag === "LoaderEnded",
+  )
+  const postCommitLoads = afterCommit.filter(
+    (e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> => e._tag === "LoaderEnded",
+  )
+  const staleHits = events.filter(
+    (e): e is Extract<RouterEvent, { readonly _tag: "CacheHit" }> => e._tag === "CacheHit" && e.stale,
+  )
+  const failedLoads = events.filter(
+    (e): e is Extract<RouterEvent, { readonly _tag: "LoaderEnded" }> =>
+      e._tag === "LoaderEnded" && e.outcome === "failure",
+  )
 
   const findings: Array<DiagnosticFinding> = []
 
   // 1. Slowest blocking loader (the bottleneck of `when-ready` or SSR)
   if (blockingLoads.length > 0) {
     const slowest = blockingLoads.reduce((a, b) => (b.millis > a.millis ? b : a))
-    const pct = commitMillis && commitMillis > 0 ? Math.min(100, Math.round((slowest.millis / commitMillis) * 100)) : undefined
+    const pct =
+      commitMillis && commitMillis > 0 ? Math.min(100, Math.round((slowest.millis / commitMillis) * 100)) : undefined
     const slowMs = Math.round(slowest.millis)
     if (slowMs >= 100 || (pct !== undefined && pct >= 60)) {
       findings.push({
@@ -137,7 +147,10 @@ export const diagnoseNavigation = (events: ReadonlyArray<RouterEvent>): Navigati
     findings.push({
       severity: "good",
       title: isServer ? `Fast SSR (${commitMillis}ms)` : `Instant commit (${commitMillis}ms)`,
-      detail: blockingLoads.length === 0 ? "Served from cache with zero blocking loads." : `${blockingLoads.length} loader(s) finished quickly.`,
+      detail:
+        blockingLoads.length === 0
+          ? "Served from cache with zero blocking loads."
+          : `${blockingLoads.length} loader(s) finished quickly.`,
       millis: commitMillis,
     })
   }
@@ -194,7 +207,9 @@ export interface SsrWaterfall {
  */
 export const buildSsrWaterfall = (events: ReadonlyArray<RouterEvent>): SsrWaterfall => {
   const serverEvents = events.filter((e) => e.origin === "server")
-  const hydration = events.find((e): e is Extract<RouterEvent, { readonly _tag: "HydrationDecided" }> => e._tag === "HydrationDecided")
+  const hydration = events.find(
+    (e): e is Extract<RouterEvent, { readonly _tag: "HydrationDecided" }> => e._tag === "HydrationDecided",
+  )
   if (serverEvents.length === 0 && !hydration) {
     return { totalMs: 0, serverMs: 0, clientMs: 0, spans: [] }
   }
@@ -250,7 +265,9 @@ export const buildSsrWaterfall = (events: ReadonlyArray<RouterEvent>): SsrWaterf
 
   // Client follow-up lane: events belonging to the initial client hydration/load
   const clientStartIdx = hydration ? events.indexOf(hydration) : serverEvents.length
-  const firstClientNav = events.find((e) => e.origin !== "server" && e._tag === "NavigationStarted" && e.by === "initial")
+  const firstClientNav = events.find(
+    (e) => e.origin !== "server" && e._tag === "NavigationStarted" && e.by === "initial",
+  )
   const clientOrigin = firstClientNav?.at ?? hydration?.at ?? 0
   let clientMs = 0
 

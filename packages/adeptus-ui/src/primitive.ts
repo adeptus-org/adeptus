@@ -11,11 +11,28 @@ import {
   yieldToAuthor,
 } from "@ui-sdk/core/renderer"
 import { Effect, Option } from "effect"
-import type { Attributes, Child, ClientNeedsOf, NeedsOf, RefBinding, TemplateElement, TemplateNode } from "@adeptus/core/renderer/template"
+import type {
+  Attributes,
+  Child,
+  ClientNeedsOf,
+  NeedsOf,
+  RefBinding,
+  TemplateElement,
+  TemplateNode,
+} from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { slotSchema } from "./callbacks"
 import { activation, drawn, handoff, type PrimitiveParts, runs, waits } from "./handle"
-import { awaiting, gives, type Heir, type Inheritance, inheritances, passDown, type Props, withInherited } from "./inherit"
+import {
+  awaiting,
+  gives,
+  type Heir,
+  type Inheritance,
+  inheritances,
+  passDown,
+  type Props,
+  withInherited,
+} from "./inherit"
 export { localPrimitive, makePrimitive, type LocalPrimitive, type PrimitiveHandle, type PrimitiveInit } from "./handle"
 
 type Attr = string | number | boolean
@@ -24,7 +41,7 @@ type ElementEvents<E extends HTMLElement = HTMLElement> = NonNullable<Attributes
 /** Module-level `Page.ref` binding a primitive `Part` to its mounted DOM element. */
 type Activation = PrimitiveParts<Primitive>[typeof activation]
 const bindPartRef = Page.ref<HTMLElement, { readonly part: Part; readonly active: Activation }>()(
-  Effect.fnUntraced(function*(element, { part, active }) {
+  Effect.fnUntraced(function* (element, { part, active }) {
     if (Option.isSome(active)) yield* active.value
     // A part is one element. Two on the page at once share its state and focus,
     // as repeated parts do when nothing, such as an id or a value, tells them apart.
@@ -58,11 +75,12 @@ const partRef = <E extends HTMLElement, CN>(
 ): RefBinding<E, CN> => {
   const sdk = bindPartRef({ part, active })
   return Option.match(Option.fromUndefinedOr(author), {
-    onNone: () => Option.match(Option.fromUndefinedOr(commit), {
-      onNone: () => sdk,
-      onSome: publish => ({ ...sdk, commit: publish }),
-    }),
-    onSome: bound => {
+    onNone: () =>
+      Option.match(Option.fromUndefinedOr(commit), {
+        onNone: () => sdk,
+        onSome: (publish) => ({ ...sdk, commit: publish }),
+      }),
+    onSome: (bound) => {
       const byAuthor = bindings.get(part) ?? new WeakMap<object, object>()
       const definition = byAuthor.get(bound.definition) ?? {}
       bindings.set(part, byAuthor)
@@ -71,7 +89,7 @@ const partRef = <E extends HTMLElement, CN>(
         _tag: "RefBinding",
         definition,
         capture: bound.capture,
-        commit: element => {
+        commit: (element) => {
           commit?.()
           bound.commit?.(element)
         },
@@ -97,10 +115,7 @@ const combineClass = (coreClass: string | undefined, userClass: unknown): string
   return `${coreClass} ${user}`
 }
 
-const mergeHandlers = <E extends HTMLElement>(
-  part: Part,
-  userOn: ElementEvents<E> | undefined,
-): ElementEvents<E> => {
+const mergeHandlers = <E extends HTMLElement>(part: Part, userOn: ElementEvents<E> | undefined): ElementEvents<E> => {
   const core = partHandlers(part)
   const merged: Record<string, (event: Event) => void | Effect.Effect<unknown>> = {}
   if (userOn) {
@@ -148,13 +163,10 @@ const mergeAttributes = <E extends HTMLElement, CN>(
   }
 }
 
-type SlotArgs<P extends Primitive, S extends SlotName<P>> = {} extends PropsOf<P, S>
-  ? [slotProps?: PropsOf<P, S>]
-  : [slotProps: PropsOf<P, S>]
+type SlotArgs<P extends Primitive, S extends SlotName<P>> =
+  {} extends PropsOf<P, S> ? [slotProps?: PropsOf<P, S>] : [slotProps: PropsOf<P, S>]
 
-type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<
-  TypesOf<P>["state"], TypesOf<P>["api"], PropsOf<P, S>
->
+type SlotPart<P extends Primitive, S extends SlotName<P>> = Part<TypesOf<P>["state"], TypesOf<P>["api"], PropsOf<P, S>>
 
 /**
  * How a slot is drawn, worked out once for each slot of a control: its props schema, which
@@ -179,10 +191,12 @@ const resolve = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknow
   const publish = handle[handoff]
   const props = handle[runs](schema, slotProps ?? {})
   const part = handle.instance.part(slot, props, publish !== undefined)
-  const commit = publish && (() => {
-    commitPart(part, props)
-    publish()
-  })
+  const commit =
+    publish &&
+    (() => {
+      commitPart(part, props)
+      publish()
+    })
   const active = handle[activation]
   return { part, props, present: isPresent(part, props), commit, active }
 }
@@ -225,15 +239,15 @@ const drawSlot = <R extends TemplateNode<unknown, unknown>>(
   if (plan.feature !== undefined) handle.instance.use(plan.feature)
   const props = withInherited(given, inherited)
   const owner = handle.instance
-  const needs = plan.inherits.filter(need => props[need.prop] === undefined && !(last && need._tag === "Slot"))
+  const needs = plan.inherits.filter((need) => props[need.prop] === undefined && !(last && need._tag === "Slot"))
   const waiting: Heir = {
     owner,
     needs,
     redraw: (more, settles) => drawSlot(handle, slot, plan, given, { ...inherited, ...more }, last || settles, drawing),
   }
-  if (needs.some(need => need._tag === "Slot") && handle[waits]()) return awaiting(drawing.pending(), waiting)
+  if (needs.some((need) => need._tag === "Slot") && handle[waits]()) return awaiting(drawing.pending(), waiting)
   const giver = { owner, control: handle.primitive.name, slot, props }
-  const pass: Pass = plan.gives ? children => passDown(giver, children) : children => children
+  const pass: Pass = plan.gives ? (children) => passDown(giver, children) : (children) => children
   const node = drawing.draw(drawPart(handle, slot, plan.schema, props), pass)
   return needs.length === 0 ? node : awaiting(node, waiting)
 }
@@ -273,8 +287,9 @@ export const readPartState = <P extends Primitive, S extends SlotName<P>>(
 }
 
 type Children = ReadonlyArray<Child<unknown, unknown>>
-type PartConfig<P extends Primitive, S extends SlotName<P>, T extends HtmlTag, CN> =
-  { readonly tag: T } & PartCallOptions<T, PropsOf<P, S>, CN>
+type PartConfig<P extends Primitive, S extends SlotName<P>, T extends HtmlTag, CN> = {
+  readonly tag: T
+} & PartCallOptions<T, PropsOf<P, S>, CN>
 
 /**
  * Renders a primitive slot as a `TemplateElement` of the given tag, with the part's
@@ -367,16 +382,16 @@ export type HtmlTag = keyof HTMLElementTagNameMap
 export type SlotSpec =
   | HtmlTag
   | {
-    readonly tag: HtmlTag
-    /** Drawn instead of `tag` while the primitive gives the part no `href`. */
-    readonly unlinked?: HtmlTag
-    /** Other elements the part means the same as, which a call can choose with `as`. */
-    readonly as?: ReadonlyArray<HtmlTag>
-    readonly optional?: boolean
-    readonly defaultAttrs?: Record<string, Attr>
-    /** The SDK feature that adds the slot, which the part registers before it is drawn. */
-    readonly feature?: Feature
-  }
+      readonly tag: HtmlTag
+      /** Drawn instead of `tag` while the primitive gives the part no `href`. */
+      readonly unlinked?: HtmlTag
+      /** Other elements the part means the same as, which a call can choose with `as`. */
+      readonly as?: ReadonlyArray<HtmlTag>
+      readonly optional?: boolean
+      readonly defaultAttrs?: Record<string, Attr>
+      /** The SDK feature that adds the slot, which the part registers before it is drawn. */
+      readonly feature?: Feature
+    }
 
 const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
 
@@ -388,10 +403,13 @@ const headingLevels = ["h1", "h2", "h3", "h4", "h5", "h6"] as const
  */
 export const heading = <T extends (typeof headingLevels)[number]>(tag: T) => ({ tag, as: headingLevels })
 
-type SlotTagOf<S extends SlotSpec> = S extends HtmlTag ? S
-  : S extends { readonly tag: infer T extends HtmlTag; readonly unlinked: infer U extends HtmlTag } ? T | U
-  : S extends { readonly tag: infer T extends HtmlTag } ? T
-  : never
+type SlotTagOf<S extends SlotSpec> = S extends HtmlTag
+  ? S
+  : S extends { readonly tag: infer T extends HtmlTag; readonly unlinked: infer U extends HtmlTag }
+    ? T | U
+    : S extends { readonly tag: infer T extends HtmlTag }
+      ? T
+      : never
 type AlternateTagOf<S extends SlotSpec> = S extends { readonly as: ReadonlyArray<infer A extends HtmlTag> } ? A : never
 type IsOptionalSlot<S extends SlotSpec> = S extends { readonly optional: true } ? true : false
 
@@ -406,13 +424,12 @@ type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
  * @since 0.1.0
  * @category Parts
  */
-export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, CN = never> =
-  & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> | undefined }
-  & ({} extends Props ? { readonly slotProps?: Props | undefined } : { readonly slotProps: Props })
+export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, CN = never> = {
+  readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> | undefined
+} & ({} extends Props ? { readonly slotProps?: Props | undefined } : { readonly slotProps: Props })
 
 // A part with other elements of the same meaning lets the call pick one.
-type TagOption<T extends HtmlTag, Alternates extends HtmlTag> = [Alternates] extends [never] ? {}
-  : { readonly as?: T }
+type TagOption<T extends HtmlTag, Alternates extends HtmlTag> = [Alternates] extends [never] ? {} : { readonly as?: T }
 
 type PartArguments<T extends HtmlTag, Props, CN, C extends Children, Alternates extends HtmlTag> = {} extends Props
   ? [options?: PartCallOptions<T, Props, CN> & TagOption<T, Alternates>, ...children: C]
@@ -429,11 +446,7 @@ export type RequiredPartFn<
   T extends HtmlTag,
   S extends SlotName<P> = SlotName<P>,
   Alternates extends HtmlTag = never,
-> = <
-  CN = never,
-  const C extends Children = Children,
-  As extends T | Alternates = T,
->(
+> = <CN = never, const C extends Children = Children, As extends T | Alternates = T>(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
   ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
@@ -451,11 +464,7 @@ export type OptionalPartFn<
   T extends HtmlTag,
   S extends SlotName<P> = SlotName<P>,
   Alternates extends HtmlTag = never,
-> = <
-  CN = never,
-  const C extends Children = Children,
-  As extends T | Alternates = T,
->(
+> = <CN = never, const C extends Children = Children, As extends T | Alternates = T>(
   ui: Page.TemplateUI,
   handle: PrimitiveParts<P>,
   ...args: PartArguments<As, PropsOf<P, S>, CN, C, Alternates>
@@ -507,17 +516,14 @@ const toPascal = (slot: string): string =>
  * @since 0.1.0
  * @category Parts
  */
-export function createParts<
-  P extends Primitive,
-  const S extends Readonly<Record<string, SlotSpec>>,
->(
+export function createParts<P extends Primitive, const S extends Readonly<Record<string, SlotSpec>>>(
   primitive: P,
   // Every slot of the primitive gets a part: a slot left out is a part people cannot draw.
   slots: S & Record<Exclude<keyof S, SlotName<P>>, never> & Record<SlotName<P>, SlotSpec>,
 ): PartsMap<P, S> {
   const parts: Record<string, unknown> = {}
   const specs = Object.entries(slots)
-  const featureOf = (spec: SlotSpec) => typeof spec === "string" ? undefined : spec.feature
+  const featureOf = (spec: SlotSpec) => (typeof spec === "string" ? undefined : spec.feature)
   // The control's slots and those its features add, which slots inherit props from.
   const schema: object = Object.assign(
     {},
@@ -530,7 +536,7 @@ export function createParts<
 
   for (const [slotName, spec] of specs) {
     const fixed = typeof spec === "string" ? spec : spec.tag
-    const alternates = typeof spec === "string" ? [] : spec.as ?? []
+    const alternates = typeof spec === "string" ? [] : (spec.as ?? [])
     const unlinked = typeof spec === "string" ? undefined : spec.unlinked
     const optional = typeof spec === "object" && spec.optional === true
     const defaultAttrs = typeof spec === "object" ? spec.defaultAttrs : undefined
@@ -542,18 +548,17 @@ export function createParts<
       options?: PartCallOptions<HtmlTag, object, unknown> & { readonly as?: HtmlTag },
       ...children: ReadonlyArray<Child<unknown, unknown>>
     ) => {
-      const tag = alternates.find(alternate => alternate === options?.as) ?? fixed
-      const attrs = defaultAttrs
-        ? { ...defaultAttrs, ...options?.attrs }
-        : options?.attrs
+      const tag = alternates.find((alternate) => alternate === options?.as) ?? fixed
+      const attrs = defaultAttrs ? { ...defaultAttrs, ...options?.attrs } : options?.attrs
       return drawSlot(handle, slotName, plan, options?.slotProps, {}, false, {
         draw: (slotPart, pass) => {
-          const draw = () => unlinked === undefined
-            ? ui.el(tag, mergeAttributes(slotPart, attrs), ...pass(children))
-            : drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
+          const draw = () =>
+            unlinked === undefined
+              ? ui.el(tag, mergeAttributes(slotPart, attrs), ...pass(children))
+              : drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
           return optional ? ui.when(slotPart.present, draw) : draw()
         },
-        pending: () => optional ? ui.when(false, () => ui.el(tag, {})) : ui.el(tag, {}),
+        pending: () => (optional ? ui.when(false, () => ui.el(tag, {})) : ui.el(tag, {})),
       })
     }
 

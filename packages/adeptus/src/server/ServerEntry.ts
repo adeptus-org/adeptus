@@ -36,37 +36,46 @@ interface AppServices<A> {
 
 type Needs<Routes, Reads, PR, QR, B extends Actions> = Reads | PR | ActionNeeds<Routes, B[number]> | QR
 
-type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
-  Omit<HandlerOptions<Routes, unknown, Loads>, "actions" | "appMemoMap"> & {
-    /** Explicitly expose these query contracts at their exact paths. */
-    readonly queries?: ReadonlyArray<Bindable<QE, QR>>
-    /** HTTP status for a declared query error. Defaults to 422. */
-    readonly queryStatus?: (error: NoInfer<QE>) => number
-    /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
-     * Endpoints have no route, so no route guard runs for them. */
-    readonly authorizeQuery?: Authorize<QA>
-    /** Bind form actions to their implementation on the server. */
-    readonly actions?: B
-    /** Refuse to start when a form declared in a page's `actions` object has no binding in
-     * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
-    readonly requireEveryForm?: boolean
-    /** Keep in memory, between requests, the documents whose headers say anyone may keep
-     * them (`public` with `s-maxage` or `max-age`, from `headers`): each is served while
-     * fresh, and while within its `stale-while-revalidate` it is served stale and drawn
-     * again behind it. `revalidate(paths)`, or `KeptDocuments` in an action, forgets them
-     * at once. None are kept by default. */
-    readonly keepDocuments?: KeptDocuments.MemoryOptions
-  }
+type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> = Omit<
+  HandlerOptions<Routes, unknown, Loads>,
+  "actions" | "appMemoMap"
+> & {
+  /** Explicitly expose these query contracts at their exact paths. */
+  readonly queries?: ReadonlyArray<Bindable<QE, QR>>
+  /** HTTP status for a declared query error. Defaults to 422. */
+  readonly queryStatus?: (error: NoInfer<QE>) => number
+  /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
+   * Endpoints have no route, so no route guard runs for them. */
+  readonly authorizeQuery?: Authorize<QA>
+  /** Bind form actions to their implementation on the server. */
+  readonly actions?: B
+  /** Refuse to start when a form declared in a page's `actions` object has no binding in
+   * `actions`: its native POST would answer 404. Every server entry the plugin generates sets it. */
+  readonly requireEveryForm?: boolean
+  /** Keep in memory, between requests, the documents whose headers say anyone may keep
+   * them (`public` with `s-maxage` or `max-age`, from `headers`): each is served while
+   * fresh, and while within its `stale-while-revalidate` it is served stale and drawn
+   * again behind it. `revalidate(paths)`, or `KeptDocuments` in an action, forgets them
+   * at once. None are kept by default. */
+  readonly keepDocuments?: KeptDocuments.MemoryOptions
+}
 
 /** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>.
  *
  * @since 0.1.0
  * @category Server
  */
-export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly [], A = never, QA = never> =
+export type ServerEntryOptions<
+  App,
+  Q extends Queries = readonly [],
+  B extends Actions = readonly [],
+  A = never,
+  QA = never,
+> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer Layouts, infer _Self>
-    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA> & AppServices<A>
-      & RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA, B>, A>
+    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA> &
+        AppServices<A> &
+        RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA, B>, A>
     : never
 
 /** `"ok"` when what an app's pages, queries `Q` and actions `B` read on the server is
@@ -79,8 +88,14 @@ export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends A
  */
 export type ServerCheck<App, Q extends Queries, B extends Actions, Provided> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer _Layouts, infer _Self>
-    ? [Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided>] extends [never] ? "ok"
-      : { readonly "These services have no Layer on the server. Provide them with appLayer or services in src/app.server.ts": Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided> }
+    ? [Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided>] extends [never]
+      ? "ok"
+      : {
+          readonly "These services have no Layer on the server. Provide them with appLayer or services in src/app.server.ts": Exclude<
+            Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>,
+            Built | Platform | Provided
+          >
+        }
     : never
 
 /** What a server entry gives its host (`serve`, `createWorker`, the Vite dev server):
@@ -111,11 +126,17 @@ const defaults = /*#__PURE__*/ Layer.merge(Session.anonymous, Templates.layer)
 const shellOf = (template: (() => Promise<string>) | undefined): Effect.Effect<Option.Option<Shell>> =>
   Option.match(Option.fromUndefinedOr(template), {
     onNone: () => Effect.succeedNone,
-    onSome: (read) => Effect.promise(read).pipe(
-      Effect.flatMap((html) => Effect.fromResult(marked(html))),
-      Effect.asSome,
-      Effect.catchCause((cause) => Effect.as(Effect.logWarning("The document shell could not be read for a refused form; its form page answers.", cause), Option.none<Shell>())),
-    ),
+    onSome: (read) =>
+      Effect.promise(read).pipe(
+        Effect.flatMap((html) => Effect.fromResult(marked(html))),
+        Effect.asSome,
+        Effect.catchCause((cause) =>
+          Effect.as(
+            Effect.logWarning("The document shell could not be read for a refused form; its form page answers.", cause),
+            Option.none<Shell>(),
+          ),
+        ),
+      ),
   })
 
 interface Placed {
@@ -126,7 +147,7 @@ interface Placed {
 
 /** The path pattern of every page, those inside layouts included. */
 const pagesOf = (routes: ReadonlyArray<Placed>): ReadonlyArray<string> =>
-  routes.flatMap(route => route.role === "Layout" ? pagesOf(route.children) : [route.path])
+  routes.flatMap((route) => (route.role === "Layout" ? pagesOf(route.children) : [route.path]))
 
 // The request's built-in services and the application's are already available to this layer.
 function services<R, A>(options: RequestServices<R, A> | undefined): RequestLayer<R, A>
@@ -140,8 +161,15 @@ function appServices(options?: AppServices<never>) {
   return options?.appLayer ?? Layer.empty
 }
 
-type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A, QA> =
-  Options<Routes | AsLayout<Layouts>, QE, QR, B, QA> & AppServices<A> & RequestServices<Needs<Routes, Reads, PR, QR | QA, B>, A>
+type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A, QA> = Options<
+  Routes | AsLayout<Layouts>,
+  QE,
+  QR,
+  B,
+  QA
+> &
+  AppServices<A> &
+  RequestServices<Needs<Routes, Reads, PR, QR | QA, B>, A>
 
 /** A Fetch-compatible entry for template pages. Query and form requests run
  * before the host reads the HTML shell, with their own request services.
@@ -171,26 +199,53 @@ type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR
  * @category Server
  */
 export function createServerEntry<
-  Routes extends AnyRoute, Services, Reads extends Built | Platform, PR extends Built | Platform, Layouts extends AnyRoute, Self,
+  Routes extends AnyRoute,
+  Services,
+  Reads extends Built | Platform,
+  PR extends Built | Platform,
+  Layouts extends AnyRoute,
+  Self,
+>(app: Definition<Routes, Services, Reads, PR, Layouts, Self>): ServerEntry
+export function createServerEntry<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  const Q extends Queries = readonly [],
+  const B extends Actions = readonly [],
+  A = never,
+  QA = never,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: Omit<
+    Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA>,
+    "queries"
+  > & { readonly queries?: Q },
 ): ServerEntry
 export function createServerEntry<
-  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self,
-  const Q extends Queries = readonly [], const B extends Actions = readonly [], A = never, QA = never,
->(
-  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA>, "queries"> & { readonly queries?: Q },
-): ServerEntry
-export function createServerEntry<
-  Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self, QE, QR, const B extends Actions, A, QA,
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  QE,
+  QR,
+  const B extends Actions,
+  A,
+  QA,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A, QA>,
 ): ServerEntry {
   type Required = Needs<Routes, Reads, PR, QR | QA, B>
   const requestLayer = services<Required, A>(options)
-  const kept = Option.match(Option.fromUndefinedOr(options?.keepDocuments), { onNone: () => Layer.empty, onSome: KeptDocuments.memory })
+  const kept = Option.match(Option.fromUndefinedOr(options?.keepDocuments), {
+    onNone: () => Layer.empty,
+    onSome: KeptDocuments.memory,
+  })
   const runtime = ManagedRuntime.make(Layer.mergeAll(appServices<A>(options), defaults, kept))
   if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
   // What `ServerRouter.routes` serves through Effect's HttpRouter, dispatched here
@@ -199,8 +254,12 @@ export function createServerEntry<
   return {
     apiPrefixes: served.queryPaths,
     pages: pagesOf(app.tree.mounted),
-    render: (request, template) => runtime.runPromise(served.document(request).pipe(Effect.provide(DocumentShell.layer(template)))),
-    revalidate: (paths) => runtime.runPromise(Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths))),
+    render: (request, template) =>
+      runtime.runPromise(served.document(request).pipe(Effect.provide(DocumentShell.layer(template)))),
+    revalidate: (paths) =>
+      runtime.runPromise(
+        Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths)),
+      ),
     handleRequest(request, template) {
       const reply = Option.getOrUndefined(served.query(request)) ?? served.submit(request, shellOf(template))
       if (reply === undefined) return undefined

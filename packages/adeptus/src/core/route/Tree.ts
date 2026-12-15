@@ -13,7 +13,6 @@ import type { LayoutsIn, ReadServicesIn, RouteTree, RoutesOf, ServicesIn, TreeEn
 // The app's routes mounted at their paths, checked once: the tree the router matches
 // and links with.
 
-
 /** The path of a route under its layout's. */
 const joined = (prefix: string, path: string): string =>
   Matching.value({ prefix, path }).pipe(
@@ -28,7 +27,10 @@ const paramsOfPath = (path: string): ReadonlyArray<string> => Arr.getSomes(path.
 
 /** The URLs a page's path claims, whatever its params are named: `/projects/:`. */
 const patternOf = (path: string): string =>
-  path.split("/").map((part) => Option.match(paramName(part), { onNone: () => part, onSome: () => ":" })).join("/")
+  path
+    .split("/")
+    .map((part) => Option.match(paramName(part), { onNone: () => part, onSome: () => ":" }))
+    .join("/")
 
 interface SearchLevel {
   readonly id: RouteId
@@ -40,23 +42,36 @@ interface SearchLevel {
 const withSearch = (above: ReadonlyArray<SearchLevel>, route: AnyRoute, id: RouteId): ReadonlyArray<SearchLevel> => {
   if (!route.search) return above
   for (const [field, codec] of Object.entries(route.search.fields)) {
-    const other = above.find(({ schema }) => Option.exists(Rec.get(schema.fields, field), (known) => known.ast !== codec.ast))
-    if (other) throw new InvalidTree({
-      collisions: [], params: [], repeated: [], search: { field, layout: other.id, route: id },
-    })
+    const other = above.find(({ schema }) =>
+      Option.exists(Rec.get(schema.fields, field), (known) => known.ast !== codec.ast),
+    )
+    if (other)
+      throw new InvalidTree({
+        collisions: [],
+        params: [],
+        repeated: [],
+        search: { field, layout: other.id, route: id },
+      })
   }
   return [...above, { id, schema: route.search }]
 }
 
 /** Each descriptor keeps its own search schema for matching. Its link encoder
  * also sees the schemas of the layouts at this particular mount. */
-const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string, above: ReadonlyArray<SearchLevel> = []): ReadonlyArray<MountedRoute> =>
+const mountedIn = (
+  entries: ReadonlyArray<TreeEntry>,
+  prefix: string,
+  above: ReadonlyArray<SearchLevel> = [],
+): ReadonlyArray<MountedRoute> =>
   entries.map((entry) => {
     const path = joined(prefix, entry.path)
     const page = (route: AnyRoute, layouts: ReadonlyArray<SearchLevel>) => {
       const id = route.id ?? path
       return RouteDescriptor.mountAt(route, {
-        id, path, role: "Page", children: [],
+        id,
+        path,
+        role: "Page",
+        children: [],
         search: withSearch(layouts, route, id).map((level) => level.schema),
       })
     }
@@ -65,7 +80,9 @@ const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string, above: Rea
     const layouts = withSearch(above, entry.layout, id)
     const index = entry.index == null ? [] : [page(entry.index, layouts)]
     return RouteDescriptor.mountAt(entry.layout, {
-      id, path, role: "Layout",
+      id,
+      path,
+      role: "Layout",
       children: [...index, ...mountedIn(entry.children ?? [], path, layouts)],
       search: layouts.map((level) => level.schema),
     })
@@ -76,10 +93,12 @@ const mountedIn = (entries: ReadonlyArray<TreeEntry>, prefix: string, above: Rea
 const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
   const pages = placed.filter((one) => one.role === "Page")
   const byPattern = Arr.groupBy(pages, (one) => patternOf(one.path))
-  const collisions = Object.values(byPattern).filter((same) => same.length > 1).map((same) => ({
-    routeIds: same.map((one) => one.id),
-    paths: same.map((one) => one.path),
-  }))
+  const collisions = Object.values(byPattern)
+    .filter((same) => same.length > 1)
+    .map((same) => ({
+      routeIds: same.map((one) => one.id),
+      paths: same.map((one) => one.path),
+    }))
   const params = placed.flatMap((one) => {
     const named = [...paramsOfPath(one.path)].sort()
     const schema = Object.keys(one.params?.fields ?? {}).sort()
@@ -90,11 +109,13 @@ const problemsOf = (placed: ReadonlyArray<MountedRoute>) => {
   })
   // Two different placements may refer to the same descriptor even when their IDs differ.
   const seen = new Set<AnyRoute>()
-  const repeated = Arr.dedupe(placed.flatMap(({ descriptor, id }) => {
-    const duplicate = seen.has(descriptor)
-    seen.add(descriptor)
-    return Bool.match(duplicate, { onTrue: () => [id], onFalse: () => [] })
-  }))
+  const repeated = Arr.dedupe(
+    placed.flatMap(({ descriptor, id }) => {
+      const duplicate = seen.has(descriptor)
+      seen.add(descriptor)
+      return Bool.match(duplicate, { onTrue: () => [id], onFalse: () => [] })
+    }),
+  )
   return { collisions, params, repeated }
 }
 
@@ -143,7 +164,8 @@ export function tree(entries: ReadonlyArray<TreeEntry>): RouteTree {
   const mounted = Object.freeze(mountedIn(entries, ""))
   const nodes = flatten(mounted)
   const problems = problemsOf(nodes)
-  if (problems.collisions.length + problems.params.length + problems.repeated.length > 0) throw new InvalidTree(problems)
+  if (problems.collisions.length + problems.params.length + problems.repeated.length > 0)
+    throw new InvalidTree(problems)
   const lookup = new MountedTree(mounted)
   const result = Object.assign(lookup, {
     _tag: "RouteTree",

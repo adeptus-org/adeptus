@@ -10,11 +10,11 @@ out, and the commit it was read against: passing says nothing of code changed si
 The `.cfg` of a model's own name is the code as it is; each `_before` one is the code
 before a fix, kept to see the check fail.
 
-| Model | Promise | Code as it is | Before the fix |
-|---|---|---|---|
-| `DataCache` | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back | passes | `DataCache_before*.cfg` fail |
-| `ActionRuns` | the page's summary of an intent, and a button's state, tell the latest run not interrupted | passes | `ActionRuns_before.cfg` fails |
-| `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes | `Navigations_before*.cfg` fail, but `_before_pushes` |
+| Model         | Promise                                                                                                                                     | Code as it is | Before the fix                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------------------------------- |
+| `DataCache`   | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back      | passes        | `DataCache_before*.cfg` fail                         |
+| `ActionRuns`  | the page's summary of an intent, and a button's state, tell the latest run not interrupted                                                  | passes        | `ActionRuns_before.cfg` fails                        |
+| `Navigations` | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes        | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
 A redirect is the history's to carry out, and the code has both ways: `Navigations.cfg`
 is the navigation made anew (a history that holds nothing, or a browser that will not

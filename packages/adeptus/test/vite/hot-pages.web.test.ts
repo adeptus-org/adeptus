@@ -5,8 +5,9 @@ import * as Navigation from "../../src/navigation"
 import { App, Page, start } from "../../src/web"
 
 // A component of a module the edit did not touch: the same definition in both loads.
-const Counter = Page.component({ state: () => 0 },
-  (_props, _services, { el, state }) => el("button", { on: { click: () => state.update((n) => n + 1) } }, state.value))
+const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) =>
+  el("button", { on: { click: () => state.update((n) => n + 1) } }, state.value),
+)
 
 /** One load of the app's code: its views say `title`, its routes are the same. */
 const load = (title: string) => {
@@ -14,15 +15,23 @@ const load = (title: string) => {
     path: "/notes/:id",
     params: { id: Schema.String },
     load: ({ params }) => Effect.succeed("note " + params.id),
-    view: (page, ui) => ui.el("section", {}, ui.el("h1", {}, title + " " + page.data), ui.el("input", { name: "q" }), Counter(ui, {})),
+    view: (page, ui) =>
+      ui.el("section", {}, ui.el("h1", {}, title + " " + page.data), ui.el("input", { name: "q" }), Counter(ui, {})),
   })
-  const shell = App.layout({ path: "/", view: (_, ui) => ui.el("main", {}, ui.el("nav", {}, title), ui.outlet()), pages: [note] })
+  const shell = App.layout({
+    path: "/",
+    view: (_, ui) => ui.el("main", {}, ui.el("nav", {}, title), ui.outlet()),
+    pages: [note],
+  })
   return App.define({ pages: [shell] })
 }
 
 it("draws another load's views over the screen, keeping what is typed, components' state and the router", async () => {
   document.body.innerHTML = '<div id="view"></div>'
-  const running = await start(load("One"), { root: "#view", navigation: Navigation.layerMemory("https://app.test/notes/7") })
+  const running = await start(load("One"), {
+    root: "#view",
+    navigation: Navigation.layerMemory("https://app.test/notes/7"),
+  })
   try {
     await expect.poll(() => document.querySelector("h1")?.textContent).toBe("One note 7")
     const input = document.querySelector("input")!
@@ -53,21 +62,32 @@ it("draws another load's views over the screen, keeping what is typed, component
 
 it("asks for a reload when the routes changed, or what it is given is no app", async () => {
   document.body.innerHTML = '<div id="view"></div>'
-  const running = await start(load("One"), { root: "#view", navigation: Navigation.layerMemory("https://app.test/notes/7") })
+  const running = await start(load("One"), {
+    root: "#view",
+    navigation: Navigation.layerMemory("https://app.test/notes/7"),
+  })
   try {
     await expect.poll(() => document.querySelector("h1")?.textContent).toBe("One note 7")
-    const moved = App.define({ pages: [Page.define({ path: "/elsewhere", view: (_, ui) => ui.el("h1", {}, "Elsewhere") })] })
+    const moved = App.define({
+      pages: [Page.define({ path: "/elsewhere", view: (_, ui) => ui.el("h1", {}, "Elsewhere") })],
+    })
     expect(await running.replace(moved)).toBe("reload")
-    const loaderChanged = App.define({ pages: [App.layout({
-      path: "/",
-      view: (_, ui) => ui.outlet(),
-      pages: [Page.define({
-        path: "/notes/:id",
-        params: { id: Schema.String },
-        load: ({ params }) => Effect.succeed("another " + params.id),
-        view: (page, ui) => ui.el("h1", {}, page.data),
-      })],
-    })] })
+    const loaderChanged = App.define({
+      pages: [
+        App.layout({
+          path: "/",
+          view: (_, ui) => ui.outlet(),
+          pages: [
+            Page.define({
+              path: "/notes/:id",
+              params: { id: Schema.String },
+              load: ({ params }) => Effect.succeed("another " + params.id),
+              view: (page, ui) => ui.el("h1", {}, page.data),
+            }),
+          ],
+        }),
+      ],
+    })
     expect(await running.replace(loaderChanged)).toBe("reload")
     expect(await running.replace({ app: "not one" })).toBe("reload")
     expect(document.querySelector("h1")?.textContent).toBe("One note 7")

@@ -70,7 +70,9 @@ export class BoundedLog<A> implements Iterable<A> {
 
   /** This log without its oldest `count` items. */
   drop(count: number): BoundedLog<A> {
-    return count <= 0 ? this : new BoundedLog(this.buffer, Math.min(this.end, this.start + count), this.end, this.capacity)
+    return count <= 0
+      ? this
+      : new BoundedLog(this.buffer, Math.min(this.end, this.start + count), this.end, this.capacity)
   }
 
   /** This log followed by `batch`, without the oldest items past its capacity. */

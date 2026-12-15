@@ -11,7 +11,7 @@ import { routerOf } from "../support/router"
 import { headless } from "../support/headless"
 
 const built = <A, E>(layer: Layer.Layer<A, E>) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const scope = yield* Scope.make()
     const context = yield* Layer.buildWithScope(layer, scope)
     return { context, close: Scope.close(scope, Exit.void) }
@@ -44,9 +44,15 @@ it("follows the run of the action declared with a contract, whatever its intent"
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/", route: profile }]),
-    pages: { profile: { views: { ready: Page.template(profile, (_p, ui) => ui.el("form", { method: "post" }, Saved(ui, {}))) } } },
+    pages: {
+      profile: {
+        views: { ready: Page.template(profile, (_p, ui) => ui.el("form", { method: "post" }, Saved(ui, {}))) },
+      },
+    },
   })
-  const mounted = await Effect.runPromise(built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))))
+  const mounted = await Effect.runPromise(
+    built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+  )
   const shown = () => root.querySelector("[data-status]")?.textContent
   const send = (intent: string) => {
     const data = new FormData()

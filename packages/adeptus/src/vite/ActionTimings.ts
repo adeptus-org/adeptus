@@ -3,7 +3,14 @@ import { header } from "../core/journal/ActionTiming"
 import { actionMediaType } from "../core/route/FormAction"
 
 export function localHost(host: string | boolean | undefined) {
-  return host === undefined || host === false || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]"
+  return (
+    host === undefined ||
+    host === false ||
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "[::1]"
+  )
 }
 const loopback = (ip?: string) => ip === "::1" || ip === "127.0.0.1" || ip === "::ffff:127.0.0.1"
 
@@ -25,8 +32,12 @@ export function privateBridge({ socket, headers }: Pick<IncomingMessage, "socket
   if (!headers.host) return false
   const protocol = "encrypted" in socket && socket.encrypted ? "https:" : "http:"
   const url = URL.parse(protocol + "//" + headers.host)
-  return !!url && url.host === headers.host.toLowerCase() &&
-    direct(url, socket, Object.keys(headers)) && (!("origin" in headers) || headers.origin === url.origin)
+  return (
+    !!url &&
+    url.host === headers.host.toLowerCase() &&
+    direct(url, socket, Object.keys(headers)) &&
+    (!("origin" in headers) || headers.origin === url.origin)
+  )
 }
 
 /** A request for the devtools bridge or MCP endpoint that does not come from this
@@ -41,10 +52,15 @@ export function bridgeRefused(req: Pick<IncomingMessage, "url" | "socket" | "hea
 export function eligible(request: Request, incoming: { readonly socket: Socket }) {
   const url = new URL(request.url)
   const { headers } = request
-  return request.method === "POST" && headers.get(header) === "1" &&
+  return (
+    request.method === "POST" &&
+    headers.get(header) === "1" &&
     headers.get("host")?.toLowerCase() === url.host &&
-    headers.get("origin") === url.origin && headers.get("sec-fetch-site") === "same-origin" &&
-    headers.get("accept") === actionMediaType && direct(url, incoming.socket, headers.keys())
+    headers.get("origin") === url.origin &&
+    headers.get("sec-fetch-site") === "same-origin" &&
+    headers.get("accept") === actionMediaType &&
+    direct(url, incoming.socket, headers.keys())
+  )
 }
 
 /** The request as the entry sees it: asking for its timings only when it may, on this

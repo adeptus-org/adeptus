@@ -44,10 +44,18 @@ export interface OnScreen<Rt extends AnyRoute> {
   readonly page: Option.Option<Page<Rt>>
 }
 
-export const nothing = <Rt extends AnyRoute>(): OnScreen<Rt> => ({ levels: [], frame: Option.none(), page: Option.none() })
+export const nothing = <Rt extends AnyRoute>(): OnScreen<Rt> => ({
+  levels: [],
+  frame: Option.none(),
+  page: Option.none(),
+})
 
 /** Every view on screen, with what it listens to. */
-export const viewsOn = <Rt extends AnyRoute>(on: OnScreen<Rt>) => [...on.levels, ...Option.toArray(on.frame), ...Option.toArray(on.page)]
+export const viewsOn = <Rt extends AnyRoute>(on: OnScreen<Rt>) => [
+  ...on.levels,
+  ...Option.toArray(on.frame),
+  ...Option.toArray(on.page),
+]
 
 /** Where the outlet stopped when a view threw: what is on screen by then, and what was thrown. */
 export interface Stopped<Rt extends AnyRoute> {
@@ -57,4 +65,3 @@ export interface Stopped<Rt extends AnyRoute> {
 
 /** What doing a plan comes to: what is on screen after it, or where it stopped. */
 export type Applied<Rt extends AnyRoute> = Result.Result<OnScreen<Rt>, Stopped<Rt>>
-

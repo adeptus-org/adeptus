@@ -43,7 +43,11 @@ describe("Freshness.fromHeaders", () => {
   })
 
   it("reads a qualified no-cache as no-cache, and a delta past 2^31 as 2^31", () => {
-    expect(timing(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
+    expect(timing(headers('max-age=60, no-cache="Set-Cookie"'))).toEqual({
+      freshFor: 0,
+      staleFor: Number.POSITIVE_INFINITY,
+      keep: true,
+    })
     expect(timing(headers("max-age=99999999999999999999"))?.freshFor).toBe(2147483648 * 1000)
   })
 
@@ -56,7 +60,11 @@ describe("Freshness.fromHeaders", () => {
     expect(timing(headers("public, max-age=60", "45"))).toEqual({ freshFor: 15_000, staleFor: 0, keep: true })
   })
   it("no-cache is stale at once and drawn while it is validated, no-store is kept by nobody, must-revalidate has no stale window", () => {
-    expect(timing(headers("no-cache, stale-while-revalidate=30"))).toEqual({ freshFor: 0, staleFor: Number.POSITIVE_INFINITY, keep: true })
+    expect(timing(headers("no-cache, stale-while-revalidate=30"))).toEqual({
+      freshFor: 0,
+      staleFor: Number.POSITIVE_INFINITY,
+      keep: true,
+    })
     expect(timing(headers("no-cache, must-revalidate"))?.staleFor).toBe(0)
     expect(timing(headers("no-store"))?.keep).toBe(false)
     expect(timing(headers("max-age=10, must-revalidate, stale-while-revalidate=99"))?.staleFor).toBe(0)
@@ -68,7 +76,10 @@ describe("Freshness.fromHeaders", () => {
 })
 
 describe("a route with freshness: http", () => {
-  const run = <A>(cacheControl: string, body: (router: RouterService<AnyRoute>, modes: Array<string>) => Effect.Effect<A>) => {
+  const run = <A>(
+    cacheControl: string,
+    body: (router: RouterService<AnyRoute>, modes: Array<string>) => Effect.Effect<A>,
+  ) => {
     const modes: Array<string> = []
     const feed = Route.define({
       id: "feed",
@@ -82,11 +93,14 @@ describe("a route with freshness: http", () => {
         }).pipe(Effect.delay("10 millis")),
     })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-    const program = Effect.gen(function*() {
+    const program = Effect.gen(function* () {
       const memory = yield* Navigation.makeMemory("https://app.test/")
-      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/feed", route: feed }]) }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
+      const router = yield* Router.make({
+        routes: Route.tree([
+          { path: "/", route: home },
+          { path: "/feed", route: feed },
+        ]),
+      }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
       yield* Effect.sleep("20 millis")
       return yield* body(router, modes)
     })
@@ -96,7 +110,7 @@ describe("a route with freshness: http", () => {
 
   it("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>
     run("max-age=0, stale-while-revalidate=60", (router, modes) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* Effect.orDie(router.navigate("/feed"))
         yield* Effect.orDie(router.navigate("/"))
         yield* Effect.sleep("5 millis")
@@ -106,11 +120,12 @@ describe("a route with freshness: http", () => {
         yield* Effect.sleep("30 millis")
         expect(router.snapshot().source).toBe("network")
         expect(modes).toEqual(["default", "no-cache"])
-      })))
+      }),
+    ))
 
   it("past its stale-while-revalidate window it is not drawn: the navigation waits for the network", () =>
     run("max-age=0", (router, modes) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* Effect.orDie(router.navigate("/feed"))
         yield* Effect.orDie(router.navigate("/"))
         yield* Effect.sleep("5 millis")
@@ -120,5 +135,6 @@ describe("a route with freshness: http", () => {
         expect(screen._tag === "Ready" && screen.data).toBe(2)
         // A load of data memory has held is a revalidation, even past its window.
         expect(modes).toEqual(["default", "no-cache"])
-      })))
+      }),
+    ))
 })

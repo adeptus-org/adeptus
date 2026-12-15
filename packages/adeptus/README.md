@@ -33,7 +33,7 @@ const home = Page.define({
   load: () => Effect.succeed("Trail notes"),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
+  head: (page) => ({ title: page.data }),
   view: (page, { el }) => el("h1", {}, page.data),
 })
 
@@ -61,12 +61,12 @@ The plugin generates the HTML shell, browser entry and server entry. It includes
 
 The browser router runs on the Navigation API: Chromium-based browsers, Safari 26.2 and later, and current Firefox. Without it, what still works depends on the output:
 
-| Output | Without the Navigation API |
-| --- | --- |
+| Output                                                        | Without the Navigation API                                                                                                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `server` (the default, and the Cloudflare and Fetch adapters) | The server's pages work: links and native forms load whole documents. Nothing on the page hydrates, so enhanced forms and client-only interactions do not run. |
-| `static` with `hydrate: true` | The prerendered pages and their links work as plain documents. Nothing hydrates. |
-| `static` | Unaffected: no script runs. |
-| `spa` | The app cannot start. The generated browser entry tells the reader to update the browser instead of showing an error. |
+| `static` with `hydrate: true`                                 | The prerendered pages and their links work as plain documents. Nothing hydrates.                                                                               |
+| `static`                                                      | Unaffected: no script runs.                                                                                                                                    |
+| `spa`                                                         | The app cannot start. The generated browser entry tells the reader to update the browser instead of showing an error.                                          |
 
 ### Share a layout
 
@@ -76,8 +76,7 @@ Group pages under a common path. Each page keeps its full URL. In the [Trail not
 const shell = App.layout({
   path: "/",
   pages: [home, trail],
-  view: (_, { el, outlet }) =>
-    el("section", {}, el("header", {}, "Trail guide"), outlet()),
+  view: (_, { el, outlet }) => el("section", {}, el("header", {}, "Trail guide"), outlet()),
 })
 
 export const app = App.define({ pages: [shell] })
@@ -120,20 +119,24 @@ export const home = Page.define({
     status: Schema.optional(Schema.Literals(["open", "closed"])),
     q: Schema.optional(Schema.String),
   },
-  view: (page, ui) => ui.el("nav", {},
-    ui.el("a", { href: page.hrefSelf({ search: { ...page.search, status: "open" } }) }, "Open"),
-    ui.el("a", { href: page.hrefSelf({ search: { q: page.search.q } }) }, "Any status"),
-    ui.el("a", { href: page.hrefSelf() }, "Clear filters")),
+  view: (page, ui) =>
+    ui.el(
+      "nav",
+      {},
+      ui.el("a", { href: page.hrefSelf({ search: { ...page.search, status: "open" } }) }, "Open"),
+      ui.el("a", { href: page.hrefSelf({ search: { q: page.search.q } }) }, "Any status"),
+      ui.el("a", { href: page.hrefSelf() }, "Clear filters"),
+    ),
 })
 ```
 
 `hrefSelf` keeps the active path and fields declared only by other levels of the branch. It replaces this level's search. Spread `page.search` to keep its other fields. Supply every required key. Undeclared query parameters and fragments are dropped.
 
-| Search field | URL without that parameter | Link input |
-| --- | --- | --- |
-| `Schema.String` | Invalid address (400) | Required string |
-| `Schema.optional(Schema.String)` | The key is absent | Omit the key or pass `undefined` |
-| `Schema.optionalKey(Schema.String)` | The key is absent | Omit the key or supply a string |
+| Search field                        | URL without that parameter                | Link input                         |
+| ----------------------------------- | ----------------------------------------- | ---------------------------------- |
+| `Schema.String`                     | Invalid address (400)                     | Required string                    |
+| `Schema.optional(Schema.String)`    | The key is absent                         | Omit the key or pass `undefined`   |
+| `Schema.optionalKey(Schema.String)` | The key is absent                         | Omit the key or supply a string    |
 | `Schema.UndefinedOr(Schema.String)` | The key is present with value `undefined` | Pass the key, even for `undefined` |
 
 For a filter that can be omitted, start with `Schema.optional`. The router restores required keys that accept `undefined` when decoding a URL. This convention only applies to route search. An empty `?q=` still supplies an empty string, and a value outside a declared set still fails validation.
@@ -143,7 +146,7 @@ For a filter that can be omitted, start with `Schema.optional`. The router resto
 In the static starter, adding a name to `trails` adds both the link and the document. To migrate an existing project, remove the fixed `prerender` list in `vite.config.ts` and export the paths after defining `app` in `src/app.ts`.
 
 ```ts
-export const pagePaths = [app.href(home), ...trails.map(name => app.href(trail, { name }))]
+export const pagePaths = [app.href(home), ...trails.map((name) => app.href(trail, { name }))]
 ```
 
 An explicit `prerender` list still takes precedence when you want to control which URLs get published.
@@ -160,9 +163,10 @@ import { app, queries } from "./app"
 import { actions, appServices, servicesFor } from "./services.server"
 
 export const { render, handleRequest, apiPrefixes, dispose } = createServerEntry(app, {
-  queries, actions,
+  queries,
+  actions,
   appLayer: appServices,
-  requestLayer: request => servicesFor(request),
+  requestLayer: (request) => servicesFor(request),
   scriptNonce: import.meta.env.PROD,
 })
 ```
@@ -190,7 +194,9 @@ export const editor = Page.define({
     }),
   },
   view: (page, { el }) =>
-    el("form", { method: "post" },
+    el(
+      "form",
+      { method: "post" },
       el("input", { name: "name", "aria-label": "Display name" }),
       el("button", page.intent("rename"), "Save"),
     ),
@@ -226,11 +232,15 @@ A submission larger than 1 MiB is answered with 413 before it is parsed, whether
 The third argument to `ServerActions.forPage` configures each intent. Use a path for a fixed destination or a function of the decoded success value. In a server module that imports the app and the issue pages, a create handler can use the ID assigned by the database.
 
 ```ts
-export default ServerActions.forPage(newIssue, {
-  create: ({ input }) => insertIssue(input),
-}, {
-  create: { redirect: created => app.href(issueDetail, { id: created.id }) },
-})
+export default ServerActions.forPage(
+  newIssue,
+  {
+    create: ({ input }) => insertIssue(input),
+  },
+  {
+    create: { redirect: (created) => app.href(issueDetail, { id: created.id }) },
+  },
+)
 ```
 
 For a delete handler use `{ remove: { redirect: "/" } }`. Only successful writes redirect. The destination must have the same origin. A fixed path is checked when it is bound and a cross-origin one throws `InvalidDeclaration`. A function's destination is known only after the write: if it leaves the origin, the server logs a warning and answers as if there were no redirect. A native form gets a 303. With JavaScript the server sends the result and a `Location` header, and the router replaces the history entry and reads the destination afresh. A later navigation wins over a slow response.
@@ -257,36 +267,58 @@ Add this component to the profile module. It observes only the `rename` action d
 import { Match } from "effect"
 import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
 
-export const Feedback = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.action(editor, "rename") }),
-}, (_, __, ui, { action }) =>
-  ui.el("p", { role: "status" }, Match.valueTags(action, {
-    Idle: () => "",
-    Pending: () => "Saving…",
-    Succeeded: ({ result }) => result ? "Saved" : "Unchanged",
-    Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
-    Refused: ({ error }) => error,
-    Failed: ({ message }) => message,
-  })))
+export const Feedback = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.action(editor, "rename") }),
+  },
+  (_, __, ui, { action }) =>
+    ui.el(
+      "p",
+      { role: "status" },
+      Match.valueTags(action, {
+        Idle: () => "",
+        Pending: () => "Saving…",
+        Succeeded: ({ result }) => (result ? "Saved" : "Unchanged"),
+        Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
+        Refused: ({ error }) => error,
+        Failed: ({ message }) => message,
+      }),
+    ),
+)
 
-export const Link = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }, { href }: { href: string; label: string }) =>
-    ({ link: status.link(href), current: status.page }),
-}, ({ href, label }, _, ui, { link, current }) =>
-  ui.el("a", { href, "aria-current": current.href === href ? "page" : undefined },
-    link._tag === "Loading" ? "Opening…" : label))
+export const Link = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }, { href }: { href: string; label: string }) => ({
+      link: status.link(href),
+      current: status.page,
+    }),
+  },
+  ({ href, label }, _, ui, { link, current }) =>
+    ui.el(
+      "a",
+      { href, "aria-current": current.href === href ? "page" : undefined },
+      link._tag === "Loading" ? "Opening…" : label,
+    ),
+)
 
 export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
-  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"))
+  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"),
+)
 
-export const Progress = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ navigation: status.navigation }),
-}, (_, __, ui, { navigation }) =>
-  ui.el("div", { role: "progressbar", hidden: navigation._tag === "Idle",
-    "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined }))
+export const Progress = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ navigation: status.navigation }),
+  },
+  (_, __, ui, { navigation }) =>
+    ui.el("div", {
+      role: "progressbar",
+      hidden: navigation._tag === "Idle",
+      "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined,
+    }),
+)
 ```
 
 A component drawn by the very page it observes cannot name that page: `status.action(editor, "rename")` inside a component of `editor`'s view makes each type refer to the other. Declare the contract once and follow it with `status.form(rename)` instead. It is typed by the contract alone and follows the latest run, on the page shown, of the action declared with it, whatever the intent:
@@ -298,17 +330,21 @@ export const rename = FormAction.define({
   error: Schema.String,
 })
 
-const Saved = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.form(rename) }),
-}, (_props: {}, _services, ui, { action }) =>
-  ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""))
+const Saved = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.form(rename) }),
+  },
+  (_props: {}, _services, ui, { action }) => ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""),
+)
 
 export const editor = Page.define({
   path: "/profile",
   actions: { rename },
   view: (page, ui) =>
-    ui.el("form", { method: "post" },
+    ui.el(
+      "form",
+      { method: "post" },
       ui.el("input", { name: "name", "aria-label": "Display name" }),
       ui.el("button", page.intent("rename"), "Save"),
       Saved(ui, {}),
@@ -333,21 +369,23 @@ import { Effect } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
 
 const edited = (form: HTMLFormElement) =>
-  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
-    .some((field) => field.value !== field.defaultValue)
+  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).some(
+    (field) => field.value !== field.defaultValue,
+  )
 
 const keepEdits = Page.ref<HTMLFormElement>()((form) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const nav = yield* Navigator
-    yield* nav.block((attempt) =>
-      edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")))
-  }))
+    yield* nav.block(
+      (attempt) => edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")),
+    )
+  }),
+)
 
 export const note = Page.define({
   path: "/notes/new",
   view: (_, ui) =>
-    ui.el("form", { method: "post", ref: keepEdits() },
-      ui.el("textarea", { name: "body", "aria-label": "Note" })),
+    ui.el("form", { method: "post", ref: keepEdits() }, ui.el("textarea", { name: "body", "aria-label": "Note" })),
 })
 ```
 
@@ -402,10 +440,12 @@ export const services = (request: Request) =>
 import { Config, Effect, Layer } from "effect"
 import { signedCookieSession } from "@adeptus/core/server"
 
-export const services = Layer.unwrap(Effect.gen(function*() {
-  const secret = yield* Config.Redacted("SESSION_SECRET") // at least 32 characters
-  return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
-}))
+export const services = Layer.unwrap(
+  Effect.gen(function* () {
+    const secret = yield* Config.Redacted("SESSION_SECRET") // at least 32 characters
+    return signedCookieSession({ name: "sid", secret, maxAge: "7 days" })
+  }),
+)
 ```
 
 ```ts
@@ -415,14 +455,19 @@ import { ServerActions, SignedSession } from "@adeptus/core/server"
 import { login } from "./app"
 import { checkPassword } from "./accounts.server"
 
-export default ServerActions.forPage(login, {
-  signIn: ({ input }) => Effect.gen(function*() {
-    const user = yield* checkPassword(input.email, input.password)
-    yield* Effect.orDie((yield* SignedSession).signIn(user.id))
-    return true
-  }),
-  signOut: () => Effect.as(Effect.orDie(Effect.flatMap(SignedSession, session => session.signOut)), true),
-}, { signIn: { redirect: "/" }, signOut: { redirect: "/login" } })
+export default ServerActions.forPage(
+  login,
+  {
+    signIn: ({ input }) =>
+      Effect.gen(function* () {
+        const user = yield* checkPassword(input.email, input.password)
+        yield* Effect.orDie((yield* SignedSession).signIn(user.id))
+        return true
+      }),
+    signOut: () => Effect.as(Effect.orDie(Effect.flatMap(SignedSession, (session) => session.signOut)), true),
+  },
+  { signIn: { redirect: "/" }, signOut: { redirect: "/login" } },
+)
 ```
 
 Guard private routes with `SignedSession`'s `identity`: a guard runs before a route's services and loaders, for documents and form actions alike. Query endpoints have no route, so authorize them as described in [Use Effect HTTP](#use-effect-http). Every form action keeps its same-origin check (`Origin`, `Sec-Fetch-Site` or `Referer`) whatever the session does.
@@ -485,17 +530,20 @@ Declare a component once at module scope. Each occurrence gets its own model, ev
 ```ts
 import { Page } from "@adeptus/core/web"
 
-const Counter = Page.component(
-  { state: () => 0 },
-  (_props, _services, { el, state }) =>
-    el("button", {
+const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) =>
+  el(
+    "button",
+    {
       type: "button",
-      on: { click: () => state.update(count => count + 1) },
-    }, state.value),
+      on: { click: () => state.update((count) => count + 1) },
+    },
+    state.value,
+  ),
 )
 
 const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
-  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})))
+  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})),
+)
 ```
 
 `state.value` is the snapshot for this draw. Return `state.set(0)` to replace it or `state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
@@ -509,19 +557,26 @@ Keep the initializer pure and deterministic. Server rendering and hydration init
 Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
 
 ```ts
-const MapPanel = Page.component({
-  state: () => Page.elementResource<HTMLCanvasElement>()(canvas =>
-    Effect.acquireRelease(
-      Effect.sync(() => mountMap(canvas)),
-      map => Effect.sync(() => map.destroy()),
-    )),
-}, (props: { city: string }, _, ui) => {
-  const scene = ui.state.value
-  return ui.el("section", {},
-    ui.el("canvas", { ref: scene.bind(map => map.select(props.city)) }),
-    ui.el("button", { type: "button", on: { click: () => scene.use(map => map.reset()) } }, "Reset"),
-  )
-})
+const MapPanel = Page.component(
+  {
+    state: () =>
+      Page.elementResource<HTMLCanvasElement>()((canvas) =>
+        Effect.acquireRelease(
+          Effect.sync(() => mountMap(canvas)),
+          (map) => Effect.sync(() => map.destroy()),
+        ),
+      ),
+  },
+  (props: { city: string }, _, ui) => {
+    const scene = ui.state.value
+    return ui.el(
+      "section",
+      {},
+      ui.el("canvas", { ref: scene.bind((map) => map.select(props.city)) }),
+      ui.el("button", { type: "button", on: { click: () => scene.use((map) => map.reset()) } }, "Reset"),
+    )
+  },
+)
 ```
 
 Acquisition runs on the client in the element's ref scope. An asynchronous acquisition receives the latest committed draw when ready. Later commits reuse the same object. `use` runs a synchronous command only while the resource is available. It drops early or late commands. Removing the element interrupts pending acquisition and closes the scope. [Orbit's map](../../examples/orbit/src/map.ts) shows a lazy import and keyed component lifetime.
@@ -542,9 +597,10 @@ With no CDN in front (`node dist/server/start.mjs`), the server can keep those p
 // src/app.server.ts
 export const options = {
   keepDocuments: { entries: 500 },
-  headers: (request: Request) => new URL(request.url).pathname.startsWith("/blog/")
-    ? { "cache-control": "public, s-maxage=60, stale-while-revalidate=600" }
-    : {},
+  headers: (request: Request) =>
+    new URL(request.url).pathname.startsWith("/blog/")
+      ? { "cache-control": "public, s-maxage=60, stale-while-revalidate=600" }
+      : {},
 }
 ```
 
@@ -559,13 +615,18 @@ const detail = Page.define({
   path: "/issues/:id",
   params: { id: Schema.String },
   query: ({ params }) => Route.query(IssueDetail, params),
-  errorStatus: error => error instanceof IssueNotFound ? 404 : undefined,
+  errorStatus: (error) => (error instanceof IssueNotFound ? 404 : undefined),
   commit: "immediate",
   screens: {
     loading: ({ params }, ui) => ui.el("p", {}, "Opening " + params.id),
-    error: ({ error }, ui) => ui.el("h1", {},
-      error._tag === "LoadFailed" && error.error instanceof IssueNotFound
-        ? "Issue not found" : "Unable to open issue"),
+    error: ({ error }, ui) =>
+      ui.el(
+        "h1",
+        {},
+        error._tag === "LoadFailed" && error.error instanceof IssueNotFound
+          ? "Issue not found"
+          : "Unable to open issue",
+      ),
   },
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
@@ -602,21 +663,21 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 
 ## Package entry points
 
-| Import path | What it provides |
-| --- | --- |
-| `@adeptus/core` | Route definitions, typed router services, queries and sessions. `Query.fromHttpApi` adapts a generated `HttpApi` client call to a query; `Query.withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
-| `@adeptus/core/web` | Page definitions, browser mounting, hydration and transitions |
-| `@adeptus/core/web/advanced` | The outlet, views and services for building a web adapter |
-| `@adeptus/core/server` | Server rendering, actions, the document shell and response headers |
-| `@adeptus/core/server/http` | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several |
-| `@adeptus/core/advanced` | The `Loads` port, the store over it and the cache, HTTP freshness policies and renderer services |
-| `@adeptus/core/cache` | The `Cache` port and the caches that implement it: `none`, `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)` |
-| `@adeptus/core/navigation` | Browser and in-memory navigation implementations |
-| `@adeptus/core/renderer` | The view renderer contract for implementing a renderer |
-| `@adeptus/core/renderer/template` | Template primitives and the default template renderer |
-| `@adeptus/core/node` | `serve` for a built app on Node, and `dispatch`, `requestOf` and `send` for a Node host of your own |
-| `@adeptus/core/worker` | `createWorker` for a built app on a Worker runtime |
-| `@adeptus/core/vite` | Vite dev, preview and Node middleware hosts for HTTP routes and documents |
+| Import path                       | What it provides                                                                                                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@adeptus/core`                   | Route definitions, typed router services, queries and sessions. `Query.fromHttpApi` adapts a generated `HttpApi` client call to a query; `Query.withFetchOptions` forwards cancellation and cache mode to FetchHttpClient |
+| `@adeptus/core/web`               | Page definitions, browser mounting, hydration and transitions                                                                                                                                                             |
+| `@adeptus/core/web/advanced`      | The outlet, views and services for building a web adapter                                                                                                                                                                 |
+| `@adeptus/core/server`            | Server rendering, actions, the document shell and response headers                                                                                                                                                        |
+| `@adeptus/core/server/http`       | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several                                            |
+| `@adeptus/core/advanced`          | The `Loads` port, the store over it and the cache, HTTP freshness policies and renderer services                                                                                                                          |
+| `@adeptus/core/cache`             | The `Cache` port and the caches that implement it: `none`, `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)`                                                                                                 |
+| `@adeptus/core/navigation`        | Browser and in-memory navigation implementations                                                                                                                                                                          |
+| `@adeptus/core/renderer`          | The view renderer contract for implementing a renderer                                                                                                                                                                    |
+| `@adeptus/core/renderer/template` | Template primitives and the default template renderer                                                                                                                                                                     |
+| `@adeptus/core/node`              | `serve` for a built app on Node, and `dispatch`, `requestOf` and `send` for a Node host of your own                                                                                                                       |
+| `@adeptus/core/worker`            | `createWorker` for a built app on a Worker runtime                                                                                                                                                                        |
+| `@adeptus/core/vite`              | Vite dev, preview and Node middleware hosts for HTTP routes and documents                                                                                                                                                 |
 
 `@adeptus/core/internal` is what the framework's own packages and generated entries share, such as the wire format of the server payload. It is not public API: it changes in any release and the API reference leaves it out.
 

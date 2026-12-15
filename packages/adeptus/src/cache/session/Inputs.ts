@@ -18,13 +18,17 @@ export interface Retention {
   readonly forgetsStored: boolean
 }
 
-export class SessionInputs extends /*#__PURE__*/ Context.Service<SessionInputs, {
-  readonly clock: Clock.Clock
-  /** What the consumers of the cache still show: what keeps an entry. */
-  readonly consumers: ReadonlySet<(key: string) => boolean>
-  readonly changed: PubSub.PubSub<string>
-  readonly batches: PubSub.PubSub<ExpiryBatch>
-  /** The loads in flight of this session: what keeps an entry from being collected. */
-  readonly loads: () => Pick<LoadSession, "loading" | "size">
-  readonly retention: Retention
-}>()("adeptus/cache/SessionInputs") {}
+export class SessionInputs
+  extends /*#__PURE__*/ Context.Service<
+    SessionInputs,
+    {
+      readonly clock: Clock.Clock
+      /** What the consumers of the cache still show: what keeps an entry. */
+      readonly consumers: ReadonlySet<(key: string) => boolean>
+      readonly changed: PubSub.PubSub<string>
+      readonly batches: PubSub.PubSub<ExpiryBatch>
+      /** The loads in flight of this session: what keeps an entry from being collected. */
+      readonly loads: () => Pick<LoadSession, "loading" | "size">
+      readonly retention: Retention
+    }
+  >()("adeptus/cache/SessionInputs") {}

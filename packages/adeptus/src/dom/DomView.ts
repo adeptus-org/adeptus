@@ -12,7 +12,15 @@ import type { ViewTools } from "../renderer/view/DomHost"
  */
 export { ViewRenderer } from "../renderer/view/DomHost"
 export type {
-  AnyFrameProps, AnyReadyProps, DomHost, ErrorViewProps, FrameProps, ReadyProps, ViewProps, ViewRendererShape, ViewTools,
+  AnyFrameProps,
+  AnyReadyProps,
+  DomHost,
+  ErrorViewProps,
+  FrameProps,
+  ReadyProps,
+  ViewProps,
+  ViewRendererShape,
+  ViewTools,
 } from "../renderer/view/DomHost"
 
 // A screen's views, drawn in a document --------------------------------------

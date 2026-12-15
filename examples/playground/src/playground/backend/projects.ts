@@ -26,18 +26,33 @@ export interface Stored {
 
 export const initialProjects = (): Array<Stored> => [
   {
-    id: "e5696d41-50d9-4ee1-8dfe-44c16eca044d", artwork: "atlas", title: "Atlas", discipline: "Editorial design", year: 2025,
-    summary: "A walking atlas with foldout maps, large type and color-coded routes to help readers find their way between neighborhoods.",
+    id: "e5696d41-50d9-4ee1-8dfe-44c16eca044d",
+    artwork: "atlas",
+    title: "Atlas",
+    discipline: "Editorial design",
+    year: 2025,
+    summary:
+      "A walking atlas with foldout maps, large type and color-coded routes to help readers find their way between neighborhoods.",
     favorite: false,
   },
   {
-    id: "732215c3-80d5-42c1-b515-10842e90b860", artwork: "orbita", title: "Orbit", discipline: "Visual identity", year: 2026,
-    summary: "A visual identity for a film series. Each screening adds a circle to a composition that evolves throughout the season.",
+    id: "732215c3-80d5-42c1-b515-10842e90b860",
+    artwork: "orbita",
+    title: "Orbit",
+    discipline: "Visual identity",
+    year: 2026,
+    summary:
+      "A visual identity for a film series. Each screening adds a circle to a composition that evolves throughout the season.",
     favorite: false,
   },
   {
-    id: "62f6c459-e617-40b8-8506-e77225feae2b", artwork: "prisma", title: "Prism", discipline: "Art direction", year: 2024,
-    summary: "A print series for a collection of glass objects. Folds and translucent layers recreate the way light moves through glass.",
+    id: "62f6c459-e617-40b8-8506-e77225feae2b",
+    artwork: "prisma",
+    title: "Prism",
+    discipline: "Art direction",
+    year: 2024,
+    summary:
+      "A print series for a collection of glass objects. Folds and translucent layers recreate the way light moves through glass.",
     favorite: false,
   },
 ]
@@ -54,7 +69,11 @@ const revisionOf = (project: Stored) => {
   return (hash >>> 0).toString(36)
 }
 
-const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
 
 export interface Catalog {
   read(): Array<Stored>
@@ -63,13 +82,18 @@ export interface Catalog {
 
 export function memoryCatalog(): Catalog {
   let projects = initialProjects()
-  return { read: () => projects, write: (updated) => { projects = updated } }
+  return {
+    read: () => projects,
+    write: (updated) => {
+      projects = updated
+    },
+  }
 }
 
 const send = (status: number, body: unknown) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } })
 
-const delay = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
+const delay = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 export async function projectsApi(request: Request, catalog: Catalog): Promise<Response> {
   const url = new URL(request.url)
@@ -80,8 +104,13 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
   if (url.pathname === "/api/projects" && request.method === "GET") {
     const query = plain(url.searchParams.get("q") ?? "")
     await delay(300)
-    return send(200, catalog.read().filter(project => plain(project.title).includes(query))
-      .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline })))
+    return send(
+      200,
+      catalog
+        .read()
+        .filter((project) => plain(project.title).includes(query))
+        .map(({ artwork, discipline, id, title }) => ({ id, artwork, title, discipline })),
+    )
   }
   const match = url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(favorite|title))?$/)
   if (!match) return send(404, { message: "Unknown route." })
@@ -91,7 +120,7 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
 
   if (!action && request.method === "GET") {
     await delay(950)
-    const project = catalog.read().find(candidate => candidate.id === id)
+    const project = catalog.read().find((candidate) => candidate.id === id)
     if (!project || fail === "destination") {
       return send(404, {
         presentation: "destination",
@@ -101,7 +130,10 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
       })
     }
     if (fail === "origin") {
-      return send(503, { presentation: "origin", message: `Couldn’t open ${project.title}. Check your connection and try again.` })
+      return send(503, {
+        presentation: "origin",
+        message: `Couldn’t open ${project.title}. Check your connection and try again.`,
+      })
     }
     const etag = `"${revisionOf(project)}"`
     const headers = { "cache-control": "private, no-cache", etag }
@@ -110,12 +142,13 @@ export async function projectsApi(request: Request, catalog: Catalog): Promise<R
       : Response.json(project, { headers })
   }
   if (!action || request.method !== "POST") return send(405, { message: "Method not allowed." })
-  const raw = await request.text() || "{}"
-  const body = action === "title" ? Schema.decodeUnknownOption(TitleBody)(raw) : Schema.decodeUnknownOption(FavoriteBody)(raw)
+  const raw = (await request.text()) || "{}"
+  const body =
+    action === "title" ? Schema.decodeUnknownOption(TitleBody)(raw) : Schema.decodeUnknownOption(FavoriteBody)(raw)
   if (Option.isNone(body)) return send(400, { message: "Invalid request body for this action." })
   await delay(700)
   const projects = catalog.read()
-  const project = projects.find(candidate => candidate.id === id)
+  const project = projects.find((candidate) => candidate.id === id)
   if (!project) return send(404, { message: "Project not found." })
   if (fail === "action") return send(500, { message: "The server rejected the change. We’ve undone it." })
   if (action === "favorite") {

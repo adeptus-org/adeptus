@@ -88,7 +88,11 @@ export {
   Source,
 } from "./core/router/screen/State"
 export type {
-  Drawing as RouterDrawing, FirstScreenHost as RouterFirstScreen, Navigator as RouterNavigator, Router as RouterService, RouterOptions,
+  Drawing as RouterDrawing,
+  FirstScreenHost as RouterFirstScreen,
+  Navigator as RouterNavigator,
+  Router as RouterService,
+  RouterOptions,
   ServiceClass as RouterClass,
 } from "./core/router/Router"
 export type { ActionRunOf, LayoutScreenOf, LayoutsOf } from "./core/router/screen/State"

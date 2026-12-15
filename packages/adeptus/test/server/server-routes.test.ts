@@ -13,10 +13,21 @@ const origin = "https://app.test"
 const shell = "<html><body><!--router-view--><!--router-tail--></body></html>"
 
 class Greeting extends Query.Service<Greeting>()("routes/Greeting", {
-  args: { name: Schema.String }, success: Schema.String, error: Schema.Never,
+  args: { name: Schema.String },
+  success: Schema.String,
+  error: Schema.Never,
 }) {}
-const greeting = Query.endpoint(Greeting, { path: "/_data/greeting", onTransportError: () => { throw new Error("offline") } })
-const sign = FormAction.define({ input: Schema.Struct({ name: Schema.String }), success: Schema.String, error: Schema.Never })
+const greeting = Query.endpoint(Greeting, {
+  path: "/_data/greeting",
+  onTransportError: () => {
+    throw new Error("offline")
+  },
+})
+const sign = FormAction.define({
+  input: Schema.Struct({ name: Schema.String }),
+  success: Schema.String,
+  error: Schema.Never,
+})
 const home = Route.define({
   id: "home",
   query: () => Route.query(Greeting, { name: "Ada" }),
@@ -50,13 +61,18 @@ it("serves documents, forms and queries as HttpRouter routes, beside the app's o
     const own = await handler(new Request(origin + "/health"))
     expect([await own.text(), own.headers.get("x-stamped")]).toEqual(["ok", "yes"])
 
-    const read = await handler(new Request(origin + "/_data/greeting?" + new URLSearchParams({ args: JSON.stringify({ name: "Lin" }) })))
+    const read = await handler(
+      new Request(origin + "/_data/greeting?" + new URLSearchParams({ args: JSON.stringify({ name: "Lin" }) })),
+    )
     expect([await read.json(), read.headers.get("x-stamped")]).toEqual(["Hello Lin", "yes"])
 
-    const submitted = await handler(new Request(origin + "/", {
-      method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
-      body: new URLSearchParams({ intent: "sign", name: "Ada" }),
-    }))
+    const submitted = await handler(
+      new Request(origin + "/", {
+        method: "POST",
+        headers: { origin, accept: "application/vnd.adeptus.action+json" },
+        body: new URLSearchParams({ intent: "sign", name: "Ada" }),
+      }),
+    )
     expect(await submitted.json()).toEqual({ _tag: "Success", value: "signed Ada" })
     expect(submitted.headers.get("x-stamped")).toBe("yes")
 

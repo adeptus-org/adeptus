@@ -36,8 +36,13 @@ it("interrupts at once for a signal already aborted, without running to its end"
   const controller = new AbortController()
   controller.abort()
   let ran = false
-  const exit = await handle(Effect.sleep("1 second").pipe(Effect.andThen(Effect.sync(() => (ran = true)))), controller.signal)()
-    .then(() => Exit.void, () => Exit.fail("cancelled"))
+  const exit = await handle(
+    Effect.sleep("1 second").pipe(Effect.andThen(Effect.sync(() => (ran = true)))),
+    controller.signal,
+  )().then(
+    () => Exit.void,
+    () => Exit.fail("cancelled"),
+  )
   expect(Exit.isFailure(exit)).toBe(true)
   expect(ran).toBe(false)
 })
@@ -50,47 +55,63 @@ import { layerMemory } from "../support/defaults"
 import { headless } from "../support/headless"
 
 it("stops the decision of a replaced navigation, and keeps its load going into the store", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    let loads = 0
-    let loadInterrupted = false
-    const started = yield* Deferred.make<void>()
-    const finish = yield* Deferred.make<void>()
-    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-    const slow = Route.define({
-      id: "slow",
-      key: () => "slow",
-      load: () =>
-        Effect.sync(() => loads++).pipe(
-          Effect.andThen(Deferred.succeed(started, undefined)),
-          Effect.andThen(Deferred.await(finish)),
-          Effect.as("slow"),
-          Effect.onInterrupt(() => Effect.sync(() => (loadInterrupted = true))),
-        ),
-      staleTime: "1 minute",
-    })
-    const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: home }, { path: "/slow", route: slow }, { path: "/other", route: other }]) })
-    yield* router.firstScreen
-    const first = yield* Effect.forkChild(Effect.exit(router.navigate("/slow")))
-    yield* Deferred.await(started)
-    yield* router.navigate("/other")
-    const replaced = yield* Fiber.join(first)
-    expect(Exit.isFailure(replaced) && replaced.cause.reasons[0]?._tag === "Fail" && replaced.cause.reasons[0].error._tag)
-      .toBe("NavigationAborted")
-    expect(loadInterrupted).toBe(false)
-    const changes = yield* router.store.changes
-    yield* Deferred.succeed(finish, undefined)
-    yield* Effect.repeat(PubSub.take(changes), { until: key => key === "slow" })
-    yield* router.navigate("/slow")
-    expect(loads).toBe(1)
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(Navigation.layerMemory("https://app.test/")))))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let loads = 0
+      let loadInterrupted = false
+      const started = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+      const slow = Route.define({
+        id: "slow",
+        key: () => "slow",
+        load: () =>
+          Effect.sync(() => loads++).pipe(
+            Effect.andThen(Deferred.succeed(started, undefined)),
+            Effect.andThen(Deferred.await(finish)),
+            Effect.as("slow"),
+            Effect.onInterrupt(() => Effect.sync(() => (loadInterrupted = true))),
+          ),
+        staleTime: "1 minute",
+      })
+      const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
+      const router = yield* Router.make({
+        routes: Route.tree([
+          { path: "/", route: home },
+          { path: "/slow", route: slow },
+          { path: "/other", route: other },
+        ]),
+      })
+      yield* router.firstScreen
+      const first = yield* Effect.forkChild(Effect.exit(router.navigate("/slow")))
+      yield* Deferred.await(started)
+      yield* router.navigate("/other")
+      const replaced = yield* Fiber.join(first)
+      expect(
+        Exit.isFailure(replaced) && replaced.cause.reasons[0]?._tag === "Fail" && replaced.cause.reasons[0].error._tag,
+      ).toBe("NavigationAborted")
+      expect(loadInterrupted).toBe(false)
+      const changes = yield* router.store.changes
+      yield* Deferred.succeed(finish, undefined)
+      yield* Effect.repeat(PubSub.take(changes), { until: (key) => key === "slow" })
+      yield* router.navigate("/slow")
+      expect(loads).toBe(1)
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(layerMemory, headless)),
+      Effect.provide(Navigation.layerMemory("https://app.test/")),
+    ),
+  ))
 
 // What reaches the browser is what happened.
 it("never starts an Effect whose signal was aborted before, not even a synchronous one", async () => {
   const controller = new AbortController()
   controller.abort()
   let ran = false
-  const rejected = await handle(Effect.sync(() => void (ran = true)), controller.signal)().catch((error) => error)
+  const rejected = await handle(
+    Effect.sync(() => void (ran = true)),
+    controller.signal,
+  )().catch((error) => error)
   expect(rejected.name).toBe("AbortError")
   expect(ran).toBe(false)
 })

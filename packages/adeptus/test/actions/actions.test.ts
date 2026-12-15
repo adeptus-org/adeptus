@@ -32,7 +32,7 @@ function fixture() {
         input: Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) }),
         optimistic: ({ data, input }) => `${data}${input.text}`,
         run: ({ input, params }) =>
-          Effect.gen(function*() {
+          Effect.gen(function* () {
             yield* Effect.sleep(input.text === "slow" ? "30 millis" : "10 millis")
             if (refuse.has(input.text)) return yield* new Refused({ message: `no ${input.text}` })
             server.set(params.n, `${server.get(params.n)}${input.text}`)
@@ -52,7 +52,15 @@ function fixture() {
     tags: () => [notesTag],
     staleTime: "1 hour",
   })
-  return { server, loads, refuse, routes: Route.tree([{ path: "/", route: list }, { path: "/notes/:n", route: note }]) }
+  return {
+    server,
+    loads,
+    refuse,
+    routes: Route.tree([
+      { path: "/", route: list },
+      { path: "/notes/:n", route: note },
+    ]),
+  }
 }
 
 type F = ReturnType<typeof fixture>
@@ -60,7 +68,7 @@ type R = RoutesOfTree<F["routes"]>
 
 const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<string>) => Effect.Effect<A, unknown>) => {
   const f = fixture()
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     // Time is the test's, not the machine's: a fiber moves the TestClock a millisecond
     // a turn, so every sleep (an action's, a loader's, the test's own) ends in the order
     // its durations say, however busy the machine is.
@@ -72,7 +80,11 @@ const run = <A>(body: (router: RouterService<R>, f: F, entries: () => Array<stri
     yield* Effect.sleep("10 millis")
     return yield* body(router, f, memory.entries)
   })
-  const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless), Layer.provideMerge(TestClock.layer()))
+  const services = storeLayer.pipe(
+    Layer.provideMerge(KeyValueStore.layerMemory),
+    Layer.merge(headless),
+    Layer.provideMerge(TestClock.layer()),
+  )
   return Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
 }
 
@@ -89,7 +101,7 @@ const shown = (router: RouterService<R>) => {
 describe("actions", () => {
   it("run without moving the URL or the history, shown at once and kept when made", () =>
     run((router, f, entries) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.navigate("/notes/1")
         const fiber = yield* Effect.forkChild(router.submit("/notes/1", form({ intent: "append", text: "+a" })))
         yield* Effect.sleep("2 millis")
@@ -101,11 +113,12 @@ describe("actions", () => {
         expect(f.server.get(1)).toBe("one+a")
         expect(router.snapshot().actions["/notes/1#append"]?.status).toBe("done")
         expect(entries()).toEqual(["/", "/notes/1"])
-      })))
+      }),
+    ))
 
   it("a refused change is taken back, with the action's typed error", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.navigate("/notes/1")
         f.refuse.add("+x")
         const exit = yield* Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "+x" })))
@@ -114,26 +127,32 @@ describe("actions", () => {
         const failed = router.snapshot().actions["/notes/1#append"]
         expect(failed?.status).toBe("error")
         expect(failed?.error?._tag === "ActionFailed" && failed.error.error).toBeInstanceOf(Refused)
-      })))
+      }),
+    ))
 
   it("taking back one change leaves another made meanwhile", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.navigate("/notes/1")
         f.refuse.add("slow")
-        const failing = yield* Effect.forkChild(Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "slow" }))))
-        const passing = yield* Effect.forkChild(Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "+b" }))))
+        const failing = yield* Effect.forkChild(
+          Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "slow" }))),
+        )
+        const passing = yield* Effect.forkChild(
+          Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "+b" }))),
+        )
         yield* Effect.sleep("6 millis")
         expect(shown(router)).toBe("oneslow+b")
         yield* Effect.sleep("60 millis")
         expect(shown(router)).toBe("one+b")
         yield* Fiber.join(failing)
         yield* Fiber.join(passing)
-      })))
+      }),
+    ))
 
   it("what an action names goes old: the list loads again before it is drawn", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const listLoads = () => f.loads.filter((label) => label === "list").length
         expect(listLoads()).toBe(1)
         yield* router.navigate("/notes/1")
@@ -141,15 +160,17 @@ describe("actions", () => {
         yield* router.navigate("/")
         expect(listLoads()).toBe(2)
         expect(shown(router)).toEqual(["one+c"])
-      })))
+      }),
+    ))
 
   it("fields that do not fit the input schema never reach the server", () =>
     run((router, f) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         yield* router.navigate("/notes/1")
         const exit = yield* Effect.exit(router.submit("/notes/1", form({ intent: "append", text: "" })))
         expect(exit._tag).toBe("Failure")
         expect(router.snapshot().actions["/notes/1#append"]?.error?._tag).toBe("InvalidActionInput")
         expect(f.server.get(1)).toBe("one")
-      })))
+      }),
+    ))
 })

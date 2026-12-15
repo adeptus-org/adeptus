@@ -8,7 +8,19 @@
  */
 
 import { argumentCodec } from "./Arguments"
-import { Boolean as Bool, Context, Duration, Effect, Fiber, FiberSet, Layer, Match, Option, Schema, Tracer } from "effect"
+import {
+  Boolean as Bool,
+  Context,
+  Duration,
+  Effect,
+  Fiber,
+  FiberSet,
+  Layer,
+  Match,
+  Option,
+  Schema,
+  Tracer,
+} from "effect"
 import { Scope } from "effect"
 import { constTrue } from "effect/Function"
 import { entryKey, keyOf, tagOf } from "./Key"
@@ -19,7 +31,20 @@ export { fromHttpApi, withFetchOptions } from "./HttpClient"
 import { withGroups, type QueryTag } from "./Tag"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { ArgsSchema, Defined, Definition, Fetch, Fetcher, NoServices, Placeholder, Query } from "./Types"
-export type { Any, ArgsSchema, Defined, Definition, Fetch, Fetcher, Metadata, NoServices, Placeholder, PlaceholderPeek, Query, Source } from "./Types"
+export type {
+  Any,
+  ArgsSchema,
+  Defined,
+  Definition,
+  Fetch,
+  Fetcher,
+  Metadata,
+  NoServices,
+  Placeholder,
+  PlaceholderPeek,
+  Query,
+  Source,
+} from "./Types"
 import { QueryLayerClosed } from "../errors"
 import { fromPorts } from "../store/Store"
 import { Cache } from "../cache/CachePort"
@@ -69,7 +94,11 @@ interface Options<Args, Success extends NoServices, Error> {
 }
 
 /** A query's definition, from its options: what every reader of it goes by. */
-const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoServices>>, Success extends NoServices, Error extends NoServices>(
+const definitionOf = <
+  Args extends NoServices | Readonly<Record<PropertyKey, NoServices>>,
+  Success extends NoServices,
+  Error extends NoServices,
+>(
   name: string,
   options: Options<Args, Success, Error>,
 ): Definition<ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
@@ -83,7 +112,9 @@ const definitionOf = <Args extends NoServices | Readonly<Record<PropertyKey, NoS
     success: options.success,
     error: options.error ?? Schema.Never,
     staleMillis: Option.match(staleTime, { onNone: () => 0, onSome: (time) => Duration.toMillis(time) }),
-    freshness: options.freshness ?? Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
+    freshness:
+      options.freshness ??
+      Option.match(staleTime, { onNone: (): FreshnessMode => "http", onSome: (): FreshnessMode => "staleTime" }),
     whenStale: options.whenStale ?? "draw",
     tags,
     ...(options.placeholder !== undefined ? { placeholder: options.placeholder } : {}),
@@ -101,21 +132,25 @@ const operations = <Args, A, E, Acquire, Run>(
   success: definition.success,
   error: definition.error,
   fetcher,
-  get: Effect.fnUntraced(function*(value: Args) {
+  get: Effect.fnUntraced(function* (value: Args) {
     const fetch = yield* fetcher
     const got = yield* readEntry(definition, value, fetch, { force: false, owner, accepts: fresh })
     // Held past its time (or from the storage): a screen draws it and loads behind
     // it, but `get` answers what is fresh, so it waits for that load.
     return yield* Bool.match(fresh(got.source), {
       onTrue: () => Effect.succeed(got.data),
-      onFalse: () => Effect.map(readEntry(definition, value, fetch, { force: true, owner, accepts: constTrue }), (again) => again.data),
+      onFalse: () =>
+        Effect.map(
+          readEntry(definition, value, fetch, { force: true, owner, accepts: constTrue }),
+          (again) => again.data,
+        ),
     })
   }),
-  invalidate: Effect.fnUntraced(function*(value: Args) {
+  invalidate: Effect.fnUntraced(function* (value: Args) {
     const key = yield* entryKey(definition, value)
     yield* (yield* fromPorts).expire([key])
   }),
-  invalidateAll: Effect.flatMap(fromPorts, store => store.expire([tagOf(definition.name)])),
+  invalidateAll: Effect.flatMap(fromPorts, (store) => store.expire([tagOf(definition.name)])),
   keyOfEffect: (value: Args) => entryKey(definition, value),
   keyOf: (value: Args) => keyOf(definition, value),
 })
@@ -206,86 +241,93 @@ export const define = <
  * @since 0.1.0
  * @category Data
  */
-export const Service = <Self>() =>
-<
-  const Name extends string,
-  const Args extends NoServices | Readonly<Record<PropertyKey, NoServices>> = {},
-  Success extends NoServices = never,
-  Error extends NoServices = typeof Schema.Never,
->(
-  name: Name,
-  options: Options<Args, Success, Error>,
-): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
-  const definition = definitionOf(name, options)
-  type ArgsType = ArgsSchema<Args>["Type"]
-  type Bound = Fetcher<ArgsType, Success["Type"], Error["Type"], Cache | Loads | Scope.Scope>
-  const Base = Context.Service<Self, Bound>()(name)
-  // Its fetcher is its Layer's, which awaits the fetches under way before it releases
-  // what it acquired: a read lends nothing.
-  const ops = operations(definition, Effect.service(Base), fromLayer)
-  class QueryClass extends Base {
-    static readonly definition = definition
-    static readonly args = definition.args
-    static readonly success = definition.success
-    static readonly error = definition.error
-    static toLayer<R, LE, LR>(
-      build: Fetcher<ArgsType, Success["Type"], Error["Type"], R> | Effect.Effect<Fetcher<ArgsType, Success["Type"], Error["Type"], R>, LE, LR>,
-    ) {
-      return Layer.effect(
-        Base,
-        Effect.gen(function*() {
-          // The services the fetcher needs, captured as the Layer is built.
-          // Without the Scope and the span of the Layer's build: a fetch runs in its
-          // caller's.
-          const captured = Context.omit(Tracer.ParentSpan)(Context.omit(Scope.Scope)(yield* Effect.context<Exclude<R, Cache | Loads>>()))
-          // A fetcher, or an Effect that builds one once.
-          const made = yield* Match.value(build).pipe(
-            Match.when(Effect.isEffect, (building) => building),
-            Match.orElse((fetcher) => Effect.succeed(fetcher)),
-          )
-          // The fetches of this Layer's fetcher, held after what it acquired so that
-          // they close first: a Layer that closes interrupts and awaits those in
-          // flight before it releases what they use. A reader that leaves while the
-          // Layer lives does not: the store's load goes on for the others. A fetcher
-          // used once its Layer has closed is a defect of the app's: it would run over
-          // what was released.
-          const running = yield* FiberSet.make<unknown, unknown>()
-          return (args: ArgsType, fetch: Fetch) => {
-            // A fetch runs with the services of the fiber that runs it before those
-            // captured: a branch that gives its own (a region, a language) is read as
-            // the branch says. What the fetcher took as it was built stays its own.
-            const fetching = Effect.gen(function*() {
-              // Resolve the read's own cache, loads and scope before merging in application services.
-              const cache = yield* Cache
-              const loads = yield* Loads
-              const scope = yield* Scope.Scope
-              return yield* made(args, fetch).pipe(
-                Effect.provide(Context.make(Cache, cache).pipe(Context.add(Loads, loads))),
-                Scope.provide(scope),
-                inFetchSpan,
-                Effect.updateContext((own: Context.Context<never>) => Context.merge(captured, own)),
-              )
-            })
-            return Effect.suspend(() =>
-              Match.value(running.state).pipe(
-                Match.tag("Open", () =>
-                  Effect.flatMap(FiberSet.run(running, fetching), (fiber) =>
-                    Effect.onInterrupt(Fiber.join(fiber), () => Fiber.interrupt(fiber)))),
-                Match.tag("Closed", () => Effect.die(new QueryLayerClosed({ query: name }))),
-                Match.exhaustive,
-              )
+export const Service =
+  <Self>() =>
+  <
+    const Name extends string,
+    const Args extends NoServices | Readonly<Record<PropertyKey, NoServices>> = {},
+    Success extends NoServices = never,
+    Error extends NoServices = typeof Schema.Never,
+  >(
+    name: Name,
+    options: Options<Args, Success, Error>,
+  ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
+    const definition = definitionOf(name, options)
+    type ArgsType = ArgsSchema<Args>["Type"]
+    type Bound = Fetcher<ArgsType, Success["Type"], Error["Type"], Cache | Loads | Scope.Scope>
+    const Base = Context.Service<Self, Bound>()(name)
+    // Its fetcher is its Layer's, which awaits the fetches under way before it releases
+    // what it acquired: a read lends nothing.
+    const ops = operations(definition, Effect.service(Base), fromLayer)
+    class QueryClass extends Base {
+      static readonly definition = definition
+      static readonly args = definition.args
+      static readonly success = definition.success
+      static readonly error = definition.error
+      static toLayer<R, LE, LR>(
+        build:
+          | Fetcher<ArgsType, Success["Type"], Error["Type"], R>
+          | Effect.Effect<Fetcher<ArgsType, Success["Type"], Error["Type"], R>, LE, LR>,
+      ) {
+        return Layer.effect(
+          Base,
+          Effect.gen(function* () {
+            // The services the fetcher needs, captured as the Layer is built.
+            // Without the Scope and the span of the Layer's build: a fetch runs in its
+            // caller's.
+            const captured = Context.omit(Tracer.ParentSpan)(
+              Context.omit(Scope.Scope)(yield* Effect.context<Exclude<R, Cache | Loads>>()),
             )
-          }
-        }),
-      )
+            // A fetcher, or an Effect that builds one once.
+            const made = yield* Match.value(build).pipe(
+              Match.when(Effect.isEffect, (building) => building),
+              Match.orElse((fetcher) => Effect.succeed(fetcher)),
+            )
+            // The fetches of this Layer's fetcher, held after what it acquired so that
+            // they close first: a Layer that closes interrupts and awaits those in
+            // flight before it releases what they use. A reader that leaves while the
+            // Layer lives does not: the store's load goes on for the others. A fetcher
+            // used once its Layer has closed is a defect of the app's: it would run over
+            // what was released.
+            const running = yield* FiberSet.make<unknown, unknown>()
+            return (args: ArgsType, fetch: Fetch) => {
+              // A fetch runs with the services of the fiber that runs it before those
+              // captured: a branch that gives its own (a region, a language) is read as
+              // the branch says. What the fetcher took as it was built stays its own.
+              const fetching = Effect.gen(function* () {
+                // Resolve the read's own cache, loads and scope before merging in application services.
+                const cache = yield* Cache
+                const loads = yield* Loads
+                const scope = yield* Scope.Scope
+                return yield* made(args, fetch).pipe(
+                  Effect.provide(Context.make(Cache, cache).pipe(Context.add(Loads, loads))),
+                  Scope.provide(scope),
+                  inFetchSpan,
+                  Effect.updateContext((own: Context.Context<never>) => Context.merge(captured, own)),
+                )
+              })
+              return Effect.suspend(() =>
+                Match.value(running.state).pipe(
+                  Match.tag("Open", () =>
+                    Effect.flatMap(FiberSet.run(running, fetching), (fiber) =>
+                      Effect.onInterrupt(Fiber.join(fiber), () => Fiber.interrupt(fiber)),
+                    ),
+                  ),
+                  Match.tag("Closed", () => Effect.die(new QueryLayerClosed({ query: name }))),
+                  Match.exhaustive,
+                ),
+              )
+            }
+          }),
+        )
+      }
+      static readonly fetcher = ops.fetcher
+      static readonly get = ops.get
+      static readonly invalidate = ops.invalidate
+      static readonly invalidateAll = ops.invalidateAll
+      static readonly keyOfEffect = ops.keyOfEffect
+      static readonly keyOf = ops.keyOf
     }
-    static readonly fetcher = ops.fetcher
-    static readonly get = ops.get
-    static readonly invalidate = ops.invalidate
-    static readonly invalidateAll = ops.invalidateAll
-    static readonly keyOfEffect = ops.keyOfEffect
-    static readonly keyOf = ops.keyOf
+    // The class made from the definition, typed by it.
+    return QueryClass
   }
-  // The class made from the definition, typed by it.
-  return QueryClass
-}

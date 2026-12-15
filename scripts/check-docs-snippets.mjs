@@ -13,7 +13,11 @@ import { runnerImport } from "vite-plus"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const docs = join(root, "examples/docs")
-const { module } = await runnerImport(join(docs, "src/articles.ts"), { configFile: false, root: docs, logLevel: "error" })
+const { module } = await runnerImport(join(docs, "src/articles.ts"), {
+  configFile: false,
+  root: docs,
+  logLevel: "error",
+})
 
 /** A path of the reader's project, written as the snippet's file name. */
 const wholeFile = /^(?:src|test)\/[\w./-]+\.ts$|^vite\.config\.ts$/
@@ -90,16 +94,27 @@ try {
     process.execPath,
     [
       join(root, "node_modules/typescript/bin/tsc"),
-      "--ignoreConfig", "--noEmit", "--strict", "--skipLibCheck",
-      "--module", "preserve", "--target", "esnext", "--lib", "esnext,dom,dom.iterable",
-      "--types", "node,vite/client",
+      "--ignoreConfig",
+      "--noEmit",
+      "--strict",
+      "--skipLibCheck",
+      "--module",
+      "preserve",
+      "--target",
+      "esnext",
+      "--lib",
+      "esnext,dom,dom.iterable",
+      "--types",
+      "node,vite/client",
       ...modules,
     ],
     { stdio: "inherit", cwd: root },
   )
   if (compile.status !== 0) {
     process.exitCode = 1
-    console.error("Fix the snippets above. Each folder is named <project>/<article>, after the state an article leaves.")
+    console.error(
+      "Fix the snippets above. Each folder is named <project>/<article>, after the state an article leaves.",
+    )
   } else {
     console.log(`Compiled ${modules.length} files in ${states.length} article states, ${excerpts} of them excerpts`)
   }

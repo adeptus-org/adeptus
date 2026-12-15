@@ -17,18 +17,23 @@ it("maps a server entry's stack trace to its source in development", async ({ on
   await mkdir(join(root, "src"))
   await writeFile(join(root, "index.html"), "<main><!--router-view--></main><!--router-tail-->")
   // Types and imports that the transform removes or rewrites shift the generated lines.
-  await writeFile(join(root, "src/entry.server.ts"), [
-    'import type { IncomingMessage } from "node:http"',
-    'import { join } from "node:path"',
-    "type Unused = IncomingMessage",
-    "interface Shape { readonly name: string }",
-    "const shape: Shape = { name: join(\"a\", \"b\") }",
-    "export function render(): Response {",
-    "  throw new Error(\"broken \" + shape.name)",
-    "}",
-    "",
-  ].join("\n"))
-  await writeFile(join(root, "probe.mjs"), `
+  await writeFile(
+    join(root, "src/entry.server.ts"),
+    [
+      'import type { IncomingMessage } from "node:http"',
+      'import { join } from "node:path"',
+      "type Unused = IncomingMessage",
+      "interface Shape { readonly name: string }",
+      'const shape: Shape = { name: join("a", "b") }',
+      "export function render(): Response {",
+      '  throw new Error("broken " + shape.name)',
+      "}",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    join(root, "probe.mjs"),
+    `
     import { createServer } from ${JSON.stringify(vite)}
     import { routerPlugin } from ${JSON.stringify(plugin)}
     const server = await createServer({
@@ -39,7 +44,11 @@ it("maps a server entry's stack trace to its source in development", async ({ on
     const module = await server.ssrLoadModule("/src/entry.server.ts")
     try { module.render() } catch (error) { console.log(error.stack) }
     await server.close()
-  `)
-  const run = spawnSync(process.execPath, [join(root, "probe.mjs")], { encoding: "utf8", cwd: fileURLToPath(new URL("../..", import.meta.url)) })
+  `,
+  )
+  const run = spawnSync(process.execPath, [join(root, "probe.mjs")], {
+    encoding: "utf8",
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+  })
   expect(run.stdout, run.stderr).toMatch(/entry\.server\.ts:7:9/)
 })

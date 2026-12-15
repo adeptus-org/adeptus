@@ -37,14 +37,16 @@ const destinations: ReadonlyArray<readonly [HrefInput<Destination>, string]> = [
 ]
 
 it("forwards a union of complete link arguments to the selected route's codecs", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    for (const [input, href] of destinations) {
-      expect(tree.href(...input)).toBe(href)
-      expect(addressOf<Destination>(input)).toBe(href)
-      expect(app.hrefResult(...input)).toEqual(Result.succeed(href))
-      expect(yield* app.link(...input)).toBe(href)
-    }
-  })))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      for (const [input, href] of destinations) {
+        expect(tree.href(...input)).toBe(href)
+        expect(addressOf<Destination>(input)).toBe(href)
+        expect(app.hrefResult(...input)).toEqual(Result.succeed(href))
+        expect(yield* app.link(...input)).toBe(href)
+      }
+    }),
+  ))
 
 /** Checked by tsc. A route selected at runtime has to travel with its arguments. */
 export function checkHrefCorrelation(
@@ -96,18 +98,21 @@ it("accepts un-narrowed destinations when their arguments are valid for every ro
     load: () => Effect.void,
   })
   const links = Route.tree([
-    { path: "/", route: home }, { path: "/about", route: about },
-    { path: "/view/:projectId", route: project }, { path: "/edit/:projectId", route: edit },
+    { path: "/", route: home },
+    { path: "/about", route: about },
+    { path: "/view/:projectId", route: project },
+    { path: "/edit/:projectId", route: edit },
     { path: "/users/:userId", route: user },
   ])
 
   for (const first of [true, false]) {
     expect(links.href(first ? home : about)).toBe(first ? "/" : "/about")
-    expect(links.href(first ? project : edit, { projectId: "p" }, { search: { page: 1 } }))
-      .toBe(first ? "/view/p?page=1" : "/edit/p?page=1")
+    expect(links.href(first ? project : edit, { projectId: "p" }, { search: { page: 1 } })).toBe(
+      first ? "/view/p?page=1" : "/edit/p?page=1",
+    )
     const destination = first
-      ? [project, { projectId: "p" }] as const
-      : [user, { userId: 7 }, { search: { tab: "notes" } }] as const
+      ? ([project, { projectId: "p" }] as const)
+      : ([user, { userId: 7 }, { search: { tab: "notes" } }] as const)
     expect(links.href(...destination)).toBe(first ? "/view/p" : "/users/7?tab=notes")
   }
 })

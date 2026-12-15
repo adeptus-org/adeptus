@@ -24,27 +24,32 @@ type Told = Parameters<Operations.Operations["settle"]>[1]
 
 /** The real operations, with every outcome they settle or abort recorded. */
 const recorded = (told: Queue.Queue<Told>) =>
-  Layer.effect(NavigationOperations, Effect.map(Operations.make(), (real) => ({
-    ...real,
-    settle: (info: Parameters<typeof real.settle>[0], outcome: Told) =>
-      Effect.andThen(Queue.offer(told, outcome), real.settle(info, outcome)),
-    abortAttempt: (info: Parameters<typeof real.abortAttempt>[0], href: string) =>
-      Effect.andThen(Queue.offer(told, Result.fail(new NavigationAborted({ href }))), real.abortAttempt(info, href)),
-  })))
+  Layer.effect(
+    NavigationOperations,
+    Effect.map(Operations.make(), (real) => ({
+      ...real,
+      settle: (info: Parameters<typeof real.settle>[0], outcome: Told) =>
+        Effect.andThen(Queue.offer(told, outcome), real.settle(info, outcome)),
+      abortAttempt: (info: Parameters<typeof real.abortAttempt>[0], href: string) =>
+        Effect.andThen(Queue.offer(told, Result.fail(new NavigationAborted({ href }))), real.abortAttempt(info, href)),
+    })),
+  )
 
 /** The redirect piece over a memory history, its addresses those under `/app`. */
 const redirecting = (told: Queue.Queue<Told>) =>
   Redirects.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(Moves.layer, Underway.layer)),
-    Layer.provideMerge(Layer.mergeAll(
-      recorded(told),
-      Config.layer({
-        routes: [],
-        initialUrl,
-        claims: (url) => url.pathname.startsWith("/app"),
-        server: Option.none(),
-      }),
-    )),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        recorded(told),
+        Config.layer({
+          routes: [],
+          initialUrl,
+          claims: (url) => url.pathname.startsWith("/app"),
+          server: Option.none(),
+        }),
+      ),
+    ),
     Layer.provideMerge(layerMemory(initialUrl.href)),
   )
 
@@ -60,50 +65,74 @@ const request = (path: string, initial = false): NavigationRequest => ({
 })
 
 /** Carries a redirect out as a history with nothing better does: the navigation anew. */
-const again = (decided: Decision) => decided._tag === "Redirect" ? decided.again : Effect.die("expected a redirect")
+const again = (decided: Decision) => (decided._tag === "Redirect" ? decided.again : Effect.die("expected a redirect"))
 
 const run = <A, E>(body: (told: Queue.Queue<Told>) => Effect.Effect<A, E, Redirecting | NavigationsUnderway>) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-    const told = yield* Queue.unbounded<Told>()
-    return yield* body(told).pipe(Effect.provide(redirecting(told)))
-  })))
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const told = yield* Queue.unbounded<Told>()
+        return yield* body(told).pipe(Effect.provide(redirecting(told)))
+      }),
+    ),
+  )
 
 it("remembers where a guard led the document's first screen", () =>
-  run(() => Effect.gen(function*() {
-    const { follow: redirect, firstRedirect } = yield* Redirecting
-    const { nextNavigation } = yield* NavigationsUnderway
-    const decided = yield* redirect(request("/account", true), nextNavigation(), 1, { to: new URL("/app/login", initialUrl), status: 302 })
-    // It says where, and carries nothing out by itself.
-    expect(decided).toMatchObject({ _tag: "Redirect", to: new URL("/app/login", initialUrl), info: { redirects: 1 } })
-    expect(firstRedirect()).toEqual(Option.some({ href: "/app/login", status: 302 }))
-  })))
+  run(() =>
+    Effect.gen(function* () {
+      const { follow: redirect, firstRedirect } = yield* Redirecting
+      const { nextNavigation } = yield* NavigationsUnderway
+      const decided = yield* redirect(request("/account", true), nextNavigation(), 1, {
+        to: new URL("/app/login", initialUrl),
+        status: 302,
+      })
+      // It says where, and carries nothing out by itself.
+      expect(decided).toMatchObject({ _tag: "Redirect", to: new URL("/app/login", initialUrl), info: { redirects: 1 } })
+      expect(firstRedirect()).toEqual(Option.some({ href: "/app/login", status: 302 }))
+    }),
+  ))
 
 it("does not take a later redirect for the first screen's", () =>
-  run(() => Effect.gen(function*() {
-    const { follow: redirect, firstRedirect } = yield* Redirecting
-    const { nextNavigation } = yield* NavigationsUnderway
-    yield* redirect(request("/account"), nextNavigation(), 1, { to: new URL("/app/login", initialUrl), status: 302 })
-    expect(firstRedirect()).toEqual(Option.none())
-  })))
+  run(() =>
+    Effect.gen(function* () {
+      const { follow: redirect, firstRedirect } = yield* Redirecting
+      const { nextNavigation } = yield* NavigationsUnderway
+      yield* redirect(request("/account"), nextNavigation(), 1, { to: new URL("/app/login", initialUrl), status: 302 })
+      expect(firstRedirect()).toEqual(Option.none())
+    }),
+  ))
 
 it("tells a redirect away from the router's addresses as a document load", () =>
-  run((told) => Effect.gen(function*() {
-    const { follow: redirect } = yield* Redirecting
-    const { nextNavigation } = yield* NavigationsUnderway
-    const decided = yield* redirect(request("/account"), nextNavigation(), 1, { to: new URL("https://other.test/sign-in"), status: 302 })
-    yield* again(decided)
-    const outcome = yield* Queue.take(told)
-    expect(Result.isSuccess(outcome) && outcome.success).toEqual({ _tag: "DocumentLoad", href: "/sign-in" })
-  })))
+  run((told) =>
+    Effect.gen(function* () {
+      const { follow: redirect } = yield* Redirecting
+      const { nextNavigation } = yield* NavigationsUnderway
+      const decided = yield* redirect(request("/account"), nextNavigation(), 1, {
+        to: new URL("https://other.test/sign-in"),
+        status: 302,
+      })
+      yield* again(decided)
+      const outcome = yield* Queue.take(told)
+      expect(Result.isSuccess(outcome) && outcome.success).toEqual({ _tag: "DocumentLoad", href: "/sign-in" })
+    }),
+  ))
 
 it("aborts the redirect of a navigation a newer one has overtaken", () =>
-  run((told) => Effect.gen(function*() {
-    const { follow: redirect } = yield* Redirecting
-    const { nextNavigation } = yield* NavigationsUnderway
-    const overtaken = nextNavigation()
-    nextNavigation()
-    const decided = yield* redirect(request("/account"), overtaken, 1, { to: new URL("/app/login", initialUrl), status: 302 })
-    yield* again(decided)
-    const outcome = yield* Queue.take(told)
-    expect(Result.isFailure(outcome) && outcome.failure).toMatchObject({ _tag: "NavigationAborted", href: "/app/login" })
-  })))
+  run((told) =>
+    Effect.gen(function* () {
+      const { follow: redirect } = yield* Redirecting
+      const { nextNavigation } = yield* NavigationsUnderway
+      const overtaken = nextNavigation()
+      nextNavigation()
+      const decided = yield* redirect(request("/account"), overtaken, 1, {
+        to: new URL("/app/login", initialUrl),
+        status: 302,
+      })
+      yield* again(decided)
+      const outcome = yield* Queue.take(told)
+      expect(Result.isFailure(outcome) && outcome.failure).toMatchObject({
+        _tag: "NavigationAborted",
+        href: "/app/login",
+      })
+    }),
+  ))

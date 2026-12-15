@@ -13,7 +13,9 @@ import { routerOf } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
 const href = "https://app.test/"
-const shell = DocumentShell.layer('<html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>')
+const shell = DocumentShell.layer(
+  '<html><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>',
+)
 const t0 = 1_800_000_000_000
 const reusable = "public, max-age=60"
 
@@ -22,22 +24,29 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-describe.each([["none", Cache.none], ["memory", Cache.memory]] as const)("SSR with Cache.%s", (_, cache) => {
+describe.each([
+  ["none", Cache.none],
+  ["memory", Cache.memory],
+] as const)("SSR with Cache.%s", (_, cache) => {
   const render = async (policy: string, upstreamAge: number) => {
     vi.useFakeTimers({ toFake: ["Date"], now: t0 })
     let reads = 0
     const stock = Query.define("handoff/stock", {
       success: Schema.Number,
       whenStale: "wait",
-      fetch: (_, { respond }) => Effect.sync(() => {
-        respond(new Headers({ "cache-control": "max-age=8, must-revalidate", age: String(upstreamAge) }))
-        return ++reads
-      }),
+      fetch: (_, { respond }) =>
+        Effect.sync(() => {
+          respond(new Headers({ "cache-control": "max-age=8, must-revalidate", age: String(upstreamAge) }))
+          return ++reads
+        }),
     })
     const page = Route.define({ id: "stock", query: () => Route.query(stock, {}) })
     const away = Route.define({ id: "away" })
     const app = WebRouter.define({
-      router: routerOf([{ path: "/", route: page }, { path: "/away", route: away }]),
+      router: routerOf([
+        { path: "/", route: page },
+        { path: "/away", route: away },
+      ]),
       pages: {
         stock: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
         away: { views: { ready: Page.template(away, (_, ui) => ui.el("p", {}, "away")) } },
@@ -71,20 +80,23 @@ describe.each([["none", Cache.none], ["memory", Cache.memory]] as const)("SSR wi
   it.each([
     { age: 0, readsOnReturn: 1 },
     { age: 7000, readsOnReturn: 2 },
-  ])("uses only the remaining lifetime on a return navigation (document age $age ms)", async ({ age, readsOnReturn }) => {
-    const { mount, reads } = await render(reusable, 0)
-    const router = await mount(age, Cache.memory)
-    try {
-      expect(reads()).toBe(1)
-      await router.navigate("/away")
-      vi.setSystemTime(t0 + age + 2000)
-      await router.navigate("/")
-      expect(reads()).toBe(readsOnReturn)
-      await expect.poll(() => document.querySelector("#host p")?.textContent).toBe(String(readsOnReturn))
-    } finally {
-      await router.dispose()
-    }
-  })
+  ])(
+    "uses only the remaining lifetime on a return navigation (document age $age ms)",
+    async ({ age, readsOnReturn }) => {
+      const { mount, reads } = await render(reusable, 0)
+      const router = await mount(age, Cache.memory)
+      try {
+        expect(reads()).toBe(1)
+        await router.navigate("/away")
+        vi.setSystemTime(t0 + age + 2000)
+        await router.navigate("/")
+        expect(reads()).toBe(readsOnReturn)
+        await expect.poll(() => document.querySelector("#host p")?.textContent).toBe(String(readsOnReturn))
+      } finally {
+        await router.dispose()
+      }
+    },
+  )
 
   it("lets a client with Cache.none use the response once", async () => {
     const { mount, reads } = await render(reusable, 0)
@@ -114,16 +126,19 @@ describe.each([["none", Cache.none], ["memory", Cache.memory]] as const)("SSR wi
   it.each([
     { upstreamAge: 0, documentAge: 9000 },
     { upstreamAge: 5, documentAge: 3000 },
-  ])("revalidates on arrival after $upstreamAge s upstream and $documentAge ms in HTML", async ({ upstreamAge, documentAge }) => {
-    const { mount, reads } = await render(reusable, upstreamAge)
-    const router = await mount(documentAge, Cache.memory)
-    try {
-      expect(reads()).toBe(2)
-      await expect.poll(() => document.querySelector("#host p")?.textContent).toBe("2")
-    } finally {
-      await router.dispose()
-    }
-  })
+  ])(
+    "revalidates on arrival after $upstreamAge s upstream and $documentAge ms in HTML",
+    async ({ upstreamAge, documentAge }) => {
+      const { mount, reads } = await render(reusable, upstreamAge)
+      const router = await mount(documentAge, Cache.memory)
+      try {
+        expect(reads()).toBe(2)
+        await expect.poll(() => document.querySelector("#host p")?.textContent).toBe("2")
+      } finally {
+        await router.dispose()
+      }
+    },
+  )
 })
 
 it.each([
@@ -134,21 +149,28 @@ it.each([
 ] as const)("keeps hidden inputs private and observes $change while away (SSR $mode)", async ({ cache, change }) => {
   const secret = { id: "server-only-argument" }
   const source = Query.define("handoff/input:price", {
-    args: { id: Schema.String }, success: Schema.Number, staleTime: "1 hour",
+    args: { id: Schema.String },
+    success: Schema.Number,
+    staleTime: "1 hour",
     fetch: () => Effect.succeed(3),
   })
   let reads = 0
   const total = Query.define("handoff/total", {
-    success: Schema.Number, staleTime: "1 hour",
-    fetch: () => Effect.gen(function*() {
-      reads++
-      return yield* Effect.orDie(source.get(secret))
-    }),
+    success: Schema.Number,
+    staleTime: "1 hour",
+    fetch: () =>
+      Effect.gen(function* () {
+        reads++
+        return yield* Effect.orDie(source.get(secret))
+      }),
   })
   const page = Route.define({ id: "total", query: () => Route.query(total, {}) })
   const away = Route.define({ id: "away" })
   const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }, { path: "/away", route: away }]),
+    router: routerOf([
+      { path: "/", route: page },
+      { path: "/away", route: away },
+    ]),
     pages: {
       total: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, String(p.data))) } },
       away: { views: { ready: Page.template(away, (_, ui) => ui.el("p", {}, "away")) } },
@@ -167,11 +189,15 @@ it.each([
     await mounted.navigate("/")
     expect(reads).toBe(1)
     await mounted.navigate("/away")
-    await Effect.runPromise(Match.value(change).pipe(
-      Match.when("write", () => Effect.asVoid(store.adopt(key, 5, { lifetime: { freshFor: 60_000, usableFor: null } }))),
-      Match.when("expire", () => Effect.asVoid(store.expire([key]))),
-      Match.exhaustive,
-    ))
+    await Effect.runPromise(
+      Match.value(change).pipe(
+        Match.when("write", () =>
+          Effect.asVoid(store.adopt(key, 5, { lifetime: { freshFor: 60_000, usableFor: null } })),
+        ),
+        Match.when("expire", () => Effect.asVoid(store.expire([key]))),
+        Match.exhaustive,
+      ),
+    )
     await mounted.navigate("/")
     expect(reads).toBe(2)
   } finally {

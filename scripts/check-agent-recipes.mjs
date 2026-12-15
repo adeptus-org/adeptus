@@ -64,7 +64,10 @@ for (const file of files) {
   if (typescript.length !== compiled.length) {
     problems.push(`${file}: write TypeScript examples as unindented \`\`\`ts blocks so they are compiled`)
   }
-  const label = file.replace(/^packages\//, "").replace(/\.md$/, "").replace(/\W+/g, "-")
+  const label = file
+    .replace(/^packages\//, "")
+    .replace(/\.md$/, "")
+    .replace(/\W+/g, "-")
   compiled.forEach((source, index) => {
     const path = named.exec(source)?.[1]
     if (path) sources.set(join(label, path), source)
@@ -81,7 +84,7 @@ for (const file of files) {
   const prose = text.replace(fence, "")
   for (const [name, namespace, key] of prose.matchAll(member)) {
     const owners = exported.get(namespace)
-    if (owners && !owners.some(owner => owner !== null && key in Object(owner))) {
+    if (owners && !owners.some((owner) => owner !== null && key in Object(owner))) {
       problems.push(`${file}: ${name} is not exported by the installed packages`)
     }
   }
@@ -100,7 +103,10 @@ try {
     export const tree = Route.tree([{ path: "/", route: Route.define({ id: "home" }) }])
   `,
   )
-  sources.set("replay.ts", Replay.toVitest({ start: "/", events: [] }, { appImport: "./routes", appExport: "tree", routes: "tree" }))
+  sources.set(
+    "replay.ts",
+    Replay.toVitest({ start: "/", events: [] }, { appImport: "./routes", appExport: "tree", routes: "tree" }),
+  )
   const modules = []
   for (const [path, source] of sources) {
     const module = join(dir, path)

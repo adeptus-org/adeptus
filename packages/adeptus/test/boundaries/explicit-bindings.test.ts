@@ -16,17 +16,26 @@ const ui = uiIn(Context.empty())
 it("carries an element's identity on its description for the browser, and none in a server's", () => {
   const node = ui.el("ul", {}, ui.el("li", { key: "a" }, "a"), ui.el("li", {}, "b"))
   const client = Result.getOrThrow(describe(node, { render: Option.none(), prefix: "", cache: Option.none() })).node
-  const server = Result.getOrThrow(describe(node, { server: true, render: Option.none(), prefix: "", cache: Option.none() })).node
-  expect(client.children.map((child) => child._tag === "Element" ? child.identity?.position : undefined)).toEqual(["k:a", 1])
+  const server = Result.getOrThrow(
+    describe(node, { server: true, render: Option.none(), prefix: "", cache: Option.none() }),
+  ).node
+  expect(client.children.map((child) => (child._tag === "Element" ? child.identity?.position : undefined))).toEqual([
+    "k:a",
+    1,
+  ])
   expect(server.identity).toBeUndefined()
   expect(server.children.every((child) => child._tag === "Element" && child.identity === undefined)).toBe(true)
 })
 
 it("carries a following component's redraw and a region's maker on the template nodes themselves", () => {
-  class Count extends Context.Service<Count, { readonly current: SubscriptionRef.SubscriptionRef<number> }>()("test/bindings/Count") {}
+  class Count extends Context.Service<Count, { readonly current: SubscriptionRef.SubscriptionRef<number> }>()(
+    "test/bindings/Count",
+  ) {}
   const count = { current: Effect.runSync(SubscriptionRef.make(1)) }
-  const Counter = Page.component({ uses: { count: Count }, follows: ({ count }) => ({ value: count.current }) },
-    (_props: {}, _services, { el }, { value }) => el("p", {}, String(value)))
+  const Counter = Page.component(
+    { uses: { count: Count }, follows: ({ count }) => ({ value: count.current }) },
+    (_props: {}, _services, { el }, { value }) => el("p", {}, String(value)),
+  )
   const Plain = Page.component({ uses: {} }, (_props: {}, _services, { el }) => el("p", {}, "plain"))
   const level = uiIn(Context.make(Count, count))
   const following = Counter(level, {})
@@ -34,7 +43,13 @@ it("carries a following component's redraw and a region's maker on the template 
   expect(following.live?.again()).toMatchObject({ _tag: "Element", tag: "p" })
   expect(Plain(level, {}).live).toBeUndefined()
 
-  const region = new Region({}, { name: "word", state: { _tag: "Loading" } }, () => ui.text("…"), () => Effect.succeed(ui.text("!")), false)
+  const region = new Region(
+    {},
+    { name: "word", state: { _tag: "Loading" } },
+    () => ui.text("…"),
+    () => Effect.succeed(ui.text("!")),
+    false,
+  )
   expect(region.ofComponent).toBe(false)
   expect(region.madeByComponent().ofComponent).toBe(true)
   expect(region.madeByComponent().name).toBe("word")
@@ -63,8 +78,12 @@ it("carries the tree a view table was made for, and refuses it for another", () 
   const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
   const tree = Route.tree([{ path: "/", route: home }])
   const other = Route.tree([{ path: "/", route: home }])
-  const views = make(tree, { home: { view: { ready: Page.template(home, (page, { el }) => el("h1", {}, page.data)) } } })
+  const views = make(tree, {
+    home: { view: { ready: Page.template(home, (page, { el }) => el("h1", {}, page.data)) } },
+  })
   expect(Exit.isSuccess(Effect.runSyncExit(lookupFor(tree, views)))).toBe(true)
   const refused = Effect.runSyncExit(lookupFor(other, views))
-  expect(Exit.isFailure(refused) && refused.cause.reasons[0]?._tag === "Fail" && refused.cause.reasons[0].error).toBeInstanceOf(ForeignViews)
+  expect(
+    Exit.isFailure(refused) && refused.cause.reasons[0]?._tag === "Fail" && refused.cause.reasons[0].error,
+  ).toBeInstanceOf(ForeignViews)
 })

@@ -67,7 +67,10 @@ import type { RouterOf, RouterOptions } from "./RouterTypes"
  * @since 0.1.0
  * @category Navigation
  */
-export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> extends Types.Router<Rt, Tree> {}
+export interface Router<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree<Rt>> extends Types.Router<
+  Rt,
+  Tree
+> {}
 
 type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Scope.Scope
 
@@ -101,46 +104,74 @@ type Platform = Navigation | Cache | InFlight | SessionIdentity | Renderer | Sco
  * @since 0.1.0
  * @category Navigation
  */
-export const make =<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+export const make = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   options: RouterOptions<Rt, Services, Reads, Layouts>,
 ): Effect.Effect<RouterOf<Rt, Services, Reads, Layouts>, InvalidRoutes, Platform | Services> =>
-  Effect.map(makeEngine(options.routes, Effect.context<Services>(),
-    Config.Startup.Client({ hydrate: Option.fromUndefinedOr(options.hydrate) })), ({ router }) => router)
+  Effect.map(
+    makeEngine(
+      options.routes,
+      Effect.context<Services>(),
+      Config.Startup.Client({ hydrate: Option.fromUndefinedOr(options.hydrate) }),
+    ),
+    ({ router }) => router,
+  )
 
-type InitialRouter<R extends Router<AnyRoute>> =
-  & Pick<R, "firstScreen" | "redirected" | "store" | "snapshot" | "tree" | "reload" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "block" | "subscribe" | "subscribeRenderer" | "link" | "servicesOf" | "services" | typeof dataKeyOfMatch>
-  & Pick<Engine<R>, "readResource">
+type InitialRouter<R extends Router<AnyRoute>> = Pick<
+  R,
+  | "firstScreen"
+  | "redirected"
+  | "store"
+  | "snapshot"
+  | "tree"
+  | "reload"
+  | "retryResource"
+  | "navigate"
+  | "back"
+  | "forward"
+  | "urlAt"
+  | "block"
+  | "subscribe"
+  | "subscribeRenderer"
+  | "link"
+  | "servicesOf"
+  | "services"
+  | typeof dataKeyOfMatch
+> &
+  Pick<Engine<R>, "readResource">
 
 /** Internal SSR entry point. The request owns the already authorized branch and its Layers. */
 export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   render: Config.ServerRender,
-): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> => Effect.map(makeEngine(tree, Effect.context<Reads>(), Config.Startup.Server(render)), ({ router, readResource }) => ({
-  readResource,
-  firstScreen: router.firstScreen,
-  redirected: router.redirected,
-  store: router.store,
-  snapshot: router.snapshot,
-  tree: router.tree,
-  reload: router.reload,
-  retryResource: router.retryResource,
-  navigate: router.navigate,
-  back: router.back,
-  forward: router.forward,
-  urlAt: router.urlAt,
-  block: router.block,
-  subscribe: router.subscribe,
-  subscribeRenderer: router.subscribeRenderer,
-  link: router.link,
-  [dataKeyOfMatch]: router[dataKeyOfMatch],
-  servicesOf: router.servicesOf,
-  services: router.services,
-}))
+): Effect.Effect<InitialRouter<RouterOf<Rt, Services, Reads, Layouts>>, InvalidRoutes, Platform | Reads> =>
+  Effect.map(makeEngine(tree, Effect.context<Reads>(), Config.Startup.Server(render)), ({ router, readResource }) => ({
+    readResource,
+    firstScreen: router.firstScreen,
+    redirected: router.redirected,
+    store: router.store,
+    snapshot: router.snapshot,
+    tree: router.tree,
+    reload: router.reload,
+    retryResource: router.retryResource,
+    navigate: router.navigate,
+    back: router.back,
+    forward: router.forward,
+    urlAt: router.urlAt,
+    block: router.block,
+    subscribe: router.subscribe,
+    subscribeRenderer: router.subscribeRenderer,
+    link: router.link,
+    [dataKeyOfMatch]: router[dataKeyOfMatch],
+    servicesOf: router.servicesOf,
+    services: router.services,
+  }))
 
 interface Engine<R> {
   readonly router: R
   readonly readResource: (
-    part: { readonly routeId: string; readonly params: object }, name: string, key: DataKey,
+    part: { readonly routeId: string; readonly params: object },
+    name: string,
+    key: DataKey,
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
@@ -179,7 +210,13 @@ const piecesLayer = /*#__PURE__*/ Navigations.layer.pipe(
   /*#__PURE__*/ Layer.provideMerge(Loads.layer),
 )
 
-const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
+const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function* <
+  Rt extends AnyRoute,
+  Services,
+  Reads,
+  Layouts extends AnyRoute,
+  R,
+>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
   start: Config.Startup,
@@ -202,12 +239,14 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
   // Whose data the store holds: the app's session says, the router follows it.
   const session = yield* SessionIdentity
-  const engine = yield* Layer.build(overState.pipe(
-    Layer.provideMerge(Screens.layer(initialUrl, initial)),
-    Layer.provideMerge(Generations.layer(yield* session.current)),
-    Layer.provideMerge(Config.layer({ routes, initialUrl, claims, server })),
-    Layer.provideMerge(underState),
-  ))
+  const engine = yield* Layer.build(
+    overState.pipe(
+      Layer.provideMerge(Screens.layer(initialUrl, initial)),
+      Layer.provideMerge(Generations.layer(yield* session.current)),
+      Layer.provideMerge(Config.layer({ routes, initialUrl, claims, server })),
+      Layer.provideMerge(underState),
+    ),
+  )
   const { identity } = Context.get(engine, Generations.Lifetimes)
   yield* Effect.when(store.rotate(identity()), Effect.succeed(identity() !== ""))
   // The app provides the services left unsatisfied by the tree's Layers.
@@ -218,10 +257,9 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   // The generic context stays with this router's branches. Other pieces use them
   // through `BranchAccess` and `KeyReads`, apart from the app's services.
   const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
-  const pieces = yield* Layer.build(piecesLayer.pipe(
-    Layer.provideMerge(Branches.layer(branches)),
-    Layer.provideMerge(Layer.succeedContext(engine)),
-  ))
+  const pieces = yield* Layer.build(
+    piecesLayer.pipe(Layer.provideMerge(Branches.layer(branches)), Layer.provideMerge(Layer.succeedContext(engine))),
+  )
   const screens = Context.get(pieces, Screens.ScreenState)
   const { subscribeDrawer, now } = screens
   const operations = Context.get(pieces, Operations.NavigationOperations)
@@ -237,13 +275,17 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   // A server's initial render runs no actions, so skip building action machinery there.
   const actions = Option.isSome(server)
     ? Option.none()
-    : Option.some(yield* Layer.build(Runs.layer).pipe(
-      Effect.provide(pieces),
-      Effect.flatMap((runs) => Effect.map(
-        Actions.make({ tree, openAction: branches.openAction }).pipe(Effect.provide(Context.merge(pieces, runs))),
-        (made) => ({ ...made, runs }),
-      )),
-    ))
+    : Option.some(
+        yield* Layer.build(Runs.layer).pipe(
+          Effect.provide(pieces),
+          Effect.flatMap((runs) =>
+            Effect.map(
+              Actions.make({ tree, openAction: branches.openAction }).pipe(Effect.provide(Context.merge(pieces, runs))),
+              (made) => ({ ...made, runs }),
+            ),
+          ),
+        ),
+      )
 
   // The first screen of the document is numbered before anything can be heard: a
   // navigation the history hands over while the server's answers are still being
@@ -272,16 +314,20 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   const timing = yield* RouterTiming.make
   const links = Context.get(engine, JournalWriter.JournalWriter).operations
   const startup = links.resume(links.startup)
-  const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), client => client.hydrate)
+  const hydrate = Option.flatMap(Option.liftPredicate(start, Config.Startup.$is("Client")), (client) => client.hydrate)
   if (Option.isSome(hydrate)) {
     const payload = hydrate.value
-    yield* timing.measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId).pipe(startup)
+    yield* timing
+      .measure(Hydration.make(Option.some(payload), initial).pipe(Effect.provide(pieces)), "ssr-seed", firstId)
+      .pipe(startup)
     // A form the server did not save, told before the first screen is drawn: its page
     // shows it from the start.
     const told = Option.all({ chain: initial, shipped: Option.fromUndefinedOr(payload.action), running: actions })
     if (Option.isSome(told)) {
       const { chain, shipped, running } = told.value
-      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(Context.merge(pieces, running.runs)))
+      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(
+        Effect.provide(Context.merge(pieces, running.runs)),
+      )
     }
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
@@ -295,97 +341,120 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   const typed = <S extends State>(state: S) => state as RouterState<Tree> & Pick<S, "linkFailure">
   /** A navigation `router.navigate` starts and waits for, by the token it sends with it. */
   const asked = (url: URL, history: Types.NavigateHistory, key: Option.Option<string>) =>
-    operations.awaitOperation(address(url), (token) => {
-      navigateBackend(url, history, { token, key: Option.getOrNull(key), unblocked: true })
-    }).pipe(
-      // The publication carried by this attempt, even when another navigation has since drawn.
-      Effect.mapError((failure) => failure instanceof NavigationAborted
-        ? failure
-        : typed(failure).linkFailure.error),
-    )
+    operations
+      .awaitOperation(address(url), (token) => {
+        navigateBackend(url, history, { token, key: Option.getOrNull(key), unblocked: true })
+      })
+      .pipe(
+        // The publication carried by this attempt, even when another navigation has since drawn.
+        Effect.mapError((failure) =>
+          failure instanceof NavigationAborted ? failure : typed(failure).linkFailure.error,
+        ),
+      )
 
   const inspection = yield* Inspection.make(branches.servicesFor).pipe(Effect.provide(pieces))
 
   const parseUrl = Option.liftThrowable((raw: string) => new URL(raw, backend.currentUrl()))
 
   const subscribe = subscribeDrawer
-  const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>({
-    tree,
-    // The state, read typed by the routes (see `typed`).
-    state: Effect.map(screens.state, typed),
-    changes: Stream.map(screens.changes, typed),
-    snapshot: () => typed(now()),
-    // An observer is app code: what it throws is logged, and the commit goes on.
-    subscribe: (listener) => subscribe((state) => Result.try(() => listener(typed(state))), false),
-    subscribeRenderer: (render) => subscribe((state) => render(typed(state)), true),
-    navigate: Effect.fn("Router.navigate")(function*(raw: string, { history = "auto", key }: {
-      readonly key?: string
-      readonly history?: Types.NavigateHistory
-    } = {}) {
-      const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
-      const href = address(url)
-      const from = backend.currentUrl()
-      const fragment = changesFragment(from, url)
-      const elsewhere = !claims(url)
-      // As the history would enter it: in place of the entry it is at, or after it.
-      const kind = history === "replace" || (history === "auto" && url.href === from.href) ? "replace" : "push"
-      return yield* Matching.value({
-        closed: scope.state._tag === "Closed",
-        fragment,
-        blocked: !fragment && backend.blocks(NavigationAttempt.cases.Navigate.make({ url, kind, document: elsewhere })),
-        document: elsewhere,
-      }).pipe(
-        Matching.when({ closed: true }, (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Tree>>> =>
-          Effect.fail(new NavigationAborted({ href }))),
-        Matching.when({ fragment: true }, () => navigateFragment(url, history)),
-        Matching.when({ blocked: true }, () => Effect.fail(new NavigationAborted({ href, reason: "blocked" }))),
-        // Not the router's: the browser loads it as a document.
-        Matching.when({ document: true }, () =>
-          Effect.sync((): DocumentLoad => {
-            backend.navigate(url.href, { history, info: { unblocked: true } })
-            return { _tag: "DocumentLoad", href }
-          })),
-        Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
-      )
-    }),
-    preload: (raw) => Option.match(parseUrl(raw), { onNone: () => Effect.void, onSome: preload }),
-    back: Effect.sync(() => backend.traverse(-1)),
-    forward: Effect.sync(() => backend.traverse(1)),
-    urlAt: backend.urlAt,
-    reload: Effect.sync(() => backend.reload({})),
-    block: backend.block,
-    retryResource: resources.retryResource,
-    [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
-    servicesOf: (part) => Option.map(shownOwner(now().screen, part), (owner): Context.Context<never> => branches.servicesFor(owner.found)),
-    services,
-    link: linkState(backend.currentUrl),
-    submit: Effect.fnUntraced(function*(raw, formData, source = null) {
-      const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
-      const intent = yield* Effect.fromOption(intentOf(formData), () => new RouteNotFound({ href: address(url) }))
-      const { submit } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
-      return yield* submit(url, intent, formData, source)
-    }),
-    act: Effect.fnUntraced(function*(route, intent, raw, fields = {}) {
-      // What the action of this route and name gives, and fails with.
-      const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
-      const { act } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
-      return yield* act(url, intent, formOf(intent, fields), route)
-    }),
-    store,
-    firstScreen: Deferred.await(firstDrawn),
-    redirected: () => Option.getOrNull(firstRedirect()),
-    forScreen: screens.forScreen,
-    stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
-  }, links.startup)
+  const router = stampOperation<RouterOf<Rt, Services, Reads, Layouts>>(
+    {
+      tree,
+      // The state, read typed by the routes (see `typed`).
+      state: Effect.map(screens.state, typed),
+      changes: Stream.map(screens.changes, typed),
+      snapshot: () => typed(now()),
+      // An observer is app code: what it throws is logged, and the commit goes on.
+      subscribe: (listener) => subscribe((state) => Result.try(() => listener(typed(state))), false),
+      subscribeRenderer: (render) => subscribe((state) => render(typed(state)), true),
+      navigate: Effect.fn("Router.navigate")(function* (
+        raw: string,
+        {
+          history = "auto",
+          key,
+        }: {
+          readonly key?: string
+          readonly history?: Types.NavigateHistory
+        } = {},
+      ) {
+        const url = yield* Effect.fromOption(parseUrl(raw), () => new InvalidHref({ href: raw }))
+        const href = address(url)
+        const from = backend.currentUrl()
+        const fragment = changesFragment(from, url)
+        const elsewhere = !claims(url)
+        // As the history would enter it: in place of the entry it is at, or after it.
+        const kind = history === "replace" || (history === "auto" && url.href === from.href) ? "replace" : "push"
+        return yield* Matching.value({
+          closed: scope.state._tag === "Closed",
+          fragment,
+          blocked:
+            !fragment && backend.blocks(NavigationAttempt.cases.Navigate.make({ url, kind, document: elsewhere })),
+          document: elsewhere,
+        }).pipe(
+          Matching.when(
+            { closed: true },
+            (): Effect.Effect<Committed | DocumentLoad, NavigationAborted | InvalidHref | OriginError<ErrorOf<Tree>>> =>
+              Effect.fail(new NavigationAborted({ href })),
+          ),
+          Matching.when({ fragment: true }, () => navigateFragment(url, history)),
+          Matching.when({ blocked: true }, () => Effect.fail(new NavigationAborted({ href, reason: "blocked" }))),
+          // Not the router's: the browser loads it as a document.
+          Matching.when({ document: true }, () =>
+            Effect.sync((): DocumentLoad => {
+              backend.navigate(url.href, { history, info: { unblocked: true } })
+              return { _tag: "DocumentLoad", href }
+            }),
+          ),
+          Matching.orElse(() => asked(url, history, Option.fromUndefinedOr(key))),
+        )
+      }),
+      preload: (raw) => Option.match(parseUrl(raw), { onNone: () => Effect.void, onSome: preload }),
+      back: Effect.sync(() => backend.traverse(-1)),
+      forward: Effect.sync(() => backend.traverse(1)),
+      urlAt: backend.urlAt,
+      reload: Effect.sync(() => backend.reload({})),
+      block: backend.block,
+      retryResource: resources.retryResource,
+      [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
+      servicesOf: (part) =>
+        Option.map(shownOwner(now().screen, part), (owner): Context.Context<never> =>
+          branches.servicesFor(owner.found),
+        ),
+      services,
+      link: linkState(backend.currentUrl),
+      submit: Effect.fnUntraced(function* (raw, formData, source = null) {
+        const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
+        const intent = yield* Effect.fromOption(intentOf(formData), () => new RouteNotFound({ href: address(url) }))
+        const { submit } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
+        return yield* submit(url, intent, formData, source)
+      }),
+      act: Effect.fnUntraced(function* (route, intent, raw, fields = {}) {
+        // What the action of this route and name gives, and fails with.
+        const url = yield* Effect.fromOption(parseUrl(raw), () => new RouteNotFound({ href: raw }))
+        const { act } = yield* Effect.fromOption(actions, () => new RouteNotFound({ href: address(url) }))
+        return yield* act(url, intent, formOf(intent, fields), route)
+      }),
+      store,
+      firstScreen: Deferred.await(firstDrawn),
+      redirected: () => Option.getOrNull(firstRedirect()),
+      forScreen: screens.forScreen,
+      stateAt: (seq) => Option.map(inspection.stateAt(seq), typed),
+    },
+    links.startup,
+  )
   yield* timing.measure(inspection.attach(router), "inspector-attach", firstId)
   const readResource: Engine<typeof router>["readResource"] = (part, name, key) =>
     liveOwner(part).pipe(
-      Option.filter(owner => owner.found.route.id === part.routeId),
-      Option.flatMap(owner => Option.fromUndefinedOr(owner.resources.get(name))),
-      Option.filter(read => read.key === key && Option.isNone(read.keyError)),
+      Option.filter((owner) => owner.found.route.id === part.routeId),
+      Option.flatMap((owner) => Option.fromUndefinedOr(owner.resources.get(name))),
+      Option.filter((read) => read.key === key && Option.isNone(read.keyError)),
       Option.match({
         onNone: () => Effect.die(new ResourceWithoutOwner({ routeId: part.routeId, name })),
-        onSome: read => loads.readKey(read, Option.exists(store.peek(key), held => held.stale)),
+        onSome: (read) =>
+          loads.readKey(
+            read,
+            Option.exists(store.peek(key), (held) => held.stale),
+          ),
       }),
     )
   return { router, readResource }
@@ -401,13 +470,22 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
  * @since 0.1.0
  * @category Navigation
  */
-export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>
-  extends Context.ServiceClass<Self, Id, RouterOf<Rt, Services, Reads, Layouts>>
-{
+export interface ServiceClass<
+  Self,
+  Id extends string,
+  Rt extends AnyRoute,
+  Services,
+  Reads,
+  Layouts extends AnyRoute,
+> extends Context.ServiceClass<Self, Id, RouterOf<Rt, Services, Reads, Layouts>> {
   /** Its routes, each at its path. */
   readonly tree: RouteTree<Rt, Services, Reads, Layouts>
   /** The router on its own, closed with the Layer's scope. */
-  readonly layer: Layer.Layer<Self, InvalidRoutes, Navigation | Cache | InFlight | SessionIdentity | Renderer | Services>
+  readonly layer: Layer.Layer<
+    Self,
+    InvalidRoutes,
+    Navigation | Cache | InFlight | SessionIdentity | Renderer | Services
+  >
 }
 
 /**
@@ -432,17 +510,18 @@ export interface ServiceClass<Self, Id extends string, Rt extends AnyRoute, Serv
  * @since 0.1.0
  * @category Navigation
  */
-export const Service = <Self>() =>
-<const Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
-  id: Id,
-  tree: RouteTree<Rt, Services, Reads, Layouts>,
-): ServiceClass<Self, Id, Rt, Services, Reads, Layouts> => {
-  const Base = Context.Service<Self, RouterOf<Rt, Services, Reads, Layouts>>()(id)
-  return class extends Base {
-    static readonly tree = tree
-    static readonly layer = /*#__PURE__*/ Layer.effect(Base, make({ routes: tree }))
+export const Service =
+  <Self>() =>
+  <const Id extends string, Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute>(
+    id: Id,
+    tree: RouteTree<Rt, Services, Reads, Layouts>,
+  ): ServiceClass<Self, Id, Rt, Services, Reads, Layouts> => {
+    const Base = Context.Service<Self, RouterOf<Rt, Services, Reads, Layouts>>()(id)
+    return class extends Base {
+      static readonly tree = tree
+      static readonly layer = /*#__PURE__*/ Layer.effect(Base, make({ routes: tree }))
+    }
   }
-}
 
 /**
  * The router, which decides each navigation of an app's routes: `make` builds one in

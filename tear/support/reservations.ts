@@ -82,15 +82,17 @@ export class ReservationsApp {
   }
 
   arrive(k: Key, ok: boolean) {
-    return Effect.runPromise(this.r.arrive(keyOf(k), {
-      entry: {
-        key: keyOf(k),
-        query: QUERY,
-        lifetime: { freshFor: 60_000, usableFor: 60_000 },
-        result: ok ? { _tag: "Success", value: `item ${k}` } : { _tag: "Failure", error: "nope" },
-      },
-      receivedAt: Option.some(0),
-    }))
+    return Effect.runPromise(
+      this.r.arrive(keyOf(k), {
+        entry: {
+          key: keyOf(k),
+          query: QUERY,
+          lifetime: { freshFor: 60_000, usableFor: 60_000 },
+          result: ok ? { _tag: "Success", value: `item ${k}` } : { _tag: "Failure", error: "nope" },
+        },
+        receivedAt: Option.some(0),
+      }),
+    )
   }
 
   async expire(k: Key) {

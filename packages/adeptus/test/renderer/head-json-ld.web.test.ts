@@ -33,7 +33,9 @@ const site = WebRouter.define({
   router: routerOf([{ path: "/", layout: shop, index: home, children: [{ path: "p/:slug", route: item }] }]),
   pages: {
     shop: {
-      views: { ready: Page.template(shop, (_page, ui) => ui.el("div", {}, ui.el("main", { "data-router-outlet": "" }))) },
+      views: {
+        ready: Page.template(shop, (_page, ui) => ui.el("div", {}, ui.el("main", { "data-router-outlet": "" }))),
+      },
       head: Page.head(shop, () => ({ title: "Supply", jsonLd: [organization] })),
     },
     home: { views: { ready: Page.template(home, (page, ui) => ui.el("h1", {}, page.data)) } },
@@ -47,14 +49,25 @@ const site = WebRouter.define({
   },
 })
 
-const handle = served(ServerRouter.handler(site, { cache: testCache }), DocumentShell.layer(
-  '<html><head><title>Shell</title></head><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>',
-))
+const handle = served(
+  ServerRouter.handler(site, { cache: testCache }),
+  DocumentShell.layer(
+    '<html><head><title>Shell</title></head><body><main id="host"><!--router-view--></main><!--router-tail--></body></html>',
+  ),
+)
 const htmlAt = (url: string) =>
-  Effect.runPromise(Effect.provide(Effect.flatMap(handle(new Request(url)), (response) => Effect.promise(() => response.text())), headless))
+  Effect.runPromise(
+    Effect.provide(
+      Effect.flatMap(handle(new Request(url)), (response) => Effect.promise(() => response.text())),
+      headless,
+    ),
+  )
 
 const structured = (root: ParentNode) =>
-  Array.from(root.querySelectorAll('script[type="application/ld+json"]'), (script) => JSON.parse(script.textContent ?? "") as unknown)
+  Array.from(
+    root.querySelectorAll('script[type="application/ld+json"]'),
+    (script) => JSON.parse(script.textContent ?? "") as unknown,
+  )
 
 afterEach(() => {
   document.head.replaceChildren()
@@ -64,19 +77,27 @@ afterEach(() => {
 it("keeps every layout's and the page's structured data, in order", () => {
   const merged = mergeHeads([{ jsonLd: [organization] }, { title: "x" }, { jsonLd: [{ "@type": "Product" }] }])
   expect(merged.jsonLd).toEqual([organization, { "@type": "Product" }])
-  expect(renderHeadTags({ jsonLd: [{ name: "</script>" }] }, "r1"))
-    .toBe('<script type="application/ld+json" data-router-head="r1">{"name":"\\u003c/script>"}</script>')
+  expect(renderHeadTags({ jsonLd: [{ name: "</script>" }] }, "r1")).toBe(
+    '<script type="application/ld+json" data-router-head="r1">{"name":"\\u003c/script>"}</script>',
+  )
 })
 
 it("writes the screen's structured data on the server, where no text can close its script", async () => {
   const raw = await htmlAt("https://app.test/p/lamp")
   const page = new DOMParser().parseFromString(raw, "text/html")
-  expect(structured(page.head)).toEqual([organization, { "@context": "https://schema.org", "@type": "Product", name: "Item lamp" }])
+  expect(structured(page.head)).toEqual([
+    organization,
+    { "@context": "https://schema.org", "@type": "Product", name: "Item lamp" },
+  ])
 
   const evil = await htmlAt("https://app.test/p/evil")
   expect(evil).not.toContain("</script><script>alert(1)")
   const parsed = new DOMParser().parseFromString(evil, "text/html")
-  expect(structured(parsed.head).at(-1)).toEqual({ "@context": "https://schema.org", "@type": "Product", name: "</script><script>alert(1)</script>" })
+  expect(structured(parsed.head).at(-1)).toEqual({
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: "</script><script>alert(1)</script>",
+  })
 })
 
 it("adopts the server's scripts and keeps them the screen's as the browser navigates", async () => {
@@ -91,7 +112,9 @@ it("adopts the server's scripts and keeps them the screen's as the browser navig
     expect(structured(document.head)).toHaveLength(2)
     expect(document.head.querySelector('script[type="application/ld+json"]')).toBe(adopted)
     await running.navigate("/p/desk")
-    await expect.poll(() => structured(document.head).at(-1)).toEqual({ "@context": "https://schema.org", "@type": "Product", name: "Item desk" })
+    await expect
+      .poll(() => structured(document.head).at(-1))
+      .toEqual({ "@context": "https://schema.org", "@type": "Product", name: "Item desk" })
     await running.navigate("/")
     await expect.poll(() => structured(document.head)).toEqual([organization])
   } finally {

@@ -41,11 +41,11 @@ async function until(read, check) {
 // Dispatching a synthetic event on the separator misses shadow retargeting.
 async function resizeInspector(popup) {
   const handle = popup.getByRole("separator", { name: "Resize inspector" })
-  const width = () => popup.locator(".detail-col").evaluate(el => el.getBoundingClientRect().width)
+  const width = () => popup.locator(".detail-col").evaluate((el) => el.getBoundingClientRect().width)
   const current = () => handle.getAttribute("aria-valuenow").then(Number)
   await popup.bringToFront()
   await handle.waitFor()
-  const initial = await until(current, n => n > 0)
+  const initial = await until(current, (n) => n > 0)
   const before = await width()
   const { x, y, width: w, height: h } = await handle.boundingBox()
   const start = x + w / 2
@@ -53,18 +53,18 @@ async function resizeInspector(popup) {
   await popup.mouse.move(start, middle)
   await popup.mouse.down()
   await popup.mouse.move(start - 120, middle, { steps: 6 })
-  await until(width, n => n > before + 100)
+  await until(width, (n) => n > before + 100)
   await popup.mouse.up()
   const dragged = await current()
   assert.ok(dragged < initial)
   await handle.press("ArrowRight")
-  await until(current, n => n === dragged + 1)
+  await until(current, (n) => n === dragged + 1)
   await handle.press("ArrowLeft")
-  await until(current, n => n === dragged)
+  await until(current, (n) => n === dragged)
   await popup.getByRole("tab", { name: "Cache", exact: true }).click()
   await popup.getByRole("tab", { name: "Timeline", exact: true }).click()
-  await until(current, n => n === dragged)
-  assert.ok(Math.abs(await width() - before - 120) < 2)
+  await until(current, (n) => n === dragged)
+  assert.ok(Math.abs((await width()) - before - 120) < 2)
 }
 
 let server
@@ -93,33 +93,45 @@ try {
     const text = await response.text()
     if (text === "") return undefined
     if (!response.headers.get("content-type")?.includes("text/event-stream")) return JSON.parse(text)
-    return JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6))
+    return JSON.parse(
+      text
+        .split("\n")
+        .find((line) => line.startsWith("data: "))
+        .slice(6),
+    )
   }
   await mcp({
-    jsonrpc: "2.0", id: ++id, method: "initialize",
+    jsonrpc: "2.0",
+    id: ++id,
+    method: "initialize",
     params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "qa-devtools", version: "1" } },
   })
   await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })
   const rpc = async (name, args = {}, expectError = false) => {
-    const { result, error } = await mcp({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } })
+    const { result, error } = await mcp({
+      jsonrpc: "2.0",
+      id: ++id,
+      method: "tools/call",
+      params: { name, arguments: args },
+    })
     assert.ok(!error, JSON.stringify(error))
     assert.equal(Boolean(result.isError), expectError, result.content[0].text.slice(0, 220))
     // A refused call says why in plain text.
     return expectError ? result.content[0].text : JSON.parse(result.content[0].text)
   }
-  browser = await engine.launch(nativeWebMcp
-    ? { channel: "chrome", args: ["--enable-experimental-web-platform-features"] }
-    : {})
+  browser = await engine.launch(
+    nativeWebMcp ? { channel: "chrome", args: ["--enable-experimental-web-platform-features"] } : {},
+  )
   const context = await browser.newContext({ viewport: { width: 1410, height: 930 } })
   const open = async (path, requests = []) => {
     const p = await context.newPage()
     p.setDefaultTimeout(6000)
-    p.on("pageerror", e => issues.push(e.message))
-    p.on("request", r => {
+    p.on("pageerror", (e) => issues.push(e.message))
+    p.on("request", (r) => {
       const path = new URL(r.url()).pathname
       if (path.startsWith("/_data/")) requests.push(path)
     })
-    p.on("console", m => {
+    p.on("console", (m) => {
       if (m.type() === "error" || m.text().includes("[ui-sdk]")) issues.push(m.text())
     })
     const response = await p.goto(new URL(path, address).href, { timeout: 35000 })
@@ -135,30 +147,40 @@ try {
     const names = await p.evaluate(async () => {
       const tools = await document.modelContext.getTools()
       const execute = async (name, args) => {
-        const result = await document.modelContext.executeTool(tools.find(tool => tool.name === name), args)
+        const result = await document.modelContext.executeTool(
+          tools.find((tool) => tool.name === name),
+          args,
+        )
         return typeof result === "string" ? JSON.parse(result) : result
       }
       const trace = await execute("get_trace", {})
-      const target = trace.events.find(e => e.operationId)
+      const target = trace.events.find((e) => e.operationId)
       const chain = await execute("get_chain", { operationId: target.operationId, origin: target.origin ?? "client" })
       if (!chain.events.length) throw new Error("Missing WebMCP chain")
-      return tools.map(tool => tool.name).sort()
+      return tools.map((tool) => tool.name).sort()
     })
     assert.deepEqual(names, ["get_bottleneck", "get_chain", "get_hydration_report", "get_trace"])
     console.log("Native WebMCP registered the four read-only tools and returned a linked trace")
   }
-  const legacy = await p.evaluate(() => performance.getEntriesByType("resource")
-    .filter(e => e.name.includes("/@adeptus/core/dist/devtools/")).map(e => e.name))
+  const legacy = await p.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((e) => e.name.includes("/@adeptus/core/dist/devtools/"))
+      .map((e) => e.name),
+  )
   assert.deepEqual(legacy, [], "Core must not load a second panel")
-  const click = selector => dt.locator(selector).first().click()
+  const click = (selector) => dt.locator(selector).first().click()
   const trace = async (args = {}) => await rpc("get_trace", args)
-  const draws = events => events.filter(e => e.phase === "dom-patch")
-  const { hydration } = await until(() => rpc("get_hydration_report"), ({ hydration }) => {
-    const adopted = hydration.find(e => e.adopted)
-    return adopted && hydration.filter(e => e.outcome === "arrived").length === adopted.pending
-  })
+  const draws = (events) => events.filter((e) => e.phase === "dom-patch")
+  const { hydration } = await until(
+    () => rpc("get_hydration_report"),
+    ({ hydration }) => {
+      const adopted = hydration.find((e) => e.adopted)
+      return adopted && hydration.filter((e) => e.outcome === "arrived").length === adopted.pending
+    },
+  )
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
-  const adoption = hydration.find(e => e.adopted)
+  const adoption = hydration.find((e) => e.adopted)
   // Two route queries (cities, city) and two resources (air, extended).
   assert.equal(adoption.entries + adoption.pending, 4)
   // The same history entry still holds the previous document's resources.
@@ -166,37 +188,83 @@ try {
   await p.reload({ timeout: 35000 })
   await p.waitForSelector("html[data-app-ready]")
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
-  const reads = events => events.filter(e => e._tag === "ResourceReadRecorded")
-  const producers = events => reads(events).filter(e => e.source === "network").map(e => e.resource).sort()
-  const reloaded = await until(() => trace(), ({ events }) =>
-    events.some(e => e._tag === "NavigationStarted" && e.kind === "reload") &&
-    draws(events).some(e => e.plan === "adopt") &&
-    ["extended", "air"].every(name => reads(events).some(e => e.resource === name && e.source !== "history")))
+  const reads = (events) => events.filter((e) => e._tag === "ResourceReadRecorded")
+  const producers = (events) =>
+    reads(events)
+      .filter((e) => e.source === "network")
+      .map((e) => e.resource)
+      .sort()
+  const reloaded = await until(
+    () => trace(),
+    ({ events }) =>
+      events.some((e) => e._tag === "NavigationStarted" && e.kind === "reload") &&
+      draws(events).some((e) => e.plan === "adopt") &&
+      ["extended", "air"].every((name) => reads(events).some((e) => e.resource === name && e.source !== "history")),
+  )
   const { tabId, cursor, events } = reloaded
-  const phases = events.filter(e => e._tag === "RouterPhaseRecorded")
-  for (const phase of ["ssr-seed", "first-screen-check", "resources-start",
-    "views-queue", "views-prepare", "screen-prepare", "screen-publish", "screen-sync",
-    "session-queue", "session-sync", "inspector-attach", "hydration-check"]) {
-    assert.ok(phases.some(e => e.phase === phase && e.fiberId != null && e.spanId && e.traceId), phase)
+  const phases = events.filter((e) => e._tag === "RouterPhaseRecorded")
+  for (const phase of [
+    "ssr-seed",
+    "first-screen-check",
+    "resources-start",
+    "views-queue",
+    "views-prepare",
+    "screen-prepare",
+    "screen-publish",
+    "screen-sync",
+    "session-queue",
+    "session-sync",
+    "inspector-attach",
+    "hydration-check",
+  ]) {
+    assert.ok(
+      phases.some((e) => e.phase === phase && e.fiberId != null && e.spanId && e.traceId),
+      phase,
+    )
   }
-  assert.ok(reloaded.gaps.every(gap => gap.durationMs > 0 && gap.startMs >= 0))
-  const commit = events.findIndex(e => e._tag === "NavigationEnded" && e.outcome === "committed")
-  const decision = events.findIndex(e => e._tag === "HydrationDecided" && e.adopted)
-  assert.ok(commit >= 0 && commit < decision && decision < events.findIndex(e => e.plan === "adopt"))
+  assert.ok(reloaded.gaps.every((gap) => gap.durationMs > 0 && gap.startMs >= 0))
+  const commit = events.findIndex((e) => e._tag === "NavigationEnded" && e.outcome === "committed")
+  const decision = events.findIndex((e) => e._tag === "HydrationDecided" && e.adopted)
+  assert.ok(commit >= 0 && commit < decision && decision < events.findIndex((e) => e.plan === "adopt"))
   assert.deepEqual(producers(events), [])
   assert.deepEqual(data, [])
   if (!process.env.WEATHER_LIVE) {
-    assert.deepEqual(reads(events).filter(e => e.source === "stream").map(e => e.resource).sort(), ["air", "extended"])
-    assert.deepEqual(reads(events).filter(e => e.source === "history").map(e => e.resource).sort(), ["air", "extended"])
+    assert.deepEqual(
+      reads(events)
+        .filter((e) => e.source === "stream")
+        .map((e) => e.resource)
+        .sort(),
+      ["air", "extended"],
+    )
+    assert.deepEqual(
+      reads(events)
+        .filter((e) => e.source === "history")
+        .map((e) => e.resource)
+        .sort(),
+      ["air", "extended"],
+    )
   }
-  console.log("SSR reload", draws(events).map(e => e.plan), "resource producers", producers(events))
+  console.log(
+    "SSR reload",
+    draws(events).map((e) => e.plan),
+    "resource producers",
+    producers(events),
+  )
   assert.ok(tabId)
   await p.locator('#view .ui-tab:has-text("7 days")').click()
   await p.waitForURL("**/city/zurich?tab=daily")
-  const changed = await until(() => trace({ cursor }), x => x.events.some(e => e._tag === "NavigationEnded"))
-  assert.equal(draws(changed.events).filter(e => e.patches > 0).length, 1)
+  const changed = await until(
+    () => trace({ cursor }),
+    (x) => x.events.some((e) => e._tag === "NavigationEnded"),
+  )
+  assert.equal(draws(changed.events).filter((e) => e.patches > 0).length, 1)
   assert.deepEqual(data, [])
-  console.log("SSR and cached search change", adoption.entries, adoption.pending, draws(changed.events).map(e => e.plan))
+  console.log(
+    "SSR and cached search change",
+    adoption.entries,
+    adoption.pending,
+    draws(changed.events).map((e) => e.plan),
+  )
 
   await click(".launcher")
   await dt.getByText("Wait for view fiber", { exact: true }).first().waitFor({ state: "attached" })
@@ -223,14 +291,14 @@ try {
   await trigger.click()
   const input = dt.locator(".palette-input")
   await input.waitFor()
-  const focused = el => el.evaluate(n => n.getRootNode().activeElement === n)
+  const focused = (el) => el.evaluate((n) => n.getRootNode().activeElement === n)
   await until(() => focused(input), Boolean)
   const box = await dt.locator(".palette-panel").boundingBox()
   assert.ok(Math.abs(box.x + box.width / 2 - 705) < 5, JSON.stringify(box))
   const selected = () => input.getAttribute("aria-activedescendant")
   const first = await selected()
   await input.press("ArrowDown")
-  await until(selected, id => id && id !== first)
+  await until(selected, (id) => id && id !== first)
   await input.press("Escape")
   await input.waitFor({ state: "hidden" })
   await until(() => focused(trigger), Boolean)
@@ -243,10 +311,13 @@ try {
   await dt.getByText("Chaos rules (1)", { exact: true }).waitFor()
   const before = await trace()
   const other = await open("/city/bogota")
-  await until(() => rpc("list_tabs"), x => x.tabs.length === 2)
+  await until(
+    () => rpc("list_tabs"),
+    (x) => x.tabs.length === 2,
+  )
   await rpc("navigate", { href: "/city/madrid" }, true)
   // Stagger the two client responses to exercise one early delivery per region.
-  await p.route("**/_data/**", async route => {
+  await p.route("**/_data/**", async (route) => {
     const response = await route.fetch()
     const path = new URL(route.request().url()).pathname
     if (path.endsWith("extended")) await delay(150)
@@ -257,47 +328,64 @@ try {
   assert.equal((await rpc("navigate", { tabId, href: "/city/madrid" })).outcome, "committed")
   await p.waitForURL("**/city/madrid")
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
-  const page = await until(() => trace({ tabId, cursor: before.cursor }),
-    x => draws(x.events).filter(e => e.plan === "update").length >= 2)
+  const page = await until(
+    () => trace({ tabId, cursor: before.cursor }),
+    (x) => draws(x.events).filter((e) => e.plan === "update").length >= 2,
+  )
   assert.equal(new URL(other.url()).pathname, "/city/bogota")
   const passes = draws(page.events)
   assert.deepEqual(producers(page.events), ["air", "extended"])
   for (const name of ["air", "extended"]) {
-    assert.ok(passes.some(e => e.cause?.includes(`resource ${name}:`)), name)
+    assert.ok(
+      passes.some((e) => e.cause?.includes(`resource ${name}:`)),
+      name,
+    )
   }
-  assert.ok(passes.every(e => e.listenerChanges >= 0 && e.refChanges >= 0))
+  assert.ok(passes.every((e) => e.listenerChanges >= 0 && e.refChanges >= 0))
   assert.deepEqual(data.sort(), ["/_data/air", "/_data/city", "/_data/extended"])
-  assert.equal(passes.filter(e => e.plan === "update").length, 2)
-  assert.ok(passes.filter(e => e.plan === "update").every(e => e.patches > 0 && e.mutations > 0))
-  const loaded = page.events.find(e => e._tag === "LoaderEnded" && e.route === "weather-city")
+  assert.equal(passes.filter((e) => e.plan === "update").length, 2)
+  assert.ok(passes.filter((e) => e.plan === "update").every((e) => e.patches > 0 && e.mutations > 0))
+  const loaded = page.events.find((e) => e._tag === "LoaderEnded" && e.route === "weather-city")
   assert.ok(loaded?.simulatedMillis >= 190, JSON.stringify([loaded?.simulatedMillis, loaded?.millis]))
   assert.deepEqual(loaded.simulatedWaits, [{ ruleId: rule.ruleId, kind: "delay", millis: loaded.simulatedMillis }])
   const critical = await rpc("get_bottleneck", { tabId })
   assert.equal(critical.href, "/city/madrid")
-  const start = page.events.find(e => e._tag === "NavigationStarted")
-  const end = page.events.find(e => e._tag === "NavigationEnded")
+  const start = page.events.find((e) => e._tag === "NavigationStarted")
+  const end = page.events.find((e) => e._tag === "NavigationEnded")
   assert.equal(critical.totalMs, end.at - start.at)
   await click('button:has-text("Clear all")')
-  await until(() => rpc("get_snapshot", { tabId }), x => x.snapshot?.rules.length === 0)
+  await until(
+    () => rpc("get_snapshot", { tabId }),
+    (x) => x.snapshot?.rules.length === 0,
+  )
   await click('[title="Pick element on page"]')
   await p.locator("#view h1.hero-city").click()
   await dt.locator(".xray-card .anc-row.on").filter({ hasText: "AtmosphericStage" }).waitFor()
   assert.equal(await dt.locator(".xray-card .el-sel").textContent(), "h1.hero-city")
   await other.close()
-  await until(() => rpc("list_tabs"), x => x.tabs.length === 1)
+  await until(
+    () => rpc("list_tabs"),
+    (x) => x.tabs.length === 1,
+  )
   const opening = p.waitForEvent("popup")
   await click('[title="Pop out to separate window"]')
   const popup = await opening
-  popup.on("pageerror", error => issues.push(error.message))
+  popup.on("pageerror", (error) => issues.push(error.message))
   await popup.locator(".rec-pill").first().waitFor({ timeout: 15000 })
   await p.reload({ timeout: 35000 })
   await p.waitForSelector("html[data-app-ready]")
   await p.locator("#view .air-grid").waitFor({ state: "attached" })
-  const fresh = await until(() => trace(), x =>
-    x.events.some(e => e._tag === "NavigationStarted" && e.kind === "reload") &&
-    x.events.filter(e => e._tag === "NavigationStarted").length === 1 &&
-    draws(x.events).some(e => e.plan === "adopt"))
-  await until(() => popup.locator(".rec-pill").first().textContent(), text => text.trim() === `Recording · ${fresh.events.length}`)
+  const fresh = await until(
+    () => trace(),
+    (x) =>
+      x.events.some((e) => e._tag === "NavigationStarted" && e.kind === "reload") &&
+      x.events.filter((e) => e._tag === "NavigationStarted").length === 1 &&
+      draws(x.events).some((e) => e.plan === "adopt"),
+  )
+  await until(
+    () => popup.locator(".rec-pill").first().textContent(),
+    (text) => text.trim() === `Recording · ${fresh.events.length}`,
+  )
   await resizeInspector(popup)
   const session = popup.locator(".branch-row").filter({ hasText: "Session & hydration" }).first()
   await session.waitFor()
@@ -306,29 +394,38 @@ try {
   await popup.getByText("Wait for session fiber", { exact: true }).first().waitFor({ state: "visible" })
   await popup.locator(".span-row").filter({ hasText: "adopt" }).last().click()
   await popup.locator(".draw-value").first().waitFor()
-  assert.equal(await popup.locator(".draw-value").first().textContent(), String(draws(fresh.events).find(e => e.plan === "adopt").patches))
+  assert.equal(
+    await popup.locator(".draw-value").first().textContent(),
+    String(draws(fresh.events).find((e) => e.plan === "adopt").patches),
+  )
   await popup.locator(".milestone.adoption").first().waitFor({ state: "attached" })
   assert.deepEqual(producers(fresh.events), [])
-  const anchor = draws(fresh.events).find(e => e.plan === "adopt")
+  const anchor = draws(fresh.events).find((e) => e.plan === "adopt")
   assert.ok(anchor.operationId, "Adoption needs a recorded cause")
   const chain = await rpc("get_chain", { operationId: anchor.operationId })
-  assert.ok(chain.events.some(e => e._tag === "NavigationStarted"))
-  assert.ok(chain.events.some(e => e.phase === "dom-patch"))
+  assert.ok(chain.events.some((e) => e._tag === "NavigationStarted"))
+  assert.ok(chain.events.some((e) => e.phase === "dom-patch"))
   await popup.locator(".causal-steps button").first().waitFor()
   await popup.getByRole("button", { name: "Isolate chain", exact: true }).first().click()
   await popup.locator(".rule-strip button").first().click()
-  await popup.getByRole("tab", {name:"Instances"}).click()
+  await popup.getByRole("tab", { name: "Instances" }).click()
   await popup.locator(".instance-row").first().waitFor()
   await popup.getByLabel("Search mounted instances").fill("weather")
-  await popup.locator(".instance-row").filter({hasText: "weather"}).first().waitFor()
+  await popup.locator(".instance-row").filter({ hasText: "weather" }).first().waitFor()
   await popup.getByRole("button", { name: "Inspect weather-shell", exact: true }).click()
   const detail = popup.locator(".detail-col")
   const selectedAncestor = detail.locator('.anc-row.on[aria-selected="true"] .anc-name')
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "weather-shell")
-  const toggleFromPanel = async name => {
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "weather-shell",
+  )
+  const toggleFromPanel = async (name) => {
     const button = popup.locator(`button.inspect-tool[aria-label="${name}"]`)
     await button.click()
-    await until(() => button.getAttribute("aria-pressed"), value => value === "true")
+    await until(
+      () => button.getAttribute("aria-pressed"),
+      (value) => value === "true",
+    )
     return button
   }
   const selectElement = async (target, activate) => {
@@ -339,61 +436,98 @@ try {
     await activate(target)
     await overlay.waitFor({ state: "detached" })
     await popup.bringToFront()
-    await until(() => pick.getAttribute("aria-pressed"), value => value === "false")
+    await until(
+      () => pick.getAttribute("aria-pressed"),
+      (value) => value === "false",
+    )
   }
-  await selectElement(p.locator("#view h1.hero-city"), el => el.click())
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "AtmosphericStage")
-  const highlight = p.locator("[data-adeptus-highlight]")
-  const expectHighlight = (name, preview) => until(
-    () => highlight.evaluateAll(nodes => nodes.map(node => ({
-      name: node.shadowRoot.querySelector(".tip strong").textContent,
-      preview: node.dataset.preview,
-      visible: node.shadowRoot.querySelector(".box").getClientRects().length > 0,
-    }))),
-    marks => marks.length === 1 && marks[0].name === name && marks[0].preview === String(preview) && marks[0].visible,
+  await selectElement(p.locator("#view h1.hero-city"), (el) => el.click())
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "AtmosphericStage",
   )
+  const highlight = p.locator("[data-adeptus-highlight]")
+  const expectHighlight = (name, preview) =>
+    until(
+      () =>
+        highlight.evaluateAll((nodes) =>
+          nodes.map((node) => ({
+            name: node.shadowRoot.querySelector(".tip strong").textContent,
+            preview: node.dataset.preview,
+            visible: node.shadowRoot.querySelector(".box").getClientRects().length > 0,
+          })),
+        ),
+      (marks) =>
+        marks.length === 1 && marks[0].name === name && marks[0].preview === String(preview) && marks[0].visible,
+    )
   await expectHighlight("AtmosphericStage", false)
-  await detail.locator(".anc-name").filter({ hasText: /^CinemaShell$/ }).hover()
+  await detail
+    .locator(".anc-name")
+    .filter({ hasText: /^CinemaShell$/ })
+    .hover()
   await expectHighlight("CinemaShell", true)
   assert.deepEqual(await selectedAncestor.allTextContents(), ["AtmosphericStage"])
   assert.equal(await detail.locator(".el-sel").textContent(), "h1.hero-city")
   assert.equal(await detail.locator(".xray-sec-sub").first().textContent(), "weather-city")
   // Child boxes can be non-empty even when the split panel clips the inspector to zero height.
-  assert.ok(await detail.evaluate(el => el.clientHeight > 0 && el.clientHeight >= el.parentElement.clientHeight - 2))
-  await detail.locator(".anc-name").filter({ hasText: /^CinemaShell$/ }).click()
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "CinemaShell")
+  assert.ok(await detail.evaluate((el) => el.clientHeight > 0 && el.clientHeight >= el.parentElement.clientHeight - 2))
+  await detail
+    .locator(".anc-name")
+    .filter({ hasText: /^CinemaShell$/ })
+    .click()
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "CinemaShell",
+  )
   await expectHighlight("CinemaShell", false)
   assert.equal(await detail.locator(".xray-sec-sub").first().textContent(), "weather-shell")
   await popup.keyboard.press("ArrowUp")
   await expectHighlight("weather-shell", true)
   assert.deepEqual(await selectedAncestor.allTextContents(), ["CinemaShell"])
   await popup.keyboard.press("Enter")
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "weather-shell")
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "weather-shell",
+  )
   await expectHighlight("weather-shell", false)
   await popup.keyboard.press("Escape")
   await highlight.waitFor({ state: "detached" })
   assert.equal(await detail.getByRole("switch", { name: "Highlight in app" }).getAttribute("aria-checked"), "false")
   const beforePick = p.url()
-  await selectElement(p.locator("#view .ui-tab").last(), el => el.evaluate(node => node.click()))
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "ForecastTabsBar")
+  await selectElement(p.locator("#view .ui-tab").last(), (el) => el.evaluate((node) => node.click()))
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "ForecastTabsBar",
+  )
   assert.match(await detail.locator(".el-sel").textContent(), /^button.*\.ui-tab$/)
   assert.equal(p.url(), beforePick)
   const inspectorScroll = detail.locator(".ui-scroll-viewport")
-  await inspectorScroll.evaluate(el => { el.scrollTop = el.scrollHeight })
-  assert.ok(await inspectorScroll.evaluate(el => el.scrollTop > 0))
-  await selectElement(p.locator("#view h1.hero-city"), el => el.click())
-  await until(() => selectedAncestor.allTextContents(), names => names[0] === "AtmosphericStage")
-  assert.equal(await inspectorScroll.evaluate(el => el.scrollTop), 0)
+  await inspectorScroll.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  assert.ok(await inspectorScroll.evaluate((el) => el.scrollTop > 0))
+  await selectElement(p.locator("#view h1.hero-city"), (el) => el.click())
+  await until(
+    () => selectedAncestor.allTextContents(),
+    (names) => names[0] === "AtmosphericStage",
+  )
+  assert.equal(await inspectorScroll.evaluate((el) => el.scrollTop), 0)
   const pick = await toggleFromPanel("Pick")
   await p.locator("[data-adeptus-picker]").waitFor({ state: "attached" })
   await p.keyboard.press("Escape")
   await p.locator("[data-adeptus-picker]").waitFor({ state: "detached" })
-  await until(() => pick.getAttribute("aria-pressed"), value => value === "false")
+  await until(
+    () => pick.getAttribute("aria-pressed"),
+    (value) => value === "false",
+  )
   const xray = await toggleFromPanel("X-Ray")
   const overlay = p.locator("[data-adeptus-xray]")
   await overlay.getByText("Close", { exact: true }).click()
   await overlay.waitFor({ state: "detached" })
-  await until(() => xray.getAttribute("aria-pressed"), value => value === "false")
+  await until(
+    () => xray.getAttribute("aria-pressed"),
+    (value) => value === "false",
+  )
   await popup.close()
   // Render Atmosphere in Node, with no browser router and no journal in the HTML.
   const producer = { url: address, runId: "weather-test", origin: "server", token: process.env.ROUTER_DEVTOOLS_TOKEN }
@@ -406,23 +540,33 @@ try {
   const Templates = await server.ssrLoadModule("@adeptus/core/renderer/template")
   const { DocumentShell, ServerRouter } = await server.ssrLoadModule("@adeptus/core/server")
   const Headless = await server.ssrLoadModule("@adeptus/devtools/headless")
-  const {app} = await server.ssrLoadModule("/src/app.ts")
-  const {weatherReads} = await server.ssrLoadModule("/src/data.server.ts")
+  const { app } = await server.ssrLoadModule("/src/app.ts")
+  const { weatherReads } = await server.ssrLoadModule("/src/data.server.ts")
   const render = ServerRouter.handler(app, { cache: Cache.memory, requestLayer: () => weatherReads })
   const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
-  const html = await Effect.runPromise(render(new Request(new URL("/city/zurich", address))).pipe(
-    Effect.flatMap(response => Effect.promise(() => response.text())),
-    Effect.provide(Layer.mergeAll(Session.anonymous, Templates.layer, shell,
-      Headless.layer({ ...producer, onError: error => deliveries.push(error.message) }))),
-  ))
+  const html = await Effect.runPromise(
+    render(new Request(new URL("/city/zurich", address))).pipe(
+      Effect.flatMap((response) => Effect.promise(() => response.text())),
+      Effect.provide(
+        Layer.mergeAll(
+          Session.anonymous,
+          Templates.layer,
+          shell,
+          Headless.layer({ ...producer, onError: (error) => deliveries.push(error.message) }),
+        ),
+      ),
+    ),
+  )
   assert.match(html, /Zurich/u)
   assert.deepEqual(deliveries, [])
-  const headless = await request(new URL("/__adeptus/devtools/runs?run=weather-test", address)).then(r => r.json())
-  assert.ok(headless.events.some(e => e._tag === "LoaderEnded" && e.origin === "server" && e.route === "weather-city"))
-  assert.ok(headless.events.every(e => !("data" in e) && !("fields" in e)))
+  const headless = await request(new URL("/__adeptus/devtools/runs?run=weather-test", address)).then((r) => r.json())
+  assert.ok(
+    headless.events.some((e) => e._tag === "LoaderEnded" && e.origin === "server" && e.route === "weather-city"),
+  )
+  assert.ok(headless.events.every((e) => !("data" in e) && !("fields" in e)))
   const viewer = await context.newPage()
   viewer.setDefaultTimeout(6000)
-  viewer.on("pageerror", e => issues.push(e.message))
+  viewer.on("pageerror", (e) => issues.push(e.message))
   await viewer.goto(Headless.popoutUrl(producer))
   await viewer.locator(".run-layout .span-row").first().waitFor()
   assert.equal(await viewer.locator(".run-layout .inspect-tool").count(), 0)

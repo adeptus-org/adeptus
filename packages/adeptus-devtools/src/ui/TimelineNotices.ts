@@ -12,19 +12,31 @@ import { svgIcon } from "./Icons"
 
 export const selectTimelineEntry = (store: DevtoolsStoreShape, timeline: TimelineShape, entry: TimelineEntry) =>
   Match.value(store.mode).pipe(
-    Match.when("popout", () => Effect.andThen(
-      SubscriptionRef.set(timeline.selectedEntry, entry),
-      Effect.sync(() => { store.inspectorTabs.instance.api.setValue("event") }),
-    )),
-    Match.when("docked", () => SubscriptionRef.update(timeline.selectedEntry, (previous) =>
-      Option.getOrUndefined(Option.liftPredicate(entry, (candidate) => candidate !== previous)))),
+    Match.when("popout", () =>
+      Effect.andThen(
+        SubscriptionRef.set(timeline.selectedEntry, entry),
+        Effect.sync(() => {
+          store.inspectorTabs.instance.api.setValue("event")
+        }),
+      ),
+    ),
+    Match.when("docked", () =>
+      SubscriptionRef.update(timeline.selectedEntry, (previous) =>
+        Option.getOrUndefined(Option.liftPredicate(entry, (candidate) => candidate !== previous)),
+      ),
+    ),
     Match.exhaustive,
   )
 
 const showFinding = (store: DevtoolsStoreShape, timeline: TimelineShape, finding: AdvisorFinding) =>
   Effect.flatMap(SubscriptionRef.get(timeline.entries), (entries) => {
-    const target = Arr.findFirst(entries, ({ raw }) =>
-      "_tag" in raw && raw.seq === finding.targetSeq && (raw.origin ?? "client") === (finding.targetOrigin ?? "client"))
+    const target = Arr.findFirst(
+      entries,
+      ({ raw }) =>
+        "_tag" in raw &&
+        raw.seq === finding.targetSeq &&
+        (raw.origin ?? "client") === (finding.targetOrigin ?? "client"),
+    )
     return Option.match(target, {
       onSome: (entry) => selectTimelineEntry(store, timeline, entry),
       onNone: () => Effect.void,
@@ -100,7 +112,8 @@ const AdvisorBody = Page.component(
                   on: { click: () => showFinding(store, timeline, f) },
                 },
                 "Show in timeline",
-              )),
+              ),
+            ),
             ui.el(
               "button",
               {
@@ -119,7 +132,8 @@ const AdvisorBody = Page.component(
               "Dismiss",
             ),
           ),
-        )),
+        ),
+      ),
     )
   },
 )
@@ -130,7 +144,11 @@ export const AdvisorDrawer = Page.component(
     follows: ({ store }) => ({ open: store.advisorOpen }),
   },
   (_props: {}, _services, ui, { open }) =>
-    ui.el("div", { style: "display:contents" }, ui.when(open, () => AdvisorBody(ui, {}))),
+    ui.el(
+      "div",
+      { style: "display:contents" },
+      ui.when(open, () => AdvisorBody(ui, {})),
+    ),
 )
 
 const OfflineCount = Page.component(
@@ -147,16 +165,16 @@ const OfflineCount = Page.component(
   },
 )
 
-const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, timeline: TimelineShape, lastSeen: number | undefined) =>
+const lostBanner = (
+  ui: Page.TemplateUI,
+  store: DevtoolsStoreShape,
+  timeline: TimelineShape,
+  lastSeen: number | undefined,
+) =>
   ui.el(
     "div",
     { class: "lost-banner" },
-    ui.el(
-      "div",
-      { class: "lost-head" },
-      svgIcon(ui, "unplug", 15),
-      ui.el("span", {}, "App tab went away"),
-    ),
+    ui.el("div", { class: "lost-head" }, svgIcon(ui, "unplug", 15), ui.el("span", {}, "App tab went away")),
     OfflineCount(ui, { lastSeen }),
     ui.el("div", { class: "lost-progress", "aria-hidden": "true" }, ui.el("div", { class: "lost-progress-bar" })),
     ui.el(
@@ -167,7 +185,11 @@ const lostBanner = (ui: Page.TemplateUI, store: DevtoolsStoreShape, timeline: Ti
         {
           class: "btn-ghost",
           type: "button",
-          on: { click: () => { void store.tabPopover.instance.api.open() } },
+          on: {
+            click: () => {
+              void store.tabPopover.instance.api.open()
+            },
+          },
         },
         svgIcon(ui, "layers", 13),
         "Pick another tab",

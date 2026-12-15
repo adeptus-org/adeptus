@@ -17,7 +17,9 @@ const entry: ServerEntry = {
   },
 }
 
-it("serves only built files, keeps the shell private and uses the public origin for documents", async ({ onTestFinished }) => {
+it("serves only built files, keeps the shell private and uses the public origin for documents", async ({
+  onTestFinished,
+}) => {
   const root = await mkdtemp(join(tmpdir(), "adeptus-serve-"))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const clientDir = join(root, "client")
@@ -32,9 +34,15 @@ it("serves only built files, keeps the shell private and uses the public origin 
   ])
   await symlink(join(root, "private.txt"), join(clientDir, "link.txt"))
   const dispose = vi.fn()
-  const server = await serve({ ...entry, dispose }, {
-    clientDir: pathToFileURL(clientDir), port: 0, host: "127.0.0.1", origin: publicOrigin,
-  })
+  const server = await serve(
+    { ...entry, dispose },
+    {
+      clientDir: pathToFileURL(clientDir),
+      port: 0,
+      host: "127.0.0.1",
+      origin: publicOrigin,
+    },
+  )
   const origin = "http://127.0.0.1:" + server.port
   expect(server.url).toBe(publicOrigin + "/")
   try {
@@ -70,32 +78,37 @@ it("serves only built files, keeps the shell private and uses the public origin 
   expect(dispose).toHaveBeenCalledTimes(1)
 })
 
-it("cuts responses still open at the shutdown deadline, then disposes", { timeout: 5_000 }, async ({ onTestFinished }) => {
-  const clientDir = await mkdtemp(join(tmpdir(), "adeptus-drain-"))
-  onTestFinished(() => rm(clientDir, { recursive: true, force: true }))
-  await writeFile(join(clientDir, "index.html"), shell)
-  const aborted = vi.fn()
-  const dispose = vi.fn()
-  const started = Promise.withResolvers<void>()
-  // A document that never ends until its request is aborted.
-  const stuck: ServerEntry = {
-    render: (request) => new Promise<Response>((_, reject) => {
-      started.resolve()
-      request.signal.addEventListener("abort", () => {
-        aborted()
-        reject(new Error("aborted"))
-      })
-    }),
-    dispose,
-  }
-  const server = await serve(stuck, { clientDir, port: 0, host: "127.0.0.1", shutdownTimeout: 50 })
-  const pending = fetch("http://127.0.0.1:" + server.port + "/slow").catch(() => undefined)
-  await started.promise
-  await server.close()
-  expect(aborted).toHaveBeenCalledOnce()
-  expect(dispose).toHaveBeenCalledOnce()
-  await pending
-})
+it(
+  "cuts responses still open at the shutdown deadline, then disposes",
+  { timeout: 5_000 },
+  async ({ onTestFinished }) => {
+    const clientDir = await mkdtemp(join(tmpdir(), "adeptus-drain-"))
+    onTestFinished(() => rm(clientDir, { recursive: true, force: true }))
+    await writeFile(join(clientDir, "index.html"), shell)
+    const aborted = vi.fn()
+    const dispose = vi.fn()
+    const started = Promise.withResolvers<void>()
+    // A document that never ends until its request is aborted.
+    const stuck: ServerEntry = {
+      render: (request) =>
+        new Promise<Response>((_, reject) => {
+          started.resolve()
+          request.signal.addEventListener("abort", () => {
+            aborted()
+            reject(new Error("aborted"))
+          })
+        }),
+      dispose,
+    }
+    const server = await serve(stuck, { clientDir, port: 0, host: "127.0.0.1", shutdownTimeout: 50 })
+    const pending = fetch("http://127.0.0.1:" + server.port + "/slow").catch(() => undefined)
+    await started.promise
+    await server.close()
+    expect(aborted).toHaveBeenCalledOnce()
+    expect(dispose).toHaveBeenCalledOnce()
+    await pending
+  },
+)
 
 it("releases services on failed startup", async ({ onTestFinished }) => {
   const clientDir = await mkdtemp(join(tmpdir(), "adeptus-empty-"))
@@ -113,12 +126,16 @@ it("routes Worker assets, API mounts, native forms and HEAD before releasing the
     if (path === "/robots") return new Response("public")
     return new Response("missing", { status: 404 })
   })
-  const worker = createWorker({
-    ...entry,
-    render: (request, template) => request.method === "HEAD"
-      ? new Response(new ReadableStream({ cancel }), { status: 202, headers: { "x-page": "test" } })
-      : entry.render(request, template),
-  }, { apiPrefixes: ["/nested/data"], indexRedirect: "/app" })
+  const worker = createWorker(
+    {
+      ...entry,
+      render: (request, template) =>
+        request.method === "HEAD"
+          ? new Response(new ReadableStream({ cancel }), { status: 202, headers: { "x-page": "test" } })
+          : entry.render(request, template),
+    },
+    { apiPrefixes: ["/nested/data"], indexRedirect: "/app" },
+  )
   const send = (path: string, init?: RequestInit) =>
     worker.fetch(new Request(publicOrigin + path, init), { ASSETS: { fetch: assets } }, { waitUntil: vi.fn() })
   expect(await (await send("/reports.json")).json()).toBe("live")
@@ -141,15 +158,27 @@ it("routes Worker assets, API mounts, native forms and HEAD before releasing the
 
 it("keeps Worker bindings and disposers scoped to each response until completion or cancellation", async () => {
   const tasks: Promise<unknown>[] = []
-  const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task) } }
+  const ctx = {
+    waitUntil: (task: Promise<unknown>) => {
+      tasks.push(task)
+    },
+  }
   const releases: string[] = []
   const worker = createWorker((env: WorkerEnv & { name: string }) => ({
     render: () => new Response(env.name),
-    dispose: () => { releases.push(env.name) },
+    dispose: () => {
+      releases.push(env.name)
+    },
   }))
-  const request = (name: string) => worker.fetch(new Request(publicOrigin), {
-    ASSETS: { fetch: async () => new Response(shell) }, name,
-  }, ctx)
+  const request = (name: string) =>
+    worker.fetch(
+      new Request(publicOrigin),
+      {
+        ASSETS: { fetch: async () => new Response(shell) },
+        name,
+      },
+      ctx,
+    )
   const [first, second] = await Promise.all([request("first"), request("second")])
   expect(releases).toEqual([])
   expect(await second.text()).toBe("second")

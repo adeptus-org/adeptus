@@ -12,7 +12,9 @@ const shell = "<html><body><!--router-view--><!--router-tail--></body></html>"
 const site = () => {
   let draws = 0
   const route = Route.define({
-    id: "news", ssr: true, dataSchema: Schema.Number,
+    id: "news",
+    ssr: true,
+    dataSchema: Schema.Number,
     load: () => Effect.sync(() => ++draws),
   })
   const app = WebRouter.define({
@@ -86,7 +88,9 @@ it("forgets a kept document from an action that changed it", async () => {
   let draws = 0
   const publish = FormAction.define({ input: Schema.Struct({}), success: Schema.Void, error: Schema.Never })
   const route = Route.define({
-    id: "news", ssr: true, dataSchema: Schema.Number,
+    id: "news",
+    ssr: true,
+    dataSchema: Schema.Number,
     load: () => Effect.sync(() => ++draws),
     actions: ({ action }) => ({ publish: action({ ...publish }) }),
   })
@@ -94,15 +98,22 @@ it("forgets a kept document from an action that changed it", async () => {
     router: routerOf([{ path: "/news", route }]),
     pages: { news: { views: { ready: Page.template(route, (page, { el }) => el("h1", {}, "Edition " + page.data)) } } },
   })
-  const actions = [ServerActions.bind(route, "publish", publish, () => Effect.flatMap(Effect.service(KeptDocuments), (kept) => kept.revalidate(["/news"])))]
+  const actions = [
+    ServerActions.bind(route, "publish", publish, () =>
+      Effect.flatMap(Effect.service(KeptDocuments), (kept) => kept.revalidate(["/news"])),
+    ),
+  ]
   const entry = createServerEntry(app, { headers: () => shared, keepDocuments: { entries: 10 }, actions })
   await entry.render(get("/news"), shell)
   expect(await (await entry.render(get("/news"), shell)).text()).toContain("Edition 1")
   const origin = "https://app.test"
-  const posted = await entry.handleRequest(new Request(origin + "/news", {
-    method: "POST", headers: { origin, accept: "application/vnd.adeptus.action+json" },
-    body: new URLSearchParams({ intent: "publish" }),
-  }))
+  const posted = await entry.handleRequest(
+    new Request(origin + "/news", {
+      method: "POST",
+      headers: { origin, accept: "application/vnd.adeptus.action+json" },
+      body: new URLSearchParams({ intent: "publish" }),
+    }),
+  )
   expect((await posted?.json())._tag).toBe("Success")
   expect(await (await entry.render(get("/news"), shell)).text()).toContain("Edition 2")
   await entry.dispose()

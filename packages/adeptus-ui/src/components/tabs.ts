@@ -75,7 +75,8 @@ export const Tabs = {
     Effect.tap(makePrimitive<typeof tabs, T>(tabs, options), (handle) =>
       Effect.sync(() => {
         handle.instance.use(tabsIndicator)
-      })),
+      }),
+    ),
   /**
    * Creates a tabs owned by one `Page.component`: allocate it in the component's `state` and
    * draw its parts inside `handle.render(snapshot, draw)`.

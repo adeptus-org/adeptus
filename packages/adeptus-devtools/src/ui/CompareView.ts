@@ -17,7 +17,9 @@ const statsOf = (events: ReadonlyArray<Journal.RouterEvent>) => {
   const { elapsed, afterCommitMs } = timelineTiming(events)
   const resources = events.filter((e) => e._tag === "ResourceReadRecorded")
   return {
-    elapsed, afterCommitMs, spans,
+    elapsed,
+    afterCommitMs,
+    spans,
     ...renderStats(events),
     loads: events.filter((e) => e._tag === "LoaderEnded").length,
     network: resources.filter((e) => e.source === "network").length,
@@ -54,7 +56,10 @@ const indexed = (spans: ReadonlyArray<TraceSpan>) => {
 const delta = (from: number, to: number, unit = "") =>
   Match.value(Math.round((to - from) * 10) / 10).pipe(
     Match.when(0, () => "same"),
-    Match.when((diff) => diff > 0, (diff) => `+${diff}${unit}`),
+    Match.when(
+      (diff) => diff > 0,
+      (diff) => `+${diff}${unit}`,
+    ),
     Match.orElse((diff) => `${diff}${unit}`),
   )
 
@@ -64,7 +69,9 @@ const metric = (title: string, from: number | undefined, to: number | undefined,
   const b = Option.fromUndefinedOr(to)
   const show = (n: Option.Option<number>) => Option.match(n, { onNone: () => "—", onSome: format })
   return {
-    title, from: show(a), to: show(b),
+    title,
+    from: show(a),
+    to: show(b),
     delta: Option.match(Option.all([a, b]), { onNone: () => "—", onSome: ([x, y]) => delta(x, y, unit) }),
   }
 }
@@ -112,15 +119,16 @@ export const compareView = (
     const label = left.get(key)?.label ?? right.get(key)?.label ?? ""
     return { label, sa, sb, change: durationChange([sa, sb]) }
   })
-  const bar = (side: string, span?: TraceSpan) => ui.el(
-    "div",
-    { class: "cmp-bar-cell" },
-    ui.el("span", {
-      class: `cmp-bar ${side}`,
-      style: `width:${percentage(span?.durationMs ?? 0, maxMs)}%`,
-    }),
-    ui.el("span", { class: "cmp-ms" }, span?.barLabel ?? "—"),
-  )
+  const bar = (side: string, span?: TraceSpan) =>
+    ui.el(
+      "div",
+      { class: "cmp-bar-cell" },
+      ui.el("span", {
+        class: `cmp-bar ${side}`,
+        style: `width:${percentage(span?.durationMs ?? 0, maxMs)}%`,
+      }),
+      ui.el("span", { class: "cmp-ms" }, span?.barLabel ?? "—"),
+    )
 
   return ui.el(
     "div",
@@ -155,7 +163,8 @@ export const compareView = (
             ui.el("span", { class: "cmp-val-b" }, c.to),
           ),
           ui.el("div", { class: "cmp-delta muted" }, c.delta),
-        )),
+        ),
+      ),
     ),
     ui.el(
       "div",
@@ -176,7 +185,8 @@ export const compareView = (
           bar("a", r.sa),
           bar("b", r.sb),
           ui.el("span", { class: "cmp-change muted" }, r.change),
-        )),
+        ),
+      ),
     ),
   )
 }

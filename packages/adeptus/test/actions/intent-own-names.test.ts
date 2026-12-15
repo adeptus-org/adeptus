@@ -15,7 +15,7 @@ it("an intent that only names something every object has is no route's action", 
     load: () => Effect.succeed("data"),
     actions: ({ action }) => ({ save: action({ run: () => Effect.succeed("saved") }) }),
   })
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     const memory = yield* Navigation.makeMemory("https://app.test/")
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
@@ -33,7 +33,12 @@ it("an intent that only names something every object has is no route's action", 
     }
     expect(yield* send("save")).toEqual(Result.succeed("saved"))
   })
-  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), headless))
+  return Effect.runPromise(
+    Effect.provide(
+      Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))),
+      headless,
+    ),
+  )
 })
 
 it("an action named as something every object has is shared with no layout", () => {
@@ -43,13 +48,18 @@ it("an action named as something every object has is shared with no layout", () 
     actions: ({ action }) => ({ toString: action({ run: () => Effect.succeed("said") }) }),
   })
   const layout = Route.define({ id: "layout", load: () => Effect.void })
-  const program = Effect.gen(function*() {
+  const program = Effect.gen(function* () {
     const memory = yield* Navigation.makeMemory("https://app.test/page")
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: layout, children: [{ path: "page", route: page }] }]) }).pipe(
-      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-    )
+    const router = yield* Router.make({
+      routes: Route.tree([{ path: "/", layout: layout, children: [{ path: "page", route: page }] }]),
+    }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
     yield* router.firstScreen
     expect(yield* router.act(page, "toString", "/page")).toBe("said")
   })
-  return Effect.runPromise(Effect.provide(Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))), headless))
+  return Effect.runPromise(
+    Effect.provide(
+      Effect.scoped(Effect.provide(program, storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))),
+      headless,
+    ),
+  )
 })

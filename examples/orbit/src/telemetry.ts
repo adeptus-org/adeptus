@@ -37,7 +37,13 @@ const graph = (ui: Page.TemplateUI, samples: readonly Sample[], metric: Metric, 
           preserveAspectRatio: "none",
           role: "img",
           "aria-label":
-            label + " over the last 60 seconds, from " + Math.min(...values) + " to " + Math.max(...values) + " " + unit,
+            label +
+            " over the last 60 seconds, from " +
+            Math.min(...values) +
+            " to " +
+            Math.max(...values) +
+            " " +
+            unit,
         },
         ui.svg(
           "defs",
@@ -122,7 +128,8 @@ export const telemetry = (controlId: string) =>
               value: selected,
               onValueChange: (next) =>
                 Effect.forEach(Option.toArray(Option.fromNullOr(next)), (value) =>
-                  ui.state.update((state) => ({ ...state, selected: value }))),
+                  ui.state.update((state) => ({ ...state, selected: value })),
+                ),
             },
             () =>
               SegmentedControl.Root(

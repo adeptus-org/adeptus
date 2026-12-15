@@ -22,9 +22,12 @@ const platformAt = (start: string) =>
   )
 
 /** An app whose one screen is the inbox of whoever is signed in, kept for a minute. */
-const inboxApp = Effect.gen(function*() {
+const inboxApp = Effect.gen(function* () {
   const signedIn = yield* SubscriptionRef.make("alice")
-  class Inbox extends Query.Service<Inbox>()("test/session-web/Inbox", { success: Schema.String, staleTime: "1 minute" }) {
+  class Inbox extends Query.Service<Inbox>()("test/session-web/Inbox", {
+    success: Schema.String,
+    staleTime: "1 minute",
+  }) {
     static readonly layer = this.toLayer(() => Effect.map(SubscriptionRef.get(signedIn), (user) => `inbox of ${user}`))
   }
   const inbox = Route.define({ id: "inbox", query: () => Route.query(Inbox, {}) })
@@ -33,35 +36,44 @@ const inboxApp = Effect.gen(function*() {
     pages: { inbox: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
   })
   const root = document.createElement("main")
-  const mounted = WebRouter.layer(app, { root }).pipe(Layer.provide(Inbox.layer), Layer.provide(platformAt("https://app.test/")))
+  const mounted = WebRouter.layer(app, { root }).pipe(
+    Layer.provide(Inbox.layer),
+    Layer.provide(platformAt("https://app.test/")),
+  )
   return { app, Inbox, signedIn, root, mounted, session: Session.fromRef(signedIn) }
 })
 
 const shows = (root: HTMLElement, text: string) => Effect.promise(() => expect.poll(() => root.textContent).toBe(text))
 
 it("the session given to the router's Layer is followed: Bob never sees Alice's inbox", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    const w = yield* inboxApp
-    yield* Layer.build(w.mounted.pipe(Layer.provide(w.session)))
-    yield* shows(w.root, "inbox of alice")
-    yield* SubscriptionRef.set(w.signedIn, "bob")
-    yield* shows(w.root, "inbox of bob")
-  }).pipe(Effect.scoped)))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const w = yield* inboxApp
+      yield* Layer.build(w.mounted.pipe(Layer.provide(w.session)))
+      yield* shows(w.root, "inbox of alice")
+      yield* SubscriptionRef.set(w.signedIn, "bob")
+      yield* shows(w.root, "inbox of bob")
+    }).pipe(Effect.scoped),
+  ))
 
 it("the same session left beside the router's Layer leaves the router asking for one", () =>
-  Effect.runPromise(Effect.gen(function*() {
-    const w = yield* inboxApp
-    const given = w.mounted.pipe(Layer.provide(w.session))
-    const beside = Layer.merge(w.mounted, w.session)
-    // Given, nothing is left to provide. Beside, the router still asks for it: the
-    // graph does not run until it is given to the router.
-    expectTypeOf(given).toExtend<Layer.Layer<InboxRouter, unknown, never>>()
-    expectTypeOf(beside).not.toExtend<Layer.Layer<unknown, unknown, never>>()
-    expectTypeOf(beside).toExtend<Layer.Layer<InboxRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>>()
-    // @ts-expect-error The router's session is still asked for.
-    const run = (): Promise<unknown> => Effect.runPromise(Effect.scoped(Layer.build(beside)))
-    expect(run).toBeTypeOf("function")
-  })))
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const w = yield* inboxApp
+      const given = w.mounted.pipe(Layer.provide(w.session))
+      const beside = Layer.merge(w.mounted, w.session)
+      // Given, nothing is left to provide. Beside, the router still asks for it: the
+      // graph does not run until it is given to the router.
+      expectTypeOf(given).toExtend<Layer.Layer<InboxRouter, unknown, never>>()
+      expectTypeOf(beside).not.toExtend<Layer.Layer<unknown, unknown, never>>()
+      expectTypeOf(beside).toExtend<
+        Layer.Layer<InboxRouter | Session.SessionIdentity, unknown, Session.SessionIdentity>
+      >()
+      // @ts-expect-error The router's session is still asked for.
+      const run = (): Promise<unknown> => Effect.runPromise(Effect.scoped(Layer.build(beside)))
+      expect(run).toBeTypeOf("function")
+    }),
+  ))
 
 it("`start` follows the session it is given", async () => {
   const w = await Effect.runPromise(inboxApp)

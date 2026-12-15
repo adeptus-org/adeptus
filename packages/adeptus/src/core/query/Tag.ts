@@ -50,8 +50,10 @@ export const levelsOf = (name: string): ReadonlyArray<string> => {
 }
 
 /** The tags an entry answers to: those its declaration names, and the groups of each. */
-export const withGroups = <T>(declared: (args: T) => ReadonlyArray<string>) => (args: T): ReadonlyArray<QueryTag> =>
-  Arr.dedupe(declared(args).flatMap(levelsOf)).map((name) => makeTag(name))
+export const withGroups =
+  <T>(declared: (args: T) => ReadonlyArray<string>) =>
+  (args: T): ReadonlyArray<QueryTag> =>
+    Arr.dedupe(declared(args).flatMap(levelsOf)).map((name) => makeTag(name))
 
 /**
  * Declares a typed cache tag with identity:

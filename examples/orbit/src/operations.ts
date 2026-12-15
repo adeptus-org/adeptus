@@ -35,11 +35,7 @@ const ChannelCard = Page.component(
         "dl",
         { class: "stats" },
         ...Bool.match(channel === "sse", {
-          onTrue: () => [
-            stat("Sequence", link.sequence),
-            stat("Replayed", link.replayed),
-            stat("Missed", link.gaps),
-          ],
+          onTrue: () => [stat("Sequence", link.sequence), stat("Replayed", link.replayed), stat("Missed", link.gaps)],
           onFalse: () => [stat("Consoles", link.peers), stat("Channel", "/orbit/ops"), stat("Flow", "Duplex")],
         }),
       ),
@@ -172,11 +168,7 @@ export const operationsView = Page.template(operations, (page, ui) =>
   ui.el(
     "article",
     {},
-    heading(
-      ui,
-      "Operations",
-      "Each tab acts as a console. All consoles share the logbook until the server restarts.",
-    ),
+    heading(ui, "Operations", "Each tab acts as a console. All consoles share the logbook until the server restarts."),
     ui.el(
       "div",
       { class: "ops-grid" },

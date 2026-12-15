@@ -9,19 +9,23 @@ import { headless } from "../support/headless"
 import { routerOf } from "../support/router"
 import { DocumentShell, served } from "../support/served"
 
-class Counter extends Context.Service<Counter, {
-  readonly current: () => number
-  readonly add: (delta: number) => Effect.Effect<number>
-}>()("test/unified-handler/Counter") {}
+class Counter extends Context.Service<
+  Counter,
+  {
+    readonly current: () => number
+    readonly add: (delta: number) => Effect.Effect<number>
+  }
+>()("test/unified-handler/Counter") {}
 
 it("ServerRouter.handler({ actions }) serves SSR on GET and dispatches actions on POST with the same requestLayer", async () => {
   let value = 10
   const counterLayer = Layer.succeed(Counter, {
     current: () => value,
-    add: (delta) => Effect.sync(() => {
-      value += delta
-      return value
-    }),
+    add: (delta) =>
+      Effect.sync(() => {
+        value += delta
+        return value
+      }),
   })
 
   const countQ = Query.define("test/unified-handler/count", {
@@ -52,8 +56,9 @@ it("ServerRouter.handler({ actions }) serves SSR on GET and dispatches actions o
       cache: testCache,
       requestLayer: () => counterLayer,
       actions: [
-        ServerActions.bind(home, "bump", bumpForm, ({ input }) =>
-          Effect.flatMap(Counter, (c) => c.add(input.delta)), { redirect: "/" }),
+        ServerActions.bind(home, "bump", bumpForm, ({ input }) => Effect.flatMap(Counter, (c) => c.add(input.delta)), {
+          redirect: "/",
+        }),
       ],
     }),
     DocumentShell.layer("<!doctype html><html><body><main><!--router-view--></main><!--router-tail--></body></html>"),
@@ -65,20 +70,34 @@ it("ServerRouter.handler({ actions }) serves SSR on GET and dispatches actions o
   expect(await getRes.text()).toContain("Count: 10")
 
   // 2. Enhanced POST dispatches to ServerActions with the same requestLayer and returns JSON result
-  const postRes = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/", {
-    method: "POST",
-    headers: { origin: "https://app.test", accept: "application/vnd.adeptus.action+json" },
-    body: new URLSearchParams({ intent: "bump", delta: "5" }),
-  })), headless))
+  const postRes = await Effect.runPromise(
+    Effect.provide(
+      handle(
+        new Request("https://app.test/", {
+          method: "POST",
+          headers: { origin: "https://app.test", accept: "application/vnd.adeptus.action+json" },
+          body: new URLSearchParams({ intent: "bump", delta: "5" }),
+        }),
+      ),
+      headless,
+    ),
+  )
   expect(postRes.status).toBe(200)
   expect(await postRes.json()).toEqual({ _tag: "Success", value: 15 })
 
   // 3. Native document POST redirects with 303 See Other
-  const nativeRes = await Effect.runPromise(Effect.provide(handle(new Request("https://app.test/", {
-    method: "POST",
-    headers: { origin: "https://app.test", accept: "text/html" },
-    body: new URLSearchParams({ intent: "bump", delta: "2" }),
-  })), headless))
+  const nativeRes = await Effect.runPromise(
+    Effect.provide(
+      handle(
+        new Request("https://app.test/", {
+          method: "POST",
+          headers: { origin: "https://app.test", accept: "text/html" },
+          body: new URLSearchParams({ intent: "bump", delta: "2" }),
+        }),
+      ),
+      headless,
+    ),
+  )
   expect(nativeRes.status).toBe(303)
   expect(nativeRes.headers.get("location")).toBe("/")
   expect(value).toBe(17)

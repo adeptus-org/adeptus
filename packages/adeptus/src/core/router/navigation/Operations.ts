@@ -1,4 +1,16 @@
-import { Cause, Context, Deferred, Effect, Exit, FiberSet, Layer, MutableHashMap, MutableRef, Option, Result } from "effect"
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  FiberSet,
+  Layer,
+  MutableHashMap,
+  MutableRef,
+  Option,
+  Result,
+} from "effect"
 import type { Fiber, Scope } from "effect"
 import { detached } from "../../effect/services"
 import { NavigationAborted } from "../../errors"
@@ -24,7 +36,10 @@ export interface Operations {
   /** Work started from the history's or a renderer's callbacks, ended with the router. */
   readonly fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>
   /** Starts a navigation by the token it is given, and waits for how it ends. */
-  readonly awaitOperation: (href: string, start: (token: string) => void) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
+  readonly awaitOperation: (
+    href: string,
+    start: (token: string) => void,
+  ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
   /** Done once whoever waits for this navigation has given it up. */
   readonly abandonedBy: (info: RouterInfo) => Effect.Effect<void>
   /** A guard of this attempt led to `href`: the next attempt speaks for it. */
@@ -40,12 +55,17 @@ export interface Operations {
 /** The navigations someone waits for (`router.navigate`), told how each ended: the
  * whole protocol of one, from its start to its answer, through its redirects. Those
  * still waiting when the router stops are told they were aborted. */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Return<Operations, never, Scope.Scope> {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Return<Operations, never, Scope.Scope> {
   const tokens = MutableHashMap.empty<string, Operation>()
   /** Work started from history/renderer callbacks, detached from the caller's span and ended with the router. */
   const fork = yield* detached(FiberSet.makeRuntime<never>())
-  yield* Effect.addFinalizer(() => Effect.forEach(MutableHashMap.values(tokens), (operation) =>
-    Deferred.fail(operation.deferred, new NavigationAborted({ href: operation.href })), { discard: true }))
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(
+      MutableHashMap.values(tokens),
+      (operation) => Deferred.fail(operation.deferred, new NavigationAborted({ href: operation.href })),
+      { discard: true },
+    ),
+  )
   const tokenCount = MutableRef.make(0)
   /** The navigation `router.navigate` waits for, if this is still its attempt: one
    * a redirect has since replaced speaks for it no more. */
@@ -61,7 +81,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
    * decision is told it ended, which is then when it is forgotten. */
   const awaitOperation = (href: string, start: (token: string) => void) =>
     Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const token = yield* Effect.sync(() => `navigation:${MutableRef.incrementAndGet(tokenCount)}`)
         const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
         const operation: Operation = { token, deferred, href, attempt: 0, abandoned: yield* Deferred.make<void>() }
@@ -69,10 +89,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
         start(token)
         return yield* restore(Deferred.await(deferred)).pipe(
           Effect.onExit((exit) =>
-            Exit.hasInterrupts(exit) ? Deferred.succeed(operation.abandoned, undefined) : forget(operation)
+            Exit.hasInterrupts(exit) ? Deferred.succeed(operation.abandoned, undefined) : forget(operation),
           ),
         )
-      })
+      }),
     )
   /** Done once whoever waits for this navigation has given it up; never when nobody
    * waits for it. */
@@ -90,10 +110,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
         MutableHashMap.set(tokens, operation.value.token, { ...operation.value, attempt, href })
       }
     })
-  const settle = Effect.fn("Router.settle")(function*(
-    info: RouterInfo,
-    outcome: Outcome,
-  ) {
+  const settle = Effect.fn("Router.settle")(function* (info: RouterInfo, outcome: Outcome) {
     yield* Option.match(operationOf(info), {
       onNone: () => Effect.void,
       onSome: (operation) =>
@@ -115,14 +132,17 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(): Effect.fn.Retur
   const abortAttempt = (info: RouterInfo, href: string) =>
     // The failure is made only for someone waiting: most attempts nobody waits for, and
     // a commit holds this effect whether or not it runs.
-    Effect.suspend(() => Option.match(operationOf(info), {
-      onNone: () => Effect.void,
-      onSome: () => settle(info, Result.fail(new NavigationAborted({ href }))),
-    }))
+    Effect.suspend(() =>
+      Option.match(operationOf(info), {
+        onNone: () => Effect.void,
+        onSome: () => settle(info, Result.fail(new NavigationAborted({ href }))),
+      }),
+    )
   return { fork: (effect) => fork(effect), awaitOperation, abandonedBy, redirect, settle, breakOperation, abortAttempt }
 })
 
 /** The operations that wait for a navigation's outcome: whoever asked is told how it ended. */
-export class NavigationOperations extends /*#__PURE__*/ Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
+export class NavigationOperations
+  extends /*#__PURE__*/ Context.Service<NavigationOperations, Operations>()("adeptus/router/NavigationOperations") {}
 
 export const layer = /*#__PURE__*/ Layer.effect(NavigationOperations, make())

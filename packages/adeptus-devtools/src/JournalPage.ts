@@ -3,7 +3,11 @@ import type { Journal } from "@adeptus/core"
 
 type RouterEvent = Journal.RouterEvent
 
-export const journalEvents = (events: ReadonlyArray<RouterEvent>, since?: number, limit?: number): ReadonlyArray<RouterEvent> => {
+export const journalEvents = (
+  events: ReadonlyArray<RouterEvent>,
+  since?: number,
+  limit?: number,
+): ReadonlyArray<RouterEvent> => {
   const filtered = Option.match(Option.fromUndefinedOr(since), {
     onNone: () => events,
     onSome: (seq) => events.filter((e) => e.seq > seq),
@@ -16,7 +20,13 @@ export const journalEvents = (events: ReadonlyArray<RouterEvent>, since?: number
 
 // seq belongs to the router and may restart or be 0 on synthetic events.
 // The bridge cursor counts accepted arrivals, including across ring eviction/clear.
-export const journalPage = (events: ReadonlyArray<RouterEvent>, cursor: number, after?: number, limit?: number, since?: number) =>
+export const journalPage = (
+  events: ReadonlyArray<RouterEvent>,
+  cursor: number,
+  after?: number,
+  limit?: number,
+  since?: number,
+) =>
   Option.match(Option.fromUndefinedOr(after), {
     onNone: () => ({ events: journalEvents(events, since, limit), cursor, truncated: false }),
     onSome: (offset) => {

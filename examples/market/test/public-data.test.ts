@@ -11,9 +11,20 @@ import * as Cache from "@adeptus/core/cache"
 
 afterEach(() => vi.unstubAllGlobals())
 const id = "BTC-USD"
-const inStore = <A, E>(program: Effect.Effect<A, E, Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades | HttpClient.HttpClient>) =>
-  Effect.runPromise(program.pipe(Effect.provide(marketReads), Effect.provide(FetchHttpClient.layer),
-    Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory))))))
+const inStore = <A, E>(
+  program: Effect.Effect<
+    A,
+    E,
+    Store.Store | Store.Ports | MarketDetail | MarketList | MarketTrades | HttpClient.HttpClient
+  >,
+) =>
+  Effect.runPromise(
+    program.pipe(
+      Effect.provide(marketReads),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))),
+    ),
+  )
 
 describe("Public REST API", () => {
   it("lists featured markets in order and skips missing symbols", async () => {
@@ -39,48 +50,69 @@ describe("Public REST API", () => {
   })
 
   it("rejects a nonnumeric price and an invalid timestamp", async () => {
-    vi.stubGlobal("fetch", async (url: URL) => Response.json(url.pathname.endsWith("/stats")
-      ? { ...stats, low: "n/a" } : [{ ...trade(3), time: "n/a" }]))
+    vi.stubGlobal("fetch", async (url: URL) =>
+      Response.json(url.pathname.endsWith("/stats") ? { ...stats, low: "n/a" } : [{ ...trade(3), time: "n/a" }]),
+    )
     expect(await inStore(Effect.flip(StatsByMarket.get({ id })))).toMatchObject({ kind: "invalid-data" })
     expect(await inStore(Effect.flip(MarketTrades.get({ id })))).toMatchObject({ kind: "invalid-data" })
   })
 
   it("distinguishes a network outage from a Coinbase response", async () => {
-    vi.stubGlobal("fetch", async () => { throw new TypeError("offline") })
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("offline")
+    })
     expect(await inStore(Effect.flip(MarketById.get({ id })))).toMatchObject({ kind: "network", status: null })
   })
 
-  it.each([["default", undefined], ["no-cache", "no-cache"]] as const)("applies the %s cache policy to the upstream request and reports the response headers to the router", async (cache, expected) => {
-    const response = Response.json(marketIds.map(product), { headers: { "cache-control": "public, max-age=5" } })
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => response)
-    vi.stubGlobal("fetch", fetch)
-    const respond = vi.fn()
-    const options = { signal: new AbortController().signal, cache, respond }
-    const list = await Effect.runPromise(fetchList({}, options).pipe(Effect.provide(FetchHttpClient.layer)))
-    expect(list.map((m) => m.id)).toEqual(marketIds)
-    expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/products" }), expect.objectContaining({
-      credentials: "omit", signal: expect.any(AbortSignal),
-      headers: { "user-agent": "Adeptus-Market/0.1" },
-    }))
-    expect(fetch.mock.calls[0][1]?.cache).toBe(expected)
-    expect(respond).toHaveBeenCalledWith(response.headers)
-  })
+  it.each([
+    ["default", undefined],
+    ["no-cache", "no-cache"],
+  ] as const)(
+    "applies the %s cache policy to the upstream request and reports the response headers to the router",
+    async (cache, expected) => {
+      const response = Response.json(marketIds.map(product), { headers: { "cache-control": "public, max-age=5" } })
+      const fetch = vi.fn<typeof globalThis.fetch>(async () => response)
+      vi.stubGlobal("fetch", fetch)
+      const respond = vi.fn()
+      const options = { signal: new AbortController().signal, cache, respond }
+      const list = await Effect.runPromise(fetchList({}, options).pipe(Effect.provide(FetchHttpClient.layer)))
+      expect(list.map((m) => m.id)).toEqual(marketIds)
+      expect(fetch).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: "/products" }),
+        expect.objectContaining({
+          credentials: "omit",
+          signal: expect.any(AbortSignal),
+          headers: { "user-agent": "Adeptus-Market/0.1" },
+        }),
+      )
+      expect(fetch.mock.calls[0][1]?.cache).toBe(expected)
+      expect(respond).toHaveBeenCalledWith(response.headers)
+    },
+  )
 
   it("aborts the request when the query is canceled while reading the response body", async () => {
     const entered = Promise.withResolvers<AbortSignal>()
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       const signal = init.signal!
-      return new Response(new ReadableStream({
-        pull(controller) {
-          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
-          entered.resolve(signal)
-        },
-      }, { highWaterMark: 0 }))
+      return new Response(
+        new ReadableStream(
+          {
+            pull(controller) {
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+              entered.resolve(signal)
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      )
     })
     const controller = new AbortController()
     const respond = vi.fn()
-    const read = Effect.runPromise(Effect.flip(fetchList({}, { signal: controller.signal, cache: "default", respond }))
-      .pipe(Effect.provide(FetchHttpClient.layer)))
+    const read = Effect.runPromise(
+      Effect.flip(fetchList({}, { signal: controller.signal, cache: "default", respond })).pipe(
+        Effect.provide(FetchHttpClient.layer),
+      ),
+    )
     const transport = await entered.promise
     controller.abort()
     expect(transport.aborted).toBe(true)
@@ -90,18 +122,29 @@ describe("Public REST API", () => {
 
   it("interrupts a pending read when it times out", async () => {
     const started = Promise.withResolvers<AbortSignal>()
-    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
-      const signal = init.signal!
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true })
-      started.resolve(signal)
-    }))
-    await Effect.runPromise(Effect.gen(function*() {
-      const result = yield* Effect.forkScoped(Effect.flip(MarketList.get({})))
-      const signal = yield* Effect.promise(() => started.promise)
-      yield* TestClock.adjust("12 seconds")
-      expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
-      expect(signal.aborted).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(marketReads), Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))), Effect.provide(TestClock.layer())))
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init.signal!
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+          started.resolve(signal)
+        }),
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* Effect.forkScoped(Effect.flip(MarketList.get({})))
+        const signal = yield* Effect.promise(() => started.promise)
+        yield* TestClock.adjust("12 seconds")
+        expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
+        expect(signal.aborted).toBe(true)
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(marketReads),
+        Effect.provide(Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.memory)))),
+        Effect.provide(TestClock.layer()),
+      ),
+    )
   })
 })
 
@@ -112,13 +155,21 @@ class SocketStub {
   onmessage: ((event: { data: string }) => void) | null = null
   send = vi.fn()
   close = vi.fn()
-  frame(value: unknown) { this.onmessage?.({ data: JSON.stringify(value) }) }
+  frame(value: unknown) {
+    this.onmessage?.({ data: JSON.stringify(value) })
+  }
 }
 function installSocket() {
   const connected = Promise.withResolvers<SocketStub>()
-  vi.stubGlobal("WebSocket", class extends SocketStub {
-    constructor() { super(); connected.resolve(this) }
-  })
+  vi.stubGlobal(
+    "WebSocket",
+    class extends SocketStub {
+      constructor() {
+        super()
+        connected.resolve(this)
+      }
+    },
+  )
   return connected.promise
 }
 const frame = (trade_id: number, product_id = id) => ({ ...trade(trade_id), type: "ticker", product_id })
@@ -158,13 +209,15 @@ describe("Coinbase ticker", () => {
 
   it("closes the connection if no prices arrive within 20 seconds of confirmation", async () => {
     const socket = installSocket()
-    await Effect.runPromise(Effect.gen(function*() {
-      const result = yield* Effect.forkScoped(Effect.flip(Stream.runDrain(MarketFeed(id))))
-      const ws = yield* Effect.promise(() => socket)
-      ws.frame({ type: "subscriptions" })
-      yield* TestClock.adjust("20 seconds")
-      expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
-      expect(ws.close).toHaveBeenCalledOnce()
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* Effect.forkScoped(Effect.flip(Stream.runDrain(MarketFeed(id))))
+        const ws = yield* Effect.promise(() => socket)
+        ws.frame({ type: "subscriptions" })
+        yield* TestClock.adjust("20 seconds")
+        expect(yield* Fiber.join(result)).toMatchObject({ kind: "timeout" })
+        expect(ws.close).toHaveBeenCalledOnce()
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+    )
   })
 })

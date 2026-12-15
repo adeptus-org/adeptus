@@ -54,19 +54,30 @@ export const make = (generation: () => Generation): Owning => {
     return owner
   }
   const liveOwner = (part: Mounted): Option.Option<Owner> =>
-    Option.filter(Option.fromUndefinedOr(mounted.get(matchOf(part))), (owner) =>
-      owner.generation === generation() && owner.generation.scope.state._tag !== "Closed")
+    Option.filter(
+      Option.fromUndefinedOr(mounted.get(matchOf(part))),
+      (owner) => owner.generation === generation() && owner.generation.scope.state._tag !== "Closed",
+    )
   const shownOwner = (screen: ScreenData, part: Mounted) =>
-    Option.filter(liveOwner(part), () =>
-      (Screen.guards.Ready(screen) && sameMatch(screen, part)) ||
-      layoutsOf(screen).some((layout) => sameMatch(layout, part)))
+    Option.filter(
+      liveOwner(part),
+      () =>
+        (Screen.guards.Ready(screen) && sameMatch(screen, part)) ||
+        layoutsOf(screen).some((layout) => sameMatch(layout, part)),
+    )
   const boundKeys = (part: Mounted): ReadonlyArray<ResourceRead["key"]> =>
     Option.toArray(liveOwner(part)).flatMap(({ resources }) =>
-      Array.from(resources.values()).flatMap((read) => Option.match(read.keyError, { onNone: () => [read.key], onSome: () => [] })))
+      Array.from(resources.values()).flatMap((read) =>
+        Option.match(read.keyError, { onNone: () => [read.key], onSome: () => [] }),
+      ),
+    )
   return { mountOwner, liveOwner, shownOwner, boundKeys }
 }
 
 /** The owners of the parts of the screen. */
 export class Owners extends /*#__PURE__*/ Context.Service<Owners, Owning>()("adeptus/router/Owners") {}
 
-export const layer = /*#__PURE__*/ Layer.effect(Owners, /*#__PURE__*/ Effect.map(Lifetimes, ({ generation }) => make(generation)))
+export const layer = /*#__PURE__*/ Layer.effect(
+  Owners,
+  /*#__PURE__*/ Effect.map(Lifetimes, ({ generation }) => make(generation)),
+)

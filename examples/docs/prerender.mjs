@@ -11,12 +11,30 @@ const { version } = JSON.parse(await readFile(new URL("../package.json", import.
 const generated = new URL("./src/generated/api/", import.meta.url)
 
 const kinds = {
-  class: "Class", const: "Value", enum: "Enum", event: "Event", field: "Field", function: "Function",
-  interface: "Interface", member: "Member", namespace: "Namespace", other: "Value", type: "Type",
+  class: "Class",
+  const: "Value",
+  enum: "Enum",
+  event: "Event",
+  field: "Field",
+  function: "Function",
+  interface: "Interface",
+  member: "Member",
+  namespace: "Namespace",
+  other: "Value",
+  type: "Type",
 }
 const groups = {
-  class: "Classes", const: "Values", enum: "Enums", event: "Events", field: "Fields", function: "Functions",
-  interface: "Interfaces", member: "Members", namespace: "Namespaces", other: "Values", type: "Types",
+  class: "Classes",
+  const: "Values",
+  enum: "Enums",
+  event: "Events",
+  field: "Fields",
+  function: "Functions",
+  interface: "Interfaces",
+  member: "Members",
+  namespace: "Namespaces",
+  other: "Values",
+  type: "Types",
 }
 const oneLine = (text = "") => text.replace(/\s+/g, " ").trim()
 const title = (module) => (module.module === "journal-events" ? "Journal events" : module.specifier)
@@ -28,7 +46,8 @@ function symbolMarkdown(symbol, depth) {
   if (symbol.doc ?? symbol.summary) blocks.push(symbol.doc ?? symbol.summary)
   if (symbol.declaration) blocks.push("```ts\n" + symbol.declaration + "\n```")
   for (const example of symbol.examples ?? []) blocks.push("```ts\n" + example + "\n```")
-  for (const member of symbol.members ?? []) if (!member.internal) blocks.push(symbolMarkdown(member, Math.min(depth + 1, 6)))
+  for (const member of symbol.members ?? [])
+    if (!member.internal) blocks.push(symbolMarkdown(member, Math.min(depth + 1, 6)))
   return blocks.join("\n\n")
 }
 

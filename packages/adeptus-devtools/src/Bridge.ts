@@ -68,52 +68,77 @@ export const attach = (
   // Serialization errors and transient disconnects must not stop the journal reader.
   const post = Option.liftThrowable((name: string, encode: () => unknown) => {
     const payload = encode()
-    hot.send(name, Option.match(active, {
-      onNone: () => payload,
-      onSome: ({ tabId }) => ({ tabId, payload }),
-    }))
+    hot.send(
+      name,
+      Option.match(active, {
+        onNone: () => payload,
+        onSome: ({ tabId }) => ({ tabId, payload }),
+      }),
+    )
   })
   const send = (name: string, encode: () => unknown) => {
     if (!disposed) post(name, encode)
   }
-  const sendSnapshot = (snapshot: RouterInspectionSnapshot) => send(BRIDGE_EVENTS.snapshot, () => encodeSnapshot(snapshot))
-  const refresh = session?.refresh ?? ((handle: RouterHandle) => Option.match(Option.fromUndefinedOr(handle.inspect), {
-    onNone: () => Effect.void, onSome: (inspect) => Effect.map(inspect, sendSnapshot),
-  }))
+  const sendSnapshot = (snapshot: RouterInspectionSnapshot) =>
+    send(BRIDGE_EVENTS.snapshot, () => encodeSnapshot(snapshot))
+  const refresh =
+    session?.refresh ??
+    ((handle: RouterHandle) =>
+      Option.match(Option.fromUndefinedOr(handle.inspect), {
+        onNone: () => Effect.void,
+        onSome: (inspect) => Effect.map(inspect, sendSnapshot),
+      }))
   const pushSnapshot = () => ask(refresh)
-  const parse = (raw: unknown) => Option.match(active, {
-    onNone: () => decodeCommand(raw),
-    onSome: ({ tabId }) => decodeFrame(raw).pipe(
-      Option.filter((frame) => frame.tabId === tabId),
-      Option.flatMap((frame) => decodeCommand(frame.payload)),
-    ),
-  })
+  const parse = (raw: unknown) =>
+    Option.match(active, {
+      onNone: () => decodeCommand(raw),
+      onSome: ({ tabId }) =>
+        decodeFrame(raw).pipe(
+          Option.filter((frame) => frame.tabId === tabId),
+          Option.flatMap((frame) => decodeCommand(frame.payload)),
+        ),
+    })
 
   // Queries and the page's errors need the page: only a session has one.
-  const answer = (document: Document) => (query: BridgeQuery): BridgeReply => {
-    const root = Option.liftThrowable(() => document.querySelector(query.selector))()
-    return Option.match(Option.flatMap(root, Option.fromNullOr), {
-      onNone: () => ({ id: query.id, result: { _tag: "Missing", message: `Nothing on the page matches ${query.selector}` } }),
-      onSome: (element) => ({
-        id: query.id,
-        result: { _tag: "Outline", href: document.location?.href ?? "", title: document.title, ...outline(element, query.maxNodes) },
-      }),
-    })
-  }
+  const answer =
+    (document: Document) =>
+    (query: BridgeQuery): BridgeReply => {
+      const root = Option.liftThrowable(() => document.querySelector(query.selector))()
+      return Option.match(Option.flatMap(root, Option.fromNullOr), {
+        onNone: () => ({
+          id: query.id,
+          result: { _tag: "Missing", message: `Nothing on the page matches ${query.selector}` },
+        }),
+        onSome: (element) => ({
+          id: query.id,
+          result: {
+            _tag: "Outline",
+            href: document.location?.href ?? "",
+            title: document.title,
+            ...outline(element, query.maxNodes),
+          },
+        }),
+      })
+    }
   const onQuery = Option.match(active, {
     onNone: () => constVoid,
-    onSome: ({ tabId, document }) => (raw: unknown) => {
-      const query = decodeFrame(raw).pipe(
-        Option.filter((frame) => frame.tabId === tabId),
-        Option.flatMap((frame) => decodeQuery(frame.payload)),
-      )
-      if (Option.isSome(query)) send(BRIDGE_EVENTS.reply, () => answer(document)(query.value))
+    onSome:
+      ({ tabId, document }) =>
+      (raw: unknown) => {
+        const query = decodeFrame(raw).pipe(
+          Option.filter((frame) => frame.tabId === tabId),
+          Option.flatMap((frame) => decodeQuery(frame.payload)),
+        )
+        if (Option.isSome(query)) send(BRIDGE_EVENTS.reply, () => answer(document)(query.value))
+      },
+  })
+  const uncapture = Option.match(
+    Option.flatMap(active, ({ document }) => Option.fromNullOr(document.defaultView)),
+    {
+      onNone: () => constVoid,
+      onSome: (view) => capture(view, globalThis.console, (entry) => send(BRIDGE_EVENTS.console, () => entry)),
     },
-  })
-  const uncapture = Option.match(Option.flatMap(active, ({ document }) => Option.fromNullOr(document.defaultView)), {
-    onNone: () => constVoid,
-    onSome: (view) => capture(view, globalThis.console, (entry) => send(BRIDGE_EVENTS.console, () => entry)),
-  })
+  )
 
   const run = (command: BridgeCommand) =>
     ask((handle) => Effect.andThen(Commands.run(handle, tools)(command), refresh(handle)))

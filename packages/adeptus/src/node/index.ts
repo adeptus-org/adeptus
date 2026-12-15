@@ -85,7 +85,9 @@ async function clientAssets(directory: string) {
     if (!file) return undefined
     const headers = { etag: file.etag, "cache-control": file.cacheControl, "x-content-type-options": "nosniff" }
     // Weak comparison: the listed tags come without their W/ prefix.
-    if (listed(IfNoneMatch, request.headers.get("if-none-match")).some(tag => "W/" + tag === file.etag || tag === "*")) {
+    if (
+      listed(IfNoneMatch, request.headers.get("if-none-match")).some((tag) => "W/" + tag === file.etag || tag === "*")
+    ) {
       return new Response(null, { status: 304, headers })
     }
     const type = Option.getOrElse(Mime.getType(file.path), () => "application/octet-stream")
@@ -117,14 +119,15 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
   const port = options.port ?? Number(process.env.PORT ?? 3000)
   const origin = options.origin ?? process.env.ORIGIN
   const shutdownTimeout = options.shutdownTimeout ?? 10_000
-  const directory = typeof options.clientDir === "string" ? resolve(options.clientDir) : fileURLToPath(options.clientDir)
+  const directory =
+    typeof options.clientDir === "string" ? resolve(options.clientDir) : fileURLToPath(options.clientDir)
   const pending = new Set<Promise<void>>()
   const server = createServer()
 
   async function shutdown() {
     try {
       if (server.listening) {
-        const closed = new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()))
+        const closed = new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
         server.closeIdleConnections()
         // Past the deadline, every response still open is cut: its request is aborted,
         // and its loads and request services are interrupted and released.
@@ -158,7 +161,7 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
           return
         }
         const request = requestOf(incoming, outgoing, url)
-        const response = await serveRequest(request, entry, options, template, path => asset(path, request))
+        const response = await serveRequest(request, entry, options, template, (path) => asset(path, request))
         await send(response, outgoing, request.signal)
       } catch (error) {
         if (outgoing.destroyed) return
@@ -184,8 +187,12 @@ export async function serve(entry: ServerEntry, options: ServeOptions): Promise<
     if (!origin) base.port = String(address.port)
     let closing: Promise<void> | undefined
     return {
-      port: address.port, url: base.href, close: () => closing ??= shutdown(),
-      revalidate: async (paths) => { await entry.revalidate?.(paths) },
+      port: address.port,
+      url: base.href,
+      close: () => (closing ??= shutdown()),
+      revalidate: async (paths) => {
+        await entry.revalidate?.(paths)
+      },
     }
   } catch (error) {
     await shutdown()

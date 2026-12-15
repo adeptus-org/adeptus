@@ -9,22 +9,35 @@ import { staying } from "../../src/renderer/template/Moves"
 
 const ui = uiIn(Context.empty())
 const list = (keys: ReadonlyArray<string>) =>
-  Result.getOrThrow(describeTemplate(
-    ui.el("ul", {}, ...keys.map((key) => ui.el("li", { key }, key))),
-    { render: Option.none(), prefix: "", cache: Option.none() },
-  )).node
+  Result.getOrThrow(
+    describeTemplate(ui.el("ul", {}, ...keys.map((key) => ui.el("li", { key }, key))), {
+      render: Option.none(),
+      prefix: "",
+      cache: Option.none(),
+    }),
+  ).node
 
 const mounted = (keys: ReadonlyArray<string>) => {
   const controller = new AbortController()
-  const view = mountDescription({
-    document,
-    signal: controller.signal,
-    services: Context.empty(),
-    run: (effect: Effect.Effect<unknown>) => { void Effect.runPromise(effect) },
-  } as unknown as Parameters<typeof mountDescription>[0], Option.none(), list(keys))
+  const view = mountDescription(
+    {
+      document,
+      signal: controller.signal,
+      services: Context.empty(),
+      run: (effect: Effect.Effect<unknown>) => {
+        void Effect.runPromise(effect)
+      },
+    } as unknown as Parameters<typeof mountDescription>[0],
+    Option.none(),
+    list(keys),
+  )
   const root = view.root as HTMLUListElement
   document.body.append(root)
-  return { root, update: (next: ReadonlyArray<string>) => view.update(list(next), false), end: () => controller.abort() }
+  return {
+    root,
+    update: (next: ReadonlyArray<string>) => view.update(list(next), false),
+    end: () => controller.abort(),
+  }
 }
 
 /** Each node the parent inserts that it already held: a move. */

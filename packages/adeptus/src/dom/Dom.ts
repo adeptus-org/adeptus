@@ -14,14 +14,19 @@ import { Context, Layer } from "effect"
  * @since 0.1.0
  * @category Ports
  */
-export class Dom extends /*#__PURE__*/ Context.Service<Dom, {
-  /** The document every view is handed (`ViewTools.document`), and the one the
-   * transitions run in. */
-  readonly document: Document
-  /** What a view's addresses are resolved against, read each time it is used: a
-   * browser's changes as it navigates. */
-  readonly base: () => URL
-}>()("adeptus/dom/Dom") {
+export class Dom
+  extends /*#__PURE__*/ Context.Service<
+    Dom,
+    {
+      /** The document every view is handed (`ViewTools.document`), and the one the
+       * transitions run in. */
+      readonly document: Document
+      /** What a view's addresses are resolved against, read each time it is used: a
+       * browser's changes as it navigates. */
+      readonly base: () => URL
+    }
+  >()("adeptus/dom/Dom")
+{
   /** A document given: a server's own for a request, a test's. */
   static readonly layer = (dom: Dom["Service"]): Layer.Layer<Dom> => Layer.succeed(Dom, dom)
 }
@@ -32,4 +37,3 @@ export class Dom extends /*#__PURE__*/ Context.Service<Dom, {
  * @category Ports
  */
 export type DomShape = Dom["Service"]
-

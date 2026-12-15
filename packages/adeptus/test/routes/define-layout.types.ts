@@ -17,7 +17,7 @@ const member = Page.define({
   path: "/teams/:team/:member",
   params: { ...params, member: Schema.NumberFromString },
   search: { tab: Schema.String },
-  load: ({ params }) => Effect.map(Workspace, name => name + params.member),
+  load: ({ params }) => Effect.map(Workspace, (name) => name + params.member),
   ssr: true,
   dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),
@@ -30,7 +30,7 @@ const team = App.layout({
   load: ({ params }) => Effect.succeed(params.team),
   ssr: true,
   dataSchema: Schema.String,
-  head: page => ({ title: page.data }),
+  head: (page) => ({ title: page.data }),
   view: (page, ui) => {
     expectTypeOf(page.params.team).toEqualTypeOf<string>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
@@ -57,8 +57,9 @@ app.href(member, { team: "red", member: 2 }, { search: { tab: "recent" } })
 // @ts-expect-error the child still requires a decoded numeric member ID
 app.href(member, { team: "red", member: "2" }, { search: { tab: "recent", lang: "en" } })
 type Routes = RoutesOfTree<typeof app.tree>
-expectTypeOf<RoutesOfApp<typeof app>["id"]>()
-  .toEqualTypeOf<"/" | "layout:/" | "/teams/:team" | "layout:/teams/:team" | "/teams/:team/:member">()
+expectTypeOf<RoutesOfApp<typeof app>["id"]>().toEqualTypeOf<
+  "/" | "layout:/" | "/teams/:team" | "layout:/teams/:team" | "/teams/:team/:member"
+>()
 expectTypeOf<GivenAt<Routes, "/teams/:team/:member">>().toEqualTypeOf<Theme | Workspace>()
 expectTypeOf<GivenAt<Routes, "/">>().toEqualTypeOf<Theme>()
 expectTypeOf<ServicesOfTree<typeof app.tree>>().toEqualTypeOf<Analytics>()
@@ -70,7 +71,7 @@ expectTypeOf<ReadServicesOfTree<typeof standalone.tree>>().toEqualTypeOf<Theme>(
 const themed = Page.define({
   path: "/themed",
   provides: Layer.succeed(Theme, "dark"),
-  load: () => Effect.map(Theme, value => value.toUpperCase()),
+  load: () => Effect.map(Theme, (value) => value.toUpperCase()),
   ssr: true,
   dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),

@@ -5,7 +5,6 @@ import type { ReadOptions } from "../cache/CacheContract"
 import type { CacheShape } from "../cache/CachePort"
 import type { Loads } from "../loads/Loads"
 
-
 /** What the store does: its cache's port, read through the loads in flight. */
 export interface StoreOperations extends Omit<CacheShape, "current" | "rotate"> {
   /** What is held, or loads it, once for all who ask at the same time. Fails with
@@ -45,4 +44,3 @@ export class Store extends /*#__PURE__*/ Context.Service<Store, StoreOperations>
  * @category Cache
  */
 export type StoreShape = Store["Service"]
-

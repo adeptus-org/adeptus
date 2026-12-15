@@ -6,8 +6,30 @@ import { query } from "../query/RouteQuery"
 // A route, as the app declares it, mounts it in a tree and links to it. Each part is a
 // module of its own under `route/`; this one gathers what they make public.
 
-export { ActionFields, ActionStatus, FieldValue, FormFields, actionFields, contractOf, formContractOf, formFields, prepareFormAction } from "./Actions"
-export type { ActionBuilder, ActionErrorOf, ActionFailureOf, ActionInput, ActionResultOf, ActionSpec, Actions, ActionsOf, BuiltAction, FormContract, IntentOf } from "./Actions"
+export {
+  ActionFields,
+  ActionStatus,
+  FieldValue,
+  FormFields,
+  actionFields,
+  contractOf,
+  formContractOf,
+  formFields,
+  prepareFormAction,
+} from "./Actions"
+export type {
+  ActionBuilder,
+  ActionErrorOf,
+  ActionFailureOf,
+  ActionInput,
+  ActionResultOf,
+  ActionSpec,
+  Actions,
+  ActionsOf,
+  BuiltAction,
+  FormContract,
+  IntentOf,
+} from "./Actions"
 export { CurrentTree, Redirect, RedirectStatus } from "./Redirect"
 export { openRequestBranch } from "./Branch"
 export { addressChain, isDecoded, match, matchChain } from "./Address"
@@ -17,8 +39,26 @@ export { hrefIn, linkIn } from "./Links"
 export { flatten, sharedIntents, sharedRouteIds } from "./Nodes"
 export { nodeOf, rootsOf } from "./Mount"
 export type {
-  AsLayout, Given, GivenAt, InvalidAddress, LayoutEntry, LayoutMatch, LayoutsIn, Matched, ReadServicesIn, ReadServicesOfTree,
-  RouteEntry, RouteTree, RoutesOf, RoutesOfTree, ServicesIn, ServicesOfTree, TreeEntry, TreeMatch, UnknownAddress, ValidEntries,
+  AsLayout,
+  Given,
+  GivenAt,
+  InvalidAddress,
+  LayoutEntry,
+  LayoutMatch,
+  LayoutsIn,
+  Matched,
+  ReadServicesIn,
+  ReadServicesOfTree,
+  RouteEntry,
+  RouteTree,
+  RoutesOf,
+  RoutesOfTree,
+  ServicesIn,
+  ServicesOfTree,
+  TreeEntry,
+  TreeMatch,
+  UnknownAddress,
+  ValidEntries,
 } from "./TreeTypes"
 export { CommitWhen, ErrorPlacement, LinkStatus, Values } from "./Schemas"
 export type { ParamsSchema, SearchSchema } from "./Schemas"
@@ -26,8 +66,20 @@ export type { LoadContext, Persist, QueryContext, Resource, ResourceStates, Reso
 export { routeResources } from "./Shapes"
 export { runLoader } from "./Loader"
 export type {
-  AnyRoute, CacheKeyError, DataOf, DefinedRoute, ErrorOf, GivesOf, IdOf, LevelServicesOf, MountedRoute, ParamsOf, ReadServicesOf,
-  ResourcesOf, SearchOf, ServicesOf,
+  AnyRoute,
+  CacheKeyError,
+  DataOf,
+  DefinedRoute,
+  ErrorOf,
+  GivesOf,
+  IdOf,
+  LevelServicesOf,
+  MountedRoute,
+  ParamsOf,
+  ReadServicesOf,
+  ResourcesOf,
+  SearchOf,
+  ServicesOf,
 } from "./Shapes"
 export type { HrefArgs, HrefBuilder, HrefError, HrefInput } from "./Href"
 export { ResourceState } from "../ResourceState"

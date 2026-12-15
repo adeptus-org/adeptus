@@ -36,7 +36,10 @@ const ready = (value: unknown, entry: LateAnswer["entry"]): LateAnswer => ({
 
 /** Authorize before encoding or drawing. A deliberate omission has no
  * renderable state. A codec failure is reported separately. */
-export const prepareLate = /*#__PURE__*/ Effect.fnUntraced(function*(pending: Pending, disclosed: ReadonlySet<string>) {
+export const prepareLate = /*#__PURE__*/ Effect.fnUntraced(function* (
+  pending: Pending,
+  disclosed: ReadonlySet<string>,
+) {
   const { key, query } = pending
   const start = yield* Clock.monotonicTimeNanos
   const read = yield* Effect.exit(pending.read)
@@ -48,28 +51,51 @@ export const prepareLate = /*#__PURE__*/ Effect.fnUntraced(function*(pending: Pe
   })
 
   const result = yield* Exit.match(read, {
-    onSuccess: answer => Match.value(answer).pipe(
-      Match.when({ storable: true }, () => Effect.map(shipped(key, query, answer), Option.map(({ entry, data }) =>
-        ready(data, now => publicEntry(entryAt(entry, now), disclosed))))),
-      // Each SSR binding must authorize disclosure of a shared private value.
-      Match.when(() => allowsNoStore(query) && pending.bindings.every(binding => allowsNoStore(binding.query)),
-        () => Effect.map(encodedSuccess(query, answer.data), Option.map(value => ready(answer.data, () => ({
-          ...spent,
-          result: { _tag: "Once", value, ...observations(inputsOfRead(answer), disclosed) },
-        }))))),
-      Match.orElse(() => Effect.succeedSome(omitted("no-store"))),
-    ),
-    onFailure: cause => Option.match(Cause.findErrorOption(cause), {
-      onNone: () => Effect.failCause(cause),
-      onSome: failure => Match.valueTags(failure, {
-        LoadDefect: defect => Effect.failCause(defect.cause),
-        LoadFailed: ({ error }) => Effect.map(failureOf(query, error), Option.map((result): LateAnswer => ({
-          entry: () => entryOf(key, query, SPENT, result, []),
-          state: Option.some((routeId, reader) =>
-            Effect.map(resourceFailure(error, routeId, reader.source.definition), error => ({ _tag: "Failed" as const, error }))),
-        }))),
+    onSuccess: (answer) =>
+      Match.value(answer).pipe(
+        Match.when({ storable: true }, () =>
+          Effect.map(
+            shipped(key, query, answer),
+            Option.map(({ entry, data }) => ready(data, (now) => publicEntry(entryAt(entry, now), disclosed))),
+          ),
+        ),
+        // Each SSR binding must authorize disclosure of a shared private value.
+        Match.when(
+          () => allowsNoStore(query) && pending.bindings.every((binding) => allowsNoStore(binding.query)),
+          () =>
+            Effect.map(
+              encodedSuccess(query, answer.data),
+              Option.map((value) =>
+                ready(answer.data, () => ({
+                  ...spent,
+                  result: { _tag: "Once", value, ...observations(inputsOfRead(answer), disclosed) },
+                })),
+              ),
+            ),
+        ),
+        Match.orElse(() => Effect.succeedSome(omitted("no-store"))),
+      ),
+    onFailure: (cause) =>
+      Option.match(Cause.findErrorOption(cause), {
+        onNone: () => Effect.failCause(cause),
+        onSome: (failure) =>
+          Match.valueTags(failure, {
+            LoadDefect: (defect) => Effect.failCause(defect.cause),
+            LoadFailed: ({ error }) =>
+              Effect.map(
+                failureOf(query, error),
+                Option.map((result): LateAnswer => ({
+                  entry: () => entryOf(key, query, SPENT, result, []),
+                  state: Option.some((routeId, reader) =>
+                    Effect.map(resourceFailure(error, routeId, reader.source.definition), (error) => ({
+                      _tag: "Failed" as const,
+                      error,
+                    })),
+                  ),
+                })),
+              ),
+          }),
       }),
-    }),
   })
   return { serverMillis, result: Option.getOrElse(result, () => omitted("encode")) }
 })

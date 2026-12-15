@@ -3,18 +3,22 @@ import { readFile } from "node:fs/promises"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { compatibilityDate } from "./config.ts"
 
-const preview = new Miniflare(convertV4MiniflareOptions({
-  name: "market-preview",
-  compatibilityDate,
-  modules: true,
-  scriptPath: "dist/ssr/index.js",
-  assets: {
-    directory: "dist/client", binding: "ASSETS", run_worker_first: true,
-    routerConfig: { has_user_worker: true },
-    assetConfig: { html_handling: "none", not_found_handling: "none" },
-  },
-  d1Databases: ["DB"],
-}))
+const preview = new Miniflare(
+  convertV4MiniflareOptions({
+    name: "market-preview",
+    compatibilityDate,
+    modules: true,
+    scriptPath: "dist/ssr/index.js",
+    assets: {
+      directory: "dist/client",
+      binding: "ASSETS",
+      run_worker_first: true,
+      routerConfig: { has_user_worker: true },
+      assetConfig: { html_handling: "none", not_found_handling: "none" },
+    },
+    d1Databases: ["DB"],
+  }),
+)
 try {
   const database = await preview.getD1Database("DB")
   await database.exec(await readFile("migrations/0001_catalog.sql", "utf8"))

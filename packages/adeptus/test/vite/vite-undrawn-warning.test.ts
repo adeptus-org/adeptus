@@ -11,7 +11,12 @@ const app = App.define({ pages: [embed] })
 
 it("warns in the console of a development page the server could not draw", async () => {
   const entry = createServerEntry(app)
-  const html = await (await entry.render(new Request("https://app.test/"), "<html><body><main><!--router-view--></main><!--router-tail--></body></html>")).text()
+  const html = await (
+    await entry.render(
+      new Request("https://app.test/"),
+      "<html><body><main><!--router-view--></main><!--router-tail--></body></html>",
+    )
+  ).text()
   await entry.dispose()
   const state = html.match(/<script type="application\/json" id="router-state">([^<]*)<\/script>/)?.[1] ?? ""
   // What the generated entry looks for in the payload: a ready screen not drawn.

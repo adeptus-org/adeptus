@@ -13,7 +13,12 @@ type BranchPhase = typeof BranchPhase.Type
 export type BranchOutcome<Services = never> =
   | { readonly _tag: "Open"; readonly context: Context.Context<Services> }
   | { readonly _tag: "Redirect"; readonly href: string; readonly status: RedirectStatus; readonly at: MountedRoute }
-  | { readonly _tag: "Refused"; readonly phase: BranchPhase; readonly at: MountedRoute; readonly cause: Cause.Cause<unknown> }
+  | {
+      readonly _tag: "Refused"
+      readonly phase: BranchPhase
+      readonly at: MountedRoute
+      readonly cause: Cause.Cause<unknown>
+    }
 
 /** One matched level with its address decoded. */
 export interface BranchMatch {
@@ -34,54 +39,82 @@ const inLevel = <Services, A>(
   at: BranchMatch,
   context: Context.Context<Services>,
   run: Effect.Effect<A, unknown, unknown>,
-) => runAtLevel(context, run).pipe(
-  Effect.catchCause(cause => Bool.match(Cause.hasInterruptsOnly(cause), {
-    onTrue: () => Effect.interrupt,
-    onFalse: () => Effect.fail(stopped(phase, at.route, cause)),
-  })),
-)
+) =>
+  runAtLevel(context, run).pipe(
+    Effect.catchCause((cause) =>
+      Bool.match(Cause.hasInterruptsOnly(cause), {
+        onTrue: () => Effect.interrupt,
+        onFalse: () => Effect.fail(stopped(phase, at.route, cause)),
+      }),
+    ),
+  )
 
 /** A guard borrows the attempt's scope. It never acquires the level's Layer. */
 export const authorize = <Services>(
-  at: BranchMatch, url: URL, context: Context.Context<Services>, guard: MountedGuard,
-) => inLevel("guard", at, context, Effect.suspend(() =>
-  guard({ url, params: at.params, search: at.search })))
+  at: BranchMatch,
+  url: URL,
+  context: Context.Context<Services>,
+  guard: MountedGuard,
+) =>
+  inLevel(
+    "guard",
+    at,
+    context,
+    Effect.suspend(() => guard({ url, params: at.params, search: at.search })),
+  )
 
 /** Build once per owner. Services from the parent arrive via Context. The
  * memo map is local to this level so another owner cannot share its resources. */
 export const buildLevel = <Services>(
-  at: BranchMatch, parent: Context.Context<Services>, provider: MountedProvider, scope: Scope.Scope,
-) => inLevel("provides", at, parent, Effect.gen(function*() {
-  const layer = provider({ params: at.params })
-  const memo = yield* Layer.makeMemoMap
-  const local = yield* Layer.buildWithMemoMap(layer, memo, scope)
-  return appServices(local)
-}))
+  at: BranchMatch,
+  parent: Context.Context<Services>,
+  provider: MountedProvider,
+  scope: Scope.Scope,
+) =>
+  inLevel(
+    "provides",
+    at,
+    parent,
+    Effect.gen(function* () {
+      const layer = provider({ params: at.params })
+      const memo = yield* Layer.makeMemoMap
+      const local = yield* Layer.buildWithMemoMap(layer, memo, scope)
+      return appServices(local)
+    }),
+  )
 
 /** SSR and direct submissions each own a new request scope. The renderer
  * passes these contexts to its first screen, avoiding a second acquisition. */
-export const openRequestBranch = /*#__PURE__*/ Effect.fn("Route.openRequestBranch")(function*<Services>(
+export const openRequestBranch = /*#__PURE__*/ Effect.fn("Route.openRequestBranch")(function* <Services>(
   branch: ReadonlyArray<BranchMatch>,
   url: URL,
   start: Context.Context<Services>,
 ) {
   const scope = yield* Effect.scope
   const given = new Map<MountedRoute, Context.Context<Services>>()
-  const outcome = yield* Effect.reduce(branch, () => start, (parent, at) => Effect.gen(function*() {
-    yield* Option.match(at.route.guard, {
-      onNone: () => Effect.void,
-      onSome: guard => authorize(at, url, parent, guard),
-    })
-    const context = yield* Option.match(at.route.provides, {
-      onNone: () => Effect.succeed(parent),
-      onSome: provider => Effect.map(buildLevel(at, parent, provider, scope), local => Context.merge(parent, local)),
-    })
-    given.set(at.route, context)
-    return context
-  })).pipe(Effect.match({
-    onSuccess: (context): BranchOutcome<Services> => ({ _tag: "Open", context }),
-    onFailure: stopped => stopped,
-  }))
+  const outcome = yield* Effect.reduce(
+    branch,
+    () => start,
+    (parent, at) =>
+      Effect.gen(function* () {
+        yield* Option.match(at.route.guard, {
+          onNone: () => Effect.void,
+          onSome: (guard) => authorize(at, url, parent, guard),
+        })
+        const context = yield* Option.match(at.route.provides, {
+          onNone: () => Effect.succeed(parent),
+          onSome: (provider) =>
+            Effect.map(buildLevel(at, parent, provider, scope), (local) => Context.merge(parent, local)),
+        })
+        given.set(at.route, context)
+        return context
+      }),
+  ).pipe(
+    Effect.match({
+      onSuccess: (context): BranchOutcome<Services> => ({ _tag: "Open", context }),
+      onFailure: (stopped) => stopped,
+    }),
+  )
   return { outcome, given }
 })
 

@@ -55,11 +55,13 @@ export type TabSummary = typeof TabSummary.Type
  */
 export const PickedComponentInfo = Schema.Struct({
   handleId: Schema.String,
-  identity: Schema.optionalKey(Schema.Struct({
-    kind: Schema.Literals(["key", "position"]),
-    value: Schema.String,
-    local: Schema.Boolean,
-  })),
+  identity: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(["key", "position"]),
+      value: Schema.String,
+      local: Schema.Boolean,
+    }),
+  ),
   uses: Schema.Array(Schema.String),
   props: Schema.Unknown,
   originalProps: Schema.optionalKey(Schema.Unknown),

@@ -1,4 +1,15 @@
-import { Array as Arr, Boolean as Bool, Deferred, Effect, Fiber, Layer, Match, MutableRef, Option, Schema } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Match,
+  MutableRef,
+  Option,
+  Schema,
+} from "effect"
 import { changesFragment, EntryId, Navigation, NavigationAttempt, NavigationCancelled } from "../core/Navigation"
 import type { NavigationHandler, NavigationKind, NavigationRequest, RouterInfo, Started } from "../core/Navigation"
 import * as Blockers from "./Blockers"
@@ -36,7 +47,11 @@ const MemoryHistory = /*#__PURE__*/ Schema.Struct({
 })
 type MemoryHistory = typeof MemoryHistory.Type
 
-const entriesOf = (history: MemoryHistory): ReadonlyArray<MemoryEntry> => [...history.back, history.at, ...history.forward]
+const entriesOf = (history: MemoryHistory): ReadonlyArray<MemoryEntry> => [
+  ...history.back,
+  history.at,
+  ...history.forward,
+]
 
 /** How an entry comes into the history: after the one it is at, in place of those
  * that were ahead; or in the place of the one it is at. */
@@ -49,7 +64,11 @@ const entered: { readonly [Kind in Holdable]: (entry: MemoryEntry) => (history: 
 const traversed = (history: MemoryHistory, delta: number): Option.Option<MemoryHistory> => {
   const entries = entriesOf(history)
   const index = history.back.length + delta
-  return Option.map(Arr.get(entries, index), (at) => ({ back: entries.slice(0, index), at, forward: entries.slice(index + 1) }))
+  return Option.map(Arr.get(entries, index), (at) => ({
+    back: entries.slice(0, index),
+    at,
+    forward: entries.slice(index + 1),
+  }))
 }
 
 // structuredClone throws a DataCloneError for a value it cannot copy: an Option.
@@ -65,12 +84,16 @@ export const makeMemory = (
   initial: string,
   options: { readonly state?: unknown; readonly activation?: NavigationKind } = {},
 ) =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     // Every entry is a new one, as the browser's: counted, so a replace at the same
     // address is told apart from the entry it replaced.
     const minted = MutableRef.make(0)
     const entryId = () => EntryId.make(String(MutableRef.incrementAndGet(minted)))
-    const history = MutableRef.make<MemoryHistory>({ back: [], at: { id: entryId(), url: new URL(initial), state: options.state }, forward: [] })
+    const history = MutableRef.make<MemoryHistory>({
+      back: [],
+      at: { id: entryId(), url: new URL(initial), state: options.state },
+      forward: [],
+    })
     const at = () => MutableRef.get(history).at
     /** Who decides the navigations, while someone listens. */
     const listener = MutableRef.make(Option.none<{ readonly handler: NavigationHandler; readonly runner: Runner }>())
@@ -79,9 +102,14 @@ export const makeMemory = (
      * nobody listening claims would load another document. The router's own follow-up
      * of one let through (a redirect) is never refused. */
     const refused = (url: URL, kind: NavigationKind, info: RouterInfo) =>
-      !passesBlockers(info) && blockers.blocks(NavigationAttempt.cases.Navigate.make({
-        url, kind, document: !Option.exists(MutableRef.get(listener), ({ handler }) => handler.claims(url)),
-      }))
+      !passesBlockers(info) &&
+      blockers.blocks(
+        NavigationAttempt.cases.Navigate.make({
+          url,
+          kind,
+          document: !Option.exists(MutableRef.get(listener), ({ handler }) => handler.claims(url)),
+        }),
+      )
 
     /** Runs the decision of a request, and moves the history (`commit`) once it is to
      * be drawn. Gives what `navigate` is told: done once the entry moved, failed if it
@@ -89,18 +117,26 @@ export const makeMemory = (
     const go = (runner: Runner, request: NavigationRequest, commit: () => void): Started => {
       const committed = Deferred.makeUnsafe<void, NavigationCancelled>()
       const fiber = runner.start(request)
-      runner.fork(Effect.flatMap(Fiber.join(fiber), (decided) =>
-        Match.value(decided).pipe(
-          Match.tag("Commit", ({ render }) => Effect.andThen(Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)), Effect.asVoid(render))),
-          Match.tag("Cancel", () => Effect.void),
-          // This history holds nothing to carry it out in: the navigation there, anew.
-          Match.tag("Redirect", ({ again }) => Effect.sync(() => void runner.fork(again))),
-          Match.exhaustive,
-        )).pipe(
+      runner.fork(
+        Effect.flatMap(Fiber.join(fiber), (decided) =>
+          Match.value(decided).pipe(
+            Match.tag("Commit", ({ render }) =>
+              Effect.andThen(
+                Effect.andThen(Effect.sync(commit), Deferred.succeed(committed, undefined)),
+                Effect.asVoid(render),
+              ),
+            ),
+            Match.tag("Cancel", () => Effect.void),
+            // This history holds nothing to carry it out in: the navigation there, anew.
+            Match.tag("Redirect", ({ again }) => Effect.sync(() => void runner.fork(again))),
+            Match.exhaustive,
+          ),
+        ).pipe(
           // Already committed, the failure is no news: a Deferred is done once.
           Effect.onExit(() => Deferred.fail(committed, new NavigationCancelled())),
           Effect.ignore,
-        ))
+        ),
+      )
       return { committed: Deferred.await(committed) }
     }
     /** What the history moved at once is: committed already. */
@@ -114,7 +150,11 @@ export const makeMemory = (
       const { url, state } = at()
       const listening = MutableRef.get(listener)
       if (Option.isSome(listening)) {
-        go(listening.value.runner, { url, kind, deferred: false, formData: Option.none(), info, key: Option.none(), entryState: state }, () => undefined)
+        go(
+          listening.value.runner,
+          { url, kind, deferred: false, formData: Option.none(), info, key: Option.none(), entryState: state },
+          () => undefined,
+        )
       }
     }
 
@@ -138,7 +178,7 @@ export const makeMemory = (
           },
         }),
       listen: (handler) =>
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const runner = yield* makeRunner(handler)
           MutableRef.set(listener, Option.some({ handler, runner }))
           yield* Effect.addFinalizer(() => Effect.sync(() => MutableRef.set(listener, Option.none())))
@@ -159,14 +199,29 @@ export const makeMemory = (
           return { committed: Effect.fail(new NavigationCancelled()) }
         }
         const listening = MutableRef.get(listener)
-        return Option.match(Option.filter(listening, ({ handler }) => handler.claims(url)), {
-          onNone: () => {
-            if (Option.isSome(listening)) listening.value.runner.cancel()
-            return now(commit)
+        return Option.match(
+          Option.filter(listening, ({ handler }) => handler.claims(url)),
+          {
+            onNone: () => {
+              if (Option.isSome(listening)) listening.value.runner.cancel()
+              return now(commit)
+            },
+            onSome: ({ runner }) =>
+              go(
+                runner,
+                {
+                  url,
+                  kind,
+                  deferred: true,
+                  formData: Option.none(),
+                  info,
+                  key: Option.fromNullishOr(info.key),
+                  entryState: state,
+                },
+                commit,
+              ),
           },
-          onSome: ({ runner }) =>
-            go(runner, { url, kind, deferred: true, formData: Option.none(), info, key: Option.fromNullishOr(info.key), entryState: state }, commit),
-        })
+        )
       },
       traverse: (delta) => {
         const found = traversed(MutableRef.get(history), delta)
@@ -191,7 +246,8 @@ export const makeMemory = (
     })
     return {
       backend,
-      entries: () => entriesOf(MutableRef.get(history)).map((entry) => entry.url.pathname + entry.url.search + entry.url.hash),
+      entries: () =>
+        entriesOf(MutableRef.get(history)).map((entry) => entry.url.pathname + entry.url.search + entry.url.hash),
       index: () => MutableRef.get(history).back.length,
       /** The current entry's state, as the router wrote it. */
       state: () => at().state,
@@ -228,4 +284,7 @@ export const makeMemory = (
  * @category Navigation
  */
 export const layerMemory = (initial: string) =>
-  Layer.effect(Navigation, Effect.map(makeMemory(initial), ({ backend }) => backend))
+  Layer.effect(
+    Navigation,
+    Effect.map(makeMemory(initial), ({ backend }) => backend),
+  )

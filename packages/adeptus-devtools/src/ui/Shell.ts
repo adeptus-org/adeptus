@@ -50,33 +50,35 @@ const measureDrawer = (inset: SubscriptionRef.SubscriptionRef<number>): RefBindi
   _tag: "RefBinding",
   definition: drawerGeometry,
   capture: inset,
-  run: (sheet) => Effect.acquireRelease(
-    Effect.sync(() => {
-      const view = sheet.ownerDocument.defaultView
-      const measure = () => {
-        const rect = sheet.getBoundingClientRect()
-        const covered = rect.height > 0 ? Math.max(0, (view?.innerHeight ?? rect.bottom) - rect.top) : 0
-        // A DOM callback: the edge where the measurement enters the store.
-        Effect.runSync(SubscriptionRef.set(inset, covered))
-      }
-      const resize = Option.map(Option.fromNullOr(view), (window) => new window.ResizeObserver(measure))
-      if (Option.isSome(resize)) resize.value.observe(sheet)
-      sheet.addEventListener("animationend", measure)
-      sheet.addEventListener("transitionend", measure)
-      view?.addEventListener("resize", measure)
-      measure()
-      return { view, resize, measure }
-    }),
-    ({ view, resize, measure }) => Effect.andThen(
+  run: (sheet) =>
+    Effect.acquireRelease(
       Effect.sync(() => {
-        if (Option.isSome(resize)) resize.value.disconnect()
-        sheet.removeEventListener("animationend", measure)
-        sheet.removeEventListener("transitionend", measure)
-        view?.removeEventListener("resize", measure)
+        const view = sheet.ownerDocument.defaultView
+        const measure = () => {
+          const rect = sheet.getBoundingClientRect()
+          const covered = rect.height > 0 ? Math.max(0, (view?.innerHeight ?? rect.bottom) - rect.top) : 0
+          // A DOM callback: the edge where the measurement enters the store.
+          Effect.runSync(SubscriptionRef.set(inset, covered))
+        }
+        const resize = Option.map(Option.fromNullOr(view), (window) => new window.ResizeObserver(measure))
+        if (Option.isSome(resize)) resize.value.observe(sheet)
+        sheet.addEventListener("animationend", measure)
+        sheet.addEventListener("transitionend", measure)
+        view?.addEventListener("resize", measure)
+        measure()
+        return { view, resize, measure }
       }),
-      SubscriptionRef.set(inset, 0),
+      ({ view, resize, measure }) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            if (Option.isSome(resize)) resize.value.disconnect()
+            sheet.removeEventListener("animationend", measure)
+            sheet.removeEventListener("transitionend", measure)
+            view?.removeEventListener("resize", measure)
+          }),
+          SubscriptionRef.set(inset, 0),
+        ),
     ),
-  ),
 })
 
 const findingCount = (count: number, label: string) =>
@@ -177,13 +179,14 @@ const RecordingButton = Page.component(
 const kilobytes = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
-const overheadTitle = (reading: OverheadReading) => [
-  "What DevTools itself costs this page, over the last second:",
-  `${reading.eventsPerSecond} router events recorded a second`,
-  `${reading.kept} events kept, about ${kilobytes(reading.keptBytes)} as JSON`,
-  `${reading.batchMillis.toFixed(2)} ms to record each batch`,
-  `${reading.drawMillis.toFixed(2)} ms to draw the views again after it`,
-].join("\n")
+const overheadTitle = (reading: OverheadReading) =>
+  [
+    "What DevTools itself costs this page, over the last second:",
+    `${reading.eventsPerSecond} router events recorded a second`,
+    `${reading.kept} events kept, about ${kilobytes(reading.keptBytes)} as JSON`,
+    `${reading.batchMillis.toFixed(2)} ms to record each batch`,
+    `${reading.drawMillis.toFixed(2)} ms to draw the views again after it`,
+  ].join("\n")
 
 /** The panel's own cost, read once a second: events a second, what it keeps, time per batch. */
 const OverheadReadout = Page.component(
@@ -311,7 +314,11 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "forward" },
-            attrs: { class: "icon-btn", title: "Forward", on: { click: () => store.controls.command({ _tag: "Forward" }) } },
+            attrs: {
+              class: "icon-btn",
+              title: "Forward",
+              on: { click: () => store.controls.command({ _tag: "Forward" }) },
+            },
           },
           svgIcon(ui, "forward", 14),
         ),
@@ -320,7 +327,11 @@ const PopoutTopBar = Page.component(
           store.topToolbar,
           {
             slotProps: { id: "reload" },
-            attrs: { class: "icon-btn", title: "Reload", on: { click: () => store.controls.command({ _tag: "Reload" }) } },
+            attrs: {
+              class: "icon-btn",
+              title: "Reload",
+              on: { click: () => store.controls.command({ _tag: "Reload" }) },
+            },
           },
           svgIcon(ui, "refresh", 14),
         ),
@@ -553,42 +564,47 @@ const WorkspaceTabs = Page.component(
         attrs: { class: Bool.match(isPopout, { onTrue: () => "ui-tabs-root", onFalse: () => "ui-tabs-root docked" }) },
       },
       WorkspaceBar(ui, {}),
-      ...(["timeline", "navigation"] as const).map(value => Tabs.Panel(
-        ui,
-        store.mainTabs,
-        { slotProps: { value }, attrs: { class: "ui-tab-panel" } },
-        ui.when(activeTab === value, () =>
-          Bool.match(isPopout, {
-            onTrue: () =>
-              Resizable.Root(
-                ui,
-                store.splitPane,
-                { attrs: { class: "ui-split" } },
-                Resizable.Panel(
+      ...(["timeline", "navigation"] as const).map((value) =>
+        Tabs.Panel(
+          ui,
+          store.mainTabs,
+          { slotProps: { value }, attrs: { class: "ui-tab-panel" } },
+          ui.when(activeTab === value, () =>
+            Bool.match(isPopout, {
+              onTrue: () =>
+                Resizable.Root(
                   ui,
                   store.splitPane,
-                  { slotProps: { id: "timeline", defaultSize: 75, minSize: 40 }, attrs: { class: "ui-split-panel" } },
-                  TimelineView(ui, { navigation: value === "navigation" }),
+                  { attrs: { class: "ui-split" } },
+                  Resizable.Panel(
+                    ui,
+                    store.splitPane,
+                    { slotProps: { id: "timeline", defaultSize: 75, minSize: 40 }, attrs: { class: "ui-split-panel" } },
+                    TimelineView(ui, { navigation: value === "navigation" }),
+                  ),
+                  Resizable.Handle(ui, store.splitPane, {
+                    slotProps: { id: "split-handle" },
+                    attrs: {
+                      class: "ui-split-handle",
+                      title: "Drag to resize inspector",
+                      "aria-label": "Resize inspector",
+                    },
+                  }),
+                  Resizable.Panel(
+                    ui,
+                    store.splitPane,
+                    {
+                      slotProps: { id: "inspector", defaultSize: 25, minSize: 22 },
+                      attrs: { class: "ui-split-panel" },
+                    },
+                    RightInspectorPane(ui, {}),
+                  ),
                 ),
-                Resizable.Handle(ui, store.splitPane, {
-                  slotProps: { id: "split-handle" },
-                  attrs: {
-                    class: "ui-split-handle",
-                    title: "Drag to resize inspector",
-                    "aria-label": "Resize inspector",
-                  },
-                }),
-                Resizable.Panel(
-                  ui,
-                  store.splitPane,
-                  { slotProps: { id: "inspector", defaultSize: 25, minSize: 22 }, attrs: { class: "ui-split-panel" } },
-                  RightInspectorPane(ui, {}),
-                ),
-              ),
-            onFalse: () => TimelineView(ui, { navigation: value === "navigation" }),
-          }),
+              onFalse: () => TimelineView(ui, { navigation: value === "navigation" }),
+            }),
+          ),
         ),
-      )),
+      ),
       Tabs.Panel(
         ui,
         store.mainTabs,
@@ -639,7 +655,12 @@ const Launcher = Page.component(
       networkProfile: lab.networkProfile,
     }),
   },
-  ({ claimed }: { claimed: boolean }, { store, timeline, overhead }, ui, { recording, snapshot, travelling, networkProfile }) => {
+  (
+    { claimed }: { claimed: boolean },
+    { store, timeline, overhead },
+    ui,
+    { recording, snapshot, travelling, networkProfile },
+  ) => {
     overhead.redrawing()
     const heldCount = snapshot?.held.length ?? 0
     const failCount = recording.failures

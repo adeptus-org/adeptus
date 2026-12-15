@@ -46,14 +46,20 @@ export const waitFor = (views: Views, held: boolean): Effect.Effect<Result.Resul
       Effect.raceAll([
         viewFailure(views.page),
         viewFailure(views.layouts),
-        Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page, layouts]) => Result.flatMap(page, () => layouts)),
+        Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page, layouts]) =>
+          Result.flatMap(page, () => layouts),
+        ),
       ]),
     // Not held: every view is waited for, but only the page's failure keeps it from drawing.
     onFalse: () => Effect.map(Effect.all([Fiber.join(views.page), Fiber.join(views.layouts)]), ([page]) => page),
   })
 
 /** Only data that came waits for its views: a failure is drawn without them. */
-export const drawable = (found: Found, chain: ChainLoaded, views: Effect.Effect<Result.Result<void, ViewUnavailable>>): Effect.Effect<Drawable> =>
+export const drawable = (
+  found: Found,
+  chain: ChainLoaded,
+  views: Effect.Effect<Result.Result<void, ViewUnavailable>>,
+): Effect.Effect<Drawable> =>
   Result.match(chain.outcome, {
     onFailure: (failure) => Effect.succeed<Drawable>(Result.fail(failure)),
     onSuccess: (answer) =>
@@ -62,17 +68,33 @@ export const drawable = (found: Found, chain: ChainLoaded, views: Effect.Effect<
 
 /** Asks for the ready views of a screen. They load beside the data in the router's
  * scope, so what a navigation no longer waits for goes on loading for a retry. */
-export const ready = /*#__PURE__*/ Effect.fnUntraced(function*(
-  prepare: Drawing["prepare"], scope: Scope.Scope, found: Found, layouts: ReadonlyArray<Found>,
-  timing: Timing, navigation: NavigationId,
+export const ready = /*#__PURE__*/ Effect.fnUntraced(function* (
+  prepare: Drawing["prepare"],
+  scope: Scope.Scope,
+  found: Found,
+  layouts: ReadonlyArray<Found>,
+  timing: Timing,
+  navigation: NavigationId,
 ): Effect.fn.Return<Views> {
-  const page = yield* Effect.forkIn(timing.scheduled(
-    Effect.result(prepare({ routeIds: [found.route.id], state: "ready" })),
-    "views-queue", "views-prepare", navigation, "page",
-  ), scope)
-  const levels = yield* Effect.forkIn(timing.scheduled(
-    Effect.result(prepare({ routeIds: layouts.map((layout) => layout.route.id), state: "ready" })),
-    "views-queue", "views-prepare", navigation, "layouts",
-  ), scope)
+  const page = yield* Effect.forkIn(
+    timing.scheduled(
+      Effect.result(prepare({ routeIds: [found.route.id], state: "ready" })),
+      "views-queue",
+      "views-prepare",
+      navigation,
+      "page",
+    ),
+    scope,
+  )
+  const levels = yield* Effect.forkIn(
+    timing.scheduled(
+      Effect.result(prepare({ routeIds: layouts.map((layout) => layout.route.id), state: "ready" })),
+      "views-queue",
+      "views-prepare",
+      navigation,
+      "layouts",
+    ),
+    scope,
+  )
   return { page, layouts: levels }
 })

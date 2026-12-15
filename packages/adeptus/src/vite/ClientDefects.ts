@@ -7,9 +7,14 @@ const decode = /*#__PURE__*/ Schema.decodeUnknownOption(ClientDefect)
 /** What of Vite's dev server the listener uses. */
 export interface DefectChannel {
   readonly ws: {
-    readonly on: (event: string, listener: (data: unknown, client: { readonly send: (payload: ErrorPayload) => void }) => void) => void
+    readonly on: (
+      event: string,
+      listener: (data: unknown, client: { readonly send: (payload: ErrorPayload) => void }) => void,
+    ) => void
   }
-  readonly config: { readonly logger: { readonly error: (message: string, options?: { readonly timestamp?: boolean }) => void } }
+  readonly config: {
+    readonly logger: { readonly error: (message: string, options?: { readonly timestamp?: boolean }) => void }
+  }
 }
 
 /** Prints each loader defect a development client reports, and shows it in that

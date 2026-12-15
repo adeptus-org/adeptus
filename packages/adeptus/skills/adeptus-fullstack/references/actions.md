@@ -35,10 +35,13 @@ export const editor = Page.define({
     }),
   }),
   view: (page, { el }) =>
-    el("form", { method: "post" },
+    el(
+      "form",
+      { method: "post" },
       el("h1", {}, page.data.title),
       el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename")),
+      el("button", page.intent("rename"), "Rename"),
+    ),
 })
 export const app = App.define({ pages: [editor] })
 ```
@@ -50,8 +53,9 @@ import { ServerActions } from "@adeptus/core/server"
 import { editor, rename } from "./app"
 
 export default [
-  ServerActions.bind(editor, "rename", rename, ({ params, input }) =>
-    Effect.succeed(params.id + ": " + input.title), { fields: ["title"] }),
+  ServerActions.bind(editor, "rename", rename, ({ params, input }) => Effect.succeed(params.id + ": " + input.title), {
+    fields: ["title"],
+  }),
 ]
 ```
 
@@ -68,18 +72,25 @@ import { Match } from "effect"
 import { Page, RouterStatus } from "@adeptus/core/web"
 import { editor } from "./app"
 
-export const Feedback = Page.component({
-  uses: { status: RouterStatus },
-  follows: ({ status }) => ({ action: status.action(editor, "rename") }),
-}, (_, __, ui, { action }) =>
-  ui.el("p", { role: "status" }, Match.valueTags(action, {
-    Idle: () => "",
-    Pending: () => "Saving…",
-    Succeeded: ({ result }) => "Saved " + result,
-    Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
-    Refused: ({ error }) => error,
-    Failed: ({ message }) => message,
-  })))
+export const Feedback = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.action(editor, "rename") }),
+  },
+  (_, __, ui, { action }) =>
+    ui.el(
+      "p",
+      { role: "status" },
+      Match.valueTags(action, {
+        Idle: () => "",
+        Pending: () => "Saving…",
+        Succeeded: ({ result }) => "Saved " + result,
+        Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
+        Refused: ({ error }) => error,
+        Failed: ({ message }) => message,
+      }),
+    ),
+)
 ```
 
 An action that did not save is `Invalid` (the input schema refused its fields: `issues`, each with its `path` and `message`), `Refused` (the action failed with its declared `error`, typed by the contract) or `Failed` (the request did not come back, a guard refused it, or a defect: only a `message`). `Form.field(action, { name, id })` gives an input `aria-invalid` and `aria-describedby` from an `Invalid` status. Without JavaScript, the server draws the page the form was posted from again, in the app's shell, with a 422 and the same status, so the same component shows the issues, and keeps showing them once the page hydrates; `input` holds only the fields listed in `fields`. Only when the page cannot be drawn on the server does it answer with a bare form page that echoes the inputs listed in `fields`.

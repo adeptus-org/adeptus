@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { chromium } from "playwright"
 
-const [market, playground, docs] = process.argv.slice(2).map(url => new URL(url))
+const [market, playground, docs] = process.argv.slice(2).map((url) => new URL(url))
 assert.ok(market && playground && docs, "Pass Market, Playground and Docs URLs from the Alchemy deployment")
 const guide = await fetch(new URL("/docs/quick-start", docs))
 assert.equal(guide.status, 200)
@@ -34,8 +34,8 @@ try {
   const original = await input.inputValue()
   const title = "QA " + crypto.randomUUID().slice(0, 8)
   await input.fill(title)
-  const submission = editor.waitForResponse(res => res.url() === href && res.request().method() === "POST")
-  await editor.getByRole("button", { name: "Save", exact: true }).evaluate(button => button.click())
+  const submission = editor.waitForResponse((res) => res.url() === href && res.request().method() === "POST")
+  await editor.getByRole("button", { name: "Save", exact: true }).evaluate((button) => button.click())
   const saved = await submission
   assert.equal(saved.status(), 200)
   assert.equal(saved.headers()["x-adeptus-action-timing"], undefined)

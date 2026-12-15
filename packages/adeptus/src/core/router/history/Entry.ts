@@ -23,8 +23,15 @@ export const OwnState = /*#__PURE__*/ Schema.Struct({
   /** The session it was written for: another session's is not read as its own. */
   identity: /*#__PURE__*/ Schema.optional(Schema.String),
   /** The loader's data, as the screen showed it under its key. */
-  data: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Struct({ href: Schema.String, key: DataKey, ...Snapshot.fields })),
-  resources: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.Record(Schema.String, /*#__PURE__*/ Schema.Struct({ ...Snapshot.fields, key: /*#__PURE__*/ Schema.optional(DataKey) }))),
+  data: /*#__PURE__*/ Schema.optional(
+    /*#__PURE__*/ Schema.Struct({ href: Schema.String, key: DataKey, ...Snapshot.fields }),
+  ),
+  resources: /*#__PURE__*/ Schema.optional(
+    /*#__PURE__*/ Schema.Record(
+      Schema.String,
+      /*#__PURE__*/ Schema.Struct({ ...Snapshot.fields, key: /*#__PURE__*/ Schema.optional(DataKey) }),
+    ),
+  ),
 })
 
 export type OwnState = typeof OwnState.Type
@@ -47,5 +54,5 @@ export const encoded = (schema: Codec, value: unknown) => Effect.option(Schema.e
 export const claimSnapshot = (store: StoreShape, key: string, schema: Codec) =>
   store.claim(key, schema.ast, schema).pipe(
     Effect.as(true),
-    Effect.catchDefect((defect) => defect instanceof InvalidCacheWrite ? Effect.succeed(false) : Effect.die(defect)),
+    Effect.catchDefect((defect) => (defect instanceof InvalidCacheWrite ? Effect.succeed(false) : Effect.die(defect))),
   )

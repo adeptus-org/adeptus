@@ -14,7 +14,10 @@ import type { DemoUser } from "../app/session"
 const projectNotes: Record<Artwork, ReadonlyArray<string>> = {
   atlas: ["We mapped six routes on foot.", "Printed in two colors on uncoated paper."],
   orbita: ["Three poster formats share a single grid.", "The layout adapts to each film’s title and credits."],
-  prisma: ["We used natural light and translucent backdrops for the photos.", "Diagonal cuts tie the collection together."],
+  prisma: [
+    "We used natural light and translucent backdrops for the photos.",
+    "Diagonal cuts tie the collection together.",
+  ],
 }
 
 const projectMembers: Record<Artwork, ReadonlyArray<string>> = {
@@ -31,7 +34,9 @@ const projectOwners: Record<Artwork, Owner> = {
 
 /** While true, Alice's inbox answers only once it is let go: to see her late answer
  * arrive after Bob signed in. */
-export class HoldAlice extends Context.Service<HoldAlice, SubscriptionRef.SubscriptionRef<boolean>>()("demo/HoldAlice") {
+export class HoldAlice extends Context.Service<HoldAlice, SubscriptionRef.SubscriptionRef<boolean>>()(
+  "demo/HoldAlice",
+) {
   static readonly layer = Layer.effect(HoldAlice, SubscriptionRef.make(false))
 }
 
@@ -66,7 +71,9 @@ const Refusal = Schema.Struct({
 const UNREACHED = "Couldn’t reach the server."
 
 export type ApiTransport = (url: string, init?: RequestInit) => Promise<Response>
-export const ApiTransport = Context.Reference<ApiTransport>("demo/ApiTransport", { defaultValue: () => (url, init) => fetch(url, init) })
+export const ApiTransport = Context.Reference<ApiTransport>("demo/ApiTransport", {
+  defaultValue: () => (url, init) => fetch(url, init),
+})
 
 const askAt = (transport: ApiTransport, url: string, init?: RequestInit) =>
   Effect.tryPromise({
@@ -81,23 +88,26 @@ const askAt = (transport: ApiTransport, url: string, init?: RequestInit) =>
 
 /** The body of an answer that is ok, decoded with its schema; a refusal's message
  * otherwise. Either way a failure is `onFailure`'s, in E: never a defect. */
-const decodedAs = <A, E>(schema: Schema.Codec<A, unknown>, onFailure: (refusal: typeof Refusal.Type) => E) =>
-(answer: Answer): Effect.Effect<A, E> => {
-  if (!answer.ok) {
-    const refusal = Schema.decodeUnknownOption(Refusal)(answer.body)
-    return Effect.fail(onFailure(Option.getOrElse(refusal, () => ({ message: `The server returned HTTP ${answer.status}.` }))))
+const decodedAs =
+  <A, E>(schema: Schema.Codec<A, unknown>, onFailure: (refusal: typeof Refusal.Type) => E) =>
+  (answer: Answer): Effect.Effect<A, E> => {
+    if (!answer.ok) {
+      const refusal = Schema.decodeUnknownOption(Refusal)(answer.body)
+      return Effect.fail(
+        onFailure(Option.getOrElse(refusal, () => ({ message: `The server returned HTTP ${answer.status}.` }))),
+      )
+    }
+    return Schema.decodeUnknownEffect(schema)(answer.body).pipe(
+      Effect.mapError(() => onFailure({ message: "The server returned an unexpected response." })),
+    )
   }
-  return Schema.decodeUnknownEffect(schema)(answer.body).pipe(
-    Effect.mapError(() => onFailure({ message: "The server returned an unexpected response." })),
-  )
-}
 
 /** The catalog on the demo's server (backend/projects.ts): what an action changes
  * there is what every later read gets. Notes and members stay in memory. Every
  * answer is decoded with its schema, and what does not decode is a typed failure. */
 export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | SignedIn | HoldAlice> = Layer.effect(
   ProjectApi,
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const scenario = yield* NextScenario
     const signedIn = yield* SignedIn
     const hold = yield* HoldAlice
@@ -107,11 +117,11 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
     // A scenario other than success is spent by the call it is meant for.
     const next = (forAction: boolean) =>
       Ref.modify(scenario, (now) =>
-        (now === "action") === forAction && now !== "success" ? [now, "success" as const] : [null, now]
+        (now === "action") === forAction && now !== "success" ? [now, "success" as const] : [null, now],
       )
     const refused = (refusal: { readonly message: string }) => new ChangeRefused({ message: refusal.message })
     const change = (id: ProjectId, path: string, body?: unknown) =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         const fail = yield* next(true)
         const answer = yield* ask(`/api/projects/${id}/${path}${fail ? "?fail=action" : ""}`, {
           method: "POST",
@@ -122,20 +132,21 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
       })
     return ProjectApi.of({
       list: (query) => {
-        const unavailable = (refusal: { readonly message: string }) => new CatalogUnavailable({ message: refusal.message })
+        const unavailable = (refusal: { readonly message: string }) =>
+          new CatalogUnavailable({ message: refusal.message })
         return ask(`/api/projects?q=${encodeURIComponent(query)}`).pipe(
           Effect.mapError(unavailable),
           Effect.flatMap(decodedAs(Schema.Array(ProjectCard), unavailable)),
         )
       },
       find: (id, request) =>
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const fail = yield* next(false)
           const failure = (refusal: typeof Refusal.Type) =>
             new ProjectFailure({ presentation: refusal.presentation ?? "destination", message: refusal.message })
-          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`, { cache: request?.cache ?? "default" }).pipe(
-            Effect.mapError((error) => new ProjectFailure({ presentation: "origin", message: error.message })),
-          )
+          const answer = yield* ask(`/api/projects/${id}${fail ? `?fail=${fail}` : ""}`, {
+            cache: request?.cache ?? "default",
+          }).pipe(Effect.mapError((error) => new ProjectFailure({ presentation: "origin", message: error.message })))
           const project = yield* decodedAs(Project, failure)(answer)
           // Its headers say how it may be reused: handed over once it is known good.
           request?.respond?.(answer.response)
@@ -144,7 +155,7 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
       toggleFavorite: (id) => change(id, "favorite"),
       rename: (id, title) => change(id, "title", { title }),
       inbox: () =>
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           // Who is signed in as the request leaves, as a cookie would say.
           const user = yield* SubscriptionRef.get(signedIn)
           yield* Effect.sleep("600 millis")
@@ -160,7 +171,7 @@ export const ProjectApiFake: Layer.Layer<ProjectApi, never, NextScenario | Signe
           Effect.mapError(unavailable),
           // Its headers say how long it is fresh: handed over once it is known good.
           Effect.flatMap((answer) =>
-            Effect.tap(decodedAs(Activity, unavailable)(answer), () => Effect.sync(() => respond?.(answer.response)))
+            Effect.tap(decodedAs(Activity, unavailable)(answer), () => Effect.sync(() => respond?.(answer.response))),
           ),
         )
       },

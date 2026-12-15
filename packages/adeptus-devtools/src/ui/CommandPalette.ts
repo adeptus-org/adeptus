@@ -31,7 +31,9 @@ const labCommands = (
   count: number,
 ): Array<PaletteCommand> => [
   ...networkPresets.map(({ id, icon, turnOn, turnOff }) => ({
-    id: `net-${id}`, icon, meta: "preset",
+    id: `net-${id}`,
+    icon,
+    meta: "preset",
     ...Bool.match(profile === id, {
       onTrue: () => ({ title: turnOff, run: () => lab.setNetworkProfile("off") }),
       onFalse: () => ({ title: turnOn, run: () => lab.setNetworkProfile(id) }),
@@ -42,7 +44,11 @@ const labCommands = (
     icon: "lab",
     title: "Clear all chaos rules",
     meta: `${count} active`,
-    run: () => Effect.andThen(lab.setNetworkProfile("off"), Effect.sync(() => store.controls.command({ _tag: "ClearChaosRules" }))),
+    run: () =>
+      Effect.andThen(
+        lab.setNetworkProfile("off"),
+        Effect.sync(() => store.controls.command({ _tag: "ClearChaosRules" })),
+      ),
   },
 ]
 
@@ -53,15 +59,18 @@ const cacheCommands = (
   const stale = cache.filter((entry) => entry.stale)
   const bulk = Arr.match(stale, {
     onEmpty: () => [],
-    onNonEmpty: (entries): Array<PaletteCommand> => [{
-      id: "inv-all-stale",
-      icon: "refresh",
-      title: "Invalidate all stale entries",
-      meta: `${entries.length} keys`,
-      run: () => Effect.sync(() => {
-        controls.command({ _tag: "Invalidate", keys: entries.map((entry) => entry.key) })
-      }),
-    }],
+    onNonEmpty: (entries): Array<PaletteCommand> => [
+      {
+        id: "inv-all-stale",
+        icon: "refresh",
+        title: "Invalidate all stale entries",
+        meta: `${entries.length} keys`,
+        run: () =>
+          Effect.sync(() => {
+            controls.command({ _tag: "Invalidate", keys: entries.map((entry) => entry.key) })
+          }),
+      },
+    ],
   })
   return [
     ...bulk,
@@ -86,13 +95,17 @@ const recentCommands = (timeline: TimelineShape, entries: BoundedLog<TimelineEnt
     Iterable.flatMap(({ journalSeq, row }) => Arr.fromNullishOr(journalSeq).map((seq) => ({ seq, row }))),
     Iterable.filter(({ seq }) => !seen.has(seq)),
     Iterable.take(4),
-    (recent) => Array.from(recent, ({ seq, row }) => {
-      seen.add(seq)
-      return {
-        id: `ev-${seq}`, icon: "history", title: `#${seq} · ${row.title}`, meta: "travel",
-        run: () => timeline.travelTo(seq),
-      }
-    }),
+    (recent) =>
+      Array.from(recent, ({ seq, row }) => {
+        seen.add(seq)
+        return {
+          id: `ev-${seq}`,
+          icon: "history",
+          title: `#${seq} · ${row.title}`,
+          meta: "travel",
+          run: () => timeline.travelTo(seq),
+        }
+      }),
   )
 }
 
@@ -163,9 +176,14 @@ const PaletteContents = Page.component(
             placeholder: "Type a command, route, or cache key…",
           },
         }),
-        Dialog.Close(ui, store.paletteDialog, {
-          attrs: { class: "kbd-chip", "aria-label": "Close command palette" },
-        }, "esc"),
+        Dialog.Close(
+          ui,
+          store.paletteDialog,
+          {
+            attrs: { class: "kbd-chip", "aria-label": "Close command palette" },
+          },
+          "esc",
+        ),
       ),
       Command.List(
         ui,
@@ -176,10 +194,15 @@ const PaletteContents = Page.component(
             ui,
             commands,
             { slotProps: { id: section } },
-            Command.GroupLabel(ui, commands, {
-              slotProps: { id: section, group: section },
-              attrs: { class: "palette-sec" },
-            }, section),
+            Command.GroupLabel(
+              ui,
+              commands,
+              {
+                slotProps: { id: section, group: section },
+                attrs: { class: "palette-sec" },
+              },
+              section,
+            ),
             ...items.map((cmd) =>
               Command.Item(
                 ui,
@@ -200,8 +223,10 @@ const PaletteContents = Page.component(
                 ui.el("span", { class: "palette-ico" }, svgIcon(ui, cmd.icon, 13)),
                 ui.el("span", { class: "palette-title" }, cmd.title),
                 ui.el("span", { class: "palette-meta" }, cmd.meta),
-              )),
-          )),
+              ),
+            ),
+          ),
+        ),
       ),
       Command.Empty(ui, commands, { attrs: { class: "palette-empty empty" } }, `No commands matching "${query}".`),
       ui.el(

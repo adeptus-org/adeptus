@@ -25,91 +25,147 @@ const capturing = () => {
 
 it("a storage that refuses a write is said in the log, and memory keeps the value", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.gen(function*() {
-    const kv = yield* KeyValueStore.KeyValueStore
-    const full = KeyValueStore.KeyValueStore.of({
-      ...kv,
-      set: (key) => Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "quota exceeded", method: "set", key })),
-    })
-    const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
-    const counter = Store.key("counter", Schema.Number)
-    yield* store.read(counter.name, { staleMillis: 60_000, force: false, schema: Schema.Number, load: Effect.succeed(1) })
-    expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(1)
-    expect(logged.some((line) => line.startsWith("Warn:") && line.includes("A key's version could not be written to the storage"))).toBe(true)
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory))),
-    Effect.provide(layer),
-  ))
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const kv = yield* KeyValueStore.KeyValueStore
+      const full = KeyValueStore.KeyValueStore.of({
+        ...kv,
+        set: (key) =>
+          Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "quota exceeded", method: "set", key })),
+      })
+      const store = yield* Caches.make.pipe(Effect.provideService(KeyValueStore.KeyValueStore, full))
+      const counter = Store.key("counter", Schema.Number)
+      yield* store.read(counter.name, {
+        staleMillis: 60_000,
+        force: false,
+        schema: Schema.Number,
+        load: Effect.succeed(1),
+      })
+      expect(Option.getOrNull(store.peek(counter.name))?.data).toBe(1)
+      expect(
+        logged.some(
+          (line) => line.startsWith("Warn:") && line.includes("A key's version could not be written to the storage"),
+        ),
+      ).toBe(true)
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory))),
+      Effect.provide(layer),
+    ),
+  )
 })
 
 it("a load behind a screen that fails is said in the log, and the screen stays", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
-    let loads = 0
-    const page = Route.define({
-      id: "page",
-      staleTime: "1 minute",
-      load: () => Effect.suspend(() => ++loads === 1 ? Effect.succeed("first") : Effect.fail("offline")),
-    })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
-    yield* router.firstScreen
-    yield* router.store.expire([page.cacheKey({ params: {}, url: new URL("https://example.test/") }).name])
-    yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
-      line.startsWith("Warn:") && line.includes("A screen's data could not be loaded again behind it"))).toBe(true))
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "first" })
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
-    Effect.provide(layer),
-  ), headless))
+  return Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        let loads = 0
+        const page = Route.define({
+          id: "page",
+          staleTime: "1 minute",
+          load: () => Effect.suspend(() => (++loads === 1 ? Effect.succeed("first") : Effect.fail("offline"))),
+        })
+        const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+        yield* router.firstScreen
+        yield* router.store.expire([page.cacheKey({ params: {}, url: new URL("https://example.test/") }).name])
+        yield* Effect.promise(() =>
+          expect
+            .poll(() =>
+              logged.some(
+                (line) =>
+                  line.startsWith("Warn:") && line.includes("A screen's data could not be loaded again behind it"),
+              ),
+            )
+            .toBe(true),
+        )
+        expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: "first" })
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(layerMemory, Navigation.layerMemory("https://example.test/"))),
+        Effect.provide(layer),
+      ),
+      headless,
+    ),
+  )
 })
 
 it("a session whose stream of identities breaks is logged, not lost with its fiber", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.gen(function*() {
-    const page = Route.define({ id: "page", load: () => Effect.succeed("data") })
-    const broken = Layer.succeed(Session.SessionIdentity, {
-      current: Effect.succeed("alice"),
-      changes: Stream.die(new Error("the session's stream broke")),
-    })
-    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(Effect.provide(broken))
-    yield* router.firstScreen
-    yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
-      line.startsWith("Error:") && line.includes("The session's identity is no longer followed"))).toBe(true))
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://example.test/"), drawsNothing)),
-    Effect.provide(layer),
-  ))
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const page = Route.define({ id: "page", load: () => Effect.succeed("data") })
+      const broken = Layer.succeed(Session.SessionIdentity, {
+        current: Effect.succeed("alice"),
+        changes: Stream.die(new Error("the session's stream broke")),
+      })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) }).pipe(
+        Effect.provide(broken),
+      )
+      yield* router.firstScreen
+      yield* Effect.promise(() =>
+        expect
+          .poll(() =>
+            logged.some(
+              (line) => line.startsWith("Error:") && line.includes("The session's identity is no longer followed"),
+            ),
+          )
+          .toBe(true),
+      )
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(layerMemory, Navigation.layerMemory("https://example.test/"), drawsNothing)),
+      Effect.provide(layer),
+    ),
+  )
 })
 
 it("what a view asks of the cache and fails is logged", () => {
   const { logged, layer } = capturing()
-  return Effect.runPromise(Effect.provide(Effect.gen(function*() {
-    const asked = yield* Deferred.make<void>()
-    const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-    const host = document.createElement("main")
-    const scope = yield* Scope.make()
-    yield* Layer.buildWithScope(
-      WebRouter.layer(WebRouter.define({ router: routerOf([{ path: "/", route: home }]), pages: {
-        home: {
-          views: {
-            ready: (props) => {
-              props.store.update(props.dataKey, () => {
-                throw new Error("the change broke")
-              })
-              Effect.runSync(Deferred.succeed(asked, undefined))
-              return document.createTextNode(props.data)
-            },
-          },
-        },
-      } }), { root: host }).pipe(Layer.provide(WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }))),
-      scope,
-    )
-    yield* Deferred.await(asked)
-    yield* Effect.promise(() => expect.poll(() => logged.some((line) =>
-      line.startsWith("Error:") && line.includes("A view's change to the cache failed"))).toBe(true))
-    yield* Scope.close(scope, Exit.void)
-  }).pipe(Effect.provide(layer)), headless))
+  return Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        const asked = yield* Deferred.make<void>()
+        const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+        const host = document.createElement("main")
+        const scope = yield* Scope.make()
+        yield* Layer.buildWithScope(
+          WebRouter.layer(
+            WebRouter.define({
+              router: routerOf([{ path: "/", route: home }]),
+              pages: {
+                home: {
+                  views: {
+                    ready: (props) => {
+                      props.store.update(props.dataKey, () => {
+                        throw new Error("the change broke")
+                      })
+                      Effect.runSync(Deferred.succeed(asked, undefined))
+                      return document.createTextNode(props.data)
+                    },
+                  },
+                },
+              },
+            }),
+            { root: host },
+          ).pipe(
+            Layer.provide(
+              WebRouter.platform({ cache: Caches.memory, navigation: Navigation.layerMemory("https://app.test/") }),
+            ),
+          ),
+          scope,
+        )
+        yield* Deferred.await(asked)
+        yield* Effect.promise(() =>
+          expect
+            .poll(() =>
+              logged.some((line) => line.startsWith("Error:") && line.includes("A view's change to the cache failed")),
+            )
+            .toBe(true),
+        )
+        yield* Scope.close(scope, Exit.void)
+      }).pipe(Effect.provide(layer)),
+      headless,
+    ),
+  )
 })

@@ -176,7 +176,8 @@ async function checkReader(browser, baseURL) {
         for (const hidden of shown.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
         return [el.getAttribute("aria-label"), shown.textContent.trim().replace(/\s+/g, " ")]
       })
-      .filter(([label, text]) => text !== "" && !label.toLowerCase().startsWith(text.toLowerCase().replace(/…$/, ""))))
+      .filter(([label, text]) => text !== "" && !label.toLowerCase().startsWith(text.toLowerCase().replace(/…$/, ""))),
+  )
   assert.deepEqual(mismatched, [])
   await page.getByRole("button", { name: "Copy as Markdown" }).click()
   const markdown = await page.evaluate(() => window.copied)

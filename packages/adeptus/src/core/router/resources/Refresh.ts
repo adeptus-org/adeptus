@@ -31,7 +31,7 @@ export interface Refreshes {
   readonly refreshBehind: (request: Refresh) => Effect.Effect<void>
 }
 
-export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
   const { read } = yield* KeyReads
@@ -42,7 +42,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
   const { arrived } = yield* PendingChanges
   const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
-  const refreshScreen = Effect.fn("Router.refreshScreen")(function*(request: Refresh) {
+  const refreshScreen = Effect.fn("Router.refreshScreen")(function* (request: Refresh) {
     const { includes, forced, batch } = Refresh.$match(request, {
       AllExcept: ({ except }) => ({ includes: (key: string) => !except.has(key), forced: true, batch: [] }),
       Keys: ({ keys, force, batch }) => ({ includes: (key: string) => keys.has(key), forced: force, batch }),
@@ -53,36 +53,54 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     // Each key once, whichever of them read it.
     const included = parts.filter((part) => includes(part.key))
-    const byKey = Arr.groupBy(included.flatMap(part => Option.toArray(liveOwner(part)).map(({ found }) => ({
-      key: part.key, found,
-      page: Option.map(Option.liftPredicate(part, level => "screenId" in level), level => level.screenId),
-    }))), target => target.key)
+    const byKey = Arr.groupBy(
+      included.flatMap((part) =>
+        Option.toArray(liveOwner(part)).map(({ found }) => ({
+          key: part.key,
+          found,
+          page: Option.map(
+            Option.liftPredicate(part, (level) => "screenId" in level),
+            (level) => level.screenId,
+          ),
+        })),
+      ),
+      (target) => target.key,
+    )
     yield* during({ parts: new Set(included.map(matchOf)), read: once, force: forced }, includes)
     yield* Effect.forEach(
       Object.values(byKey),
-      targets => {
+      (targets) => {
         const { key, found } = Arr.lastNonEmpty(targets)
         return once.read(key, read(found, url, Option.none(), forced)).pipe(
           // Drawn as it arrives, in the order the reads arrive: an encoder that takes its
           // time never holds an answer back behind a later one. The entry's snapshot
           // follows, so a reload draws what the server said; a copy nobody may keep
           // (`no-store`) goes before the answer is drawn.
-          Effect.tap(answer => Effect.flatMap(reserveRead(key, targets, url, answer), draw =>
-            Effect.andThen(arrived(key), drawnThenRetained(answer, draw, persistData(found, url, screen.screenId, key, answer))))),
+          Effect.tap((answer) =>
+            Effect.flatMap(reserveRead(key, targets, url, answer), (draw) =>
+              Effect.andThen(
+                arrived(key),
+                drawnThenRetained(answer, draw, persistData(found, url, screen.screenId, key, answer)),
+              ),
+            ),
+          ),
           keepShown,
           once.during(key),
         )
       },
       { concurrency: "unbounded", discard: true },
     )
-    yield* Effect.when(refreshResources((key) => includes(key) && once.current(key), forced, once),
-      Effect.sync(() => now().screen.screenId === screen.screenId))
+    yield* Effect.when(
+      refreshResources((key) => includes(key) && once.current(key), forced, once),
+      Effect.sync(() => now().screen.screenId === screen.screenId),
+    )
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
-  const refreshBehind = (request: Refresh) => refreshScreen(request).pipe(
-    Effect.scoped,
-    Effect.catchCause(reportBackground("The screen could not be loaded again")),
-  )
+  const refreshBehind = (request: Refresh) =>
+    refreshScreen(request).pipe(
+      Effect.scoped,
+      Effect.catchCause(reportBackground("The screen could not be loaded again")),
+    )
   return Refreshing.of({ refreshBehind })
 })
 

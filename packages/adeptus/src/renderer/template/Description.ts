@@ -14,7 +14,17 @@ import type { RegionWriter } from "../view/ViewRenderer"
 // Names ----------------------------------------------------------------------------
 
 /** Elements whose content HTML parses by rules of its own: a template never writes them. */
-const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext", "xmp", "iframe", "noscript", "noembed", "noframes", "template"])
+const specialTags: ReadonlySet<string> = new Set([
+  "script",
+  "style",
+  "plaintext",
+  "xmp",
+  "iframe",
+  "noscript",
+  "noembed",
+  "noframes",
+  "template",
+])
 
 /** An element's name a template may write: HTML lowercase or SVG camelCase, none of the special ones.
  *
@@ -23,7 +33,9 @@ const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext"
  */
 export const TagName = /*#__PURE__*/ Schema.String.check(
   /*#__PURE__*/ Schema.isPattern(/^[a-z][a-zA-Z0-9-]*$/),
-  /*#__PURE__*/ Schema.makeFilter((tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`),
+  /*#__PURE__*/ Schema.makeFilter(
+    (tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`,
+  ),
 ).pipe(/*#__PURE__*/ Schema.brand("TagName"))
 export type TagName = typeof TagName.Type
 
@@ -120,16 +132,19 @@ export type EventOn<Ev extends Event, E extends Element> = Ev & { readonly curre
  * plain `Event`. A name the DOM does not have is a typo, and does not compile. Each is
  * handed the event with its `currentTarget` as the element it is written on
  * (`el("input", …)`: an `HTMLInputElement`). */
-export type ElementEvents<E extends Element = Element> =
-  & { readonly [K in keyof HTMLElementEventMap]?: ElementHandler<EventOn<HTMLElementEventMap[K], E>> }
-  & { readonly [custom: `${string}-${string}`]: ElementHandler<EventOn<Event, E>> }
+export type ElementEvents<E extends Element = Element> = {
+  readonly [K in keyof HTMLElementEventMap]?: ElementHandler<EventOn<HTMLElementEventMap[K], E>>
+} & { readonly [custom: `${string}-${string}`]: ElementHandler<EventOn<Event, E>> }
 
 /**
  * Widen the checked ref and event map once at the DOM boundary. The mounter
  * creates each ref's element by its checked tag and namespace. An event handler
  * only receives the event of the key under which the browser registered it.
  */
-export const heardBy = (attrs: { readonly ref?: ElementRef<never, unknown> | undefined; readonly on?: ElementEvents<never> | undefined }): Pick<ElementDescription, "ref" | "on"> => ({
+export const heardBy = (attrs: {
+  readonly ref?: ElementRef<never, unknown> | undefined
+  readonly on?: ElementEvents<never> | undefined
+}): Pick<ElementDescription, "ref" | "on"> => ({
   ref: Option.filter(Option.fromNullishOr(attrs.ref), isRefBinding),
   on: (attrs.on ?? {}) as Events,
 })
@@ -201,10 +216,18 @@ export const Description: Schema.Schema<Description> = /*#__PURE__*/ Schema.Unio
     on: /*#__PURE__*/ Schema.Record(Schema.String, Handler),
     children: /*#__PURE__*/ Schema.Array(/*#__PURE__*/ Schema.suspend((): Schema.Schema<Description> => Description)),
     textareaValue: /*#__PURE__*/ Schema.optional(Schema.String),
-    live: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again))),
+    live: /*#__PURE__*/ Schema.optional(
+      /*#__PURE__*/ Schema.declare(
+        (value): value is Live => Predicate.hasProperty(value, "again") && Predicate.isFunction(value.again),
+      ),
+    ),
     preserveChildren: /*#__PURE__*/ Schema.optional(Schema.Boolean),
-    inspected: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is InspectedDescription => Predicate.isObject(value))),
-    identity: /*#__PURE__*/ Schema.optional(/*#__PURE__*/ Schema.declare((value): value is Identity => Predicate.hasProperty(value, "position"))),
+    inspected: /*#__PURE__*/ Schema.optional(
+      /*#__PURE__*/ Schema.declare((value): value is InspectedDescription => Predicate.isObject(value)),
+    ),
+    identity: /*#__PURE__*/ Schema.optional(
+      /*#__PURE__*/ Schema.declare((value): value is Identity => Predicate.hasProperty(value, "position")),
+    ),
   }),
 ])
 
@@ -213,4 +236,3 @@ export interface Described {
   readonly node: ElementDescription
   readonly regions: ReadonlyArray<RegionWriter<InvalidTemplate>>
 }
-

@@ -31,12 +31,17 @@ export type ViewKey = (part: ViewPart) => CacheKey<unknown>
 
 /** Recover the exact contract the owner resolved. A redraw never calls the
  * declaration again, even for a reused layout or an asynchronous key. */
-export const viewKeys = (shown: (part: ViewPart) => Option.Option<Found>): ViewKey => (part) => {
-  const owner = Option.filter(shown(part), (found) => found.route.id === part.routeId &&
-    !Option.exists(bindingOf(found.prepared), ({ key }) => key !== part.key))
-  const found = Option.getOrThrowWith(owner, () => new RouteNotMounted({ routeId: part.routeId }))
-  return Option.match(dataCodecOf(found), {
-    onSome: (codec) => schemaKey(part.key, codec),
-    onNone: () => routeKey(part.key, found.route.descriptor),
-  })
-}
+export const viewKeys =
+  (shown: (part: ViewPart) => Option.Option<Found>): ViewKey =>
+  (part) => {
+    const owner = Option.filter(
+      shown(part),
+      (found) =>
+        found.route.id === part.routeId && !Option.exists(bindingOf(found.prepared), ({ key }) => key !== part.key),
+    )
+    const found = Option.getOrThrowWith(owner, () => new RouteNotMounted({ routeId: part.routeId }))
+    return Option.match(dataCodecOf(found), {
+      onSome: (codec) => schemaKey(part.key, codec),
+      onNone: () => routeKey(part.key, found.route.descriptor),
+    })
+  }

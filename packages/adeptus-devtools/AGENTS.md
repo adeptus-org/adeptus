@@ -45,18 +45,16 @@ Keep the dev server on a trusted loopback host. The bridge can navigate tabs and
 import { Http } from "@adeptus/devtools"
 import { Effect } from "effect"
 
-export const record = Effect.fn("record")(
-  function* (originStatus: 304 | null) {
-    // Pass 304 only with a correlated origin receipt.
-    yield* Http.record({
-      route: "catalog",
-      cacheLayer: "browser",
-      fetchStatus: 200,
-      originStatus,
-      representation: originStatus === 304 ? "reused" : "unobserved",
-    })
-  },
-)
+export const record = Effect.fn("record")(function* (originStatus: 304 | null) {
+  // Pass 304 only with a correlated origin receipt.
+  yield* Http.record({
+    route: "catalog",
+    cacheLayer: "browser",
+    fetchStatus: 200,
+    originStatus,
+    representation: originStatus === 304 ? "reused" : "unobserved",
+  })
+})
 ```
 
 ## Track a sequenced feed in its owning scope

@@ -16,9 +16,10 @@ afterEach(() => {
 it("lists every page at its public address", () => {
   expect(sitemapOf("https://trails.test", ["/", "/trails/Calima & co"])).toBe(
     '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-    "  <url><loc>https://trails.test/</loc></url>\n" +
-    "  <url><loc>https://trails.test/trails/Calima%20&amp;%20co</loc></url>\n" +
-    "</urlset>\n")
+      "  <url><loc>https://trails.test/</loc></url>\n" +
+      "  <url><loc>https://trails.test/trails/Calima%20&amp;%20co</loc></url>\n" +
+      "</urlset>\n",
+  )
   expect(robotsOf("https://trails.test")).toContain("Sitemap: https://trails.test/sitemap.xml")
   expect(siteOrigin({ origin: "https://trails.test/" })).toBe("https://trails.test")
   expect(() => siteOrigin({ origin: "https://trails.test/docs" })).toThrow(/public origin/)
@@ -30,13 +31,19 @@ it("writes them beside the prerendered pages and keeps the app's own robots.txt"
   roots.push(root)
   const client = join(root, "client")
   mkdirSync(client)
-  writeFileSync(join(client, "index.html"), "<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
+  writeFileSync(
+    join(client, "index.html"),
+    "<html><body><main><!--router-view--></main><!--router-tail--></body></html>",
+  )
   const page = (screen: string) =>
     `<html><body><script type="application/json" id="router-state">${JSON.stringify({ identity: "", rendered: true, screen, pending: [] })}</script></body></html>`
   const entry = join(root, "entry.server.mjs")
-  writeFileSync(entry, `export const render = (request) => new URL(request.url).pathname === "/404.html"
+  writeFileSync(
+    entry,
+    `export const render = (request) => new URL(request.url).pathname === "/404.html"
     ? new Response(${JSON.stringify(page("NotFound"))}, { status: 404, headers: { "cache-control": "public" } })
-    : new Response(${JSON.stringify(page("Ready"))}, { headers: { "cache-control": "public" } })`)
+    : new Response(${JSON.stringify(page("Ready"))}, { headers: { "cache-control": "public" } })`,
+  )
   await prerender(client, entry, ["/", "/about"], false, Option.some("https://site.test"))
   expect(readFileSync(join(client, "sitemap.xml"), "utf8")).toContain("<loc>https://site.test/about</loc>")
   expect(readFileSync(join(client, "robots.txt"), "utf8")).toContain("Sitemap: https://site.test/sitemap.xml")

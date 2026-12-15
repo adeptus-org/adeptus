@@ -21,48 +21,52 @@ import { trackOutletCause } from "./OutletCause"
  * @since 0.1.0
  * @category Inspection
  */
-export const context = (session: Inspection) => inspectionContext(session).pipe(
-  Context.add(ScreenInspection, {
-    attach(root, current, preview) {
-      let override: RegionOverrideMode = "live"
-      let sequence = 0
-      session.registerScreen(root, {
-        getRouteId: () => current().routeId,
-        getRealScreen: () => current()._tag,
-        getOverride: () => override,
-        setOverride: mode => {
-          const base = current()
-          const restore = () => {
+export const context = (session: Inspection) =>
+  inspectionContext(session).pipe(
+    Context.add(ScreenInspection, {
+      attach(root, current, preview) {
+        let override: RegionOverrideMode = "live"
+        let sequence = 0
+        session.registerScreen(root, {
+          getRouteId: () => current().routeId,
+          getRealScreen: () => current()._tag,
+          getOverride: () => override,
+          setOverride: (mode) => {
+            const base = current()
+            const restore = () => {
+              override = "live"
+              preview(base)
+            }
+            return Match.value(base).pipe(
+              Match.tag("Invalid", "NotFound", restore),
+              Match.when(() => mode === "live", restore),
+              Match.orElse((screen) => {
+                override = mode
+                const { routeId, href, params, search } = screen
+                // Synthetic ids cannot collide with the positive ids allocated by the router.
+                const address = { screenId: ScreenId.make(--sequence), routeId, href, params, search }
+                return Bool.match(mode === "loading", {
+                  onTrue: () => preview({ ...address, _tag: "Loading", layouts: layoutsOf(screen) }),
+                  onFalse: () =>
+                    preview({
+                      ...address,
+                      _tag: "Failed",
+                      layouts: layoutsOf(screen),
+                      error: new LoadDefect({ routeId, cause: Cause.die("Simulated error from DevTools") }),
+                    }),
+                })
+              }),
+            )
+          },
+        })
+        return {
+          workCounts: session.workCounts,
+          cause: trackOutletCause(),
+          reset: () => {
             override = "live"
-            preview(base)
-          }
-          return Match.value(base).pipe(
-            Match.tag("Invalid", "NotFound", restore),
-            Match.when(() => mode === "live", restore),
-            Match.orElse((screen) => {
-              override = mode
-              const { routeId, href, params, search } = screen
-              // Synthetic ids cannot collide with the positive ids allocated by the router.
-              const address = { screenId: ScreenId.make(--sequence), routeId, href, params, search }
-              return Bool.match(mode === "loading", {
-                onTrue: () => preview({ ...address, _tag: "Loading", layouts: layoutsOf(screen) }),
-                onFalse: () => preview({
-                  ...address,
-                  _tag: "Failed",
-                  layouts: layoutsOf(screen),
-                  error: new LoadDefect({ routeId, cause: Cause.die("Simulated error from DevTools") }),
-                }),
-              })
-            }),
-          )
-        },
-      })
-      return {
-        workCounts: session.workCounts,
-        cause: trackOutletCause(),
-        reset: () => { override = "live" },
-        dispose: () => session.unregisterScreen(root),
-      }
-    },
-  }),
-)
+          },
+          dispose: () => session.unregisterScreen(root),
+        }
+      },
+    }),
+  )

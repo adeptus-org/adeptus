@@ -15,7 +15,9 @@ describe("devtools bridge access", () => {
   it("answers this machine's own tools and pages", () => {
     expect(refusal(request("127.0.0.1", { host: "localhost:5173" }))).toBeNull()
     expect(refusal(request("::1", { host: "[::1]:5173", origin: "http://[::1]:5173" }))).toBeNull()
-    expect(refusal(request("::ffff:127.0.0.1", { host: "app.localhost:5173", origin: "http://app.localhost:5173" }))).toBeNull()
+    expect(
+      refusal(request("::ffff:127.0.0.1", { host: "app.localhost:5173", origin: "http://app.localhost:5173" })),
+    ).toBeNull()
   })
 
   it("refuses other machines, proxies, rebound host names and other origins", () => {

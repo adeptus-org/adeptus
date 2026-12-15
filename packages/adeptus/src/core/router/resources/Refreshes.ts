@@ -39,6 +39,7 @@ export const make = (): Refreshes => {
 
 /** The refreshes of the screen under way, shared by what binds a resource again and
  * what refreshes it. */
-export class RefreshesUnderway extends /*#__PURE__*/ Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
+export class RefreshesUnderway
+  extends /*#__PURE__*/ Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
 
 export const layer = /*#__PURE__*/ Layer.sync(RefreshesUnderway, make)

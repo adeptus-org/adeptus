@@ -22,22 +22,33 @@ const originOf = (event: RouterEvent) => event.origin ?? "client"
 /** Read queries shared by the Vite MCP endpoint and WebMCP. Each decodes its own
  * parameters, and its source decides what it can see. */
 export const TraceParams = Schema.Struct({
-  view: Schema.optionalKey(Schema.Literals(["summary", "detail"]).annotate({
-    description: "summary: counts by event tag, navigations with outcome and duration, and failures. " +
-      "detail (default): the events with spans that point at them by index.",
-  })),
-  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })).annotate({
-    description: "Most events to read (default 50). Without a cursor, the latest ones.",
-  })),
-  cursor: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-    description: "Read the events that arrived after this cursor, as returned by an earlier call.",
-  })),
+  view: Schema.optionalKey(
+    Schema.Literals(["summary", "detail"]).annotate({
+      description:
+        "summary: counts by event tag, navigations with outcome and duration, and failures. " +
+        "detail (default): the events with spans that point at them by index.",
+    }),
+  ),
+  limit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })).annotate({
+      description: "Most events to read (default 50). Without a cursor, the latest ones.",
+    }),
+  ),
+  cursor: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: "Read the events that arrived after this cursor, as returned by an earlier call.",
+    }),
+  ),
   navigation: Schema.optionalKey(Schema.Int.annotate({ description: "Only the events of this navigation id." })),
-  tags: Schema.optionalKey(Schema.Array(Schema.String).annotate({
-    description: "Only these event tags, such as NavigationEnded or LoaderEnded.",
-  })),
+  tags: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description: "Only these event tags, such as NavigationEnded or LoaderEnded.",
+    }),
+  ),
   route: Schema.optionalKey(Schema.String.annotate({ description: "Only the events of this route id." })),
-  origin: Schema.optionalKey(Origin.annotate({ description: "Only the events recorded in the browser or on the server." })),
+  origin: Schema.optionalKey(
+    Origin.annotate({ description: "Only the events recorded in the browser or on the server." }),
+  ),
 })
 export type TraceParams = typeof TraceParams.Type
 
@@ -49,11 +60,13 @@ export type ChainParams = typeof ChainParams.Type
 
 export const NoParams = Schema.Struct({})
 
-const matches = ({ navigation, tags, route, origin }: TraceParams) => (event: RouterEvent) =>
-  (navigation === undefined || ("navigation" in event && event.navigation === navigation)) &&
-  (tags === undefined || tags.includes(event._tag)) &&
-  (route === undefined || ("route" in event && event.route === route)) &&
-  (origin === undefined || originOf(event) === origin)
+const matches =
+  ({ navigation, tags, route, origin }: TraceParams) =>
+  (event: RouterEvent) =>
+    (navigation === undefined || ("navigation" in event && event.navigation === navigation)) &&
+    (tags === undefined || tags.includes(event._tag)) &&
+    (route === undefined || ("route" in event && event.route === route)) &&
+    (origin === undefined || originOf(event) === origin)
 
 /** Reads the retained journal through the filters. The cursor counts arrivals, so a
  * filtered page still continues where it stopped. */
@@ -61,7 +74,7 @@ const readPage = (source: TraceSource, params: TraceParams) => {
   const limit = params.limit ?? 50
   const all = source.readJournal(params.cursor)
   const first = all.cursor - all.events.length
-  const found = all.events.flatMap((event, index) => matches(params)(event) ? [{ event, at: first + index }] : [])
+  const found = all.events.flatMap((event, index) => (matches(params)(event) ? [{ event, at: first + index }] : []))
   const chosen = params.cursor === undefined ? found.slice(-limit) : found.slice(0, limit)
   const stopped = params.cursor !== undefined && found.length > limit
   const last = Arr.last(chosen)
@@ -98,23 +111,26 @@ const summarize = (events: Events) => {
   const ends = events.filter((event) => event._tag === "NavigationEnded")
   const navigations = events.flatMap((event) => {
     if (event._tag !== "NavigationStarted") return []
-    const end = ends.find((other) =>
-      other.navigation === event.navigation && originOf(other) === originOf(event) && other.at >= event.at)
-    return [{
-      navigation: event.navigation,
-      origin: originOf(event),
-      href: event.href,
-      kind: event.kind,
-      outcome: end?.outcome ?? "running",
-      screen: end?.screen ?? null,
-      ms: end === undefined ? null : Math.round(end.at - event.at),
-    }]
+    const end = ends.find(
+      (other) => other.navigation === event.navigation && originOf(other) === originOf(event) && other.at >= event.at,
+    )
+    return [
+      {
+        navigation: event.navigation,
+        origin: originOf(event),
+        href: event.href,
+        kind: event.kind,
+        outcome: end?.outcome ?? "running",
+        screen: end?.screen ?? null,
+        ms: end === undefined ? null : Math.round(end.at - event.at),
+      },
+    ]
   })
   const trace = collapseSpans(events)
   return {
     byTag,
     navigations,
-    failures: events.flatMap((event, index) => failed(event) ? [{ index, ...event }] : []),
+    failures: events.flatMap((event, index) => (failed(event) ? [{ index, ...event }] : [])),
     totalMs: trace.totalMs,
     bottleneck: trace.bottleneck ?? null,
   }
@@ -153,7 +169,8 @@ const latestBottleneck = (events: Events) =>
     const commit = yield* Option.liftPredicate(events[end], (e) => e?._tag === "NavigationEnded")
     const origin = originOf(commit)
     const start = events.findLastIndex(
-      (e, i) => i < end && e._tag === "NavigationStarted" && e.navigation === commit.navigation && originOf(e) === origin,
+      (e, i) =>
+        i < end && e._tag === "NavigationStarted" && e.navigation === commit.navigation && originOf(e) === origin,
     )
     const started = yield* Option.liftPredicate(events[start], (e) => e?._tag === "NavigationStarted")
     const window = events
@@ -209,11 +226,15 @@ const invalid = (name: string) => ({ error: `Invalid arguments for ${name}: see 
 export const readQuery = (source: TraceSource, name: keyof typeof readTools, args: unknown): unknown => {
   switch (name) {
     case "get_trace":
-      return Option.match(decodeTrace(args), { onNone: () => invalid(name), onSome: (params) => readTrace(source, params) })
+      return Option.match(decodeTrace(args), {
+        onNone: () => invalid(name),
+        onSome: (params) => readTrace(source, params),
+      })
     case "get_chain":
       return Option.match(decodeChain(args), {
         onNone: () => invalid(name),
-        onSome: (params) => Option.getOrElse(readChain(source, params), () => ({ error: "Operation not retained for this origin" })),
+        onSome: (params) =>
+          Option.getOrElse(readChain(source, params), () => ({ error: "Operation not retained for this origin" })),
       })
     case "get_bottleneck":
       return readBottleneck(source)
@@ -225,7 +246,8 @@ export const readQuery = (source: TraceSource, name: keyof typeof readTools, arg
 /** The read-only queries both transports offer, by name. */
 export const readTools = {
   get_trace: {
-    description: "Read the journal: by default the latest 50 events with spans that point at them. " +
+    description:
+      "Read the journal: by default the latest 50 events with spans that point at them. " +
       "Use view: summary for a compact overview, filters to narrow it, and cursor to page. " +
       "Coverage needs a complete navigation.",
     parameters: TraceParams,

@@ -26,13 +26,23 @@ interface Declared {
  * of name, each once (the first, as the decoder reads it) or, for a list, every value
  * in the order given. A tracking parameter or another order of names is the same data.
  * A route that declares none keeps the whole search: its load may read the URL itself. */
-const searchOf = ({ names, repeated }: Declared) => (url: URL): string => {
-  if (names.size === 0) return url.search
-  const fields = Arr.dedupeWith([...url.searchParams].filter(([name]) => names.has(name)), ([a], [b]) => a === b && !repeated.has(a))
-  // A stable sort: a list's values keep their order.
-  const kept = new URLSearchParams(Arr.sort(fields, Order.mapInput(Order.String, ([name]: readonly [string, string]) => name)))
-  return kept.size === 0 ? "" : `?${kept}`
-}
+const searchOf =
+  ({ names, repeated }: Declared) =>
+  (url: URL): string => {
+    if (names.size === 0) return url.search
+    const fields = Arr.dedupeWith(
+      [...url.searchParams].filter(([name]) => names.has(name)),
+      ([a], [b]) => a === b && !repeated.has(a),
+    )
+    // A stable sort: a list's values keep their order.
+    const kept = new URLSearchParams(
+      Arr.sort(
+        fields,
+        Order.mapInput(Order.String, ([name]: readonly [string, string]) => name),
+      ),
+    )
+    return kept.size === 0 ? "" : `?${kept}`
+  }
 
 /** The search fields of these schemas. */
 const fieldsOf = (schemas: ReadonlyArray<SearchSchema>): Declared => ({
@@ -100,23 +110,36 @@ export const make = (deps: {
   const direct = (id: RouteId) => {
     const atAddress = addressKey(id, fieldsOf(Arr.fromNullishOr(spec.search)))
     /** Direct callers supply the decoded inputs independently of any match. */
-    const cacheKeyEffect = ({ params, search = {}, url }: Address): Effect.Effect<CacheKey<unknown>, InvalidQueryArgs> =>
-      Effect.suspend(() => Match.valueTags(source, {
-        Effect: () => Effect.succeed(ownKey(ownName(id, params, url, search, atAddress))),
-        Query: ({ query }) => {
-          const asked = query({ params, search, url })
-          return Effect.map(entryKey(asked.source.definition, asked.args), (name) => schemaKey(name, asked.source.definition.success))
-        },
-      }))
+    const cacheKeyEffect = ({
+      params,
+      search = {},
+      url,
+    }: Address): Effect.Effect<CacheKey<unknown>, InvalidQueryArgs> =>
+      Effect.suspend(() =>
+        Match.valueTags(source, {
+          Effect: () => Effect.succeed(ownKey(ownName(id, params, url, search, atAddress))),
+          Query: ({ query }) => {
+            const asked = query({ params, search, url })
+            return Effect.map(entryKey(asked.source.definition, asked.args), (name) =>
+              schemaKey(name, asked.source.definition.success),
+            )
+          },
+        }),
+      )
 
     const cacheKeyResult = (address: Address): Result.Result<CacheKey<unknown>, CacheKeyError> =>
       synchronousResult(cacheKeyEffect(address), (cause, asynchronous) =>
         Bool.match(asynchronous, {
           onTrue: () => new AsyncQueryKey({ routeId: id }),
           onFalse: () => new QueryKeyDefect({ routeId: id, cause }),
-        }))
+        }),
+      )
 
-    return { cacheKeyEffect, cacheKeyResult, cacheKey: (address: Address) => Result.getOrThrow(cacheKeyResult(address)) }
+    return {
+      cacheKeyEffect,
+      cacheKeyResult,
+      cacheKey: (address: Address) => Result.getOrThrow(cacheKeyResult(address)),
+    }
   }
 
   // The mounted prefix belongs to a layout. Navigating between children
@@ -124,7 +147,10 @@ export const make = (deps: {
   const forMount = ({ id, path, role, search }: MountPoint) => {
     const segments = Bool.match(path === "/", { onTrue: () => 1, onFalse: () => path.split("/").length })
     const atPrefix = (url: URL) => addressDataKey(id, url.pathname.split("/").slice(0, segments).join("/") || "/")
-    return keyWith(id, Bool.match(role === "Page", { onTrue: () => addressKey(id, fieldsOf(search)), onFalse: () => atPrefix }))
+    return keyWith(
+      id,
+      Bool.match(role === "Page", { onTrue: () => addressKey(id, fieldsOf(search)), onFalse: () => atPrefix }),
+    )
   }
 
   return { forMount, direct }

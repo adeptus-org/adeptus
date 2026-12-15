@@ -70,14 +70,19 @@ const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<R
         "span",
         { role: "status", "data-form-status": "" },
         Match.valueTags(add, {
-          Idle: () => "", Pending: () => "Updating bag…", Succeeded: () => "",
+          Idle: () => "",
+          Pending: () => "Updating bag…",
+          Succeeded: () => "",
           Invalid: () => "Choose a size and quantity.",
           Refused: ({ error }) => error.message,
           Failed: ({ message }) => message,
         }),
       ),
-      el("span", { id: quantity.messageId, class: "sy-field-issue", hidden: !quantity.invalid },
-        quantity.issues.map((issue) => issue.message).join(" ")),
+      el(
+        "span",
+        { id: quantity.messageId, class: "sy-field-issue", hidden: !quantity.invalid },
+        quantity.issues.map((issue) => issue.message).join(" "),
+      ),
     )
   },
 )

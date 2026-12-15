@@ -11,7 +11,17 @@ const screen = join(src, "screen")
 const files = filesIn(screen)
 
 /** Names of the DOM a module of screen/ must not say: its globals and its node types. */
-const domNames = new Set(["Document", "Element", "Node", "Event", "EventTarget", "Window", "document", "window", "globalThis"])
+const domNames = new Set([
+  "Document",
+  "Element",
+  "Node",
+  "Event",
+  "EventTarget",
+  "Window",
+  "document",
+  "window",
+  "globalThis",
+])
 const isDomName = (name: string) => domNames.has(name) || /^HTML\w*Element$/.test(name)
 
 describe("screen/", () => {
@@ -25,14 +35,14 @@ describe("screen/", () => {
     const breaches = files.flatMap((file) =>
       localImportsOf(file)
         .filter((imported) => outside.some((dir) => imported.startsWith(dir + "/")))
-        .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`)
+        .map((imported) => `${relative(src, file)} → ${relative(src, imported)}`),
     )
     expect(breaches).toEqual([])
   })
 
   it("names no DOM type or global in its code", () => {
     const said = files.flatMap((file) =>
-      [...namesIn(file)].filter(isDomName).map((name) => `${relative(src, file)}: ${name}`)
+      [...namesIn(file)].filter(isDomName).map((name) => `${relative(src, file)}: ${name}`),
     )
     expect(said).toEqual([])
   })

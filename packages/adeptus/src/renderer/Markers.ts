@@ -24,7 +24,9 @@ export type ViewKind = typeof ViewKind.Type
  * @since 0.1.0
  * @category Server
  */
-export const ViewScope = /*#__PURE__*/ Schema.TemplateLiteral([ViewKind, ":", Schema.String]).pipe(/*#__PURE__*/ Schema.brand("ViewScope"))
+export const ViewScope = /*#__PURE__*/ Schema.TemplateLiteral([ViewKind, ":", Schema.String]).pipe(
+  /*#__PURE__*/ Schema.brand("ViewScope"),
+)
 export type ViewScope = typeof ViewScope.Type
 
 /** The scope of a route's view of that kind; a screen of no route (not found) has an empty id.
@@ -55,16 +57,23 @@ export const noSlots: Slots = { outlet: /*#__PURE__*/ Option.none(), frame: /*#_
 /** Internal mount context. Only the first marker requested by the enclosing
  * layout or frame owns another mounted view. */
 export const childSlot = Symbol("adeptus/ChildSlot")
-export interface SlotOwner { readonly [childSlot]?: keyof Slots }
-export const withChildSlot = <P extends object>(tools: P, slot: keyof Slots): P & SlotOwner =>
-  ({ ...tools, [childSlot]: slot })
+export interface SlotOwner {
+  readonly [childSlot]?: keyof Slots
+}
+export const withChildSlot = <P extends object>(tools: P, slot: keyof Slots): P & SlotOwner => ({
+  ...tools,
+  [childSlot]: slot,
+})
 
 /** Attributes on a server-rendered root that the browser's outlet can adopt.
  *
  * @since 0.1.0
  * @category Server
  */
-export const rootAttributes = (target: { readonly render: RenderId; readonly scope: ViewScope }): Readonly<Record<string, string>> => ({
+export const rootAttributes = (target: {
+  readonly render: RenderId
+  readonly scope: ViewScope
+}): Readonly<Record<string, string>> => ({
   "data-router-render": target.render,
   "data-router-scope": target.scope,
 })
@@ -76,13 +85,18 @@ export const rootAttributes = (target: { readonly render: RenderId; readonly sco
  * @category Server
  */
 export const regionAttributes = (
-  render: Option.Option<RenderId>, id: RegionId, state: RegionState,
+  render: Option.Option<RenderId>,
+  id: RegionId,
+  state: RegionState,
 ): Readonly<Record<string, string>> => ({
   "data-router-region": id,
   "data-router-state": state,
   "data-state": state,
-  ...Option.match(Option.filter(render, () => state === "Loading"), {
-    onNone: () => Record.empty<string, string>(),
-    onSome: (render) => ({ "data-router-render": render }),
-  }),
+  ...Option.match(
+    Option.filter(render, () => state === "Loading"),
+    {
+      onNone: () => Record.empty<string, string>(),
+      onSome: (render) => ({ "data-router-render": render }),
+    },
+  ),
 })

@@ -30,13 +30,12 @@ import type { Options, PlatformOptions } from "./WebRouter"
 // The same, with Promises -----------------------------------------------------
 
 /** The services of the loaders, for `start`: required when the routes need any. */
-type Provide<S> = [S] extends [never] ? { readonly provide?: Layer.Layer<never, unknown, never> }
+type Provide<S> = [S] extends [never]
+  ? { readonly provide?: Layer.Layer<never, unknown, never> }
   : { readonly provide: Layer.Layer<S, unknown, never> }
 
-type StartPlatform<Routes extends AnyRoute, CE, CR> =
-  & Options<Routes>
-  & PlatformOptions<CE, CR>
-  & {
+type StartPlatform<Routes extends AnyRoute, CE, CR> = Options<Routes> &
+  PlatformOptions<CE, CR> & {
     /** The session the router follows (`Session.fromRef`, say). None: `Session.anonymous`. */
     readonly session?: Layer.Layer<SessionIdentity, unknown, never>
     /** Optional Devtools layer (`Devtools.layer({ root, bridge: import.meta.hot })`),
@@ -51,8 +50,12 @@ type StartPlatform<Routes extends AnyRoute, CE, CR> =
  * @since 0.1.0
  * @category Hosting
  */
-export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> =
-  StartPlatform<Routes, CE, CR> & Provide<Services | PR | Exclude<CR, Loads>>
+export type StartOptions<Routes extends AnyRoute, Services = never, PR = never, CE = never, CR = Loads> = StartPlatform<
+  Routes,
+  CE,
+  CR
+> &
+  Provide<Services | PR | Exclude<CR, Loads>>
 
 /** What `navigate` rejects with: the navigation was replaced, or failed at its origin.
  *
@@ -164,18 +167,45 @@ export class AppDisposed extends /*#__PURE__*/ Schema.TaggedError<AppDisposed>()
  * await running.navigate("/about")
  * ```
  */
-export function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
+export function start<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR = never,
+  Layouts extends AnyRoute = never,
+  Self = unknown,
+  CE = never,
+  CR = Loads,
+>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: StartOptions<Routes, Services, PR, CE, CR>,
 ): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>>
-export async function start<Routes extends AnyRoute, Services, Reads, PR = never, Layouts extends AnyRoute = never, Self = unknown, CE = never, CR = Loads>(
+export async function start<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR = never,
+  Layouts extends AnyRoute = never,
+  Self = unknown,
+  CE = never,
+  CR = Loads,
+>(
   ...args:
-    | [Definition<Routes, never, Reads, never, Layouts, Self>, StartPlatform<Routes, CE, Loads> & { readonly provide?: undefined }]
-    | [Definition<Routes, Services, Reads, PR, Layouts, Self>, StartPlatform<Routes, CE, CR> & { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]
+    | [
+        Definition<Routes, never, Reads, never, Layouts, Self>,
+        StartPlatform<Routes, CE, Loads> & { readonly provide?: undefined },
+      ]
+    | [
+        Definition<Routes, Services, Reads, PR, Layouts, Self>,
+        StartPlatform<Routes, CE, CR> & { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> },
+      ]
 ): Promise<App<Routes | AsLayout<Layouts>, RouteTree<Routes, Services, Reads, Layouts>>> {
   const [app, options] = args
   // An app started without a provider must have no outstanding requirements.
-  type Supplied = Extract<typeof args, [unknown, { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]>
+  type Supplied = Extract<
+    typeof args,
+    [unknown, { readonly provide: Layer.Layer<Services | PR | Exclude<CR, Loads>, unknown> }]
+  >
   const supplied = (entry: typeof args): entry is Supplied => entry[1].provide !== undefined
   const mount = () => {
     const session = options.session ?? Session.anonymous
@@ -216,7 +246,10 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
       onTrue: () => Promise.reject(new AppDisposed()),
       onFalse: () =>
         runtime.runPromiseExit(effect).then(
-          Exit.match({ onSuccess: (value): A | Promise<never> => value, onFailure: (cause) => Promise.reject(rejection(cause)) }),
+          Exit.match({
+            onSuccess: (value): A | Promise<never> => value,
+            onFailure: (cause) => Promise.reject(rejection(cause)),
+          }),
         ),
     })
   return {

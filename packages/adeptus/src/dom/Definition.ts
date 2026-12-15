@@ -16,29 +16,40 @@ import type { ScreensOf } from "./defaults"
 export type { PagesOf } from "./Page"
 export type { Screens } from "./defaults"
 
-
 /** Unknown when the pages are under the tree's ids alone; otherwise an object naming
  * the ids no route has, which the pages cannot be. The record's own type says what is
  * missing; this says what is left over, also of a variable or a spread, where
  * TypeScript checks no excess property. */
-export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, IdOf<Routes>>] extends [never] ? unknown
+export type NoExtra<Routes extends AnyRoute, P> = [Exclude<Extract<keyof P, string>, IdOf<Routes>>] extends [never]
+  ? unknown
   : { readonly "pages of routes that are not in `routes`": Exclude<Extract<keyof P, string>, IdOf<Routes>> }
-
 
 /** What a view says its components use: nothing for a view of its own DOM code, which
  * has no components; whatever a described view says, a lazy one's included. */
-type NeedsOfView<V> = V extends Lazy<infer Loaded> ? NeedsOfView<Loaded>
-  : "~needs" extends keyof V ? V extends { readonly "~needs"?: () => infer N } ? N : never
-  : never
+type NeedsOfView<V> =
+  V extends Lazy<infer Loaded>
+    ? NeedsOfView<Loaded>
+    : "~needs" extends keyof V
+      ? V extends { readonly "~needs"?: () => infer N }
+        ? N
+        : never
+      : never
 /** What a view says its browser-only refs use (`Page.ref`): never required on the server. */
-type ClientNeedsOfView<V> = V extends Lazy<infer Loaded> ? ClientNeedsOfView<Loaded>
-  : "~clientNeeds" extends keyof V ? V extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never
-  : never
+type ClientNeedsOfView<V> =
+  V extends Lazy<infer Loaded>
+    ? ClientNeedsOfView<Loaded>
+    : "~clientNeeds" extends keyof V
+      ? V extends { readonly "~clientNeeds"?: () => infer CN }
+        ? CN
+        : never
+      : never
 type ReadyOf<Spec> = Spec extends { readonly views: { readonly ready: infer V } } ? V : never
 /** What a page's `head` declares it uses, if any. */
 type HeadOf<Spec> = Spec extends { readonly head?: infer H } ? H : never
 /** A page's views of the states that have no level: loading, error and frame. */
-type StatesOf<Spec> = Spec extends { readonly views: infer Views } ? Views[Extract<keyof Views, "loading" | "error" | "frame">] : never
+type StatesOf<Spec> = Spec extends { readonly views: infer Views }
+  ? Views[Extract<keyof Views, "loading" | "error" | "frame">]
+  : never
 
 /**
  * What the views and heads of an app's pages use on both client and server (`Page.component`,
@@ -46,7 +57,11 @@ type StatesOf<Spec> = Spec extends { readonly views: infer Views } ? Views[Extra
  * and `ServerRouter.handler`.
  */
 export type ViewNeeds<Routes, P, S = {}> = Exclude<
-  | { readonly [Id in keyof P]: Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>> | NeedsOfView<StatesOf<P[Id]>> }[keyof P]
+  | {
+      readonly [Id in keyof P]:
+        | Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>>
+        | NeedsOfView<StatesOf<P[Id]>>
+    }[keyof P]
   | ScreenNeeds<S>,
   BuiltinViewServices
 >
@@ -56,7 +71,11 @@ export type ViewNeeds<Routes, P, S = {}> = Exclude<
  * `ServerRouter.handler`.
  */
 export type ClientViewNeeds<Routes, P, S = {}> = Exclude<
-  | { readonly [Id in keyof P]: Exclude<ClientNeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>> | ClientNeedsOfView<StatesOf<P[Id]>> }[keyof P]
+  | {
+      readonly [Id in keyof P]:
+        | Exclude<ClientNeedsOfView<ReadyOf<P[Id]>>, GivenAt<Routes, Id>>
+        | ClientNeedsOfView<StatesOf<P[Id]>>
+    }[keyof P]
   | ClientScreenNeeds<S>,
   BuiltinViewServices
 >
@@ -77,13 +96,20 @@ type ClientScreenNeeds<S> = ScreensOf<AnyRoute> extends S ? never : ClientNeedsO
  * @since 0.1.0
  * @category Hosting
  */
-export interface Definition<Routes extends AnyRoute, Services = unknown, Reads = unknown, PR = never, Layouts extends AnyRoute = AnyRoute, Self = unknown> {
+export interface Definition<
+  Routes extends AnyRoute,
+  Services = unknown,
+  Reads = unknown,
+  PR = never,
+  Layouts extends AnyRoute = AnyRoute,
+  Self = unknown,
+> {
   readonly _tag: "WebRouterDefinition"
   /** Its router: what the client's Layer builds, and whoever needs it asks for
    * (`yield* app.router`). Its `layer` is the router on its own, without pages or a
    * DOM: what a test of navigation provides, over `layerMemory`. */
-  readonly router: Context.Service<Self, RouterOf<Routes, Services, Reads, Layouts>>
-    & Pick<ServiceClass<Self, string, Routes, Services, Reads, Layouts>, "layer">
+  readonly router: Context.Service<Self, RouterOf<Routes, Services, Reads, Layouts>> &
+    Pick<ServiceClass<Self, string, Routes, Services, Reads, Layouts>, "layer">
   /** Its routes, each at its path: what the router matches and links with. */
   readonly tree: RouteTree<Routes, Services, Reads, Layouts>
   /** The pages, made for each mount or request. */
@@ -102,10 +128,14 @@ export interface Definition<Routes extends AnyRoute, Services = unknown, Reads =
  * @since 0.1.0
  * @category Hosting
  */
-export type RoutesOfApp<D> = D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts, infer _Self> ? Routes | AsLayout<Layouts> : never
+export type RoutesOfApp<D> =
+  D extends Definition<infer Routes, infer _S, infer _R, infer _PR, infer Layouts, infer _Self>
+    ? Routes | AsLayout<Layouts>
+    : never
 
 /** Whether the pages are the Effect that makes them, not the pages themselves. */
-const isMaking = <P, PR>(pages: P | Effect.Effect<P, never, PR>): pages is Effect.Effect<P, never, PR> => Effect.isEffect(pages)
+const isMaking = <P, PR>(pages: P | Effect.Effect<P, never, PR>): pages is Effect.Effect<P, never, PR> =>
+  Effect.isEffect(pages)
 
 /** The pages given at once, or the Effect that makes them: the Effect, either way. */
 const making = <P, PR>(pages: P | Effect.Effect<P, never, PR>): Effect.Effect<P, never, PR> => {
@@ -151,13 +181,18 @@ export const define = <
   const P extends PagesOf<Routes>,
   PR = never,
   const S extends ScreensOf<Routes | AsLayout<Layouts>> = ScreensOf<Routes | AsLayout<Layouts>>,
->(
-  definition: {
-    readonly router: ServiceClass<Self, Id, Routes, Services, Reads, Layouts>
-    readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
-    readonly screens?: S
-  },
-): Definition<Routes, Services | ViewNeeds<Routes, P, S> | ClientViewNeeds<Routes, P, S>, Reads | ViewNeeds<Routes, P, S>, PR, Layouts, Self> => {
+>(definition: {
+  readonly router: ServiceClass<Self, Id, Routes, Services, Reads, Layouts>
+  readonly pages: (P & NoExtra<Routes, P>) | Effect.Effect<P & NoExtra<Routes, P>, never, PR>
+  readonly screens?: S
+}): Definition<
+  Routes,
+  Services | ViewNeeds<Routes, P, S> | ClientViewNeeds<Routes, P, S>,
+  Reads | ViewNeeds<Routes, P, S>,
+  PR,
+  Layouts,
+  Self
+> => {
   const tree = definition.router.tree
   return {
     _tag: "WebRouterDefinition",
@@ -191,8 +226,11 @@ export const tableOf = <Routes extends AnyRoute>(
       missing: ids.filter((id) => !given.has(id)),
       extra: [...given.keys()].filter((id) => !ids.includes(id)),
     }
-    return Bool.match(Object.values(found).every((wrong) => wrong.length === 0), {
-      onFalse: () => Effect.fail(new InvalidPages(found)),
-      onTrue: () => Effect.succeed(pagesRegistry<Routes, ViewTools>(tree, pages)),
-    })
+    return Bool.match(
+      Object.values(found).every((wrong) => wrong.length === 0),
+      {
+        onFalse: () => Effect.fail(new InvalidPages(found)),
+        onTrue: () => Effect.succeed(pagesRegistry<Routes, ViewTools>(tree, pages)),
+      },
+    )
   })

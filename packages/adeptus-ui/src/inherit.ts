@@ -29,7 +29,9 @@ export const inheritances = (slots: object | undefined, slot: string): ReadonlyA
     if (!Predicate.hasProperty(spec, "from") || !Predicate.isString(spec.from)) return []
     const [from = "", as = prop] = spec.from.split(".")
     if (Predicate.hasProperty(slots, from)) return [{ _tag: "Slot", prop, from, as }]
-    return Predicate.hasProperty(spec, "kind") && spec.kind === "boolean" ? [{ _tag: "Control", prop, control: from }] : []
+    return Predicate.hasProperty(spec, "kind") && spec.kind === "boolean"
+      ? [{ _tag: "Control", prop, control: from }]
+      : []
   })
 }
 
@@ -37,7 +39,9 @@ export const inheritances = (slots: object | undefined, slot: string): ReadonlyA
  * inherits from it, or it is the root part, which stands for the control to other controls. */
 export const gives = (slots: object | undefined, slot: string): boolean =>
   slot === "root" ||
-  Object.keys(slots ?? {}).some(other => inheritances(slots, other).some(need => need._tag === "Slot" && need.from === slot))
+  Object.keys(slots ?? {}).some((other) =>
+    inheritances(slots, other).some((need) => need._tag === "Slot" && need.from === slot),
+  )
 
 export type Props = Readonly<Record<string, unknown>>
 
@@ -59,8 +63,11 @@ export interface Heir {
 const heir = Symbol("adeptus-ui/heir")
 
 const isHeir = (value: unknown): value is Heir =>
-  Predicate.hasProperty(value, "owner") && Predicate.hasProperty(value, "needs") && Array.isArray(value.needs) &&
-  Predicate.hasProperty(value, "redraw") && Predicate.isFunction(value.redraw)
+  Predicate.hasProperty(value, "owner") &&
+  Predicate.hasProperty(value, "needs") &&
+  Array.isArray(value.needs) &&
+  Predicate.hasProperty(value, "redraw") &&
+  Predicate.isFunction(value.redraw)
 
 const heirOf = (node: object): Heir | undefined =>
   Predicate.hasProperty(node, heir) && isHeir(node[heir]) ? node[heir] : undefined
@@ -79,7 +86,7 @@ const redrawn = (
   const waiting = heirOf(node)
   const drawn = (waiting && again(waiting)) ?? node
   if (drawn._tag !== "Element" && drawn._tag !== "Fragment") return drawn
-  const children = drawn.children.map(child => redrawn(child, again))
+  const children = drawn.children.map((child) => redrawn(child, again))
   return children.every((child, index) => child === drawn.children[index]) ? drawn : { ...drawn, children }
 }
 
@@ -94,13 +101,17 @@ interface Giver {
 
 type Taken = ReadonlyArray<readonly [prop: string, value: unknown]>
 
-const taken = (giver: Giver, waiting: Heir) => (need: Inheritance): Taken =>
-  Match.valueTags(need, {
-    Slot: ({ prop, from, as }): Taken =>
-      waiting.owner === giver.owner && from === giver.slot && giver.props[as] !== undefined ? [[prop, giver.props[as]]] : [],
-    Control: ({ prop, control }): Taken =>
-      waiting.owner !== giver.owner && control === giver.control && giver.slot === "root" ? [[prop, true]] : [],
-  })
+const taken =
+  (giver: Giver, waiting: Heir) =>
+  (need: Inheritance): Taken =>
+    Match.valueTags(need, {
+      Slot: ({ prop, from, as }): Taken =>
+        waiting.owner === giver.owner && from === giver.slot && giver.props[as] !== undefined
+          ? [[prop, giver.props[as]]]
+          : [],
+      Control: ({ prop, control }): Taken =>
+        waiting.owner !== giver.owner && control === giver.control && giver.slot === "root" ? [[prop, true]] : [],
+    })
 
 const given = (giver: Giver) => (waiting: Heir) => {
   const props = waiting.needs.flatMap(taken(giver, waiting))
@@ -115,7 +126,9 @@ const given = (giver: Giver) => (waiting: Heir) => {
 export const passDown = <const C extends ReadonlyArray<Child<unknown, unknown>>>(giver: Giver, children: C): C =>
   // Each child is the same node or the same part drawn again from the same children, so the
   // tuple keeps what every child needs.
-  children.map(child => Predicate.isString(child) || Predicate.isNumber(child) ? child : redrawn(child, given(giver))) as unknown as C
+  children.map((child) =>
+    Predicate.isString(child) || Predicate.isNumber(child) ? child : redrawn(child, given(giver)),
+  ) as unknown as C
 
 const isNode = (value: unknown): value is TemplateNode<unknown, unknown> =>
   Predicate.hasProperty(value, "_tag") && (value._tag === "Element" || value._tag === "Fragment")
@@ -127,7 +140,10 @@ const isNode = (value: unknown): value is TemplateNode<unknown, unknown> =>
  */
 export const settle = <A>(owner: object, drawn: A): A =>
   isNode(drawn)
-    // Settling draws each waiting part as it would have been drawn, so the node keeps its type.
-    ? redrawn(drawn, waiting =>
-      waiting.owner === owner && waiting.needs.some(need => need._tag === "Slot") ? waiting.redraw({}, true) : undefined) as A
+    ? // Settling draws each waiting part as it would have been drawn, so the node keeps its type.
+      (redrawn(drawn, (waiting) =>
+        waiting.owner === owner && waiting.needs.some((need) => need._tag === "Slot")
+          ? waiting.redraw({}, true)
+          : undefined,
+      ) as A)
     : drawn

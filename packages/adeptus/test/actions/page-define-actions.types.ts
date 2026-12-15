@@ -96,7 +96,11 @@ const noParams = Page.define({
   path: "/plain",
   load: () => Effect.succeed({ id: "1", title: "t" }),
   actions: ({ action }) => ({
-    rename: action({ input: renameInput, optimistic: ({ data, input }) => ({ ...data, title: input.title }), run: () => Effect.void }),
+    rename: action({
+      input: renameInput,
+      optimistic: ({ data, input }) => ({ ...data, title: input.title }),
+      run: () => Effect.void,
+    }),
   }),
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
@@ -119,7 +123,11 @@ const noteLayout = App.layout({
   params: { id: Schema.String },
   query: ({ params }) => Route.query(NoteById, { id: params.id }),
   actions: ({ action }) => ({
-    rename: action({ input: renameInput, optimistic: ({ data, input }) => new Note({ ...data, title: input.title }), run: () => Effect.void }),
+    rename: action({
+      input: renameInput,
+      optimistic: ({ data, input }) => new Note({ ...data, title: input.title }),
+      run: () => Effect.void,
+    }),
   }),
   view: (page, ui) => ui.el("section", {}, page.data.title, ui.outlet()),
   pages: [Page.define({ path: "/l/:id", params: { id: Schema.String }, view: (_, ui) => ui.el("p", {}, "index") })],
@@ -165,14 +173,19 @@ Route.define({
   load: () => Effect.succeed({ r: [1] }),
   dataSchema: Schema.Struct({ r: Schema.Array(Schema.Number) }),
 })
+const nums = Schema.Struct({ r: Schema.Array(Schema.Number) })
 // @ts-expect-error the schema must still encode what `load` gives
-Page.define({ path: "/c2", load: () => Effect.succeed({ r: ["1"] }), dataSchema: Schema.Struct({ r: Schema.Array(Schema.Number) }), view: (_, ui) => ui.el("p", {}) })
+Page.define({ path: "/c2", load: () => Effect.succeed({ r: ["1"] }), dataSchema: nums, view: (_, u) => u.el("p", {}) })
 
 // A head may mix `name`, `property` and `http-equiv` meta tags.
 Page.define({
   path: "/x",
   head: () => ({
-    meta: [{ name: "description", content: "b" }, { property: "og:title", content: "d" }, { "http-equiv": "refresh", content: "5" }],
+    meta: [
+      { name: "description", content: "b" },
+      { property: "og:title", content: "d" },
+      { "http-equiv": "refresh", content: "5" },
+    ],
   }),
   view: (_, ui) => ui.el("p", {}, "x"),
 })
@@ -180,6 +193,11 @@ Page.define({
   path: "/x/:id",
   params: { id: Schema.String },
   load: ({ params }) => Effect.succeed(params.id),
-  head: (page) => ({ meta: [{ name: "description", content: page.data }, { property: "og:title", content: page.data }] }),
+  head: (page) => ({
+    meta: [
+      { name: "description", content: page.data },
+      { property: "og:title", content: page.data },
+    ],
+  }),
   view: (_, ui) => ui.el("p", {}, "x"),
 })

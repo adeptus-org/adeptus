@@ -62,7 +62,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
         if (error !== undefined) throw error
         const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? `localhost:${port}`}`)
         const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, false)
-        await host.use(async entry => {
+        await host.use(async (entry) => {
           checkPages(entry, options)
           if (request.signal.aborted) return
           await send(await dispatch(request, entry, () => template(url), options), outgoing, request.signal)
@@ -79,15 +79,20 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
   // Map the entry's stack traces to its source, as the plugin does.
   process.setSourceMapsEnabled(true)
   const vite = await createServer({
-    root, server: { middlewareMode: true, ws: { server } }, appType: "custom", logLevel: "error",
+    root,
+    server: { middlewareMode: true, ws: { server } },
+    appType: "custom",
+    logLevel: "error",
     // Keep project middleware first, then endpoints, then Vite's static files.
-    plugins: [{
-      name: "router-http-endpoints",
-      enforce: "post",
-      configureServer(server) {
-        server.middlewares.use(middleware({ ...options, ssr: false }, host, template))
+    plugins: [
+      {
+        name: "router-http-endpoints",
+        enforce: "post",
+        configureServer(server) {
+          server.middlewares.use(middleware({ ...options, ssr: false }, host, template))
+        },
       },
-    }],
+    ],
   })
   try {
     await new Promise<void>((listen, reject) => {
@@ -101,10 +106,13 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
     await vite.close()
     throw error
   }
-  const close = () => Promise.all([
-    new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())),
-    vite.close(),
-  ]).then(() => undefined).finally(host.close)
+  const close = () =>
+    Promise.all([
+      new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done()))),
+      vite.close(),
+    ])
+      .then(() => undefined)
+      .finally(host.close)
   const address = server.address()
   if (!address || typeof address === "string") {
     await close()
@@ -147,33 +155,39 @@ const staticFile = (directory: string | false) => (pathname: string) => {
   }
 }
 
-const middleware = (
-  options: RouterPluginOptions,
-  host: ReturnType<typeof entryHost>,
-  template: (url: URL) => Promise<string>,
-  actionTimings = false,
-  isStaticFile: (pathname: string) => boolean = () => false,
-): Connect.NextHandleFunction => async (incoming, outgoing, next) => {
-  try {
-    const protocol = "encrypted" in incoming.socket && incoming.socket.encrypted ? "https" : "http"
-    const url = new URL(incoming.url ?? "/", `${protocol}://${incoming.headers.host ?? "localhost"}`)
-    const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
-    // Vite serves its own static files: a page never shadows one of the same name.
-    if (target === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
-    if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
-    if (target === "pass" && (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))) return next()
-    await host.use(async entry => {
-      checkPages(entry, options)
-      const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
-      if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
-      const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, actionTimings)
-      if (request.signal.aborted) return
-      await send(await respond(request, entry, () => template(url), resolved), outgoing, request.signal)
-    })
-  } catch (error) {
-    if (!outgoing.destroyed) next(error)
+const middleware =
+  (
+    options: RouterPluginOptions,
+    host: ReturnType<typeof entryHost>,
+    template: (url: URL) => Promise<string>,
+    actionTimings = false,
+    isStaticFile: (pathname: string) => boolean = () => false,
+  ): Connect.NextHandleFunction =>
+  async (incoming, outgoing, next) => {
+    try {
+      const protocol = "encrypted" in incoming.socket && incoming.socket.encrypted ? "https" : "http"
+      const url = new URL(incoming.url ?? "/", `${protocol}://${incoming.headers.host ?? "localhost"}`)
+      const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
+      // Vite serves its own static files: a page never shadows one of the same name.
+      if (target === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
+      if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
+      if (
+        target === "pass" &&
+        (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))
+      )
+        return next()
+      await host.use(async (entry) => {
+        checkPages(entry, options)
+        const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
+        if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
+        const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, actionTimings)
+        if (request.signal.aborted) return
+        await send(await respond(request, entry, () => template(url), resolved), outgoing, request.signal)
+      })
+    } catch (error) {
+      if (!outgoing.destroyed) next(error)
+    }
   }
-}
 
 /** Vite plugin for SSR and HTTP endpoints in both `vite dev` and `vite preview`.
  *
@@ -194,19 +208,33 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
       if (server.config.server.middlewareMode) return
       const path = resolve(server.config.root, options.template ?? "index.html")
       const load = options.loadTemplate ?? (() => readFile(path, "utf8"))
-      dev = entryHost(() => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"), error => server.config.logger.error(String(error)))
+      dev = entryHost(
+        () => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"),
+        (error) => server.config.logger.error(String(error)),
+      )
       const timings = options.actionTimings === true && localHost(server.config.server.host)
-      server.middlewares.use(middleware(options, dev, async url =>
-        server.transformIndexHtml(url.pathname + url.search, await load()), timings, staticFile(server.config.publicDir)))
+      server.middlewares.use(
+        middleware(
+          options,
+          dev,
+          async (url) => server.transformIndexHtml(url.pathname + url.search, await load()),
+          timings,
+          staticFile(server.config.publicDir),
+        ),
+      )
     },
     closeServer: () => dev?.close(),
     configurePreviewServer(server) {
       const { root, logger } = server.config
       const path = resolve(root, options.previewTemplate ?? "dist/client/index.html")
       const entry = pathToFileURL(resolve(root, options.previewServerEntry ?? "dist/server/entry.server.js")).href
-      preview = entryHost(() => import(entry), error => logger.error(String(error)))
-      server.middlewares.use(middleware(options, preview, () => readFile(path, "utf8"), false,
-        staticFile(dirname(path))))
+      preview = entryHost(
+        () => import(entry),
+        (error) => logger.error(String(error)),
+      )
+      server.middlewares.use(
+        middleware(options, preview, () => readFile(path, "utf8"), false, staticFile(dirname(path))),
+      )
     },
     closePreviewServer: () => preview?.close(),
   }

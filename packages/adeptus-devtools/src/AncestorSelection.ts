@@ -18,76 +18,104 @@ interface Host {
 }
 
 const setChanged = <A>(ref: SubscriptionRef.SubscriptionRef<A>, value: A) =>
-  Effect.when(SubscriptionRef.set(ref, value), Effect.map(SubscriptionRef.get(ref), current => current !== value)).pipe(Effect.asVoid)
+  Effect.when(
+    SubscriptionRef.set(ref, value),
+    Effect.map(SubscriptionRef.get(ref), (current) => current !== value),
+  ).pipe(Effect.asVoid)
 
 /** The pinned mount owns the inspector. Keyboard focus and hover only move the outline. */
-export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
+export const makeAncestorSelection = Effect.fnUntraced(function* (host: Host) {
   const selectedAncestorId = yield* SubscriptionRef.make<string | undefined>(undefined)
   const previewAncestorId = yield* SubscriptionRef.make<string | null>(null)
   const highlightEnabled = yield* SubscriptionRef.make(true)
   const highlightStatus = yield* SubscriptionRef.make<HighlightStatus>("visible")
 
-  const previewAncestor = (id: string | null) => setChanged(previewAncestorId,
-    Option.getOrNull(Option.filter(Option.fromNullOr(id), key => key !== SubscriptionRef.getUnsafe(selectedAncestorId))))
+  const previewAncestor = (id: string | null) =>
+    setChanged(
+      previewAncestorId,
+      Option.getOrNull(
+        Option.filter(Option.fromNullOr(id), (key) => key !== SubscriptionRef.getUnsafe(selectedAncestorId)),
+      ),
+    )
   const setHighlightEnabled = (enabled: boolean) =>
     Effect.andThen(previewAncestor(null), setChanged(highlightEnabled, enabled))
 
-  const ancestorTree = yield* Tree.make({ id: "devtools-ancestor-tree",
+  const ancestorTree = yield* Tree.make({
+    id: "devtools-ancestor-tree",
     mode: "single",
     activation: "manual",
     expandOnPress: false,
     // A fixed chain of ancestors has no collapsible subtrees.
-    onExpandedChange: (_, change) => { if (change.reason !== "imperative") change.cancel() },
+    onExpandedChange: (_, change) => {
+      if (change.reason !== "imperative") change.cancel()
+    },
     onValueChange: (value, change) => {
       const id = Option.getOrUndefined(Option.liftPredicate(value, Predicate.isString))
       if (change.reason === "imperative") Effect.runSync(setChanged(selectedAncestorId, id))
       else {
         if (id === undefined) change.cancel()
-        Effect.runSync(Effect.andThen(
-          setChanged(selectedAncestorId, id ?? SubscriptionRef.getUnsafe(selectedAncestorId)),
-          setHighlightEnabled(true),
-        ))
+        Effect.runSync(
+          Effect.andThen(
+            setChanged(selectedAncestorId, id ?? SubscriptionRef.getUnsafe(selectedAncestorId)),
+            setHighlightEnabled(true),
+          ),
+        )
       }
     },
     // Activating a row that's already selected may not produce a value change.
     onAction: () => Effect.runSync(setHighlightEnabled(true)),
   })
 
-  const syncAncestors = Effect.fnUntraced(function*(info: PickedElementInfo | null) {
+  const syncAncestors = Effect.fnUntraced(function* (info: PickedElementInfo | null) {
     const chain = info?.ancestors ?? []
     const preferred = info?.focusId ?? (yield* SubscriptionRef.get(selectedAncestorId))
-    const id = chain.find(node => node.id === preferred)?.id ?? chain.at(-1)?.id
+    const id = chain.find((node) => node.id === preferred)?.id ?? chain.at(-1)?.id
     yield* previewAncestor(null)
     yield* Effect.when(setHighlightEnabled(true), Effect.succeed(info?.focusId !== undefined || info === null))
-    ancestorTree.instance.api.setExpanded(chain.slice(0, -1).map(node => node.id))
+    ancestorTree.instance.api.setExpanded(chain.slice(0, -1).map((node) => node.id))
     ancestorTree.instance.api.setValue(id ?? null)
   })
 
   const current = SubscriptionRef.getUnsafe
-  const active = () => current(host.open) && !current(host.claimed) && !current(host.picking)
-    && current(host.travelling) === undefined && host.mainTabs.instance.api.getValue() === "timeline"
-    && (host.mode === "docked" || host.inspectorTabs.instance.api.getValue() === "element")
-    && current(highlightEnabled)
-  const target = () => Option.filter(
-    Option.fromUndefinedOr(current(previewAncestorId) ?? current(selectedAncestorId)),
-    active,
-  )
+  const active = () =>
+    current(host.open) &&
+    !current(host.claimed) &&
+    !current(host.picking) &&
+    current(host.travelling) === undefined &&
+    host.mainTabs.instance.api.getValue() === "timeline" &&
+    (host.mode === "docked" || host.inspectorTabs.instance.api.getValue() === "element") &&
+    current(highlightEnabled)
+  const target = () =>
+    Option.filter(Option.fromUndefinedOr(current(previewAncestorId) ?? current(selectedAncestorId)), active)
   const hasActiveHighlight = () => Option.isSome(target())
   const setHighlightStatus = (id: string, status: HighlightStatus) =>
-    Effect.when(setChanged(highlightStatus, status), Effect.sync(() => Option.contains(target(), id))).pipe(Effect.asVoid)
+    Effect.when(
+      setChanged(highlightStatus, status),
+      Effect.sync(() => Option.contains(target(), id)),
+    ).pipe(Effect.asVoid)
 
   // Recompute from the settled state instead of sending each intermediate change
   // (e.g. moving a preview to the selection updates several refs in one turn).
   const send = (request: HighlightRequest) => host.controls.highlightAncestor(request)
-  const observe = <A>(ref: SubscriptionRef.SubscriptionRef<A>) => SubscriptionRef.changes(ref).pipe(Stream.map(constVoid))
-  const changes = Stream.mergeAll([
-    observe(selectedAncestorId), observe(previewAncestorId), observe(highlightEnabled),
-    observe(host.open), observe(host.claimed), observe(host.picking), observe(host.travelling),
-    observe(host.mainTabs.tick), observe(host.inspectorTabs.tick),
-  ], { concurrency: "unbounded" })
-  const next = () => Option.getOrNull(Option.map(target(), handleId =>
-    ({ handleId, preview: current(previewAncestorId) !== null })))
-  const publish = Effect.fnUntraced(function*(selection: ReturnType<typeof next>) {
+  const observe = <A>(ref: SubscriptionRef.SubscriptionRef<A>) =>
+    SubscriptionRef.changes(ref).pipe(Stream.map(constVoid))
+  const changes = Stream.mergeAll(
+    [
+      observe(selectedAncestorId),
+      observe(previewAncestorId),
+      observe(highlightEnabled),
+      observe(host.open),
+      observe(host.claimed),
+      observe(host.picking),
+      observe(host.travelling),
+      observe(host.mainTabs.tick),
+      observe(host.inspectorTabs.tick),
+    ],
+    { concurrency: "unbounded" },
+  )
+  const next = () =>
+    Option.getOrNull(Option.map(target(), (handleId) => ({ handleId, preview: current(previewAncestorId) !== null })))
+  const publish = Effect.fnUntraced(function* (selection: ReturnType<typeof next>) {
     yield* setChanged(highlightStatus, "visible")
     send(selection === null ? { _tag: "Clear" } : { _tag: "Show", ...selection })
   })
@@ -104,7 +132,16 @@ export const makeAncestorSelection = Effect.fnUntraced(function*(host: Host) {
     if (Option.isSome(handleId)) send({ _tag: "ScrollIntoView", handleId: handleId.value })
   })
   return {
-    ancestorTree, selectedAncestorId, syncAncestors, previewAncestorId, highlightEnabled,
-    highlightStatus, setHighlightStatus, hasActiveHighlight, previewAncestor, setHighlightEnabled, scrollToAncestor,
+    ancestorTree,
+    selectedAncestorId,
+    syncAncestors,
+    previewAncestorId,
+    highlightEnabled,
+    highlightStatus,
+    setHighlightStatus,
+    hasActiveHighlight,
+    previewAncestor,
+    setHighlightEnabled,
+    scrollToAncestor,
   }
 })

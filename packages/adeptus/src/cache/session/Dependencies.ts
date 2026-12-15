@@ -22,7 +22,12 @@ export const visibleReads = (s: State, key: string, active: ReadonlySet<string>)
 
 /** A hydrated value can observe a family without disclosing the
  * private arguments of a child. Local loads replace this with exact edges. */
-export const familyDependents = (s: State, names: Iterable<string>, active: ReadonlySet<string>, includeTags: boolean) => {
+export const familyDependents = (
+  s: State,
+  names: Iterable<string>,
+  active: ReadonlySet<string>,
+  includeTags: boolean,
+) => {
   if (HashMap.size(s.queryFamilies) === 0) return []
   const changed = new Set(names)
   const families = new Set<string>()
@@ -30,8 +35,13 @@ export const familyDependents = (s: State, names: Iterable<string>, active: Read
     const name = queryNameOfKey(key)
     if (Option.isSome(name)) families.add(name.value)
   }
-  return [...s.queryFamilies].filter(([key, watched]) => observing(s, key, active) &&
-    watched.some((family) => families.has(family) || (includeTags && changed.has(tagOf(family))))).map(([key]) => key)
+  return [...s.queryFamilies]
+    .filter(
+      ([key, watched]) =>
+        observing(s, key, active) &&
+        watched.some((family) => families.has(family) || (includeTags && changed.has(tagOf(family)))),
+    )
+    .map(([key]) => key)
 }
 
 /** Which values become unusable when these keys all receive new revisions.

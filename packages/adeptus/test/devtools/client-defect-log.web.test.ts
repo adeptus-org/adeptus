@@ -13,10 +13,16 @@ import { routerOf } from "../support/router"
 afterEach(() => vi.restoreAllMocks())
 
 const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
-const broken = Route.define({ id: "broken", load: () => Effect.die(new TypeError("Cannot read properties of undefined (reading 'price')")) })
+const broken = Route.define({
+  id: "broken",
+  load: () => Effect.die(new TypeError("Cannot read properties of undefined (reading 'price')")),
+})
 const text = (document: Document, value: string) => document.createTextNode(value)
 const app = WebRouter.define({
-  router: routerOf([{ path: "/", route: home }, { path: "/broken", route: broken }]),
+  router: routerOf([
+    { path: "/", route: home },
+    { path: "/broken", route: broken },
+  ]),
   pages: {
     home: { views: { ready: (props) => text(props.document, props.data) } },
     broken: { views: { ready: (props) => text(props.document, props.data) } },
@@ -26,7 +32,9 @@ const app = WebRouter.define({
 it("logs a loader's defect with its route and cause, once", async () => {
   const logged: Array<string> = []
   for (const method of ["log", "error", "warn", "info"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: Array<unknown>) => void logged.push(args.map(String).join(" ")))
+    vi.spyOn(console, method).mockImplementation(
+      (...args: Array<unknown>) => void logged.push(args.map(String).join(" ")),
+    )
   }
   const root = document.createElement("main")
   const running = await start(app, { root, navigation: Navigation.layerMemory("https://app.test/") })
@@ -52,10 +60,12 @@ it("forwards each defect once to the dev server, which prints it and shows Vite'
     await running.navigate("/broken").catch(() => undefined)
     await expect.poll(() => sent.length).toBe(1)
     await running.navigate("/").catch(() => undefined)
-    expect(sent).toEqual([{
-      event: DevDefects.event,
-      data: { routeId: "broken", href: "/broken", cause: expect.stringContaining("reading 'price'") },
-    }])
+    expect(sent).toEqual([
+      {
+        event: DevDefects.event,
+        data: { routeId: "broken", href: "/broken", cause: expect.stringContaining("reading 'price'") },
+      },
+    ])
   } finally {
     stop()
     await running.dispose()
@@ -76,6 +86,7 @@ it("forwards each defect once to the dev server, which prints it and shows Vite'
   expect(errors[0]).toContain("reading 'price'")
   expect(client.send).toHaveBeenCalledTimes(1)
   expect(client.send).toHaveBeenCalledWith({
-    type: "error", err: expect.objectContaining({ plugin: "adeptus", stack: expect.stringContaining("reading 'price'") }),
+    type: "error",
+    err: expect.objectContaining({ plugin: "adeptus", stack: expect.stringContaining("reading 'price'") }),
   })
 })

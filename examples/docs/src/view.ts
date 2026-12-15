@@ -77,9 +77,26 @@ function navigation(el: El, current: string) {
     el(
       "div",
       { class: "sidebar-footer" },
-      el("a", { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined }, "API reference"),
-      el("a", { class: "side-utility", href: articleHref("examples"), "aria-current": current === "examples" ? "page" : undefined }, "Examples"),
-      el("a", { class: "side-utility external", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
+      el(
+        "a",
+        { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined },
+        "API reference",
+      ),
+      el(
+        "a",
+        {
+          class: "side-utility",
+          href: articleHref("examples"),
+          "aria-current": current === "examples" ? "page" : undefined,
+        },
+        "Examples",
+      ),
+      el(
+        "a",
+        { class: "side-utility external", href: "https://effect.website/docs/" },
+        "Effect docs",
+        icon(el, "external"),
+      ),
     ),
     el("a", { class: "mobile-effect-link", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
   )
@@ -320,7 +337,7 @@ const pillars = [
     icon: "ui",
     title: "Screen-first state machine",
     href: "screen-first",
-    body: "Models the entire screen (`Ready`, `Loading`, `Failed`, `Invalid`, `NotFound`). `when-ready` commits and `onLoadError: \"origin\"` eliminate half-rendered pages and spinner flicker.",
+    body: 'Models the entire screen (`Ready`, `Loading`, `Failed`, `Invalid`, `NotFound`). `when-ready` commits and `onLoadError: "origin"` eliminate half-rendered pages and spinner flicker.',
   },
   {
     icon: "routes",
@@ -421,7 +438,12 @@ export function overview(el: El) {
               {},
               el("h2", {}, icon(el, symbol), title),
               ...links.map((slug) =>
-                el("a", { href: articleHref(slug) }, articleIndex.find((a) => a.slug === slug)!.title, icon(el, "arrow")),
+                el(
+                  "a",
+                  { href: articleHref(slug) },
+                  articleIndex.find((a) => a.slug === slug)!.title,
+                  icon(el, "arrow"),
+                ),
               ),
             ),
           ),
@@ -557,13 +579,7 @@ function tableBlock(el: El, table: NonNullable<Article["sections"][number]["tabl
       "table",
       { class: "ref-table" },
       ...(table.headers
-        ? [
-            el(
-              "thead",
-              {},
-              el("tr", {}, el("th", {}, table.headers[0]), el("th", {}, table.headers[1])),
-            ),
-          ]
+        ? [el("thead", {}, el("tr", {}, el("th", {}, table.headers[0]), el("th", {}, table.headers[1])))]
         : []),
       el(
         "tbody",

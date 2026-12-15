@@ -24,25 +24,25 @@ function checkShell(doc) {
   assert.equal(doc.documentElement.dataset.marketClient, "off")
   const state = JSON.parse(doc.querySelector("#router-state").textContent)
   assert.equal(state.screen, "Ready")
-  assert.ok(state.entries.some(entry => entry.query === "public/MarketDetail"))
-  assert.ok(state.pending.some(entry => entry.query === query))
-  assert.ok(!state.entries.some(entry => entry.query === query))
+  assert.ok(state.entries.some((entry) => entry.query === "public/MarketDetail"))
+  assert.ok(state.pending.some((entry) => entry.query === query))
+  assert.ok(!state.entries.some((entry) => entry.query === query))
   return state
 }
 
 function checkLate(doc, state) {
   const entries = [...doc.querySelectorAll("script[data-router-late]")]
-    .map(node => JSON.parse(node.textContent))
-    .filter(late => late.entry.query === query)
+    .map((node) => JSON.parse(node.textContent))
+    .filter((late) => late.entry.query === query)
   assert.equal(entries.length, 1)
   const [{ render, identity, entry }] = entries
   assert.equal(render, state.render)
   assert.equal(identity, state.identity)
-  assert.equal(entry.key, state.pending.find(item => item.query === query).key)
+  assert.equal(entry.key, state.pending.find((item) => item.query === query).key)
   assert.equal(entry.result._tag, "Success")
   const trades = entry.result.value
   assert.ok(trades.length > 0)
-  const ids = trades.map(trade => {
+  const ids = trades.map((trade) => {
     assert.ok(Number.isSafeInteger(trade.trade_id))
     assert.ok(Number.isFinite(Number(trade.price)))
     return String(trade.trade_id)
@@ -51,7 +51,10 @@ function checkLate(doc, state) {
   const patches = doc.querySelectorAll("template[data-router-patch]")
   assert.equal(patches.length, 1, "The server must send a single HTML patch for trades")
   const patch = patches[0]
-  assert.deepEqual([...patch.content.querySelectorAll("tr[data-trade-id]")].map(row => row.dataset.tradeId), ids)
+  assert.deepEqual(
+    [...patch.content.querySelectorAll("tr[data-trade-id]")].map((row) => row.dataset.tradeId),
+    ids,
+  )
   return ids
 }
 
@@ -73,7 +76,10 @@ async function checkWire(clientFirst) {
     // The transport can split tags across reads. Wait until the complete router state
     // and the control URL arrive, while the fixture still holds the trades.
     let first = ""
-    while (!/<script\b[^>]*\bid=["']router-state["'][^>]*>[\s\S]*?<\/script>/i.test(first) || !releasePath.test(first)) {
+    while (
+      !/<script\b[^>]*\bid=["']router-state["'][^>]*>[\s\S]*?<\/script>/i.test(first) ||
+      !releasePath.test(first)
+    ) {
       const { value, done } = await reader.read()
       assert.ok(!done, "The response ended before the first chunk")
       first += value
@@ -105,7 +111,12 @@ async function checkWire(clientFirst) {
     const lateDoc = parseHTML("<!doctype html><html><body>" + tail).document
     const ids = checkLate(lateDoc, state)
     if (!clientFirst) await readClientModule(response.url, signal)
-    console.log("HTTP", clientFirst ? "module first" : "HTML first", "· summary visible before POST, trade rows streamed later", ids.join(", "))
+    console.log(
+      "HTTP",
+      clientFirst ? "module first" : "HTML first",
+      "· summary visible before POST, trade rows streamed later",
+      ids.join(", "),
+    )
   } finally {
     abort.abort()
   }
@@ -116,12 +127,21 @@ const note = "Keep this selection"
 // Keep the actual nodes and observe child-list mutations independently of the
 // application's diagnostics. Include a table inserted as part of a larger subtree.
 async function captureDom(input) {
-  return input.evaluateHandle(node => {
+  return input.evaluateHandle((node) => {
     const detail = document.querySelector("[data-testid=detail]")
     const slot = detail.querySelector("[data-testid=trades]")
     const trades = slot.parentElement
-    const result = { node, form: node.form, marketForm: detail.querySelector("form.refresh"), detail, trades, slot, tables: [], removed: [] }
-    const observer = new MutationObserver(records => {
+    const result = {
+      node,
+      form: node.form,
+      marketForm: detail.querySelector("form.refresh"),
+      detail,
+      trades,
+      slot,
+      tables: [],
+      removed: [],
+    }
+    const observer = new MutationObserver((records) => {
       for (const { target, addedNodes, removedNodes } of records) {
         for (const added of addedNodes) {
           if (!(added instanceof Element)) continue
@@ -150,15 +170,26 @@ async function readDom(before) {
     const currentRows = [...document.querySelectorAll("[data-testid=trades] tr[data-trade-id]")]
     const first = tables[0]
     return {
-      identity: current === node && current.form === form && detail.querySelector("form.refresh") === marketForm && detail === document.querySelector("[data-testid=detail]") &&
-        slot === detail.querySelector("[data-testid=trades]") && trades === slot.parentElement,
-      focused: document.activeElement === node, value: node.value,
+      identity:
+        current === node &&
+        current.form === form &&
+        detail.querySelector("form.refresh") === marketForm &&
+        detail === document.querySelector("[data-testid=detail]") &&
+        slot === detail.querySelector("[data-testid=trades]") &&
+        trades === slot.parentElement,
+      focused: document.activeElement === node,
+      value: node.value,
       selection: [node.selectionStart, node.selectionEnd, node.selectionDirection],
-      insertions: tables.length, removed, ids: currentRows.map(row => row.dataset.tradeId),
+      insertions: tables.length,
+      removed,
+      ids: currentRows.map((row) => row.dataset.tradeId),
       sameTable: first?.table === slot.querySelector("table"),
-      sameRows: !!first && first.rows.length === currentRows.length && first.rows.every((row, i) => row === currentRows[i]),
-      region: slot.dataset.state, parser: document.readyState,
-      client: document.documentElement.dataset.marketClient, adopted: document.documentElement.dataset.marketAdopted,
+      sameRows:
+        !!first && first.rows.length === currentRows.length && first.rows.every((row, i) => row === currentRows[i]),
+      region: slot.dataset.state,
+      parser: document.readyState,
+      client: document.documentElement.dataset.marketClient,
+      adopted: document.documentElement.dataset.marketAdopted,
       router: typeof window.marketSnapshot === "function" ? window.marketSnapshot() : null,
     }
   })
@@ -207,13 +238,13 @@ async function checkPage(page, order) {
   const dataRequests = []
   const sockets = []
   const errors = []
-  page.on("request", req => {
+  page.on("request", (req) => {
     if (["xhr", "fetch", "eventsource"].includes(req.resourceType()) || /\/trades(?:[/?]|$)/i.test(req.url())) {
       dataRequests.push({ method: req.method(), url: req.url() })
     }
   })
-  page.on("websocket", ws => sockets.push(ws.url()))
-  page.on("pageerror", error => errors.push(error.message))
+  page.on("websocket", (ws) => sockets.push(ws.url()))
+  page.on("pageerror", (error) => errors.push(error.message))
   const response = await page.goto(url.href, { waitUntil: "commit" })
   assert.equal(response.status(), 200)
   await page.locator('[data-testid=trades][data-state="Loading"] [role=status]').waitFor()
@@ -225,12 +256,12 @@ async function checkPage(page, order) {
   assert.equal(await page.locator("script[data-router-late]").count(), 0)
   const before = await captureDom(input)
   await input.fill(note)
-  await input.evaluate(node => node.setSelectionRange(2, 8, "backward"))
+  await input.evaluate((node) => node.setSelectionRange(2, 8, "backward"))
   await checkpoint(before, { table: false, client: false, open: true })
 
-  const releaseAndWait = async action => {
+  const releaseAndWait = async (action) => {
     const [gate] = await Promise.all([
-      page.waitForResponse(res => res.request().method() === "POST" && releasePath.test(res.url())),
+      page.waitForResponse((res) => res.request().method() === "POST" && releasePath.test(res.url())),
       action(),
     ])
     assert.equal(gate.status(), 204)
@@ -257,10 +288,12 @@ async function checkPage(page, order) {
   } else {
     // Same event-loop task: start the asynchronous bootstrap, then release the
     // provider before awaiting any UI or network acknowledgement of bootstrap.
-    gateUrl = await releaseAndWait(() => page.evaluate(() => {
-      document.querySelector("#start-client").click()
-      document.querySelector("#release-market").click()
-    }))
+    gateUrl = await releaseAndWait(() =>
+      page.evaluate(() => {
+        document.querySelector("#start-client").click()
+        document.querySelector("#release-market").click()
+      }),
+    )
   }
 
   await hasTable()
@@ -270,10 +303,13 @@ async function checkPage(page, order) {
   assert.equal(await adopted.getAttribute("data-market-adopted"), "true")
   const ids = await checkpoint(before, { table: true, client: true })
   if (serverRows) {
-    assert.equal(await serverRows.evaluate(nodes => {
-      const current = [...document.querySelectorAll("[data-testid=trades] tbody tr")]
-      return current.length === nodes.length && current.every((row, i) => row === nodes[i])
-    }), true)
+    assert.equal(
+      await serverRows.evaluate((nodes) => {
+        const current = [...document.querySelectorAll("[data-testid=trades] tbody tr")]
+        return current.length === nodes.length && current.every((row, i) => row === nodes[i])
+      }),
+      true,
+    )
     await serverRows.dispose()
   }
   // The release response is empty. Inspect the original navigation request for

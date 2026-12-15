@@ -33,7 +33,7 @@ export interface ObjectTools extends ViewTools<ObjectHost> {
 
 export const node = (tag: string, ...children: ReadonlyArray<ObjectNode | string>): ObjectNode => ({
   tag,
-  children: children.map((child) => typeof child === "string" ? { tag: "text", text: child, children: [] } : child),
+  children: children.map((child) => (typeof child === "string" ? { tag: "text", text: child, children: [] } : child)),
 })
 
 const nothing = node("nothing")
@@ -47,48 +47,81 @@ const drawn = <P extends ObjectTools>(view: View<P>, props: P): ObjectNode =>
 export const objectOutlet = <R extends AnyRoute>(
   router: { readonly tree: RouteTree<R>; readonly snapshot: () => RouterState<R>; readonly [dataKeyOfMatch]: ViewKey },
   views: Views<R, ObjectTools>,
-) => Effect.map(lookupFor(router.tree, views), (lookup) => {
-  const dataKey = router[dataKeyOfMatch]
-  const tools = (href: string, child: ObjectNode): ObjectTools => ({
-    url: new URL(href, "https://host.test/"),
-    signal: new AbortController().signal,
-    services: Context.empty(),
-    child,
-    href: hrefIn.bind(undefined, router.tree),
-    linkState: () => undefined,
-    navigate: () => undefined, back: () => undefined, forward: () => undefined, urlAt: () => Option.none(),
-    actionState: () => undefined,
-    onPage: () => undefined, beforePage: () => undefined,
-    retryResource: () => undefined,
-    run: () => undefined,
-    follow: () => undefined,
-    store: { update: () => undefined, invalidate: () => undefined },
-  })
-  const ready = (routeId: string): Option.Option<DrawnRoute<ObjectTools>["ready"]> => Option.map(lookup(routeId), (route) => route.ready)
-  return (): ObjectNode => {
-    const screen = router.snapshot().screen
-    if (screen._tag !== "Ready") return node(screen._tag.toLowerCase())
-    const page = Option.match(Option.flatMap(ready(screen.routeId), (slot) => slot.now()), {
-      onNone: () => nothing,
-      onSome: (view) => drawn(view, {
-        ...tools(screen.href, nothing),
-        routeId: screen.routeId, dataKey: dataKey(screen), params: screen.params, search: screen.search,
-        data: screen.data, resources: screen.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
-      }),
+) =>
+  Effect.map(lookupFor(router.tree, views), (lookup) => {
+    const dataKey = router[dataKeyOfMatch]
+    const tools = (href: string, child: ObjectNode): ObjectTools => ({
+      url: new URL(href, "https://host.test/"),
+      signal: new AbortController().signal,
+      services: Context.empty(),
+      child,
+      href: hrefIn.bind(undefined, router.tree),
+      linkState: () => undefined,
+      navigate: () => undefined,
+      back: () => undefined,
+      forward: () => undefined,
+      urlAt: () => Option.none(),
+      actionState: () => undefined,
+      onPage: () => undefined,
+      beforePage: () => undefined,
+      retryResource: () => undefined,
+      run: () => undefined,
+      follow: () => undefined,
+      store: { update: () => undefined, invalidate: () => undefined },
     })
-    // Inside out: the innermost layout holds the page, each holds the one under it.
-    return screen.layouts.toReversed().reduce((inside, layout) =>
-      Option.match(Option.flatMap(ready(layout.routeId), (slot) => slot.now()), {
-        onNone: () => inside,
-        onSome: (view) => drawn(view, {
-          ...tools(screen.href, inside),
-          routeId: layout.routeId, dataKey: dataKey(layout), params: layout.params, search: layout.search,
-          data: layout.data, resources: layout.resources, services: Context.empty(), under: pageInfoOf(screen), onUpdate: () => undefined,
-        }),
-      }), page)
-  }
-})
+    const ready = (routeId: string): Option.Option<DrawnRoute<ObjectTools>["ready"]> =>
+      Option.map(lookup(routeId), (route) => route.ready)
+    return (): ObjectNode => {
+      const screen = router.snapshot().screen
+      if (screen._tag !== "Ready") return node(screen._tag.toLowerCase())
+      const page = Option.match(
+        Option.flatMap(ready(screen.routeId), (slot) => slot.now()),
+        {
+          onNone: () => nothing,
+          onSome: (view) =>
+            drawn(view, {
+              ...tools(screen.href, nothing),
+              routeId: screen.routeId,
+              dataKey: dataKey(screen),
+              params: screen.params,
+              search: screen.search,
+              data: screen.data,
+              resources: screen.resources,
+              services: Context.empty(),
+              under: pageInfoOf(screen),
+              onUpdate: () => undefined,
+            }),
+        },
+      )
+      // Inside out: the innermost layout holds the page, each holds the one under it.
+      return screen.layouts.toReversed().reduce(
+        (inside, layout) =>
+          Option.match(
+            Option.flatMap(ready(layout.routeId), (slot) => slot.now()),
+            {
+              onNone: () => inside,
+              onSome: (view) =>
+                drawn(view, {
+                  ...tools(screen.href, inside),
+                  routeId: layout.routeId,
+                  dataKey: dataKey(layout),
+                  params: layout.params,
+                  search: layout.search,
+                  data: layout.data,
+                  resources: layout.resources,
+                  services: Context.empty(),
+                  under: pageInfoOf(screen),
+                  onUpdate: () => undefined,
+                }),
+            },
+          ),
+        page,
+      )
+    }
+  })
 
 /** A views table of this host for a tree, checked against it like the web's. */
-export const objectViews = <R extends AnyRoute>(tree: RouteTree<R, unknown, unknown>, table: NoInfer<ViewsTable<R, ObjectTools>>): Views<R, ObjectTools> =>
-  make<R, ObjectTools>(tree, table)
+export const objectViews = <R extends AnyRoute>(
+  tree: RouteTree<R, unknown, unknown>,
+  table: NoInfer<ViewsTable<R, ObjectTools>>,
+): Views<R, ObjectTools> => make<R, ObjectTools>(tree, table)
