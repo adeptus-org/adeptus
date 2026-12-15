@@ -1,5 +1,5 @@
 import { Boolean as Bool, Context, Effect, Layer, Option, Record, Schema, Stream } from "effect"
-import type { Clock, Random } from "effect"
+import type { Clock, Random, Scope } from "effect"
 import { CountedVersion, VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 import type { CacheStorageShape } from "../../core/cache/CacheStorage"
@@ -235,10 +235,11 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
       unkept("A key's value could not be written to the storage"),
     )
 
-  /** The names whose version another writer changed, as the storage hears of them. */
-  const changedElsewhere: Stream.Stream<string> = storage.changes.pipe(
-    Stream.filter(keys.isVersion),
-    Stream.map(keys.nameOfVersion),
+  /** Starts listening for the names whose version another writer changes, and gives
+   * them as the storage hears of them, from that moment on. */
+  const changedElsewhere: Effect.Effect<Stream.Stream<string>, never, Scope.Scope> = Effect.map(
+    storage.changes,
+    (changes) => changes.pipe(Stream.filter(keys.isVersion), Stream.map(keys.nameOfVersion)),
   )
 
   return {

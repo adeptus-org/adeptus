@@ -18,11 +18,6 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
-### Changed
-
-- The starters test with `it.effect` from `@effect/vitest`, which gives each test a `Scope` and Effect's `TestClock` and interrupts it when Vitest cancels it: `src/app.test.ts` and `src/server.test.ts` no longer pipe `Effect.scoped` and `Effect.runPromise`. A new project installs `@effect/vitest` 4.2.1 and `vitest` 5.1.2, the Vitest that Vite+ runs, so both register their tests with one copy. The guides, the `adeptus-verify` skill and the testing pages use it too.
-- Effect is 4.2.1 in the starters, the examples and the packages' own development; the packages still accept `^4.2.0`.
-
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -53,7 +48,9 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Changed
 
-- A cache adapter implements `CacheStorage` from `@adeptus/core/cache`, a storage port of four members: `get`, `set` and `remove` of text by `DataKey`, all Effects that fail with `CacheStorageError`, and `changes`, a `Stream` of the keys another writer changed. Versions, locks, read contracts, expiry and retention are the framework's, layered over it, the same for every storage. Put the framework's cache on a storage with `Cache.over(storageLayer)`; `Cache.memoryStorage` and `Cache.keyValueStorage` (over any Effect `KeyValueStore`) are the bundled adapters, and `Cache.storage(kvLayer)` keeps working. `Cache.layer` now needs a `CacheStorage` instead of a `KeyValueStore`: write `Cache.over(Cache.keyValueStorage)`. `Cache.make` no longer needs `Persistence`.
+- The starters test with `it.effect` from `@effect/vitest`, which gives each test a `Scope` and Effect's `TestClock` and interrupts it when Vitest cancels it: `src/app.test.ts` and `src/server.test.ts` no longer pipe `Effect.scoped` and `Effect.runPromise`. A new project installs `@effect/vitest` 4.2.1 and `vitest` 5.1.2, the Vitest that Vite+ runs, so both register their tests with one copy. The guides, the `adeptus-verify` skill and the testing pages use it too.
+- Effect is 4.2.1 in the starters, the examples and the packages' own development; the packages still accept `^4.2.0`.
+- A cache adapter implements `CacheStorage` from `@adeptus/core/cache`, a storage port of four members: `get`, `set` and `remove` of text by `DataKey`, all Effects that fail with `CacheStorageError`, and `changes`, a scoped Effect that starts listening when it runs and gives a `Stream` of the keys another writer changes from then on, so none is missed before the stream is read. Versions, locks, read contracts, expiry and retention are the framework's, layered over it, the same for every storage. Put the framework's cache on a storage with `Cache.over(storageLayer)`; `Cache.memoryStorage` and `Cache.keyValueStorage` (over any Effect `KeyValueStore`) are the bundled adapters, and `Cache.storage(kvLayer)` keeps working. `Cache.layer` now needs a `CacheStorage` instead of a `KeyValueStore`: write `Cache.over(Cache.keyValueStorage)`. `Cache.make` no longer needs `Persistence`.
 - `Cache.localStorage` and `Cache.localStorageOf(window)` hear the `storage` events of the other tabs: memory lets go of a value another tab wrote since, and the next read finds what that tab kept.
 - A server document costs less to draw: the router a request makes builds its pieces without a Layer each (no MemoMap entry, scope or finalizer apiece), the request's history and store and the views' static `RouterStatus` start no fibers, and the spans of every request and navigation capture no stack trace at each call.
 - `router.navigate` and `nav.go` use `history: "auto"` by default: the current entry is replaced when the address is the one on display. An address that cannot be read fails with `InvalidHref` instead of `NavigationAborted`.
@@ -91,6 +88,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- The cache hears a change another writer makes to its storage right after the cache is made. The session listened on a fiber of its own that had not run yet, so a change made before that fiber's first turn was missed and the cache kept serving its old copy. A storage's `changes` now starts listening when it runs.
 - `send` from `@adeptus/core/node` settles when the reader leaves while a body streams: it cancels the body and resolves. It stayed pending for good, holding the response's stream, and on Node 24 left an unhandled `ERR_STREAM_PREMATURE_CLOSE` rejection that ends the process. It still rejects when the body itself fails.
 - Opening the DevTools pop-out again while its window is open ends the pop-out that window showed before mounting the new one: the old one no longer keeps its keyboard shortcuts, its claim on the tab and its time-travel commands running unseen beside it.
 - Starting the DevTools picker again while it is on gives the page its own cursor back when it ends: the new picker no longer saves the old one's crosshair as the page's cursor, and the old one no longer puts the page's cursor back while the new one runs. The x-ray overlay is replaced the same way.

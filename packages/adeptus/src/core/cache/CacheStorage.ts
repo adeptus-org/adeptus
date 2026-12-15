@@ -5,7 +5,7 @@
  * framework's, layered over it (`@adeptus/core/cache`).
  */
 import { Context, Schema } from "effect"
-import type { Effect, Option, Stream } from "effect"
+import type { Effect, Option, Scope, Stream } from "effect"
 import { DataKey } from "../Ids"
 
 /**
@@ -49,8 +49,10 @@ export interface CacheStorageShape {
   readonly set: (key: DataKey, value: string) => Effect.Effect<void, CacheStorageError>
   /** Lets go of what a key keeps. A key that keeps nothing is no error. */
   readonly remove: (key: DataKey) => Effect.Effect<void, CacheStorageError>
-  /** The keys another writer changed, as the storage hears of them. */
-  readonly changes: Stream.Stream<DataKey>
+  /** Starts listening for the keys another writer changes, and gives them as they come:
+   * a key changed once this has run is in the stream, however late it is read. The
+   * listening lasts as long as the Scope it runs in. */
+  readonly changes: Effect.Effect<Stream.Stream<DataKey>, never, Scope.Scope>
 }
 
 /**
@@ -72,7 +74,7 @@ export interface CacheStorageShape {
  *       get: (key) => Effect.map(Ref.get(ref), HashMap.get(key)),
  *       set: (key, value) => Ref.update(ref, HashMap.set(key, value)),
  *       remove: (key) => Ref.update(ref, HashMap.remove(key)),
- *       changes: Stream.empty,
+ *       changes: Effect.succeed(Stream.empty),
  *     }),
  *   ),
  * )

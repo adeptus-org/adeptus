@@ -17,7 +17,7 @@
  * framework's, the same over every storage. The web platform selects its default
  * here. The router core depends only on the `Cache` service.
  */
-import { Duration, Effect, Layer, Predicate, Stream } from "effect"
+import { Duration, Effect, Layer, Queue, Stream } from "effect"
 import type { Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Cache } from "../core/cache/CachePort"
@@ -142,11 +142,19 @@ const webStorage = (window: Window, area: (window: Window) => Storage): Layer.La
     Effect.map(KeyValueStore.KeyValueStore, (kvs) =>
       KeyValue.make(
         kvs,
-        Stream.fromEventListener<StorageEvent>(window, "storage").pipe(
-          Stream.filter((event) => event.storageArea === area(window)),
-          Stream.map((event) => event.key),
-          Stream.filter(Predicate.isNotNull),
-        ),
+        // The listener is added when this runs, and its keys wait in the queue until
+        // the stream reads them: none changed in between is lost.
+        Effect.gen(function* () {
+          const heard = yield* Queue.unbounded<string>()
+          const listener = (event: StorageEvent) => {
+            if (event.storageArea === area(window) && event.key !== null) Queue.offerUnsafe(heard, event.key)
+          }
+          yield* Effect.acquireRelease(
+            Effect.sync(() => window.addEventListener("storage", listener)),
+            () => Effect.sync(() => window.removeEventListener("storage", listener)),
+          )
+          return Stream.fromQueue(heard)
+        }),
       ),
     ),
   ).pipe(Layer.provide(KeyValueStore.layerStorage(() => area(window))))
