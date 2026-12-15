@@ -2,8 +2,8 @@
 // layer. The screen, the drawing and the operations are the real pieces; the branches,
 // the keys followed and the pending changes are stand-ins that only say when they are
 // asked. What is looked at is the order a drawn commit keeps, and what one overtaken does.
+import { expect, it } from "@effect/vitest"
 import { Effect, Layer, Option, Queue, Result } from "effect"
-import { expect, it } from "vitest"
 import { NavigationAborted } from "../../src/core/errors"
 import { NavigationId } from "../../src/core/Ids"
 import { RouterInfo } from "../../src/core/Navigation"
@@ -79,16 +79,12 @@ const request: NavigationRequest = {
 }
 
 const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, CommitSteps | ScreenState | ScreenNames>) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const log = yield* Queue.unbounded<string>()
-        return yield* body(log).pipe(Effect.provide(committing(log)))
-      }),
-    ),
-  )
+  Effect.gen(function* () {
+    const log = yield* Queue.unbounded<string>()
+    return yield* body(log).pipe(Effect.provide(committing(log)))
+  })
 
-it("draws a commit, then mounts its levels, catches its keys up, then its pending changes, then tells it", () =>
+it.effect("draws a commit, then mounts its levels, catches its keys up, then its pending changes, then tells it", () =>
   run((log) =>
     Effect.gen(function* () {
       const commits = yield* CommitSteps
@@ -105,9 +101,10 @@ it("draws a commit, then mounts its levels, catches its keys up, then its pendin
         "told Committed",
       ])
     }),
-  ))
+  ),
+)
 
-it("draws nothing for a commit a newer navigation overtook, and tells it it was stopped", () =>
+it.effect("draws nothing for a commit a newer navigation overtook, and tells it it was stopped", () =>
   run((log) =>
     Effect.gen(function* () {
       const commits = yield* CommitSteps
@@ -125,9 +122,10 @@ it("draws nothing for a commit a newer navigation overtook, and tells it it was 
       expect(now().screen).toBe(before)
       expect(yield* Queue.takeAll(log)).toEqual(["told NavigationAborted at /missing"])
     }),
-  ))
+  ),
+)
 
-it("tells a commit the history never made that it was stopped, and draws nothing", () =>
+it.effect("tells a commit the history never made that it was stopped, and draws nothing", () =>
   run((log) =>
     Effect.gen(function* () {
       const commits = yield* CommitSteps
@@ -143,4 +141,5 @@ it("tells a commit the history never made that it was stopped, and draws nothing
       expect(now().screen).toBe(before)
       expect(yield* Queue.takeAll(log)).toEqual(["told NavigationAborted at /missing"])
     }),
-  ))
+  ),
+)

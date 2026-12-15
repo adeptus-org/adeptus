@@ -1,5 +1,5 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Result } from "effect"
-import { expect, it, vi } from "vitest"
+import { expect, it, vi } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Renderer, Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -10,9 +10,9 @@ const home = Route.define({ id: "home", load: () => Effect.void })
 const other = Route.define({ id: "other", load: () => Effect.void })
 const run = <A, E>(
   effect: Effect.Effect<A, E, Store.Store | Store.Ports | Session.SessionIdentity | Drawing | Scope.Scope>,
-) => Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))))
+) => effect.pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))
 
-it("settles the logical operation when its redirected destination is superseded", () =>
+it.effect("settles the logical operation when its redirected destination is superseded", () =>
   run(
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>()
@@ -36,9 +36,10 @@ it("settles the logical operation when its redirected destination is superseded"
       expect(yield* Fiber.join(redirected)).toMatchObject({ _tag: "NavigationAborted", href: "/slow" })
       expect(router.snapshot().screen.href).toBe("/other")
     }),
-  ))
+  ),
+)
 
-it("keeps an in-flight decision over a fragment and abandons it on a document exit", () =>
+it.effect("keeps an in-flight decision over a fragment and abandons it on a document exit", () =>
   run(
     Effect.gen(function* () {
       const gates = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
@@ -77,9 +78,10 @@ it("keeps an in-flight decision over a fragment and abandons it on a document ex
       expect(memory.url().pathname).toBe("/document")
       expect(router.snapshot().screen.href).not.toBe("/slow?page=second")
     }),
-  ))
+  ),
+)
 
-it("isolates subscriber defects and propagates a failed DOM commit to navigate", () =>
+it.effect("isolates subscriber defects and propagates a failed DOM commit to navigate", () =>
   run(
     Effect.provide(
       Effect.gen(function* () {
@@ -113,9 +115,10 @@ it("isolates subscriber defects and propagates a failed DOM commit to navigate",
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it("propagates an initial renderer defect through firstScreen", () =>
+it.effect("propagates an initial renderer defect through firstScreen", () =>
   run(
     Effect.provide(
       Effect.gen(function* () {
@@ -129,9 +132,10 @@ it("propagates an initial renderer defect through firstScreen", () =>
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it("notifies dropped before the listener scope finishes closing", () =>
+it.effect("notifies dropped before the listener scope finishes closing", () =>
   run(
     Effect.gen(function* () {
       const owner = yield* Scope.make()
@@ -154,9 +158,10 @@ it("notifies dropped before the listener scope finishes closing", () =>
       yield* Scope.close(owner, Exit.void)
       expect(drops).toEqual(["/pending"])
     }),
-  ))
+  ),
+)
 
-it("keeps a newer listener of the memory history when an older one's scope closes", () =>
+it.effect("keeps a newer listener of the memory history when an older one's scope closes", () =>
   run(
     Effect.gen(function* () {
       const older = yield* Scope.make()
@@ -182,9 +187,10 @@ it("keeps a newer listener of the memory history when an older one's scope close
       yield* Effect.ignore(started.committed)
       expect(decided).toEqual(["newer /next"])
     }),
-  ))
+  ),
+)
 
-it("completes a public operation when the router scope closes", () =>
+it.effect("completes a public operation when the router scope closes", () =>
   run(
     Effect.provide(
       Effect.gen(function* () {
@@ -209,9 +215,10 @@ it("completes a public operation when the router scope closes", () =>
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it("settles redirects ending at a local fragment", () =>
+it.effect("settles redirects ending at a local fragment", () =>
   run(
     Effect.provide(
       Effect.gen(function* () {
@@ -233,37 +240,39 @@ it("settles redirects ending at a local fragment", () =>
       }),
       headless,
     ),
-  ))
+  ),
+)
 
-it("watches existing history entries immediately and removes their listeners when the scope closes", async () => {
-  const entry = Object.assign(new EventTarget(), { key: "entry", id: "id", url: "https://example.test/" })
-  const added = vi.spyOn(entry, "addEventListener")
-  const removed = vi.spyOn(entry, "removeEventListener")
-  const browser = Object.assign(new EventTarget(), { currentEntry: entry, entries: () => [entry] })
-  vi.stubGlobal("window", {
-    navigation: browser,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })
-  try {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const backend = yield* Navigation.Navigation
-        yield* backend.listen({
-          claims: () => true,
-          decide: () => Effect.never,
-          dropped: () => Effect.void,
-          acts: () => Effect.succeed(false),
-        })
-        expect(added).toHaveBeenCalledWith("dispose", expect.any(Function), { once: true })
-        browser.dispatchEvent(new Event("currententrychange"))
-        browser.dispatchEvent(new Event("currententrychange"))
-        expect(added.mock.calls).toHaveLength(1)
-        expect(removed).not.toHaveBeenCalled()
-      }).pipe(Effect.scoped, Effect.provide(Navigation.layerBrowser("emulated"))),
+it.effect("watches existing history entries immediately and removes their listeners when the scope closes", () =>
+  Effect.gen(function* () {
+    const entry = Object.assign(new EventTarget(), { key: "entry", id: "id", url: "https://example.test/" })
+    const added = vi.spyOn(entry, "addEventListener")
+    const removed = vi.spyOn(entry, "removeEventListener")
+    const browser = Object.assign(new EventTarget(), { currentEntry: entry, entries: () => [entry] })
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.stubGlobal("window", {
+          navigation: browser,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }),
+      ),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
     )
+    yield* Effect.gen(function* () {
+      const backend = yield* Navigation.Navigation
+      yield* backend.listen({
+        claims: () => true,
+        decide: () => Effect.never,
+        dropped: () => Effect.void,
+        acts: () => Effect.succeed(false),
+      })
+      expect(added).toHaveBeenCalledWith("dispose", expect.any(Function), { once: true })
+      browser.dispatchEvent(new Event("currententrychange"))
+      browser.dispatchEvent(new Event("currententrychange"))
+      expect(added.mock.calls).toHaveLength(1)
+      expect(removed).not.toHaveBeenCalled()
+    }).pipe(Effect.scoped, Effect.provide(Navigation.layerBrowser("emulated")))
     expect(removed.mock.calls).toEqual([["dispose", added.mock.calls[0]![1]]])
-  } finally {
-    vi.unstubAllGlobals()
-  }
-})
+  }),
+)

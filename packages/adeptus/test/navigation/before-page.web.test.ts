@@ -2,7 +2,7 @@
 // A view is told just before another page is drawn, with the page that comes: the
 // document is still as the reader left it, whatever started the navigation.
 import { Effect, Exit, Layer, Schema, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
@@ -17,8 +17,9 @@ const built = <A, E>(layer: Layer.Layer<A, E>) =>
     return { context, close: Scope.close(scope, Exit.void) }
   })
 
-it("the page that goes and the layout that stays are told before the document changes, a page that came is not", () =>
-  Effect.runPromise(
+it.live(
+  "the page that goes and the layout that stays are told before the document changes, a page that came is not",
+  () =>
     Effect.gen(function* () {
       const shell = Route.define({ id: "shell", load: () => Effect.void })
       const list = Route.define({ id: "list", load: () => Effect.succeed("list") })
@@ -96,4 +97,4 @@ it("the page that goes and the layout that stays are told before the document ch
       expect(told.toSorted()).toEqual(["item: list, showing Item 7", "shell: list /list, showing Item 7"])
       yield* mounted.close
     }),
-  ))
+)

@@ -4,7 +4,7 @@
 // follows the same rule: one decoded after a newer local value is not the screen.
 import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -84,21 +84,24 @@ const writtenWhileDecoded = (result: Parameters<typeof shippedWith>[0]) =>
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(headless, Persistence.layerKvs.pipe(Layer.provideMerge(KeyValueStore.layerMemory)))),
-    Effect.runPromise,
   )
 
 describe("an entry a layout and its page both read", () => {
-  it("refused once, because a write was made while it was decoded: refused for the page too", async () => {
-    fetches.length = 0
-    const { store, router } = await writtenWhileDecoded({ _tag: "Success", value: { name: "shipped" } })
-    expect(Option.getOrNull(store.peek(key))?.data).toEqual({ name: "written meanwhile" })
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "written meanwhile" } })
-  })
+  it.effect("refused once, because a write was made while it was decoded: refused for the page too", () =>
+    Effect.gen(function* () {
+      fetches.length = 0
+      const { store, router } = yield* writtenWhileDecoded({ _tag: "Success", value: { name: "shipped" } })
+      expect(Option.getOrNull(store.peek(key))?.data).toEqual({ name: "written meanwhile" })
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "written meanwhile" } })
+    }),
+  )
 
-  it("a shipped failure decoded after a newer local value: the screen draws the value", async () => {
-    fetches.length = 0
-    const { store, router } = await writtenWhileDecoded({ _tag: "Failure", error: "down" })
-    expect(Option.getOrNull(store.peek(key))?.data).toEqual({ name: "written meanwhile" })
-    expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "written meanwhile" } })
-  })
+  it.effect("a shipped failure decoded after a newer local value: the screen draws the value", () =>
+    Effect.gen(function* () {
+      fetches.length = 0
+      const { store, router } = yield* writtenWhileDecoded({ _tag: "Failure", error: "down" })
+      expect(Option.getOrNull(store.peek(key))?.data).toEqual({ name: "written meanwhile" })
+      expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "written meanwhile" } })
+    }),
+  )
 })

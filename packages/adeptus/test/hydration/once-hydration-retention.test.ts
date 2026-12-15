@@ -4,7 +4,7 @@
 import { setFlagsFromString } from "node:v8"
 import { runInNewContext } from "node:vm"
 import { Effect, Layer, Schema } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
@@ -31,36 +31,33 @@ const routes = Route.tree([
   { path: "/other", route: other },
 ])
 
-it("lets go of the first screen's no-store value once that screen is left", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const memory = yield* Navigation.makeMemory("https://app.test/account")
-        const router = yield* Router.make({
-          routes,
-          hydrate: {
-            identity: "",
-            entries: [],
-            initialData: [
-              { key: accountQ.keyOf({})!, query: "retention/once/account", value: { name: "from the render" } },
-            ],
-          },
-        }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
-        yield* router.firstScreen
-        // The decoded value the first screen drew, and an object nobody else holds: the control.
-        const held = yield* Effect.sync(() => {
-          const screen = router.snapshot().screen
-          expect(screen._tag === "Ready" && screen.data).toEqual({ name: "from the render" })
-          return { value: new WeakRef(screen._tag === "Ready" ? Object(screen.data) : {}), control: new WeakRef({}) }
-        })
-        yield* router.navigate("/other")
-        expect(router.snapshot().screen._tag).toBe("Ready")
-        for (let round = 0; round < 5 && held.value.deref() !== undefined; round++) {
-          yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))
-          gc()
-        }
-        expect(held.control.deref()).toBeUndefined()
-        expect(held.value.deref()).toBeUndefined()
-      }),
-    ).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless))),
-  ))
+it.live("lets go of the first screen's no-store value once that screen is left", () =>
+  Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory("https://app.test/account")
+    const router = yield* Router.make({
+      routes,
+      hydrate: {
+        identity: "",
+        entries: [],
+        initialData: [
+          { key: accountQ.keyOf({})!, query: "retention/once/account", value: { name: "from the render" } },
+        ],
+      },
+    }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
+    yield* router.firstScreen
+    // The decoded value the first screen drew, and an object nobody else holds: the control.
+    const held = yield* Effect.sync(() => {
+      const screen = router.snapshot().screen
+      expect(screen._tag === "Ready" && screen.data).toEqual({ name: "from the render" })
+      return { value: new WeakRef(screen._tag === "Ready" ? Object(screen.data) : {}), control: new WeakRef({}) }
+    })
+    yield* router.navigate("/other")
+    expect(router.snapshot().screen._tag).toBe("Ready")
+    for (let round = 0; round < 5 && held.value.deref() !== undefined; round++) {
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      gc()
+    }
+    expect(held.control.deref()).toBeUndefined()
+    expect(held.value.deref()).toBeUndefined()
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, headless))),
+)

@@ -3,7 +3,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { parseHTML, payloadText } from "../support/html"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { ServerRouter } from "../../src/server"
@@ -31,30 +31,28 @@ const app = WebRouter.define({
   pages: { feed: { views: { ready: (props) => props.document.createTextNode(props.data) } } },
 })
 
-it("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", async () => {
-  const handle = served(
-    ServerRouter.handler(app, { cache: memoryCache }),
-    DocumentShell.layerDom({
-      template: `<!doctype html><html><body><main id="view"></main></body></html>`,
-      parse: (html) => parseHTML(html),
-    }),
-  )
-  const html = await Effect.runPromise(
-    Effect.provide(
+it.effect("an adopted entry is fresh for what its response said (max-age=2), not the query's 30 seconds", () =>
+  Effect.gen(function* () {
+    const handle = served(
+      ServerRouter.handler(app, { cache: memoryCache }),
+      DocumentShell.layerDom({
+        template: `<!doctype html><html><body><main id="view"></main></body></html>`,
+        parse: (html) => parseHTML(html),
+      }),
+    )
+    const html = yield* Effect.provide(
       Effect.flatMap(handle(new Request("https://app.test/feed")), (response) =>
         Effect.promise(() => response.text()),
       ).pipe(Effect.provide(Feed.layer)),
       headless,
-    ),
-  )
-  const raw = payloadText(html)
-  const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
-  expect(payload.entries[0]?.lifetime.freshFor).toBeLessThanOrEqual(2000)
-  expect(payload.entries[0]?.lifetime.usableFor).toBeLessThanOrEqual(2000)
-  expect(fetches).toBe(1)
+    )
+    const raw = payloadText(html)
+    const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(raw)
+    expect(payload.entries[0]?.lifetime.freshFor).toBeLessThanOrEqual(2000)
+    expect(payload.entries[0]?.lifetime.usableFor).toBeLessThanOrEqual(2000)
+    expect(fetches).toBe(1)
 
-  await Effect.runPromise(
-    Effect.provide(
+    yield* Effect.provide(
       Effect.gen(function* () {
         const memory = yield* Navigation.makeMemory("https://app.test/feed")
         const router = yield* Router.make({
@@ -67,12 +65,8 @@ it("an adopted entry is fresh for what its response said (max-age=2), not the qu
         // Three seconds later, past its max-age: no longer fresh, so a read loads it again.
         yield* TestClock.adjust("3 seconds")
         expect(yield* Feed.get({})).toBe("feed 2")
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(Layer.mergeAll(layerMemory, Feed.layer)),
-        Effect.provide(TestClock.layer()),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerMemory, Feed.layer))),
       headless,
-    ),
-  )
-})
+    )
+  }),
+)

@@ -1,5 +1,5 @@
 import { Deferred, Effect, Layer, Option, Schema, SchemaGetter } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { tagOf } from "../../src/core/query/Key"
 import { Store } from "../../src/advanced"
@@ -167,36 +167,39 @@ it("ships the data that decided a ready branch when another level's encoder lets
   })
 })
 
-it("does not merge two one-shot revisions just because their scalar values are equal", async () => {
-  let calls = 0
-  const shared = Query.define("provenance/one-shot", {
-    success: Schema.Number,
-    freshness: "http",
-    fetch: (_, { respond }) =>
-      Effect.sync(() => {
-        calls++
-        respond(new Headers({ "cache-control": "no-store" }))
-        return 42
-      }),
-  })
-  const layout = Route.define({ id: "layout", query: () => Route.query(shared, {}) })
-  const page = Route.define({ id: "page", query: () => Route.query(shared, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", layout, index: page }]),
-    pages: {
-      layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
-      page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
-    },
-  })
-  const response = await Effect.runPromise(
-    Effect.provide(served(ServerRouter.handler(app, { cache: memoryCache }), shell)(new Request(href)), headless),
-  )
-  const { document } = parseHTML(await response.text())
-  const payload = decodePayload(document.querySelector("#router-state")?.textContent)
-  expect(calls).toBe(2)
-  expect(document.querySelector("h1")?.textContent).toBe("42")
-  expect(payload.initialData ?? []).toEqual([])
-})
+it.effect("does not merge two one-shot revisions just because their scalar values are equal", () =>
+  Effect.gen(function* () {
+    let calls = 0
+    const shared = Query.define("provenance/one-shot", {
+      success: Schema.Number,
+      freshness: "http",
+      fetch: (_, { respond }) =>
+        Effect.sync(() => {
+          calls++
+          respond(new Headers({ "cache-control": "no-store" }))
+          return 42
+        }),
+    })
+    const layout = Route.define({ id: "layout", query: () => Route.query(shared, {}) })
+    const page = Route.define({ id: "page", query: () => Route.query(shared, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", layout, index: page }]),
+      pages: {
+        layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("main", { "data-router-outlet": "" })) } },
+        page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
+      },
+    })
+    const response = yield* Effect.provide(
+      served(ServerRouter.handler(app, { cache: memoryCache }), shell)(new Request(href)),
+      headless,
+    )
+    const { document } = parseHTML(yield* Effect.promise(() => response.text()))
+    const payload = decodePayload(document.querySelector("#router-state")?.textContent)
+    expect(calls).toBe(2)
+    expect(document.querySelector("h1")?.textContent).toBe("42")
+    expect(payload.initialData ?? []).toEqual([])
+  }),
+)
 
 it("ships the inputs of the accepted one-shot retry when the child changes mid-read", async () => {
   let attempts = 0
