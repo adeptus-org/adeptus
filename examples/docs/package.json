@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/docs",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@adeptus/core": "0.1.3",
-    "@adeptus/devtools": "0.1.3",
-    "@adeptus/ui": "0.1.3",
+    "@adeptus/core": "0.2.0",
+    "@adeptus/devtools": "0.2.0",
+    "@adeptus/ui": "0.2.0",
     "@fontsource-variable/inter": "^5.2.0",
     "effect": "4.2.0"
   },

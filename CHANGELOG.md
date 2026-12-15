@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
 - `@adeptus/core/testing` tests an app without a browser, Vite or a port. `Testing.router(app, { url, services })` is a scoped Effect that gives the app's router over a history in memory, with no store, an anonymous session and nothing drawing, once its first screen is decided. `Testing.server(app, { services, actions, queries })` answers documents, query endpoints and native form posts in process (`server.fetch(path)`, `server.submit(path, intent, fields)`), with `services` built once for the server and `requestLayer` for each request. Both follow Effect's `Clock`, so `TestClock` holds a slow loader, and run under `it.effect` of `@effect/vitest`. The starters' `src/app.test.ts` uses `Testing.router`, and every starter but `spa` ships a `src/server.test.ts` with `Testing.server`.
@@ -165,7 +167,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/adeptus-org/adeptus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/adeptus-org/adeptus/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/adeptus-org/adeptus/releases/tag/v0.1.1
