@@ -24,15 +24,18 @@ export const demos = ["docs", "playground", "market", "supply"]
 export const examples = [...demos, "weather", "orbit"]
 /** What an example reads from the repository besides itself: the docs show the starter. */
 const borrowed = { docs: ["packages/create-adeptus/templates"] }
+/** Where an example lives in the repository: the docs are the website, beside packages. */
+const folderOf = (name) => (name === "docs" ? "website" : `examples/${name}`)
 
 /** Install the selected archives as an external consumer, then run the example's own scripts. */
 export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, playwright } = {}) {
   assert.ok(examples.includes(name), `Unknown example: ${name}`)
   const sandbox = await mkdtemp(join(tmpdir(), `adeptus-${name}-`))
   // The example keeps its place in the repository's layout, beside what it reads from it.
-  const directory = join(sandbox, "examples", name)
+  const folder = folderOf(name)
+  const directory = join(sandbox, folder)
   try {
-    await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
+    await cp(new URL(`../${folder}/`, import.meta.url), directory, {
       recursive: true,
       filter: (source) => !excluded.has(basename(source)),
     })
@@ -71,7 +74,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     }
     project.packageManager ??= workspace.packageManager
     // cf uses the workspace manifest to find the Vite plugin for nested Workers.
-    const prefix = `examples/${name}/`
+    const prefix = `${folder}/`
     const nested = workspace.workspaces
       .filter((path) => path.startsWith(prefix))
       .map((path) => path.slice(prefix.length))
