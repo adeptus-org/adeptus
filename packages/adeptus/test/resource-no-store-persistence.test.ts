@@ -5,7 +5,8 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import { tagOf } from "../src/core/query/Key"
+import * as Navigation from "../src/navigation"
 import { storeLayer } from "./support/defaults"
 import { headless } from "./support/headless"
 
@@ -44,7 +45,7 @@ describe("a kept resource whose answer becomes no-store", () => {
       expect(kept()).toHaveProperty("note")
       server.value = "v2"
       server.cacheControl = "private, no-store"
-      yield* router.store.expire([Query.tagOf("test/no-store-resource/note")])
+      yield* router.store.expire([tagOf("test/no-store-resource/note")])
       yield* Effect.sleep("20 millis")
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", resources: { note: { _tag: "Ready", value: "v2" } } })
       expect(kept()).not.toHaveProperty("note")

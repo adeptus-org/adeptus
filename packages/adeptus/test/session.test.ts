@@ -6,7 +6,8 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import { tagOf } from "../src/core/query/Key"
+import * as Navigation from "../src/navigation"
 import type { AnyRoute, RouterService } from "../src"
 import { storeLayer } from "./support/defaults"
 import { drawsNothing } from "./support/headless"
@@ -74,7 +75,7 @@ describe("the session's identity", () => {
       // Alice's inbox is loaded again (made old), and her answer is slow to come.
       const late = yield* Deferred.make<void>()
       w.gates.set("alice", late)
-      yield* router.store.expire([Query.tagOf("test/session/Inbox")])
+      yield* router.store.expire([tagOf("test/session/Inbox")])
       yield* Effect.sleep("5 millis")
       expect(w.fetches).toEqual(["alice", "alice"])
       // Bob signs in, on the same page.

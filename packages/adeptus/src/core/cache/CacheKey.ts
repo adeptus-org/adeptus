@@ -8,6 +8,12 @@ export { cacheFailureOwner, cacheOwner }
 export const decodeBase: unique symbol = Symbol("adeptus/cache/decode")
 export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
 
+/**
+ * A value a cache was asked to hold that does not fit its key: another owner's name, or a value its schema does not decode.
+ *
+ * @since 0.2.0
+ * @category cache
+ */
 export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidCacheWrite>()("InvalidCacheWrite", {
   key: Schema.String,
   issue: Schema.String,
@@ -17,7 +23,12 @@ export class InvalidCacheWrite extends /*#__PURE__*/ Schema.TaggedError<InvalidC
   }
 }
 
-/** A cache entry's runtime evidence stays with its key all the way to a typed mutation. */
+/**
+ * A cache entry's runtime evidence stays with its key all the way to a typed mutation.
+ *
+ * @since 0.2.0
+ * @category cache
+ */
 export class CacheKey<in out A> {
   private constructor(
     readonly name: DataKey,
@@ -57,16 +68,29 @@ export const contractMismatch = (name: string) =>
 // without the symbols the router writes them with, and a value checked against them.
 
 /** The contract a key's value is held under: who owns its name, and its codec when it
- * has one (a route's own data has none). */
+ * has one (a route's own data has none).
+ *
+ * @since 0.2.0
+ * @category cache
+ */
 export const contractOf = <A>(key: CacheKey<A>): { readonly owner: object; readonly schema: Codec | undefined } =>
   ({ owner: key[cacheOwner], schema: key.schema })
 
-/** The owner a read claims for its key: its reader's, else its schema's. */
+/**
+ * The owner a read claims for its key: its reader's, else its schema's.
+ *
+ * @since 0.2.0
+ * @category cache
+ */
 export const ownerOfRead = (options: ReadOptions): object | undefined => options[cacheOwner] ?? options.schema?.ast
 
 /** A value written by `key`, as the type it promises: checked against the owner the
  * cache holds the key's name under (the one its first reader claimed, `claim`), and
  * decoded by its schema. A different owner or a value that does not decode is a defect
- * (`InvalidCacheWrite`): what `set` and `update` of a cache take as their input. */
+ * (`InvalidCacheWrite`): what `set` and `update` of a cache take as their input.
+ *
+ * @since 0.2.0
+ * @category cache
+ */
 export const decodeWith = <A>(key: CacheKey<A>, owner: object | undefined, value: unknown): Effect.Effect<A> =>
   key[decodeBase](owner, value)

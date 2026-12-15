@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Layer, Option, Schema, Predicate } from "eff
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "effect/ui/html"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { rendererViews, rootAttributes, ViewRenderer } from "../src/renderer"
 import type { ViewTools } from "../src/renderer"
 import { renderer as templateRenderer } from "../src/renderer/template"

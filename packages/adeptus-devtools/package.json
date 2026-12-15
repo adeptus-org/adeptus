@@ -22,6 +22,9 @@
   },
   "description": "Declarative DevTools for Adeptus built with @adeptus/core/renderer/template and @adeptus/ui.",
   "type": "module",
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
   "sideEffects": false,
   "files": [
     "AGENTS.md",
@@ -31,23 +34,27 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",
-      "import": "./dist/vite.js"
+      "import": "./dist/vite.js",
+      "default": "./dist/vite.js"
     },
     "./headless": {
       "types": "./dist/headless.d.ts",
-      "import": "./dist/headless.js"
-    }
+      "import": "./dist/headless.js",
+      "default": "./dist/headless.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "vp pack",
     "dev": "vp pack --watch",
     "prepack": "vp pack",
     "test": "vp test run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "peerDependencies": {
     "effect": "^4.2.0",

@@ -38,8 +38,9 @@ import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Journal, Replay, Router, Session } from "@adeptus/core"
-import { Navigation, Renderer, Store } from "@adeptus/core/advanced"
+import { Renderer, Store } from "@adeptus/core/advanced"
 import * as Cache from "@adeptus/core/cache"
+import * as Navigation from "@adeptus/core/navigation"
 import { ${appExport} } from ${JSON.stringify(appImport)}
 
 const recordedJson = ${encoded} as const

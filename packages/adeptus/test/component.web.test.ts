@@ -4,7 +4,7 @@
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { Page, WebRouter } from "../src/web"
 import type { ErrorViewProps } from "../src/web"

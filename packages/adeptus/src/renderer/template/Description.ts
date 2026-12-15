@@ -156,7 +156,7 @@ export interface ElementDescription {
   readonly on: Events
   readonly children: ReadonlyArray<Description>
   /** For an explicit textarea value, update the live control when the declaration changes. */
-  readonly textareaValue?: string
+  readonly textareaValue?: string | undefined
   /** Only on the element of a component that follows refs. */
   readonly live?: Live | undefined
   /** True on a projected `ui.stream` region placeholder during a component's own `live.again()`

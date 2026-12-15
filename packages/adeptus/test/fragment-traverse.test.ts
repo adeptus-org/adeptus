@@ -3,7 +3,7 @@
 import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

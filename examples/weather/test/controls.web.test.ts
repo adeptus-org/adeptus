@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option } from "effect"
-import { Navigation } from "@adeptus/core/advanced"
+import * as Navigation from "@adeptus/core/navigation"
 import { Inspect } from "@adeptus/core/renderer/template"
 import { start } from "@adeptus/core/web"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"

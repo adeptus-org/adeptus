@@ -24,7 +24,7 @@ const branchRow = (
   return Tree.Item(
     ui, tree,
     {
-      slotProps: { value, parent: node.parent, label: node.name, branch },
+      slotProps: { value, parent: node.parent ?? null, label: node.name, branch },
       attrs: { class: "instance-node", "data-kind": node.kind },
     },
     ui.el("div", { class: "instance-row" },

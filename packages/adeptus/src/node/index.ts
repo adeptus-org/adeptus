@@ -10,7 +10,7 @@ import { IfNoneMatch, listed } from "../server/HeaderLists"
 import { requestOf, send } from "../host/Node"
 import { serveRequest } from "../host/Production"
 
-export type { ServerEntry } from "../host/Dispatch"
+export { dispatch, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
 /** Node's request and response, as the standard ones a server entry takes and gives. */
 export { requestOf, send } from "../host/Node"
 

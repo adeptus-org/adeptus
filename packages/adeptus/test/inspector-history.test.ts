@@ -1,7 +1,7 @@
 import { Effect, Layer, Option } from "effect"
 import { expect, it, vi } from "vitest"
 import { Inspector, Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

@@ -5,8 +5,10 @@ import { TestClock } from "effect/testing"
 import { parseHTML } from "./support/html"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
 import { Query, Route, Router } from "../src"
+import { read as readQuery } from "../src/core/query/Read"
 import type { ServicesOf } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
 import { routerOf } from "./support/router"
@@ -169,7 +171,7 @@ describe("who keeps a service alive during a shared load", () => {
       const gate = yield* Deferred.make<void>()
       const Q = using("query-define/lent", log, started, gate)
       const read = entry === "get" ? Q.get({}) :
-        Effect.flatMap(Q.fetcher, (fetch) => Effect.map(Query.read(Q.definition, {}, fetch), (answer) => answer.data))
+        Effect.flatMap(Q.fetcher, (fetch) => Effect.map(readQuery(Q.definition, {}, fetch), (answer) => answer.data))
       const a = yield* Effect.forkChild(read.pipe(Effect.provide(connection("A", log))))
       yield* Deferred.await(started)
       const b = yield* Effect.forkChild(Q.get({}).pipe(Effect.provide(connection("B", log))))

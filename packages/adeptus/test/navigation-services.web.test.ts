@@ -4,7 +4,7 @@
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as Caches from "../src/cache"
 import { ServerRouter } from "../src/server"
 import { Form, Navigator, Page, RouterStatus, WebRouter } from "../src/web"

@@ -168,7 +168,8 @@ export interface Declare<Group extends boolean> {
 }
 
 function pageActions(actions: ErasedSpec["actions"] | Definitions) {
-  if (!actions || Predicate.isFunction(actions)) return { actions, [pageForms]: {} }
+  if (!actions) return { [pageForms]: {} }
+  if (Predicate.isFunction(actions)) return { actions, [pageForms]: {} }
   const forms = Object.freeze({ ...actions })
   const build: ErasedSpec["actions"] = ({ action }) =>
     Object.fromEntries(Object.entries(forms).map(([name, form]) => [name, action(form)]))

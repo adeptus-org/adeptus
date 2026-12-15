@@ -275,8 +275,8 @@ type PascalCase<S extends string> = S extends `${infer Head}-${infer Tail}`
   : Capitalize<S>
 
 export type PartCallOptions<T extends HtmlTag, Props = Record<string, unknown>, CN = never> =
-  & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> }
-  & ({} extends Props ? { readonly slotProps?: Props } : { readonly slotProps: Props })
+  & { readonly attrs?: Attributes<HTMLElementTagNameMap[T], CN> | undefined }
+  & ({} extends Props ? { readonly slotProps?: Props | undefined } : { readonly slotProps: Props })
 
 // A part with other elements of the same meaning lets the call pick one.
 type TagOption<T extends HtmlTag, Alternates extends HtmlTag> = [Alternates] extends [never] ? {}
@@ -325,7 +325,7 @@ export type PartsMap<P extends Primitive, S extends Readonly<Record<string, Slot
 const toPascal = (slot: string): string =>
   slot
     .split("-")
-    .map((part) => (part.length > 0 ? part[0].toUpperCase() + part.slice(1) : ""))
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("")
 
 /**

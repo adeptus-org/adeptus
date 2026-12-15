@@ -41,7 +41,7 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 
 ## The API reference
 
-[scripts/api-docs.mjs](../../scripts/api-docs.mjs) reads the type declarations of every entry point in the `exports` of `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools` with the TypeScript 7 compiler API and writes one JSON file per module, plus the journal event catalogue, to `src/generated/api/` (ignored by Git). `npm run dev:docs` and `npm run build:docs` run it after the framework is built. The site renders them at `/api` and `/api/<package>/<module>`, each module loaded in a chunk of its own, and `prerender.mjs` writes a Markdown copy next to each page.
+[api-reference.mjs](api-reference.mjs) reads the type declarations of every public entry point in the `exports` of the `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools` this site installs (`@adeptus/core/internal` is left out) with the TypeScript 7 compiler API and writes one JSON file per module, plus the journal event catalogue, to `src/generated/api/` (ignored by Git). `npm run dev:docs` and `npm run build:docs` run it after the framework is built. The site renders them at `/api` and `/api/<package>/<module>`, each module loaded in a chunk of its own, and `prerender.mjs` writes a Markdown copy next to each page.
 
 `npm run check:api` fails when a public export lacks a summary, `@since` or `@category` and is not in [the baseline](../../scripts/api-docs-baseline.json). The baseline records the gaps that existed when the check was added and may only shrink: after documenting exports, run `node scripts/api-docs.mjs --write-baseline` and commit the smaller file.
 

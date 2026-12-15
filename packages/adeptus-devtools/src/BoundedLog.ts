@@ -1,3 +1,5 @@
+import { Array as Arr } from "effect"
+
 /**
  * The latest `capacity` items of an append-only sequence, as a value that never
  * changes once made. A log of `Infinity` keeps every item until it is told to drop
@@ -44,7 +46,7 @@ export class BoundedLog<A> implements Iterable<A> {
   /** The item at `index`, counted from the oldest kept, or from the newest when negative. */
   at(index: number): A | undefined {
     const at = index < 0 ? this.end + index : this.start + index
-    return at >= this.start && at < this.end ? this.buffer[at] : undefined
+    return at >= this.start && at < this.end ? Arr.getUnsafe(this.buffer, at) : undefined
   }
 
   /** The newest `count` items, oldest first. */
@@ -58,12 +60,12 @@ export class BoundedLog<A> implements Iterable<A> {
   }
 
   *[Symbol.iterator](): Iterator<A> {
-    for (let i = this.start; i < this.end; i++) yield this.buffer[i]
+    for (let i = this.start; i < this.end; i++) yield Arr.getUnsafe(this.buffer, i)
   }
 
   /** The kept items, newest first, read without a copy. */
   *newestFirst(): Generator<A> {
-    for (let i = this.end - 1; i >= this.start; i--) yield this.buffer[i]
+    for (let i = this.end - 1; i >= this.start; i--) yield Arr.getUnsafe(this.buffer, i)
   }
 
   /** This log without its oldest `count` items. */
@@ -77,7 +79,7 @@ export class BoundedLog<A> implements Iterable<A> {
     const shared = this.buffer.length === this.end
     const buffer = shared ? this.buffer : this.buffer.slice(this.start, this.end)
     const from = shared ? this.start : 0
-    for (let i = Math.max(0, batch.length - this.capacity); i < batch.length; i++) buffer.push(batch[i])
+    for (const item of batch.slice(Math.max(0, batch.length - this.capacity))) buffer.push(item)
     const start = Math.max(from, buffer.length - this.capacity)
     const kept = buffer.length - start
     return start < Math.max(32, kept)

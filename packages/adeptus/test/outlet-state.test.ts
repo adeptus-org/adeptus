@@ -4,7 +4,7 @@
 import { Effect, Exit, Layer, Scope } from "effect"
 import { expect, it } from "vitest"
 import { Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { WebRouter } from "../src/web"
 import type { ViewTools } from "../src/web"
 import { routerOf } from "./support/router"

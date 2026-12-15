@@ -6,7 +6,7 @@ import { Deferred, Effect, Layer, Schema } from "effect"
 import type { Window as HappyWindow } from "happy-dom"
 import { afterEach, expect, it } from "vitest"
 import { Route, Router } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

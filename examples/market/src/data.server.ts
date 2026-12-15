@@ -1,7 +1,6 @@
 import { Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { Query } from "@adeptus/core"
-import { withFetchOptions } from "@adeptus/core/http"
 import { failure, featuredMarkets, Market, MarketError, MarketId, MarketStats, Trade } from "./market"
 
 import { MarketList, MarketDetail, MarketTrades, marketStatsTag } from "./data"
@@ -13,7 +12,7 @@ const networkError = () => failure("network", "Could not read the response from 
 const request = Effect.fn("Coinbase.get")(
   function*<A>(path: string, schema: Schema.Codec<A, unknown>, ctx: Query.Fetch) {
     const client = HttpClient.withScope(yield* HttpClient.HttpClient)
-    const response = yield* withFetchOptions(ctx, client.get(productsUrl + path, {
+    const response = yield* Query.withFetchOptions(ctx, client.get(productsUrl + path, {
       headers: { "user-agent": "Adeptus-Market/0.1" },
     })).pipe(Effect.mapError(networkError))
     yield* HttpClientResponse.filterStatusOk(response).pipe(

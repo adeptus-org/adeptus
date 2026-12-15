@@ -4,7 +4,7 @@
 import { Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route, Router, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemoryWith } from "./support/caches"
 import { RunId } from "../src/core/Ids"
 import * as Runs from "../src/core/router/actions/Runs"

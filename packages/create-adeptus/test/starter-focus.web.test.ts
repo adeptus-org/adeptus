@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // After a navigation the starter moves focus to the new page's heading, so a
 // keyboard or screen reader user lands on what changed instead of the body.
-import { Navigation } from "@adeptus/core/advanced"
+import * as Navigation from "@adeptus/core/navigation"
 import { start } from "@adeptus/core/web"
 import { afterEach, expect, it } from "vitest"
 import { app } from "../templates/src/app"

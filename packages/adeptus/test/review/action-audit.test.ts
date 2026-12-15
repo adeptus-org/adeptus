@@ -2,7 +2,7 @@ import { Effect, Layer, Schema, Fiber } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "vitest"
 import { Query, Route, Router } from "../../src"
-import { Navigation } from "../../src/advanced"
+import * as Navigation from "../../src/navigation"
 import { storeLayer } from "../support/defaults"
 import { headless } from "../support/headless"
 

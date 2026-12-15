@@ -2,7 +2,7 @@ import { Boolean as Bool, Context, Effect, Layer, Schema, Scope, SubscriptionRef
 import { expect, expectTypeOf, it } from "vitest"
 import { Route, Router } from "../src"
 import type { ActionsOf, AnyRoute, ErrorOf, ReadServicesIn, ServicesIn, ServicesOf, TreeEntry } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import type { GivesOf } from "../src/core/route/Route"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"

@@ -2,6 +2,8 @@ import { Effect, Match, Option, Predicate, Schema } from "effect"
 import type { Scope } from "effect"
 import type { InvalidQueryArgs } from "../errors"
 import * as Query from "./Query"
+import { entryKey, tagOf } from "./Key"
+import { read } from "./Read"
 import type { QueryTag } from "./Tag"
 import type { Cache } from "../cache/CachePort"
 import type { Loads } from "../loads/Loads"
@@ -78,7 +80,7 @@ export function query<Args, A, E, Acquire, Run>(
     tags: () => source.definition.tags(args),
     placeholder: (peek) => Option.flatMap(Option.fromUndefinedOr(source.definition.placeholder), placeholder => placeholder({ args, peek })),
     fetch: (options) => Effect.flatMap(source.fetcher, (fetcher) => fetcher(args, options)),
-    read: () => Effect.flatMap(source.fetcher, (fetcher) => Query.read(source.definition, args, fetcher)),
+    read: () => Effect.flatMap(source.fetcher, (fetcher) => read(source.definition, args, fetcher)),
   }
 }
 
@@ -97,6 +99,6 @@ export type Invalidated = QueryTag | AnyRouteQuery | Pick<Query.Any, "definition
 export const invalidatedName = (named: Invalidated): Effect.Effect<string, InvalidQueryArgs> =>
   Match.value(named).pipe(
     Match.when(Predicate.isString, name => Effect.succeed(name)),
-    Match.when(isRouteQuery, binding => Query.entryKey(binding.source.definition, binding.args)),
-    Match.orElse(source => Effect.succeed(Query.tagOf(source.definition.name))),
+    Match.when(isRouteQuery, binding => entryKey(binding.source.definition, binding.args)),
+    Match.orElse(source => Effect.succeed(tagOf(source.definition.name))),
   )

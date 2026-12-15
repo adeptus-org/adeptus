@@ -4,7 +4,8 @@ import { join } from "node:path"
 import { createServer, preview, resolveConfig } from "vite"
 import { expect, it, vi } from "vitest"
 import { entryHost } from "../src/vite/EntryHost"
-import { adeptus, dispatch, routerPlugin, startSsr, type RouterPluginOptions } from "../src/vite"
+import { adeptus, routerPlugin, startSsr, type RouterPluginOptions } from "../src/vite"
+import { dispatch } from "../src/node"
 
 const fixture = async () => {
   const root = await mkdtemp(join(tmpdir(), "adeptus-http-"))

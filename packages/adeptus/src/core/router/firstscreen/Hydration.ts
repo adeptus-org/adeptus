@@ -1,10 +1,9 @@
 import { Array as Arr, Clock, Effect, Filter, Match as Matching, Option, Scope, Stream } from "effect"
-import * as Query from "../../query/Query"
+import { entryKey, tagOf } from "../../query/Key"
 import type { Chain } from "../../route/Route"
 import { isRouteQuery, readsOnServer } from "../../query/RouteQuery"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { InitialDatum, ReceivedLate, ShippedEntry } from "../../ServerPayload"
-import { tagOf } from "../../query/Key"
 import { SessionIdentity } from "../../Session"
 import { detached } from "../../effect/services"
 import { dataKeyOf } from "../reads/Addresses"
@@ -43,7 +42,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(hydrate: Option.Op
 
   /** A resource of a level whose data was shipped: adopted too, if it came fresh with it. */
   const adoptResource = Effect.fnUntraced(function*(entries: ReadonlyArray<ShippedEntry>, receivedAt: Option.Option<number>, asked: AnyRouteQuery) {
-    const key = yield* Effect.option(Query.entryKey(asked.source.definition, asked.args))
+    const key = yield* Effect.option(entryKey(asked.source.definition, asked.args))
     const shipped = Option.flatMap(key, (key) => Option.map(Arr.findFirst(entries, (entry) => entry.key === key && entry.query === asked.source.definition.name), (entry) => ({ key, entry })))
     if (Option.isSome(shipped)) {
       const { key, entry } = shipped.value

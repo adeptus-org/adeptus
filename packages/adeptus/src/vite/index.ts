@@ -10,8 +10,7 @@ import { entryHost } from "./EntryHost"
 import { requestOf, send } from "../host/Node"
 import { applicationPlugins, type AdeptusOptions } from "./Application"
 
-export { dispatch, type DispatchOptions, type ServerEntry } from "../host/Dispatch"
-export { requestOf, send } from "../host/Node"
+export type { DispatchOptions, ServerEntry } from "../host/Dispatch"
 export type { AdeptusOptions }
 export type { ClientCheck } from "./ClientCheck"
 

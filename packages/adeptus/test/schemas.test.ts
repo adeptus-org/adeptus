@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router, RouterState, Screen } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { valueQuery } from "./support/value-query"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"

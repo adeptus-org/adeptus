@@ -14,8 +14,8 @@ export const definitionOf = Symbol("adeptus/component")
  * that host, even when the outermost caller supplied its own stable key. */
 interface Host {
   readonly definition: object
-  readonly key?: string | number
-  readonly inner?: Host
+  readonly key?: string | number | undefined
+  readonly inner?: Host | undefined
 }
 export interface ComponentRoot {
   readonly [definitionOf]?: Host
@@ -34,7 +34,7 @@ const sameHost = (a: Host | undefined, b: Host | undefined): boolean =>
  * host, but match independently. The next drawing only writes its own chain. */
 export interface Owner {
   readonly cell: object
-  child?: { readonly key?: string | number; readonly definition: object; readonly owner: Owner }
+  child?: { readonly key?: string | number | undefined; readonly definition: object; readonly owner: Owner } | undefined
 }
 const nextOwner = (prior?: Owner): Owner => ({ cell: prior?.cell ?? {}, child: prior?.child })
 export const nestedOwner = (parent: Owner, child: Component<unknown, unknown>) => {
@@ -45,11 +45,11 @@ export const nestedOwner = (parent: Owner, child: Component<unknown, unknown>) =
 }
 
 export interface Identity {
-  readonly key?: string | number
+  readonly key?: string | number | undefined
   readonly position: Position
-  readonly definition?: object
-  readonly host?: Host
-  readonly token?: Owner
+  readonly definition?: object | undefined
+  readonly host?: Host | undefined
+  readonly token?: Owner | undefined
 }
 
 /** Only the client needs to look back at a mount. These facts never enter the HTML.

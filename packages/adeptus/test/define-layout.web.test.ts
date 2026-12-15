@@ -2,7 +2,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, InvalidDeclaration, InvalidRoutes, InvalidTree } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { ServerRouter } from "../src/server"
 import { App, Page, start } from "../src/web"
 import { headless } from "./support/headless"

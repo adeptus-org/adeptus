@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 import { FormAction, FormRequestError, Journal, Route, Router } from "../src"
 import type { RouterEvent } from "../src/core/journal/Event"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { layerMemory } from "./support/defaults"
 import { headless } from "./support/headless"
 

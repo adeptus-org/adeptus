@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Plugin, ViteDevServer } from "vite"
 import { Effect, Option } from "effect"
 import { HttpServerRequest } from "effect/http"
-import { requestOf, send } from "@adeptus/core/vite"
+import { requestOf, send } from "@adeptus/core/node"
 import { BRIDGE_EVENTS, BRIDGE_PATHS } from "../BridgeProtocol"
 import { boundedText, bridgeHandler } from "./BridgeHttp"
 import { mcpHandler } from "./BridgeMcp"
@@ -31,7 +31,7 @@ const jsonResponse = (status: number, body: unknown) =>
 const mcpRequest = (request: Request, body: string | undefined) => {
   const headers = new Headers(request.headers)
   headers.delete("origin")
-  return new Request(request.url, { method: request.method, headers, body })
+  return new Request(request.url, { method: request.method, headers, body: body ?? null })
 }
 
 /** Prints where agents connect, after Vite's own URLs. Only local URLs: the bridge

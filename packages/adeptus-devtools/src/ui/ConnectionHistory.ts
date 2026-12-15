@@ -28,12 +28,14 @@ const duration = (commit: Commit) => Option.match(Option.fromUndefinedOr(commit.
 const openSummary = (channels: ReadonlyArray<Connection>, commit: Commit) => {
   const states = channels.map(channel => stateAtCommit(channel, commit))
   const open = states.filter(state => state === "open").length
-  const label = Match.value(states.length).pipe(
-    Match.when(0, () => "No channels recorded at commit"),
-    Match.when(1, () => `${commitState(states[0])} at commit`),
-    Match.when(count => count === 2 && open === 2, () => "Both channels open at commit"),
-    Match.orElse(count => `${open} of ${count} confirmed open at commit`),
-  )
+  const label = Arr.match(states, {
+    onEmpty: () => "No channels recorded at commit",
+    onNonEmpty: ([first, ...others]) => Match.value(others.length + 1).pipe(
+      Match.when(1, () => `${commitState(first)} at commit`),
+      Match.when(count => count === 2 && open === 2, () => "Both channels open at commit"),
+      Match.orElse(count => `${open} of ${count} confirmed open at commit`),
+    ),
+  })
   return { label, allOpen: open > 0 && open === states.length }
 }
 

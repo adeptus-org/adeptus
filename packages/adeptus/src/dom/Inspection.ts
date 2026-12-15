@@ -11,7 +11,7 @@ export interface ComponentHandle {
   readonly element: Element
   readonly name?: string | undefined
   /** Slot or explicit key within this component's parent. */
-  readonly identity?: { readonly kind: "key" | "position"; readonly value: string; readonly local: boolean }
+  readonly identity?: { readonly kind: "key" | "position"; readonly value: string; readonly local: boolean } | undefined
   readonly uses: ReadonlyArray<string>
   readonly getProps: () => unknown
   readonly getOriginalProps: () => unknown

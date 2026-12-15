@@ -1,7 +1,6 @@
 import { Clock, Effect, Layer, MutableRef, Option } from "effect"
 import type { Scope } from "effect"
 import { RecordedAnswers } from "./Answers"
-import type { RecordedAnswer } from "./Answers"
 import { answersOf, inputsOf } from "./Recording"
 import type { Input, Recording } from "./Recording"
 
@@ -20,7 +19,7 @@ export const answers = (recording: Recording): Layer.Layer<never> =>
           const [first, ...rest] = MutableRef.get(queue)
           // The last answer stands for any call after the recording's.
           if (rest.length > 0) MutableRef.set(queue, rest)
-          return Option.fromUndefinedOr<RecordedAnswer>(first)
+          return Option.fromUndefinedOr(first)
         }),
     }
   })

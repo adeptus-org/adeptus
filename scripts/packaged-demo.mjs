@@ -13,16 +13,23 @@ const workspace = JSON.parse(await readFile(new URL("../package.json", import.me
 const excluded = new Set(["node_modules", "dist", ".vp", ".vite", ".vite-temp", ".wrangler", ".cloudflare", ".DS_Store"])
 export const demos = ["docs", "playground", "market", "supply"]
 export const examples = [...demos, "weather", "orbit"]
+/** What an example reads from the repository besides itself: the docs show the starter. */
+const borrowed = { docs: ["packages/create-adeptus/templates"] }
 
 /** Install the selected archives as an external consumer, then run the example's own scripts. */
 export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, playwright } = {}) {
   assert.ok(examples.includes(name), `Unknown example: ${name}`)
-  const directory = await mkdtemp(join(tmpdir(), `adeptus-${name}-`))
+  const sandbox = await mkdtemp(join(tmpdir(), `adeptus-${name}-`))
+  // The example keeps its place in the repository's layout, beside what it reads from it.
+  const directory = join(sandbox, "examples", name)
   try {
     await cp(new URL(`../examples/${name}/`, import.meta.url), directory, {
       recursive: true,
       filter: source => !excluded.has(basename(source)),
     })
+    for (const path of borrowed[name] ?? []) {
+      await cp(new URL(`../${path}/`, import.meta.url), join(sandbox, path), { recursive: true })
+    }
     const pkgPath = join(directory, "package.json")
     const project = JSON.parse(await readFile(pkgPath, "utf8"))
     assert.ok(project.dependencies["@adeptus/core"], `${name} must declare @adeptus/core`)
@@ -84,7 +91,7 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     if (archives.size > 1) run(vp, "pm", "ls", "--depth", "1", "--", ...peers)
     for (const script of scripts) run(join(directory, "node_modules/vite-plus/bin/vp"), "run", script)
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await rm(sandbox, { recursive: true, force: true })
   }
 }
 

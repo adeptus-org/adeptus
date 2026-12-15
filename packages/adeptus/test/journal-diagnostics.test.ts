@@ -3,7 +3,9 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Journal, Query, Route, Router } from "../src"
-import { Navigation, Renderer, type Store } from "../src/advanced"
+import { entryKey } from "../src/core/query/Key"
+import { Renderer, type Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import * as ViewRegistry from "../src/screen/view/ViewRegistry"
 import { Page } from "../src/web"
 import type { ReceivedLate } from "../src/core/ServerPayload"
@@ -62,7 +64,7 @@ const withServices = <A, E, R>(
 describe("LateEntrySettled and ModuleLoaded journal events", () => {
   it("records LateEntrySettled(arrived) when a streamed pending entry arrives", async () => {
     const journal = Effect.runSync(Journal.make())
-    const key = Effect.runSync(Query.entryKey(streamQuery.definition, { id: "1" }))
+    const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
     await withServices(journal, Effect.gen(function*() {
       const gate = yield* Deferred.make<void>()
@@ -104,7 +106,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
 
   it("records LateEntrySettled(released) when the late stream ends without delivering the entry", async () => {
     const journal = Effect.runSync(Journal.make())
-    const key = Effect.runSync(Query.entryKey(streamQuery.definition, { id: "1" }))
+    const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
     await withServices(journal, Effect.gen(function*() {
       yield* makeLateRouter(key, Stream.empty)
@@ -122,7 +124,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
 
   it("records LateEntrySettled(expired) when a pending key is invalidated before arriving", async () => {
     const journal = Effect.runSync(Journal.make())
-    const key = Effect.runSync(Query.entryKey(streamQuery.definition, { id: "1" }))
+    const key = Effect.runSync(entryKey(streamQuery.definition, { id: "1" }))
 
     await withServices(journal, Effect.gen(function*() {
       const router = yield* makeLateRouter(key, Stream.fromEffect(Effect.never))
@@ -207,7 +209,7 @@ describe("LateEntrySettled and ModuleLoaded journal events", () => {
 
   it("records RenderPhaseRecorded(decode) during SSR payload adoption", async () => {
     const journal = Effect.runSync(Journal.make())
-    const key = Effect.runSync(Query.entryKey(streamQuery.definition, { id: "ssr" }))
+    const key = Effect.runSync(entryKey(streamQuery.definition, { id: "ssr" }))
     const page = Route.define({
       id: "page",
       query: () => Route.query(streamQuery, { id: "ssr" }),

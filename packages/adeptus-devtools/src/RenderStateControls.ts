@@ -1,4 +1,4 @@
-import { Effect, Exit, Iterable, Option, Scope, Predicate } from "effect"
+import { Array as Arr, Effect, Exit, Iterable, Option, Scope, Predicate } from "effect"
 import type * as ChannelProtocol from "./ChannelProtocol"
 import { SegmentedControl } from "@adeptus/ui"
 import type { SegmentedControlHandle } from "@adeptus/ui"
@@ -50,7 +50,7 @@ export const makeRenderStateControls = Effect.fnUntraced(function*(controls: Dev
       ...info?.regions ?? [],
       ...Option.toArray(Option.fromNullishOr(info?.region)),
     ]
-    for (const [region] of Map.groupBy(regions, r => r.handleId).values()) yield* include("region", region)
+    for (const region of Arr.dedupeWith(regions, (a, b) => a.handleId === b.handleId)) yield* include("region", region)
     for (const [key, scope] of Iterable.filter(scopes, ([key]) => !current.has(key))) {
       handles.delete(key)
       scopes.delete(key)

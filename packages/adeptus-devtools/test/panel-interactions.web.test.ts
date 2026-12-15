@@ -233,7 +233,7 @@ describe("DevTools panel interactions", () => {
   it("explains identity for the selected mount and suggests keys only for positional local state", () =>
     withPanel(async (panel, shadow) => {
       const page = pick("live")
-      const ancestor = (id: string, identity: ChannelProtocol.PickedComponentInfo["identity"]): ChannelProtocol.PickedAncestor => ({
+      const ancestor = (id: string, identity: NonNullable<ChannelProtocol.PickedComponentInfo["identity"]>): ChannelProtocol.PickedAncestor => ({
         id, label: id, kind: "component", ownsScreen: false, regions: [],
         component: { handleId: id, identity, uses: [], props: {}, follows: {}, hasPropOverride: false },
       })

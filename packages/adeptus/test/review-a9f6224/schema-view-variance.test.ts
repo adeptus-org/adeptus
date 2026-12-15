@@ -2,7 +2,7 @@
 import { Effect, Layer } from "effect"
 import { expect, it } from "vitest"
 import { Route, Router } from "../../src"
-import { Navigation } from "../../src/advanced"
+import * as Navigation from "../../src/navigation"
 import { dom, type ViewProps } from "../../src/web"
 import { Dom, Outlet, Views } from "../../src/web/advanced"
 import { layerMemory } from "../support/defaults"

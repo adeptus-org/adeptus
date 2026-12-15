@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { App, Page, start } from "../src/web"
 
 // A component of a module the edit did not touch: the same definition in both loads.

@@ -4,7 +4,7 @@
 import { Context, Deferred, Effect, Exit, Layer, Option, Result, Schema, Scope, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { Query, Route } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { describe as describeTemplate, type Child } from "../src/renderer/template"
 import { mountDescription } from "../src/renderer/template/TemplateDom"
 import { ServerRouter } from "../src/server"

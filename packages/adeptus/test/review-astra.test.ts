@@ -6,7 +6,8 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { Query, QueryKeyDefect, Route, Router, Session } from "../src"
-import { Navigation, Store } from "../src/advanced"
+import { Store } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import type { AnyRoute, RouterOptions } from "../src"
 import { ServerRouter } from "../src/server"
 import { WebRouter } from "../src/web"
@@ -143,7 +144,7 @@ describe("entries a server shipped, adopted some time after they arrived", () =>
       shellEntry: shipped(Shell.keyOf({})!, "test/astra/4/Shell", "shipped shell"),
     }
   }
-  const hydrated = (w: ReturnType<typeof world>, at: string, waited: Duration.Input, hydrate: (receivedAt: number) => RouterOptions<AnyRoute>["hydrate"]) =>
+  const hydrated = (w: ReturnType<typeof world>, at: string, waited: Duration.Input, hydrate: (receivedAt: number) => NonNullable<RouterOptions<AnyRoute>["hydrate"]>) =>
     Effect.gen(function*() {
       const receivedAt = yield* Clock.currentTimeMillis
       yield* TestClock.adjust(waited)

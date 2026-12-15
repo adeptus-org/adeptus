@@ -2,7 +2,7 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { expect, expectTypeOf, it } from "vitest"
 import { Query, Route, Session } from "../src"
-import { Navigation } from "../src/advanced"
+import * as Navigation from "../src/navigation"
 import { escapeText, rendererViews, ViewRenderer, type ViewRenderError, type ViewRenderFailed } from "../src/renderer"
 import { ServerRouter } from "../src/server"
 import { start, WebRouter, type ReadyProps } from "../src/web"

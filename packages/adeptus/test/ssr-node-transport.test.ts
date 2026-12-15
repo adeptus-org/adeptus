@@ -2,7 +2,8 @@ import { request, type IncomingMessage, type Server, type ServerResponse, type R
 import type { AddressInfo } from "node:net"
 import { setImmediate } from "node:timers/promises"
 import { afterEach, expect, it, vi } from "vitest"
-import { send, startSsr } from "../src/vite/index"
+import { startSsr } from "../src/vite/index"
+import { send } from "../src/node"
 import type { ServerEntry } from "../src/vite/index"
 
 // Exercise real sockets and pipeline with an in-memory template and renderer.

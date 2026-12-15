@@ -1,6 +1,7 @@
 import { Cause, Effect, Result, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Query, QueryKeyDefect, ReservedDataKey, Route } from "../src"
+import { entryKey } from "../src/core/query/Key"
 import { queryNameOfKey, queryNameOfTag } from "../src/core/query/Key"
 
 // Query entries, tags, a route's address and a key a route names itself never share a
@@ -25,7 +26,7 @@ it("refuses a key a route names itself in the space of query entries, tags or ad
     success: Schema.String,
     fetch: ({ id }) => Effect.succeed(id),
   })
-  const entry = Effect.runSync(Query.entryKey(Project.definition, { id: "a" }))
+  const entry = Effect.runSync(entryKey(Project.definition, { id: "a" }))
   for (const name of [entry, Query.tag("projects"), "route:other:/"]) {
     const route = Route.define({ id: "own", key: () => name, load: () => Effect.succeed("own") })
     const found = route.cacheKeyResult({ params: {}, url: url("/") })
