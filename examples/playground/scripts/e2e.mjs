@@ -508,9 +508,12 @@ async function checkHttpFreshness(type, page) {
   // push the second request into the feed's next five-second revision.
   await page.goto(BASE + "/")
   await settled(page, "Projects")
-  // Start right after the endpoint's content changes (every 5 seconds).
+  // Start right after the endpoint's content changes (every 5 seconds): the feed is asked
+  // for now and revalidated 3.15s later, and both must find the same content. A link
+  // asks at once in every engine. Loading the document first took Firefox long enough
+  // on a slow machine for the revalidation to meet the next content, and get it in full.
   await new Promise((resolve) => setTimeout(resolve, 5000 - (Date.now() % 5000) + 50))
-  await page.goto(BASE + "/activity")
+  await press(page, "a[href='/activity']")
   await until(page, () => document.querySelectorAll(".activity-list li").length === 3)
   const staleAt = Date.now() + 3150
   const first = await stats()
