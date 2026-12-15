@@ -5,6 +5,8 @@ import {
   type ToggleGroupOptions as SdkToggleGroupOptions,
 } from "@ui-sdk/core/toggle"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import type { PrimitiveParts } from "../handle"
+import { apiOf } from "../joins"
 
 /**
  * The handle `Toggle.make` returns. Parts take it, or a `Toggle.local` handle, as their second
@@ -24,8 +26,9 @@ const toggleParts = createParts(toggle, {
  * A button that stays pressed or not.
  *
  * Follows the WAI-ARIA button pattern for toggle buttons from `@ui-sdk/core`: `Root` is a
- * button with `aria-pressed`, and `Icon` is hidden from assistive technology. It has no form
- * input of its own.
+ * button with `aria-pressed`, and `Icon` is hidden from assistive technology. Pass a
+ * `ToggleGroup` handle as `group` to make it one of that group's buttons. It has no form input
+ * of its own.
  *
  * @example
  * ```ts
@@ -64,7 +67,7 @@ export const Toggle = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<ToggleOptions>) => makePrimitive(toggle, options),
+  make: (options: ToggleInit) => makePrimitive(toggle, inGroup(options)),
   /**
    * Creates a toggle owned by one `Page.component`: allocate it in the component's `state` and
    * draw its parts inside `handle.render(snapshot, draw)`.
@@ -76,7 +79,7 @@ export const Toggle = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<ToggleOptions>) => localPrimitive(toggle, options),
+  local: (options: ToggleInit) => localPrimitive(toggle, inGroup(options)),
   ...toggleParts,
 } as const
 
@@ -96,8 +99,9 @@ const toggleGroupParts = createParts(toggleGroup, {
 /**
  * A group of toggle buttons with one list of pressed values.
  *
- * `Group` has `role="group"`. `@adeptus/ui` adapts the group's container: draw each button as
- * its own `Toggle` with a `value`. It has no form input of its own.
+ * `Group` has `role="group"`. Each button is a `Toggle` made with the group's handle as its
+ * `group` and its own `value`: the group's value says which are pressed, and pressing one
+ * changes it. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -105,12 +109,15 @@ const toggleGroupParts = createParts(toggleGroup, {
  * import { Toggle, ToggleGroup } from "@adeptus/ui/toggle"
  *
  * export const Align = Page.component({
- *   state: () => ({
- *     align: ["left"],
- *     group: ToggleGroup.local({ id: "align" }),
- *     left: Toggle.local({ id: "align-left", value: "left" }),
- *     right: Toggle.local({ id: "align-right", value: "right" }),
- *   }),
+ *   state: () => {
+ *     const group = ToggleGroup.local({ id: "align" })
+ *     return {
+ *       align: ["left"],
+ *       group,
+ *       left: Toggle.local({ id: "align-left", value: "left", group }),
+ *       right: Toggle.local({ id: "align-right", value: "right", group }),
+ *     }
+ *   },
  * }, (_, __, ui) => {
  *   const { align, group, left, right } = ui.state.value
  *   return group.render({
@@ -183,3 +190,21 @@ export type ToggleOptions = SdkToggleOptions
  * @category Controls
  */
 export type ToggleGroupOptions<T extends string = string> = SdkToggleGroupOptions<T>
+
+/**
+ * What `Toggle.make` and `Toggle.local` take: the toggle's options and `id`, and the group it
+ * belongs to.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type ToggleInit = PrimitiveInit<ToggleOptions> & {
+  /**
+   * The `ToggleGroup` it belongs to. The group's value then says whether it is pressed, by its
+   * `value`, pressing it changes that value, and it takes the group's `disabled`.
+   */
+  readonly group?: PrimitiveParts<typeof toggleGroup>
+}
+
+const inGroup = ({ group, ...options }: ToggleInit) =>
+  group === undefined ? options : { ...options, group: apiOf(group) }

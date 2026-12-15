@@ -5,7 +5,7 @@ import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "vitest"
-import { DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState } from "../src/index"
+import { Checkbox, CheckboxGroup, DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Parts", Route.tree([{ path: "/", route: home }])) {}
@@ -69,4 +69,29 @@ it.each([
       labelsIt: true,
       described: 1,
     }))
+  }))))
+
+it("keeps the checkboxes of a component's group in step with its value", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const Toppings = Page.component({
+      state: () => {
+        const group = CheckboxGroup.local({ id: "toppings", name: "toppings" })
+        const boxes = ["cheese", "ham"].map(value => ({ value, box: Checkbox.local({ id: `topping-${value}`, value, group }) }))
+        return { chosen: ["cheese"], group, boxes }
+      },
+    }, (_, __, ui) => {
+      const { chosen, group, boxes } = ui.state.value
+      return group.render({
+        value: chosen,
+        onValueChange: value => ui.state.update(s => ({ ...s, chosen: value })),
+      }, () => CheckboxGroup.Group(ui, group, { attrs: { "aria-label": "Toppings" } },
+        ...boxes.map(({ value, box }) => box.render({}, () => Checkbox.Root(ui, box, { attrs: { "aria-label": value } })))))
+    })
+    const root = yield* mount(ui => ui.el("form", {}, Toppings(ui, {})))
+    const checked = () => Array.from(root.querySelectorAll('[role="checkbox"]'), box => box.getAttribute("aria-checked"))
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["true", "false"]))
+    root.querySelector<HTMLElement>('[aria-label="ham"]')?.click()
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["true", "true"]))
+    root.querySelector<HTMLElement>('[aria-label="cheese"]')?.click()
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["false", "true"]))
   }))))

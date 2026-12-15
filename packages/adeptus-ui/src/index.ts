@@ -43,6 +43,7 @@ export {
   type CheckboxGroupHandle,
   type CheckboxGroupOptions,
   type CheckboxHandle,
+  type CheckboxInit,
   type CheckboxOptions,
 } from "./components/checkbox"
 export { Collapsible, type CollapsibleHandle, type CollapsibleOptions } from "./components/collapsible"
@@ -79,7 +80,7 @@ export {
 } from "./components/input"
 export { Label, type LabelHandle, type LabelOptions } from "./components/label"
 export { Listbox, type ListboxHandle, type ListboxOptions } from "./components/listbox"
-export { Menu, type MenuHandle, type MenuOptions } from "./components/menu"
+export { Menu, type MenuHandle, type MenuInit, type MenuOptions } from "./components/menu"
 export { Menubar, type MenubarHandle, type MenubarOptions } from "./components/menubar"
 export { Meter, type MeterHandle, type MeterOptions } from "./components/meter"
 export { NavigationMenu, type NavigationMenuHandle, type NavigationMenuOptions } from "./components/navigation-menu"
@@ -120,6 +121,7 @@ export {
   type ToggleGroupHandle,
   type ToggleGroupOptions,
   type ToggleHandle,
+  type ToggleInit,
   type ToggleOptions,
 } from "./components/toggle"
 export { TokenInput, type TokenInputHandle, type TokenInputOptions } from "./components/token-input"

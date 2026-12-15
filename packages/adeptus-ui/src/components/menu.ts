@@ -1,5 +1,8 @@
 import { menu, type MenuOptions as SdkMenuOptions } from "@ui-sdk/core/menu"
+import type { menubar } from "@ui-sdk/core/menubar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import type { PrimitiveParts } from "../handle"
+import { apiOf } from "../joins"
 
 /**
  * The handle `Menu.make` returns. Parts take it, or a `Menu.local` handle, as their second
@@ -34,7 +37,8 @@ const menuParts = createParts(menu, {
  * Follows the WAI-ARIA menu button pattern from `@ui-sdk/core`: `Trigger` has
  * `aria-haspopup="menu"` and opens `Content`, a `menu` of `Item` menu items. `CheckboxItem`
  * and `RadioItem` are checkable items, `ContextTrigger` opens the menu on a right click, and
- * `onAction` receives the chosen item's value. It has no form input of its own.
+ * `onAction` receives the chosen item's value. Pass a `Menubar` handle as `menubar` to make it
+ * one of that bar's menus. It has no form input of its own.
  *
  * @example
  * ```ts
@@ -80,7 +84,7 @@ export const Menu = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<MenuOptions>) => makePrimitive(menu, options),
+  make: (options: MenuInit) => makePrimitive(menu, inMenubar(options)),
   /**
    * Creates a menu owned by one `Page.component`: allocate it in the component's `state` and
    * draw its parts inside `handle.render(snapshot, draw)`.
@@ -92,7 +96,7 @@ export const Menu = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<MenuOptions>) => localPrimitive(menu, options),
+  local: (options: MenuInit) => localPrimitive(menu, inMenubar(options)),
   ...menuParts,
   // Parts newer than the control. The API reference describes each from its slot.
   /** @since 0.2.0 */
@@ -122,3 +126,21 @@ export const Menu = {
  * @category Controls
  */
 export type MenuOptions = SdkMenuOptions
+
+/**
+ * What `Menu.make` and `Menu.local` take: the menu's options and `id`, and the menubar it
+ * belongs to.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type MenuInit = PrimitiveInit<MenuOptions> & {
+  /**
+   * The `Menubar` it belongs to. Its `Trigger` is then a `menuitem` of the bar, the arrow keys
+   * move between the bar's menus, and opening one closes the others.
+   */
+  readonly menubar?: PrimitiveParts<typeof menubar>
+}
+
+const inMenubar = ({ menubar, ...options }: MenuInit) =>
+  menubar === undefined ? options : { ...options, menubar: apiOf(menubar) }

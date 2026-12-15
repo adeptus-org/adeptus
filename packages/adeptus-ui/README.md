@@ -83,6 +83,15 @@ Switch.Input(ui, newsletter)
 
 A checked switch submits `newsletter=on`, and an unchecked one submits nothing, like a native checkbox. Set `value` to submit something else, and `form` to tie the input to a form elsewhere on the page.
 
+## Join a control to its group
+
+A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, and a `Menu` with a `Menubar` as its `menubar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar.
+
+```ts
+const toppings = CheckboxGroup.local({ id: "toppings", name: "toppings" })
+const cheese = Checkbox.local({ id: "topping-cheese", value: "cheese", group: toppings })
+```
+
 ## Choose a local or a scoped control
 
 | | `X.local({ id, … })` | `X.make({ id, … })` |
