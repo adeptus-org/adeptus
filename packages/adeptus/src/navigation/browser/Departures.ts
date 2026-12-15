@@ -31,42 +31,56 @@ export const pressedLink = (event: MouseEvent, document: Document): Option.Optio
  * are asked about such a navigation by that event, with where it goes, and not, before
  * it, as an `Unload` that would put the browser's own prompt in front of the reader.
  * One is forgotten at the first of the two that tells it (WebKit schedules a link's
- * navigation for a later task), or after a second: a navigation the browser did not go
- * on with tells neither.
+ * navigation for a later task), or a second after it: a navigation the browser did not
+ * go on with tells neither.
  */
 export interface Departures {
-  /** The page starts a navigation now, which its navigate event will tell. */
-  readonly start: () => void
+  /** The page starts a navigation now, which its navigate event will tell, unless
+   * `cancelled` says, when asked, that a listener after this one cancelled it. */
+  readonly start: (cancelled?: () => boolean) => void
   /** The navigate event the last one started is here. */
   readonly settle: () => void
-  /** Whether a navigation the page started is on its way: told once, by the
-   * `beforeunload` it fires before its navigate event. */
-  readonly taken: () => boolean
+  /** Whether this `beforeunload` is a navigation the page started, and not the reader
+   * leaving. The first to ask about an event takes the start; every other listener
+   * asking about the same event gets the same answer. */
+  readonly taken: (event: Event) => boolean
 }
 
 /** How long a navigation the page started may take to tell its first event. */
 const FORGOTTEN_AFTER = "1 second"
 
+const never = () => false
+
 /** Each start is forgotten on the app's clock, by a fiber of the scope it is made in.
  * Only the latest start has one: a start replaces the fiber of the one before, so an
  * earlier start's second never forgets a later start. */
 export const make: Effect.Effect<Departures, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
-  const starting = MutableRef.make(false)
+  // The start on its way, with how to tell it was cancelled after it.
+  const starting = MutableRef.make<Option.Option<() => boolean>>(Option.none())
+  // The last beforeunload asked about, and what it was told.
+  const answered = MutableRef.make<Option.Option<{ readonly event: Event; readonly taken: boolean }>>(Option.none())
   const later = yield* detached(FiberHandle.makeRuntime<never>())
   return {
-    start: () => {
-      MutableRef.set(starting, true)
+    start: (cancelled = never) => {
+      MutableRef.set(starting, Option.some(cancelled))
       // A navigation the browser did not go on with (a link a handler cancelled after
       // this) tells no event: forgotten all the same. Running it interrupts the
       // previous start's fiber.
       later(
         Effect.delay(
-          Effect.sync(() => MutableRef.set(starting, false)),
+          Effect.sync(() => MutableRef.set(starting, Option.none())),
           FORGOTTEN_AFTER,
         ),
       )
     },
-    settle: () => MutableRef.set(starting, false),
-    taken: () => MutableRef.getAndSet(starting, false),
+    settle: () => MutableRef.set(starting, Option.none()),
+    taken: (event) => {
+      const before = MutableRef.get(answered)
+      if (Option.isSome(before) && before.value.event === event) return before.value.taken
+      // A start a later listener cancelled is no navigation: the reader is leaving.
+      const taken = Option.exists(MutableRef.getAndSet(starting, Option.none()), (cancelled) => !cancelled())
+      MutableRef.set(answered, Option.some({ event, taken }))
+      return taken
+    },
   }
 })

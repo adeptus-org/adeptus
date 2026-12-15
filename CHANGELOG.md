@@ -83,6 +83,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- Closing the tab within a second of pressing a link that another listener cancelled asks the blockers about leaving again: the cancelled click no longer counts as the page's own navigation, which skipped the confirmation and lost unsaved work. With several blockers, every one of them is told the same of one `beforeunload`.
 - The router's steps (`Router.screen-prepare`, `Router.screen-publish` and the others) run in their spans without DevTools: the app's tracer no longer needs the journal on to see them. The journal only records events for DevTools and replay.
 - A navigation the page started a little under a second after another is no longer forgotten at the earlier one's second: on WebKit, its `beforeunload` asked the browser's own prompt instead of the blockers.
 - The `adeptus()` plugin recognizes a project's files when Vite resolves them through a symlink (macOS's temporary folders, a linked home): development action timings, the static client entry's location and the server-actions index refresh no longer miss them.

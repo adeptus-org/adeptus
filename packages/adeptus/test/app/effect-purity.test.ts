@@ -400,10 +400,10 @@ it("a navigation the page started is forgotten after a second of the app's clock
         const departures = yield* Departures.make
         departures.start()
         yield* TestClock.adjust("999 millis")
-        expect(departures.taken()).toBe(true)
+        expect(departures.taken(new Event("beforeunload"))).toBe(true)
         departures.start()
         yield* TestClock.adjust("1 second")
-        expect(departures.taken()).toBe(false)
+        expect(departures.taken(new Event("beforeunload"))).toBe(false)
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ))
