@@ -12,6 +12,24 @@ import { RouteId } from "./Ids"
  * payload is `unknown`, since no schema of the router's can know the app's.
  */
 
+// The status a declared error answers with, typed where Effect's HttpApi types it.
+// Declared here, with the errors every app's types load, so the key is typed without
+// importing effect/http-api; read by ./ErrorStatus.
+declare module "effect/Schema" {
+  namespace Annotations {
+    interface Augment {
+      /**
+       * The HTTP status a value of this schema answers with. On a declared error
+       * (a query's, a route's or a form action's `error`), Adeptus answers the
+       * document, the query endpoint and the action with it; it must be an integer
+       * from 400 to 599. Without it, a declared error answers 422. The same key
+       * Effect's `HttpApiSchema.status` sets.
+       */
+      readonly httpApiStatus?: number | undefined
+    }
+  }
+}
+
 /** No route matches the address. Only seen on the first load: a link to an
  * unknown address is left to the browser, which loads it as a document.
  *
@@ -641,8 +659,11 @@ export class InvalidDeclaration
   extends /*#__PURE__*/ Schema.TaggedError<InvalidDeclaration>()("InvalidDeclaration", {
     /** What was declared: the API that refused it. */
     api: /*#__PURE__*/ Schema.Literals([
+      "Route.define",
       "Route.tree",
       "App.layout",
+      "Query.define",
+      "Query.Service",
       "Query.endpoint",
       "FormAction.define",
       "ServerActions.bind",
@@ -668,6 +689,7 @@ export class InvalidDeclaration
       "contract-mismatch",
       "duplicate-binding",
       "not-a-service",
+      "invalid-error-status",
     ]),
     /** What it is about: a path, an intent, a route's id. */
     subject: Schema.String,
@@ -692,6 +714,8 @@ export class InvalidDeclaration
       "duplicate-binding": "has more than one binding",
       "not-a-service":
         "is not an endpoint of a Query.Service, so the browser has no layer to read it with. Export only Query.Service endpoints as queries",
+      "invalid-error-status":
+        "annotates an error with an httpApiStatus that is not an integer from 400 to 599. A declared error answers with a client or server error status",
     }[this.reason]
     return `${this.api}: ${this.subject} ${said}.`
   }

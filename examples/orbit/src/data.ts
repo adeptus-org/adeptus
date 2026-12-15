@@ -53,6 +53,8 @@ const packet = {
 export class Attitude extends Query.Service<Attitude>()("orbit/attitude", { ...packet, staleTime: "1 minute" }) {}
 export class Thermal extends Query.Service<Thermal>()("orbit/thermal", {
   ...packet,
+  // A disconnected temperature sensor answers its endpoint with 503.
+  error: OrbitError.annotate({ httpApiStatus: 503 }),
   freshness: "http",
   whenStale: "wait",
 }) {}

@@ -1,17 +1,17 @@
-import { Boolean as Bool, Clock, Effect, Option, Schema } from "effect"
+import { Boolean as Bool, Clock, Effect, Schema } from "effect"
 import { Hex } from "effect/encoding"
 import { HttpServerResponse } from "effect/http"
 import { remainingAt, type CacheRead } from "../../core/cache/CacheContract"
 import { lifetimeHeader, lifetimeJson } from "../../core/query/RemoteLifetime"
 import { IfNoneMatch, listed } from "../HeaderLists"
-import { errorStatus } from "./ErrorStatus"
 
 const json = { "content-type": "application/json; charset=utf-8", vary: "Cookie, Authorization" }
 const noStore = { ...json, "cache-control": "private, no-store" }
 const encodeLifetime = /*#__PURE__*/ Schema.encodeEffect(lifetimeJson)
 
-export const queryFailure = (body: string, status: number | undefined) =>
-  HttpServerResponse.text(body, { headers: noStore, status: Option.getOrElse(errorStatus(status), () => 422) })
+/** A declared error, with the status its schema says (`declaredStatus`). */
+export const queryFailure = (body: string, status: number) =>
+  HttpServerResponse.text(body, { headers: noStore, status })
 
 // A validator describes this JSON representation, independently of upstream validators.
 const validator = (body: string) =>

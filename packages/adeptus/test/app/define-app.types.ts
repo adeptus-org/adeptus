@@ -72,17 +72,13 @@ class Activity extends Query.Service<Activity>()("test/Activity", {
   error: Schema.String,
 }) {}
 
-// Status, screens and head may appear before resources. The ready view and
+// Screens and head may appear before resources. The ready view and
 // the app's request layer must still infer the named query and its services.
 const city = Page.define({
   path: "/city/:id",
   params: { id: Schema.NumberFromString },
   search: { lang: Schema.String },
   query: ({ params }) => Route.query(City, { id: params.id }),
-  errorStatus: (error) => {
-    expectTypeOf(error).toEqualTypeOf<string>()
-    return error === "missing" ? 404 : undefined
-  },
   screens: {
     loading: (props, ui) => {
       expectTypeOf(props.params.id).toEqualTypeOf<number>()

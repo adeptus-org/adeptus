@@ -1,4 +1,4 @@
-import { Match, Schema } from "effect"
+import { Schema } from "effect"
 
 export const TempUnit = Schema.Literals(["C", "F"])
 export type TempUnit = typeof TempUnit.Type
@@ -140,14 +140,17 @@ export class WeatherError extends Schema.TaggedError<WeatherError>()("WeatherErr
   kind: Schema.Literals(["not-found", "upstream", "timeout"]),
 }) {}
 
-/** The HTTP status a failed read answers with, for a page or a data endpoint. */
-export const weatherStatus = ({ kind }: WeatherError) =>
-  Match.value(kind).pipe(
-    Match.when("not-found", () => 404),
-    Match.when("timeout", () => 504),
-    Match.when("upstream", () => 502),
-    Match.exhaustive,
-  )
+const answering = (kind: WeatherError["kind"], status: number) =>
+  WeatherError.check(Schema.makeFilter((error) => error.kind === kind)).annotate({ httpApiStatus: status })
+
+/** A failed read, as the queries declare it: one member for each HTTP status it answers
+ * with, for a page and a data endpoint alike. An unknown city is a 404, a timeout a
+ * 504, and Open-Meteo failing a 502. */
+export const WeatherFailure = Schema.Union([
+  answering("not-found", 404),
+  answering("timeout", 504),
+  WeatherError.annotate({ httpApiStatus: 502 }),
+])
 
 export const HourlyPoint = Schema.Struct({
   hourIndex: Schema.Number,

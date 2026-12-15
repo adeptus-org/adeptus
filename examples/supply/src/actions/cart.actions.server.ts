@@ -18,7 +18,6 @@ const cartAction = (intent: "add" | "update", method: "POST" | "PATCH") =>
       }),
     {
       nativeRedirect: "/cart",
-      errorStatus: (error) => error.status,
       fields: ["slug", "variantId", "quantity", "lineId", "sendOn"],
     },
   )

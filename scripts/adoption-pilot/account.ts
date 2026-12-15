@@ -19,7 +19,8 @@ export const browserReads = MyProfile.toLayer(profileRead.fetch)
 export const rename = FormAction.define({
   input: Schema.Struct({ name: Schema.Trim.check(Schema.isNonEmpty()) }),
   success: Profile,
-  error: Schema.String,
+  // A read-only account's rename is refused with 403.
+  error: Schema.String.annotate({ httpApiStatus: 403 }),
 })
 export const profile = Route.define({
   id: "profile",

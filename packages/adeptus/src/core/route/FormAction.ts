@@ -2,6 +2,7 @@ import { Context, Effect, Option, Predicate, Schema, SchemaTransformation } from
 import { constVoid } from "effect/Function"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
+import { checkErrorStatus } from "../ErrorStatus"
 import { holdsRedacted } from "../redacted"
 import { contractOf } from "./Route"
 import type { ActionFields, BuiltAction, FormContract } from "./Route"
@@ -98,8 +99,9 @@ const replyBody = /*#__PURE__*/ Schema.fromJsonString(
  * A form's contract, shared by the browser and the server: the `input` its fields
  * decode to, and the `success` and `error` it answers with. Only the server binds the
  * operation that writes (`ServerActions.bind`); the browser posts the form and decodes
- * the answer. Throws `InvalidDeclaration` when the success or error codec holds a
- * `Redacted` value.
+ * the answer. A refused submission answers with the `httpApiStatus` annotation of its
+ * `error` (400 to 599), or 422 without one. Throws `InvalidDeclaration` when the
+ * success or error codec holds a `Redacted` value, or the error a status outside 400 to 599.
  *
  * @example
  * ```ts
@@ -128,6 +130,7 @@ export const define = <I extends Schema.Codec<unknown, ActionFields>, A extends 
       reason: "redacted-schema",
       subject: "the success or error codec",
     })
+  checkErrorStatus(spec.error, "FormAction.define", "the error codec")
   const form: Definition<I, A, E> = {
     ...spec,
     [contractOf]: spec,

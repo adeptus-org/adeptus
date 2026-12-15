@@ -13,16 +13,11 @@ import {
 import { detailView, tradesBranches } from "./detail.view"
 import { LiveFeed } from "./live"
 import { liveView } from "./live.view"
-import { MarketDetails, MarketError, MarketId } from "./market"
+import { MarketDetails, MarketFailure, MarketId, type MarketError } from "./market"
 import { errorView, loadingView, notFoundView } from "./ui"
 
 /** The reads the browser makes once the first screen is on display. */
 export const queries = [marketListEndpoint, marketDetailEndpoint, marketTradesEndpoint]
-
-/** A market's own failure says its status: not found and too many requests as they
- * are, a timeout 504, anything else 502. */
-export const marketStatus = (error: MarketError) =>
-  error.status === 404 || error.status === 429 ? error.status : error.kind === "timeout" ? 504 : 502
 
 const title = (heading: string) => ({ title: `${heading} · Adeptus` })
 
@@ -31,7 +26,7 @@ const title = (heading: string) => ({ title: `${heading} · Adeptus` })
 export const refresh = FormAction.define({
   input: Schema.Struct({}),
   success: MarketDetails,
-  error: MarketError,
+  error: MarketFailure,
 })
 
 export const catalog = Page.define({
@@ -41,7 +36,6 @@ export const catalog = Page.define({
   query: () => Route.query(MarketList, {}),
   persist: true,
   commit: "immediate",
-  errorStatus: marketStatus,
   head: () => title("USD markets"),
   view: (page, ui): Page.TemplateRoot =>
     catalogView(ui, page.data, page.search.q ?? "", {
@@ -99,7 +93,6 @@ export const detail = Page.define({
       invalidates: ({ params }) => [Route.query(MarketDetail, params), Route.query(MarketTrades, params)],
     }),
   }),
-  errorStatus: marketStatus,
   // Typed by what it reads: inferring it from the page would hide the callback actions' data.
   head: (page: { readonly data: MarketDetails }) => title(page.data.market.id),
   view: (page, ui): Page.TemplateRoot<RouterStatus> =>

@@ -13,8 +13,6 @@ const write = (change: (user: string) => { changes: number | bigint }) =>
       : Effect.fail("Denied"),
   )
 
-const forbidden = { errorStatus: () => 403 }
-
 export default ServerActions.forPage(
   notes,
   {
@@ -23,8 +21,7 @@ export default ServerActions.forPage(
     remove: ({ input }) => write((user) => drop.run(user, input.id)),
   },
   {
-    create: { ...forbidden, fields: ["title"] },
-    edit: forbidden,
-    remove: { ...forbidden, redirect: "/account/notes?deleted=1" },
+    create: { fields: ["title"] },
+    remove: { redirect: "/account/notes?deleted=1" },
   },
 )

@@ -23,6 +23,7 @@ import {
 } from "effect"
 import { Scope } from "effect"
 import { constTrue } from "effect/Function"
+import { checkErrorStatus } from "../ErrorStatus"
 import { entryKey, keyOf, tagOf } from "./Key"
 import { fresh, fromLayer, fromReader, inFetchSpan, readEntry, type ReadOwner } from "./Read"
 export { QueryTag, tag } from "./Tag"
@@ -80,6 +81,8 @@ export type { Endpoint } from "./QueryEndpoint"
 interface Options<Args, Success extends NoServices, Error> {
   readonly args?: Args
   readonly success: Success
+  /** What a read fails with. Its `httpApiStatus` annotation (400 to 599) is the HTTP
+   * status of a document or query endpoint that meets it; without one, 422. */
   readonly error?: Error
   readonly staleTime?: Duration.Input
   readonly freshness?: FreshnessMode
@@ -99,9 +102,12 @@ const definitionOf = <
   Success extends NoServices,
   Error extends NoServices,
 >(
+  api: "Query.define" | "Query.Service",
   name: string,
   options: Options<Args, Success, Error>,
 ): Definition<ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
+  const error = options.error ?? Schema.Never
+  checkErrorStatus(error, api, name)
   const args = argumentCodec(options.args)
   // A time of its own makes it a source that is not HTTP, unless it says otherwise.
   const staleTime = Option.fromNullishOr(options.staleTime)
@@ -110,7 +116,7 @@ const definitionOf = <
     name,
     args,
     success: options.success,
-    error: options.error ?? Schema.Never,
+    error,
     staleMillis: Option.match(staleTime, { onNone: () => 0, onSome: (time) => Duration.toMillis(time) }),
     freshness:
       options.freshness ??
@@ -206,7 +212,7 @@ export const define = <
   },
 ): Defined<Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"], R> => ({
   name,
-  ...operations(definitionOf(name, options), Effect.succeed(options.fetch), fromReader),
+  ...operations(definitionOf("Query.define", name, options), Effect.succeed(options.fetch), fromReader),
 })
 
 /**
@@ -252,7 +258,7 @@ export const Service =
     name: Name,
     options: Options<Args, Success, Error>,
   ): Query<Self, Name, ArgsSchema<Args>["Type"], Success["Type"], Error["Type"]> => {
-    const definition = definitionOf(name, options)
+    const definition = definitionOf("Query.Service", name, options)
     type ArgsType = ArgsSchema<Args>["Type"]
     type Bound = Fetcher<ArgsType, Success["Type"], Error["Type"], Cache | Loads | Scope.Scope>
     const Base = Context.Service<Self, Bound>()(name)

@@ -6,15 +6,17 @@ export class Identity extends PublicConfig.Service<Identity>()("notes/Identity",
 export const client = { session: Layer.unwrap(Effect.map(PublicConfig.read(Identity), Session.fixed)) }
 
 export const Notes = Schema.Array(Schema.Struct({ id: Schema.Int, title: Schema.String }))
+// A read without an account is a 401, for the page and the data endpoint alike.
 export class MyNotes extends Query.Service<MyNotes>()("notes/List", {
   success: Notes,
-  error: Schema.String,
+  error: Schema.Union([Schema.Literal("Sign in").annotate({ httpApiStatus: 401 }), Schema.String]),
 }) {}
 export const queries = [Query.endpoint(MyNotes, { path: "/reads/notes", onTransportError: () => "Unavailable" })]
 
 const title = Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" }))
 const id = Schema.NumberFromString.check(Schema.isInt())
-const result = { success: Schema.Boolean, error: Schema.String }
+// A write the account may not make is refused with 403.
+const result = { success: Schema.Boolean, error: Schema.String.annotate({ httpApiStatus: 403 }) }
 const create = FormAction.define({ ...result, input: Schema.Struct({ title }) })
 
 // The new title follows its own form: a refused title is marked and says why, also on

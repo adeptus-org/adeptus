@@ -40,3 +40,16 @@ export class MarketError extends Schema.TaggedError<MarketError>()("MarketError"
 }) {}
 export const failure = (kind: MarketError["kind"], message: string, status: number | null = null) =>
   new MarketError({ kind, status, message })
+
+const answering = (status: number, holds: (error: MarketError) => boolean) =>
+  MarketError.check(Schema.makeFilter(holds)).annotate({ httpApiStatus: status })
+
+/** A market's failure, as its reads and its action declare it: one member for each
+ * HTTP status it answers with. Coinbase's not found and too many requests as they are,
+ * a timeout 504, anything else 502. */
+export const MarketFailure = Schema.Union([
+  answering(404, (error) => error.status === 404),
+  answering(429, (error) => error.status === 429),
+  answering(504, (error) => error.kind === "timeout"),
+  MarketError.annotate({ httpApiStatus: 502 }),
+])

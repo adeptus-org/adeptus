@@ -7,7 +7,7 @@ import { App, Page } from "../../src/web"
 const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.NonEmptyString }),
   success: Schema.String,
-  error: Schema.Literal("taken"),
+  error: Schema.Literal("taken").annotate({ httpApiStatus: 409 }),
 })
 const remove = FormAction.define({
   input: Schema.Struct({ revision: Schema.NumberFromString }),
@@ -34,7 +34,7 @@ const post = (intent: string, fields: Record<string, string>, headers: Record<st
   })
 const writers = { rename: () => Effect.succeed("Saved"), remove: () => Effect.succeed(true) }
 
-it("uses each form's input, output, error options and services for native and enhanced POSTs", async () => {
+it("uses each form's input, output, error status, options and services for native and enhanced POSTs", async () => {
   class Allowed extends Context.Service<Allowed, boolean>()("groups/Allowed") {}
   class Prefix extends Context.Service<Prefix, string>()("groups/Prefix") {}
   const calls = vi.fn()
@@ -56,13 +56,7 @@ it("uses each form's input, output, error options and services for native and en
       },
     },
     {
-      rename: {
-        errorStatus: (error) => {
-          expectTypeOf(error).toEqualTypeOf<"taken">()
-          return 409
-        },
-        fields: ["title"],
-      },
+      rename: { fields: ["title"] },
       remove: { redirect: "/books" },
     },
   )
@@ -130,7 +124,7 @@ it("gets the writers from each request's Layer after the guard, releasing them o
     view: (_, ui) => ui.el("p", {}),
   })
   const site = App.define({ pages: [restricted] })
-  const { Key, bindings } = ServerActions.service(restricted, { rename: { errorStatus: () => 409 } })
+  const { Key, bindings } = ServerActions.service(restricted)
   const entry = createServerEntry(site, {
     actions: bindings,
     requestLayer: (req) =>

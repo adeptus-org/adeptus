@@ -43,8 +43,6 @@ export type RoutesOptions<Routes extends AnyRoute, CE, CR, B extends Bindings, Q
   readonly requestLayer: (request: Request) => Layer.Layer<Out, E, In>
   /** Query contracts served at their exact paths. */
   readonly queries?: ReadonlyArray<Bindable<QE, QR>>
-  /** HTTP status for a declared query error. Defaults to 422. */
-  readonly queryStatus?: (error: NoInfer<QE>) => number
   /** Who may read each of `queries`: a typed failure is a 403. */
   readonly authorizeQuery?: Authorize<QA>
 }
@@ -87,7 +85,7 @@ export const appHandlers = <
   for (const endpoint of options.queries ?? []) {
     if (reads.has(endpoint.path))
       throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: endpoint.path })
-    const read = endpoint[bindQuery]((source) => queryHandler(source, options.queryStatus, options.authorizeQuery))
+    const read = endpoint[bindQuery]((source) => queryHandler(source, options.authorizeQuery))
     reads.set(endpoint.path, (request) => handlers.direct(request, read(request)))
     paths.push(endpoint.path)
   }

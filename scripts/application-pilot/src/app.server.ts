@@ -22,5 +22,4 @@ export const services = (request: Request) => {
 
 export const options = {
   config: (request: Request) => Identity.encode(account(request)),
-  queryStatus: () => 401,
 }

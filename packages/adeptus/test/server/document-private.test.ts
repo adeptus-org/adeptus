@@ -53,8 +53,8 @@ it.each([
   ["open", 200],
   ["redirect", 302],
   ["refused", 403],
-  ["failed load", 500],
-  ["failed response", 500],
+  ["failed load", 422],
+  ["failed response", 422],
 ] as const)("keeps the request's read policy through a %s outcome", async (outcome, status) => {
   const observed = Query.define("document/observed", {
     success: Schema.Number,

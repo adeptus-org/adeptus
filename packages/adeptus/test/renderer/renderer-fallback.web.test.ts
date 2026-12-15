@@ -67,7 +67,7 @@ it.each([
   ["/", 200, "Welcome"],
   ["/slow", 200, "Loading…"],
   ["/missing", 404, "Page not found"],
-  ["/fail", 500, "This page could not be opened"],
+  ["/fail", 422, "This page could not be opened"],
 ] as const)("renders %s on the server and the client with an independent renderer", async (path, status, message) => {
   expectTypeOf<ViewRenderError>().toEqualTypeOf<ViewRenderFailed>()
   const url = "https://app.test" + path
@@ -102,7 +102,7 @@ it("keeps a loader's error message out of the router's error screen", async () =
   // The query's error schema ships the error to the browser on purpose: that is the
   // app's choice. The screen the router draws must still not print it.
   const screen = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("main")
-  expect(response.status).toBe(500)
+  expect(response.status).toBe(422)
   expect(screen?.textContent).toContain("This page could not be opened")
   expect(screen?.textContent).not.toContain("sk_live_SECRET")
   const root = document.createElement("main")
