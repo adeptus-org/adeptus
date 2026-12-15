@@ -86,12 +86,32 @@ async function exercise(project, template, mode) {
 
 // The starter registers this endpoint in .mcp.json. The open tab must answer through it.
 async function checkMcp(page, origin) {
-  const call = async (name, args = {}) => {
+  // A Streamable HTTP MCP session: initialize once, then call tools within it.
+  let session
+  let id = 0
+  const mcp = async (message) => {
     const response = await page.request.post(origin + "/__adeptus/mcp", {
-      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(session !== undefined && { "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" }),
+      },
+      data: message,
     })
-    assert.equal(response.status(), 200)
-    const { result } = await response.json()
+    assert.ok(response.ok(), "The DevTools MCP answered " + response.status())
+    session ??= response.headers()["mcp-session-id"]
+    const text = await response.text()
+    if (text === "") return undefined
+    if (!response.headers()["content-type"]?.includes("text/event-stream")) return JSON.parse(text)
+    return JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6))
+  }
+  await mcp({
+    jsonrpc: "2.0", id: ++id, method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "qa-starters", version: "1" } },
+  })
+  await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })
+  const call = async (name, args = {}) => {
+    const { result } = await mcp({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } })
     return JSON.parse(result.content[0].text)
   }
   for (let attempt = 0; (await call("list_tabs")).tabs.length === 0; attempt++) {
@@ -203,11 +223,19 @@ async function verifyFetch(project) {
   assert.notEqual(fetchConfig, source)
   await writeFile(config, fetchConfig)
   npm(project, "run", "build")
-  const host = await import(pathToFileURL(join(project, "dist/server/fetch.mjs")))
-  const response = await host.fetch(new Request("https://example.org" + deep))
-  assert.equal(response.status, 200)
-  assert.match(await response.text(), /<h1[^>]*>Notes for Calima<\/h1>/)
-  assert.equal((await host.fetch(new Request("https://example.org/", { method: "HEAD" }))).body, null)
+  // In a process of its own, as a Worker or another host loads it: this one already
+  // loaded (and the closed preview disposed) the server entry at the same URL.
+  const answered = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    const host = await import(${JSON.stringify(pathToFileURL(join(project, "dist/server/fetch.mjs")).href)})
+    const page = await host.fetch(new Request(${JSON.stringify("https://example.org" + deep)}))
+    const head = await host.fetch(new Request("https://example.org/", { method: "HEAD" }))
+    console.log(JSON.stringify({ status: page.status, html: await page.text(), headBody: head.body !== null }))
+    process.exit(0)
+  `], { cwd: project, encoding: "utf8" })
+  const { status, html, headBody } = JSON.parse(answered.trim().split("\n").at(-1))
+  assert.equal(status, 200)
+  assert.match(html, /<h1[^>]*>Notes for Calima<\/h1>/)
+  assert.equal(headBody, false)
 }
 
 async function verifyWorkerActions(project) {
