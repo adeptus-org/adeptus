@@ -1,3 +1,11 @@
+/**
+ * The one interpreter of `BridgeCommand`: what a router and the tab's own tools do for
+ * each command, whichever surface sent it.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
+
 import { Effect, Match, Option, Schema } from "effect"
 import type { Inspector } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
@@ -5,7 +13,12 @@ import type { BridgeCommand } from "./BridgeProtocol"
 type RouterHandle = Inspector.RouterHandle
 type RegionOverrideMode = Inspector.RegionOverrideMode
 
-/** A command the tab it reached cannot carry out. */
+/**
+ * A command the tab it reached cannot carry out.
+ *
+ * @since 0.2.0
+ * @category Errors
+ */
 export class UnsupportedCommand extends Schema.TaggedError<UnsupportedCommand>()("UnsupportedCommand", {
   command: Schema.String,
 }) {
@@ -14,13 +27,23 @@ export class UnsupportedCommand extends Schema.TaggedError<UnsupportedCommand>()
   }
 }
 
+/**
+ * Fails with `UnsupportedCommand` for the command with this tag.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export const unsupported = (command: BridgeCommand["_tag"]) => Effect.fail(new UnsupportedCommand({ command }))
 
 type Run = Effect.Effect<void, UnsupportedCommand>
 
 /** What a tab does beside its router: showing the past, the inspection tools on the
  * page, and live edits of what it drew. Every command has one, the same whether the
- * docked panel, a pop-out window or an agent through the dev server sent it. */
+ * docked panel, a pop-out window or an agent through the dev server sent it.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export interface TabTools {
   readonly travel: (seq: number) => Run
   readonly resume: Run
@@ -38,7 +61,12 @@ export interface TabTools {
   readonly overrideScreenState: (handleId: string, mode: RegionOverrideMode) => Run
 }
 
-/** A tab with none of the tools: each of their commands is refused. */
+/**
+ * A tab with none of the tools: each of their commands is refused.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export const noTools: TabTools = {
   travel: () => unsupported("Travel"),
   resume: unsupported("Resume"),
@@ -65,7 +93,15 @@ const chaosOf = (handle: RouterHandle, command: BridgeCommand["_tag"], use: (cha
 
 /** Carries out a command on a router and the tab's tools: the one interpreter of
  * `BridgeCommand`. `RequestSnapshot` does nothing here: whoever runs a command
- * publishes the snapshot it leaves. */
+ * publishes the snapshot it leaves.
+ *
+ * Fails with `UnsupportedCommand` when the router or the tools do not offer the
+ * operation, such as `Back` on a handle without `back`, or a chaos command on a handle
+ * without `chaos`.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export const interpret = (handle: RouterHandle, tools: TabTools) => (command: BridgeCommand): Run =>
   Match.valueTags(command, {
     Invalidate: ({ keys }) => handle.invalidate(keys),
@@ -95,7 +131,14 @@ export const interpret = (handle: RouterHandle, tools: TabTools) => (command: Br
     OverrideScreenState: ({ handleId, mode }) => tools.overrideScreenState(handleId, mode),
   })
 
-/** Runs a command, telling the developer when the tab refused it. */
+/**
+ * Runs a command, telling the developer when the tab refused it.
+ *
+ * A refusal is logged as a warning instead of failing.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export const run = (handle: RouterHandle, tools: TabTools) => (command: BridgeCommand): Effect.Effect<void> =>
   interpret(handle, tools)(command).pipe(
     Effect.catchTag("UnsupportedCommand", (refused) => Effect.logWarning(refused.message)),

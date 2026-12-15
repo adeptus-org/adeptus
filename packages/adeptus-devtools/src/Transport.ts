@@ -1,3 +1,11 @@
+/**
+ * Observers of an app's SSE and WebSocket channels: their attempts, openings, messages,
+ * gaps and closes, recorded in the journal as `TransportRecorded`.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Boolean as Bool, Clock, Context, Effect, FiberHandle, Layer, MutableRef, Option, Record, Ref, Schema, type Scope } from "effect"
 import { constVoid } from "effect/Function"
 import { Journal } from "@adeptus/core"
@@ -16,6 +24,16 @@ const counters = Effect.all({ scope: counter, channel: counter })
 const Session = Context.Reference<Option.Option<Effect.Success<typeof counters>>>("adeptus/devtools/TransportSession", {
   defaultValue: Option.none,
 })
+/**
+ * The counters of one recording session: the ids `observe` gives to each mount and
+ * channel. Without it, `observe` returns inert observers.
+ *
+ * The DevTools and headless layers include it. Provide it once around a standalone
+ * journal's recording.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const layer = Layer.effect(Session, Effect.map(counters, Option.some))
 
 const State = Schema.TaggedUnion({
@@ -105,8 +123,29 @@ const attach = Effect.fnUntraced(function*(channel: Channel, journal: Journal.Ro
   } satisfies Observer
 })
 
-/** Call once per mount with its channels. Their attempts are independent,
- * their lifetime belongs to the calling scope. No global listeners. */
+/**
+ * Call once per mount with its channels. Their attempts are independent,
+ * their lifetime belongs to the calling scope. No global listeners.
+ *
+ * Returns one observer per channel. They are inert without `layer` or when the journal
+ * is disabled. Closing the scope flushes pending counts and ignores later calls.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ * @example
+ * ```ts
+ * import { Transport } from "@adeptus/devtools"
+ * import { Effect } from "effect"
+ *
+ * const watch = Effect.gen(function* () {
+ *   const { feed } = yield* Transport.observe("dashboard", { feed: "sse" })
+ *   feed.connecting()
+ *   feed.open()
+ *   feed.sequenced({ sequence: 41 })
+ *   feed.closed()
+ * })
+ * ```
+ */
 export const observe = <K extends string>(
   route: Sample["route"],
   channels: Readonly<Record<K, Sample["transport"]>>,

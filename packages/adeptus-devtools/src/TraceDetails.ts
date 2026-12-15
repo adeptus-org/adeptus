@@ -1,11 +1,23 @@
 import { Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
 import type { Journal } from "@adeptus/core"
 
+/**
+ * What a row or span of the timeline is about, which picks its color and lane.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const Kind = Schema.Literals([
   "navigation", "load", "action", "cache", "guard", "optimistic", "hydration", "dom", "scope", "router", "transport",
 ])
 export type Kind = typeof Kind.Type
 
+/**
+ * How a row or span reads at a glance: as usual, good, bad or muted.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const Tone = Schema.Literals(["neutral", "good", "bad", "muted"])
 export type Tone = typeof Tone.Type
 
@@ -116,7 +128,15 @@ type DrawCounted = "plan" | "cause" | "patches" | "mutations" | "listenerChanges
 /** What a draw said of itself, or a sum of draws: a counter only some of them said is unknown. */
 type DrawCounts = { readonly [K in DrawCounted]?: typeof Journal.RenderPhaseRecorded.Type[K] | undefined }
 
-/** Preserve the distinction between zero and an absent measurement. */
+/**
+ * The words that describe a redraw: its plan and cause, then its counts of elements
+ * visited, mutations, listener and ref changes.
+ *
+ * Preserve the distinction between zero and an absent measurement.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const drawDetails = (event: DrawCounts): ReadonlyArray<string> => [
   event.plan,
   event.cause,
