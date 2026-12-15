@@ -1,3 +1,12 @@
+/**
+ * The web's renderer (the core's `Renderer` port): each screen drawn in a View
+ * Transition with the motions of the routes it leaves and reaches, and the focus moved
+ * to the new page.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
+
 import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"

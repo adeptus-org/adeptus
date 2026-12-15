@@ -1,3 +1,12 @@
+/**
+ * The router's own screens (not found, error, loading), and the app's in their place
+ * when it gives its own (`ScreensOf`): what the outlet falls back on for what no route
+ * draws.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
+
 import { Option } from "effect"
 import type { RouteNotFound } from "../core/errors"
 import { errorView, loadingView, notFound } from "./FallbackRenderer"
