@@ -22,8 +22,8 @@ test-results/
 /packages/adeptus/mutants.out/
 /packages/adeptus/mutants.out-rest/
 
-/examples/docs/public/downloads/
-/examples/docs/src/generated/
+/website/public/downloads/
+/website/src/generated/
 
 # Skills a local agent environment writes at the root; the packages ship their own under packages/*/skills.
 /skills/

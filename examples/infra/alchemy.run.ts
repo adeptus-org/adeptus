@@ -36,7 +36,7 @@ export default Alchemy.Stack(
       compatibility,
       ...(demoDomain !== undefined && { domain: { name: demoDomain, redirects: [`www.${demoDomain}`] } }),
       assets: {
-        directory: "../docs/dist",
+        directory: "../../website/dist",
         htmlHandling: "drop-trailing-slash",
         notFoundHandling: "404-page",
       },

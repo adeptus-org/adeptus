@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
 import { runnerImport } from "vite-plus"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const docs = join(root, "examples/docs")
+const docs = join(root, "website")
 const { module } = await runnerImport(join(docs, "src/articles.ts"), {
   configFile: false,
   root: docs,

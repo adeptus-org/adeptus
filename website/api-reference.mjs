@@ -23,7 +23,7 @@ import { API, SignatureKind, SymbolFlags } from "typescript/unstable/sync"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const output = join(root, "src/generated/api")
-const baselineFile = join(root, "../../scripts/api-docs-baseline.json")
+const baselineFile = join(root, "../scripts/api-docs-baseline.json")
 const require = createRequire(join(root, "package.json"))
 const [mode = "write"] = process.argv.slice(2).map((flag) => flag.replace(/^--/, ""))
 if (!["write", "check", "write-baseline"].includes(mode)) {

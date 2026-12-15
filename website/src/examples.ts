@@ -65,7 +65,7 @@ npm run dev:orbit:csr`,
       id: "docs",
       subsection: true,
       title: "Documentation · prerender a site",
-      body: "Build this very site and open `http://localhost:4178/docs/quick-start` with JavaScript disabled: every guide is a standalone HTML page. Trace how a slug flows through `examples/docs/src/paths.ts`, `src/view.ts`, and `prerender.mjs`, then turn JavaScript back on to use section search and client navigation.",
+      body: "Build this very site and open `http://localhost:4178/docs/quick-start` with JavaScript disabled: every guide is a standalone HTML page. Trace how a slug flows through `website/src/paths.ts`, `src/view.ts`, and `prerender.mjs`, then turn JavaScript back on to use section search and client navigation.",
       file: "Terminal",
       code: `npm run build:docs
 npm run preview:docs`,
