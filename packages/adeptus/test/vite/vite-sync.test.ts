@@ -59,6 +59,8 @@ it("emits sorted static imports without executing modules, catches stale files a
   expect(existsSync(entry)).toBe(false)
 })
 
+// tsc, or a Vite server, run in real time: a loaded machine stretches them, hence the
+// budgets of a minute.
 it("typechecks generated imports with the starter's tsconfig and detects an unmet service", () => {
   const { root, src } = fixture()
   const modules = fileURLToPath(new URL("../../../../node_modules", import.meta.url))
@@ -106,7 +108,7 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   `)
   const shared = check()
   expect(shared.status, shared.stdout + shared.stderr).toBe(0)
-})
+}, 60_000)
 
 it("typechecks the browser entry: a server-only service in a loader and a Query.define endpoint fail tsc", () => {
   const { root, src } = fixture()
@@ -145,7 +147,7 @@ it("typechecks the browser entry: a server-only service in a loader and a Query.
   const plain = check()
   expect(plain.status).not.toBe(0)
   expect(plain.stdout).toMatch(/client\.check\.ts.*Only Query\.Service endpoints/s)
-})
+}, 60_000)
 
 it("uses optional request services and keeps a custom entry in control", () => {
   const { root, src, entry, index } = fixture()
@@ -263,4 +265,4 @@ it("updates a running Vite server as action modules are added, moved and deleted
   } finally {
     await vite.close()
   }
-})
+}, 60_000)

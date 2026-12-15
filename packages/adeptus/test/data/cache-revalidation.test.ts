@@ -5,6 +5,7 @@ import { Query, Route, Router } from "../../src"
 import { Store, Freshness } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import * as Caches from "../../src/cache"
+import { eventually } from "../support/eventually"
 import { headless } from "../support/headless"
 
 const run = <A>(task: Effect.Effect<A, unknown, Scope.Scope | KeyValueStore.KeyValueStore | Persistence.Persistence>) =>
@@ -144,6 +145,11 @@ it("on a cold reload, a resource found only in durable storage is also revalidat
   const router = yield* Router.make({ routes: Route.tree([{ path: "/feed", route: page }]) }).pipe(
     Effect.provideService(Navigation.Navigation, memory.backend), Store.provide(cache),
     Effect.provide(yield* Layer.build(Layer.mergeAll(Feed.layer, Detail.layer))))
+  // Both answers arrived, and a request too many had the time to show.
+  yield* eventually(() => {
+    const { screen } = router.snapshot()
+    return screen._tag === "Ready" && screen.resources.detail?._tag === "Ready"
+  })
   yield* Effect.sleep("20 millis")
   const screen = router.snapshot().screen
   expect(mainRequests).toBe(1)

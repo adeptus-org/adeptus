@@ -170,7 +170,8 @@ const serve = (href: string) => {
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)), Effect.provide(TestClock.layer())))
 }
 
-describe("a value read from another: when it starts", () => {
+// A ticker drives the TestClock a millisecond at a time: CPU work a loaded machine stretches.
+describe("a value read from another: when it starts", { timeout: 30_000 }, () => {
   it("(1) a resource of the page starts as soon as the page's data is here, not when the screen commits", async () => {
     const { committed, log, owner } = await navigateTo("/p/1")
     console.log("client (1)", { committed, log })
