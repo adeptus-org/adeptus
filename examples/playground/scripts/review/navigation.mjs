@@ -16,14 +16,26 @@ before(async () => {
     name:'navigation-review-public-api',enforce:'pre',
     transform(code,id) {
       if (!id.endsWith('/src/playground/panel.ts')) return
-      return code.replace('const router = yield* AppRouter', `const router = yield* AppRouter
+      // A renderer gives back what its drawing failed with (a Result): the page's
+      // drawer below is plain code that throws, as a broken view would.
+      return 'import { Exit as ProbeExit, Result as ProbeResult, Scope as ProbeScope } from "effect"\n' + code.replace('const router = yield* AppRouter', `const router = yield* AppRouter
         window.navProbe = {
           state: () => router.snapshot(),
           subscribe: router.subscribe,
-          subscribeRenderer: router.subscribeRenderer,
+          subscribeRenderer: draw => router.subscribeRenderer(state => ProbeResult.try(() => draw(state))),
           run: url => Effect.runPromise(router.navigate(url).pipe(Effect.match({
-             onFailure: e => ({ outcome: e._tag }), onSuccess: v => ({ outcome: v._tag, href: v.href })
-          })))
+             onFailure: e => ({ outcome: e._tag, reason: e.reason }), onSuccess: v => ({ outcome: v._tag, href: v.href })
+          }))),
+          // Refuses every navigation it is asked about, and says each, until let go.
+          block: () => {
+            const asked = window.blockAsked = []
+            const scope = Effect.runSync(ProbeScope.make())
+            Effect.runSync(ProbeScope.provide(router.block(attempt => {
+              asked.push(attempt._tag === 'Navigate' ? attempt.kind + ' ' + attempt.url.pathname : attempt._tag)
+              return true
+            }), scope))
+            return () => Effect.runFork(ProbeScope.close(scope, ProbeExit.void))
+          }
         }`)
     }
   }]})
@@ -352,4 +364,84 @@ test('changing session aborts a submitted form and clears its optimistic state',
     return { actions, runs, pending, href: screen.href }
   })
   assert.deepEqual(state, { actions: {}, runs: [], pending: null, href: A })
+})
+
+// A blocker keeps what it guards in every engine and commit mode: a pressed link,
+// router.navigate, Back and the tab closing (beforeunload) are asked, and refused.
+test('a blocker refuses a pressed link, router.navigate and Back, and lets them through once let go', async t => {
+  const p = await pageFor(t)
+  await waitReady(p)
+  assert.equal((await p.evaluate(A => navProbe.run(A), A)).outcome, 'Committed')
+  await waitReady(p)
+  await p.evaluate(() => {
+    window.unblock = navProbe.block()
+    const link = document.createElement('a')
+    link.id = 'blocked-link'
+    link.href = '/activity'
+    link.textContent = 'Activity'
+    link.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;background:white'
+    document.body.append(link)
+  })
+  // The reader's own press: the browser puts no prompt of its own in front of it, even
+  // one (WebKit) that asks beforeunload before its navigate event. Playwright's click
+  // would otherwise wait for a navigation WebKit reports as started.
+  const dialogs = []
+  p.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.dismiss() })
+  await p.click('#blocked-link', { noWaitAfter: true })
+  await pause(300)
+  assert.equal((await state(p)).path, A)
+  assert.deepEqual(dialogs, [])
+  const refused = await p.evaluate(() => navProbe.run('/activity'))
+  assert.deepEqual(refused, { outcome: 'NavigationAborted', reason: 'blocked' })
+  await p.evaluate(() => history.back())
+  await pause(300)
+  const kept = await state(p)
+  assert.equal(kept.path, A, JSON.stringify(kept))
+  assert.equal(kept.screen, A, JSON.stringify(kept))
+  // Asked by the link's navigation, by router.navigate itself, and by Back.
+  assert.deepEqual(await p.evaluate(() => window.blockAsked), ['push /activity', 'push /activity', 'traverse /'])
+  // Let go of, the same link is followed. (After a refused Back, WebKit's own history
+  // stands one entry back from the page it shows: its next Back skips an entry. The
+  // Navigation API it gives the page says nothing of it, so the router cannot mend it.)
+  await p.evaluate(() => window.unblock())
+  // From the page: WebKit's automation still counts the refused Back as under way, and
+  // Playwright's own click would wait for it.
+  await p.evaluate(() => document.querySelector('#blocked-link').click())
+  await p.waitForFunction(() => location.pathname === '/activity' && navProbe.state().screen.href === '/activity')
+  assert.deepEqual(dialogs, [])
+})
+
+test('Back goes through once a blocker that held it is let go', async t => {
+  const p = await pageFor(t)
+  await waitReady(p)
+  assert.equal((await p.evaluate(A => navProbe.run(A), A)).outcome, 'Committed')
+  await p.evaluate(() => { window.unblock = navProbe.block() })
+  await p.evaluate(() => window.unblock())
+  await p.evaluate(() => history.back())
+  await p.waitForFunction(() => location.pathname === '/' && navProbe.state().screen.href === '/')
+  assert.deepEqual(await p.evaluate(() => window.blockAsked), [])
+})
+
+test('a blocker asks the browser to confirm before the document is left, and only while it is held', async t => {
+  const p = await pageFor(t)
+  await waitReady(p)
+  const dialogs = []
+  p.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.dismiss() })
+  // The browser asks only on a page the reader touched: a spot that is no link.
+  await p.evaluate(() => {
+    const spot = document.createElement('div')
+    spot.id = 'touched'
+    spot.style.cssText = 'position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647'
+    document.body.append(spot)
+  })
+  await p.click('#touched')
+  await p.evaluate(() => { window.unblock = navProbe.block() })
+  // An address typed in the browser: no navigate event, the document is unloaded.
+  await p.goto(base + '/activity', { timeout: 3000 }).catch(() => {})
+  assert.deepEqual(dialogs, ['beforeunload'])
+  assert.deepEqual(await p.evaluate(() => [location.pathname, window.blockAsked]), ['/', ['Unload']])
+  await p.evaluate(() => window.unblock())
+  await p.goto(base + '/activity')
+  assert.deepEqual(dialogs, ['beforeunload'])
+  assert.equal(new URL(p.url()).pathname, '/activity')
 })
