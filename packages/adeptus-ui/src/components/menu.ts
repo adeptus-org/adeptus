@@ -1,3 +1,4 @@
+import { menuArrow, menuCheckable, menuContextTrigger, menuItemIcons } from "@ui-sdk/core/renderer"
 import { menu, type MenuOptions as SdkMenuOptions } from "@ui-sdk/core/menu"
 import type { menubar } from "@ui-sdk/core/menubar"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
@@ -22,13 +23,13 @@ const menuParts = createParts(menu, {
   "group-label": "div",
   separator: "hr",
   shortcut: "span",
-  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
-  "checkbox-item": "div",
-  "context-trigger": "div",
-  "item-icon": "span",
-  "item-indicator": { tag: "span", optional: true },
-  "radio-group": "div",
-  "radio-item": "div",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" }, feature: menuArrow },
+  "checkbox-item": { tag: "div", feature: menuCheckable },
+  "context-trigger": { tag: "div", feature: menuContextTrigger },
+  "item-icon": { tag: "span", feature: menuItemIcons },
+  "item-indicator": { tag: "span", optional: true, feature: menuCheckable },
+  "radio-group": { tag: "div", feature: menuCheckable },
+  "radio-item": { tag: "div", feature: menuCheckable },
 })
 
 /**

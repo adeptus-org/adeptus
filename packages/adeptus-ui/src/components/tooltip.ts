@@ -1,3 +1,4 @@
+import { tooltipArrow, tooltipShortcut } from "@ui-sdk/core/renderer"
 import { tooltip, type TooltipOptions as SdkTooltipOptions } from "@ui-sdk/core/tooltip"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
@@ -13,8 +14,8 @@ export type TooltipHandle = PrimitiveHandle<typeof tooltip>
 const parts = createParts(tooltip, {
   trigger: { tag: "button", defaultAttrs: { type: "button" } },
   content: { tag: "div", optional: true },
-  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
-  shortcut: "kbd",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" }, feature: tooltipArrow },
+  shortcut: { tag: "kbd", feature: tooltipShortcut },
 })
 
 /**

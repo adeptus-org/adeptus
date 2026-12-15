@@ -1,3 +1,4 @@
+import { selectArrow, selectClear, selectEmpty, selectItemIcons, selectItemIndicator, selectItemText, selectSearch, selectSelectAll, selectStatus } from "@ui-sdk/core/renderer"
 import { select, type SelectOptions as SdkSelectOptions } from "@ui-sdk/core/select"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
@@ -28,17 +29,17 @@ const selectParts = createParts(select, {
   "scroll-down-arrow": "div",
   "form-input": "input",
   "value-input": "input",
-  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" } },
-  clear: { tag: "button", defaultAttrs: { type: "button" } },
-  empty: { tag: "div", optional: true },
-  input: "input",
-  "item-icon": "span",
-  "item-indicator": { tag: "span", optional: true },
-  "item-text": "span",
-  list: "div",
-  "select-all": { tag: "div", optional: true },
-  status: { tag: "div", optional: true },
-  "value-icon": "span",
+  arrow: { tag: "span", optional: true, defaultAttrs: { "aria-hidden": "true" }, feature: selectArrow },
+  clear: { tag: "button", defaultAttrs: { type: "button" }, feature: selectClear },
+  empty: { tag: "div", optional: true, feature: selectEmpty },
+  input: { tag: "input", feature: selectSearch },
+  "item-icon": { tag: "span", feature: selectItemIcons },
+  "item-indicator": { tag: "span", optional: true, feature: selectItemIndicator },
+  "item-text": { tag: "span", feature: selectItemText },
+  list: { tag: "div", feature: selectSearch },
+  "select-all": { tag: "div", optional: true, feature: selectSelectAll },
+  status: { tag: "div", optional: true, feature: selectStatus },
+  "value-icon": { tag: "span", feature: selectItemIcons },
 })
 
 /**

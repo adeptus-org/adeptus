@@ -2,7 +2,7 @@ import type { OptionsOf, Primitive } from "@ui-sdk/core"
 import { keep, release, unwatched } from "@ui-sdk/core/renderer"
 import { Boolean as Bool, Effect, Exit, Option, Scope, SubscriptionRef } from "effect"
 import { constFalse, constVoid } from "effect/Function"
-import { adapt, type EffectCallbacks, makeRunner, type Runner, slotSchema } from "./callbacks"
+import { adapt, type EffectCallbacks, makeRunner, type Runner } from "./callbacks"
 import { settle } from "./inherit"
 import { makeStaleWatch } from "./stale"
 
@@ -32,8 +32,9 @@ export const waits = Symbol("adeptus-ui/waits")
 export interface PrimitiveParts<P extends Primitive> {
   readonly [handoff]: (() => void) | undefined
   readonly [activation]: Option.Option<Effect.Effect<void, never, Scope.Scope>>
-  /** Gives the callbacks among a slot's props the control's runner. */
-  readonly [runs]: <Props extends object>(slot: string, props: Props) => Props
+  /** Gives the callbacks among a slot's props, as its props schema names them, the control's
+   * runner. */
+  readonly [runs]: <Props extends object>(schema: unknown, props: Props) => Props
   /** Tells the control that one of its parts was drawn. */
   readonly [drawn]: () => void
   /** Whether a part may wait for a prop the part around it gives: only inside `render`, which
@@ -132,7 +133,7 @@ const renderer = <P extends Primitive, T>(
     instance,
     render,
     [activation]: active(instance),
-    [runs]: (slot, props) => adapt(slotSchema(primitive.slots, slot), props, runner, owner),
+    [runs]: (schema, props) => adapt(schema, props, runner, owner),
     [drawn]: drew,
     [waits]: () => {
       if (publish !== undefined) waiting = true

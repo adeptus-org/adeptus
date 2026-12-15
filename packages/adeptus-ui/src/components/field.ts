@@ -32,7 +32,9 @@ const fieldParts = createParts(field, {
  * control of this package, such as `Input.Root`, can take its place inside `Root`, which
  * finds it and labels it once the page runs. `disabled` and `invalid` apply to either. The
  * field's `name` is the one a control found inside `Root` submits under: give `Control` its
- * own `name` in its `attrs`.
+ * own `name` in its `attrs`. A `Select` trigger inside `Root` leaves naming itself to `Label`.
+ * Give each of several `Description` or `Error` parts its own `value` in `slotProps`, which
+ * tells them apart.
  *
  * @example
  * ```ts

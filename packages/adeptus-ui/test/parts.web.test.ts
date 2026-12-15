@@ -5,7 +5,7 @@ import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "vitest"
-import { Accordion, Checkbox, CheckboxGroup, DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState } from "../src/index"
+import { Accordion, Checkbox, CheckboxGroup, DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState, Select, Toast } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Parts", Route.tree([{ path: "/", route: home }])) {}
@@ -117,4 +117,36 @@ it("opens an accordion item from a trigger that takes the item's value from it",
     root.querySelectorAll("button")[1]?.click()
     yield* Effect.promise(() => expect.poll(expanded).toEqual(["false", "true"]))
     expect(Array.from(root.querySelectorAll('[role="region"]'), panel => panel.textContent)).toEqual(["About returns"])
+  }))))
+
+it("runs a toast's progress bar, which takes the toast's id from it", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const queue = yield* Toast.makeToaster()
+    const toasts = yield* Toast.make({ id: "timed", toaster: queue.toaster })
+    const Region = Page.component({ uses: {}, follows: () => ({ tick: toasts.tick }) }, (_props: {}, _s, ui) =>
+      toasts.render({}, () =>
+        Toast.Region(ui, toasts, {},
+          Toast.List(ui, toasts, {},
+            ...readPartState(toasts, "region").toasts.map(({ toast }) =>
+              Toast.Root(ui, toasts, { slotProps: { id: toast.id } },
+                Toast.Title(ui, toasts, {}, String(toast.title ?? "")),
+                Toast.Progress(ui, toasts, { attrs: { class: "bar" } })))))))
+    const root = yield* mount(ui => ui.el("section", {}, Region(ui, {})))
+    yield* queue.show({ title: "Saved", duration: 5000 })
+    const bar = () => root.querySelector('[data-slot="toast"] .bar')
+    yield* Effect.promise(() => expect.poll(bar).not.toBeNull())
+    expect(bar()?.getAttribute("aria-hidden")).toBe("true")
+  }))))
+
+it("names a select's trigger by the label of the field around it", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const field = yield* Field.make({ id: "country-field" })
+    const country = yield* Select.make({ id: "country" })
+    const root = yield* mount(ui => field.render({}, () =>
+      Field.Root(ui, field, {},
+        Field.Label(ui, field, {}, "Country"),
+        country.render({}, () => Select.Trigger(ui, country, {}, Select.Value(ui, country, { placeholder: "Pick one" }))))))
+    const trigger = () => root.querySelector('[role="combobox"]')
+    const label = root.querySelector("label")
+    yield* Effect.promise(() => expect.poll(() => trigger()?.getAttribute("aria-labelledby")).toBe(label?.id))
   }))))
