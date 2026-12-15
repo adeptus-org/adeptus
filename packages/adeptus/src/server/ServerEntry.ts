@@ -58,7 +58,11 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> =
     readonly keepDocuments?: KeptDocuments.MemoryOptions
   }
 
-/** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>. */
+/** Type a standalone configuration with ServerEntryOptions<typeof app, typeof queries, typeof actions, AppServices>.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends Actions = readonly [], A = never, QA = never> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer Layouts, infer _Self>
     ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA> & AppServices<A>
@@ -68,13 +72,25 @@ export type ServerEntryOptions<App, Q extends Queries = readonly [], B extends A
 /** `"ok"` when what an app's pages, queries `Q` and actions `B` read on the server is
  * built by each request or `Provided`; otherwise a type naming the services missing. The
  * entry `adeptus sync` writes checks it before its `createServerEntry` call, so `tsc`
- * names them instead of printing the options' whole type. */
+ * names them instead of printing the options' whole type.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export type ServerCheck<App, Q extends Queries, B extends Actions, Provided> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer _Layouts, infer _Self>
     ? [Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided>] extends [never] ? "ok"
       : { readonly "These services have no Layer on the server. Provide them with appLayer or services in src/app.server.ts": Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided> }
     : never
 
+/** What a server entry gives its host (`serve`, `createWorker`, the Vite dev server):
+ * `handleRequest` answers forms, queries and mounted APIs, `render` draws a document
+ * into the HTML template, `revalidate` forgets kept documents, and `dispose` releases
+ * the application's services.
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export interface ServerEntry {
   readonly apiPrefixes: ReadonlyArray<string>
   /** The path patterns of the app pages: a host refuses to start if an endpoint prefix shadows one. */
@@ -133,7 +149,27 @@ type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR
  * Services have two lifetimes. `appLayer` is built once, on the first request, and
  * released by `dispose`. `requestLayer` is built for each request over the request's
  * store and history and the application's services, and released after its response
- * body ends. */
+ * body ends.
+ *
+ * @example
+ * ```ts
+ * import { createServerEntry } from "@adeptus/core/server"
+ * import { App, Page } from "@adeptus/core/web"
+ * import { Effect } from "effect"
+ *
+ * const home = Page.define({
+ *   path: "/",
+ *   load: () => Effect.succeed("Home"),
+ *   view: (page, { el }) => el("h1", {}, page.data),
+ * })
+ * const app = App.define({ pages: [home] })
+ *
+ * export const { apiPrefixes, pages, render, handleRequest, revalidate, dispose } = createServerEntry(app)
+ * ```
+ *
+ * @since 0.1.0
+ * @category Server
+ */
 export function createServerEntry<
   Routes extends AnyRoute, Services, Reads extends Built | Platform, PR extends Built | Platform, Layouts extends AnyRoute, Self,
 >(

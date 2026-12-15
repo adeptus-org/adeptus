@@ -2,7 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 
-/** A document request with a signal scoped to the client's connection. */
+/** A document request with a signal scoped to the client's connection.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, url: URL): Request => {
   const headers = new Headers()
   for (const [name, value] of Object.entries(incoming.headers)) {
@@ -23,7 +27,11 @@ export const requestOf = (incoming: IncomingMessage, outgoing: ServerResponse, u
   return new Request(url, init)
 }
 
-/** Send the renderer's response with backpressure and abort its stream on disconnect. */
+/** Send the renderer's response with backpressure and abort its stream on disconnect.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export async function send(response: Response, outgoing: ServerResponse, signal: AbortSignal): Promise<void> {
   // A client can leave while a slow endpoint is still producing its response.
   // Release the body without starting a pipeline on a closed socket.

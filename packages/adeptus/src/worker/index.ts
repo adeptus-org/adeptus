@@ -3,14 +3,31 @@ import { serveRequest } from "../host/Production"
 
 export type { ServerEntry } from "../host/Dispatch"
 
+/** The bindings a Worker needs: `ASSETS`, which serves the built client.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface WorkerEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> }
 }
 
+/** What a Worker's request is handed besides its bindings: `waitUntil`, which keeps it
+ * alive until a response body has ended.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface WorkerContext {
   waitUntil(promise: Promise<unknown>): void
 }
 
+/** How `createWorker` serves: the endpoint prefixes, and where a direct request for
+ * the shell is redirected.
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export interface WorkerOptions extends DispatchOptions {
   /** Where to redirect a direct request for the shell. Defaults to "/". */
   readonly indexRedirect?: string
@@ -30,7 +47,20 @@ async function readShell(request: Request, env: WorkerEnv): Promise<string> {
 
 /** Serve a built app on a Worker with an ASSETS binding. Set HTML and
  * not-found handling to "none" and route /index.html and APIs to the Worker.
- * A factory owns one request's services. A plain entry is shared by the isolate. */
+ * A factory owns one request's services. A plain entry is shared by the isolate.
+ *
+ * @example
+ * ```ts
+ * import { createWorker } from "@adeptus/core/worker"
+ *
+ * export default createWorker({
+ *   render: () => new Response("<!doctype html><h1>Hello</h1>", { headers: { "content-type": "text/html" } }),
+ * })
+ * ```
+ *
+ * @since 0.1.0
+ * @category Hosting
+ */
 export function createWorker<Env extends WorkerEnv = WorkerEnv, Context extends WorkerContext = WorkerContext>(
   source: ServerEntry | ((env: Env, ctx: Context) => ServerEntry),
   options: WorkerOptions = {},

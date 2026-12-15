@@ -5,7 +5,11 @@ import { type Identity, SessionIdentity } from "../core/Session"
 import { CurrentRequest } from "./Request"
 import { type CookieOptions, type InvalidCookie, ResponseHeaders } from "./ResponseHeaders"
 
-/** How a signed session cookie is kept. */
+/** How a signed session cookie is kept.
+ *
+ * @since 0.2.0
+ * @category Session
+ */
 export interface SignedSessionOptions {
   /** The cookie's name. */
   readonly name: string
@@ -18,7 +22,11 @@ export interface SignedSessionOptions {
   readonly secure?: boolean
 }
 
-/** A secret too short to sign a session with. */
+/** A secret too short to sign a session with.
+ *
+ * @since 0.2.0
+ * @category Session
+ */
 export class WeakSessionSecret extends /*#__PURE__*/ Schema.TaggedError<WeakSessionSecret>()("WeakSessionSecret", {
   name: Schema.String,
 }) {
@@ -31,6 +39,9 @@ export class WeakSessionSecret extends /*#__PURE__*/ Schema.TaggedError<WeakSess
  * The current request's signed session: who it is, and how a form action changes
  * that. `signIn` and `signOut` set the cookie on the action's response through
  * `ResponseHeaders`. The identity the request arrived with is its `SessionIdentity`.
+ *
+ * @since 0.2.0
+ * @category Session
  */
 export class SignedSession extends /*#__PURE__*/ Context.Service<SignedSession, {
   /** Whom a valid, unexpired cookie names. None without one. */
@@ -51,7 +62,24 @@ const bytesOf = (value: string) => Result.getOrUndefined(Base64Url.decode(value)
  * A session kept in an HMAC-signed, `HttpOnly`, `SameSite=Lax` cookie: the identity
  * and its expiry, signed with `secret`. Provides `SessionIdentity` for the router and
  * `SignedSession` for actions. Build it per request (`services` or `requestLayer`).
- * The form actions' same-origin check still applies to every submission.
+ * The form actions' same-origin check still applies to every submission. Fails with
+ * `WeakSessionSecret` when `secret` is shorter than 32 characters.
+ *
+ * @example
+ * ```ts
+ * import { signedCookieSession } from "@adeptus/core/server"
+ * import { Redacted } from "effect"
+ *
+ * // Built for each request (`services` in src/app.server.ts).
+ * export const session = signedCookieSession({
+ *   name: "app_session",
+ *   secret: Redacted.make(process.env.SESSION_SECRET ?? ""),
+ *   maxAge: "7 days",
+ * })
+ * ```
+ *
+ * @since 0.2.0
+ * @category Session
  */
 export const signedCookieSession = (
   options: SignedSessionOptions,

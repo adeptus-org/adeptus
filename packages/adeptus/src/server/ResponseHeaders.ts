@@ -1,13 +1,21 @@
 import { Context, Effect, Ref, Result, Schema } from "effect"
 import * as Cookies from "effect/http/Cookies"
 
-/** What a cookie is set with: its path, lifetime, and who may read it. */
+/** What a cookie is set with: its path, lifetime, and who may read it.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export type CookieOptions = NonNullable<Cookies.Cookie["options"]>
 
 /** Headers the framework owns for every response it writes. */
 const reserved = new Set(["cache-control", "content-length", "content-type", "location", "set-cookie"])
 
-/** A header the app may not set: the framework writes it, or `setCookie` does. */
+/** A header the app may not set: the framework writes it, or `setCookie` does.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export class ReservedHeader extends /*#__PURE__*/ Schema.TaggedError<ReservedHeader>()("ReservedHeader", {
   name: Schema.String,
 }) {
@@ -16,7 +24,11 @@ export class ReservedHeader extends /*#__PURE__*/ Schema.TaggedError<ReservedHea
   }
 }
 
-/** A cookie whose name, value, path or domain cannot be sent. */
+/** A cookie whose name, value, path or domain cannot be sent.
+ *
+ * @since 0.2.0
+ * @category Server
+ */
 export class InvalidCookie extends /*#__PURE__*/ Schema.TaggedError<InvalidCookie>()("InvalidCookie", {
   name: Schema.String,
   reason: Schema.String,
@@ -32,6 +44,21 @@ export class InvalidCookie extends /*#__PURE__*/ Schema.TaggedError<InvalidCooki
  * the request's Layer can use it. They go out with the action's 303, its JSON reply or
  * its 422, and with a document sent once its first screen is drawn. A document that
  * sets a cookie is private and never stored by a shared cache.
+ *
+ * @example
+ * ```ts
+ * import { ResponseHeaders } from "@adeptus/core/server"
+ * import { Effect } from "effect"
+ *
+ * export const remember = Effect.gen(function*() {
+ *   const headers = yield* ResponseHeaders
+ *   yield* headers.setCookie("theme", "dark", { path: "/", maxAge: "30 days" })
+ *   yield* headers.append("x-robots-tag", "noindex")
+ * })
+ * ```
+ *
+ * @since 0.2.0
+ * @category Server
  */
 export class ResponseHeaders extends /*#__PURE__*/ Context.Service<ResponseHeaders, {
   /** Add a header. The framework's own (content type, caching, location, cookies) are refused. */
