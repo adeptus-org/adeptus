@@ -225,19 +225,26 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
           xray: Option.isSome(yield* FiberHandle.get(xrayHandle)),
         }
       })
+      // A tool saves what it changes on the page and puts it back when it ends, so
+      // one change at a time, and the old tool ends before the next one starts.
+      const toolLock = yield* Semaphore.make(1)
       const changeTool = (operation: Effect.Effect<unknown>) => {
         void run(
-          Effect.gen(function* () {
-            yield* operation
-            panel.setInspectionTools(yield* inspectionTools)
-            yield* withTab((tab) => tab.announce)
-          }),
+          toolLock.withPermits(1)(
+            Effect.gen(function* () {
+              yield* operation
+              panel.setInspectionTools(yield* inspectionTools)
+              yield* withTab((tab) => tab.announce)
+            }),
+          ),
         )
       }
+      const replaceTool = (handle: FiberHandle.FiberHandle<never>, tool: Effect.Effect<never>) =>
+        Effect.andThen(FiberHandle.clear(handle), FiberHandle.run(handle, tool))
       const stopXray = () => changeTool(FiberHandle.clear(xrayHandle))
       const startXray = () => {
         changeTool(
-          FiberHandle.run(
+          replaceTool(
             xrayHandle,
             Effect.scoped(Effect.andThen(XrayOverlay.start({ document, inspection, onClose: stopXray }), Effect.never)),
           ),
@@ -326,7 +333,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         const targetRoot = inspectionRoot()
         refreshSnapshot()
         changeTool(
-          FiberHandle.run(
+          replaceTool(
             pickerHandle,
             Effect.scoped(
               Effect.andThen(

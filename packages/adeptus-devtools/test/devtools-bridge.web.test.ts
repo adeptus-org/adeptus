@@ -498,6 +498,39 @@ describe("Vite bridge sessions", () => {
     )
   })
 
+  it("gives the page its own cursor back after a picker started over another one ends", async () => {
+    const sessions = createBridgeSessions()
+    const { hot, client } = browser(sessions)
+    document.body.style.cursor = "progress"
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const inspector = yield* RouterInspector
+          yield* inspector.attach({
+            inspect: Effect.succeed(snapshot("/tools")),
+            navigate: () => Effect.void,
+            invalidate: () => Effect.void,
+            reload: Effect.void,
+          })
+          const pickers = () => document.querySelectorAll("[data-adeptus-picker]").length
+          yield* Effect.promise(() => vi.waitFor(() => expect(sessions.listTabs()).toHaveLength(1)))
+          const tabId = sessions.listTabs()[0]!.tabId
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StartPick" } })
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StartPick" } })
+          yield* Effect.promise(() => vi.waitFor(() => expect(pickers()).toBe(1)))
+          expect(document.body.style.cursor).toBe("crosshair")
+          client.send(BRIDGE_EVENTS.command, { tabId, payload: { _tag: "StopPick" } })
+          yield* Effect.promise(() => vi.waitFor(() => expect(pickers()).toBe(0)))
+          expect(document.body.style.cursor).toBe("progress")
+        }).pipe(
+          Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
+          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+        ),
+      ),
+    )
+    document.body.style.cursor = ""
+  })
+
   it("answers the bridge endpoints from one router, reading at most 1 MiB of a body", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)
