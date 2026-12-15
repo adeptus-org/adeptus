@@ -31,8 +31,16 @@ test("the production CSP permits a late HTML patch followed by hydration", async
         const response = await page.goto(site.origin + "/public-demo/item/BTC-USD", { waitUntil: "commit" })
         assert.equal(response.status(), 200)
         const policy = await response.headerValue("content-security-policy")
-        const nonce = policy?.match(/^script-src 'nonce-([A-Za-z0-9+/]+)'$/)?.[1]
+        const directives = new Map(
+          (policy ?? "").split(";").map((directive) => {
+            const [name = "", ...values] = directive.trim().split(/\s+/)
+            return [name, values.join(" ")]
+          }),
+        )
+        const nonce = directives.get("script-src")?.match(/^'nonce-([A-Za-z0-9+/]+)'$/)?.[1]
         assert.ok(nonce, "the document enforces a nonce-only script policy")
+        assert.equal(directives.get("object-src"), "'none'", "the document allows no plugins")
+        assert.equal(directives.get("base-uri"), "'none'", "the document allows no base URL")
         assert.ok(!nonces.has(nonce), "each response needs its own nonce")
         nonces.add(nonce)
         await page.locator('[data-testid="trades"][data-state="Loading"]').waitFor()
