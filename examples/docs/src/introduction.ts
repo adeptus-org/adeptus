@@ -181,7 +181,7 @@ export const services = Layer.empty`,
       {
         id: "effect",
         title: "Read an Effect type",
-        body: "If you're new to Effect, you only need one type signature to read almost any Adeptus loader: `Effect.Effect<A, E, R>`. It describes a piece of work that succeeds with `A`, can fail with a typed error `E`, and expects services `R` from its environment.\n\nThe important mental shift is that a loader returns a *description* of work rather than starting a Promise right away. Adeptus runs it during navigation—which means if the user clicks somewhere else mid-flight, the router can interrupt the old work cleanly.\n\nUse `Effect.succeed` when you already have a value, and `Effect.gen` with `yield*` when you want to step through async work sequentially. Effect Schemas validate anything crossing a URL, HTTP, or hydration boundary. If you want to go deeper, the [Effect documentation](https://effect.website/docs/) covers the core library, and [Services and layers](/docs/services) shows how two pages share a service.",
+        body: "If you're new to Effect, you only need one type signature to read almost any Adeptus loader: `Effect.Effect<A, E, R>`. It describes a piece of work that succeeds with `A`, can fail with a typed error `E`, and expects services `R` from its environment.\n\nThe important mental shift is that a loader returns a *description* of work rather than starting a Promise right away. Adeptus runs it during navigation, so if the user clicks somewhere else mid-flight, the router can interrupt the old work cleanly.\n\nUse `Effect.succeed` when you already have a value, and `Effect.gen` with `yield*` when you want to step through async work sequentially. Effect Schemas validate anything crossing a URL, HTTP, or hydration boundary. If you want to go deeper, the [Effect documentation](https://effect.website/docs/) covers the core library, and [Services and layers](/docs/services) shows how two pages share a service.",
         file: "A loader with no service requirements",
         code: `import { Effect } from "effect"
 
@@ -191,7 +191,7 @@ const title: Effect.Effect<string, never, never> =
       {
         id: "lifecycle",
         title: "Trace a navigation",
-        body: "When someone clicks a link, Adeptus matches the URL against the route tree and decodes any path and search parameters. An unknown path becomes `NotFound`; a known path with bad parameters becomes `Invalid`. If the route has a `guard`, it runs next and can redirect before any data is fetched.\n\nBy default, Adeptus waits for essential page data before updating the address bar so the user never flashes through a half-empty screen. If a page has a great loading state, you can opt into committing immediately instead—and secondary data can live in named `resources` that finish whenever they're ready. See the [request lifecycle](/docs/request-lifecycle) to watch this happen on this very site, or jump into [Navigation](/docs/navigation) and [Data loading](/docs/data-loading).",
+        body: "When someone clicks a link, Adeptus matches the URL against the route tree and decodes any path and search parameters. An unknown path becomes `NotFound`; a known path with bad parameters becomes `Invalid`. If the route has a `guard`, it runs next and can redirect before any data is fetched.\n\nBy default, Adeptus waits for essential page data before updating the address bar so the user never flashes through a half-empty screen. If a page has a great loading state, you can opt into committing immediately instead. Secondary data can live in named `resources` that finish whenever they're ready. See the [request lifecycle](/docs/request-lifecycle) to watch this happen on this very site, or jump into [Navigation](/docs/navigation) and [Data loading](/docs/data-loading).",
       },
       {
         id: "two-apis",
@@ -256,13 +256,13 @@ const title: Effect.Effect<string, never, never> =
       {
         id: "other-frameworks",
         title: "Moving from another framework",
-        body: "You don't have to rethink everything at once. Pick one real page you already know well, write down its URL, the data it needs, and which layout chrome should stay mounted across sibling clicks—that maps almost 1-to-1 to an Adeptus page, loader, and layout. Views are written with `ui.el(tag, attributes, ...children)` templates rather than JSX: plan to port the view layer separately from routing and data. See the [comparison](/docs/comparison) for what carries over and what does not.",
+        body: "You don't have to rethink everything at once. Pick one real page you already know well, write down its URL, the data it needs, and which layout chrome should stay mounted across sibling clicks. That maps almost 1-to-1 to an Adeptus page, loader, and layout. Views are written with `ui.el(tag, attributes, ...children)` templates rather than JSX: plan to port the view layer separately from routing and data. See the [comparison](/docs/comparison) for what carries over and what does not.",
       },
       {
         id: "from-next",
         subsection: true,
         title: "Coming from Next.js",
-        body: "Where the [Next.js App Router](https://nextjs.org/docs/app/getting-started/layouts-and-pages) uses folders like `app/trails/[name]/page.tsx`, Adeptus puts `/trails/:name` in `Page.define({ path })` with a `params` schema. Shared `layout.tsx` files map to `App.layout` with `ui.outlet()`—see [how layouts stay mounted](/docs/directory-structure#share-a-layout). Server Components have no counterpart: a loader that must stay on the server is a `Query.Service` with an endpoint.",
+        body: "Where the [Next.js App Router](https://nextjs.org/docs/app/getting-started/layouts-and-pages) uses folders like `app/trails/[name]/page.tsx`, Adeptus puts `/trails/:name` in `Page.define({ path })` with a `params` schema. Shared `layout.tsx` files map to `App.layout` with `ui.outlet()` (see [how layouts stay mounted](/docs/directory-structure#share-a-layout)). Server Components have no counterpart: a loader that must stay on the server is a `Query.Service` with an endpoint.",
       },
       {
         id: "from-react-router",

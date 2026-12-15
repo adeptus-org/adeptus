@@ -64,7 +64,7 @@ npm install -D @adeptus/devtools @adeptus/ui`,
       {
         id: "core",
         title: "Routes and queries",
-        body: "Everything you need to describe URLs, reusable queries, and session identity—safe to import in shared modules.",
+        body: "Everything you need to describe URLs, reusable queries, and session identity, all safe to import in shared modules.",
         table: {
           headers: ["Export", "What it does"],
           rows: [
@@ -165,7 +165,7 @@ import { Session } from "@adeptus/core"`,
       {
         id: "server",
         title: "HTTP rendering",
-        body: "Server-side rendering built directly on Web `Request` and `Response`. Unknown routes return `404`, bad URLs return `400`, and failed loads return `500`—pass a `status` callback to map typed errors to custom HTTP status codes.",
+        body: "Server-side rendering built directly on Web `Request` and `Response`. Unknown routes return `404`, bad URLs return `400`, and failed loads return `500`. Pass a `status` callback to map typed errors to custom HTTP status codes.",
         table: {
           headers: ["Export", "What it does"],
           rows: [
@@ -220,7 +220,7 @@ import { layerBrowser, layerMemory, makeMemory } from "@adeptus/core/navigation"
       {
         id: "optional",
         title: "UI and DevTools",
-        body: "Import headless controls individually from `@adeptus/ui/<control>`—see [Headless UI](/docs/ui) for styling and the full primitive catalog. [DevTools](/docs/devtools) covers mounting the live inspector in dev mode, and `@adeptus/devtools/headless` lets Node scripts or tests capture traces without a browser.",
+        body: "Import headless controls individually from `@adeptus/ui/<control>` (see [Headless UI](/docs/ui) for styling and the full primitive catalog). [DevTools](/docs/devtools) covers mounting the live inspector in dev mode, and `@adeptus/devtools/headless` lets Node scripts or tests capture traces without a browser.",
         file: "Optional imports",
         code: `import { Switch } from "@adeptus/ui/switch"
 import { Devtools } from "@adeptus/devtools"

@@ -4,7 +4,7 @@ export const lifecycle: Article = {
   slug: "request-lifecycle",
   title: "Request lifecycle",
   summary:
-    "Follow a real visit to /docs/routes on this site—from the initial HTML document to the moment you click into the next guide.",
+    "Follow a real visit to /docs/routes on this site, from the initial HTML document to the moment you click into the next guide.",
   group: "Architecture",
   sections: [
     {
@@ -41,7 +41,7 @@ export const lifecycle: Article = {
       id: "next-link",
       subsection: true,
       title: "Follow the next link",
-      body: "Keep the **Document** filter open in DevTools and click [Navigation](/docs/navigation) in the sidebar. In browsers with the Navigation API, the URL and content swap immediately with zero new document requests—the running router matches `navigation`, reads the article from the bundled map, and updates `#view` in place.\n\nNow hit Reload. A fresh document request appears for `/docs/navigation`, which is also why every link keeps working even with JavaScript disabled. If your content lives in a database instead of a local map, [Effect HTTP](/docs/http) shows how client navigations fetch it over the network.",
+      body: "Keep the **Document** filter open in DevTools and click [Navigation](/docs/navigation) in the sidebar. In browsers with the Navigation API, the URL and content swap immediately with zero new document requests: the running router matches `navigation`, reads the article from the bundled map, and updates `#view` in place.\n\nNow hit Reload. A fresh document request appears for `/docs/navigation`, which is also why every link keeps working even with JavaScript disabled. If your content lives in a database instead of a local map, [Effect HTTP](/docs/http) shows how client navigations fetch it over the network.",
     },
     {
       id: "missing-article",

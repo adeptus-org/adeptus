@@ -6,7 +6,7 @@
 
 Adeptus is a full-stack TypeScript framework for building websites and web apps with [Effect](https://effect.website/) and [Vite](https://vite.dev/).
 
-Define each page once—its URL, typed data loader, and HTML view. On a direct visit, the server renders HTML immediately. On subsequent clicks, Adeptus keeps the current page interactive until the next one is ready, then updates the URL and view together.
+Define each page once: its URL, typed data loader, and HTML view. On a direct visit, the server renders HTML immediately. On subsequent clicks, Adeptus keeps the current page interactive until the next one is ready, then updates the URL and view together.
 
 [Documentation](https://adeptus.run) · [Quick start](#quick-start) · [Core guide](packages/adeptus/README.md) · [Packages](#packages) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
 
@@ -31,7 +31,7 @@ npm run dev
 
 > Requires Node.js 22.18+, 24.11+ or 26 with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
-Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled—you still get **Notes for Calima** and a working **All trails** link.
+Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled. You still get **Notes for Calima** and a working **All trails** link.
 
 Open `src/app.ts` in your new project to start editing. The starter already wires up the Vite plugin, browser entry, and server entry.
 
@@ -63,9 +63,9 @@ export const app = App.define({ pages: [home, trail] })
 
 What this gives you out of the box:
 
-- **Type-safe links:** Change `"Calima"` to `"Dapa"`—TypeScript validates the params passed to `page.href`, and the loader result feeds both the heading and `<title>`.
+- **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`; the loader result feeds both the heading and `<title>`.
 - **Safe hydration:** `dataSchema` defines the exact payload the server is allowed to send to the browser.
-- **Per-request server services:** Keep databases, tokens, and write operations in server layers—see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them).
+- **Per-request server services:** Keep databases, tokens, and write operations in server layers (see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them)).
 
 ## Choose a template
 

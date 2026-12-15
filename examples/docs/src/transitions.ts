@@ -4,7 +4,7 @@ export const transitions: Article = {
   slug: "transitions",
   title: "Motion and View Transitions",
   summary:
-    "Animate screen changes with the browser's View Transitions API—keeping shared layouts completely still while only the inner outlet moves, and flying shared elements across routes.",
+    "Animate screen changes with the browser's View Transitions API, keeping shared layouts completely still while only the inner outlet moves, and flying shared elements across routes.",
   group: "Routing",
   sections: [
     {
@@ -62,16 +62,16 @@ export const app = WebRouter.define({
     {
       id: "outlet-scoped-transitions",
       title: "Keep shared layouts still automatically",
-      body: 'Full-page View Transitions often look jarring inside an app shell because the sidebar and top navigation cross-fade even though they never changed.\n\nAdeptus solves this automatically. Whenever two screens share the same outermost layout, the outlet assigns `view-transition-name: router-outlet` to the kept layout\'s `[data-router-outlet]` and marks `html[data-router-scope="outlet"]`. Every built-in `Motion` preset targets `::view-transition-*(router-outlet)` in that mode—so **only the inner page animates while the surrounding shell stands completely still**. When navigating to a screen with a different layout (or no layout), the transition smoothly scopes back to `root`.',
+      body: 'Full-page View Transitions often look jarring inside an app shell because the sidebar and top navigation cross-fade even though they never changed.\n\nAdeptus solves this automatically. Whenever two screens share the same outermost layout, the outlet assigns `view-transition-name: router-outlet` to the kept layout\'s `[data-router-outlet]` and marks `html[data-router-scope="outlet"]`. Every built-in `Motion` preset targets `::view-transition-*(router-outlet)` in that mode, so **only the inner page animates while the surrounding shell stands completely still**. When navigating to a screen with a different layout (or no layout), the transition smoothly scopes back to `root`.',
       callout: {
         kind: "tip",
-        body: "Same-screen updates—like toggling a query tab (`?tab=notes`)—reuse the existing `screenId` and skip View Transitions altogether, keeping rapid filter changes crisp and instant.",
+        body: "Same-screen updates, like toggling a query tab (`?tab=notes`), reuse the existing `screenId` and skip View Transitions altogether, keeping rapid filter changes crisp and instant.",
       },
     },
     {
       id: "shared-element-flight",
       title: "Fly shared elements between screens",
-      body: 'Want a card thumbnail or project title to glide seamlessly from a list into its detail header? Mark the element inside the clicked link with `data-router-flight="hero-atlas"`, and give the destination element on the detail page `style="view-transition-name: hero-atlas"`.\n\nRight before capturing the old View Transition snapshot, Adeptus temporarily assigns `view-transition-name` on the clicked source element and clears it inside the DOM update callback—so the browser morphs it smoothly into the destination without leaving duplicate `view-transition-name` collisions in your list.',
+      body: 'Want a card thumbnail or project title to glide seamlessly from a list into its detail header? Mark the element inside the clicked link with `data-router-flight="hero-atlas"`, and give the destination element on the detail page `style="view-transition-name: hero-atlas"`.\n\nRight before capturing the old View Transition snapshot, Adeptus temporarily assigns `view-transition-name` on the clicked source element and clears it inside the DOM update callback, so the browser morphs it smoothly into the destination without leaving duplicate `view-transition-name` collisions in your list.',
       file: "src/views.ts · shared element",
       code: `// On the list card inside the link:
 ui.el("a", { href: page.href(project, { id: item.id }) },
@@ -93,7 +93,7 @@ ui.el("img", {
     {
       id: "view-services",
       title: "Read navigation state inside any component",
-      body: "Every Adeptus view automatically has access to two built-in Effect services from `@adeptus/core/web`—no prop drilling or context providers required.\n\n`status.link(href)` returns a reactive ref for that address. It lives as long as something follows it: while a component, a view listener or a head reads it, the router keeps it and reads it again whenever the pending navigation, the last failed one or the address on display changes; once the last follower is gone, the ref is let go. Follow the links a component actually draws, not every link of a long list, and prefer the `data-navigation` attribute in CSS when the link only needs a style.",
+      body: "Every Adeptus view automatically has access to two built-in Effect services from `@adeptus/core/web`, without prop drilling or context providers.\n\n`status.link(href)` returns a reactive ref for that address. It lives as long as something follows it: while a component, a view listener or a head reads it, the router keeps it and reads it again whenever the pending navigation, the last failed one or the address on display changes; once the last follower is gone, the ref is let go. Follow the links a component actually draws, not every link of a long list, and prefer the `data-navigation` attribute in CSS when the link only needs a style.",
       table: {
         headers: ["Service", "What components can read or do"],
         rows: [

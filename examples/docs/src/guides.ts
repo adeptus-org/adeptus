@@ -175,7 +175,7 @@ export const security: Article = {
   slug: "security",
   title: "Security",
   summary:
-    "What Adeptus does for you at each boundary—templates, forms, server data, headers and development tools—and what stays your responsibility.",
+    "What Adeptus does for you at each boundary (templates, forms, server data, headers and development tools) and what stays your responsibility.",
   group: "Server and HTTP",
   sections: [
     {
@@ -752,7 +752,7 @@ export const versioning: Article = {
 export const extending: Article = {
   slug: "extending",
   title: "Extending Adeptus",
-  summary: "The ports behind the router—history, cache, store, renderer—and what it takes to replace one.",
+  summary: "The ports behind the router (history, cache, store, renderer) and what it takes to replace one.",
   group: "Architecture",
   sections: [
     {

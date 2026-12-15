@@ -179,7 +179,7 @@ export function apiIndexPage(el: El, index: ApiIndex) {
                 "li",
                 {},
                 el("a", { href: apiHref(module.pkg, module.module) }, el("code", {}, moduleTitle(module))),
-                module.summary ? " — " : "",
+                module.summary ? ": " : "",
                 ...inline(el, module.summary),
               ),
             ),

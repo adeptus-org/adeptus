@@ -142,7 +142,7 @@ export type AnyHeadSpec = HeadSpec<never, unknown>
  *
  * ```ts
  * Page.head(product, (page) => ({
- *   title: `${page.data.name} — Supply`,
+ *   title: `${page.data.name} · Supply`,
  *   meta: [{ name: "description", content: page.data.summary }],
  * }))
  * ```
