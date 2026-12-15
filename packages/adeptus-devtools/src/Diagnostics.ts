@@ -1,12 +1,31 @@
+/**
+ * Diagnoses of a navigation or a server-rendered load, read from its journal events:
+ * what blocked its commit, what loaded after, and the server, hydration and client lanes.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Schema } from "effect"
 import type { Journal } from "@adeptus/core"
 
 type RouterEvent = Journal.RouterEvent
 
+/**
+ * How much a finding matters: a warning, information, or a sign that something went well.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const DiagnosticSeverity = Schema.Literals(["warn", "info", "good"])
 export type DiagnosticSeverity = typeof DiagnosticSeverity.Type
 
-/** One actionable human-readable diagnosis for a navigation or SSR load. */
+/**
+ * One actionable human-readable diagnosis for a navigation or SSR load.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const DiagnosticFinding = Schema.Struct({
   severity: DiagnosticSeverity,
   title: Schema.String,
@@ -17,7 +36,12 @@ export const DiagnosticFinding = Schema.Struct({
 })
 export type DiagnosticFinding = typeof DiagnosticFinding.Type
 
-/** Analysis of a single navigation group: commit boundary, blocking vs post-commit loads, and findings. */
+/**
+ * Analysis of a single navigation group: commit boundary, blocking vs post-commit loads, and findings.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface NavigationDiagnosis {
   /** Sequence number of the `NavigationEnded` event that committed the screen, if any. */
   readonly commitSeq?: number | undefined
@@ -36,6 +60,9 @@ export interface NavigationDiagnosis {
  * - What blocked `when-ready` / first paint and what was the bottleneck?
  * - What loaded *after* commit (causing skeletons or staggered mounting)?
  * - Were there redundant client refetches or stale cache hits after SSR?
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const diagnoseNavigation = (events: ReadonlyArray<RouterEvent>): NavigationDiagnosis => {
   const navStart = events.find((e) => e._tag === "NavigationStarted")
@@ -124,6 +151,13 @@ export const diagnoseNavigation = (events: ReadonlyArray<RouterEvent>): Navigati
   }
 }
 
+/**
+ * One bar of a server-rendering waterfall: its lane, what it was, and where it sits in
+ * milliseconds from the start of the waterfall.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface WaterfallSpan {
   readonly lane: "server" | "hydration" | "client"
   readonly label: string
@@ -134,6 +168,13 @@ export interface WaterfallSpan {
   readonly tone: "good" | "warn" | "bad" | "neutral"
 }
 
+/**
+ * A server-rendered load laid out in lanes: its total, server and client times and its
+ * bars.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface SsrWaterfall {
   readonly totalMs: number
   readonly serverMs: number
@@ -145,6 +186,11 @@ export interface SsrWaterfall {
  * Lay out the server, hydration and client lanes. Operation lengths come from
  * journal measurements. Marker widths and inter-lane spacing are presentation
  * values and must not be reported as measured latency.
+ *
+ * Without server events or a hydration decision, the waterfall is empty.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const buildSsrWaterfall = (events: ReadonlyArray<RouterEvent>): SsrWaterfall => {
   const serverEvents = events.filter((e) => e.origin === "server")

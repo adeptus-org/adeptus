@@ -5,7 +5,11 @@ import type { MountHooks, MountInspector, MountObserver } from "../renderer/temp
 import { observeMount } from "./InspectMount"
 export type { RegionOverrideMode } from "../core/inspector/Inspector"
 
-/** Live handle bound to a mounted component DOM root. */
+/** Live handle bound to a mounted component DOM root.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface ComponentHandle {
   readonly id: string
   readonly element: Element
@@ -23,7 +27,11 @@ export interface ComponentHandle {
   readonly redraw: () => void
 }
 
-/** Live handle bound to a mounted `Page.ref` DOM element. */
+/** Live handle bound to a mounted `Page.ref` DOM element.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface RefHandle {
   readonly id: string
   readonly element: Element
@@ -32,7 +40,11 @@ export interface RefHandle {
   readonly remount: () => void
 }
 
-/** Live handle bound to a mounted `ui.stream` region DOM wrapper. */
+/** Live handle bound to a mounted `ui.stream` region DOM wrapper.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface RegionHandle {
   readonly id: string
   readonly regionId: string
@@ -43,7 +55,11 @@ export interface RegionHandle {
   readonly setOverride: (mode: RegionOverrideMode) => void
 }
 
-/** Live handle bound to a mounted `Page.template` root element (layout or page). */
+/** Live handle bound to a mounted `Page.template` root element (layout or page).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface TemplateHandle {
   readonly id: string
   readonly element: Element
@@ -58,7 +74,11 @@ export interface TemplateHandle {
   readonly redraw: () => void
 }
 
-/** Live handle bound to a mounted `Outlet` root element for route-level Loading/Error overrides. */
+/** Live handle bound to a mounted `Outlet` root element for route-level Loading/Error overrides.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface ScreenHandle {
   readonly id: string
   readonly element: HTMLElement
@@ -73,17 +93,36 @@ interface RedrawTracker {
   lastAt: number
   recent: Array<number>
 }
+/** How often a mounted component has been drawn again: in all (`total`), in the last
+ * second (`perSecond`), and when last (`lastAt`, in milliseconds).
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface RedrawStats {
   readonly total: number
   readonly perSecond: number
   readonly lastAt: number
 }
 
+/** One handle of the chain from the root layout to a picked element: a template with
+ * the stream regions it owns, a component, or a region.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export type AncestorHandle =
   | { readonly _tag: "Template"; readonly handle: TemplateHandle; readonly regions: ReadonlyArray<RegionHandle> }
   | { readonly _tag: "Component"; readonly handle: ComponentHandle }
   | { readonly _tag: "Region"; readonly handle: RegionHandle }
 
+/** What an element of the document belongs to, as an inspection finds it walking up
+ * from it: the nearest template, component, ref, region and screen, the regions its
+ * template owns, and every ancestor handle.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export interface ResolvedDomInspection {
   readonly template: Option.Option<TemplateHandle>
   readonly component: Option.Option<ComponentHandle>
@@ -262,7 +301,11 @@ const makeTables = (clock: Clock.Clock) => {
       Option.fromUndefinedOr(templates.mounted().find(t => t.routeId === id && (!root || root.contains(t.element)))),
   }
 }
-/** The tables of an inspection: what the devtools read and what a mount registers. */
+/** The tables of an inspection: what the devtools read and what a mount registers.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export type InspectionTables = ReturnType<typeof makeTables>
 
 /** An inspection session: its tables, and the observer of each template mount drawn
@@ -271,15 +314,41 @@ const inspectionWith = (clock: Clock.Clock) => {
   const tables = makeTables(clock)
   return { ...tables, observe: (hooks: MountHooks): MountObserver => observeMount(tables, hooks) }
 }
-/** An inspection made outside an Effect: its redraws are timed on the system's clock. */
+/** An inspection made outside an Effect: its redraws are timed on the system's clock.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const makeInspection = () => inspectionWith(Clock.Clock.defaultValue())
+/** An inspection session: its tables, and the observer of each template mount drawn with it.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export type Inspection = ReturnType<typeof makeInspection>
-/** Provided by the inspector Layer: the mounts drawn with it are observed by it. */
+/** Provided by the inspector Layer: the mounts drawn with it are observed by it.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const Inspection: Context.Reference<MountInspector | undefined> = InspectionReference
+/** The inspection provided in a set of services, if any.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const inspectionIn = (services: Context.Context<never>) => Context.get(services, Inspection)
-/** The services an inspection session is provided as. */
+/** The services an inspection session is provided as.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
 export const inspectionContext = (session: Inspection) => Context.make(Inspection, session)
-/** An inspection for a scope: its redraws are timed on the app's Clock. */
+/** An inspection for a scope: its redraws are timed on the app's Clock.
+ *
+ * @since 0.1.0
+ * @category Inspection
+ */
 export const scopedInspection = /* @__PURE__ */ Effect.acquireRelease(
   /* @__PURE__ */ Effect.map(Clock.Clock, inspectionWith),
   (session) => Effect.sync(session.dispose),
@@ -288,6 +357,9 @@ export const scopedInspection = /* @__PURE__ */ Effect.acquireRelease(
 /**
  * Safely converts an arbitrary JS value (props, ref capture, SubscriptionRef value) into
  * a JSON-safe snapshot for transport over BroadcastChannel and inline editing in DevTools.
+ *
+ * @since 0.1.0
+ * @category Inspection
  */
 export const sanitizeValue = (value: unknown, depth = 0): unknown => {
   if (depth > 5) return "[MaxDepth]"

@@ -102,7 +102,11 @@ const written = (view: RenderedView<InvalidTemplate>): RenderedView => ({
 })
 
 /** The router's own renderer: a `DomView` draws itself, a template is mounted and
- * written here, and a view of another family is the app's renderer's. */
+ * written here, and a view of another family is the app's renderer's.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const templateRenderer: ViewRendererShape = {
   mount: <P extends ViewTools>(view: View<P>, props: P, adopt: Option.Option<Element>): Node =>
     Match.valueTags(view, {

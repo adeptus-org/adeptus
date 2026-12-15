@@ -137,6 +137,25 @@ function makeReader(checker, files) {
     return text.length > MAX_DECLARATION ? text.slice(0, MAX_DECLARATION) + "\n// …" : text
   }
   const docOf = (symbol) => ({ doc: checker.getDocumentationCommentOfSymbol(symbol).trim(), tags: tagsOf(checker.getJsDocTagsOfSymbol(symbol)) })
+  /** A module re-exported as a namespace (`export * as Bridge from "./Bridge"`) has no
+   * comment of its own: the comment at the top of its module describes it, tags included.
+   * The declaration bundler writes that namespace as `declare namespace Bridge_d_exports`. */
+  const namespaceDocOf = (symbol) => {
+    const own = docOf(symbol)
+    const handle = symbol.declarations[0]
+    const reexported = symbol.flags & SymbolFlags.ValueModule && !(symbol.flags & SymbolFlags.Variable) && /_d_exports$/.test(symbol.name)
+    if (own.doc || !reexported || !handle) return own
+    const lines = moduleComment(textOf(String(handle.path))).split("\n")
+    const start = lines.findIndex((line) => line.startsWith("@"))
+    const body = start === -1 ? lines : lines.slice(0, start)
+    const tags = (start === -1 ? [] : lines.slice(start)).reduce((found, line) => {
+      const tag = /^@(\w+)\s*(.*)$/.exec(line)
+      if (tag) return [...found, { name: tag[1], text: tag[2] }]
+      const last = found.at(-1)
+      return last ? [...found.slice(0, -1), { ...last, text: `${last.text}\n${line}` }] : found
+    }, [])
+    return { doc: body.join("\n").trim(), tags: tagsOf(tags) }
+  }
   const target = (symbol) => (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)
   const ours = (symbol) => symbol?.declarations.some((handle) => /\/packages\/adeptus[^/]*\/dist\//.test(String(handle.path))) ?? false
 
@@ -180,7 +199,7 @@ function makeReader(checker, files) {
     const symbol = target(exported)
     const path = prefix ? `${prefix}.${exported.name}` : exported.name
     const kind = kindOf(symbol.flags)
-    const own = docOf(symbol)
+    const own = namespaceDocOf(symbol)
     // A namespace's exports, and an object written as one (`export const WebRouter =
     // { define, layer }`, often with a namespace of types beside it).
     const exportsOf = () =>

@@ -16,14 +16,22 @@ import type { RegionWriter } from "../view/ViewRenderer"
 /** Elements whose content HTML parses by rules of its own: a template never writes them. */
 const specialTags: ReadonlySet<string> = new Set(["script", "style", "plaintext", "xmp", "iframe", "noscript", "noembed", "noframes", "template"])
 
-/** An element's name a template may write: HTML lowercase or SVG camelCase, none of the special ones. */
+/** An element's name a template may write: HTML lowercase or SVG camelCase, none of the special ones.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const TagName = /*#__PURE__*/ Schema.String.check(
   /*#__PURE__*/ Schema.isPattern(/^[a-z][a-zA-Z0-9-]*$/),
   /*#__PURE__*/ Schema.makeFilter((tag: string) => !specialTags.has(tag.toLowerCase()) || `<${tag}> parses its content by rules of its own`),
 ).pipe(/*#__PURE__*/ Schema.brand("TagName"))
 export type TagName = typeof TagName.Type
 
-/** An attribute's name a template may write: an event handler goes in `on`, never in an attribute. */
+/** An attribute's name a template may write: an event handler goes in `on`, never in an attribute.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const AttributeName = /*#__PURE__*/ Schema.String.check(
   /*#__PURE__*/ Schema.isPattern(/^[a-zA-Z_:][a-zA-Z0-9:._-]*$/),
   /*#__PURE__*/ Schema.makeFilter((name: string) => !/^on/i.test(name) || "event handlers go in `on`"),
@@ -34,7 +42,11 @@ export type AttributeName = typeof AttributeName.Type
 
 /** A bound element ref created by `Page.ref(...)`: carries its module-level definition
  * identity, explicit capture values (compared field-by-field with `Equal.equals`), and
- * the scoped Effect that runs while the element is mounted in the browser. */
+ * the scoped Effect that runs while the element is mounted in the browser.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export interface RefBinding<in E extends Element = AnyElement, out C = never> {
   readonly _tag: "RefBinding"
   /** Module-level definition identity: compared by reference (`===`). */
@@ -174,7 +186,11 @@ export interface TextDescription {
 }
 export type Description = ElementDescription | TextDescription
 
-/** The description of a view, as a schema: recursive, element by element. */
+/** The description of a view, as a schema: recursive, element by element.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const Description: Schema.Schema<Description> = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Text", { text: Schema.String }),
   /*#__PURE__*/ Schema.TaggedStruct("Element", {

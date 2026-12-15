@@ -5,7 +5,11 @@ import { ref, type RefBinding } from "../renderer/template/Template"
 import type { ViewTools } from "./DomView"
 
 /** One handle belongs to one mounted element. Allocate it in the component's
- * state initializer so keyed siblings and later mounts have distinct handles. */
+ * state initializer so keyed siblings and later mounts have distinct handles.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export interface ElementResource<E extends Element, A, C = never> {
   /** Deliver the latest committed draw once acquisition finishes, then every
    * committed update. Describing a view does not publish a callback. */
@@ -30,7 +34,11 @@ interface Mount<E, A> {
 
 /** A scoped element ref whose acquired value is shared with the component's
  * commits and event handlers. Its services are required only on the client.
- * The ref's existing Scope owns acquisition, interruption and finalizers. */
+ * The ref's existing Scope owns acquisition, interruption and finalizers.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const elementResource = <E extends Element>() => <A, R>(
   acquire: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<A, never, R>,
 ): ElementResource<E, A, Exclude<R, Scope.Scope>> => {
