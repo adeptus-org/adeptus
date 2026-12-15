@@ -83,6 +83,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- A view transition the browser skipped for a newer one no longer takes the newer one's movement scope (`data-router-scope`) off the document when it ends.
 - Closing the tab within a second of pressing a link that another listener cancelled asks the blockers about leaving again: the cancelled click no longer counts as the page's own navigation, which skipped the confirmation and lost unsaved work. With several blockers, every one of them is told the same of one `beforeunload`.
 - The router's steps (`Router.screen-prepare`, `Router.screen-publish` and the others) run in their spans without DevTools: the app's tracer no longer needs the journal on to see them. The journal only records events for DevTools and replay.
 - A navigation the page started a little under a second after another is no longer forgotten at the earlier one's second: on WebKit, its `beforeunload` asked the browser's own prompt instead of the blockers.

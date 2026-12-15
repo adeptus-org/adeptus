@@ -415,3 +415,71 @@ it("moves a screen in the document the outlet draws in", () =>
       yield* app.close
     }),
   ))
+
+// A transition the browser skips for the next one ends after the next one started: its
+// end must not take away the scope the next one set on the document.
+it("keeps the scope a newer transition set when an older one finishes", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
+      const next = Route.define({ id: "next", load: () => Effect.succeed("next") })
+      const last = Route.define({ id: "last", load: () => Effect.succeed("last") })
+      const other = document.implementation.createHTMLDocument("another document")
+      Object.defineProperty(other, "hidden", { value: false })
+      // Each transition finishes when the test says so.
+      const finishes: Array<() => void> = []
+      Object.assign(other, {
+        startViewTransition: (options: { readonly update: () => Promise<unknown> }) => {
+          const updated = Promise.resolve(options.update()).then(() => undefined)
+          const finished = new Promise<void>((resolve) => finishes.push(resolve))
+          return { ready: updated, finished, updateCallbackDone: updated }
+        },
+      })
+      const host = other.createElement("main")
+      other.body.append(host)
+      const ready = (props: ViewTools) => props.document.createElement("p")
+      const enter = Motion.fadeIn({ duration: 50 })
+      const site = WebRouter.define({
+        router: routerOf([
+          { path: "/", route: home },
+          { path: "/next", route: next },
+          { path: "/last", route: last },
+        ]),
+        pages: {
+          home: { views: { ready } },
+          next: { views: { ready }, transitions: { enter } },
+          last: { views: { ready }, transitions: { enter } },
+        },
+      })
+      const app = yield* built(
+        Layer.provide(
+          WebRouter.layer(site, { root: host }).pipe(
+            Layer.provide(
+              WebRouter.platform({
+                document: other,
+                cache: Caches.memory,
+                navigation: Navigation.layerMemory("https://app.test/"),
+              }),
+            ),
+          ),
+          headless,
+        ),
+      )
+      const router = yield* wholeRouter(site.router).pipe(Effect.provide(app.context))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      yield* router.navigate("/next")
+      yield* router.navigate("/last")
+      expect(finishes).toHaveLength(2)
+      const root = other.documentElement
+      expect(root.dataset.routerScope).toBe("root")
+      finishes[0]!()
+      yield* Effect.promise(() => Promise.resolve())
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      // The older one's end leaves the newer one's scope.
+      expect(root.dataset.routerScope).toBe("root")
+      finishes[1]!()
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(root.dataset.routerScope).toBeUndefined()
+      yield* app.close
+    }),
+  ))

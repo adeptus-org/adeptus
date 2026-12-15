@@ -7,7 +7,18 @@
  * @category Views
  */
 
-import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Schema } from "effect"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Clock,
+  Effect,
+  FiberSet,
+  Layer,
+  Match,
+  MutableRef,
+  Option,
+  Schema,
+} from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"
 import { detached } from "../core/effect/services"
@@ -112,6 +123,9 @@ export const make = <Rt extends AnyRoute>(
     // A view transition's update is a callback of the document's: it runs the
     // publishing in this scope, and ends with it.
     const promise = yield* detached(FiberSet.makeRuntimePromise<never>())
+    // The latest transition started: only its end takes the scope off the document. One
+    // the browser skipped for a newer one ends after the newer one set its own.
+    const latest = MutableRef.make(0)
     const focusTarget = options.focus ?? (() => document.querySelector<HTMLElement>("[data-router-focus]"))
     /** Where the focus goes when the page marks nowhere: the element the screens are
      * drawn in, made focusable for it, so the focus is never left on nothing. */
@@ -187,6 +201,7 @@ export const make = <Rt extends AnyRoute>(
         // A layout that stays: only the page inside it moves (its outlet carries the
         // name router-outlet, which the motions animate); the layout stands still.
         const root = document.documentElement
+        const mine = MutableRef.incrementAndGet(latest)
         root.dataset.routerScope = scope
         // What was pressed travels into the new screen: it carries its name in the
         // old picture, and the new screen gives the same name to where it lands.
@@ -204,7 +219,7 @@ export const make = <Rt extends AnyRoute>(
         transition.finished
           .catch(() => undefined)
           .finally(() => {
-            delete root.dataset.routerScope
+            if (MutableRef.get(latest) === mine) delete root.dataset.routerScope
           })
         yield* Effect.promise(() => transition.updateCallbackDone)
         const now = yield* Clock.currentTimeMillis
