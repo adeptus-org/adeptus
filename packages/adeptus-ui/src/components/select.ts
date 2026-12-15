@@ -1,6 +1,7 @@
 import { select, type SelectOptions as SdkSelectOptions } from "@ui-sdk/core/select"
 import type { Attributes, Child } from "@adeptus/core/renderer/template"
 import type { Page } from "@adeptus/core/web"
+import type { PrimitiveParts } from "../handle"
 import { createParts, localPrimitive, makePrimitive, partEl, readPartState, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -59,7 +60,7 @@ export interface SelectValueOptions<CN = never> {
  */
 function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>> = ReadonlyArray<Child<unknown, unknown>>>(
   ui: Page.TemplateUI,
-  handle: SelectHandle,
+  handle: PrimitiveParts<typeof select>,
   options?: SelectValueOptions<CN>,
   ...children: C
 ) {
@@ -77,10 +78,9 @@ function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
  *
  * Follows the WAI-ARIA select-only combobox pattern from `@ui-sdk/core`: `Trigger` has
  * `role="combobox"` and `aria-haspopup="listbox"`, and `Content` is a `listbox` of `Item`
- * options. `Value` draws the selected labels or a placeholder from the handle `Select.make`
- * returns; a `local` select passes the label to `Trigger` itself. `FormInput` is a hidden input
- * that carries a single selection under `name`. With `multiple`, draw one `ValueInput` per
- * selected value.
+ * options. `Value` draws the selected labels, or a placeholder while nothing is selected.
+ * `FormInput` is a hidden input that carries a single selection under `name`. With
+ * `multiple`, draw one `ValueInput` per selected value.
  *
  * @example
  * ```ts
@@ -100,7 +100,7 @@ function Value<CN = never, const C extends ReadonlyArray<Child<unknown, unknown>
  *     onOpenChange: next => ui.state.update(s => ({ ...s, open: next })),
  *   }, () => Select.Root(ui, select, {},
  *     Select.Label(ui, select, {}, "Fruit"),
- *     Select.Trigger(ui, select, {}, fruit || "Pick a fruit"),
+ *     Select.Trigger(ui, select, {}, Select.Value(ui, select, { placeholder: "Pick a fruit" })),
  *     Select.Content(ui, select, {},
  *       ...fruits.map(value => Select.Item(ui, select, { slotProps: { value } }, value))),
  *     Select.FormInput(ui, select)))
@@ -169,7 +169,7 @@ export const Select = {
    * Draws the `value` part with the selected labels, or the placeholder, as its text.
    *
    * The server draws the text and the browser keeps it current. Children replace the
-   * text. It takes the handle `Select.make` returns.
+   * text.
    *
    * @since 0.2.0
    * @category Parts
