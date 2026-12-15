@@ -14,6 +14,9 @@ import { isElement } from "../renderer/Nodes"
  * default (`WebRouter.layer`'s `prefetch`) holds for the others. A destination warmed
  * already is answered by the store while it is fresh, and a load given up goes on for
  * the store's grace period, which the click joins.
+ *
+ * @since 0.2.0
+ * @category Navigation
  */
 export const PrefetchMode = /*#__PURE__*/ Schema.Literals(["intent", "viewport", "none"])
 export type PrefetchMode = typeof PrefetchMode.Type

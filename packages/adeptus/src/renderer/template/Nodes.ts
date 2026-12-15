@@ -20,7 +20,11 @@ export type Attr = string | number | boolean
 
 /** `key`, `ref` and `on` belong to the browser renderer. All other entries are HTML
  * attributes. Typed by the element they are written on: its ref is handed that kind of
- * element, and each of its listeners that event's own. */
+ * element, and each of its listeners that event's own.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export interface Attributes<E extends RefTarget = AnyElement, C = never> {
   readonly [name: string]: Attr | ElementRef<E, C> | ElementEvents<E> | undefined
   readonly key?: string | number | undefined
@@ -38,16 +42,30 @@ export interface Needing<out N, out C = never> {
   readonly "~clientNeeds"?: () => C
 }
 
-/** What a child needs on both client and server: a node's mark, nothing for text. */
+/** What a child needs on both client and server: a node's mark, nothing for text.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type NeedsOf<C> = C extends unknown
   ? "~needs" extends keyof C ? C extends { readonly "~needs"?: () => infer N } ? N : never : never
   : never
 
-/** What a child or ref needs on the client only: browser-only services from `Page.ref`. */
+/** What a child or ref needs on the client only: browser-only services from `Page.ref`.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type ClientNeedsOf<C> = C extends unknown
   ? "~clientNeeds" extends keyof C ? C extends { readonly "~clientNeeds"?: () => infer CN } ? CN : never : never
   : never
 
+/** An element of a template (`ui.el`, `ui.svg`): its tag, attributes and children,
+ * marked with what its subtree's components (`N`) and refs (`C`) use.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export interface TemplateElement<out N = never, out C = never> extends Needing<N, C>, ComponentRoot {
   readonly _tag: "Element"
   readonly tag: string
@@ -115,10 +133,25 @@ export interface Component<out N = never, out C = never> extends Needing<N, C> {
   readonly resources?: ReadonlySet<object> | undefined
 }
 
+/** What a template view or a component draws: one element, or a component.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplateRoot<N = never, C = never> = TemplateElement<N, C> | Component<N, C>
+/** Any node of a template: an element, a component, a resource's region, text, or a
+ * fragment of children with no element of their own.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplateNode<N = never, C = never> = TemplateRoot<N, C> | Region<N, C> | Text | Fragment<N, C>
 
-/** What a template takes as a child: a node, or text (a number is its text). */
+/** What a template takes as a child: a node, or text (a number is its text).
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type Child<N = never, C = never> = TemplateNode<N, C> | string | number
 
 export const nodeOf = <N = never, C = never>(child: Child<N, C>): TemplateNode<N, C> =>

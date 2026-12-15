@@ -40,6 +40,9 @@ export const actionStatus = (run: Option.Option<Run>): Shown =>
  * Sends a form again as it was sent: with the same button (`form.requestSubmit(button)`),
  * or the form itself when nothing submitted it. What a failed action's retry does.
  * False when the element is no longer in a form of the document.
+ *
+ * @since 0.1.0
+ * @category Forms
  */
 export const resubmit = (source: Element): boolean =>
   Option.liftPredicate(source, (element) => element.isConnected).pipe(

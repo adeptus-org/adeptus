@@ -17,6 +17,11 @@ interface Notice {
 
 const notices = rendererViews<Notice>("adeptus/defaults")
 
+/** The router's not-found screen: a "Page not found" notice for an address no route has.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const notFound = notices.view<NotFoundProps>(() => ({
   title: "Page not found", message: "No route matches this address.",
 }))
@@ -28,9 +33,23 @@ const failureMessage = /*#__PURE__*/ Match.type<ErrorViewProps<unknown>["error"]
   /*#__PURE__*/ Match.tag("LoadFailed", () => "Something went wrong. Try again in a moment."),
   /*#__PURE__*/ Match.orElse((error) => error.message),
 )
+/** The router's error screen: an alert that the page could not be opened, with a retry
+ * when the router offers one.
+ *
+ * A loader's typed error (`LoadFailed`) is described generically; the router's own
+ * errors show their message.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const errorView = notices.view<ErrorViewProps<unknown>>(({ error, retry }) => ({
   title: "This page could not be opened", role: "alert", message: failureMessage(error), retry,
 }))
+/** The router's loading screen: a busy "Loading…" status.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const loadingView = notices.view<ViewTools>(() => ({ title: "Loading…", role: "status" }))
 
 type Attributes = Readonly<Record<string, string>>

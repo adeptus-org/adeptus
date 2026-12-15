@@ -131,6 +131,13 @@ const refusedIn: { readonly [W in Exclude<Within, "page">]: InvalidTemplate["rea
   component: "RegionInComponent",
 }
 
+/** Describes a template's tree as the elements and text it writes, with the regions
+ * that stream: what both the HTML writer and the DOM mount draw from. A tree that
+ * breaks a rule of HTML is an `InvalidTemplate` failure, never thrown.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const describe = (root: TemplateRoot<unknown, unknown>, writing: Writing, previous?: Prior, index: Position = 0): Result.Result<Described, InvalidTemplate> => {
   const occurrences = MutableHashMap.empty<string, number>()
   const regions: Array<RegionWriter<InvalidTemplate>> = []

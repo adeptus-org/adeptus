@@ -2,7 +2,11 @@ import { Context, Option, Record, Schema, SubscriptionRef } from "effect"
 
 /** A component asked, as it was drawn, for a service no layout above its page, nor the
  * app, provides. The types refuse it (`WebRouter.define`): thrown only by a view whose
- * needs its type no longer says, or drawn with a `ui` of another level. */
+ * needs its type no longer says, or drawn with a `ui` of another level.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class ServiceNotProvided extends /*#__PURE__*/ Schema.TaggedError<ServiceNotProvided>()("ServiceNotProvided", {
   /** The service's key. */
   service: Schema.String,
@@ -12,13 +16,25 @@ export class ServiceNotProvided extends /*#__PURE__*/ Schema.TaggedError<Service
   }
 }
 
-/** What a component declares it uses, by the names its draw reads them under. */
+/** What a component declares it uses, by the names its draw reads them under.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type Uses = Readonly<Record<string, Context.Key<never, unknown> | Context.Key<unknown, unknown>>>
 
-/** Each declared service as the component's draw is handed it: its value. */
+/** Each declared service as the component's draw is handed it: its value.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type Resolved<U extends Uses> = { readonly [K in keyof U]: Context.Service.Shape<U[K]> }
 
-/** What a component's uses ask of the layouts above its page: each service's identifier. */
+/** What a component's uses ask of the layouts above its page: each service's identifier.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type UsesOf<U extends Uses> = { readonly [K in keyof U]: Context.Service.Identifier<U[K]> }[keyof U]
 
 /** The refs of its services a component follows, by the names its draw reads their
