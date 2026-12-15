@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 /** The middlewares the plugin installs on a dev server listening on every interface. */
-async function middlewares(devtools: AdeptusOptions["devtools"]) {
+async function middlewares(devtools: NonNullable<AdeptusOptions["devtools"]>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "adeptus-bridge-")))
   roots.push(root)
   const [plugin] = adeptus({ devtools }).flat() as Array<Plugin>

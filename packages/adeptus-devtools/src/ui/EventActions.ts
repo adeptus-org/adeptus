@@ -22,8 +22,11 @@ const rulesFor = (ui: Page.TemplateUI, timeline: TimelineShape, event: Journal.R
         on: {
           click: (e) => {
             const select = htmlElement(e.currentTarget)?.parentElement?.querySelector("select")
-            const rule = fields[select?.selectedIndex ?? 0] ?? fields[0]
-            return SubscriptionRef.update(timeline.policy, (p) => apply(p, rule))
+            const rule = Option.orElse(Arr.get(fields, select?.selectedIndex ?? 0), () => Arr.head(fields))
+            return Option.match(rule, {
+              onNone: () => Effect.void,
+              onSome: (rule) => SubscriptionRef.update(timeline.policy, (p) => apply(p, rule)),
+            })
           },
         },
       },

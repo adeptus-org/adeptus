@@ -109,7 +109,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
   const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
   const server: RouterPluginOptions = {
     actionTimings,
-    apiPrefixes: options.apiPrefixes,
+    ...(options.apiPrefixes && { apiPrefixes: options.apiPrefixes }),
     loadTemplate,
     get serverEntry() {
       if (syncError) throw syncError
@@ -135,18 +135,20 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
       const html = env.command === "build" && nonce ? { cspNonce: "__ROUTER_NONCE__" } : {}
       // The dependency scanner only reads physical files. Start at the app
       // instead of trying to open the generated client on disk.
-      const optimizeDeps = development && client === clientPath && !config.optimizeDeps?.entries
+      const scanned = development && client === clientPath && !config.optimizeDeps?.entries
         ? {
-            entries: ["src/app.ts"],
-            include: ["@adeptus/core", "@adeptus/core/web", ...(options.devtools ? ["@adeptus/devtools"] : [])],
+            optimizeDeps: {
+              entries: ["src/app.ts"],
+              include: ["@adeptus/core", "@adeptus/core/web", ...(options.devtools ? ["@adeptus/devtools"] : [])],
+            },
           }
-        : undefined
-      if (worker) return { html, optimizeDeps }
-      if (spa) return { appType: "spa", optimizeDeps }
+        : {}
+      if (worker) return { html, ...scanned }
+      if (spa) return { appType: "spa", ...scanned }
       const input = root + serverEntry
       return {
         html,
-        optimizeDeps,
+        ...scanned,
         appType: options.spaDev && development && !config.server?.middlewareMode ? "spa" : "custom",
         build: { outDir: clientDir },
         environments: {
@@ -162,7 +164,13 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
         },
         builder: {
           async buildApp(builder) {
-            const { client, ssr } = builder.environments
+            const environment = (name: "client" | "ssr") => {
+              const configured = builder.environments[name]
+              if (!configured) throw new Error("Adeptus configures the " + name + " environment, but Vite's builder has none.")
+              return configured
+            }
+            const client = environment("client")
+            const ssr = environment("ssr")
             await builder.build(client)
             await builder.build(ssr)
             const serverRoot = resolve(root, ssr.config.build.outDir)
@@ -204,7 +212,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
           .replace("actionTimings: false", "actionTimings: " + String(serverTimings()))
       }
       if (this.environment.name !== "client" || unitTest) return
-      const path = id.split("?")[0]
+      const path = id.replace(/\?.*$/s, "")
       if (/(?:\.server\.[cm]?[jt]sx?$|\/src\/server\/)/.test(path) ||
           /\/@adeptus\/core\/dist\/(?:server|node|worker|vite)(?:\.js|\/)/.test(path)) {
         this.error("Adeptus cannot import a server module into the browser: " + path +
@@ -288,7 +296,7 @@ export function applicationPlugins(options: AdeptusOptions, routerPlugin: (optio
         install()
       }
     },
-    configurePreviewServer: staticSite ? staticPreview : undefined,
+    ...(staticSite && { configurePreviewServer: staticPreview }),
   }
   if (spa || worker || options.customHost) return [plugin]
   const hosts = routerPlugin(server)

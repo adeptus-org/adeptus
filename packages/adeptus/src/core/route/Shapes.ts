@@ -38,9 +38,9 @@ export interface AnyRoute extends RouteDescriptor {
 export interface MountedRoute {
   readonly id: RouteId
   /** The route it mounts. */
-  readonly dataSchema?: Codec
+  readonly dataSchema: Codec | undefined
   /** The public wire contract of an opted-in Effect loader. */
-  readonly transport?: { readonly success: Codec; readonly error: Codec }
+  readonly transport: { readonly success: Codec; readonly error: Codec } | undefined
   readonly descriptor: AnyRoute
   /** Its whole path, the layouts' above it included. */
   readonly path: string

@@ -210,7 +210,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     ) {
       const { page } = chain
       const queries = branch.map(queriedAt)
-      const blocked = branch.filter((_, index) => Option.isNone(queries[index]))
+      const blocked = Arr.zip(branch, queries).filter(([, query]) => Option.isNone(query)).map(([at]) => at)
       if (blocked.length > 0) {
         options.onClientOnly?.(blocked.map(at => at.route.id))
         yield* Effect.logDebug("SSR deferred to the client. These routes lack a public data contract.", blocked.map(at => at.route.id))

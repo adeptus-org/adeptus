@@ -21,6 +21,10 @@ const LateQueue = /*#__PURE__*/ Schema.Struct({
 })
 const isLateQueue = /*#__PURE__*/ Schema.is(LateQueue)
 
+/** When the page received what it shipped, if it said: a field only when it did. */
+const receivedAtOf = (receivedAt: Option.Option<number>): { readonly receivedAt?: number } =>
+  Option.match(receivedAt, { onNone: () => ({}), onSome: (at) => ({ receivedAt: at }) })
+
 /** The queue of the document's own window, if a streamed page left one there. */
 const lateQueueIn = (document: Document): Option.Option<typeof LateQueue.Type> =>
   Option.fromNullishOr(document.defaultView).pipe(
@@ -57,7 +61,7 @@ const lateEntriesIn = (document: Document): Stream.Stream<ReceivedLate> => Strea
   Stream.flatMap(({ text, at }) =>
     Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LateEntry))(text), {
       onNone: () => Stream.empty,
-      onSome: (entry) => Stream.fromEffect(Effect.map(arrivedAt(document, Option.some(at)), (receivedAt) => ({ ...entry, receivedAt: Option.getOrUndefined(receivedAt) }))),
+      onSome: (entry) => Stream.fromEffect(Effect.map(arrivedAt(document, Option.some(at)), (receivedAt) => ({ ...entry, ...receivedAtOf(receivedAt) }))),
     })
   ),
 )
@@ -187,7 +191,7 @@ export const hydration = (document: Document, payload: Option.Option<DocumentPay
             : item))
         return {
           hydrate: {
-            identity: rendered, entries, render, pending, receivedAt: Option.getOrUndefined(receivedAt), late,
+            identity: rendered, entries, render, pending, ...receivedAtOf(receivedAt), late,
             ...Arr.match(initialData, { onEmpty: () => ({}), onNonEmpty: (initialData) => ({ initialData }) }),
             ...(shipped.action !== undefined && { action: shipped.action }),
           },

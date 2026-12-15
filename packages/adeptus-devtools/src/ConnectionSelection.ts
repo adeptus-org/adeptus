@@ -4,13 +4,14 @@ import { matchesEntry } from "./Measurements"
 import type { DevtoolsStoreShape } from "./Store"
 import type { TimelineEntry, TimelineShape } from "./Timeline"
 
+/** What the connections tab shows. A patch clears a choice by setting it to `undefined`. */
 export interface ConnectionSelection {
   readonly query: string
-  readonly channel?: string
+  readonly channel?: string | undefined
   readonly status: string
-  readonly selected?: string
-  readonly record?: TimelineEntry
-  readonly commit?: TimelineEntry
+  readonly selected?: string | undefined
+  readonly record?: TimelineEntry | undefined
+  readonly commit?: TimelineEntry | undefined
   readonly collapsed: ReadonlySet<string>
   readonly expanded: ReadonlySet<string>
   readonly expandMatches: boolean

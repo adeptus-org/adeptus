@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "noEmit": true,
+    // Tests read the rows they just made by position: an out-of-range read fails its expectation.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["../src", "."]
+}

@@ -18,7 +18,7 @@ it("resolves every entry for import, require-style default and its manifest", ()
   for (const subpath of subpaths) {
     const target = manifest.exports[subpath]
     expect(target).toMatchObject({ import: expect.any(String) })
-    if (typeof target !== "string") expect(target.default).toBe(target.import)
+    if (typeof target === "object") expect(target.default).toBe(target.import)
   }
 })
 

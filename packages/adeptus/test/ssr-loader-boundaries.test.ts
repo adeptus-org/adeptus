@@ -21,7 +21,7 @@ it.each(["private", "encoded", "defect"] as const)("ships only public metadata a
   const failure = { code: "missing", detail: "internal-diagnostic" }
   const page = Route.define({
     id: "page", ssr: true, dataSchema: Schema.String,
-    errorSchema: kind === "encoded" ? Schema.Struct({ code: Schema.String }) : undefined,
+    ...(kind === "encoded" && { errorSchema: Schema.Struct({ code: Schema.String }) }),
     load: (): Effect.Effect<string, { readonly code: string }> =>
       kind === "defect" ? Effect.die(new Error(failure.detail)) : Effect.fail(failure),
   })
