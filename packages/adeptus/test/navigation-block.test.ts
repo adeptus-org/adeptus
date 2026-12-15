@@ -119,7 +119,7 @@ const browser = () => {
   globals.HTMLElement = class {}
   const windowListeners = new Map<string, Set<(event: unknown) => void>>()
   globals.window = {
-    navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [] },
+    navigation, NavigationPrecommitController: class {}, scrollX: 0, scrollY: 0, scrollTo: () => undefined, document: { querySelectorAll: () => [], baseURI: "https://app.test/" },
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       windowListeners.set(type, (windowListeners.get(type) ?? new Set()).add(listener))
     },
@@ -132,7 +132,13 @@ const browser = () => {
     return confirm
   }
   const unloadListeners = () => windowListeners.get("beforeunload")?.size ?? 0
-  return { dispatch, prevented, handlers, unload, unloadListeners }
+  /** The reader presses a link to `href`: its click, before any navigation. */
+  const press = (href: string) => {
+    const link = { nodeType: 1, localName: "a", hasAttribute: (name: string) => name === "href", getAttribute: (name: string) => name === "href" ? href : null }
+    const click = { defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, composedPath: () => [link] }
+    for (const listener of windowListeners.get("click") ?? []) listener(click)
+  }
+  return { dispatch, prevented, handlers, unload, unloadListeners, press }
 }
 
 for (const mode of ["native", "emulated"] as const) {
@@ -175,3 +181,26 @@ for (const mode of ["native", "emulated"] as const) {
       expect(seen).toHaveLength(7)
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))
 }
+
+// WebKit asks `beforeunload` before the navigate event of a pressed link: the blockers
+// are asked where the link goes by that event, not as the document being left, so the
+// browser puts no prompt of its own in front of the reader.
+it("a link pressed to the router's address is asked where it goes, even when the browser asks beforeunload first", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const page = browser()
+    const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const seen: Array<string> = []
+    yield* router.block(asked(seen, () => true))
+    page.press("/edit")
+    expect(page.unload()).toBe(false)
+    page.dispatch("/edit")
+    expect(page.prevented).toEqual(["/edit"])
+    expect(seen).toEqual(["push /edit"])
+    // The reader closing the tab afterwards is still asked about.
+    expect(page.unload()).toBe(true)
+    // A link elsewhere leaves the document: asked as that.
+    page.press("https://elsewhere.test/")
+    expect(page.unload()).toBe(true)
+    expect(seen).toEqual(["push /edit", "unload", "unload"])
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))))

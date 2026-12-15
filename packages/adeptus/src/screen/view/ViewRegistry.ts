@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, MutableRef, Option } from "effect"
 import type { RouteId } from "../../core/Ids"
 import type { Target } from "../../core/Renderer"
 import { flatten, rootsOf } from "../../core/route/Route"
@@ -46,6 +46,27 @@ export const lookupFor = <T extends ViewTools>(
 ): Effect.Effect<Lookup<T>, ForeignViews> => {
   const { mounted, lookup } = views[drawnLookup]
   return mounted === rootsOf(tree) ? Effect.succeed(lookup) : Effect.fail(new ForeignViews())
+}
+
+/**
+ * A table whose views can be replaced while it is read: by another table of the same
+ * tree, once the app's code changed in development. Whoever holds `views` (the outlet,
+ * the transitions) reads the views it holds at that moment.
+ */
+export const swappable = <R extends AnyRoute, T extends ViewTools>(initial: Views<R, T>) => {
+  const current = MutableRef.make(initial)
+  const { mounted } = initial[drawnLookup]
+  const views: Views<R, T> = {
+    of: (id) => MutableRef.get(current).of(id),
+    prepare: (target) => Effect.suspend(() => MutableRef.get(current).prepare(target)),
+    [drawnLookup]: { mounted, lookup: (id) => MutableRef.get(current)[drawnLookup].lookup(id) },
+  }
+  /** Draws with `next` from now on: a table of another tree is refused. */
+  const replace = (next: Views<R, T>): Effect.Effect<void, ForeignViews> =>
+    next[drawnLookup].mounted === mounted
+      ? Effect.sync(() => MutableRef.set(current, next))
+      : Effect.fail(new ForeignViews())
+  return { views, replace }
 }
 
 interface Slots<Ready, Frame, Failure> {

@@ -247,11 +247,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*() {
 /** The one authority over navigations, as the router and its sessions use it. */
 export class RouterNavigations extends /*#__PURE__*/ Context.Service<RouterNavigations, Navigations>()("adeptus/router/RouterNavigations") {}
 
+/** What the navigations use, each made once, after what it reads, and one at a time:
+ * a server makes a router for each request, and its pieces need no fibers to be made. */
+const capabilities = /*#__PURE__*/ Destinations.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Commits.layer),
+  /*#__PURE__*/ Layer.provideMerge(Redirects.layer),
+  /*#__PURE__*/ Layer.provideMerge(Arrivals.layer),
+  /*#__PURE__*/ Layer.provideMerge(BranchReads.layer),
+  /*#__PURE__*/ Layer.provideMerge(Drawing.layer),
+  /*#__PURE__*/ Layer.provideMerge(Moves.layer),
+  /*#__PURE__*/ Layer.provideMerge(Expiries.layer),
+  /*#__PURE__*/ Layer.provideMerge(Underway.layer),
+)
+
 /** The navigations, with every capability they use: built for this router only, each
- * capability once (a layer is built once however many pieces need it), none seen outside. */
-export const layer = /*#__PURE__*/ Layer.merge(/*#__PURE__*/ Layer.effect(RouterNavigations, make()), Preloads.layer).pipe(
-  /*#__PURE__*/ Layer.provide(Destinations.layer),
-  /*#__PURE__*/ Layer.provide(/*#__PURE__*/ Layer.mergeAll(Commits.layer, Redirects.layer, Arrivals.layer, BranchReads.layer)),
-  /*#__PURE__*/ Layer.provide(/*#__PURE__*/ Layer.mergeAll(Drawing.layer, Moves.layer, Expiries.layer)),
-  /*#__PURE__*/ Layer.provide(Underway.layer),
+ * capability once, none seen outside. */
+export const layer = /*#__PURE__*/ Preloads.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(/*#__PURE__*/ Layer.effect(RouterNavigations, make())),
+  /*#__PURE__*/ Layer.provide(capabilities),
 )

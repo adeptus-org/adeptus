@@ -1,7 +1,7 @@
 import { Equal, MutableRef, Option, Result } from "effect"
 import type { AnyRoute } from "../../core/route/Route"
 import type { RouterState } from "../../core/router/screen/State"
-import type { PageInfo } from "../../renderer/view/View"
+import type { PageInfo, ViewSwap } from "../../renderer/view/View"
 import type { Content } from "../outlet/OutletPlan"
 import type { CacheKey } from "../../core/store/Store"
 
@@ -48,12 +48,15 @@ export interface Listeners<Rt extends AnyRoute> {
   /** Told just before another page is drawn. */
   readonly leaves: Set<PageListener>
   readonly watches: Set<Watch<Rt>>
+  /** How its mount draws another view in its place (`viewSwaps`): none for a view the
+   * renderer can only draw anew. */
+  readonly swaps: Array<ViewSwap>
   /** What waits for the view to be in the document: its element refs, which measure
    * and focus what is there. None once it is. */
   readonly placing: MutableRef.MutableRef<Option.Option<Array<() => void>>>
 }
 
-const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set(), placing: MutableRef.make(Option.some<Array<() => void>>([])) })
+const listeners = <Rt extends AnyRoute>(): Listeners<Rt> => ({ lifetime: new AbortController(), updates: [], pages: new Set(), leaves: new Set(), watches: new Set(), swaps: [], placing: MutableRef.make(Option.some<Array<() => void>>([])) })
 
 /** The view is in the document: what waited for it runs, and nothing waits again. */
 export const placed = <Rt extends AnyRoute>(own: Listeners<Rt>): void => {

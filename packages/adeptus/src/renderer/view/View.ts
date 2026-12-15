@@ -38,6 +38,14 @@ export const withLifetime = Symbol("ViewTools.withLifetime")
  * where it is shown: at once, when it already is. */
 export const whenPlaced = Symbol("ViewTools.whenPlaced")
 
+/** Internal to the web renderer. A mount that can draw another view in its place (the
+ * same route's, once the app's code changed in development) says how: told the view,
+ * it draws it over what it drew, keeping its elements and its components' state, and
+ * says whether it could. */
+export const viewSwaps = Symbol("ViewTools.viewSwaps")
+/** Draws `view` in place of the one a mount drew; false when the mount cannot. */
+export type ViewSwap = (view: View<never>) => boolean
+
 /**
  * What a host draws with, as types only: the node a view of its own code returns, and
  * the element an element ref is. The browser's is `dom/`'s `DomHost`; a test's, or a
@@ -56,6 +64,7 @@ export interface ViewTools<out H extends Host = Host> {
   readonly "~host"?: H
   readonly [withLifetime]?: (signal: AbortSignal) => ViewTools<H>
   readonly [whenPlaced]?: (run: () => void) => void
+  readonly [viewSwaps]?: (swap: ViewSwap) => void
   /** The address of the screen on display, read as it is asked: it follows the screen
    * when only its query changes in place, and when another page is drawn under a
    * layout that stays. In a view's props it is the address it was drawn with, as its

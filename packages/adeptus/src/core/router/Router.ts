@@ -110,6 +110,41 @@ interface Engine<R> {
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
+/** The engine's own services, composed once for every router: every piece reads the
+ * same state, and nothing outside the package can provide another. Each is made after
+ * what it reads, one at a time: a server makes a router for each request, and its
+ * pieces need no fibers to be made. What differs between routers (where it starts,
+ * whose session, its config) is given to each build, between what reads the screen's
+ * state and what that state reads. */
+const overState = /*#__PURE__*/ Owners.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Availability.layer),
+  /*#__PURE__*/ Layer.provideMerge(EntryRetention.layer),
+)
+const underState = /*#__PURE__*/ ScreenNames.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(Shipped.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceReads.layer),
+  /*#__PURE__*/ Layer.provideMerge(PendingChanges.layer),
+  /*#__PURE__*/ Layer.provideMerge(Operations.layer),
+  /*#__PURE__*/ Layer.provideMerge(JournalWriter.layer),
+  /*#__PURE__*/ Layer.provideMerge(Providers.layer),
+)
+
+/** The pieces over the engine and the router's branches, composed once the same way.
+ * A server's render runs no action: what only actions read (`Runs`) is built with them. */
+const piecesLayer = /*#__PURE__*/ Navigations.layer.pipe(
+  /*#__PURE__*/ Layer.provideMerge(ExpiredKeys.layer),
+  /*#__PURE__*/ Layer.provideMerge(Optimism.layer),
+  /*#__PURE__*/ Layer.provideMerge(Following.layer),
+  /*#__PURE__*/ Layer.provideMerge(KeysShown.layer),
+  /*#__PURE__*/ Layer.provideMerge(Refresh.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceRevalidation.layer),
+  /*#__PURE__*/ Layer.provideMerge(Resources.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceStart.layer),
+  /*#__PURE__*/ Layer.provideMerge(Refreshes.layer),
+  /*#__PURE__*/ Layer.provideMerge(ResourceSources.layer),
+  /*#__PURE__*/ Layer.provideMerge(Loads.layer),
+)
+
 const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends AnyRoute, Services, Reads, Layouts extends AnyRoute, R>(
   tree: RouteTree<Rt, Services, Reads, Layouts>,
   context: Effect.Effect<Context.Context<R>, never, R>,
@@ -122,8 +157,6 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   const backend = yield* Navigation
   const store = yield* fromPorts
   const scope = yield* Scope.Scope
-  // Whose data the store holds: the app's session says, the router follows it.
-  const session = yield* SessionIdentity
   const initialUrl = backend.currentUrl()
   // One decode per activation: hydration, availability and guards must see the same inputs.
   const server = Option.liftPredicate(start, Config.Startup.$is("Server"))
@@ -133,26 +166,13 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   })
   /** Whether an address is the router's: of this origin, and of one of its routes. */
   const claims = (url: URL) => url.origin === initialUrl.origin && Option.isSome(selectRoute(routes, url.pathname))
-  // The engine's own services, built once for this router and only here: every piece
-  // reads the same state, and nothing outside the package can provide another.
-  const engine = yield* Layer.build(Layer.mergeAll(Owners.layer, Availability.layer, EntryRetention.layer).pipe(
+  // Whose data the store holds: the app's session says, the router follows it.
+  const session = yield* SessionIdentity
+  const engine = yield* Layer.build(overState.pipe(
     Layer.provideMerge(Screens.layer(initialUrl, initial)),
-    Layer.provideMerge(Layer.mergeAll(
-      ScreenNames.layer,
-      Generations.layer(yield* session.current),
-      Shipped.layer,
-      ResourceReads.layer,
-      PendingChanges.layer,
-      Operations.layer,
-      Config.layer({
-        routes,
-        initialUrl,
-        claims,
-        server,
-      }),
-    )),
-    Layer.provideMerge(JournalWriter.layer),
-    Layer.provideMerge(Providers.layer),
+    Layer.provideMerge(Generations.layer(yield* session.current)),
+    Layer.provideMerge(Config.layer({ routes, initialUrl, claims, server })),
+    Layer.provideMerge(underState),
   ))
   const { identity } = Context.get(engine, Generations.Lifetimes)
   yield* Effect.when(store.rotate(identity()), Effect.succeed(identity() !== ""))
@@ -164,16 +184,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   // The generic context stays with this router's branches. Other pieces use them
   // through `BranchAccess` and `KeyReads`, apart from the app's services.
   const branches = yield* Branches.make(services).pipe(Effect.provide(engine))
-  const pieces = yield* Layer.build(Navigations.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(ExpiredKeys.layer, Optimism.layer, Runs.layer)),
-    Layer.provideMerge(Following.layer),
-    Layer.provideMerge(KeysShown.layer),
-    Layer.provideMerge(Refresh.layer),
-    Layer.provideMerge(ResourceRevalidation.layer),
-    Layer.provideMerge(Resources.layer),
-    Layer.provideMerge(Layer.mergeAll(ResourceStart.layer, Refreshes.layer)),
-    Layer.provideMerge(ResourceSources.layer),
-    Layer.provideMerge(Loads.layer),
+  const pieces = yield* Layer.build(piecesLayer.pipe(
     Layer.provideMerge(Branches.layer(branches)),
     Layer.provideMerge(Layer.succeedContext(engine)),
   ))
@@ -192,9 +203,13 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
   // A server's initial render runs no actions, so skip building action machinery there.
   const actions = Option.isSome(server)
     ? Option.none()
-    : Option.some(yield* Actions.make({
-      tree, openAction: branches.openAction,
-    }).pipe(Effect.provide(pieces)))
+    : Option.some(yield* Layer.build(Runs.layer).pipe(
+      Effect.provide(pieces),
+      Effect.flatMap((runs) => Effect.map(
+        Actions.make({ tree, openAction: branches.openAction }).pipe(Effect.provide(Context.merge(pieces, runs))),
+        (made) => ({ ...made, runs }),
+      )),
+    ))
 
   // The first screen of the document is numbered before anything can be heard: a
   // navigation the history hands over while the server's answers are still being
@@ -229,8 +244,8 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make")(function*<Rt extends A
     // A form the server did not save, told before the first screen is drawn: its page
     // shows it from the start.
     const told = Option.all({ chain: initial, shipped: Option.fromUndefinedOr(payload.action), running: actions })
-    for (const { chain, shipped } of Option.toArray(told)) {
-      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(pieces))
+    for (const { chain, shipped, running } of Option.toArray(told)) {
+      yield* Adopted.adopt(chain, initialUrl, shipped, payload.identity).pipe(Effect.provide(Context.merge(pieces, running.runs)))
     }
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)

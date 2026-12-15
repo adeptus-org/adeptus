@@ -1,6 +1,6 @@
 import type { ViewRenderer } from "../dom/DomView"
 import * as TemplateRenderer from "../renderer/template"
-import { Clock, Context, Effect, Layer, Match, Option, Schema, Stream } from "effect"
+import { Clock, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream } from "effect"
 import * as Navigation from "../core/Navigation"
 import * as Browser from "../navigation/browser/Browser"
 import { BrowserNavigation, NavigationUnsupported } from "../navigation/browser/BrowserMode"
@@ -29,6 +29,13 @@ import type { OutletOptions } from "../dom/outlet/Outlet"
 import type { Views as ViewsTable } from "../dom/DomView"
 import * as Page from "../screen/page/Page"
 import { define, tableOf } from "../dom/Definition"
+import { swappable } from "../screen/view/ViewRegistry"
+import { MountedTree } from "../core/route/Mount"
+import { layoutsOf } from "../core/router/screen/State"
+import type { ScreenData } from "../core/router/screen/State"
+import type { Target } from "../core/Renderer"
+import { contractOf, HotPages } from "./HotPages"
+import type { Replaced } from "./HotPages"
 import type { Definition } from "../dom/Definition"
 export type { Definition, RoutesOfApp } from "../dom/Definition"
 export type { PagesOf } from "../dom/Definition"
@@ -197,6 +204,18 @@ function platform<CE, CR>(
   })
 }
 
+/** What the screen on display draws: its routes, and the state its page is in. */
+const targetOf = (screen: ScreenData): Target => ({
+  routeIds: [...layoutsOf(screen).map((layout) => layout.routeId), ...(screen.routeId === null ? [] : [screen.routeId])],
+  state: Match.valueTags(screen, {
+    Ready: () => "ready" as const,
+    Loading: () => "loading" as const,
+    Failed: () => "error" as const,
+    Invalid: () => "error" as const,
+    NotFound: () => "ready" as const,
+  }),
+})
+
 /** A loader that died is a bug: the browser's log says which route and why, with the
  * whole cause, once for each. The screen only says that the page failed. */
 const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<AnyRoute>> }) =>
@@ -229,14 +248,15 @@ const reportDefects = (router: { readonly changes: Stream.Stream<RouterState<Any
 const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends AnyRoute, Self>(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: Options<Routes>,
-): Layer.Layer<Self, MountError, Platform | SessionIdentity | Services | PR> =>
-  Layer.effect(
-    app.router,
+): Layer.Layer<Self | HotPages, MountError, Platform | SessionIdentity | Services | PR> =>
+  Layer.effectContext(
     Effect.gen(function*() {
       const dom = yield* Dom
       const navigation = yield* Navigation.Navigation
-      // One table for the mount: the outlet and the renderer read the same lazy imports.
-      const views = yield* tableOf(app.tree, yield* app.pages)
+      // One table for the mount: the outlet and the renderer read the same lazy imports,
+      // and draw with another load's pages once those replace them (`HotPages`).
+      const table = swappable(yield* tableOf(app.tree, yield* app.pages))
+      const { views } = table
       const requestedPayload = payloadId(options.hydrate)
       const payload = yield* Option.match(requestedPayload, {
         onNone: () => Effect.succeed(Option.none<ServerPayload>()),
@@ -289,7 +309,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           },
         })
       }
-      yield* Outlet.mount(router, root, views, {
+      const drawn = yield* Outlet.mount(router, root, views, {
         adopt: Option.getOrUndefined(adopt),
         head: Option.getOrUndefined(payload),
         ...defaults.fallbacksOf(app.screens),
@@ -314,7 +334,29 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           paint: (seq) => history.show(Option.getOrElse(router.stateAt(seq), router.snapshot)),
         })
       }
-      return router
+      // Another load of the app's code (development): its pages replace these when its
+      // routes keep the contract of those running, made with the services these were.
+      const pagesNeed = yield* Effect.context<PR>()
+      const contract = contractOf(app.tree)
+      const sameApp = (next: unknown): next is typeof app =>
+        Predicate.isTagged(next, "WebRouterDefinition") && Predicate.hasProperty(next, "tree") &&
+        next.tree instanceof MountedTree && contractOf(next.tree) === contract
+      const replace = (next: unknown): Effect.Effect<Replaced> => {
+        if (!sameApp(next)) return Effect.succeed("reload")
+        return Effect.gen(function*() {
+          const replaced = yield* tableOf(app.tree, yield* next.pages)
+          // The code of the screen's views is here before any is drawn.
+          yield* replaced.prepare(targetOf(router.snapshot().screen))
+          yield* table.replace(replaced)
+          yield* drawn.redraw
+          return "redrawn" as const
+        }).pipe(
+          Effect.provide(pagesNeed),
+          Effect.catchCause((cause) =>
+            Effect.as(Effect.logWarning("The app's new pages could not be drawn in place: the page loads again.", cause), "reload" as const)),
+        )
+      }
+      return Context.make(app.router, router).pipe(Context.add(HotPages, { replace }))
     }).pipe(Effect.withSpan("WebRouter.build")),
   )
 

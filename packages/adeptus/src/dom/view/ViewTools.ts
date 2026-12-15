@@ -5,7 +5,7 @@ import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
 import { followedAfter } from "../../renderer/view/Followers"
 import { RouterStatus } from "../../renderer/view/NavigationServices"
-import { pageInfoOf, whenPlaced, withLifetime } from "../../renderer/view/View"
+import { pageInfoOf, viewSwaps, whenPlaced, withLifetime } from "../../renderer/view/View"
 import type { SubmitStatus } from "../../renderer/view/View"
 import { Dom } from "../Dom"
 import type { ViewTools } from "../DomView"
@@ -65,6 +65,7 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function*<Rt extends Any
     return {
       [withLifetime]: (until) => tools(href, own, until),
       [whenPlaced]: (run) => oncePlaced(own, run),
+      [viewSwaps]: (swap) => { own.swaps.push(swap) },
       get url() {
         return here()
       },
