@@ -114,7 +114,7 @@ function header(el: El, current: string) {
         { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
         el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
       ),
-      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.1.3")]),
+      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.2.0")]),
     ),
     el(
       "nav",
@@ -404,7 +404,7 @@ export function overview(el: El) {
         el(
           "div",
           { class: "hero-copy" },
-          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.1.3"),
+          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.2.0"),
           el(
             "h1",
             { tabindex: -1, "data-router-focus": true },

@@ -7,7 +7,7 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 Install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect@^4.2` and, for the Vite bridge, Vite 8. The `app` and `spa` starters of `create-adeptus` already install both and enable the panel.
 
 ```sh
-npm install -D @adeptus/devtools@0.1.3 @adeptus/ui@0.1.3
+npm install -D @adeptus/devtools@0.2.0 @adeptus/ui@0.2.0
 ```
 
 With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
