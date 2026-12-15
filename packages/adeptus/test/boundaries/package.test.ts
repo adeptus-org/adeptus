@@ -37,6 +37,7 @@ it("resolves every entry for import, require-style default and its manifest", ()
     "./node",
     "./worker",
     "./vite",
+    "./testing",
     "./internal",
     "./package.json",
   ])

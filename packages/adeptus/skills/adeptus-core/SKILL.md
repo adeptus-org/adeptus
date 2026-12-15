@@ -67,4 +67,4 @@ Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. R
 
 ## 5. Check
 
-Run `npm run typecheck`. Test navigation with `layerMemory` and `TestClock` as in the adeptus-verify skill. Open the page with JavaScript disabled to check the server HTML.
+Run `npm run typecheck`. Test navigation with `Testing.router` and `TestClock`, and the server's HTML with `Testing.server`, as in the adeptus-verify skill. Open the page with JavaScript disabled to check the server HTML.

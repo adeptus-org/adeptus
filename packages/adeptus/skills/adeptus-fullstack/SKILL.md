@@ -89,4 +89,4 @@ Declare a `Query.Service` with schemas, expose it with `Query.endpoint` and supp
 
 ## Check
 
-Run `npm run typecheck` and `npm run build`. Submit each form with JavaScript disabled and enabled. Test invalid input, a refused write and the redirect. Inspect the server HTML for private values.
+Run `npm run typecheck` and `npm run build`. Submit each form with JavaScript disabled and enabled. Test invalid input, a refused write and the redirect in Vitest with `Testing.server(app, { services, actions })` and `server.submit(path, intent, fields)` (see the adeptus-verify skill). Inspect the server HTML for private values.

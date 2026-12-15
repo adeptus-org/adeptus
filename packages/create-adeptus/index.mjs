@@ -91,7 +91,10 @@ function agentGuide(template) {
   const files = [
     "- `src/app.ts`: the pages. `App.define` and `Page.define` from `@adeptus/core/web` declare URLs, data and views.",
     "- `src/style.css`: global styles, included automatically.",
-    "- `src/app.test.ts`: a navigation test with `layerMemory`. Add tests next to it.",
+    "- `src/app.test.ts`: a navigation test with `Testing.router` from `@adeptus/core/testing`. Add tests next to it.",
+    ...(template === "spa"
+      ? []
+      : ["- `src/server.test.ts`: the document the server answers, in process, with `Testing.server`."]),
     ...(serverCode(template)
       ? [
           "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
@@ -267,6 +270,7 @@ function create({ folder, template, core }) {
     "tsconfig.json": read("tsconfig.json"),
     "src/app.ts": read("src/app.ts"),
     "src/app.test.ts": read("src/app.test.ts"),
+    ...(template === "spa" ? {} : { "src/server.test.ts": read("src/server.test.ts") }),
     "src/style.css": read("src/style.css"),
     ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
   }

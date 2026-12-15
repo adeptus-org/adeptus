@@ -18,6 +18,7 @@ export default defineConfig({
       node: "src/node/index.ts",
       worker: "src/worker/index.ts",
       vite: "src/vite/index.ts",
+      testing: "src/testing/index.ts",
       internal: "src/internal.ts",
       adeptus: "src/vite/Cli.ts",
     },

@@ -216,7 +216,7 @@ test("navigates in memory", async () => {
 })`,
         callout: {
           kind: "tip",
-          body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds—with zero flaky timers.\n\nAn app made with `App.define` works the same way: `yield* app.router` gives the router, and `app.router.layer` is the Layer to provide in place of `Projects.layer`.",
+          body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds—with zero flaky timers.\n\nFor an app made with `App.define` or `WebRouter.define`, `Testing.router(app)` from `@adeptus/core/testing` sets all of this up: the history in memory, the store, the session and the renderer. See [Testing](/docs/testing#test-navigation).",
         },
       },
       {

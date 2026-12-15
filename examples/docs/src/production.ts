@@ -562,13 +562,11 @@ npm exec -- vp test run`,
       {
         id: "test-navigation",
         title: "Test a navigation in memory",
-        body: "`Router.make({ routes: app.tree })` runs the app's routes without a document, for an app made with `App.define` or `WebRouter.define`. Provide in-memory history, a session, a store and a headless renderer. Fork the navigation, move Effect's `TestClock`, and read `router.state` in between: during a `when-ready` navigation the origin stays on screen and `state.origin.phase` is `\"pending\"`. The [Quick start](/docs/quick-start#first-test) project ships the simpler version of this test.",
+        body: "`Testing.router(app)` from `@adeptus/core/testing` runs the app's router over a history in memory, with no document, for an app made with `App.define` or `WebRouter.define`. It returns once the first screen is decided; `{ url }` starts it elsewhere and `{ services }`, a Layer, gives what the pages read. Fork the navigation, move Effect's `TestClock`, and read `router.state` in between: during a `when-ready` navigation the origin stays on screen and `state.origin.phase` is `\"pending\"`. The router closes with the test's scope. The [Quick start](/docs/quick-start#first-test) project ships the simpler version of this test.",
         file: "test/navigation.test.ts",
-        code: `import { Effect, Fiber, Layer, Schema } from "effect"
+        code: `import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Router, Session } from "@adeptus/core"
-import { Renderer, Store } from "@adeptus/core/advanced"
-import { layerMemory } from "@adeptus/core/navigation"
+import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
 import { expect, test } from "vite-plus/test"
 
@@ -580,14 +578,10 @@ const trail = Page.define({
   view: (page, { el }) => el("h1", {}, page.data),
 })
 const app = App.define({ pages: [home, trail] })
-const services = Layer.mergeAll(
-  layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless,
-)
 
 test("keeps the list until the notes arrive", () =>
   Effect.runPromise(Effect.gen(function* () {
-    const router = yield* Router.make({ routes: app.tree })
-    yield* router.firstScreen
+    const router = yield* Testing.router(app)
     const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
     yield* TestClock.adjust("500 millis")
     expect((yield* router.state).screen.href).toBe("/")
@@ -595,19 +589,20 @@ test("keeps the list until the notes arrive", () =>
     yield* TestClock.adjust("500 millis")
     yield* Fiber.join(task)
     expect((yield* router.state).screen.href).toBe("/trails/Calima")
-  }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer()))))`,
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))))`,
       },
       {
         id: "test-server-entry",
         subsection: true,
         title: "Test server rendering and actions in process",
-        body: "`createServerEntry` gives you the same `render` and `handleRequest` the generated server entry exports, without Vite or a port. Pass the action groups you want to exercise, render a document with a minimal shell, and post forms as Web `Request`s with an `Origin` header: a native post that saves answers `303`, invalid input `422`, another origin `403`. Dispose the entry at the end so its application services are released.",
+        body: "`Testing.server(app, { services, actions })` answers requests as the generated server entry does, without Vite or a port. `server.fetch(path)` returns the `Response` for a document or a query endpoint (pass `queries`), and `server.submit(path, intent, fields)` posts a native form from the server's own origin: a post that saves answers `303`, invalid input `422` with the page drawn again. `services` are built once for the server and released with the test's scope, so the next document reads what an action wrote; `requestLayer` is built for each request, like the `services` of `src/app.server.ts`. Read or cancel each body so its request is released. With `@effect/vitest`, `it.effect` provides the scope and the `TestClock` for both.",
         file: "test/server.test.ts",
         code: `import { Effect, Schema } from "effect"
 import { FormAction } from "@adeptus/core"
-import { createServerEntry, ServerActions } from "@adeptus/core/server"
+import { ServerActions } from "@adeptus/core/server"
+import { Testing, type TestServer } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
-import { afterAll, expect, test } from "vite-plus/test"
+import { expect, test } from "vite-plus/test"
 
 const rename = FormAction.define({
   input: Schema.Struct({
@@ -626,41 +621,35 @@ const editor = Page.define({
       el("button", page.intent("rename"), "Save")),
 })
 const app = App.define({ pages: [editor] })
+const actions = ServerActions.forPage(editor, {
+  rename: ({ input }) => Effect.succeed(input.title),
+}, { rename: { redirect: "/edit" } })
 
-const shell = \`<!doctype html><html><head></head><body>
-<main id="view"><!--router-view--></main><!--router-tail--></body></html>\`
-const entry = createServerEntry(app, {
-  actions: ServerActions.forPage(editor, {
-    rename: ({ input }) => Effect.succeed(input.title),
-  }, { rename: { redirect: "/edit" } }),
-})
-afterAll(() => entry.dispose())
+const run = <A>(body: (server: TestServer) => Effect.Effect<A>) =>
+  Effect.runPromise(
+    Effect.flatMap(Testing.server(app, { actions }), body).pipe(Effect.scoped),
+  )
 
-const origin = "https://app.test"
-const post = (title: string) => {
-  const body = new FormData()
-  body.set("intent", "rename")
-  body.set("title", title)
-  return new Request(origin + "/edit", { method: "POST", body, headers: { origin } })
-}
+test("renders the editor", () =>
+  run((server) => Effect.gen(function* () {
+    const response = yield* server.fetch("/edit")
+    expect(response.status).toBe(200)
+    expect(yield* Effect.promise(() => response.text())).toContain("<h1>Edit</h1>")
+  })))
 
-test("renders the editor", async () => {
-  const response = await entry.render(new Request(origin + "/edit"), shell)
-  expect(response.status).toBe(200)
-  expect(await response.text()).toContain("<h1>Edit</h1>")
-})
+test("saves a native post and redirects", () =>
+  run((server) => Effect.gen(function* () {
+    const response = yield* server.submit("/edit", "rename", { title: " Atlas " })
+    expect(response.status).toBe(303)
+    expect(response.headers.get("location")).toBe("/edit")
+  })))
 
-test("saves a native post and redirects", async () => {
-  const response = await entry.handleRequest(post(" Atlas "))
-  expect(response?.status).toBe(303)
-  expect(response?.headers.get("location")).toBe("/edit")
-})
-
-test("refuses a blank title", async () => {
-  const response = await entry.handleRequest(post("  "))
-  expect(response?.status).toBe(422)
-  await response?.body?.cancel()
-})`,
+test("refuses a blank title", () =>
+  run((server) => Effect.gen(function* () {
+    const response = yield* server.submit("/edit", "rename", { title: "  " })
+    expect(response.status).toBe(422)
+    yield* Effect.promise(async () => response.body?.cancel())
+  })))`,
       },
       {
         id: "check-hydration",
