@@ -6,7 +6,7 @@ Use the Node version in `.node-version` and npm. The root is a private npm works
 
 ```sh
 npm ci
-npm exec -- playwright install chromium webkit
+npm exec -- playwright install chromium firefox webkit
 npm run build
 npm run check
 npm run test:memory
@@ -16,7 +16,7 @@ The Effect skills in `.agents/skills/` and `.claude/skills/` are the same files.
 
 Add a regression test for a fix. Include a type test for changes to the TypeScript contract. The core's tests in `packages/adeptus/test` are grouped by feature (`navigation/`, `routes/`, `data/`, `actions/`, `forms/`, `renderer/`, `hydration/`, `server/`, `app/`, `devtools/`, `vite/`, `boundaries/`, `models/`) with shared helpers in `support/`. Put a new test beside the ones on the same feature, name it after what it checks rather than the review that found it, and title it in English. Run the affected example and describe how to reproduce the behavior in the pull request. For changes to the generated project, run `npm run qa:starters` and `npm run qa:application`. For package exports, run `npm run qa:package`. These checks install npm archives in temporary projects outside the workspace.
 
-Pull requests and pushes to `main` run [verification](.github/workflows/check.yml) with read-only repository access. Browser jobs cover the documentation, Market, Playground, Orbit, Weather and Supply. The package job builds and tests the distribution archives. None of those jobs deploys a Worker or publishes a package. Keep credentials, personal configurations and generated bundles out of pull requests.
+Pull requests and pushes to `main` run [verification](.github/workflows/check.yml) with read-only repository access. Browser jobs cover the documentation, Market, Playground, Orbit, Weather and Supply. The package job builds and tests the distribution archives. The Playground's navigation e2e runs in Chromium, Firefox and WebKit. The starters run on Linux, macOS and Windows, and the package tests on Linux and Windows; the Windows jobs report without blocking until they have run green once. The browser suites stay on Linux, for the reasons at the head of the workflow. None of those jobs deploys a Worker or publishes a package. Keep credentials, personal configurations and generated bundles out of pull requests.
 
 The router's concurrency is also checked on models. [Models](.github/workflows/models.yml) runs the TLA+ models in `specs/` with a pinned TLC and the tear model tests in `tear/` on Bun, every Monday and on every pull request that changes `specs/`, `tear/` or `packages/adeptus/src/core/router/`. Run them locally with `npm run qa:specs` (TLC through `TLA2TOOLS=path/to/tla2tools.jar` and Java 11 or newer, or `everystate` on PATH) and `npm ci --prefix tear && npm run qa:tear` (Bun on PATH). [specs/README.md](specs/README.md) and [tear/README.md](tear/README.md) say what each model promises. When a change to the router breaks a model, change the model with it and say why in the pull request.
 

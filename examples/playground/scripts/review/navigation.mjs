@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { chromium, webkit } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
 import { createServer } from 'vite'
 import { setTimeout as pause } from 'node:timers/promises'
 
@@ -41,7 +41,7 @@ before(async () => {
   }]})
   await server.listen()
   base = 'http://127.0.0.1:'+server.httpServer.address().port
-  browser = await ({ chromium, webkit }[engine]).launch()
+  browser = await ({ chromium, firefox, webkit }[engine]).launch()
 })
 after(async () => {await browser?.close();await server?.close()})
 async function pageFor(t, path='/', beforeOpen) {
