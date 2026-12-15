@@ -1,7 +1,7 @@
 // Back and Forward between fragments of one address are the browser's own: the page on
 // display stays the same screen, and the browser puts its scroll back.
 import { Cause, Effect, Exit, Fiber, Layer } from "effect"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
@@ -14,27 +14,26 @@ const routes = Route.tree([
   { path: "/other", route: other },
 ])
 
-it("memory: Back to another fragment of the same address keeps the screen", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const memory = yield* Navigation.makeMemory("https://app.test/long")
-      const router = yield* Router.make({ routes }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const shown = router.snapshot().screen.screenId
-      yield* router.navigate("/long#s7")
-      expect(memory.entries()).toEqual(["/long", "/long#s7"])
-      yield* router.back
-      yield* Effect.sleep("10 millis")
-      expect(memory.url().href).toBe("https://app.test/long")
-      expect(router.snapshot().screen.screenId).toBe(shown)
-      yield* router.forward
-      yield* Effect.sleep("10 millis")
-      expect(memory.url().hash).toBe("#s7")
-      expect(router.snapshot().screen.screenId).toBe(shown)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+it.live("memory: Back to another fragment of the same address keeps the screen", () =>
+  Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory("https://app.test/long")
+    const router = yield* Router.make({ routes }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const shown = router.snapshot().screen.screenId
+    yield* router.navigate("/long#s7")
+    expect(memory.entries()).toEqual(["/long", "/long#s7"])
+    yield* router.back
+    yield* Effect.sleep("10 millis")
+    expect(memory.url().href).toBe("https://app.test/long")
+    expect(router.snapshot().screen.screenId).toBe(shown)
+    yield* router.forward
+    yield* Effect.sleep("10 millis")
+    expect(memory.url().hash).toBe("#s7")
+    expect(router.snapshot().screen.screenId).toBe(shown)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)
 
 const globals = globalThis as Record<string, unknown>
 afterEach(() => {
@@ -128,40 +127,38 @@ const browser = (at: string) => {
 }
 
 for (const mode of ["native", "emulated"] as const) {
-  it(`${mode}: Back to another fragment of the same address is left to the browser`, () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const page = browser("https://app.test/long#s7")
-        const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser(mode)))
-        yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-        const shown = router.snapshot().screen.screenId
-        page.traverse("https://app.test/long")
-        yield* Effect.sleep("10 millis")
-        expect(page.intercepted).toEqual([])
-        expect(router.snapshot().screen.screenId).toBe(shown)
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-    ))
+  it.live(`${mode}: Back to another fragment of the same address is left to the browser`, () =>
+    Effect.gen(function* () {
+      const page = browser("https://app.test/long#s7")
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser(mode)))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      const shown = router.snapshot().screen.screenId
+      page.traverse("https://app.test/long")
+      yield* Effect.sleep("10 millis")
+      expect(page.intercepted).toEqual([])
+      expect(router.snapshot().screen.screenId).toBe(shown)
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+  )
 }
 
 // Emulated, the browser has no navigation under way while the router decides one (its
 // event was cancelled): Back still leaves it behind, as the browser's would be.
-it("emulated: Back to another fragment of the same address leaves a navigation still being decided", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const page = browser("https://app.test/long#s7")
-      const held = Route.define({ id: "held", load: () => Effect.never })
-      const router = yield* Router.make({
-        routes: Route.tree([
-          { path: "/long", route: long },
-          { path: "/held", route: held },
-        ]),
-      }).pipe(Effect.provide(Navigation.layerBrowser("emulated")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const going = yield* Effect.forkChild(router.navigate("/held"))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().pending?.href).toBe("/held"))
-      page.traverse("https://app.test/long")
-      const exit = yield* Fiber.await(going)
-      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "NavigationAborted" })
-      expect(router.snapshot().pending).toBeNull()
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+it.live("emulated: Back to another fragment of the same address leaves a navigation still being decided", () =>
+  Effect.gen(function* () {
+    const page = browser("https://app.test/long#s7")
+    const held = Route.define({ id: "held", load: () => Effect.never })
+    const router = yield* Router.make({
+      routes: Route.tree([
+        { path: "/long", route: long },
+        { path: "/held", route: held },
+      ]),
+    }).pipe(Effect.provide(Navigation.layerBrowser("emulated")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const going = yield* Effect.forkChild(router.navigate("/held"))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().pending?.href).toBe("/held"))
+    page.traverse("https://app.test/long")
+    const exit = yield* Fiber.await(going)
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "NavigationAborted" })
+    expect(router.snapshot().pending).toBeNull()
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)

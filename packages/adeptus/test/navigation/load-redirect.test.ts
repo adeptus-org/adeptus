@@ -1,7 +1,7 @@
 // A load of its own may lead elsewhere once it has read what decides it
 // (`Route.redirect`): the router follows it as it does a guard's, and draws no error.
 import { Effect, Layer, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import type { AnyRoute, ErrorOf, RouterService } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -62,15 +62,13 @@ const run = <A>(
     memory: Effect.Success<ReturnType<typeof Navigation.makeMemory>>,
   ) => Effect.Effect<A, unknown>,
 ) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const memory = yield* Navigation.makeMemory(`https://app.test${href}`)
-      const router = yield* Router.make({ routes: made.routes }).pipe(
-        Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
-      )
-      return yield* body(router, memory)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  )
+  Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory(`https://app.test${href}`)
+    const router = yield* Router.make({ routes: made.routes }).pipe(
+      Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
+    )
+    return yield* body(router, memory)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless)))
 
 /** Until no navigation is under way and a screen is drawn. */
 const settled = (router: RouterService<AnyRoute>) =>
@@ -79,7 +77,7 @@ const settled = (router: RouterService<AnyRoute>) =>
   )
 
 describe("a load that redirects", () => {
-  it("on a click, ends at its target with no entry of the address that moved, told once, after one read", () => {
+  it.live("on a click, ends at its target with no entry of the address that moved, told once, after one read", () => {
     const made = app()
     return run("/", made, (router, memory) =>
       Effect.gen(function* () {
@@ -97,7 +95,7 @@ describe("a load that redirects", () => {
     )
   })
 
-  it("on the first screen, the address that moved is replaced by its target's", () => {
+  it.live("on the first screen, the address that moved is replaced by its target's", () => {
     const made = app()
     return run("/items/old", made, (router, memory) =>
       Effect.gen(function* () {
@@ -108,7 +106,7 @@ describe("a load that redirects", () => {
     )
   })
 
-  it("on Back to it, its target takes its entry", () => {
+  it.live("on Back to it, its target takes its entry", () => {
     const made = app()
     return run("/", made, (router, memory) =>
       Effect.gen(function* () {
@@ -125,7 +123,7 @@ describe("a load that redirects", () => {
     )
   })
 
-  it("with an immediate commit, the URL that moved at once is replaced by its target's", () => {
+  it.live("with an immediate commit, the URL that moved at once is replaced by its target's", () => {
     const made = app("immediate")
     return run("/", made, (router, memory) =>
       Effect.gen(function* () {
@@ -139,7 +137,7 @@ describe("a load that redirects", () => {
     )
   })
 
-  it("redirects that go round are a failure of the route, never a loop", () => {
+  it.live("redirects that go round are a failure of the route, never a loop", () => {
     const made = app()
     return run("/", made, (router) =>
       Effect.gen(function* () {

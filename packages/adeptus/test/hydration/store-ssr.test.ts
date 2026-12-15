@@ -1,6 +1,6 @@
 import { Cause, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import { HttpRouter } from "effect/http"
-import { expect, it, onTestFinished } from "vitest"
+import { expect, it, onTestFinished } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -18,39 +18,45 @@ const request = () => new Request("https://app.test/")
 const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
 const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
 
-it("time to live runs while the layout loads", async () => {
-  const landed = Effect.runSync(Deferred.make<void>())
-  const title = Query.define("qa/title", {
-    success: Schema.String,
-    fetch: (_, { respond }) =>
-      Effect.gen(function* () {
-        respond(new Headers({ "cache-control": "max-age=1, must-revalidate" }))
-        yield* Deferred.succeed(landed, undefined)
-        return "uno"
-      }),
-  })
-  const slower = Query.define("qa/slow", {
-    success: Schema.String,
-    fetch: () => Deferred.await(landed).pipe(Effect.andThen(Effect.sleep(1200)), Effect.as("layout")),
-  })
-  const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
-  const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", layout, index: page }]),
-    pages: {
-      layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
-      page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
-    },
-  })
-  const response = await Effect.runPromise(
-    served(ServerRouter.handler(app, { cache: memoryCache }), shell)(request()).pipe(Effect.provide(headless)),
-  )
-  const entry = payload(payloadText(await response.text())).entries.find((e) => e.query === title.definition.name)
-  expect(entry?.lifetime.usableFor).toBe(0)
-})
+it.live("time to live runs while the layout loads", () =>
+  Effect.gen(function* () {
+    const landed = yield* Deferred.make<void>()
+    const title = Query.define("qa/title", {
+      success: Schema.String,
+      fetch: (_, { respond }) =>
+        Effect.gen(function* () {
+          respond(new Headers({ "cache-control": "max-age=1, must-revalidate" }))
+          yield* Deferred.succeed(landed, undefined)
+          return "uno"
+        }),
+    })
+    const slower = Query.define("qa/slow", {
+      success: Schema.String,
+      fetch: () => Deferred.await(landed).pipe(Effect.andThen(Effect.sleep(1200)), Effect.as("layout")),
+    })
+    const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
+    const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", layout, index: page }]),
+      pages: {
+        layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
+        page: { views: { ready: Page.template(page, (p, ui) => ui.el("h1", {}, p.data)) } },
+      },
+    })
+    const response = yield* served(
+      ServerRouter.handler(app, { cache: memoryCache }),
+      shell,
+    )(request()).pipe(Effect.provide(headless))
+    const entry = payload(payloadText(yield* Effect.promise(() => response.text()))).entries.find(
+      (e) => e.query === title.definition.name,
+    )
+    expect(entry?.lifetime.usableFor).toBe(0)
+  }),
+)
 
-it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases an earlier SSR reservation", (target) =>
-  Effect.runPromise(
+it.live.each(["key", "tag", "dependency", "screen"] as const)(
+  "a %s refresh releases an earlier SSR reservation",
+  (target) =>
     Effect.gen(function* () {
       const source = { value: 1, reads: 0 }
       const familyTag = Query.tag("family")
@@ -124,78 +130,79 @@ it.each(["key", "tag", "dependency", "screen"] as const)("a %s refresh releases 
       Effect.scoped,
       Effect.provide(Layer.mergeAll(testCache, headless, Navigation.layerMemory("https://app.test/"))),
     ),
-  ),
 )
 
-it("the first document carries a resource that already ended", async () => {
-  const ready = Effect.runSync(Deferred.make<void>())
-  const title = Query.define("qa/title-fast", { success: Schema.String, fetch: () => Effect.succeed("título") })
-  const detail = Query.define("qa/detail", {
-    success: Schema.String,
-    staleTime: "1 minute",
-    fetch: () => Deferred.succeed(ready, undefined).pipe(Effect.as("detalle")),
-  })
-  const slower = Query.define("qa/layout", {
-    success: Schema.String,
-    fetch: () => Deferred.await(ready).pipe(Effect.andThen(Effect.sleep(20)), Effect.as("layout")),
-  })
-  const page = Route.define({
-    id: "page",
-    query: () => Route.query(title, {}),
-    resources: () => ({ detail: Route.query(detail, {}) }),
-  })
-  const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", layout, index: page }]),
-    pages: {
-      layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
-      page: {
-        views: {
-          ready: Page.template(page, (p, ui) =>
-            ui.el(
-              "p",
-              {},
-              ui.stream(p.resources.detail, {
-                loading: () => "cargando",
-                ready: (value) => value,
-                error: () => "error",
-              }),
+it.live("the first document carries a resource that already ended", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>()
+    const title = Query.define("qa/title-fast", { success: Schema.String, fetch: () => Effect.succeed("título") })
+    const detail = Query.define("qa/detail", {
+      success: Schema.String,
+      staleTime: "1 minute",
+      fetch: () => Deferred.succeed(ready, undefined).pipe(Effect.as("detalle")),
+    })
+    const slower = Query.define("qa/layout", {
+      success: Schema.String,
+      fetch: () => Deferred.await(ready).pipe(Effect.andThen(Effect.sleep(20)), Effect.as("layout")),
+    })
+    const page = Route.define({
+      id: "page",
+      query: () => Route.query(title, {}),
+      resources: () => ({ detail: Route.query(detail, {}) }),
+    })
+    const layout = Route.define({ id: "layout", query: () => Route.query(slower, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", layout, index: page }]),
+      pages: {
+        layout: { views: { ready: Page.template(layout, (_, ui) => ui.el("section", { "data-router-outlet": "" })) } },
+        page: {
+          views: {
+            ready: Page.template(page, (p, ui) =>
+              ui.el(
+                "p",
+                {},
+                ui.stream(p.resources.detail, {
+                  loading: () => "cargando",
+                  ready: (value) => value,
+                  error: () => "error",
+                }),
+              ),
             ),
-          ),
+          },
         },
       },
-    },
-  })
-  const response = await Effect.runPromise(
-    served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless)),
-  )
-  expect(payload(payloadText(await response.text())).pending).toEqual([])
-})
+    })
+    const response = yield* served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless))
+    expect(payload(payloadText(yield* Effect.promise(() => response.text()))).pending).toEqual([])
+  }),
+)
 
-it("the cache and requestLayer share one acquisition per request", async () => {
-  const acquisitions: number[] = []
-  const common = Layer.effectDiscard(
-    Effect.sync(() => {
-      acquisitions.push(1)
-    }),
-  )
-  const title = Query.define("qa/common", { success: Schema.String, fetch: () => Effect.succeed("ok") })
-  const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
-  const app = WebRouter.define({
-    router: routerOf([{ path: "/", route: page }]),
-    pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, p.data)) } } },
-  })
-  const handle = served(
-    ServerRouter.handler(app, {
-      cache: Store.none.pipe(Layer.provide(common)),
-      requestLayer: () => common,
-    }),
-    shell,
-  )
-  const response = await Effect.runPromise(handle(request()).pipe(Effect.provide(headless)))
-  expect(response.status).toBe(200)
-  expect(acquisitions).toHaveLength(1)
-})
+it.effect("the cache and requestLayer share one acquisition per request", () =>
+  Effect.gen(function* () {
+    const acquisitions: number[] = []
+    const common = Layer.effectDiscard(
+      Effect.sync(() => {
+        acquisitions.push(1)
+      }),
+    )
+    const title = Query.define("qa/common", { success: Schema.String, fetch: () => Effect.succeed("ok") })
+    const page = Route.define({ id: "page", query: () => Route.query(title, {}) })
+    const app = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: { page: { views: { ready: Page.template(page, (p, ui) => ui.el("p", {}, p.data)) } } },
+    })
+    const handle = served(
+      ServerRouter.handler(app, {
+        cache: Store.none.pipe(Layer.provide(common)),
+        requestLayer: () => common,
+      }),
+      shell,
+    )
+    const response = yield* handle(request()).pipe(Effect.provide(headless))
+    expect(response.status).toBe(200)
+    expect(acquisitions).toHaveLength(1)
+  }),
+)
 
 it("an endpoint keeps no-store over an explicit staleTime", async () => {
   class Count extends Query.Service<Count>()("qa/http", {

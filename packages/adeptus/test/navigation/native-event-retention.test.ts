@@ -6,7 +6,7 @@
 import { setFlagsFromString } from "node:v8"
 import { runInNewContext } from "node:vm"
 import { Effect, Layer } from "effect"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
@@ -121,70 +121,67 @@ const routes = Route.tree([
   { path: "/closed", route: closed },
 ])
 
-it("native: a handled event's handlers let go of its request, its source element and its decision", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const page = browser()
-      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      // Made in a frame of its own, so that only the event and what holds it reach the link.
-      const link = yield* Effect.sync(() => {
-        const element = { getAttribute: () => null }
-        page.press("/notes", element)
-        return new WeakRef(element)
-      })
-      yield* Effect.promise(page.handle)
-      expect(router.snapshot().screen.href).toBe("/notes")
-      // The browser keeps the event and its handlers. The event's own reference to the
-      // link is the browser's; any other is the router's.
-      page.forget()
-      expect(yield* collected(link)).toBe(true)
-      expect(page.kept).toHaveLength(1)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+it.live("native: a handled event's handlers let go of its request, its source element and its decision", () =>
+  Effect.gen(function* () {
+    const page = browser()
+    const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    // Made in a frame of its own, so that only the event and what holds it reach the link.
+    const link = yield* Effect.sync(() => {
+      const element = { getAttribute: () => null }
+      page.press("/notes", element)
+      return new WeakRef(element)
+    })
+    yield* Effect.promise(page.handle)
+    expect(router.snapshot().screen.href).toBe("/notes")
+    // The browser keeps the event and its handlers. The event's own reference to the
+    // link is the browser's; any other is the router's.
+    page.forget()
+    expect(yield* collected(link)).toBe(true)
+    expect(page.kept).toHaveLength(1)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)
 
-it("native: a refused event's handlers let go of it, though the browser keeps it", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const page = browser()
-      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const link = yield* Effect.sync(() => {
-        const element = { getAttribute: () => null }
-        page.press("/closed", element)
-        return new WeakRef(element)
-      })
-      // The load fails at its origin: the precommit handler rejects, which cancels the
-      // navigation. Chromium then keeps the event and its handlers for good.
-      yield* Effect.promise(() => expect(page.decide()).rejects.toMatchObject({ name: "AbortError" }))
-      expect(router.snapshot().origin?.phase).toBe("failed")
-      // The link is marked failed until the next navigation, which the router keeps it for.
-      page.press("/notes", { getAttribute: () => null })
-      yield* Effect.promise(page.handle)
-      expect(router.snapshot().screen.href).toBe("/notes")
-      expect(router.snapshot().origin).toBeNull()
-      page.forget()
-      expect(yield* collected(link)).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+it.live("native: a refused event's handlers let go of it, though the browser keeps it", () =>
+  Effect.gen(function* () {
+    const page = browser()
+    const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const link = yield* Effect.sync(() => {
+      const element = { getAttribute: () => null }
+      page.press("/closed", element)
+      return new WeakRef(element)
+    })
+    // The load fails at its origin: the precommit handler rejects, which cancels the
+    // navigation. Chromium then keeps the event and its handlers for good.
+    yield* Effect.promise(() => expect(page.decide()).rejects.toMatchObject({ name: "AbortError" }))
+    expect(router.snapshot().origin?.phase).toBe("failed")
+    // The link is marked failed until the next navigation, which the router keeps it for.
+    page.press("/notes", { getAttribute: () => null })
+    yield* Effect.promise(page.handle)
+    expect(router.snapshot().screen.href).toBe("/notes")
+    expect(router.snapshot().origin).toBeNull()
+    page.forget()
+    expect(yield* collected(link)).toBe(true)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)
 
-it("native: an event aborted after its decision lets go of it without drawing it", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const page = browser()
-      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const link = yield* Effect.sync(() => {
-        const element = { getAttribute: () => null }
-        page.press("/notes", element)
-        return new WeakRef(element)
-      })
-      yield* Effect.promise(page.decide)
-      // Another navigation, or Stop, aborts it before the browser commits it.
-      page.abort()
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().pending).toBeNull())
-      expect(router.snapshot().screen.href).toBe("/")
-      page.forget()
-      expect(yield* collected(link)).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
-  ))
+it.live("native: an event aborted after its decision lets go of it without drawing it", () =>
+  Effect.gen(function* () {
+    const page = browser()
+    const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const link = yield* Effect.sync(() => {
+      const element = { getAttribute: () => null }
+      page.press("/notes", element)
+      return new WeakRef(element)
+    })
+    yield* Effect.promise(page.decide)
+    // Another navigation, or Stop, aborts it before the browser commits it.
+    page.abort()
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().pending).toBeNull())
+    expect(router.snapshot().screen.href).toBe("/")
+    page.forget()
+    expect(yield* collected(link)).toBe(true)
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+)

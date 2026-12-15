@@ -2,7 +2,7 @@
 // the history moving: a navigation there then draws what it read.
 import { Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Renderer } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -56,58 +56,52 @@ const make = () => {
   return { loaded, App, services, memory }
 }
 
-it("reads the destination into the store, and a navigation there draws it at once", () => {
+it.effect("reads the destination into the store, and a navigation there draws it at once", () => {
   const { loaded, App, services, memory } = make()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* App
-      yield* Effect.yieldNow
-      const before = (yield* router.state).screen
-      const warming = yield* Effect.forkChild(router.preload("/slow"))
-      yield* TestClock.adjust("1 second")
-      yield* Fiber.join(warming)
-      expect(loaded).toEqual(["slow"])
-      // Nothing drawn, nothing moved.
-      expect((yield* router.state).screen).toBe(before)
-      expect((yield* router.state).pending).toBeNull()
-      expect(memory.entries()).toEqual(["/"])
-      yield* router.navigate("/slow")
-      const screen = (yield* router.state).screen
-      expect(screen._tag).toBe("Ready")
-      expect(screen.href).toBe("/slow")
-      expect(loaded).toEqual(["slow"])
-    }).pipe(Effect.provide(services), Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    const before = (yield* router.state).screen
+    const warming = yield* Effect.forkChild(router.preload("/slow"))
+    yield* TestClock.adjust("1 second")
+    yield* Fiber.join(warming)
+    expect(loaded).toEqual(["slow"])
+    // Nothing drawn, nothing moved.
+    expect((yield* router.state).screen).toBe(before)
+    expect((yield* router.state).pending).toBeNull()
+    expect(memory.entries()).toEqual(["/"])
+    yield* router.navigate("/slow")
+    const screen = (yield* router.state).screen
+    expect(screen._tag).toBe("Ready")
+    expect(screen.href).toBe("/slow")
+    expect(loaded).toEqual(["slow"])
+  }).pipe(Effect.provide(services))
 })
 
-it("a navigation started while the preload is in flight joins its load", () => {
+it.effect("a navigation started while the preload is in flight joins its load", () => {
   const { loaded, App, services } = make()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* App
-      yield* Effect.yieldNow
-      const warming = yield* Effect.forkChild(router.preload("/slow"))
-      yield* TestClock.adjust("500 millis")
-      yield* Fiber.interrupt(warming)
-      const going = yield* Effect.forkChild(router.navigate("/slow"))
-      yield* TestClock.adjust("500 millis")
-      yield* Fiber.join(going)
-      expect(loaded).toEqual(["slow"])
-      expect((yield* router.state).screen.href).toBe("/slow")
-    }).pipe(Effect.provide(services), Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    const warming = yield* Effect.forkChild(router.preload("/slow"))
+    yield* TestClock.adjust("500 millis")
+    yield* Fiber.interrupt(warming)
+    const going = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("500 millis")
+    yield* Fiber.join(going)
+    expect(loaded).toEqual(["slow"])
+    expect((yield* router.state).screen.href).toBe("/slow")
+  }).pipe(Effect.provide(services))
 })
 
-it("leaves alone an address whose guard refuses, and one that is not the router's", () => {
+it.effect("leaves alone an address whose guard refuses, and one that is not the router's", () => {
   const { loaded, App, services } = make()
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* App
-      yield* Effect.yieldNow
-      yield* router.preload("/closed")
-      yield* router.preload("/nowhere")
-      yield* router.preload("https://elsewhere.test/slow")
-      expect(loaded).toEqual([])
-    }).pipe(Effect.provide(services), Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    yield* router.preload("/closed")
+    yield* router.preload("/nowhere")
+    yield* router.preload("https://elsewhere.test/slow")
+    expect(loaded).toEqual([])
+  }).pipe(Effect.provide(services))
 })

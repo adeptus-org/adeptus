@@ -3,7 +3,7 @@
 // committed, the navigation goes on and only the waiting stops.
 import { Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router, Session } from "../../src"
 import { Renderer, Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -28,24 +28,22 @@ const tree = Route.tree([
 class App extends Router.Service<App>()("test/navigate-interruption", tree) {}
 
 const run = <A, E>(effect: Effect.Effect<A, E, App | Navigation.Navigation>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const memory = yield* Navigation.makeMemory("https://app.test/")
-      const services = App.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.succeed(Navigation.Navigation, memory.backend),
-            Session.anonymous,
-            Store.none,
-            Renderer.headless,
-          ),
+  Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory("https://app.test/")
+    const services = App.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(Navigation.Navigation, memory.backend),
+          Session.anonymous,
+          Store.none,
+          Renderer.headless,
         ),
-      )
-      return yield* Effect.provide(effect, services)
-    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
-  )
+      ),
+    )
+    return yield* Effect.provide(effect, services)
+  })
 
-it("a timed out navigate does not commit afterwards", () =>
+it.effect("a timed out navigate does not commit afterwards", () =>
   run(
     Effect.gen(function* () {
       const router = yield* App
@@ -62,9 +60,10 @@ it("a timed out navigate does not commit afterwards", () =>
       expect((yield* history.currentUrl).pathname).toBe("/")
       expect((yield* router.state).pending).toBeNull()
     }),
-  ))
+  ),
+)
 
-it("an immediate navigation committed before the interruption goes on", () =>
+it.effect("an immediate navigation committed before the interruption goes on", () =>
   run(
     Effect.gen(function* () {
       const router = yield* App
@@ -78,4 +77,5 @@ it("an immediate navigation committed before the interruption goes on", () =>
       expect(screen._tag).toBe("Ready")
       expect(screen.href).toBe("/later")
     }),
-  ))
+  ),
+)

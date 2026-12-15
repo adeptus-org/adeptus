@@ -2,7 +2,7 @@
 // between them (the runtime makes one yield every so many operations) could draw its
 // state after a newer one was drawn, and leave the screen behind the state.
 import { Effect, Fiber, Layer, Option, References } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -47,11 +47,16 @@ const staleDraws = (budget: number) =>
     return { stale, behind }
   }).pipe(Effect.scoped, Effect.provide(app), Effect.provideService(References.MaxOpsBeforeYield, budget))
 
-it("a state is drawn only while it is the router's, whenever a fiber yields", async () => {
-  const wrong: Array<number> = []
-  for (let budget = 1; budget <= 400; budget++) {
-    const { stale, behind } = await Effect.runPromise(Effect.provide(staleDraws(budget), headless))
-    if (stale > 0 || behind) wrong.push(budget)
-  }
-  expect(wrong).toEqual([])
-}, 60_000)
+it.live(
+  "a state is drawn only while it is the router's, whenever a fiber yields",
+  () =>
+    Effect.gen(function* () {
+      const wrong: Array<number> = []
+      for (let budget = 1; budget <= 400; budget++) {
+        const { stale, behind } = yield* Effect.provide(staleDraws(budget), headless)
+        if (stale > 0 || behind) wrong.push(budget)
+      }
+      expect(wrong).toEqual([])
+    }),
+  60_000,
+)

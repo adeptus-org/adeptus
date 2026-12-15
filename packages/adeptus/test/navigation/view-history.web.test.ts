@@ -2,7 +2,7 @@
 // A view moves through the history as the reader does, and reads where Back would go:
 // what a link that closes a page needs to return to where the reader came from.
 import { Effect, Exit, Layer, Option, Scope } from "effect"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { Page, WebRouter } from "../../src/web"
@@ -101,49 +101,46 @@ const mounted = (href: string) =>
     return { memory, root, router, close: app.close }
   })
 
-it("reached from the list, its closing link goes Back: the history has no entry more", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const { memory, root, router, close } = yield* mounted("https://app.test/")
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
-      yield* router.navigate("/item")
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.dataset.from).toBe("/"))
-      expect(memory.entries()).toEqual(["/", "/item"])
-      root.querySelector("button")!.click()
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
-      // Back, not a third entry: Forward still leads to the item.
-      expect(memory.entries()).toEqual(["/", "/item"])
-      expect(memory.index()).toBe(0)
-      expect(Option.map(yield* router.urlAt(1), (url) => url.pathname)).toEqual(Option.some("/item"))
-      yield* close
-    }),
-  ))
+it.live("reached from the list, its closing link goes Back: the history has no entry more", () =>
+  Effect.gen(function* () {
+    const { memory, root, router, close } = yield* mounted("https://app.test/")
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
+    yield* router.navigate("/item")
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.dataset.from).toBe("/"))
+    expect(memory.entries()).toEqual(["/", "/item"])
+    root.querySelector("button")!.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
+    // Back, not a third entry: Forward still leads to the item.
+    expect(memory.entries()).toEqual(["/", "/item"])
+    expect(memory.index()).toBe(0)
+    expect(Option.map(yield* router.urlAt(1), (url) => url.pathname)).toEqual(Option.some("/item"))
+    yield* close
+  }),
+)
 
-it("opened directly, there is nowhere to go back to: its closing link replaces the entry", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const { memory, root, router, close } = yield* mounted("https://app.test/item")
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.dataset.from).toBe("nowhere"))
-      expect(yield* router.urlAt(-1)).toEqual(Option.none())
-      root.querySelector("button")!.click()
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
-      expect(memory.entries()).toEqual(["/"])
-      yield* close
-    }),
-  ))
+it.live("opened directly, there is nowhere to go back to: its closing link replaces the entry", () =>
+  Effect.gen(function* () {
+    const { memory, root, router, close } = yield* mounted("https://app.test/item")
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.dataset.from).toBe("nowhere"))
+    expect(yield* router.urlAt(-1)).toEqual(Option.none())
+    root.querySelector("button")!.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
+    expect(memory.entries()).toEqual(["/"])
+    yield* close
+  }),
+)
 
-it("a view goes Forward too", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const { memory, root, router, close } = yield* mounted("https://app.test/")
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
-      yield* router.navigate("/item")
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.textContent).toBe("Close"))
-      root.querySelector("button")!.click()
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-again]")?.textContent).toBe("Again"))
-      root.querySelector<HTMLButtonElement>("[data-again]")!.click()
-      yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.textContent).toBe("Close"))
-      expect(memory.index()).toBe(1)
-      yield* close
-    }),
-  ))
+it.live("a view goes Forward too", () =>
+  Effect.gen(function* () {
+    const { memory, root, router, close } = yield* mounted("https://app.test/")
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
+    yield* router.navigate("/item")
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.textContent).toBe("Close"))
+    root.querySelector("button")!.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("[data-again]")?.textContent).toBe("Again"))
+    root.querySelector<HTMLButtonElement>("[data-again]")!.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.textContent).toBe("Close"))
+    expect(memory.index()).toBe(1)
+    yield* close
+  }),
+)

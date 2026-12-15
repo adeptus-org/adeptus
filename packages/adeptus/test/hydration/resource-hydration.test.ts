@@ -1,6 +1,6 @@
 import { Cause, Clock, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -118,15 +118,12 @@ const run = (
   exercise: (client: Effect.Success<ReturnType<typeof reload>>) => Effect.Effect<void, unknown>,
   options: Options = {},
 ) =>
-  Effect.runPromise(
-    Effect.flatMap(reload(options), exercise).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.merge(headless, options.cache ?? memoryCache)),
-      Effect.provide(TestClock.layer()),
-    ),
+  Effect.flatMap(reload(options), exercise).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(headless, options.cache ?? memoryCache)),
   )
 
-it("updates history when the newer resource is already in the document", () =>
+it.effect("updates history when the newer resource is already in the document", () =>
   run(
     ({ calls, shown, retained }) =>
       Effect.gen(function* () {
@@ -136,9 +133,10 @@ it("updates history when the newer resource is already in the document", () =>
         expect(retained()?.value).toEqual({ revision: 2 })
       }),
     { inline: lifetime },
-  ))
+  ),
+)
 
-it("uses a fresh streamed resource over persisted history, then honors an explicit retry and refresh", () =>
+it.effect("uses a fresh streamed resource over persisted history, then honors an explicit retry and refresh", () =>
   run(({ router, page, key, calls, arrive, shown, retained }) =>
     Effect.gen(function* () {
       yield* arrive()
@@ -154,9 +152,10 @@ it("uses a fresh streamed resource over persisted history, then honors an explic
       expect(shown()).toMatchObject({ value: { revision: 4 } })
       expect(calls).toHaveLength(2)
     }),
-  ))
+  ),
+)
 
-it.each([
+it.effect.each([
   { cache: memoryCache, history: false, mode: "memory" },
   { cache: memoryCache, history: true, mode: "memory" },
   { cache: Store.none, history: false, mode: "none" },
@@ -184,7 +183,7 @@ it.each([
   ),
 )
 
-it("forces the retry over a newer cache hit without letting the late failure replace it", () =>
+it.effect("forces the retry over a newer cache hit without letting the late failure replace it", () =>
   run(({ router, key, calls, arrive, shown, retained }) =>
     Effect.gen(function* () {
       yield* router.store.adopt(key, { revision: 9 }, { lifetime })
@@ -197,9 +196,10 @@ it("forces the retry over a newer cache hit without letting the late failure rep
       expect(shown()).toMatchObject({ _tag: "Ready", value: { revision: 3 } })
       expect(retained()?.value).toEqual({ revision: 3 })
     }),
-  ))
+  ),
+)
 
-it("an invalidation supersedes the pending stream and a subsequent retry forces a new read", () =>
+it.effect("an invalidation supersedes the pending stream and a subsequent retry forces a new read", () =>
   run(({ router, key, page, calls, arrive, shown }) =>
     Effect.gen(function* () {
       yield* router.act(page, "refresh", "/")
@@ -212,9 +212,10 @@ it("an invalidation supersedes the pending stream and a subsequent retry forces 
       yield* settle
       expect(shown()).toMatchObject({ _tag: "Ready", value: { revision: 4 } })
     }),
-  ))
+  ),
+)
 
-it.each([true, false])("keeps a newer fresh write while waiting for the stream (history %s)", (history) =>
+it.effect.each([true, false])("keeps a newer fresh write while waiting for the stream (history %s)", (history) =>
   run(
     ({ router, key, calls, arrive, shown, retained }) =>
       Effect.gen(function* () {
@@ -229,7 +230,7 @@ it.each([true, false])("keeps a newer fresh write while waiting for the stream (
   ),
 )
 
-it.each([
+it.effect.each([
   { history: true, age: 1000, reason: "stale but usable" },
   { history: false, age: 1000, reason: "stale but usable" },
   { history: true, age: 3000, reason: "expired" },
@@ -250,7 +251,7 @@ it.each([
 
 const initiallyFresh = { freshFor: 500, usableFor: null }
 
-it.each(
+it.effect.each(
   [
     { shared: true, cache: memoryCache, mode: "memory" },
     { shared: false, cache: memoryCache, mode: "memory" },
@@ -261,67 +262,61 @@ it.each(
     { ...options, policy: "aged", timing: initiallyFresh, expected: 1 },
   ]),
 )("respects $policy for the page (shared $shared, cache $mode)", ({ shared, cache, timing, expected }) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      let calls = 0
-      const source = Query.define("hydration/level", {
-        success: Schema.String,
-        staleTime: "1 minute",
-        fetch: () =>
-          Effect.sync(() => {
-            calls++
-            return "new"
-          }),
-      })
-      const layout = Route.define({ id: "shell", query: () => Route.query(source, {}) })
-      const page = Route.define({
-        id: "page",
-        query: () => Route.query(source, {}),
-        resources: () => ({ ...(shared && { alias: Route.query(source, {}) }) }),
-      })
-      const routes = Route.tree(shared ? [{ path: "/", layout, index: page }] : [{ path: "/", route: page }])
-      const key = yield* source.keyOfEffect({})
-      // A shared value can exhaust its freshness before the levels are
-      // combined, or later while the document is being serialized.
-      const chain = Option.getOrThrow(yield* matchChain(rootsOf(routes), new URL("https://app.test/")))
-      if (chain.page._tag !== "Decoded") throw new Error("expected a decoded page")
-      const levels = [...chain.layouts, chain.page]
-      const now = yield* Clock.currentTimeMillis
-      const reads = sharedReads(
-        levels.map(({ route }) => ({
-          key,
-          routeId: route.id,
-          lifetime: timing,
-          at: shared ? now - 500 : now,
-          data: "old",
-          storable: true,
-          inputs: [],
-        })),
-      )
-      const { entry } = Option.getOrThrow(yield* branchEntry(reads)({ key, query: Route.query(source, {}) }))
-      const initial = entryAt(entry, shared ? now : now + 500)
-      const router = yield* Router.make({
-        routes,
-        hydrate: { identity: "", entries: [Schema.decodeUnknownSync(wire)(Schema.encodeSync(wire)(initial))] },
-      })
-      yield* router.firstScreen
-      yield* settle
-      expect(calls).toBe(expected)
-      const data = expected ? "new" : "old"
-      expect(router.snapshot().screen).toMatchObject({
-        _tag: "Ready",
-        data,
-        ...(shared && { layouts: [{ data }], resources: { alias: { value: data } } }),
-      })
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/"), headless, cache)),
-      Effect.provide(TestClock.layer()),
-    ),
-  ),
+  Effect.gen(function* () {
+    let calls = 0
+    const source = Query.define("hydration/level", {
+      success: Schema.String,
+      staleTime: "1 minute",
+      fetch: () =>
+        Effect.sync(() => {
+          calls++
+          return "new"
+        }),
+    })
+    const layout = Route.define({ id: "shell", query: () => Route.query(source, {}) })
+    const page = Route.define({
+      id: "page",
+      query: () => Route.query(source, {}),
+      resources: () => ({ ...(shared && { alias: Route.query(source, {}) }) }),
+    })
+    const routes = Route.tree(shared ? [{ path: "/", layout, index: page }] : [{ path: "/", route: page }])
+    const key = yield* source.keyOfEffect({})
+    // A shared value can exhaust its freshness before the levels are
+    // combined, or later while the document is being serialized.
+    const chain = Option.getOrThrow(yield* matchChain(rootsOf(routes), new URL("https://app.test/")))
+    if (chain.page._tag !== "Decoded") throw new Error("expected a decoded page")
+    const levels = [...chain.layouts, chain.page]
+    const now = yield* Clock.currentTimeMillis
+    const reads = sharedReads(
+      levels.map(({ route }) => ({
+        key,
+        routeId: route.id,
+        lifetime: timing,
+        at: shared ? now - 500 : now,
+        data: "old",
+        storable: true,
+        inputs: [],
+      })),
+    )
+    const { entry } = Option.getOrThrow(yield* branchEntry(reads)({ key, query: Route.query(source, {}) }))
+    const initial = entryAt(entry, shared ? now : now + 500)
+    const router = yield* Router.make({
+      routes,
+      hydrate: { identity: "", entries: [Schema.decodeUnknownSync(wire)(Schema.encodeSync(wire)(initial))] },
+    })
+    yield* router.firstScreen
+    yield* settle
+    expect(calls).toBe(expected)
+    const data = expected ? "new" : "old"
+    expect(router.snapshot().screen).toMatchObject({
+      _tag: "Ready",
+      data,
+      ...(shared && { layouts: [{ data }], resources: { alias: { value: data } } }),
+    })
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Navigation.layerMemory("https://app.test/"), headless, cache))),
 )
 
-it.each(
+it.effect.each(
   [
     { age: "server", serverAge: 500, clientAge: 0 },
     { age: "client", serverAge: 0, clientAge: 500 },
@@ -348,7 +343,7 @@ it.each(
   ),
 )
 
-it.each([
+it.effect.each([
   { history: true, delivery: "stream" },
   { history: false, delivery: "stream" },
   { history: true, delivery: "inline" },
@@ -371,31 +366,30 @@ it.each([
   ),
 )
 
-it("distinguishes an equal local write from the original inline answer", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const store = yield* Store.Store
-      const shipped = yield* Shipped.make()
-      const source = Query.define("hydration/same", { success: Schema.String, fetch: () => Effect.succeed("same") })
-      const key = yield* source.keyOfEffect({})
-      const asked = Route.query(source, {})
-      yield* shipped.accept(
-        key,
-        asked,
-        {
-          receivedAt: Option.none(),
-          entry: { key, query: source.definition.name, lifetime: noCache, result: { _tag: "Success", value: "same" } },
-        },
-        "same",
-      )
-      expect(shipped.first.answersFirstRead(key, asked, "same")).toBe(true)
-      yield* store.set(Store.key(key, Schema.String), "same")
-      expect(shipped.first.answersFirstRead(key, asked, "same")).toBe(false)
-    }).pipe(Effect.provide(layerMemory)),
-  ))
+it.effect("distinguishes an equal local write from the original inline answer", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.Store
+    const shipped = yield* Shipped.make()
+    const source = Query.define("hydration/same", { success: Schema.String, fetch: () => Effect.succeed("same") })
+    const key = yield* source.keyOfEffect({})
+    const asked = Route.query(source, {})
+    yield* shipped.accept(
+      key,
+      asked,
+      {
+        receivedAt: Option.none(),
+        entry: { key, query: source.definition.name, lifetime: noCache, result: { _tag: "Success", value: "same" } },
+      },
+      "same",
+    )
+    expect(shipped.first.answersFirstRead(key, asked, "same")).toBe(true)
+    yield* store.set(Store.key(key, Schema.String), "same")
+    expect(shipped.first.answersFirstRead(key, asked, "same")).toBe(false)
+  }).pipe(Effect.provide(layerMemory)),
+)
 
 const stale = { freshFor: 0, usableFor: 1000 }
-it.each([
+it.effect.each([
   { inline: stale, cache: memoryCache, delivery: "inline with memory" },
   { inline: stale, cache: Store.none, delivery: "inline without memory" },
   { cache: Store.none, delivery: "stream without memory" },
@@ -413,7 +407,7 @@ it.each([
   ),
 )
 
-it.each(["stream", "inline"])("honors a no-cache resource even when memory keeps nothing (%s)", (delivery) =>
+it.effect.each(["stream", "inline"])("honors a no-cache resource even when memory keeps nothing (%s)", (delivery) =>
   run(
     ({ router, key, calls, shown, arrive }) =>
       Effect.gen(function* () {
@@ -431,7 +425,7 @@ it.each(["stream", "inline"])("honors a no-cache resource even when memory keeps
   ),
 )
 
-it("drops a saved resource when a missing stream falls back to a no-store response", () =>
+it.effect("drops a saved resource when a missing stream falls back to a no-store response", () =>
   run(({ router, key, calls, response, queue, shown, retained }) =>
     Effect.gen(function* () {
       response.control = "private, no-store"
@@ -442,9 +436,10 @@ it("drops a saved resource when a missing stream falls back to a no-store respon
       expect(retained()).toBeUndefined()
       expect(router.store.peek(key)).toEqual(Option.none())
     }),
-  ))
+  ),
+)
 
-it("honors an invalidation before a late response even with persisted resources", () =>
+it.effect("honors an invalidation before a late response even with persisted resources", () =>
   run(({ router, page, calls, arrive, shown, retained }) =>
     Effect.gen(function* () {
       yield* router.act(page, "refresh", "/")
@@ -454,9 +449,10 @@ it("honors an invalidation before a late response even with persisted resources"
       expect(shown()).toMatchObject({ value: { revision: 3 } })
       expect(retained()?.value).toEqual({ revision: 3 })
     }),
-  ))
+  ),
+)
 
-it("shows the streamed failure over the previous resource until retried", () =>
+it.effect("shows the streamed failure over the previous resource until retried", () =>
   run(({ router, key, calls, arrive, shown }) =>
     Effect.gen(function* () {
       yield* arrive({ _tag: "Failure", error: "offline" })
@@ -468,9 +464,10 @@ it("shows the streamed failure over the previous resource until retried", () =>
       expect(calls).toHaveLength(1)
       expect(shown()).toMatchObject({ value: { revision: 3 } })
     }),
-  ))
+  ),
+)
 
-it("delivers the response directly when the cache keeps nothing", () =>
+it.effect("delivers the response directly when the cache keeps nothing", () =>
   run(
     ({ calls, arrive, shown, retained }) =>
       Effect.gen(function* () {
@@ -481,4 +478,5 @@ it("delivers the response directly when the cache keeps nothing", () =>
         expect(retained()?.value).toEqual({ revision: 2 })
       }),
     { cache: Store.none },
-  ))
+  ),
+)

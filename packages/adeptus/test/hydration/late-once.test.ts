@@ -14,7 +14,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -24,7 +24,7 @@ import { headless } from "../support/headless"
 
 const environment = Layer.merge(headless, layerMemory)
 const run = <E>(test: Effect.Effect<void, E, Scope.Scope | Layer.Success<typeof environment>>) =>
-  Effect.runPromise(test.pipe(Effect.scoped, Effect.provide(environment)))
+  test.pipe(Effect.scoped, Effect.provide(environment))
 
 const away = Route.define({ id: "away", load: () => Effect.succeed("away") })
 
@@ -160,28 +160,30 @@ const withInput = Effect.fnUntraced(function* (frame: LateEntry, exposure: "exac
 })
 
 describe("one-shot resource delivery", () => {
-  it.each([true, false])("shares one decode, keeps no copy, and reads afresh on Back (buffered=%s)", (buffered) =>
-    run(
-      Effect.gen(function* () {
-        const { router, frame, queue, ready, calls, unretained } = yield* open({ buffered })
-        if (!buffered) {
-          expect(router.snapshot().screen).toMatchObject({
-            resources: { large: { _tag: "Loading" }, thumb: { _tag: "Loading" } },
-          })
-          yield* Queue.offer(queue, frame)
-        }
-        yield* ready("server")
-        expect(calls).toEqual({ fetch: 0, decode: 1 })
-        yield* unretained
-        yield* router.navigate("/away")
-        yield* router.back
-        yield* ready("client")
-        expect(calls.fetch).toBe(1)
-      }),
-    ),
+  it.effect.each([true, false])(
+    "shares one decode, keeps no copy, and reads afresh on Back (buffered=%s)",
+    (buffered) =>
+      run(
+        Effect.gen(function* () {
+          const { router, frame, queue, ready, calls, unretained } = yield* open({ buffered })
+          if (!buffered) {
+            expect(router.snapshot().screen).toMatchObject({
+              resources: { large: { _tag: "Loading" }, thumb: { _tag: "Loading" } },
+            })
+            yield* Queue.offer(queue, frame)
+          }
+          yield* ready("server")
+          expect(calls).toEqual({ fetch: 0, decode: 1 })
+          yield* unretained
+          yield* router.navigate("/away")
+          yield* router.back
+          yield* ready("client")
+          expect(calls.fetch).toBe(1)
+        }),
+      ),
   )
 
-  it("revokes older copies in memory and in the history entry", () =>
+  it.effect("revokes older copies in memory and in the history entry", () =>
     run(
       Effect.gen(function* () {
         const { router, frame, queue, ready, calls, unretained } = yield* open({ previous: true })
@@ -194,9 +196,10 @@ describe("one-shot resource delivery", () => {
         expect(calls.fetch).toBe(0)
         yield* unretained
       }),
-    ))
+    ),
+  )
 
-  it("withdraws consent when the same key is rebound for a client-only read", () =>
+  it.effect("withdraws consent when the same key is rebound for a client-only read", () =>
     run(
       Effect.gen(function* () {
         const { router, titleKey, frame, queue, finish, ready } = yield* open()
@@ -214,21 +217,24 @@ describe("one-shot resource delivery", () => {
         yield* ready("client")
         expect(seen).not.toContain("server")
       }),
-    ))
-
-  it.each([{ identity: "not-this-session" }, { render: "not-this-render" }])("ignores a foreign frame %o", (foreign) =>
-    run(
-      Effect.gen(function* () {
-        const { frame, queue, finish, ready, calls } = yield* open()
-        yield* Queue.offer(queue, { ...frame, ...foreign })
-        yield* finish
-        yield* ready("client")
-        expect(calls.decode).toBe(0)
-      }),
     ),
   )
 
-  it.each(["default", "client"] as const)("refuses a one-shot frame without client consent (%s)", (policy) =>
+  it.effect.each([{ identity: "not-this-session" }, { render: "not-this-render" }])(
+    "ignores a foreign frame %o",
+    (foreign) =>
+      run(
+        Effect.gen(function* () {
+          const { frame, queue, finish, ready, calls } = yield* open()
+          yield* Queue.offer(queue, { ...frame, ...foreign })
+          yield* finish
+          yield* ready("client")
+          expect(calls.decode).toBe(0)
+        }),
+      ),
+  )
+
+  it.effect.each(["default", "client"] as const)("refuses a one-shot frame without client consent (%s)", (policy) =>
     run(
       Effect.gen(function* () {
         const { frame, queue, finish, ready, calls } = yield* open({ policy })
@@ -240,7 +246,7 @@ describe("one-shot resource delivery", () => {
     ),
   )
 
-  it("a session change during decode discards the previous session's answer", () =>
+  it.effect("a session change during decode discards the previous session's answer", () =>
     run(
       Effect.gen(function* () {
         const session = yield* SubscriptionRef.make("")
@@ -261,9 +267,10 @@ describe("one-shot resource delivery", () => {
         yield* ready("client")
         expect(seen).not.toContain("server")
       }),
-    ))
+    ),
+  )
 
-  it("a frame arriving after departure cannot satisfy a later visit to the same key", () =>
+  it.effect("a frame arriving after departure cannot satisfy a later visit to the same key", () =>
     run(
       Effect.gen(function* () {
         const { router, frame, queue, finish, ready, calls } = yield* open()
@@ -275,9 +282,10 @@ describe("one-shot resource delivery", () => {
         yield* ready("client")
         expect(calls.decode).toBe(0)
       }),
-    ))
+    ),
+  )
 
-  it("a pending reservation invalidated by the client cannot answer after the refresh", () =>
+  it.effect("a pending reservation invalidated by the client cannot answer after the refresh", () =>
     run(
       Effect.gen(function* () {
         const { router, key, frame, queue, finish, ready, calls } = yield* open()
@@ -290,36 +298,41 @@ describe("one-shot resource delivery", () => {
           resources: { large: { value: "client" }, thumb: { value: "client" } },
         })
       }),
-    ))
-
-  it.each(["exact", "private"] as const)("discards a frame when an input expired before it arrived (%s)", (exposure) =>
-    run(
-      Effect.gen(function* () {
-        const { router, frame, queue, ready, calls } = yield* open()
-        const { answer, key } = yield* withInput(frame, exposure)
-        yield* router.store.expire([key])
-        yield* Queue.offer(queue, answer)
-        yield* ready("client")
-        expect(calls).toEqual({ fetch: 1, decode: 0 })
-      }),
     ),
   )
 
-  it.each(["exact", "private"] as const)("refreshes the active bindings when an input changes (%s)", (exposure) =>
-    run(
-      Effect.gen(function* () {
-        const { router, frame, queue, ready, calls } = yield* open()
-        const { answer, key } = yield* withInput(frame, exposure)
-        yield* Queue.offer(queue, answer)
-        yield* ready("server")
-        yield* router.store.adopt(key, "updated", { lifetime: { freshFor: 60_000, usableFor: null } })
-        yield* ready("client")
-        expect(calls.fetch).toBe(1)
-      }),
-    ),
+  it.effect.each(["exact", "private"] as const)(
+    "discards a frame when an input expired before it arrived (%s)",
+    (exposure) =>
+      run(
+        Effect.gen(function* () {
+          const { router, frame, queue, ready, calls } = yield* open()
+          const { answer, key } = yield* withInput(frame, exposure)
+          yield* router.store.expire([key])
+          yield* Queue.offer(queue, answer)
+          yield* ready("client")
+          expect(calls).toEqual({ fetch: 1, decode: 0 })
+        }),
+      ),
   )
 
-  it("a newer local write during decode survives and supplies both bindings", () =>
+  it.effect.each(["exact", "private"] as const)(
+    "refreshes the active bindings when an input changes (%s)",
+    (exposure) =>
+      run(
+        Effect.gen(function* () {
+          const { router, frame, queue, ready, calls } = yield* open()
+          const { answer, key } = yield* withInput(frame, exposure)
+          yield* Queue.offer(queue, answer)
+          yield* ready("server")
+          yield* router.store.adopt(key, "updated", { lifetime: { freshFor: 60_000, usableFor: null } })
+          yield* ready("client")
+          expect(calls.fetch).toBe(1)
+        }),
+      ),
+  )
+
+  it.effect("a newer local write during decode survives and supplies both bindings", () =>
     run(
       Effect.gen(function* () {
         const { router, key, frame, queue, ready, calls, decoding, resume, schema } = yield* open({ pauseDecode: true })
@@ -333,5 +346,6 @@ describe("one-shot resource delivery", () => {
         expect(Option.getOrThrow(router.store.peek(key)).data).toBe("newer")
         expect(calls.fetch).toBe(0)
       }),
-    ))
+    ),
+  )
 })

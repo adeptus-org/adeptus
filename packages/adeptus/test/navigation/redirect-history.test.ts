@@ -4,7 +4,7 @@
 // nothing of the browser's, decides the target where the first decision ended. Neither
 // cancels a navigation and makes another: one press is one navigation of the browser's.
 import { Context, Effect, Fiber, Layer } from "effect"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { layerMemory } from "../support/defaults"
@@ -124,78 +124,75 @@ const app = () => {
   }
 }
 
-const scoped = <A>(body: Effect.Effect<A, unknown, never>) => Effect.runPromise(body)
 const platform = Layer.merge(layerMemory, headless)
 
-it("native: the navigation held goes on to the target, and the browser is asked for no other", () =>
-  scoped(
-    Effect.gen(function* () {
-      const page = browser()
-      const made = app()
-      const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const link = { getAttribute: () => null }
-      page.press("/account", link)
-      expect(page.intercepted.length).toBe(1)
-      const held = page.intercepted[0]!
-      // The precommit handler decides the account, meets its guard, takes the navigation
-      // on to the sign-in and decides that: it resolves once the sign-in is to be drawn.
-      yield* Effect.promise(() => held.precommitHandler!(page.controller))
-      expect(page.redirected).toEqual(["/login"])
-      // One navigation of the browser's: none was cancelled, none was made anew.
-      expect(page.navigated).toEqual([])
-      expect(page.prevented).toEqual([])
-      expect(made.loads).toEqual(["login"])
-      yield* Effect.promise(() => held.handler!())
-      yield* Effect.promise(() =>
-        expect.poll(() => router.snapshot().screen).toMatchObject({ _tag: "Ready", routeId: "login", href: "/login" }),
-      )
-      expect(router.snapshot().pending).toBeNull()
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+it.live("native: the navigation held goes on to the target, and the browser is asked for no other", () =>
+  Effect.gen(function* () {
+    const page = browser()
+    const made = app()
+    const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const link = { getAttribute: () => null }
+    page.press("/account", link)
+    expect(page.intercepted.length).toBe(1)
+    const held = page.intercepted[0]!
+    // The precommit handler decides the account, meets its guard, takes the navigation
+    // on to the sign-in and decides that: it resolves once the sign-in is to be drawn.
+    yield* Effect.promise(() => held.precommitHandler!(page.controller))
+    expect(page.redirected).toEqual(["/login"])
+    // One navigation of the browser's: none was cancelled, none was made anew.
+    expect(page.navigated).toEqual([])
+    expect(page.prevented).toEqual([])
+    expect(made.loads).toEqual(["login"])
+    yield* Effect.promise(() => held.handler!())
+    yield* Effect.promise(() =>
+      expect.poll(() => router.snapshot().screen).toMatchObject({ _tag: "Ready", routeId: "login", href: "/login" }),
+    )
+    expect(router.snapshot().pending).toBeNull()
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+)
 
-it("native: whoever asked with router.navigate is told once, of the target", () =>
-  scoped(
-    Effect.gen(function* () {
-      const page = browser()
-      const made = app()
-      const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      const asked = yield* Effect.forkChild(router.navigate("/account"))
-      yield* Effect.promise(() => expect.poll(() => page.intercepted.length).toBe(1))
-      const held = page.intercepted[0]!
-      yield* Effect.promise(() => held.precommitHandler!(page.controller))
-      yield* Effect.promise(() => held.handler!())
-      expect(yield* Fiber.join(asked)).toEqual({ _tag: "Committed", href: "/login" })
-      // The one the page asked for, and no second.
-      expect(page.navigated.map((one) => one.url)).toEqual(["/account"])
-      expect(page.redirected).toEqual(["/login"])
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+it.live("native: whoever asked with router.navigate is told once, of the target", () =>
+  Effect.gen(function* () {
+    const page = browser()
+    const made = app()
+    const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    const asked = yield* Effect.forkChild(router.navigate("/account"))
+    yield* Effect.promise(() => expect.poll(() => page.intercepted.length).toBe(1))
+    const held = page.intercepted[0]!
+    yield* Effect.promise(() => held.precommitHandler!(page.controller))
+    yield* Effect.promise(() => held.handler!())
+    expect(yield* Fiber.join(asked)).toEqual({ _tag: "Committed", href: "/login" })
+    // The one the page asked for, and no second.
+    expect(page.navigated.map((one) => one.url)).toEqual(["/account"])
+    expect(page.redirected).toEqual(["/login"])
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+)
 
-it("native: a browser that will not take the navigation there has it made anew, as before", () =>
-  scoped(
-    Effect.gen(function* () {
-      const page = browser("refused")
-      const made = app()
-      const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
-      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
-      page.press("/account", { getAttribute: () => null })
-      // The navigation held is cancelled (its precommit rejects),
-      const rejected = yield* Effect.promise(() =>
-        page.intercepted[0]!.precommitHandler!(page.controller).then(
-          () => false,
-          () => true,
-        ),
-      )
-      expect(rejected).toBe(true)
-      // and the one to the sign-in is asked of the browser.
-      yield* Effect.promise(() => expect.poll(() => page.navigated).toEqual([{ url: "/login", history: "push" }]))
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+it.live("native: a browser that will not take the navigation there has it made anew, as before", () =>
+  Effect.gen(function* () {
+    const page = browser("refused")
+    const made = app()
+    const router = yield* Router.make({ routes: made.routes }).pipe(Effect.provide(Navigation.layerBrowser("native")))
+    yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+    page.press("/account", { getAttribute: () => null })
+    // The navigation held is cancelled (its precommit rejects),
+    const rejected = yield* Effect.promise(() =>
+      page.intercepted[0]!.precommitHandler!(page.controller).then(
+        () => false,
+        () => true,
+      ),
+    )
+    expect(rejected).toBe(true)
+    // and the one to the sign-in is asked of the browser.
+    yield* Effect.promise(() => expect.poll(() => page.navigated).toEqual([{ url: "/login", history: "push" }]))
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+)
 
-it("emulated: the target is decided where the first decision ended, and the browser is asked once, to commit it", () =>
-  scoped(
+it.live(
+  "emulated: the target is decided where the first decision ended, and the browser is asked once, to commit it",
+  () =>
     Effect.gen(function* () {
       const page = browser()
       const made = app()
@@ -216,4 +213,4 @@ it("emulated: the target is decided where the first decision ended, and the brow
         expect.poll(() => router.snapshot().screen).toMatchObject({ _tag: "Ready", routeId: "login" }),
       )
     }).pipe(Effect.scoped, Effect.provide(platform)),
-  ))
+)

@@ -2,7 +2,7 @@
 // answer that screen's first decision, once, and nothing of them is kept.
 import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream, SubscriptionRef } from "effect"
 import { KeyValueStore, Persistence } from "effect/persistence"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Query, Route, Router, Session } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
@@ -188,7 +188,7 @@ const run = <A>(
     unknown,
     Scope.Scope | Session.SessionIdentity | Drawing | KeyValueStore.KeyValueStore | Persistence.Persistence
   >,
-) => Effect.runPromise(Effect.scoped(body).pipe(Effect.provide(services)))
+) => body.pipe(Effect.scoped, Effect.provide(services))
 
 /** A client router over a history at `at`, with a store of its own over the storage provided. */
 const client = Effect.fnUntraced(function* (
@@ -219,7 +219,7 @@ afterEach(() => {
 })
 
 describe("the server ships what it drew a no-store screen with", () => {
-  it("as one-shot data, not as a store entry", () =>
+  it.live("as one-shot data, not as a store entry", () =>
     run(
       Effect.gen(function* () {
         const { html, payload } = yield* render("/p/a")
@@ -231,9 +231,10 @@ describe("the server ships what it drew a no-store screen with", () => {
           { key: keyOf("a"), query: "once/core/product", value: { slug: "a", name: "Product a", n: 1 } },
         ])
       }),
-    ))
+    ),
+  )
 
-  it("a cacheable screen keeps the entry protocol, and ships no one-shot data", () =>
+  it.live("a cacheable screen keeps the entry protocol, and ships no one-shot data", () =>
     run(
       Effect.gen(function* () {
         cacheControl = "private, max-age=60"
@@ -241,18 +242,20 @@ describe("the server ships what it drew a no-store screen with", () => {
         expect(payload.entries.map((entry) => entry.key)).toContain(keyOf("a"))
         expect(payload.initialData).toBeUndefined()
       }),
-    ))
+    ),
+  )
 
-  it("a layout and its page that shared one read get one datum", () =>
+  it.live("a layout and its page that shared one read get one datum", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/s/a")
         expect(calls.server).toEqual(["a"])
         expect(payload.initialData).toHaveLength(1)
       }),
-    ))
+    ),
+  )
 
-  it("a key two levels read with different answers is left out", () =>
+  it.live("a key two levels read with different answers is left out", () =>
     run(
       Effect.gen(function* () {
         const { html, payload } = yield* render("/x/a")
@@ -264,11 +267,12 @@ describe("the server ships what it drew a no-store screen with", () => {
         expect(calls.client.length).toBeGreaterThan(0)
         expect(router.snapshot().screen._tag).toBe("Ready")
       }),
-    ))
+    ),
+  )
 })
 
 describe("the browser answers the first decision with it, once", () => {
-  it("opening A: no read in the browser, Ready from the start, and nothing of it kept", () =>
+  it.live("opening A: no read in the browser, Ready from the start, and nothing of it kept", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -282,9 +286,10 @@ describe("the browser answers the first decision with it, once", () => {
         expect(yield* store.holds(keyOf("a"), Product)).toBe(false)
         expect(memory.state() ?? {}).not.toHaveProperty(["adeptus", "data"])
       }),
-    ))
+    ),
+  )
 
-  it("a layout and its page read the one answer", () =>
+  it.live("a layout and its page read the one answer", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/s/a")
@@ -294,9 +299,10 @@ describe("the browser answers the first decision with it, once", () => {
         expect(calls.client).toEqual([])
         expect(screen).toMatchObject({ _tag: "Ready", data: { slug: "a" }, layouts: [{ data: { slug: "a" } }] })
       }),
-    ))
+    ),
+  )
 
-  it("A, then B, then A by link: the browser asks for B and for A", () =>
+  it.live("A, then B, then A by link: the browser asks for B and for A", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -309,9 +315,10 @@ describe("the browser answers the first decision with it, once", () => {
         // What the API has just answered, not what the server drew.
         expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { slug: "a", n: 2 } })
       }),
-    ))
+    ),
+  )
 
-  it("A, then B, then Back: A is asked for again, its history entry holds nothing of it", () =>
+  it.live("A, then B, then Back: A is asked for again, its history entry holds nothing of it", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -325,9 +332,10 @@ describe("the browser answers the first decision with it, once", () => {
         expect(calls.client).toEqual(["b", "a"])
         expect(memory.state() ?? {}).not.toHaveProperty(["adeptus", "data"])
       }),
-    ))
+    ),
+  )
 
-  it("a second router over the same payload, without it, asks the network", () =>
+  it.live("a second router over the same payload, without it, asks the network", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -338,9 +346,10 @@ describe("the browser answers the first decision with it, once", () => {
         yield* second.router.firstScreen
         expect(calls.client).toEqual(["a"])
       }),
-    ))
+    ),
+  )
 
-  it("another session's render is not taken", () =>
+  it.live("another session's render is not taken", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -348,9 +357,10 @@ describe("the browser answers the first decision with it, once", () => {
         yield* router.firstScreen
         expect(calls.client).toEqual(["a"])
       }),
-    ))
+    ),
+  )
 
-  it("an answer that does not decode is loaded as any other", () =>
+  it.live("an answer that does not decode is loaded as any other", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -362,9 +372,10 @@ describe("the browser answers the first decision with it, once", () => {
         expect(calls.client).toEqual(["a"])
         expect(router.snapshot().screen._tag).toBe("Ready")
       }),
-    ))
+    ),
+  )
 
-  it("a first decision that redirects lets it go: A is asked for when it is visited", () =>
+  it.live("a first decision that redirects lets it go: A is asked for when it is visited", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -377,9 +388,10 @@ describe("the browser answers the first decision with it, once", () => {
         yield* router.navigate("/p/a")
         expect(calls.client).toEqual(["b", "a"])
       }),
-    ))
+    ),
+  )
 
-  it("a first decision that fails lets it go: its retry asks for every level", () =>
+  it.live("a first decision that fails lets it go: its retry asks for every level", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/f/a")
@@ -404,11 +416,12 @@ describe("the browser answers the first decision with it, once", () => {
         yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready"))
         expect(calls.client).toEqual(["shell:a", "shell:a", "a"])
       }),
-    ))
+    ),
+  )
 })
 
 describe("the resources of a screen drawn with one-shot data", () => {
-  it("adopts a page's own resource when its layout uses the same one-shot datum", () =>
+  it.live("adopts a page's own resource when its layout uses the same one-shot datum", () =>
     run(
       Effect.gen(function* () {
         const page = Route.define({
@@ -448,9 +461,10 @@ describe("the resources of a screen drawn with one-shot data", () => {
         expect(Option.isNone(store.peek(keyOf("a")))).toBe(true)
         expect(Option.getOrThrow(store.peek(key)).data).toBe("extra from render")
       }),
-    ))
+    ),
+  )
 
-  it("one under the page's key keeps its own cycle; a cacheable one of another key is adopted", () =>
+  it.live("one under the page's key keeps its own cycle; a cacheable one of another key is adopted", () =>
     run(
       Effect.gen(function* () {
         const { html, payload } = yield* render("/r/a")
@@ -488,11 +502,12 @@ describe("the resources of a screen drawn with one-shot data", () => {
         })
         expect(Option.getOrNull(store.peek(extraQ.keyOf({ slug: "a" })!))?.data).toBe("extra a")
       }),
-    ))
+    ),
+  )
 })
 
 describe("a session that changes while the first screen is being had", () => {
-  it("lets the render's answer go: the new session's screen is loaded for it", () =>
+  it.live("lets the render's answer go: the new session's screen is loaded for it", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -513,11 +528,12 @@ describe("a session that changes while the first screen is being had", () => {
         yield* Stream.runHead(Stream.filter(router.changes, ({ screen }) => screen._tag === "Ready"))
         expect(calls.client).toContain("a")
       }),
-    ))
+    ),
+  )
 })
 
 describe("an older copy the browser held never wins over the server's answer", () => {
-  it("a cacheable copy in the store and its storage is revoked: not drawn, and not read the next time", () =>
+  it.live("a cacheable copy in the store and its storage is revoked: not drawn, and not read the next time", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -536,9 +552,10 @@ describe("an older copy the browser held never wins over the server's answer", (
         expect(calls.client).toEqual(["b", "a"])
         expect(router.snapshot().screen).toMatchObject({ data: { name: "Product a", n: 2 } })
       }),
-    ))
+    ),
+  )
 
-  it("a history entry's snapshot of A is not seeded, and does not come back after the commit", () =>
+  it.live("a history entry's snapshot of A is not seeded, and does not come back after the commit", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -559,9 +576,10 @@ describe("an older copy the browser held never wins over the server's answer", (
         expect(calls.client).toEqual([])
         expect(memory.state() ?? {}).not.toHaveProperty(["adeptus", "data"])
       }),
-    ))
+    ),
+  )
 
-  it("a write made while the answer was being decoded is newer: it stays, and is drawn", () =>
+  it.live("a write made while the answer was being decoded is newer: it stays, and is drawn", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -579,11 +597,12 @@ describe("an older copy the browser held never wins over the server's answer", (
         expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "Written meanwhile" } })
         expect(Option.getOrNull(store.peek(keyOf("a")))?.data).toMatchObject({ name: "Written meanwhile" })
       }),
-    ))
+    ),
+  )
 })
 
 describe("a cacheable entry the server shipped", () => {
-  it("a write made while it was being decoded is newer: it stays, and is drawn", () =>
+  it.live("a write made while it was being decoded is newer: it stays, and is drawn", () =>
     run(
       Effect.gen(function* () {
         cacheControl = "private, max-age=60"
@@ -603,11 +622,12 @@ describe("a cacheable entry the server shipped", () => {
         expect(Option.getOrNull(store.peek(keyOf("a")))?.data).toMatchObject({ name: "Written meanwhile" })
         expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", data: { name: "Written meanwhile" } })
       }),
-    ))
+    ),
+  )
 })
 
 describe("a navigation heard while the first screen is still being had", () => {
-  it("B, clicked while A's answer was decoded, is the screen: A never takes it after", () =>
+  it.live("B, clicked while A's answer was decoded, is the screen: A never takes it after", () =>
     run(
       Effect.gen(function* () {
         const { payload } = yield* render("/p/a")
@@ -639,5 +659,6 @@ describe("a navigation heard while the first screen is still being had", () => {
         expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", href: "/p/b", data: { slug: "b" } })
         expect(calls.client).toEqual(["b"])
       }),
-    ))
+    ),
+  )
 })
