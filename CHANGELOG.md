@@ -83,6 +83,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- The cache's commit phase holds a fiber started inside an expiry only while that expiry lasts: one that writes after it ended waits behind the next expiry like any other, and one that came in while it lasted keeps the phase held until it is done. Background work a storage adapter started during one expiry no longer writes in the middle of the next.
 - A view transition the browser skipped for a newer one no longer takes the newer one's movement scope (`data-router-scope`) off the document when it ends.
 - Closing the tab within a second of pressing a link that another listener cancelled asks the blockers about leaving again: the cancelled click no longer counts as the page's own navigation, which skipped the confirmation and lost unsaved work. With several blockers, every one of them is told the same of one `beforeunload`.
 - The router's steps (`Router.screen-prepare`, `Router.screen-publish` and the others) run in their spans without DevTools: the app's tracer no longer needs the journal on to see them. The journal only records events for DevTools and replay.
