@@ -16,6 +16,7 @@ Define each page once: its URL, typed data loader, and HTML view. On a direct vi
 - **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
 - **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
 - **No UI framework required.** Ships its own template renderer and optional headless controls (`@adeptus/ui`) instead of React. The browser runs Effect and the router: a starter app's client is about 150 KB of gzipped JavaScript.
+- **Testable without a browser.** `Testing.router` and `Testing.server` from `@adeptus/core/testing` run an app's router and server in memory, on Effect's `TestClock`.
 - **Built-in observability.** Trace requests, caching, and navigation transitions across server and browser with `@adeptus/devtools`.
 
 ## Quick start
@@ -29,7 +30,7 @@ npm install
 npm run dev
 ```
 
-> Requires Node.js 22.18+, 24.11+ or 26 with npm. For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+> Requires Node.js 22.18+, 24.11+ or 26 with npm (the `cloudflare` template follows the `cf` CLI: 22.23+, 24.22+ or 26.12+). For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
 Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled. You still get **Notes for Calima** and a working **All trails** link.
 
@@ -71,25 +72,25 @@ What this gives you out of the box:
 
 Pass a template name to `--template`, or run `npm create adeptus@latest` to pick interactively:
 
-| Template | What you get | After `npm run build` |
-| ------------ | ----------------------------------------------------- | ---------------------------------------------- | --- |
-| `app` | Server-rendered pages with client-side navigation | Run `npm start` on Node.js |
-| `static` | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host |
-| `spa` | Browser-only application | Serve `dist/` with an `index.html` fallback |
-| `cloudflare` | Cloudflare Worker with static assets | Check the Worker name and run `npm run deploy` |
+| Template     | What you get                                          | After `npm run build`                          |
+| ------------ | ----------------------------------------------------- | ---------------------------------------------- |
+| `app`        | Server-rendered pages with client-side navigation     | Run `npm start` on Node.js                     |
+| `static`     | Pre-rendered HTML and CSS, zero JavaScript by default | Serve `dist/` on any static host               |
+| `spa`        | Browser-only application                              | Serve `dist/` with an `index.html` fallback    |
+| `cloudflare` | Cloudflare Worker with static assets                  | Check the Worker name and run `npm run deploy` |
 
-Every template includes `npm run typecheck` and `npm run preview`. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
+Every template includes `npm run typecheck`, `npm test` and `npm run preview`. Its tests use `@adeptus/core/testing` with `it.effect` from `@effect/vitest`: `src/app.test.ts` navigates the app in memory, and every template but `spa` adds `src/server.test.ts` for what the server answers. Already using Vite? [Add Adeptus to an existing project](packages/adeptus/README.md#one-vite-plugin).
 
 ## Work with coding agents
 
 Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
 
-| Skill               | Use it when                                                              |
-| ------------------- | ------------------------------------------------------------------------ |
-| `adeptus-core`      | Adding pages, routes, queries, links, navigation policy or components    |
-| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries   |
-| `adeptus-verify`    | Testing navigation, or inspecting a running app through the DevTools MCP |
-| `adeptus-ui`        | Composing `@adeptus/ui` controls                                         |
+| Skill               | Use it when                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `adeptus-core`      | Adding pages, routes, queries, links, navigation policy or components                             |
+| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries                            |
+| `adeptus-verify`    | Testing an app with `@adeptus/core/testing`, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui`        | Composing `@adeptus/ui` controls                                                                  |
 
 Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
 
@@ -118,7 +119,7 @@ Start with the `Page.define` examples. The others declare their routes apart fro
 
 ## Status
 
-Adeptus is pre-1.0: minor releases can change public APIs, and patch releases only fix or add. The [changelog](CHANGELOG.md) lists every change and the full versioning policy.
+Adeptus is pre-1.0: minor releases can change public APIs, and patch releases only fix or add. The [changelog](CHANGELOG.md) lists every change, the known issues of each release and the full versioning policy.
 
 ## Contributing
 
