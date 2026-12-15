@@ -20,7 +20,14 @@ const decodeSnapshot = Schema.decodeUnknownOption(Schema.toCodecJson(RouterInspe
 const decodeConsole = Schema.decodeUnknownOption(ConsoleEntry)
 const decodeReply = Schema.decodeUnknownOption(BridgeReply)
 
+/**
+ * How many events a bridge store keeps.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface BridgeStoreOptions {
+  /** The most events kept, 2,000 by default: older ones are dropped first. */
   readonly maxEvents?: number | undefined
 }
 
@@ -31,6 +38,12 @@ const maxReplies = 20
  * In-memory store for the Vite devtools bridge: keeps a bounded ring buffer of live
  * browser `RouterEvent`s, the latest `RouterInspectionSnapshot`, the page's latest
  * errors and warnings, and the answers to pending queries.
+ *
+ * Each push decodes its payload and says whether it was accepted; a payload that does
+ * not decode is ignored. It keeps the latest 200 console entries and 20 replies.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const createBridgeStore = (options: BridgeStoreOptions = {}) => {
   const maxEvents = Math.max(1, options.maxEvents ?? 2_000)
@@ -136,6 +149,13 @@ export const createBridgeStore = (options: BridgeStoreOptions = {}) => {
   }
 }
 
+/**
+ * The store of one browser tab on the dev server: its events, snapshot, console and
+ * replies, and the waits on them.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export type BridgeStore = ReturnType<typeof createBridgeStore>
 
 export interface Client {

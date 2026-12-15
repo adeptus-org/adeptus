@@ -3,6 +3,13 @@ import type { Inspector } from "@adeptus/core"
 import type { BridgeCommand } from "./BridgeProtocol"
 import { DevtoolsStore } from "./Store"
 
+/**
+ * A network the lab imitates for the inspected tab's loaders: none, fast or slow 3G,
+ * or offline.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export type NetworkProfile = "off" | "fast-3g" | "slow-3g" | "offline"
 
 const networkRules: Record<Exclude<NetworkProfile, "off">, Pick<Inspector.ChaosRule, "delayMillis" | "fail">> = {
@@ -25,7 +32,12 @@ export const profileOf = (snapshot: Inspector.RouterInspectionSnapshot): Network
   )
 }
 
-/** The lab: how the inspected tab's loaders are slowed down or cut off. */
+/**
+ * The lab: how the inspected tab's loaders are slowed down or cut off.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export interface LabShape {
   readonly networkProfile: SubscriptionRef.SubscriptionRef<NetworkProfile>
   /** Asks the tab for a profile's chaos rule. */
@@ -57,6 +69,12 @@ const make = Effect.gen(function*() {
   return Lab.of({ networkProfile, setNetworkProfile, observe })
 })
 
+/**
+ * The lab of a panel as a service.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export class Lab extends Context.Service<Lab, LabShape>()("adeptus-devtools/Lab") {
   static readonly layer: Layer.Layer<Lab, never, DevtoolsStore> = Layer.effect(Lab, make)
 }

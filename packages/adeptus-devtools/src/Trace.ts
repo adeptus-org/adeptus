@@ -1,3 +1,11 @@
+/**
+ * Trace analysis: a navigation's or a submission's journal events as spans on one
+ * clock, with its critical path and bottleneck, and the labels the timeline draws.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Array as Arr, Boolean as Bool, Match, Option, Predicate, Schema } from "effect"
 import type { Journal } from "@adeptus/core"
 import { constVoid } from "effect/Function"
@@ -20,6 +28,13 @@ const Chip = Schema.Struct({
   tone: Schema.optionalKey(Schema.Literals(["neutral", "good", "warn", "bad", "opt"])),
 })
 
+/**
+ * One span of a collapsed trace: what it is, where its bar starts and how long it
+ * lasts, in milliseconds from the group's first event, and the events it stands for.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface TraceSpan {
   readonly id: string
   readonly kind: Kind
@@ -40,12 +55,25 @@ export interface TraceSpan {
   readonly isBottleneck: boolean
 }
 
+/**
+ * One load or action on a trace's critical path, and how long it took.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface CriticalStep {
   readonly label: string
   readonly kind: Kind
   readonly millis: number
 }
 
+/**
+ * A group's events as spans: its total time, when it committed, the gaps no measured
+ * work covers, its critical path and its slowest load or action.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface CollapsedTrace {
   readonly totalMs: number
   readonly gaps: ReadonlyArray<TraceGap>
@@ -266,7 +294,15 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
   return spans
 }
 
-/** Project a navigation or submit group for both the timeline and MCP. */
+/**
+ * Project a navigation or submit group for both the timeline and MCP.
+ *
+ * Times are measured from the first event. The critical path lists the load and action
+ * bars by start; the longest of them is the bottleneck, with its share of the total.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const collapseSpans = (events: ReadonlyArray<RouterEvent>): CollapsedTrace => {
   const startAt = events[0]?.at ?? 0
   const totalMs = events.reduce((max, event) => Math.max(max, event.at - startAt), 0)

@@ -1,3 +1,11 @@
+/**
+ * The element picker: an overlay on the app's page that tells which route, data and
+ * mounts are behind the element under the pointer.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, Predicate, type Scope } from "effect"
 import type { Inspector, Journal } from "@adeptus/core"
 import { Inspect } from "@adeptus/core/renderer/template"
@@ -34,7 +42,15 @@ const outletDepth = (root: Element, target: Element): number => {
   return depth
 }
 
-/** Resolves any DOM element under `root` to its backing route level, cache entry, and latest load event. */
+/**
+ * Resolves any DOM element under `root` to its backing route level, cache entry, and latest load event.
+ *
+ * Returns `null` without a snapshot or when `target` is not under `root`. With an
+ * `inspection`, the result also carries the live mounts around the element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const resolveElement = (
   root: Element,
   target: Element,
@@ -214,6 +230,13 @@ export const resolveElement = (
   }
 }))
 
+/**
+ * What the picker reads as the pointer moves, where it looks, and what it calls when a
+ * pick ends.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface PickerOptions {
   readonly inspection?: Inspection
   readonly document: Document
@@ -230,6 +253,9 @@ export interface PickerOptions {
  * hover highlights any element under `root` with a floating tooltip showing its route,
  * layout/page role, cache key, freshness, and load duration; click captures `PickedElementInfo`;
  * Escape cancels. Completely cleaned up when its Scope closes.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const start = (options: PickerOptions): Effect.Effect<void, never, Scope.Scope> =>
   Effect.acquireRelease(

@@ -1,3 +1,11 @@
+/**
+ * The pop-out DevTools window: a full-window panel that inspects the app tabs of its
+ * origin over a `BroadcastChannel`.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Clock, Effect, Fiber, Option, String as Str } from "effect"
 import type { Scope } from "effect"
 import { Inspector, Replay } from "@adeptus/core"
@@ -7,17 +15,36 @@ import * as Channel from "./Channel"
 import * as Panel from "./Panel"
 import { popoutFeed } from "./PopoutFeed"
 
+/**
+ * How a pop-out connects: the channel it listens on, the tab it inspects first, and
+ * what closes it.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface PopoutOptions {
+  /** The `BroadcastChannel` name, `ChannelProtocol.DEFAULT_CHANNEL_NAME` by default. */
   readonly channelName?: string | undefined
+  /** The app tab to inspect first. */
   readonly initialTabId?: string | undefined
+  /** Whether to switch to whichever app tab has focus. Off by default. */
   readonly followFocused?: boolean | undefined
+  /** The page to open in the window, such as the bridge's pop-out page. Without one,
+   * `openPopoutWindow` mounts the pop-out into a blank window from the opener. */
   readonly url?: string | undefined
+  /** Called when the panel docks back or an app tab asks it to. */
   readonly onClose?: (() => void) | undefined
 }
 
 /**
  * Mounts the full-window declarative `@adeptus/ui` pop-out DevTools connected to
  * all same-origin app tabs over the BroadcastChannel API.
+ *
+ * Does nothing when the window has no `BroadcastChannel`. The panel lives until the
+ * scope closes.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const mountPopout = (
   document: Document,
@@ -156,6 +183,18 @@ const mountWindow = (popup: Window, title: string, options: Omit<PopoutOptions, 
   return popup
 }
 
+/**
+ * Opens the pop-out DevTools window from an app's document, or reuses the one already
+ * open, and returns it; `null` when the document has no window or the browser blocks
+ * the new one.
+ *
+ * With `url`, the window loads that page, with the channel and tab in its query.
+ * Without it, the pop-out is mounted into the blank window and unmounted when the
+ * window unloads.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const openPopoutWindow = (
   openerDocument: Document,
   options: Omit<PopoutOptions, "onClose"> = {},
