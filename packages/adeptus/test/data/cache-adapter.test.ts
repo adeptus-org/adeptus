@@ -107,9 +107,10 @@ it("draws what another writer kept, and lets go of what it changed, and only tha
       })
       yield* here.read(key.name, lesson("here", false))
       yield* there.read(key.name, lesson("there", true))
-      // `here` holds a value whose version moved in the storage: it lets go of it.
+      // `here` holds a value whose version moved in the storage: it lets go of it once
+      // its feed tells it, on a fiber of its own that needs a turn to run.
       const held = yield* Effect.sync(() => here.peek(key.name)).pipe(
-        Effect.repeat({ until: Option.isNone, schedule: Schedule.recurs(100) }),
+        Effect.repeat({ until: Option.isNone, schedule: Schedule.spaced("5 millis"), times: 200 }),
       )
       expect(Option.isNone(held)).toBe(true)
       // What `there` wrote itself it does not hear back: it still holds it.
