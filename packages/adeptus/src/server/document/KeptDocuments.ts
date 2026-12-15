@@ -48,13 +48,31 @@ const lifetimeOf = (response: Response): Option.Option<Lifetime> => {
   )
 }
 
-/** A document as it was sent, and when. */
+/** A document as it was sent, and when its drawing started: its age counts from what it
+ * read, not from when it was done. */
 interface Kept {
   readonly status: number
   readonly headers: Array<[string, string]>
   readonly body: Uint8Array<ArrayBuffer>
   readonly at: number
   readonly lifetime: Lifetime
+  /** The drawing it came from: one started later is newer. */
+  readonly drawing: number
+}
+
+/** A drawing in flight: its path, and whether it may still be kept. A revalidation of
+ * its path since it started makes what it read old. */
+interface Drawing {
+  readonly path: string
+  readonly current: boolean
+}
+
+/** What memory keeps, and the drawings that may still add to it. */
+interface Documents {
+  readonly kept: HashMap.HashMap<string, Kept>
+  readonly drawings: HashMap.HashMap<number, Drawing>
+  /** The number the next drawing starts with. */
+  readonly next: number
 }
 
 const responseOf = (kept: Kept, now: number) => {
@@ -80,7 +98,8 @@ export interface KeptDocumentsShape {
    * kept if its headers let anyone keep it. */
   readonly serve: <E, R>(request: Request, draw: Draw<E, R>) => Effect.Effect<Response, E, R>
   /** Forget the documents of these paths, whatever their query: the next request for
-   * one draws it anew. What an action that changed what they show calls. */
+   * one draws it anew, and none whose drawing started before is kept. What an action that changed
+   * what they show calls. */
   readonly revalidate: (paths: ReadonlyArray<string>) => Effect.Effect<void>
 }
 
@@ -118,32 +137,64 @@ export const memory = (options: MemoryOptions) =>
     KeptDocuments,
     Effect.gen(function* () {
       const scope = yield* Scope.Scope
-      const kept = yield* Ref.make(HashMap.empty<string, Kept>())
+      const documents = yield* Ref.make<Documents>({ kept: HashMap.empty(), drawings: HashMap.empty(), next: 0 })
       const drawing = yield* Ref.make(HashSet.empty<string>())
 
-      const keep = Effect.fnUntraced(function* (key: string, response: Response, lifetime: Lifetime) {
+      /** A drawing of a document at `path` starts: numbered, and timed, before it reads. */
+      const start = (path: string) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          Ref.modify(documents, (all) => [
+            { drawing: all.next, at },
+            { ...all, next: all.next + 1, drawings: HashMap.set(all.drawings, all.next, { path, current: true }) },
+          ]),
+        )
+      const finish = (started: { readonly drawing: number }) =>
+        Ref.update(documents, (all) => ({ ...all, drawings: HashMap.remove(all.drawings, started.drawing) }))
+
+      /** Memory with `entry` kept under `key`, unless its path was revalidated since its
+       * drawing started or a drawing started after it is kept there: either is newer
+       * than what it read. Past `entries`, the one kept longest is forgotten. */
+      const keeping = (all: Documents, key: string, entry: Kept): Documents => {
+        const current = Option.exists(HashMap.get(all.drawings, entry.drawing), (one) => one.current)
+        const newer = Option.exists(HashMap.get(all.kept, key), (one) => one.drawing > entry.drawing)
+        if (!current || newer) return all
+        const added = HashMap.set(all.kept, key, entry)
+        if (HashMap.size(added) <= options.entries) return { ...all, kept: added }
+        const oldest = HashMap.reduce(added, Option.none<readonly [string, number]>(), (found, one, name) =>
+          Option.isSome(found) && found.value[1] <= one.at ? found : Option.some([name, one.at] as const),
+        )
+        return {
+          ...all,
+          kept: Option.match(oldest, { onNone: () => added, onSome: ([name]) => HashMap.remove(added, name) }),
+        }
+      }
+
+      const keep = Effect.fnUntraced(function* (
+        key: string,
+        started: { readonly drawing: number; readonly at: number },
+        response: Response,
+        lifetime: Lifetime,
+      ) {
         const body = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))
-        const at = yield* Clock.currentTimeMillis
-        const entry: Kept = { status: response.status, headers: [...response.headers], body, at, lifetime }
-        yield* Ref.update(kept, (all) => {
-          const added = HashMap.set(all, key, entry)
-          if (HashMap.size(added) <= options.entries) return added
-          const oldest = HashMap.reduce(added, Option.none<readonly [string, number]>(), (found, one, name) =>
-            Option.isSome(found) && found.value[1] <= one.at ? found : Option.some([name, one.at] as const),
-          )
-          return Option.match(oldest, { onNone: () => added, onSome: ([name]) => HashMap.remove(added, name) })
-        })
-        return responseOf(entry, at)
+        const entry: Kept = { status: response.status, headers: [...response.headers], body, lifetime, ...started }
+        yield* Ref.update(documents, (all) => keeping(all, key, entry))
+        return responseOf(entry, yield* Clock.currentTimeMillis)
       })
 
-      /** Draws the document and keeps it if it may be kept. */
-      const drawn = Effect.fnUntraced(function* <E, R>(key: string, request: Request, draw: Draw<E, R>) {
-        const response = yield* draw(request)
-        return yield* Option.match(lifetimeOf(response), {
-          onNone: () => Effect.succeed(response),
-          onSome: (lifetime) => keep(key, response, lifetime),
-        })
-      })
+      /** Draws the document and keeps it if it may be kept, and if nothing made what it
+       * read old while it drew: the request it was drawn for is served it either way. */
+      const drawn = <E, R>(key: string, url: URL, request: Request, draw: Draw<E, R>) =>
+        Effect.acquireUseRelease(
+          start(url.pathname),
+          (started) =>
+            Effect.flatMap(draw(request), (response) =>
+              Option.match(lifetimeOf(response), {
+                onNone: () => Effect.succeed(response),
+                onSome: (lifetime) => keep(key, started, response, lifetime),
+              }),
+            ),
+          finish,
+        )
 
       /** Draws it again behind the stale one, once at a time per address, for nobody's request. */
       const redraw = Effect.fnUntraced(function* <E, R>(key: string, url: URL, draw: Draw<E, R>) {
@@ -151,7 +202,7 @@ export const memory = (options: MemoryOptions) =>
         if (!first) return
         // What the request that found it stale was served with: the application's services.
         const services = yield* Effect.context<R>()
-        yield* drawn(key, new Request(url, { method: "GET" }), draw).pipe(
+        yield* drawn(key, url, new Request(url, { method: "GET" }), draw).pipe(
           Effect.flatMap((response) => Effect.promise(() => response.body?.cancel() ?? Promise.resolve())),
           Effect.ensuring(Ref.update(drawing, HashSet.remove(key))),
           Effect.catchCause((cause) =>
@@ -169,7 +220,7 @@ export const memory = (options: MemoryOptions) =>
             const url = new URL(request.url)
             const key = keyOf(url)
             const now = yield* Clock.currentTimeMillis
-            const found = HashMap.get(yield* Ref.get(kept), key)
+            const found = HashMap.get((yield* Ref.get(documents)).kept, key)
             if (Option.isSome(found)) {
               const age = now - found.value.at
               if (age < found.value.lifetime.fresh) return responseOf(found.value, now)
@@ -178,13 +229,15 @@ export const memory = (options: MemoryOptions) =>
                 return responseOf(found.value, now)
               }
             }
-            return request.method === "GET" ? yield* drawn(key, request, draw) : yield* draw(request)
+            return request.method === "GET" ? yield* drawn(key, url, request, draw) : yield* draw(request)
           }),
+        // The drawings of these paths in flight read before the change: none is kept.
         revalidate: (paths) =>
-          Ref.update(
-            kept,
-            HashMap.filter((_, key) => !paths.includes(new URL(key, "http://kept").pathname)),
-          ),
+          Ref.update(documents, (all) => ({
+            ...all,
+            kept: HashMap.filter(all.kept, (_, key) => !paths.includes(new URL(key, "http://kept").pathname)),
+            drawings: HashMap.map(all.drawings, (one) => (paths.includes(one.path) ? { ...one, current: false } : one)),
+          })),
       })
     }),
   )
