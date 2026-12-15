@@ -136,8 +136,8 @@ export function mountDescription(
   /** The components of this template that follow refs: each drawn again by itself. */
   const live = liveElements<Element>({
     within: (outer, inner) => outer.contains(inner),
-    follow: (component, changed, until) => {
-      for (const follow of component.follows) follow(props, changed, until)
+    follow: (component, changed, until, drawNow) => {
+      for (const follow of component.follows) follow(props, changed, until, drawNow)
     },
     draw: (element, component) => drawAgain(element, component.again),
     drawn: () => flush(),

@@ -6,7 +6,7 @@ export interface LiveHost<E> {
   /** Whether `inner` is under `outer`. */
   readonly within: (outer: E, inner: E) => boolean
   /** Follows what a component follows until the signal aborts, and says when one changed. */
-  readonly follow: (live: Live, changed: () => void, until: AbortSignal) => void
+  readonly follow: (live: Live, changed: () => void, until: AbortSignal, drawNow: () => void) => void
   /** Draws one again: its own element, and what is under it. */
   readonly draw: (element: E, live: Live) => void
   /** Once all that changed are drawn. */
@@ -58,6 +58,11 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
     if (outermost.length > 0) drawAll(outermost)
   }
 
+  /** What changed is drawn now, not on the microtask: that one then finds nothing. */
+  const drawNow = () => {
+    if (changed.size > 0) drawChanged()
+  }
+
   const drawLater = (element: E) => {
     // One drawing for all that change before it runs.
     const first = changed.size === 0
@@ -78,7 +83,7 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
       if (Option.isSome(live)) {
         const lifetime = new AbortController()
         lives.set(element, { lifetime, live: live.value })
-        host.follow(live.value, () => drawLater(element), lifetime.signal)
+        host.follow(live.value, () => drawLater(element), lifetime.signal, drawNow)
       }
     },
     end: () => {

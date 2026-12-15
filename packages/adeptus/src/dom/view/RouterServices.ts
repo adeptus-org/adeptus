@@ -5,6 +5,7 @@ import { actionRefs } from "./ActionRefs"
 import type { Router } from "../../core/router/Router"
 import type { RouterState } from "../../core/router/screen/State"
 import { Followers } from "../../renderer/view/Followers"
+import type { Told } from "../../renderer/view/Followers"
 import { idleNavigation, Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
 import type { NavigationStatus } from "../../renderer/view/NavigationServices"
 import type { LinkStateOptions, PageInfo } from "../../renderer/view/View"
@@ -55,12 +56,36 @@ const navigationOf = (state: Pick<RouterState<AnyRoute>, "origin" | "pending">):
  * then kept again, and brought to the link's status first.
  */
 export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<Rt>, base: () => URL) {
-  const initial = router.snapshot()
-  const pageRef = Effect.runSync(SubscriptionRef.make<PageInfo>(pageInfoOf(initial.screen)))
-  let lastPage = pageInfoOf(initial.screen)
-  const navigationRef = Effect.runSync(SubscriptionRef.make(navigationOf(initial)))
+  /** The refs these services set themselves, and who hears each, told in the step that
+   * sets it: what follows the router's status is drawn in the frame the screen is. */
+  const own = new WeakSet<object>()
+  const told = new Map<object, Set<Told>>()
+  /** Those told during the router's step, settled once it is done. */
+  const toSettle = new Set<() => void>()
+  const tell = (ref: object) => {
+    for (const listener of Array.from(told.get(ref) ?? [])) {
+      listener.changed()
+      toSettle.add(listener.settle)
+    }
+  }
+  const setRef = <A>(ref: SubscriptionRef.SubscriptionRef<A>, value: A) => {
+    Effect.runSync(SubscriptionRef.set(ref, value))
+    tell(ref)
+  }
+  const ownRef = <A>(ref: SubscriptionRef.SubscriptionRef<A>) => {
+    own.add(ref)
+    return ref
+  }
 
-  const actions = actionRefs(router.tree, router.snapshot, base)
+  const initial = router.snapshot()
+  const pageRef = ownRef(Effect.runSync(SubscriptionRef.make<PageInfo>(pageInfoOf(initial.screen))))
+  let lastPage = pageInfoOf(initial.screen)
+  const navigationRef = ownRef(Effect.runSync(SubscriptionRef.make(navigationOf(initial))))
+
+  const actions = actionRefs(router.tree, router.snapshot, base, {
+    made: (ref) => own.add(ref),
+    set: tell,
+  })
   /** The ref each link is handed out as, by its href and key. */
   const links = new Map<string, LinkEntry>()
   /** Each link ref kept up to date: those of `links`, and any followed again after it was let go. */
@@ -83,7 +108,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     const next = readLink(state, entry.to, entry.key)
     if (Equal.equals(entry.lastStatus, next)) return
     entry.lastStatus = next
-    Effect.runSync(SubscriptionRef.set(entry.ref, next))
+    setRef(entry.ref, next)
   }
 
   const letGo = (entry: LinkEntry) => {
@@ -91,26 +116,50 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     if (links.get(entry.cacheKey) === entry) links.delete(entry.cacheKey)
   }
 
+  /** `listener` hears `ref` until `until` aborts. */
+  const listen = (ref: object, listener: Told, until: AbortSignal) => {
+    const listeners = told.get(ref) ?? new Set<Told>()
+    told.set(ref, listeners.add(listener))
+    until.addEventListener(
+      "abort",
+      () => {
+        listeners.delete(listener)
+        if (listeners.size === 0) told.delete(ref)
+      },
+      { once: true },
+    )
+  }
+
   const followers = Followers.of({
-    hold: (ref, until) => {
-      const entry = entries.get(ref)
-      if (entry === undefined || until.aborted) return
-      entry.holders++
-      if (!kept.has(entry)) {
-        kept.add(entry)
-        if (!links.has(entry.cacheKey)) links.set(entry.cacheKey, entry)
-        refresh(entry, router.snapshot())
-      }
-      until.addEventListener(
-        "abort",
-        () => {
-          entry.holders--
-          if (entry.holders === 0) letGo(entry)
-        },
-        { once: true },
-      )
+    hold: (ref, until, heard) => {
+      if (until.aborted) return false
+      const mine = own.has(ref) && heard !== undefined
+      // Heard before a link is brought up to date below, so that step is told too.
+      if (mine) listen(ref, heard, until)
+      holdLink(ref, until)
+      return mine
     },
   })
+
+  /** A link's ref is kept while something follows it. */
+  function holdLink(ref: object, until: AbortSignal) {
+    const entry = entries.get(ref)
+    if (entry === undefined) return
+    entry.holders++
+    if (!kept.has(entry)) {
+      kept.add(entry)
+      if (!links.has(entry.cacheKey)) links.set(entry.cacheKey, entry)
+      refresh(entry, router.snapshot())
+    }
+    until.addEventListener(
+      "abort",
+      () => {
+        entry.holders--
+        if (entry.holders === 0) letGo(entry)
+      },
+      { once: true },
+    )
+  }
 
   const navigator = {
     go: (href: string, options?: Parameters<ObservedRouter<Rt>["navigate"]>[1]) =>
@@ -136,7 +185,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
         cacheKey,
         to: href,
         key: options?.key,
-        ref: Effect.runSync(SubscriptionRef.make(current)),
+        ref: ownRef(Effect.runSync(SubscriptionRef.make(current))),
         lastStatus: current,
         holders: 0,
       }
@@ -152,15 +201,14 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     Context.add(Followers, followers),
   )
 
-  const sync = (state: RouterState<Rt>) => {
+  const update = (state: RouterState<Rt>) => {
     const nextPage = pageInfoOf(state.screen)
     if (!Equal.equals(lastPage, nextPage)) {
       lastPage = nextPage
-      Effect.runSync(SubscriptionRef.set(pageRef, nextPage))
+      setRef(pageRef, nextPage)
     }
     const navigation = navigationOf(state)
-    if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation))
-      Effect.runSync(SubscriptionRef.set(navigationRef, navigation))
+    if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation)) setRef(navigationRef, navigation)
     actions.sync(state)
     // A link reads only the pending navigation, the last one that failed, and the
     // address it is resolved against: a state that moves none of them moves no link.
@@ -176,6 +224,15 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
       if (entry.holders === 0) letGo(entry)
       else refresh(entry, state)
     }
+  }
+
+  /** Brings every ref to `state`, then has what heard them drawn: the router's status
+   * is drawn in the step that publishes the screen, before what moved it resolves. */
+  const sync = (state: RouterState<Rt>) => {
+    update(state)
+    const settling = Array.from(toSettle)
+    toSettle.clear()
+    for (const settle of settling) settle()
   }
 
   return { context, sync }

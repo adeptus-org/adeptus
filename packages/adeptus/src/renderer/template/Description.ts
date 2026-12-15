@@ -151,7 +151,9 @@ export const heardBy = (attrs: {
 
 /** Follows one of a component's refs for as long as `until` does not abort, calling
  * `changed` with each value after the one it holds now. */
-export type Following = (tools: ViewTools, changed: () => void, until: AbortSignal) => void
+/** Follows refs until `until` aborts: `changed` says one changed, to be drawn soon;
+ * `drawNow` draws at once what changed, for a keeper that settles a whole step. */
+export type Following = (tools: ViewTools, changed: () => void, until: AbortSignal, drawNow: () => void) => void
 
 /**
  * A component that follows refs of its services, as its element carries it: what it

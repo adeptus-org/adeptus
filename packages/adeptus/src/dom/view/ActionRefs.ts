@@ -64,36 +64,50 @@ const declaredWith =
     })
   }
 
-const watch = (select: Select) => {
+/** What the keeper of the refs is told: each ref it makes, and each it sets. */
+export interface Keeping {
+  readonly made: (ref: object) => void
+  readonly set: (ref: object) => void
+}
+
+const watch = (select: Select, keeping: Keeping) => {
   const last = MutableRef.make(Option.none<ActionRunData>())
   const ref = Effect.runSync(SubscriptionRef.make(actionStatus(Option.none())))
+  keeping.made(ref)
   return (state: State, base: URL) => {
     const next = select(state, base)
     const previous = MutableRef.getAndSet(last, next)
     // Runs are immutable. Unrelated publications keep the same run object.
     return Bool.match(sameRun(previous, next), {
       onTrue: () => Effect.succeed(ref),
-      onFalse: () => Effect.as(SubscriptionRef.set(ref, actionStatus(next)), ref),
+      onFalse: () =>
+        Effect.as(
+          Effect.andThen(
+            SubscriptionRef.set(ref, actionStatus(next)),
+            Effect.sync(() => keeping.set(ref)),
+          ),
+          ref,
+        ),
     })
   }
 }
 
 /** Each outlet owns a stable ref per selection. An unmounted descriptor cannot
  * read results from another tree, even when the route IDs coincide. */
-export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () => URL) => {
+export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () => URL, keeping: Keeping) => {
   const entries = MutableHashMap.empty<Selection, ReturnType<typeof watch>>()
   // A contract is the same object wherever it is declared: kept by its identity.
   const forms = new Map<FormContract, ReturnType<typeof watch>>()
   const watcher = (key: Selection) =>
     Option.getOrElse(MutableHashMap.get(entries, key), () => {
-      const entry = watch(selected(key))
+      const entry = watch(selected(key), keeping)
       MutableHashMap.set(entries, key, entry)
       return entry
     })
   const formWatcher = (contract: FormContract) =>
     Option.getOrElse(Option.fromUndefinedOr(forms.get(contract)), () => {
       // The tree's routes are read only once a form is followed.
-      const entry = watch(declaredWith(nodesById(rootsOf(tree)), contract))
+      const entry = watch(declaredWith(nodesById(rootsOf(tree)), contract), keeping)
       forms.set(contract, entry)
       return entry
     })

@@ -1,10 +1,10 @@
 // A link's status ref is kept, and kept up to date, only while something follows it:
 // the router reads each followed link once per state that moves links, and none once
 // its last follower is gone.
-import { Context, Effect, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Option, Stream, SubscriptionRef } from "effect"
 import { expect, it } from "vitest"
 import { makeRouterServices } from "../../src/dom/view/RouterServices"
-import { followedAfter } from "../../src/renderer/view/Followers"
+import { followAfter } from "../../src/renderer/view/Followers"
 import { RouterStatus } from "../../src/renderer/view/NavigationServices"
 import type { LinkStatus } from "../../src/core/route/Route"
 
@@ -55,14 +55,17 @@ const follow = (
   until: AbortSignal,
 ) => {
   const told: Array<string> = []
-  Effect.runFork(
-    Stream.runForEach(followedAfter(context, ref, SubscriptionRef.getUnsafe(ref), until), (status) =>
-      Effect.sync(() => {
-        told.push(status._tag)
-      }),
-    ),
-    { signal: until },
-  )
+  const hear = (status: LinkStatus) => {
+    told.push(status._tag)
+  }
+  // The router's own refs are told in the step that sets them; any other, on a fiber.
+  const changes = followAfter(context, ref, SubscriptionRef.getUnsafe(ref), until, hear)
+  if (Option.isSome(changes)) {
+    Effect.runFork(
+      Stream.runForEach(changes.value, (status) => Effect.sync(() => hear(status))),
+      { signal: until },
+    )
+  }
   return told
 }
 
