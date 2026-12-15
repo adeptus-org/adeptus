@@ -6,7 +6,7 @@
  * @category DevTools
  */
 
-import { Clock, Effect, Fiber, Option, String as Str } from "effect"
+import { Clock, Deferred, Effect, Exit, Fiber, Option, String as Str } from "effect"
 import type { Scope } from "effect"
 import { Inspector, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
@@ -180,28 +180,35 @@ const paintDarkShell = (doc: Document, title: string) => {
   doc.body.style.cssText = "margin:0;padding:0;height:100%;background:#0E0F12;color:#E8E9ED;overflow:hidden;"
 }
 
-const mountWindow = (popup: Window, title: string, options: Omit<PopoutOptions, "onClose">) => {
-  paintDarkShell(popup.document, title)
-  popup.document.body.replaceChildren()
+/** The mount each blank pop-out window shows, which a later open ends before mounting again. */
+const windowMounts = new WeakMap<Window, Fiber.Fiber<void>>()
 
+const mountWindow = (popup: Window, title: string, options: Omit<PopoutOptions, "onClose">) => {
+  // `window.open` hands back the window already open under the pop-out's name. Its
+  // mount still holds a keyboard listener, a claim on the channel and the tab's
+  // commands: end it before the window shows the new one.
+  const previous = Option.fromUndefinedOr(windowMounts.get(popup))
   const fiber = Effect.runFork(
     Effect.scoped(
-      Effect.andThen(
-        mountPopout(popup.document, {
-          ...options,
-          onClose: () => popup.close(),
-        }),
-        Effect.never,
-      ),
+      Effect.gen(function* () {
+        if (Option.isSome(previous)) yield* Fiber.interrupt(previous.value)
+        paintDarkShell(popup.document, title)
+        popup.document.body.replaceChildren()
+        const unloaded = yield* Deferred.make<void>()
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const onUnload = () => Deferred.doneUnsafe(unloaded, Exit.void)
+            popup.addEventListener("beforeunload", onUnload, { once: true })
+            return onUnload
+          }),
+          (onUnload) => Effect.sync(() => popup.removeEventListener("beforeunload", onUnload)),
+        )
+        yield* mountPopout(popup.document, { ...options, onClose: () => popup.close() })
+        yield* Deferred.await(unloaded)
+      }),
     ),
   )
-  popup.addEventListener(
-    "beforeunload",
-    () => {
-      void Effect.runPromise(Fiber.interrupt(fiber))
-    },
-    { once: true },
-  )
+  windowMounts.set(popup, fiber)
   return popup
 }
 
