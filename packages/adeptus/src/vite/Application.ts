@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { normalizePath, type Plugin, type PluginOption } from "vite"
@@ -110,6 +110,10 @@ export function applicationPlugins(
   const serverDir = staticSite ? ".vp/adeptus-ssr" : "dist/server"
   let index: string
   let root: string
+  // Vite resolves a project's files to their real path (macOS's /var is /private/var),
+  // and its virtual modules to the configured root: a file of the project is under either.
+  let roots: ReadonlyArray<string> = []
+  const isProjectFile = (id: string, path: string) => roots.some((one) => id === one + path)
   let generatedHtml: string | undefined
   let serverEntry = serverPath
   let syncError: Error | undefined
@@ -148,6 +152,8 @@ export function applicationPlugins(
     enforce: "pre",
     config(config, env) {
       root = normalizePath(resolve(config.root ?? "."))
+      const real = existsSync(root) ? normalizePath(realpathSync(root)) : root
+      roots = real === root ? [root] : [root, real]
       index = root + "/index.html"
       const client = existsSync(root + "/src/entry.client.ts") ? "/src/entry.client.ts" : clientPath
       development = env.command === "serve" && !env.isPreview
@@ -262,7 +268,7 @@ export function applicationPlugins(
     transform(source, id) {
       // The command decides the nonce, as the build marks the shell's scripts for one: never
       // NODE_ENV or the mode, which a build run with NODE_ENV=development would turn off.
-      if (id === root + generatedEntry && this.environment.name !== "client") {
+      if (isProjectFile(id, generatedEntry) && this.environment.name !== "client") {
         return source
           .replace("scriptNonce: import.meta.env.PROD", "scriptNonce: " + String(nonce && !development))
           .replace("actionTimings: false", "actionTimings: " + String(serverTimings()))
@@ -283,7 +289,7 @@ export function applicationPlugins(
         staticSite &&
         hydrate &&
         !development &&
-        (path === root + clientPath || path === root + "/src/entry.client.ts")
+        (isProjectFile(path, clientPath) || isProjectFile(path, "/src/entry.client.ts"))
       ) {
         return staticLocation + source
       }
@@ -311,11 +317,11 @@ export function applicationPlugins(
         // when the set of modules changes, including the first and last group.
         const refresh = (file: string) => {
           const path = normalizePath(file)
-          if (!path.startsWith(root + "/src/")) return
+          if (!roots.some((one) => path.startsWith(one + "/src/"))) return
           if (!(
             path.endsWith(".actions.server.ts") ||
-            path === root + "/src/app.server.ts" ||
-            path === root + "/src/entry.server.ts"
+            isProjectFile(path, "/src/app.server.ts") ||
+            isProjectFile(path, "/src/entry.server.ts")
           ))
             return
           try {
@@ -324,8 +330,10 @@ export function applicationPlugins(
               if (environment.name === "client") continue
               const graph = environment.moduleGraph
               for (const id of [generatedEntry, "/src/.adeptus/actions.server.ts"]) {
-                const node = graph.getModuleById(root + id)
-                if (node) graph.invalidateModule(node)
+                for (const one of roots) {
+                  const node = graph.getModuleById(one + id)
+                  if (node) graph.invalidateModule(node)
+                }
               }
             }
           } catch (error) {

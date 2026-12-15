@@ -70,6 +70,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- The `adeptus()` plugin recognizes a project's files when Vite resolves them through a symlink (macOS's temporary folders, a linked home): development action timings, the static client entry's location and the server-actions index refresh no longer miss them.
 - A navigation that asks for HTML renders the page even when its last path segment contains a dot. A static file with that name still wins.
 - Back and Forward between fragments of one page are left to the browser and keep the page mounted.
 - In the emulated commit mode (browsers without a precommit handler), Escape stops a pending navigation.
