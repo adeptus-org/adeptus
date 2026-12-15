@@ -11,7 +11,7 @@ import type { ServerPayload } from "../core/ServerPayload"
 /** A public config could not be read or decoded on the client.
  *
  * @since 0.1.0
- * @category Server
+ * @category Errors
  */
 export class InvalidPublicConfig extends /*#__PURE__*/ Schema.TaggedError<InvalidPublicConfig>()("InvalidPublicConfig", {
   key: Schema.String,
@@ -28,7 +28,7 @@ export class InvalidPublicConfig extends /*#__PURE__*/ Schema.TaggedError<Invali
 /** An encoded config entry ready to be attached to `ServerRouter.handler({ config })`.
  *
  * @since 0.1.0
- * @category Server
+ * @category Data
  */
 export interface EncodedPublicConfig {
   readonly _tag: "EncodedPublicConfig"
@@ -39,21 +39,21 @@ export interface EncodedPublicConfig {
 /** One or more encoded config entries handed to `ServerRouter.handler`.
  *
  * @since 0.1.0
- * @category Server
+ * @category Data
  */
 export type ConfigInput = EncodedPublicConfig | ReadonlyArray<EncodedPublicConfig>
 
 /** A schema whose encoding and decoding require no services (JSON-serializable config).
  *
  * @since 0.1.0
- * @category Server
+ * @category Data
  */
 export type ConfigSchema = NoServices
 
 /** The class returned by `PublicConfig.Service<Self>()(id, schema)`.
  *
  * @since 0.1.0
- * @category Server
+ * @category Data
  */
 export type ConfigServiceClass<Self, Id extends string, S extends ConfigSchema> =
   Context.ServiceClass<Self, Id, S["Type"]> & {
@@ -79,6 +79,12 @@ export type ConfigServiceClass<Self, Id extends string, S extends ConfigSchema> 
  *   session: Schema.String,
  * })) {}
  * ```
+ *
+ * The class encodes a value for the server's payload (`encode`) and decodes it in the
+ * browser (`fromPayload`, or `PublicConfig.fromDocument`) under its id.
+ *
+ * @since 0.1.0
+ * @category Data
  */
 export const Service = <Self>() =>
 <const Id extends string, S extends ConfigSchema>(

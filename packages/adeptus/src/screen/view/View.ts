@@ -10,7 +10,11 @@ import type { Motion, MotionInput } from "../page/Motion"
 
 // Views whose code loads when it is needed -------------------------------------
 
-/** A view whose module is loaded when a screen needs it: made with `Page.lazy`. */
+/** A view whose module is loaded when a screen needs it: made with `Page.lazy`.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface Lazy<V> {
   readonly _tag: "LazyView"
   readonly load: () => Promise<V>
@@ -18,16 +22,28 @@ export interface Lazy<V> {
 
 /** A view given at once (a bare function, or a tagged view), or one to load first. */
 /** A view as a page gives it: at once or lazily. `Needs` is what a described view's
- * components may use: any, unless said (a page's own types say none: `Page.Input`). */
+ * components may use: any, unless said (a page's own types say none: `Page.Input`).
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export type ViewInput<Props, Needs = unknown, ClientNeeds = unknown> = Given<Props, Needs, ClientNeeds> | Draw<Props> | Lazy<Given<Props, Needs, ClientNeeds> | Draw<Props>>
 /** A view given at once: of its own DOM code, or described, with what its components and refs use. */
 export type Given<Props, Needs = unknown, ClientNeeds = unknown> = DomView<Props> | DescribedView<ServerProps<Props>, unknown, Needs, ClientNeeds>
 
 /** Marks a view to load when its route is about to be drawn, in a module of its own:
- * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`. */
+ * `Page.lazy(() => import("./activity.page").then((m) => m.activityView))`.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export const lazy = <V>(load: () => Promise<V>): Lazy<V> => ({ _tag: "LazyView", load })
 
-/** One view of a route, as the outlet reads it: there now, or not yet. */
+/** One view of a route, as the outlet reads it: there now, or not yet.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface Slot<Props> {
   /** The view, if it is here: a lazy one once its module has loaded. */
   readonly now: () => Option.Option<View<Props>>

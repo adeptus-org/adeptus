@@ -40,7 +40,11 @@ import type { Content, ScreenData } from "./OutletPlan"
 import type { Fallbacks } from "../DomView"
 
 /** How the outlet draws: the app's own views for what a route does not draw itself
- * (`Fallbacks`), and what it does around a screen. */
+ * (`Fallbacks`), and what it does around a screen.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
 export interface OutletOptions<E = unknown> extends Fallbacks<E> {
   /** The render whose metadata belongs to this outlet, even if its view did
    * not render. A detached preview opts out of document metadata entirely. */
@@ -483,4 +487,23 @@ export interface Drawn {
   readonly redraw: Effect.Effect<void, unknown>
 }
 
-export const Outlet = { mount }
+/** The element a router's screens are drawn in, for a renderer put together by hand:
+ * what `WebRouter.layer` mounts in its `root`.
+ *
+ * @since 0.1.0
+ * @category Views
+ */
+export const Outlet = {
+  /** Draws the router's screens into an element, each route by its views, inside the
+   * layouts of its chain, for as long as its scope lasts.
+   *
+   * A layout stays in the document while the pages under it change: only its
+   * `data-router-outlet` is redrawn. It draws in the document of `Dom` with the
+   * `ViewRenderer` provided, and fails with `ForeignViews` when the views table was made
+   * for another route tree than the router's.
+   *
+   * @since 0.1.0
+   * @category Views
+   */
+  mount,
+}
