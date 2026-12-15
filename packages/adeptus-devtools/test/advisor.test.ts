@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { NavigationId, ScreenId, type Inspector, type Journal } from "@adeptus/core"
 import { Store } from "@adeptus/core/advanced"
 import { analyzeSession } from "../src/Advisor"
@@ -313,20 +313,22 @@ describe("ReproPack redaction and round-trip (Screen 20)", () => {
   })
 })
 
-it("rejects invalid recordings before replacing the current timeline", async () => {
-  const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test", redaction: [] })
-  for (const raw of [
-    "{",
-    '{"version":1,"events":[null]}',
-    ...[
-      { events: [null] },
-      { events: [{ _tag: "NavigationStarted" }] },
-      { rules: [{}] },
-      { version: 2 },
-      { cacheCount: -1 },
-    ].map((fields) => JSON.stringify({ ...empty, ...fields })),
-  ]) {
-    expect(Option.isNone(parseReproPack(raw))).toBe(true)
-    expect(await Effect.runPromise(Effect.flip(decodeReproPack(raw)))).toBeInstanceOf(InvalidReproPack)
-  }
-})
+it.effect("rejects invalid recordings before replacing the current timeline", () =>
+  Effect.gen(function* () {
+    const empty = buildReproPack({ events: [], snapshot: null, origin: "https://app.test", redaction: [] })
+    for (const raw of [
+      "{",
+      '{"version":1,"events":[null]}',
+      ...[
+        { events: [null] },
+        { events: [{ _tag: "NavigationStarted" }] },
+        { rules: [{}] },
+        { version: 2 },
+        { cacheCount: -1 },
+      ].map((fields) => JSON.stringify({ ...empty, ...fields })),
+    ]) {
+      expect(Option.isNone(parseReproPack(raw))).toBe(true)
+      expect(yield* Effect.flip(decodeReproPack(raw))).toBeInstanceOf(InvalidReproPack)
+    }
+  }),
+)

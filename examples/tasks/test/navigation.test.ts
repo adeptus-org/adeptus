@@ -4,7 +4,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect"
 import { Router, Session } from "@adeptus/core"
 import { Renderer, Store } from "@adeptus/core/advanced"
 import { layerMemory } from "@adeptus/core/navigation"
-import { afterEach, expect, it, vi } from "vite-plus/test"
+import { afterEach, expect, it, vi } from "@effect/vitest"
 import { app, list } from "../src/app"
 import { MyTasks, TaskById } from "../src/queries"
 import { type Task, TaskNotFound } from "../src/tasks"
@@ -36,31 +36,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it("sends a visitor to the sign-in page", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const router = yield* Router.make({ routes: app.tree })
-      yield* router.firstScreen
-      yield* router.navigate("/tasks")
-      expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/login" })
-    }).pipe(Effect.scoped, Effect.provide(browser(Option.none()))),
-  ))
+it.effect("sends a visitor to the sign-in page", () =>
+  Effect.gen(function* () {
+    const router = yield* Router.make({ routes: app.tree })
+    yield* router.firstScreen
+    yield* router.navigate("/tasks")
+    expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", href: "/login" })
+  }).pipe(Effect.provide(browser(Option.none()))),
+)
 
-it("shows a toggle at once and keeps it once the server saves it", async () => {
-  const entry = makeEntry()
-  const ada = new Visitor(entry)
-  await ada.signIn("ada", "lovelace-1815")
-  const answer = Effect.runSync(Deferred.make<void>())
-  // The form's POST reaches the real server entry, with Ada's cookies, once released.
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    await Effect.runPromise(Deferred.await(answer))
-    const request = new Request(url, init)
-    request.headers.set("origin", origin)
-    request.headers.set("cookie", ada.cookie)
-    return entry.handleRequest(request) ?? new Response(null, { status: 404 })
-  })
-  await Effect.runPromise(
-    Effect.gen(function* () {
+it.effect("shows a toggle at once and keeps it once the server saves it", () =>
+  Effect.gen(function* () {
+    const entry = makeEntry()
+    const ada = new Visitor(entry)
+    yield* Effect.promise(() => ada.signIn("ada", "lovelace-1815"))
+    const answer = yield* Deferred.make<void>()
+    // The form's POST reaches the real server entry, with Ada's cookies, once released.
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      await Effect.runPromise(Deferred.await(answer))
+      const request = new Request(url, init)
+      request.headers.set("origin", origin)
+      request.headers.set("cookie", ada.cookie)
+      return entry.handleRequest(request) ?? new Response(null, { status: 404 })
+    })
+    yield* Effect.gen(function* () {
       const router = yield* Router.make({ routes: app.tree })
       yield* router.firstScreen
       yield* router.navigate("/tasks")
@@ -73,31 +72,31 @@ it("shows a toggle at once and keeps it once the server saves it", async () => {
       })
       yield* Deferred.succeed(answer, undefined)
       expect(yield* Fiber.join(saving)).toMatchObject({ id: "2", done: true })
-    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("ada")))),
-  )
-  await entry.dispose()
-})
+    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("ada"))))
+    yield* Effect.promise(() => entry.dispose())
+  }),
+)
 
-it("withdraws a change the server refuses", async () => {
-  const entry = makeEntry()
-  const grace = new Visitor(entry)
-  await grace.signIn("grace", "hopper-1906")
-  // Grace's session cannot touch Ada's task 2: the server answers 404.
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    const request = new Request(url, init)
-    request.headers.set("origin", origin)
-    request.headers.set("cookie", grace.cookie)
-    return entry.handleRequest(request) ?? new Response(null, { status: 404 })
-  })
-  await Effect.runPromise(
-    Effect.gen(function* () {
+it.effect("withdraws a change the server refuses", () =>
+  Effect.gen(function* () {
+    const entry = makeEntry()
+    const grace = new Visitor(entry)
+    yield* Effect.promise(() => grace.signIn("grace", "hopper-1906"))
+    // Grace's session cannot touch Ada's task 2: the server answers 404.
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const request = new Request(url, init)
+      request.headers.set("origin", origin)
+      request.headers.set("cookie", grace.cookie)
+      return entry.handleRequest(request) ?? new Response(null, { status: 404 })
+    })
+    yield* Effect.gen(function* () {
       const router = yield* Router.make({ routes: app.tree })
       yield* router.firstScreen
       yield* router.navigate("/tasks")
       const refused = yield* Effect.exit(router.act(list, "toggle", "/tasks", { id: "2", done: "true" }))
       expect(Exit.isFailure(refused)).toBe(true)
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", href: "/tasks", data: tasks })
-    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("grace")))),
-  )
-  await entry.dispose()
-})
+    }).pipe(Effect.scoped, Effect.provide(browser(Option.some("grace"))))
+    yield* Effect.promise(() => entry.dispose())
+  }),
+)

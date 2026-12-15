@@ -1,6 +1,6 @@
 import { Effect, Predicate } from "effect"
 import type { Page } from "@adeptus/core/web"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as UI from "../src/index"
 
 // An absent part draws an empty fragment, with no tag or attributes.
@@ -36,34 +36,35 @@ const draw = (component: Component, part: string) =>
   )
 
 describe("part tags", () => {
-  it.each([
+  it.effect.each([
     ["Input", "Root", "input"],
     ["Textarea", "Root", "textarea"],
     ["NumberInput", "Control", "input"],
     ["OtpInput", "Control", "input"],
     ["PasswordInput", "Control", "input"],
     ["Field", "Control", "input"],
-  ] as const)("%s.%s renders <%s>", async (name, part, tag) => {
-    const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
-    expect(drawn?.tag).toBe(tag)
-  })
+  ] as const)("%s.%s renders <%s>", ([name, part, tag]) =>
+    Effect.gen(function* () {
+      const drawn = yield* draw(UI[name] as unknown as Component, part)
+      expect(drawn?.tag).toBe(tag)
+    }),
+  )
 
-  it.each([
+  it.effect.each([
     [{ id: "pages-linked", pageCount: 5, getHref: (page: number) => `/items?page=${page}` }, "a", true],
     [{ id: "pages-buttons", pageCount: 5 }, "button", false],
-  ] as const)("draws pagination steps by whether they link (%#)", async (options, tag, linked) => {
-    const steps = await Effect.runPromise(
-      Effect.scoped(
-        Effect.map(UI.Pagination.make(options), (handle) =>
-          [UI.Pagination.Next, UI.Pagination.Last].map((part) => (part as unknown as PartFn)(recorder, handle)),
-        ),
-      ),
-    )
-    for (const step of steps) {
-      expect(step?.tag).toBe(tag)
-      expect(step?.attrs.href !== undefined).toBe(linked)
-    }
-  })
+  ] as const)("draws pagination steps by whether they link (%#)", ([options, tag, linked]) =>
+    Effect.gen(function* () {
+      const handle = yield* UI.Pagination.make(options)
+      const steps = [UI.Pagination.Next, UI.Pagination.Last].map((part) =>
+        (part as unknown as PartFn)(recorder, handle),
+      )
+      for (const step of steps) {
+        expect(step?.tag).toBe(tag)
+        expect(step?.attrs.href !== undefined).toBe(linked)
+      }
+    }),
+  )
 
   // The SDK focuses a typed segment natively and hides the text between segments.
   const withText = {
@@ -74,7 +75,7 @@ describe("part tags", () => {
     }),
   } as unknown as Page.TemplateUI
   type Segment = { readonly editable: boolean; readonly text: string; readonly drawn: unknown }
-  it.each([
+  it.effect.each([
     [
       "DateInput",
       Effect.map(UI.DateInput.make({ id: "date-segments" }), (handle): ReadonlyArray<Segment> =>
@@ -93,26 +94,28 @@ describe("part tags", () => {
         })),
       ),
     ],
-  ] as const)("draws %s's typed segments as inputs and the text between them as spans", async (_name, segments) => {
-    const drawn = await Effect.runPromise(Effect.scoped(segments))
-    expect(drawn.some(({ editable }) => editable)).toBe(true)
-    expect(drawn.some(({ editable }) => !editable)).toBe(true)
-    expect(
-      drawn.map(({ drawn }) => {
-        const { tag, children } = drawn as Drawn & { readonly children: ReadonlyArray<unknown> }
-        return { tag, children }
-      }),
-    ).toEqual(
-      drawn.map(({ editable, text }) =>
-        editable ? { tag: "input", children: [] } : { tag: "span", children: [text] },
-      ),
-    )
-  })
+  ] as const)("draws %s's typed segments as inputs and the text between them as spans", ([_name, segments]) =>
+    Effect.gen(function* () {
+      const drawn = yield* segments
+      expect(drawn.some(({ editable }) => editable)).toBe(true)
+      expect(drawn.some(({ editable }) => !editable)).toBe(true)
+      expect(
+        drawn.map(({ drawn }) => {
+          const { tag, children } = drawn as Drawn & { readonly children: ReadonlyArray<unknown> }
+          return { tag, children }
+        }),
+      ).toEqual(
+        drawn.map(({ editable, text }) =>
+          editable ? { tag: "input", children: [] } : { tag: "span", children: [text] },
+        ),
+      )
+    }),
+  )
 
   // A part the SDK gives an input mode is the element people type into.
-  it("renders every typed-into part as a form control", async () => {
-    const typed = await Effect.runPromise(
-      Effect.forEach(components, ([name, component]) =>
+  it.effect("renders every typed-into part as a form control", () =>
+    Effect.gen(function* () {
+      const typed = yield* Effect.forEach(components, ([name, component]) =>
         Effect.forEach(
           Object.keys(component).filter((key) => /^[A-Z]/.test(key)),
           (part) =>
@@ -122,12 +125,12 @@ describe("part tags", () => {
                 : [],
             ),
         ).pipe(Effect.map((found) => found.flat())),
-      ),
-    )
-    const parts = typed.flat()
-    expect(parts.length).toBeGreaterThan(0)
-    expect(parts.filter(({ tag }) => tag !== "input" && tag !== "textarea")).toEqual([])
-  })
+      )
+      const parts = typed.flat()
+      expect(parts.length).toBeGreaterThan(0)
+      expect(parts.filter(({ tag }) => tag !== "input" && tag !== "textarea")).toEqual([])
+    }),
+  )
 })
 
 // Every part of every control, as the server draws it: its element and the
@@ -154,13 +157,13 @@ describe("part catalog", () => {
       ),
     )
 
-  it.each(components)("draws every part of %s", async (_name, component) => {
-    const parts = Object.keys(component)
-      .filter((key) => /^[A-Z]/.test(key))
-      .sort()
-    expect(parts.length).toBeGreaterThan(0)
-    const catalog = await Effect.runPromise(
-      Effect.forEach(parts, (part) =>
+  it.effect.each(components)("draws every part of %s", ([_name, component]) =>
+    Effect.gen(function* () {
+      const parts = Object.keys(component)
+        .filter((key) => /^[A-Z]/.test(key))
+        .sort()
+      expect(parts.length).toBeGreaterThan(0)
+      const catalog = yield* Effect.forEach(parts, (part) =>
         Effect.exit(draw(component, part)).pipe(
           Effect.flatMap((exit) =>
             exit._tag === "Success"
@@ -175,35 +178,34 @@ describe("part catalog", () => {
                 : [`${part}: <${exit.value.tag}>`, ...aria(exit.value.attrs)].join(" "),
           ),
         ),
-      ),
-    )
-    expect(catalog).toMatchSnapshot()
-  })
+      )
+      expect(catalog).toMatchSnapshot()
+    }),
+  )
 })
 
 describe("tag choices", () => {
-  it.each([
+  it.effect.each([
     ["NavigationMenu", "Root", "nav"],
     ["NavigationMenu", "List", "ul"],
     ["NavigationMenu", "Item", "li"],
     ["Dialog", "Title", "h2"],
-  ] as const)("draws %s.%s as <%s> by default", async (name, part, tag) => {
-    const drawn = await Effect.runPromise(draw(UI[name] as unknown as Component, part))
-    expect(drawn?.tag).toBe(tag)
-  })
+  ] as const)("draws %s.%s as <%s> by default", ([name, part, tag]) =>
+    Effect.gen(function* () {
+      const drawn = yield* draw(UI[name] as unknown as Component, part)
+      expect(drawn?.tag).toBe(tag)
+    }),
+  )
 
-  it("draws the element a call picks among those that mean the same", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const menu = yield* UI.NavigationMenu.make({ id: "nested-menu" })
-          const dialog = yield* UI.Dialog.make({ id: "heading-level" })
-          const nested = UI.NavigationMenu.Root(recorder, menu, { as: "div" }) as unknown as Drawn
-          const title = UI.Dialog.Title(recorder, dialog, { as: "h1", attrs: { class: "title" } }) as unknown as Drawn
-          expect([nested.tag, title.tag, title.attrs.class]).toEqual(["div", "h1", "title"])
-        }),
-      ),
-    ))
+  it.effect("draws the element a call picks among those that mean the same", () =>
+    Effect.gen(function* () {
+      const menu = yield* UI.NavigationMenu.make({ id: "nested-menu" })
+      const dialog = yield* UI.Dialog.make({ id: "heading-level" })
+      const nested = UI.NavigationMenu.Root(recorder, menu, { as: "div" }) as unknown as Drawn
+      const title = UI.Dialog.Title(recorder, dialog, { as: "h1", attrs: { class: "title" } }) as unknown as Drawn
+      expect([nested.tag, title.tag, title.attrs.class]).toEqual(["div", "h1", "title"])
+    }),
+  )
 })
 
 // These calls are checked by tsc and never executed.

@@ -1,45 +1,42 @@
 import { Context, Effect, Option, Result } from "effect"
 import { Page } from "@adeptus/core/web"
 import { describe, htmlOf } from "@adeptus/core/renderer/template"
-import { expect, it, vi } from "vitest"
+import { expect, it, vi } from "@effect/vitest"
 import { Slider, Switch, Tabs, type SegmentedControlHandle } from "../src/index"
 
-it("projects the controlled values into SSR markup without mutating the server instance", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const ui = Page.ui(Context.empty())
-        const onChange = vi.fn()
-        const tabs = yield* Tabs.make<"daily" | "air">({ id: "forecast", value: "daily", onValueChange: onChange })
-        const slider = yield* Slider.make<number>({ id: "hours", max: 23, value: 0, onValueChange: onChange })
-        const toggle = yield* Switch.make({ id: "cinema", checked: true, onCheckedChange: onChange })
-        const markup = ui.el(
-          "section",
-          {},
-          tabs.render({ value: "air" }, () => Tabs.Tab(ui, tabs, { slotProps: { value: "air" } })),
-          slider.render({ value: 15 }, () => Slider.Thumb(ui, slider)),
-          toggle.render({ checked: false }, () => Switch.Root(ui, toggle)),
-        )
-        const html = htmlOf(
-          Result.getOrThrow(
-            describe(markup, {
-              render: Option.none(),
-              cache: Option.none(),
-              prefix: "",
-            }),
-          ).node,
-        )
-        expect(html).toContain('id="forecast-tab-air"')
-        expect(html).toContain('aria-selected="true"')
-        expect(html).toContain('id="hours-thumb-0"')
-        expect(html).toContain('value="15"')
-        expect(html).toContain('aria-checked="false"')
-        expect(tabs.instance.api.getValue()).toBe("daily")
-        expect(toggle.instance.api.getChecked()).toBe(true)
-        expect(onChange).not.toHaveBeenCalled()
-      }),
-    ),
-  ))
+it.effect("projects the controlled values into SSR markup without mutating the server instance", () =>
+  Effect.gen(function* () {
+    const ui = Page.ui(Context.empty())
+    const onChange = vi.fn()
+    const tabs = yield* Tabs.make<"daily" | "air">({ id: "forecast", value: "daily", onValueChange: onChange })
+    const slider = yield* Slider.make<number>({ id: "hours", max: 23, value: 0, onValueChange: onChange })
+    const toggle = yield* Switch.make({ id: "cinema", checked: true, onCheckedChange: onChange })
+    const markup = ui.el(
+      "section",
+      {},
+      tabs.render({ value: "air" }, () => Tabs.Tab(ui, tabs, { slotProps: { value: "air" } })),
+      slider.render({ value: 15 }, () => Slider.Thumb(ui, slider)),
+      toggle.render({ checked: false }, () => Switch.Root(ui, toggle)),
+    )
+    const html = htmlOf(
+      Result.getOrThrow(
+        describe(markup, {
+          render: Option.none(),
+          cache: Option.none(),
+          prefix: "",
+        }),
+      ).node,
+    )
+    expect(html).toContain('id="forecast-tab-air"')
+    expect(html).toContain('aria-selected="true"')
+    expect(html).toContain('id="hours-thumb-0"')
+    expect(html).toContain('value="15"')
+    expect(html).toContain('aria-checked="false"')
+    expect(tabs.instance.api.getValue()).toBe("daily")
+    expect(toggle.instance.api.getChecked()).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+  }),
+)
 
 export function controlContracts(unit: SegmentedControlHandle<"C" | "F">) {
   unit.render({ value: "C" }, () => "C")

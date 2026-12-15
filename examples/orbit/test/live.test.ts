@@ -2,7 +2,7 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { DateTime, Effect, Schema, SubscriptionRef } from "effect"
 import { HttpRouter } from "effect/http"
-import { expect, it, onTestFinished } from "vite-plus/test"
+import { expect, it, onTestFinished } from "@effect/vitest"
 import { WebSocket } from "ws"
 import { requestOf, send } from "@adeptus/core/node"
 import { mount } from "@adeptus/core/server/http"
@@ -35,19 +35,21 @@ const open = async () => {
   return "127.0.0.1:" + address.port
 }
 
-it("builds the same minute on the server and the hydrating client, without opening either transport", async () => {
-  const snapshot = Effect.gen(function* () {
-    const live = yield* OrbitLive
-    expect((yield* SubscriptionRef.get(live.link)).sequence).toBe(0)
-    return yield* SubscriptionRef.get(live.history)
-  }).pipe(Effect.provide(OrbitLive.layer))
-  const server = await Effect.runPromise(snapshot)
-  const client = await Effect.runPromise(snapshot)
-  expect(server).toEqual(client)
-  expect(server.aura).toHaveLength(60)
-  const at = 1_770_000_000
-  expect(appendFrame(historyAt(at * 1000), frameAt(at + 1, false))).toEqual(historyAt((at + 1) * 1000))
-})
+it.effect("builds the same minute on the server and the hydrating client, without opening either transport", () =>
+  Effect.gen(function* () {
+    const snapshot = Effect.gen(function* () {
+      const live = yield* OrbitLive
+      expect((yield* SubscriptionRef.get(live.link)).sequence).toBe(0)
+      return yield* SubscriptionRef.get(live.history)
+    }).pipe(Effect.provide(OrbitLive.layer))
+    const server = yield* snapshot
+    const client = yield* snapshot
+    expect(server).toEqual(client)
+    expect(server.aura).toHaveLength(60)
+    const at = 1_770_000_000
+    expect(appendFrame(historyAt(at * 1000), frameAt(at + 1, false))).toEqual(historyAt((at + 1) * 1000))
+  }),
+)
 
 it("replays only the bounded tail, excluding the cursor itself", () => {
   expect(catchUp(2, 100).map((frame) => frame.sequence)).toEqual([89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100])

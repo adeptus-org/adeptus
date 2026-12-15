@@ -2,26 +2,23 @@ import type { TabsTabState } from "@ui-sdk/core/tabs"
 import { Context, Effect } from "effect"
 import type { ClientNeedsOf, NeedsOf, TemplateElement } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { expect, expectTypeOf, it } from "vitest"
+import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Button, Tabs, createParts, partEl, readPartState, resolvePart, whenPart } from "../src/index"
 import type { ButtonHandle, TabsHandle } from "../src/index"
 
-it("derives the state and props of a slot from its primitive", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const tabs = yield* Tabs.make({ id: "tabs-1", defaultValue: "a" })
-        const state = readPartState(tabs, "tab", { value: "a" })
-        expectTypeOf(state).toEqualTypeOf<TabsTabState>()
-        const { part } = resolvePart(tabs, "tab", { value: "a" })
-        expectTypeOf(part.props.value).toEqualTypeOf<string>()
-        expect(state.selected).toBe(true)
-        tabs.instance.api.setValue("b")
-        expect(readPartState(tabs, "tab", { value: "a" }).selected).toBe(false)
-        expect(resolvePart(tabs, "indicator").part.slot).toBe("indicator")
-      }),
-    ),
-  ))
+it.effect("derives the state and props of a slot from its primitive", () =>
+  Effect.gen(function* () {
+    const tabs = yield* Tabs.make({ id: "tabs-1", defaultValue: "a" })
+    const state = readPartState(tabs, "tab", { value: "a" })
+    expectTypeOf(state).toEqualTypeOf<TabsTabState>()
+    const { part } = resolvePart(tabs, "tab", { value: "a" })
+    expectTypeOf(part.props.value).toEqualTypeOf<string>()
+    expect(state.selected).toBe(true)
+    tabs.instance.api.setValue("b")
+    expect(readPartState(tabs, "tab", { value: "a" }).selected).toBe(false)
+    expect(resolvePart(tabs, "indicator").part.slot).toBe("indicator")
+  }),
+)
 
 class Focus extends Context.Service<Focus, { readonly focus: () => void }>()("test/ui/Focus") {}
 const focus = Page.ref<HTMLButtonElement>()(() => Effect.map(Focus, ({ focus }) => focus()))
