@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Predicate, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Effect, FiberSet, Layer, Match, Option, Schema } from "effect"
 import * as Renderer from "../core/Renderer"
 import { RenderPhaseHook } from "../core/journal/Writer"
 import { detached } from "../core/effect/services"
@@ -50,7 +50,7 @@ const sharesLayout = (from: typeof Screen.Type, to: typeof Screen.Type): boolean
 /** Whether the document can move a screen now. Read each time a screen is shown: a
  * tab is hidden and a preference for less motion changes while the app runs. */
 const canMove = (document: Document): boolean =>
-  Predicate.isFunction(document.startViewTransition) && !document.hidden &&
+  "startViewTransition" in document && !document.hidden &&
   document.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches !== true
 
 /** What moves: the outlet alone under a layout that stays, or the whole root. */

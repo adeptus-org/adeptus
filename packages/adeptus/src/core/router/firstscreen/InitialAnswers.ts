@@ -130,7 +130,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function*(store: StoreShape,
   const first: FirstAnswers = {
     defect: (key: string, asked: DataContract) => {
       // The first answer stays: a defect told after it changes nothing.
-      answers.set(key, answers.get(key) ?? { query: asked.source.definition, answer: { _tag: "Failure", forRoute: LoadDefect.fromServer } })
+      answers.set(key, answers.get(key) ?? { query: asked.source.definition, answer: { _tag: "Failure", forRoute: (routeId) => LoadDefect.fromServer(routeId) } })
     },
     /** The render's own answer, while its committed version still supplies the read. */
     wasShipped: (key: string, asked: DataContract) => {

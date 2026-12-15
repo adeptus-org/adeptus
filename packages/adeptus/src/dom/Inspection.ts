@@ -145,7 +145,7 @@ const makeTables = () => {
       existing.lastAt = now
       existing.recent.push(now)
       const cutoff = now - 1000
-      while (existing.recent.length > 0 && existing.recent[0]! < cutoff) existing.recent.shift()
+      while ((existing.recent[0] ?? Infinity) < cutoff) existing.recent.shift()
       return
     }
     redrawTrackers.set(element, { total: 1, lastAt: now, recent: [now] })
@@ -155,7 +155,7 @@ const makeTables = () => {
     const tracker = redrawTrackers.get(element)
     if (!tracker) return { total: 0, perSecond: 0, lastAt: 0 }
     const cutoff = Date.now() - 1000
-    while (tracker.recent.length > 0 && tracker.recent[0]! < cutoff) tracker.recent.shift()
+    while ((tracker.recent[0] ?? Infinity) < cutoff) tracker.recent.shift()
     return { total: tracker.total, perSecond: tracker.recent.length, lastAt: tracker.lastAt }
   }
 

@@ -46,8 +46,9 @@ export class CacheKey<in out A> {
   toString(): string { return this.name }
 }
 
-export const key = CacheKey.fromSchema
-export const routeKey = CacheKey.fromRoute
+export const key = <S extends Schema.Codec<unknown, unknown>>(name: string, schema: S): CacheKey<S["Type"]> =>
+  CacheKey.fromSchema(name, schema)
+export const routeKey = (name: DataKey, descriptor: object): CacheKey<unknown> => CacheKey.fromRoute(name, descriptor)
 
 export const contractMismatch = (name: string) =>
   new InvalidCacheWrite({ key: name, issue: "This name is already in use with a different cache contract. Routes sharing data must use the same data schema." })
