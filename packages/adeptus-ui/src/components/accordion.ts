@@ -23,9 +23,9 @@ const parts = createParts(accordion, {
  *
  * Follows the WAI-ARIA accordion pattern from `@ui-sdk/core`: each `Trigger` is a button with
  * `aria-expanded` inside a `Header` heading, and each `Panel` is a `region` labelled by its
- * trigger. Draw one `Item` per section and pass its `value` to the item and to its header,
- * trigger and panel. With `multiple`, several items stay open. It has no form input of its
- * own.
+ * trigger. Draw one `Item` per section with its `value`: the header, trigger and panel inside
+ * it take the value from it. With `multiple`, several items stay open. It has no form input of
+ * its own.
  *
  * @example
  * ```ts
@@ -41,9 +41,8 @@ const parts = createParts(accordion, {
  *     onValueChange: value => ui.state.update(s => ({ ...s, open: value })),
  *   }, () => Accordion.Root(ui, faq, {},
  *     Accordion.Item(ui, faq, { slotProps: { value: "shipping" } },
- *       Accordion.Header(ui, faq, { slotProps: { value: "shipping" } },
- *         Accordion.Trigger(ui, faq, { slotProps: { value: "shipping" } }, "Shipping")),
- *       Accordion.Panel(ui, faq, { slotProps: { value: "shipping" } }, "Orders ship within two days."))))
+ *       Accordion.Header(ui, faq, {}, Accordion.Trigger(ui, faq, {}, "Shipping")),
+ *       Accordion.Panel(ui, faq, {}, "Orders ship within two days."))))
  * })
  * ```
  *

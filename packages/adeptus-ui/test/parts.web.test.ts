@@ -5,7 +5,7 @@ import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "vitest"
-import { Checkbox, CheckboxGroup, DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState } from "../src/index"
+import { Accordion, Checkbox, CheckboxGroup, DateInput, Field, type FieldHandle, Input, type InputHandle, readPartState } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Parts", Route.tree([{ path: "/", route: home }])) {}
@@ -94,4 +94,27 @@ it("keeps the checkboxes of a component's group in step with its value", () =>
     yield* Effect.promise(() => expect.poll(checked).toEqual(["true", "true"]))
     root.querySelector<HTMLElement>('[aria-label="cheese"]')?.click()
     yield* Effect.promise(() => expect.poll(checked).toEqual(["false", "true"]))
+  }))))
+
+it("opens an accordion item from a trigger that takes the item's value from it", () =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const Faq = Page.component({
+      state: () => ({ open: [] as ReadonlyArray<string>, faq: Accordion.local({ id: "faq" }) }),
+    }, (_, __, ui) => {
+      const { open, faq } = ui.state.value
+      return faq.render({
+        value: [...open],
+        onValueChange: value => ui.state.update(s => ({ ...s, open: value })),
+      }, () => Accordion.Root(ui, faq, {},
+        ...["shipping", "returns"].map(value =>
+          Accordion.Item(ui, faq, { slotProps: { value } },
+            Accordion.Header(ui, faq, {}, Accordion.Trigger(ui, faq, {}, value)),
+            Accordion.Panel(ui, faq, {}, `About ${value}`)))))
+    })
+    const root = yield* mount(ui => ui.el("section", {}, Faq(ui, {})))
+    const expanded = () => Array.from(root.querySelectorAll("button"), trigger => trigger.getAttribute("aria-expanded"))
+    yield* Effect.promise(() => expect.poll(expanded).toEqual(["false", "false"]))
+    root.querySelectorAll("button")[1]?.click()
+    yield* Effect.promise(() => expect.poll(expanded).toEqual(["false", "true"]))
+    expect(Array.from(root.querySelectorAll('[role="region"]'), panel => panel.textContent)).toEqual(["About returns"])
   }))))
