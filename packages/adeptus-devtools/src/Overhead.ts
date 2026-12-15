@@ -1,7 +1,12 @@
 import { Clock, Context, Duration, Effect, Layer, Match, Option, Ref, Stream, SubscriptionRef } from "effect"
 import { Timeline, type TimelineChange } from "./Timeline"
 
-/** What the panel itself costs the page it inspects, over the last second. */
+/**
+ * What the panel itself costs the page it inspects, over the last second.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export interface OverheadReading {
   readonly eventsPerSecond: number
   /** Events the recording keeps. */
@@ -110,6 +115,13 @@ const make = Effect.gen(function*() {
   return Overhead.of({ reading, redrawing: () => Effect.runSync(start) })
 })
 
+/**
+ * What a panel costs the page it inspects, as a service: a reading a second, and a
+ * hook that times each redraw of its views.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export class Overhead extends Context.Service<Overhead, {
   readonly reading: SubscriptionRef.SubscriptionRef<OverheadReading>
   /** Called as a view that follows the recording starts to draw: times the drawing it is part of. */

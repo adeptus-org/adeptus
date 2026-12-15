@@ -1,3 +1,11 @@
+/**
+ * The messages app tabs and pop-out DevTools windows of one origin exchange over a
+ * `BroadcastChannel`, and what a pick on the page reports.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { Schema } from "effect"
 import { Inspector, Journal } from "@adeptus/core"
 import { BridgeCommand } from "./BridgeProtocol"
@@ -8,10 +16,20 @@ const { RegionOverrideMode, RouterInspectionSnapshot, StateDiffEntry } = Inspect
 const { RouterEvent } = Journal
 const destination = { tabId: Schema.String, popoutId: Schema.String }
 
-/** Default BroadcastChannel name shared by same-origin app tabs and pop-out devtools. */
+/**
+ * Default BroadcastChannel name shared by same-origin app tabs and pop-out devtools.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const DEFAULT_CHANNEL_NAME = "adeptus:devtools"
 
-/** Live presence metadata advertised by each app tab on the BroadcastChannel. */
+/**
+ * Live presence metadata advertised by each app tab on the BroadcastChannel.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const TabSummary = Schema.Struct({
   tabId: Schema.String,
   title: Schema.String,
@@ -29,7 +47,12 @@ export const TabSummary = Schema.Struct({
 })
 export type TabSummary = typeof TabSummary.Type
 
-/** Live inspection snapshot of a mounted `Page.component` ancestor of the picked element. */
+/**
+ * Live inspection snapshot of a mounted `Page.component` ancestor of the picked element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedComponentInfo = Schema.Struct({
   handleId: Schema.String,
   identity: Schema.optionalKey(Schema.Struct({
@@ -45,7 +68,12 @@ export const PickedComponentInfo = Schema.Struct({
 })
 export type PickedComponentInfo = typeof PickedComponentInfo.Type
 
-/** Live inspection snapshot of a mounted `Page.ref` attached to (or enclosing) the picked element. */
+/**
+ * Live inspection snapshot of a mounted `Page.ref` attached to (or enclosing) the picked element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedRefInfo = Schema.Struct({
   handleId: Schema.String,
   capture: Schema.Unknown,
@@ -53,7 +81,12 @@ export const PickedRefInfo = Schema.Struct({
 })
 export type PickedRefInfo = typeof PickedRefInfo.Type
 
-/** Live inspection snapshot of a mounted `ui.stream` region enclosing the picked element. */
+/**
+ * Live inspection snapshot of a mounted `ui.stream` region enclosing the picked element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedRegionInfo = Schema.Struct({
   handleId: Schema.String,
   regionId: Schema.String,
@@ -64,7 +97,12 @@ export const PickedRegionInfo = Schema.Struct({
 })
 export type PickedRegionInfo = typeof PickedRegionInfo.Type
 
-/** Live inspection snapshot of a mounted `Page.template` (layout or page) enclosing the picked element. */
+/**
+ * Live inspection snapshot of a mounted `Page.template` (layout or page) enclosing the picked element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedTemplateInfo = Schema.Struct({
   handleId: Schema.String,
   routeId: Schema.String,
@@ -76,7 +114,12 @@ export const PickedTemplateInfo = Schema.Struct({
 })
 export type PickedTemplateInfo = typeof PickedTemplateInfo.Type
 
-/** Live inspection snapshot of the mounted `Outlet` screen state for instant Loading / Error overrides. */
+/**
+ * Live inspection snapshot of the mounted `Outlet` screen state for instant Loading / Error overrides.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedScreenInfo = Schema.Struct({
   handleId: Schema.String,
   routeId: Schema.NullOr(Schema.String),
@@ -85,7 +128,12 @@ export const PickedScreenInfo = Schema.Struct({
 })
 export type PickedScreenInfo = typeof PickedScreenInfo.Type
 
-/** Source metadata (query, cache freshness, timing, services) for one route level in the ancestor tree. */
+/**
+ * Source metadata (query, cache freshness, timing, services) for one route level in the ancestor tree.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedLevelSource = Schema.Struct({
   routeId: Schema.String,
   levelKind: Schema.Literals(["layout", "page"]),
@@ -103,7 +151,12 @@ export const PickedLevelSource = Schema.Struct({
 })
 export type PickedLevelSource = typeof PickedLevelSource.Type
 
-/** One node in the outer-to-inner ancestor tree shown at the top of the Element X-Ray inspector. */
+/**
+ * One node in the outer-to-inner ancestor tree shown at the top of the Element X-Ray inspector.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const PickedAncestor = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["layout", "page", "template", "component", "stream"]),
@@ -125,6 +178,9 @@ export type PickedAncestor = typeof PickedAncestor.Type
  * blocked `when-ready` or arrived after commit, plus the full outer-to-inner ancestor
  * tree (`ancestors`) and live `Page.template`, `Page.component`, `Page.ref`, `ui.stream`
  * regions, and `Outlet` screen controls.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const PickedElementInfo = Schema.Struct({
   selector: Schema.String,
@@ -154,19 +210,38 @@ export const PickedElementInfo = Schema.Struct({
 })
 export type PickedElementInfo = typeof PickedElementInfo.Type
 
-/** Transient inspector traffic. Only the app has access to a mount's live element. */
+/**
+ * What a panel asks the app to do with the outline of a picked element's ancestor: show
+ * it, scroll it into view, or clear it.
+ *
+ * Transient inspector traffic. Only the app has access to a mount's live element.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const HighlightRequest = Schema.Union([
   Schema.TaggedStruct("Show", { handleId: Schema.String, preview: Schema.Boolean }),
   Schema.TaggedStruct("ScrollIntoView", { handleId: Schema.String }),
   Schema.TaggedStruct("Clear", {}),
 ])
 export type HighlightRequest = typeof HighlightRequest.Type
+/**
+ * Where a highlighted ancestor is against the app's window: drawn (`visible`), scrolled
+ * past (`above`, `below`), out of the visible area (`outside`), or without a box to draw
+ * (`unavailable`).
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export const HighlightStatus = Schema.Literals(["visible", "above", "below", "outside", "unavailable"])
 export type HighlightStatus = typeof HighlightStatus.Type
 
 /**
  * Typed wire protocol over BroadcastChannel between app tabs and pop-out devtools windows.
  * Every message is a Schema.TaggedStruct so encoding/decoding across windows is strict.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const ChannelMessage = Schema.Union([
   /** Pop-out asks all open app tabs to announce themselves. */

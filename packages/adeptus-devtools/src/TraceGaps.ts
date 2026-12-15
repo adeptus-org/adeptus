@@ -2,6 +2,13 @@ import type { Journal } from "@adeptus/core"
 
 type RouterEvent = Journal.RouterEvent
 
+/**
+ * A stretch of a navigation that no measured work covers (no timed event or action
+ * run), in milliseconds from the group's first event.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface TraceGap {
   readonly startMs: number
   readonly durationMs: number

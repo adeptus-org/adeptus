@@ -11,6 +11,9 @@ type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]
 /**
  * What the panel inspects of the page: the element picked, the picker and x-ray
  * switches, the picked element's ancestors and the outline drawn on the page.
+ *
+ * @since 0.2.0
+ * @category DevTools
  */
 export interface SelectionShape {
   readonly picked: SubscriptionRef.SubscriptionRef<ChannelProtocol.PickedElementInfo | null>
@@ -80,6 +83,12 @@ const make = Effect.gen(function*() {
   })
 })
 
+/**
+ * What a panel inspects of the page, as a service.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export class Selection extends Context.Service<Selection, SelectionShape>()("adeptus-devtools/Selection") {
   static readonly layer: Layer.Layer<Selection, never, DevtoolsStore | Timeline> = Layer.effect(Selection, make)
 }

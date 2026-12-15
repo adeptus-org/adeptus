@@ -1,3 +1,10 @@
+/**
+ * The DevTools panel: its views, mounted in a document, and the services they share.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
+
 import { initialConnections } from "./ConnectionSelection"
 import { RunShell } from "./ui/RunShell"
 import { Boolean as Bool, Clock, Context, Effect, FiberSet, Layer, Match, Option, Result, SubscriptionRef } from "effect"
@@ -22,9 +29,21 @@ import { DevtoolsShell } from "./ui/Shell"
 
 type InspectionTools = NonNullable<ChannelProtocol.TabSummary["inspectionTools"]>
 
-/** Everything a mounted panel's views use. */
+/**
+ * Everything a mounted panel's views use.
+ *
+ * @since 0.2.0
+ * @category DevTools
+ */
 export type PanelServices = DevtoolsStore | Timeline | TimelineIndex | Selection | Lab | Overhead
 
+/**
+ * A mounted panel, as the code that feeds it sees it: what it is told of the tab it
+ * inspects (events, snapshots, picks, instances, tabs) and the inset of its drawer.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface Panel {
   readonly setRunStatus: (message: string) => void
   readonly event: (event: Journal.RouterEvent) => void
@@ -50,9 +69,19 @@ export interface Panel {
   readonly drawer: DrawerInset
 }
 
+/**
+ * How a panel is mounted: how many events it keeps, whether it starts open, and where
+ * it lives.
+ *
+ * @since 0.1.0
+ * @category DevTools
+ */
 export interface PanelOptions {
+  /** How many events the recording keeps, 5,000 by default. */
   readonly size?: number | undefined
+  /** Whether a docked panel starts open. Closed by default. */
   readonly open?: boolean | undefined
+  /** A drawer docked in the app's page, or a pop-out window of its own. Docked by default. */
   readonly mode?: "docked" | "popout" | undefined
   /** Only enable for a pop-out that owns the entire document and its styles. */
   readonly standalone?: boolean | undefined
@@ -73,6 +102,9 @@ const ownsKeys = (event: KeyboardEvent) => event.composedPath().some((target) =>
 /**
  * A panel's services: its shell, the recording of `size` events, what is picked on
  * the page, the lab and the panel's own cost, each built once for the panel's lifetime.
+ *
+ * @since 0.2.0
+ * @category DevTools
  */
 export const services = (options: {
   readonly document: Document
@@ -90,6 +122,12 @@ export const services = (options: {
 /**
  * Embedded panels isolate their styles in a shadow root. A dedicated window
  * already owns its document, so SDK hit testing can see its actual elements.
+ *
+ * Mounts the panel in `document`, driven by `controls`. The panel and its services
+ * live until the scope closes.
+ *
+ * @since 0.1.0
+ * @category DevTools
  */
 export const mount = (
   document: Document,
