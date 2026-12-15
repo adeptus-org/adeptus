@@ -1,6 +1,6 @@
 // Install both archives outside the workspace. Use each project's own Vite.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { readdirSync, readFileSync, realpathSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -34,6 +34,23 @@ const vitestCopies = (project) => {
   }
   visit(project, "")
   return found.sort()
+}
+/** Removes a folder once this process has exited and let go of the files it loaded:
+ * a detached Node that tries each half second, for a minute. */
+const removeAfterExit = (folder) => {
+  const retry = `
+    const { rmSync } = require("node:fs")
+    let left = 120
+    const attempt = () => {
+      try {
+        rmSync(process.argv[1], { recursive: true, force: true })
+      } catch (error) {
+        if (--left > 0) setTimeout(attempt, 500)
+      }
+    }
+    attempt()
+  `
+  spawn(process.execPath, ["-e", retry, folder], { detached: true, stdio: "ignore", windowsHide: true }).unref()
 }
 // A dev server started in this process sets NODE_ENV=development. Run each npm
 // script with the environment a user's shell would give it.
@@ -429,7 +446,17 @@ try {
   }, 3 * 60_000).unref()
   await browser.close()
   stage = "removing " + sandbox
-  // Windows may hold a file a closed server just let go of for a moment.
-  await rm(sandbox, { recursive: true, force: true, maxRetries: 5 })
+  // This process imported each project's Vite+, native bindings included, and Windows
+  // does not delete a library a live process has loaded. Retrying cannot help, and Node
+  // retries at every level of the tree: five retries multiply into hours. Remove once;
+  // what Windows refuses, a process that outlives this one removes.
+  const removed = await rm(sandbox, { recursive: true, force: true }).then(
+    () => true,
+    (error) => {
+      if (process.platform !== "win32") throw error
+      return false
+    },
+  )
+  if (!removed) removeAfterExit(sandbox)
   stage = "done, with something keeping the process alive"
 }
