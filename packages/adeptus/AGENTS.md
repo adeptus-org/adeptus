@@ -19,7 +19,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 5. Allocate branch services in `provides` for the lifetime of their owner.
 6. Decide what stays visible during navigation with `commit` and `onLoadError`.
 7. The view draws loaded data. `Page.component` owns local interactions.
-8. `layerMemory` and `TestClock` drive the same navigation in Vitest.
+8. `Testing.router` and `TestClock` drive the same navigation in Vitest; `Testing.server` answers its requests.
 
 ## Stop before translating a React or Next.js pattern
 
@@ -27,7 +27,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 | ------------------------------------------------- | ----------------------------------------------------------------------------- |
 | fetch on component mount                          | A page `load`, `query` or `resources`                                         |
 | Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                             |
-| Mock `window.history` or happy-dom for navigation | `layerMemory` and `TestClock`                                                 |
+| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                              |
 | A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`   |
 | Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
 | Browser service in a loader                       | `Page.ref` for client-only ClientNeeds                                        |
@@ -38,7 +38,8 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/navigation`: layerBrowser, layerMemory
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
 - `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter (`handler`, and `routes` for Effect's HttpRouter), CurrentRequest, DocumentShell, ServerActions, ResponseHeaders, KeptDocuments, signedCookieSession, SignedSession
-- `@adeptus/core/advanced`: Renderer, Store and the other ports for tests and adapters. `@adeptus/core/cache`: the Cache port and its layers
+- `@adeptus/core/testing`: Testing (`router` over a history in memory, `server` in process)
+- `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: the Cache port and its layers
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute, eventRoute, mount, mounts
 - `@adeptus/core/vite`: adeptus, routerPlugin
@@ -115,14 +116,12 @@ Keep unsaved changes with `router.block(blocker)`, or the `block` of `Navigator`
 
 ## Check what stays visible with Vitest
 
-`Router.make` runs the app's routes without a document. Fork the navigation, move the `TestClock`, and read `router.state`. `state.origin.phase` says how a `"when-ready"` navigation is doing at its origin.
+`Testing.router(app)` from `@adeptus/core/testing` runs the app's router over a history in memory, without a document, and returns once its first screen is decided. Give it `{ url }` to start elsewhere and `{ services }`, a Layer, for what the pages read. Fork the navigation, move the `TestClock`, and read `router.state`. `state.origin.phase` says how a `"when-ready"` navigation is doing at its origin.
 
 ```ts
-import { Effect, Fiber, Layer, Schema } from "effect"
+import { Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Router, Session } from "@adeptus/core"
-import { Renderer, Store } from "@adeptus/core/advanced"
-import { layerMemory } from "@adeptus/core/navigation"
+import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
 import { expect, test } from "vitest"
 
@@ -134,13 +133,11 @@ const trail = Page.define({
   view: (page, { el }) => el("h1", {}, page.data),
 })
 const app = App.define({ pages: [home, trail] })
-const services = Layer.mergeAll(layerMemory("https://app.test/"), Session.anonymous, Store.none, Renderer.headless)
 
 test("keeps the trail list until the notes arrive", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const router = yield* Router.make({ routes: app.tree })
-      yield* router.firstScreen
+      const router = yield* Testing.router(app)
       const task = yield* Effect.forkChild(router.navigate("/trails/Calima"))
       yield* TestClock.adjust("500 millis")
       expect((yield* router.state).screen.href).toBe("/")
@@ -148,9 +145,11 @@ test("keeps the trail list until the notes arrive", () =>
       yield* TestClock.adjust("500 millis")
       yield* Fiber.join(task)
       expect((yield* router.state).screen.href).toBe("/trails/Calima")
-    }).pipe(Effect.scoped, Effect.provide(services), Effect.provide(TestClock.layer())),
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   ))
 ```
+
+`Testing.server(app, { services, actions })` answers requests in process as the built server entry does: `server.fetch(path)` for a document or a query endpoint (`queries`), `server.submit(path, intent, fields)` for a native form post (303 when it saves, 422 when it does not). `services` are built once, so a document reads what an action wrote; `requestLayer` is built for each request, like the `services` of `src/app.server.ts`. Both are scoped Effects: `it.effect` of `@effect/vitest` runs them as they are.
 
 ## Save a form on the server
 

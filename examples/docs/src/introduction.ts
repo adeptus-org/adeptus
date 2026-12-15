@@ -93,6 +93,7 @@ export default defineConfig({
           headers: ["File", "What it is for"],
           rows: [
             ["`src/app.test.ts`", "A Vitest test that navigates the app in memory. Run it with `npm test`."],
+            ["`src/server.test.ts`", "A Vitest test that renders a page on the server, in process."],
             [
               "`src/app.server.ts`",
               "Server-only services: `appLayer`, built once for the server, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
@@ -110,7 +111,7 @@ export default defineConfig({
         id: "first-test",
         subsection: true,
         title: "Run the navigation test",
-        body: "The router runs without a browser: in-memory history, no cache and nothing drawing the screens. The test navigates to a trail and reads the screen the router committed. [Testing](/docs/testing) shows how to hold a navigation with `TestClock` and check the HTML a request renders.",
+        body: "`Testing.router(app)` from `@adeptus/core/testing` runs the router without a browser: in-memory history, no cache and nothing drawing the screens. The test navigates to a trail and reads the screen the router committed. [Testing](/docs/testing) shows how to hold a navigation with `TestClock` and check the HTML a request renders.",
         file: "src/app.test.ts",
         code: test.trim(),
       },
