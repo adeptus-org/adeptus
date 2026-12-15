@@ -45,7 +45,11 @@ import type { AnyElement, RefBinding, RefTarget } from "./Description"
  * an `InvalidTemplate`, in the error channel, never a throw.
  */
 
-/** The family of the router's templates. */
+/** The family of the router's templates.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const TemplateFamily = RendererFamily.make("adeptus/template")
 
 type State = ResourceState<unknown, unknown>
@@ -94,6 +98,14 @@ type TemplateResources<R extends AnyRoute> = R extends AnyRoute
   ? { readonly [K in keyof ReadyProps<R>["resources"]]: RefOf<ReadyProps<R>["resources"][K]> }
   : never
 
+/** What a page's template is given: its route's `data`, `params`, `search`, address
+ * and the page `under` it, each resource as a ref for `ui.stream`, `hrefSelf` for a
+ * link to this level with another search, and `intent` for a submit button of one of
+ * its actions.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplatePage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "dataKey" | "params" | "search" | "url" | "href" | "under"> & {
   readonly resources: TemplateResources<R>
   /** Replace this level's search while retaining the path and other levels' declared fields. */
@@ -172,13 +184,21 @@ const draws = {
   },
 }
 
-/** What a template is drawn with: its elements, and the level it is drawn in. */
+/** What a template is drawn with: its elements, and the level it is drawn in.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplateUI = typeof draws & {
   readonly [levelOf]: { readonly services: Context.Context<never>; readonly inspecting: boolean }
 }
 
 /** What a template is drawn with in a level of those services: `ui` for a component
- * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`). */
+ * drawn apart from any page, in a test (`Page.ui(Context.make(Drawer, drawer))`).
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const uiIn = (services: Context.Context<never>): TemplateUI => Object.freeze({ ...draws, [levelOf]: { services, inspecting: inspecting(services) } })
 
 /**
@@ -189,6 +209,21 @@ export const uiIn = (services: Context.Context<never>): TemplateUI => Object.fre
  * Services yielded inside `mount` flow into the view's `ClientNeeds` channel:
  * `WebRouter.layer` requires them (minus what layouts above the route provide), while
  * `ServerRouter.handler` never asks for them because refs never run during SSR.
+ *
+ * @since 0.1.0
+ * @category Components
+ * @example
+ * ```ts
+ * import { Effect } from "effect"
+ * import { Page } from "@adeptus/core/web"
+ *
+ * const focus = Page.ref<HTMLHeadingElement>()((node) => Effect.sync(() => node.focus()))
+ *
+ * export const detail = Page.define({
+ *   path: "/details",
+ *   view: (_, ui) => ui.el("h1", { tabindex: -1, ref: focus() }, "Details"),
+ * })
+ * ```
  */
 export function ref<E extends RefTarget = AnyElement>(): <R = never>(
   mount: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
@@ -210,6 +245,12 @@ export function ref<E extends RefTarget, Args extends [] | [unknown]>() {
 
 export { component } from "./Component"
 
+/** What a screen's template (`Page.screen`) is given: the props of its view that a
+ * server's render can hand it too.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplateScreen<P extends ViewTools> = ServerProps<P>
 
 // Templates ------------------------------------------------------------------------
@@ -242,13 +283,39 @@ const pageOf = <R extends AnyRoute>(route: R, props: ServerProps<ReadyProps<R>>)
 }
 
 /** What a template view describes: its tree. `N` is what its components use (client +
- * server), and `CN` is what its browser-only refs use (client only). */
+ * server), and `CN` is what its browser-only refs use (client only).
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export type TemplateView<Props, N = never, CN = never> = DescribedView<ServerProps<Props>, TemplateRoot<unknown, unknown>, N, CN>
 
 const templates = viewFamily<TemplateRoot<unknown, unknown>>(TemplateFamily)
 
 /** A route's page as a template: it can be written before a DOM exists, on a server.
- * It needs what the components it draws use, and on the client what its refs use. */
+ * It needs what the components it draws use, and on the client what its refs use.
+ *
+ * @since 0.1.0
+ * @category Components
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { Route } from "@adeptus/core"
+ * import { Page } from "@adeptus/core/web"
+ *
+ * const trail = Route.define({
+ *   id: "trail",
+ *   params: Schema.Struct({ name: Schema.String }),
+ *   dataSchema: Schema.String,
+ *   load: ({ params }) => Effect.succeed("Notes for " + params.name),
+ * })
+ *
+ * export const trailView = Page.template(trail, (page, ui) =>
+ *   ui.el("article", {},
+ *     ui.el("h1", {}, page.params.name),
+ *     ui.el("p", {}, page.data)))
+ * ```
+ */
 export const template = <R extends AnyRoute, N = never, CN = never>(
   route: R, draw: (page: TemplatePage<R>, tools: TemplateUI) => TemplateRoot<N, CN>,
 ): TemplateView<ReadyProps<R>, N, CN> =>
@@ -286,7 +353,22 @@ export const template = <R extends AnyRoute, N = never, CN = never>(
  *
  * Given its draw at once, it uses no service. One whose components or refs do is made
  * in two steps, its props said first and what it uses read off its draw:
- * `Page.screen<ErrorViewProps<E>>()((page, ui) => …)`. */
+ * `Page.screen<ErrorViewProps<E>>()((page, ui) => …)`.
+ *
+ * @since 0.1.0
+ * @category Components
+ * @example
+ * ```ts
+ * import { App, Page } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Home") })
+ *
+ * export const app = App.define({
+ *   pages: [home],
+ *   screens: { notFound: Page.screen((_, ui) => ui.el("h1", {}, "Nothing here")) },
+ * })
+ * ```
+ */
 export function screen<P extends ViewTools = ViewTools>(): <N = never, CN = never>(
   draw: (page: TemplateScreen<P>, tools: TemplateUI) => TemplateRoot<N, CN>,
 ) => TemplateView<P, N, CN>
@@ -305,7 +387,12 @@ export function screen<P extends ViewTools>(given?: (page: TemplateScreen<P>, to
 /** Whether a view is one of the router's templates. */
 export const isTemplate = <Props>(view: DescribedView<Props>): view is DescribedView<Props, TemplateRoot<unknown, unknown>> => templates.owns(view)
 
-/** Writes a template for a server's render. */
+/** Writes a template for a server's render: its HTML, and the regions that stream.
+ * A template that breaks a rule of HTML is an `InvalidTemplate` failure.
+ *
+ * @since 0.1.0
+ * @category Components
+ */
 export const renderTemplate = <Props>(view: DescribedView<Props, TemplateRoot<unknown, unknown>>, input: NoInfer<Props>, target: ServerViewTarget): Result.Result<RenderedView<InvalidTemplate>, InvalidTemplate> =>
   Result.flatMap(
     describe(view.describe(input), { server: true, render: Option.some(target.render), prefix: target.scope, cache: Option.none() }),

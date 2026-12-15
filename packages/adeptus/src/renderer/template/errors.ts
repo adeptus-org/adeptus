@@ -1,7 +1,11 @@
 import { Schema } from "effect"
 
 /** A template that breaks a rule of the HTML it is written as: said in the error
- * channel, with what broke it, never thrown. */
+ * channel, with what broke it, never thrown.
+ *
+ * @since 0.1.0
+ * @category Errors
+ */
 export class InvalidTemplate extends /*#__PURE__*/ Schema.TaggedError<InvalidTemplate>()("InvalidTemplate", {
   reason: /*#__PURE__*/ Schema.Literals([
     /** An element a template may not write (a name HTML does not have, or one whose
