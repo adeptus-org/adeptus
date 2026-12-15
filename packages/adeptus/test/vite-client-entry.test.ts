@@ -19,9 +19,17 @@ it("keeps the reader's scroll position through a development reload", () => {
   const entry = clientModule(true, true)
   // The generated module parses: the scroll is kept before the app empties #view.
   expect(() => parseAst(entry)).not.toThrow()
-  const reload = entry.slice(entry.indexOf('"vite:beforeFullReload"'))
-  expect(reload.indexOf("sessionStorage.setItem(scrolled")).toBeLessThan(reload.indexOf("return dispose()"))
+  const leave = entry.slice(entry.indexOf("const leave = "))
+  expect(leave.indexOf("sessionStorage.setItem(scrolled")).toBeLessThan(leave.indexOf("return dispose()"))
+  expect(entry.slice(entry.indexOf('"vite:beforeFullReload"'))).toContain("return leave()")
   expect(entry).toContain("sessionStorage.getItem(scrolled)")
   expect(entry).toContain("mounted.then(() => scrollTo(x, y)")
   expect(entry).toContain(JSON.stringify(reloadScrollKey))
+})
+
+it("accepts an edit of the app's modules and reloads only when its routes changed", () => {
+  const entry = clientModule(true, false)
+  const accepted = entry.slice(entry.indexOf('import.meta.hot.accept("/src/app.ts"'))
+  expect(accepted).toContain("app.replace(nextApp)")
+  expect(accepted).toContain('if (answer === "reload") leave().then(() => location.reload())')
 })

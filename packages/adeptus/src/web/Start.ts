@@ -23,6 +23,8 @@ export type { Screens } from "../dom/defaults"
 
 import type { Dom } from "../dom/Dom"
 import { WebRouter } from "./WebRouter"
+import { HotPages } from "./HotPages"
+import type { Replaced } from "./HotPages"
 import type { Options, PlatformOptions } from "./WebRouter"
 
 // The same, with Promises -----------------------------------------------------
@@ -81,6 +83,12 @@ export interface App<Rt extends AnyRoute, Tree extends RouteTree<Rt> = RouteTree
   /** Calls `listener` now and whenever the latest action sent by an element changes. */
   readonly onAction: (source: Element, listener: (run: ActionRunOf<Rt> | null) => void) => () => void
   readonly snapshot: () => RouterState<Rt>
+  /** Draws the screen on display with another load of the app's code (its `app`
+   * export, once `src/app.ts` or a module it imports changed, in development): its
+   * pages replace these when its routes keep the same contract, and the router, its
+   * store, what is typed and the scroll stay. Resolves `reload` when the routes changed,
+   * or the pages could not be drawn: only loading the document again shows them. */
+  readonly replace: (next: unknown) => Promise<Replaced>
   /** Closes its scope: the outlet is unmounted, and its listeners and fibers stop. */
   readonly dispose: () => Promise<void>
 }
@@ -141,6 +149,7 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
   const runtime = ManagedRuntime.make(mount())
   const context = await Effect.runPromise(runtime.contextEffect.pipe(Effect.onError(() => runtime.disposeEffect)))
   const router = Context.get(context, app.router)
+  const hot = Context.get(context, HotPages)
   // What is asked after the app is disposed rejects with AppDisposed.
   const disposed = MutableRef.make(false)
   /** The blockers the app holds (`block`): let go of when it is disposed. */
@@ -177,6 +186,7 @@ export async function start<Routes extends AnyRoute, Services, Reads, PR = never
     actionState: (source) => ActionState.of(router.snapshot(), source),
     onAction: (source, listener) => ActionState.listen(router, source, listener),
     snapshot: router.snapshot,
+    replace: (next) => command(hot.replace(next)),
     dispose: () => {
       MutableRef.set(disposed, true)
       return Effect.runPromise(Scope.close(blocking, Exit.void)).then(() => runtime.dispose())
