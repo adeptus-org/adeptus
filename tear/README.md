@@ -10,13 +10,16 @@ This folder is self-contained: its own `package.json` and `node_modules`, outsid
 workspace's test globs and tsconfig. Needs Bun on PATH.
 
 ```sh
-cd tear
-npm install
-npx tear test navigation.tear.ts --runs 300
-npx tear test reservations.tear.ts --runs 200
-npx tear test scopes.tear.ts --runs 300
-npx tear test optimism.tear.ts --runs 200
+npm ci --prefix tear
+npm run qa:tear        # the four models below, as `npm test` in tear/ runs them
 ```
+
+Each model has its own script in `package.json` (`npm run test:navigation` in
+`tear/`, and so on) with the runs it is given in CI. The
+[Models workflow](../.github/workflows/models.yml) runs them on Bun 1.3.12 every
+Monday, by hand, and on every change to `specs/`, `tear/` or
+`packages/adeptus/src/core/router/`. A run of all four takes about half an hour: each
+step waits for the router's fibers through timers.
 
 | Model | What it drives | Invariants |
 |---|---|---|
