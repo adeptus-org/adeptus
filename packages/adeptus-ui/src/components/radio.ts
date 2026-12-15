@@ -1,4 +1,7 @@
 import { radioGroup, type RadioGroupOptions as SdkRadioGroupOptions } from "@ui-sdk/core/radio"
+import type { toolbar } from "@ui-sdk/core/toolbar"
+import type { PrimitiveParts } from "../handle"
+import { scopeOf } from "../joins"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -23,7 +26,8 @@ const radioGroupParts = createParts(radioGroup, {
  * Follows the WAI-ARIA radio group pattern from `@ui-sdk/core`: `Group` has
  * `role="radiogroup"` and each `Root` is a button with `role="radio"`. Pass each radio's
  * `value` to its root, indicator and input. `Input` is a hidden native radio per option, which
- * submits the checked value under `name`.
+ * submits the checked value under `name`. Pass a `Toolbar` handle as `toolbar` to make its
+ * radios items of that toolbar.
  *
  * @example
  * ```ts
@@ -68,7 +72,7 @@ export const RadioGroup = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<RadioGroupOptions>) => makePrimitive(radioGroup, options),
+  make: (options: RadioGroupInit) => makePrimitive(radioGroup, inToolbar(options)),
   /**
    * Creates a radio group owned by one `Page.component`: allocate it in the component's
    * `state` and draw its parts inside `handle.render(snapshot, draw)`.
@@ -80,7 +84,7 @@ export const RadioGroup = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<RadioGroupOptions>) => localPrimitive(radioGroup, options),
+  local: (options: RadioGroupInit) => localPrimitive(radioGroup, inToolbar(options)),
   ...radioGroupParts,
 } as const
 
@@ -95,3 +99,21 @@ export const RadioGroup = {
  * @category Controls
  */
 export type RadioGroupOptions<T extends string = string> = SdkRadioGroupOptions<T>
+
+/**
+ * What `RadioGroup.make` and `RadioGroup.local` take: the group's options and `id`, and the
+ * toolbar it sits in.
+ *
+ * @since 0.2.0
+ * @category Controls
+ */
+export type RadioGroupInit = PrimitiveInit<RadioGroupOptions> & {
+  /**
+   * The `Toolbar` it sits in. Its radios then take part in the toolbar's single tab stop and
+   * arrow keys, and take the toolbar's `disabled`.
+   */
+  readonly toolbar?: PrimitiveParts<typeof toolbar>
+}
+
+const inToolbar = ({ toolbar, ...options }: RadioGroupInit) =>
+  toolbar === undefined ? options : { ...options, toolbar: scopeOf(toolbar) }

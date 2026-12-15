@@ -85,11 +85,17 @@ A checked switch submits `newsletter=on`, and an unchecked one submits nothing, 
 
 ## Join a control to its group
 
-A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, and a `Menu` with a `Menubar` as its `menubar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar.
+A checkbox, a toggle or a menu that belongs to another control is made with that control's handle: a `Checkbox` with a `CheckboxGroup` as its `group`, a `Toggle` with a `ToggleGroup` as its `group`, a `Menu` with a `Menubar` as its `menubar` or with another `Menu` as its `parent`, and a `Toggle`, `ToggleGroup` or `RadioGroup` with a `Toolbar` as its `toolbar`. The group's value then says which boxes are checked or which buttons are pressed, and a box submits its `value` under the group's `name`. A menu's trigger becomes an item of the bar, or of the parent menu when it is drawn inside the parent's `Content`: the arrow keys open the submenu and come back from it, and its items' values go to the outermost menu's `onAction`. A toolbar's toggles and groups share its single tab stop and its arrow keys.
 
 ```ts
 const toppings = CheckboxGroup.local({ id: "toppings", name: "toppings" })
 const cheese = Checkbox.local({ id: "topping-cheese", value: "cheese", group: toppings })
+
+const actions = Menu.local({ id: "row-actions" })
+const move = Menu.local({ id: "row-move", parent: actions })
+
+const format = Toolbar.local({ id: "format" })
+const bold = Toggle.local({ id: "bold", toolbar: format })
 ```
 
 ## Choose a local or a scoped control

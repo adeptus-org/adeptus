@@ -90,7 +90,7 @@ export { Pagination, type PaginationHandle, type PaginationOptions } from "./com
 export { PasswordInput, type PasswordInputHandle, type PasswordInputOptions } from "./components/password-input"
 export { Popover, type PopoverHandle, type PopoverOptions } from "./components/popover"
 export { Progress, type ProgressHandle, type ProgressOptions } from "./components/progress"
-export { RadioGroup, type RadioGroupHandle, type RadioGroupOptions } from "./components/radio"
+export { RadioGroup, type RadioGroupHandle, type RadioGroupInit, type RadioGroupOptions } from "./components/radio"
 export { Rating, type RatingHandle, type RatingOptions } from "./components/rating"
 export { Resizable, type ResizableHandle, type ResizableOptions } from "./components/resizable"
 export { ScrollArea, type ScrollAreaHandle, type ScrollAreaOptions } from "./components/scroll-area"
@@ -119,6 +119,7 @@ export {
   Toggle,
   ToggleGroup,
   type ToggleGroupHandle,
+  type ToggleGroupInit,
   type ToggleGroupOptions,
   type ToggleHandle,
   type ToggleInit,
