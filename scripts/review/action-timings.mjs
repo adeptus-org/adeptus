@@ -81,7 +81,9 @@ export async function checkTimings(project, sessions) {
     await page.getByRole("button", { name: "Create", exact: true }).evaluate(el => el.click())
     const response = await result
     assert.equal(response.status(), 200)
-    const raw = await response.headerValue(timing)
+    // The provisional headers Chromium reports first can lack what its network layer
+    // adds later: read them all, once they have arrived.
+    const raw = (await response.allHeaders())[timing] ?? null
     assert.ok(raw && raw.length <= 4096)
     assert.doesNotMatch(raw, /private|cookie|notes|title|intent|Cumbre/i)
     const report = JSON.parse(raw)
