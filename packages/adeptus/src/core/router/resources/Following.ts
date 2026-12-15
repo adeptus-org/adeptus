@@ -95,7 +95,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     // very value, which a screen just drawn catches up with too.
     const data = yield* shownOver(key, held.data)
     const shown = now().screen
-    const url = new URL(shown.href, backend.currentUrl())
+    const url = new URL(shown.href, yield* backend.currentUrl)
     const plans = new Map<MatchId, BindingUpdate>()
     const preparePart = Effect.fnUntraced(function* (part: Part, page: Option.Option<ScreenId>) {
       if (part.key !== key || Object.is(part.data, data)) return

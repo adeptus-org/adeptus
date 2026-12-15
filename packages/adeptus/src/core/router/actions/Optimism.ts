@@ -59,8 +59,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   /** `data` on each part of the key that shows what `from` says: what it shows otherwise
    * is newer, and stays. */
   const show = (key: DataKey, from: (shown: Shown) => boolean, data: unknown) =>
-    Effect.suspend(() => {
-      const url = new URL(now().screen.href, backend.currentUrl())
+    Effect.flatMap(backend.currentUrl, (here) => {
+      const url = new URL(now().screen.href, here)
       return Effect.forEach(
         partsOf(key).filter((shown) => from(shown) && !Object.is(shown.part.data, data)),
         ({ part, page }) => redraw(part, url, page, data),

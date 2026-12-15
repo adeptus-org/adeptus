@@ -80,15 +80,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         onFalse: () => "replace" as const,
       })
       const info: RouterInfo = { ...request.info, key: request.key, redirects }
-      const redirecting = Effect.suspend(() =>
-        Matching.value({ newer: !underway.isNewest(id), fragment: changesFragment(backend.currentUrl(), to) }).pipe(
+      const redirecting = Effect.flatMap(backend.currentUrl, (from) =>
+        Matching.value({ newer: !underway.isNewest(id), fragment: changesFragment(from, to) }).pipe(
           Matching.when({ newer: true }, () => abortAttempt(info, address(to))),
           Matching.when({ fragment: true }, () =>
             Effect.flatMap(Effect.result(moves.navigateFragment(to, history)), (outcome) => settle(info, outcome)),
           ),
           Matching.orElse(() =>
             Effect.andThen(
-              Effect.sync(() => moves.navigateBackend(to, history, info)),
+              moves.navigateBackend(to, history, info),
               // Not the router's: the browser loads it as a document.
               Effect.when(
                 settle(info, Result.succeed({ _tag: "DocumentLoad", href: address(to) })),

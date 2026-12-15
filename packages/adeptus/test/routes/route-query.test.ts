@@ -210,7 +210,7 @@ describe("Route.query", () => {
           const { memory, router } = yield* open("/")
           const result = yield* Effect.flip(router.navigate("/projects/2"))
           expect(result._tag).toBe("LoadFailed")
-          expect(memory.backend.currentUrl().pathname).toBe("/")
+          expect(memory.url().pathname).toBe("/")
           expect(screenOf(router).routeId).toBe("home")
           const link = router.link(router.snapshot(), "/projects/2")
           expect(link).toMatchObject({
@@ -221,7 +221,7 @@ describe("Route.query", () => {
           // A retry once it works: the URL moves.
           server.failing.delete("2")
           yield* router.navigate("/projects/2")
-          expect(memory.backend.currentUrl().pathname).toBe("/projects/2")
+          expect(memory.url().pathname).toBe("/projects/2")
         }),
         headless,
       ),
@@ -347,7 +347,7 @@ describe("Route.query", () => {
           const before = router.snapshot().screen
           yield* router.navigate("/projects/1?open=notes", { history: "replace" })
           const after = router.snapshot().screen
-          expect(memory.backend.currentUrl().search).toBe("?open=notes")
+          expect(memory.url().search).toBe("?open=notes")
           expect(after.screenId).toBe(before.screenId)
           expect(after._tag === "Ready" && after.search).toEqual({ open: "notes" })
           expect(after._tag === "Ready" && before._tag === "Ready" && after.layouts[0]?.key).toBe(
@@ -368,7 +368,7 @@ describe("Route.query", () => {
         Effect.gen(function* () {
           const server = yield* Server
           const first = yield* open("/projects/1")
-          const kept = first.memory.backend.currentState()
+          const kept = first.memory.state()
           // Changed on the server by someone else: the entry's snapshot is still the tab's latest word.
           server.projects.set("1", { id: "1", title: "Uno", favorite: false })
           // A reload of that document: drawn from the entry, then the server's answer.

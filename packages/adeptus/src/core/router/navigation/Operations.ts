@@ -27,7 +27,7 @@ export interface Operations {
   /** Starts a navigation by the token it is given, and waits for how it ends. */
   readonly awaitOperation: (
     href: string,
-    start: (token: string) => void,
+    start: (token: string) => Effect.Effect<void>,
   ) => Effect.Effect<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>
   /** Done once whoever waits for this navigation has given it up. */
   readonly abandonedBy: (info: RouterInfo) => Effect.Effect<void>
@@ -68,14 +68,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Retu
    * forgotten once it is told how it ended, or once the waiting ends otherwise. A
    * waiting that is interrupted gives its navigation up (`abandonedBy`): kept until its
    * decision is told it ended, which is then when it is forgotten. */
-  const awaitOperation = (href: string, start: (token: string) => void) =>
+  const awaitOperation = (href: string, start: (token: string) => Effect.Effect<void>) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const token = yield* Effect.sync(() => `navigation:${MutableRef.incrementAndGet(tokenCount)}`)
         const deferred = yield* Deferred.make<Committed | DocumentLoad, NavigationAborted | FailedNavigationState>()
         const operation: Operation = { token, deferred, href, attempt: 0, abandoned: yield* Deferred.make<void>() }
         MutableHashMap.set(tokens, token, operation)
-        start(token)
+        yield* start(token)
         return yield* restore(Deferred.await(deferred)).pipe(
           Effect.onExit((exit) =>
             Exit.hasInterrupts(exit) ? Deferred.succeed(operation.abandoned, undefined) : forget(operation),

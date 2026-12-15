@@ -16,7 +16,7 @@ import {
   Schema,
   Scope,
 } from "effect"
-import { Navigation, RouterInfo } from "../../Navigation"
+import { Navigation, navigateOptions, RouterInfo } from "../../Navigation"
 import * as AfterSave from "./AfterSave"
 import {
   ActionDefect,
@@ -286,7 +286,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     source: Option.Option<{}>,
   ) {
     const isCurrent = () => generation() === owner
-    const entry = backend.currentEntryId()
+    const entry = yield* backend.currentEntryId
     const navigation = navigations.latest()
     const { tell, untell } = runs.ofSession(isCurrent)
     const href = address(url)
@@ -301,11 +301,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     // latest of the intent: what a redirect of this run, its guard's or its server's,
     // needs to lead anywhere. A navigation, or a newer run, since it was sent owns the
     // screen now, and an older run never decides where a newer one goes.
-    const ownsScreen = () =>
-      isCurrent() &&
-      entry === backend.currentEntryId() &&
-      navigation === navigations.latest() &&
-      now().actions[actionKey]?.id === id
+    const ownsScreen = Effect.map(
+      backend.currentEntryId,
+      (current) =>
+        isCurrent() && entry === current && navigation === navigations.latest() && now().actions[actionKey]?.id === id,
+    )
     // The form's text fields, but the intent: what the action's own schema decodes.
     const fields = formFields(formData)
     type Update =
@@ -462,13 +462,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
         Redirect: (redirect) =>
           Effect.andThen(
             Effect.forkIn(
-              Effect.sync(() => {
-                if (!ownsScreen()) return
-                backend.navigate(new URL(redirect.href, url).href, {
-                  history: "push",
-                  info: RouterInfo.make({ redirects: 1 }),
-                })
-              }),
+              Effect.when(
+                Effect.asVoid(
+                  backend.navigate(
+                    new URL(redirect.href, url).href,
+                    navigateOptions("push", RouterInfo.make({ redirects: 1 })),
+                  ),
+                ),
+                ownsScreen,
+              ),
               scope,
             ),
             fail(new ActionRedirected({ intent, href: redirect.href })),

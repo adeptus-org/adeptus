@@ -1,5 +1,6 @@
 import * as ActionState from "../../core/router/actions/ActionState"
 import { Boolean as Bool, Cause, Context, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
+import { synchronously } from "../../core/effect/synchronous"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
 import type { Router } from "../../core/router/Router"
@@ -120,7 +121,8 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends An
       navigate: (to, navigateOptions) => run(Effect.ignore(router.navigate(to, navigateOptions))),
       back: () => run(router.back),
       forward: () => run(router.forward),
-      urlAt: router.urlAt,
+      // Asked by a view's own code, synchronously: the history reads it at once.
+      urlAt: (delta) => synchronously(router.urlAt(delta), () => Option.none()),
       // The tree's own, for any route: one it does not mount is said when it runs.
       href: hrefIn.bind(undefined, router.tree),
       onPage: (listener) =>

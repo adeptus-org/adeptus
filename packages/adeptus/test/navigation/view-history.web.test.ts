@@ -114,7 +114,7 @@ it("reached from the list, its closing link goes Back: the history has no entry 
       // Back, not a third entry: Forward still leads to the item.
       expect(memory.entries()).toEqual(["/", "/item"])
       expect(memory.index()).toBe(0)
-      expect(Option.map(router.urlAt(1), (url) => url.pathname)).toEqual(Option.some("/item"))
+      expect(Option.map(yield* router.urlAt(1), (url) => url.pathname)).toEqual(Option.some("/item"))
       yield* close
     }),
   ))
@@ -124,7 +124,7 @@ it("opened directly, there is nowhere to go back to: its closing link replaces t
     Effect.gen(function* () {
       const { memory, root, router, close } = yield* mounted("https://app.test/item")
       yield* Effect.promise(() => expect.poll(() => root.querySelector("button")?.dataset.from).toBe("nowhere"))
-      expect(router.urlAt(-1)).toEqual(Option.none())
+      expect(yield* router.urlAt(-1)).toEqual(Option.none())
       root.querySelector("button")!.click()
       yield* Effect.promise(() => expect.poll(() => root.querySelector("a")?.textContent).toBe("Open"))
       expect(memory.entries()).toEqual(["/"])

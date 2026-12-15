@@ -115,10 +115,10 @@ describe("a load that redirects", () => {
         // An entry of the address that moved, as a link of another document would leave.
         yield* settled(router)
         yield* router.navigate("/items/new")
-        memory.backend.navigate("https://app.test/items/old", {
-          history: "replace",
-          info: Navigation.RouterInfo.make({}),
-        })
+        yield* memory.backend.navigate(
+          "https://app.test/items/old",
+          Navigation.navigateOptions("replace", Navigation.RouterInfo.make({})),
+        )
         yield* Effect.promise(() => expect.poll(() => router.snapshot().screen.href).toBe("/items/new"))
         expect(memory.entries()).toEqual(["/", "/items/new"])
       }),

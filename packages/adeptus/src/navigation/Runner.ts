@@ -24,7 +24,7 @@ export const makeRunner = /*#__PURE__*/ Effect.fnUntraced(function* (handler: Na
   const start = (request: NavigationRequest): Fiber.Fiber<Decision> =>
     decide(
       Effect.andThen(Effect.yieldNow, () => handler.decide(request)).pipe(
-        Effect.onInterrupt(() => Effect.sync(() => handler.dropped(request))),
+        Effect.onInterrupt(() => handler.dropped(request)),
       ),
     )
 

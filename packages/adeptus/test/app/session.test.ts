@@ -129,7 +129,7 @@ describe("the session's identity", () => {
       Effect.gen(function* () {
         const w = yield* world
         const first = yield* open(w, "/inbox")
-        const kept = first.memory.backend.currentState()
+        const kept = first.memory.state()
         expect(shown(first.router)).toBe("inbox of alice")
         yield* SubscriptionRef.set(w.signedIn, "bob")
         const fetched = w.fetches.length

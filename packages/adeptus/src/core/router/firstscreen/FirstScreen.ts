@@ -36,7 +36,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   const firstDrawn = yield* Deferred.make<void>()
   yield* Effect.addFinalizer(() => Effect.andThen(Effect.sync(shippedFirst.end), Deferred.interrupt(firstDrawn)))
 
-  const request = { ...ownRequest(backend.activation()), url: initialUrl, initial: true }
+  const request = { ...(yield* ownRequest(yield* backend.activation)), url: initialUrl, initial: true }
   const first = decideAs(request, firstId, "initial", Effect.succeed(chain)).pipe(
     Effect.flatMap(rendering),
     // The server's no-store answers were for this decision alone: they go however it ends.
@@ -64,7 +64,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
         Effect.gen(function* () {
           // The page: also what its history entry kept of it, which a page that
           // persists draws through a reload.
-          const restored = yield* fromEntry(page, initialUrl, backend.currentState())
+          const restored = yield* fromEntry(page, initialUrl, yield* backend.currentState)
           const inEntry = Option.isSome(restored)
           const keeps = page.route.persists && (inEntry || (yield* held(page, initialUrl)))
           const activation = { reloads: request.kind === "reload", keeps, first: true }

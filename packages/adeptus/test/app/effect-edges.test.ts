@@ -36,9 +36,9 @@ it("the memory history keeps what it had when a state cannot be cloned, as the b
   Effect.runPromise(
     Effect.gen(function* () {
       const { backend } = yield* Navigation.makeMemory("https://example.test/")
-      backend.setState({ kept: true })
-      expect(() => backend.setState({ fn: () => undefined })).not.toThrow()
-      expect(backend.currentState()).toEqual({ kept: true })
+      expect(yield* backend.setState({ kept: true })).toBe(true)
+      expect(yield* backend.setState({ fn: () => undefined })).toBe(false)
+      expect(yield* backend.currentState).toEqual({ kept: true })
     }),
   ))
 

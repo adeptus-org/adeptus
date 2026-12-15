@@ -270,7 +270,7 @@ it("draws no-store resources in their layout and page without writing either to 
         })
         for (const id of ["layout", "page"])
           expect(Option.getOrNull(router.store.peek(Label.keyOf({ id })!))).toBeNull()
-        expect(memory.backend.currentState() ?? {}).not.toHaveProperty(["adeptus", "resources", "label"])
+        expect(memory.state() ?? {}).not.toHaveProperty(["adeptus", "resources", "label"])
       }).pipe(
         Effect.scoped,
         Effect.provide(

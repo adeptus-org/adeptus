@@ -71,21 +71,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   /** Merges into the router's part of the current entry's state, if that entry
    * is still the one at `href`. */
   const writeOwn = (href: string, patch: (own: OwnState) => Option.Option<OwnState>) =>
-    Effect.sync(() => {
-      const entry = backend.currentState()
+    Effect.gen(function* () {
+      const entry = yield* backend.currentState
+      const here = address(yield* backend.currentUrl)
       const own = ownState(entry)
       const next = Option.flatMap(
-        Option.liftPredicate(href, (href) => address(backend.currentUrl()) === href),
+        Option.liftPredicate(href, (href) => here === href),
         // Another session's part of the entry is not this one's to build on.
         () => patch(Option.getOrElse(Option.liftPredicate(own, mine), (): OwnState => ({}))),
       )
       const base = Option.getOrElse(Option.liftPredicate(entry, Predicate.isObject), () => ({}))
-      if (Option.isSome(next)) {
-        // One the entry cannot keep (its limit, a value it cannot clone) takes the
-        // router's part away instead: an older copy is never drawn in its place.
-        const kept = backend.setState({ ...base, [STATE_KEY]: { ...next.value, identity: identity() } })
-        if (!kept) backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
-      }
+      if (Option.isNone(next)) return
+      // One the entry cannot keep (its limit, a value it cannot clone) takes the
+      // router's part away instead: an older copy is never drawn in its place.
+      const kept = yield* backend.setState({ ...base, [STATE_KEY]: { ...next.value, identity: identity() } })
+      if (!kept)
+        yield* backend.setState(Object.fromEntries(Object.entries(base).filter(([name]) => name !== STATE_KEY)))
     })
 
   /** When an answer may be drawn no more, by this clock, counted from when its lifetime
@@ -111,11 +112,19 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   ) {
     const place = `${href}\u0000${slot}`
     const ask = {}
-    const here = () => now().screen.screenId === screenId && address(backend.currentUrl()) === href
     const session = identity()
-    const entryId = backend.currentEntryId()
-    const unmoved = () =>
-      here() && identity() === session && backend.currentEntryId() === entryId && latest.get(place) === ask
+    const entryId = yield* backend.currentEntryId
+    /** Whether the screen, its entry and its session are still the ones it was shown in,
+     * and no later answer was asked to be written there. */
+    const unmoved = Effect.map(
+      Effect.all({ url: backend.currentUrl, entry: backend.currentEntryId }),
+      ({ url, entry }) =>
+        now().screen.screenId === screenId &&
+        address(url) === href &&
+        identity() === session &&
+        entry === entryId &&
+        latest.get(place) === ask,
+    )
     yield* Effect.acquireUseRelease(
       Effect.sync(() => latest.set(place, ask)),
       () =>
@@ -134,7 +143,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           const written = Option.isSome(snapshot) || !answer.storable
           yield* Effect.when(
             writeOwn(href, (own) => merge(own, snapshot)),
-            Effect.sync(() => written && unmoved()),
+            Effect.map(unmoved, (still) => written && still),
           )
         }),
       () =>

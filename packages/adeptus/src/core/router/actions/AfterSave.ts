@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Match, Option, type Scope } from "effect"
-import { changesFragment, Navigation, RouterInfo } from "../../Navigation"
+import { changesFragment, Navigation, navigateOptions, RouterInfo } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
 import { reportBackground } from "../Background"
 import { ShippedAnswers } from "../firstscreen/Shipped"
@@ -16,7 +16,7 @@ interface Save {
   readonly own: Option.Option<string>
   readonly scope: Scope.Scope
   readonly isCurrent: () => boolean
-  readonly ownsScreen: () => boolean
+  readonly ownsScreen: Effect.Effect<boolean>
 }
 
 /** A save either refreshes the current screen or opens a fresh destination.
@@ -77,16 +77,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     }
 
     const redirect = (to: URL) =>
-      Match.value({ current: ownsScreen(), fragment: changesFragment(backend.currentUrl(), to) }).pipe(
-        Match.when({ current: false }, () => expireHere(targets)),
-        // A fragment navigation skips the loaders, so the same screen still needs a refresh.
-        Match.when({ fragment: true }, () =>
-          Effect.andThen(
-            Effect.sync(() => backend.navigate(to.href, { history: "replace", info: RouterInfo.make({}) })),
-            revalidate,
+      Effect.flatMap(Effect.all({ current: ownsScreen, from: backend.currentUrl }), ({ current, from }) =>
+        Match.value({ current, fragment: changesFragment(from, to) }).pipe(
+          Match.when({ current: false }, () => expireHere(targets)),
+          // A fragment navigation skips the loaders, so the same screen still needs a refresh.
+          Match.when({ fragment: true }, () =>
+            Effect.andThen(backend.navigate(to.href, navigateOptions("replace", RouterInfo.make({}))), revalidate),
           ),
+          Match.orElse(() => follow(to)),
         ),
-        Match.orElse(() => follow(to)),
       )
 
     return Option.match(destination, {

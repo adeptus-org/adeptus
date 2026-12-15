@@ -59,7 +59,7 @@ it("a timed out navigate does not commit afterwards", () =>
       const screen = (yield* router.state).screen
       expect(screen.screenId).toBe(first.screenId)
       expect(screen.href).toBe("/")
-      expect(history.currentUrl().pathname).toBe("/")
+      expect((yield* history.currentUrl).pathname).toBe("/")
       expect((yield* router.state).pending).toBeNull()
     }),
   ))

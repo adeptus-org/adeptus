@@ -176,7 +176,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       {
         id: "in-memory-driver",
         title: "In-memory driver",
-        body: "You don't need a browser—or even `happy-dom`—to run an Adeptus router. `makeMemory` and `layerMemory` from `@adeptus/core/navigation` implement the exact same `Navigation` service entirely in memory.\n\nIt mints unique `EntryId`s on push and replace, clones entry state with `structuredClone` (catching non-serializable bugs in tests just like a real browser), runs the same `FiberHandle` superseding interruption when a second navigation overtakes the first, and exposes `entries()`, `index()`, `state()`, and `setState()` for direct assertions.",
+        body: "You don't need a browser—or even `happy-dom`—to run an Adeptus router. `makeMemory` and `layerMemory` from `@adeptus/core/navigation` implement the exact same `Navigation` service entirely in memory.\n\nIt mints unique `EntryId`s on push and replace, clones entry state with `structuredClone` (catching non-serializable bugs in tests just like a real browser), runs the same `FiberHandle` superseding interruption when a second navigation overtakes the first, and exposes `entries()`, `index()`, `url()`, `state()`, and `setState()` for direct assertions.",
         file: "test/navigation.test.ts",
         code: `import { Effect, Layer, Schema } from "effect"
 import { expect, test } from "vite-plus/test"
