@@ -163,6 +163,19 @@ it("gets the writers from each request's Layer after the guard, releasing them o
   expect(events.filter((event) => event === "release")).toHaveLength(2)
 })
 
+it("can declare independent apps and action services before a Worker has a request", () => {
+  // Worker module initialization has no access to Web Crypto randomness.
+  vi.stubGlobal("crypto", undefined)
+  try {
+    const one = page()
+    const two = page()
+    expect(App.define({ pages: [one] }).router.key).not.toBe(App.define({ pages: [two] }).router.key)
+    expect(ServerActions.service(one).Key.key).not.toBe(ServerActions.service(two).Key.key)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it("shares only the same page's key and keeps same-path apps distinct", async () => {
   const first = ServerActions.service(editor)
   const second = ServerActions.service(page())

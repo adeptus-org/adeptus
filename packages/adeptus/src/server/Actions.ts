@@ -13,6 +13,7 @@ import {
 } from "effect"
 import type { Scope, Types } from "effect"
 import { ActionFailed, InvalidDeclaration, validationIssues } from "../core/errors"
+import { serviceSuffix } from "../core/effect/services"
 import {
   actionMediaType,
   formDestination,
@@ -763,7 +764,7 @@ function keyFor(page: FormPage) {
   // Named by the page, so a missing writer says whose it is; made unique by a random
   // suffix, so two pages at the same path never share one, with no counter to keep.
   const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>(
-    "adeptus/server/actions:" + String(page.id) + "#" + crypto.randomUUID(),
+    "adeptus/server/actions:" + String(page.id) + "#" + serviceSuffix(),
   )
   keys.set(page, key)
   return key

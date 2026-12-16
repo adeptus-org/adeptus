@@ -1,4 +1,5 @@
 import { InvalidDeclaration, InvalidRoutes } from "../core/errors"
+import { serviceSuffix } from "../core/effect/services"
 import { Route } from "../core/route/Route"
 import type {
   AsLayout,
@@ -42,8 +43,6 @@ type Pages<B extends Branch> = { [R in Extract<Routes<B>, DeclaredPage> as R["id
 interface AppRouter<P> {
   readonly "~appRouter": P
 }
-
-let nextId = 0
 
 function relative(path: string, route: DeclaredPage, group?: Layout) {
   if (!group) return path
@@ -124,6 +123,6 @@ export function define(options: {
     })
   }
   const tree = Route.tree(entries(options.pages))
-  const router = Router.Service<AppRouter<typeof options.pages>>()("adeptus/App/" + nextId++, tree)
+  const router = Router.Service<AppRouter<typeof options.pages>>()("adeptus/App/" + serviceSuffix(), tree)
   return defineRouter({ router, pages, screens: options.screens ?? {} })
 }
