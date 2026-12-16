@@ -9,13 +9,63 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main and on release
+# tags each keep their own group, so every commit there is verified.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Two tiers. A pull request runs what catches most regressions: the build, types and
+# tests, every browser suite, the npm archives and the starters on Linux with the
+# oldest and current Node. A push to main, a release tag (through publish.yml) and a
+# manual run add the rest: the Playground in Firefox, the unit tests on Windows and the
+# starters on macOS, Windows and Node 26.
+#
 # Platforms: everything runs on Linux. The unit tests and the starters also run on
 # Windows, and the starters on macOS. The browser suites and the archive job stay on
 # Linux: they build Cloudflare Workers, start the examples' servers and install
 # Playwright's system dependencies with --with-deps, which only Linux runners take,
-# and Playwright's WebKit on Windows is not the engine Safari ships. Firefox joins
-# Chromium and WebKit in the Playground's navigation e2e.
+# and Playwright's WebKit on Windows is not the engine Safari ships.
+#
+# "CI passed" at the end is the one check the main branch ruleset requires: it fails
+# when any job it waits on failed or was cancelled, and a job this tier skips counts
+# as passed. Add every new job to its needs.
 jobs:
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      models: ${{ steps.paths.outputs.models }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The TLA+ and tear models run when they or the router and cache they describe
+      # change. A release tag runs none: its commit passed them on main.
+      - id: paths
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          REF: ${{ github.ref }}
+        run: |
+          models=false
+          if [[ "$REF" != refs/tags/* ]]; then
+            if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              models=true
+            elif git diff --name-only "$BASE" HEAD | grep -qE '^(specs/|tear/|packages/adeptus/src/core/router/|packages/adeptus/src/cache/|scripts/check-models\.mjs$|\.github/workflows/models\.yml$)'; then
+              models=true
+            fi
+          fi
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+          echo "Models: $models"
+
+  models:
+    name: Models
+    needs: changes
+    if: needs.changes.outputs.models == 'true'
+    uses: ./.github/workflows/models.yml
+
   verify:
     name: Build, types and tests
     runs-on: ubuntu-latest
@@ -61,8 +111,8 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      # The Playground's e2e drives Chromium, Firefox and WebKit.
-      - run: npm exec -- playwright install --with-deps chromium webkit ${{ matrix.suite == 'playground' && 'firefox' || '' }}
+      # The Playground's e2e drives Chromium and WebKit, and Firefox outside pull requests.
+      - run: npm exec -- playwright install --with-deps chromium webkit ${{ matrix.suite == 'playground' && github.event_name != 'pull_request' && 'firefox' || '' }}
       - if: matrix.suite == 'docs'
         env:
           DOCS_ORIGIN: https://adeptus.run
@@ -75,7 +125,11 @@ jobs:
           npm run qa:public
           npm run qa:adopcion
           npm run qa:stream
-      - if: matrix.suite == 'playground'
+      - if: matrix.suite == 'playground' && github.event_name == 'pull_request'
+        run: |
+          E2E_ENGINE=chromium npm run e2e
+          E2E_ENGINE=webkit npm run e2e
+      - if: matrix.suite == 'playground' && github.event_name != 'pull_request'
         run: npm run e2e
       - if: matrix.suite == 'orbit'
         run: |
@@ -93,6 +147,7 @@ jobs:
     name: Package tests on Windows
     runs-on: windows-latest
     timeout-minutes: 30
+    if: github.event_name != 'pull_request'
     # Not yet seen green on Windows: it reports without blocking until it has, then
     # this line goes. Tests that need Playwright's Chromium skip themselves here.
     continue-on-error: true
@@ -146,12 +201,10 @@ jobs:
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
+      # A pull request runs the oldest supported Node on Linux: the packages job already
+      # ran them on the current one. Outside pull requests: the whole matrix.
       matrix:
-        include:
-          - { os: ubuntu-latest, node: 22 }
-          - { os: ubuntu-latest, node: 26 }
-          - { os: macos-latest, node: 24 }
-          - { os: windows-latest, node: 24 }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","node":22}]' || '[{"os":"ubuntu-latest","node":22},{"os":"ubuntu-latest","node":26},{"os":"macos-latest","node":24},{"os":"windows-latest","node":24}]') }}
     env:
       ADEPTUS_RELEASE_DIR: dist/release
     steps:
@@ -173,3 +226,19 @@ jobs:
           name: npm-packages
           path: dist/release
       - run: npm run qa:starters
+
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [changes, models, verify, browser, unit-windows, packages, starters]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if grep -qE '"(failure|cancelled)"' <<< "$RESULTS"; then
+            echo "::error::A required job failed or was cancelled"
+            exit 1
+          fi
