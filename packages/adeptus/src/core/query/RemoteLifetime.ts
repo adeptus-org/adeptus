@@ -1,4 +1,5 @@
 import { Clock, Effect, Option, Ref, Schema } from "effect"
+import { elapsedMillis } from "../effect/Elapsed"
 import { Lifetime, remainingAt } from "../cache/CacheContract"
 import { combined, directivesOf, Seconds } from "../cache/Freshness"
 import { markNoStore, NoStoreSeen, QueryAttempt } from "./ReadPolicy"
@@ -17,7 +18,7 @@ const decodeAge = /*#__PURE__*/ Schema.decodeUnknownOption(Seconds)
 export const restrictLifetime = /*#__PURE__*/ Effect.fnUntraced(function* (headers: Headers, started: bigint) {
   const lifetime = yield* decodeLifetime(headers.get(lifetimeHeader))
   const age = Option.getOrElse(decodeAge(headers.get("age")), () => 0) * 1000
-  const elapsed = Number((yield* Clock.currentTimeNanos) - started) / 1_000_000 + age
+  const elapsed = elapsedMillis(started, yield* Clock.monotonicTimeNanos) + age
   const reusable = Option.filter(
     Option.fromNullOr(lifetime),
     () => !directivesOf(headers.get("cache-control") ?? "").has("no-store"),

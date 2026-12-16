@@ -219,6 +219,8 @@ export type LevelOptions<
    * receives this level's decoded params, including its ancestors'. */
   readonly provides?: P | LayerFactory<Params, P>
   readonly resources?: (context: { readonly data: Data; readonly params: Params; readonly search: Search }) => Res
+  /** Save eligible snapshots in this browser history entry, independently
+   * of cache retention. A no-store response cannot be persisted. */
   readonly persist?: Persist
   /** Defaults to `when-ready`. */
   readonly commit?: CommitWhen

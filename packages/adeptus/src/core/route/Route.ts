@@ -96,11 +96,27 @@ export { FreshnessMode } from "../cache/Freshness"
 export const Route = {
   /**
    * Declare a route's data and behavior before mounting it in a tree. Queries
-   * render on the server by default; `ssr: false` defers the branch to the browser.
-   * An Effect loader opts in with `ssr: true` and `load: { run, success, error }`.
+   * render on the server by default. Set `ssr: false` to defer the matched
+   * branch to the browser.
+   *
+   * Use `load: read` for a client Effect. Since 0.3.0, `run`, `key`, `tags`,
+   * `staleTime` and `freshness` belong together inside `load`. Server rendering
+   * requires `ssr: true`, `load.success` and a `load.error` codec for any
+   * typed failures other than redirects.
    *
    * @since 0.1.0
    * @category Routing
+   * @example
+   * ```ts
+   * import { Route } from "@adeptus/core"
+   * import { Effect, Schema } from "effect"
+   *
+   * export const home = Route.define({
+   *   id: "home",
+   *   ssr: true,
+   *   load: { run: () => Effect.succeed("Trails"), success: Schema.String },
+   * })
+   * ```
    */
   define,
   tree,

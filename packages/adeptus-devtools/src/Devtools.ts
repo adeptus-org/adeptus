@@ -20,8 +20,8 @@ import {
   Ref,
   Semaphore,
   Stream,
-  String as Str,
 } from "effect"
+import { tabIdFor } from "./InstanceId"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Inspector, Journal, Replay } from "@adeptus/core"
@@ -95,8 +95,10 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
  * @example
  * ```ts
  * import { Devtools } from "@adeptus/devtools"
- * import { start } from "@adeptus/core/web"
- * import { app } from "./app"
+ * import { App, Page, start } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+ * const app = App.define({ pages: [home] })
  *
  * const mounted = start(app, {
  *   root: "#view",
@@ -115,19 +117,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
       const run = yield* FiberSet.makeRuntime<never>()
       const chaos = yield* Inspector.makeChaos
 
-      const now = yield* Clock.currentTimeMillis
-      const createTabId = () => `tab-${now}-${Math.random().toString(36).slice(2, 6)}`
-      const sessionTabId = Option.liftThrowable(() => {
-        const storageKey = "adeptus:devtools:tabId"
-        const storage = view?.sessionStorage
-        const saved = Option.fromNullishOr(storage?.getItem(storageKey))
-        return Option.getOrElse(Option.filter(saved, Str.isNonEmpty), () => {
-          const created = createTabId()
-          storage?.setItem(storageKey, created)
-          return created
-        })
-      })
-      const tabId = Option.getOrElse(sessionTabId(), createTabId)
+      const tabId = yield* tabIdFor(() => view?.sessionStorage)
 
       const attached = MutableRef.make(Option.none<Inspector.RouterHandle>())
       const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) => {

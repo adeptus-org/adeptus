@@ -189,7 +189,7 @@ export const Select = {
    * The server draws the text and the browser keeps it current. Children replace the
    * text.
    *
-   * @since 0.2.0
+   * @since 0.1.0
    * @category Parts
    */
   Value,

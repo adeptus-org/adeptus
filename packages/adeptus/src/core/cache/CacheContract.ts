@@ -163,7 +163,9 @@ export class IncompatibleLoadFailure
 
 /** A load a read started with its own services, as the read sees it. */
 export interface LentLoad {
-  /** The same waiting readers follow a replacement, even when its fiber changes. */
+  /** Identifies this execution across replacement fibers.
+   * @since 0.3.0
+   */
   readonly execution: symbol
   readonly fiber: Fiber.Fiber<unknown, unknown>
   /** Ends the load if no reader waits for it now, and takes it from its key in the
@@ -188,7 +190,9 @@ export interface ReadOptions extends ReadTiming {
    * anything else can happen: not when the read joins a load another started. What a
    * read that lends that load its services (a query's `define`) ends or waits for. */
   readonly onLoad?: ((load: LentLoad) => void) | undefined
-  /** Observation at the point this reader joins an existing producer. */
+  /** Observe an existing producer when joining it. Only its creator gets `onLoad`.
+   * @since 0.3.0
+   */
   readonly onJoin?: (load: LentLoad) => Effect.Effect<void>
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
@@ -201,8 +205,9 @@ export interface ReadOptions extends ReadTiming {
 /** The keys made old together. The router reloads the visible keys in either
  * kind of batch. An explicit expiry also forces HTTP revalidation. */
 export const ExpiryBatch = /*#__PURE__*/ Schema.Struct({
+  /** Whether expiry was explicit or followed a dependency. */
   cause: /*#__PURE__*/ Schema.Literals(["explicit", "dependency"]),
-  // Explicit invalidation also carries tags and query families with no entry.
+  /** Affected keys. An explicit expiry can include tags and query families with no current entry. */
   keys: /*#__PURE__*/ Schema.Array(Schema.String),
 })
 export type ExpiryBatch = typeof ExpiryBatch.Type

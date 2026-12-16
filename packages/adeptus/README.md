@@ -14,7 +14,7 @@ npm run dev
 For an existing Vite 8 project, install the framework and Effect. `@adeptus/ui` (headless controls) and `@adeptus/devtools` (the inspector and its MCP endpoint, with `@adeptus/ui` as a peer) are optional. Install the Adeptus packages at the same exact version.
 
 ```sh
-npm install @adeptus/core effect@^4.2
+npm install @adeptus/core effect@~4.2.0
 npm install -D @adeptus/devtools @adeptus/ui
 ```
 

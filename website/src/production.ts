@@ -595,6 +595,48 @@ it.effect("keeps the list until the notes arrive", () =>
 )`,
       },
       {
+        id: "interrupt-navigation",
+        subsection: true,
+        title: "Interrupt a pending navigation",
+        body: "This is the race from the [homepage demo](/#navigation-demo). The first `Deferred` signals that page B has started loading. The second holds its response until C has opened. Now you can check both the screen and the Back destination without guessing how long to wait.",
+        file: "test/history.test.ts",
+        code: `import { Deferred, Effect, Fiber, Option, Schema } from "effect"
+import { expect, it } from "@effect/vitest"
+import { Testing } from "@adeptus/core/testing"
+import { App, Page } from "@adeptus/core/web"
+
+it.effect("keeps B out of history when C interrupts it", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const page = Page.define({
+      path: "/:slug",
+      params: { slug: Schema.String },
+      load: ({ params }) => Effect.gen(function* () {
+        if (params.slug === "b") {
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(release)
+        }
+        return params.slug
+      }),
+      view: (page, { el }) => el("h1", {}, page.data),
+    })
+    const app = App.define({ pages: [page] })
+    const router = yield* Testing.router(app, { url: "/a" })
+    const pending = yield* Effect.forkChild(Effect.flip(router.navigate("/b")))
+    yield* Deferred.await(started)
+    expect((yield* router.state).screen.href).toBe("/a")
+
+    yield* router.navigate("/c")
+    yield* Deferred.succeed(release, undefined)
+    expect((yield* Fiber.join(pending))._tag).toBe("NavigationAborted")
+    expect((yield* router.state).screen.href).toBe("/c")
+    const previous = yield* router.urlAt(-1)
+    expect(Option.map(previous, url => url.pathname)).toEqual(Option.some("/a"))
+  }),
+)`,
+      },
+      {
         id: "test-server-entry",
         subsection: true,
         title: "Test server rendering and actions in process",

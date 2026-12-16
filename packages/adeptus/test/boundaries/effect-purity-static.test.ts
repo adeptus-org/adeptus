@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest"
 import { filesIn, src } from "../support/boundaries"
 
 /** What steps outside Effect. */
-type Impurity = "console" | "Date.now" | "new Date()" | "Math.random" | "timer" | "Effect.run"
+type Impurity = "console" | "Date.now" | "new Date()" | "performance.now" | "Math.random" | "timer" | "Effect.run"
 
 const timers = new Set(["setTimeout", "setInterval", "queueMicrotask"])
 
@@ -25,6 +25,7 @@ const impuritiesIn = (file: string): ReadonlySet<Impurity> => {
           ? `${node.object.name}.${node.property.name}`
           : ""
       if (said.startsWith("console.")) found.add("console")
+      if (said === "performance.now") found.add("performance.now")
       if (said === "Date.now") found.add("Date.now")
       if (said === "Math.random") found.add("Math.random")
       if (said.startsWith("Effect.run")) found.add("Effect.run")
@@ -48,6 +49,8 @@ interface Edge {
 
 /** The runtime's edges, what each may do outside Effect, and why. */
 const edgeList: ReadonlyArray<readonly [string, Edge]> = [
+  // The inline transport timestamps frames before the Effect runtime exists.
+  ["web/DocumentHydration.ts", { may: ["performance.now"], why: "translate the browser transport timestamp" }],
   // The Node server: its shutdown deadline is Node's own timer, and an error with no
   // response left to carry it goes to the process's stderr.
   ["node/index.ts", { may: ["timer", "console"], why: "Node server entry" }],
@@ -99,4 +102,14 @@ describe("the package's code", () => {
     )
     expect(needless).toEqual([])
   })
+})
+
+it("uses Effect for DevTools identifiers and wall time", () => {
+  const devtools = join(src, "../../adeptus-devtools/src")
+  const outside = filesIn(devtools).flatMap((file) =>
+    [...impuritiesIn(file)]
+      .filter((name) => name === "Math.random" || name === "Date.now" || name === "new Date()")
+      .map((name) => `${relative(devtools, file)}: ${name}`),
+  )
+  expect(outside).toEqual([])
 })

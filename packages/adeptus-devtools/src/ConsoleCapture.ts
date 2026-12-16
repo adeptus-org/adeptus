@@ -25,7 +25,8 @@ type Level = ConsoleEntry["level"]
  * which still reach the console as before. Returns what uninstalls it.
  */
 export const capture = (view: Window, console: Console, report: (entry: ConsoleEntry) => void): (() => void) => {
-  const now = () => view.performance?.now() ?? Date.now()
+  // Console entries use the page timeline, relative to the start of this document.
+  const now = () => view.performance.now()
   // Reporting can itself log: Vite's client logs a message it cannot send yet. What
   // is logged while reporting is not reported, or each report would cause another.
   // This covers what is logged before `report` returns; Vite logs a send that failed

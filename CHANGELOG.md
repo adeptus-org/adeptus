@@ -18,18 +18,31 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- `Journal.LoadJoined` reports a reader joining a compatible load in progress. Update exhaustive event handlers to handle it. `CacheHit` now means a retained answer.
+- The API reference includes descriptions of journal fields. Documentation checks now compile standalone examples and verify namespace members in sites built from npm archives.
+
 ### Changed
 
 - **Breaking:** In `Page.define`, `App.layout` and `Route.define`, replace `load: read, dataSchema: A, errorSchema: E` with `load: { run: read, success: A, error: E }`. Move `key`, `tags`, `staleTime` and `freshness` into `load` too. Use `load: read` for a client loader without options. For `ssr: true`, cover every typed failure except redirects with `load.error` or handle it inside `run`.
 - `ssr: false` on a page or layout defers the matched branch to the browser, including queries. Queries render by default. Effect loaders require explicit `ssr: true` and `load.success`.
 - Saving an action without `invalidates` revalidates the queries used to build the screen, including nested `.get()` calls. An explicit list targets only those entries and their dependents. `[]` skips additional invalidation. Optimistic changes always reconcile their own key.
+- **Breaking for adapter authors:** `Loads.LoadSession` now requires `acquire` to join compatible work or register a producer before starting a read. Use the framework's load session to manage replacement. The optional `onJoin` callback observes joins separately from `onLoad`. A load's `execution` stays stable across replacement fibers.
 - Independent writes no longer prepare unrelated query arguments. A loader result outside its declared schema is a contract defect in both SSR and client navigation.
+
+### Removed
+
+- **Breaking for adapter authors:** `Loads.BeforeRefresh` is no longer exported from `@adeptus/core/advanced`. Remove any explicit provision of this context reference. The store tracks which reads predate a write.
 
 ### Fixed
 
+- Library builds preserve native ES module namespaces. Apps using just `Page.define` or `Query.client` can now drop unused methods when bundling.
+- Router, server and DevTools timings use the Effect clock so simulated time works consistently in tests.
 - `Cache.none` now tracks invalidations across retries, including parent keys such as `list` for `list#summary`. All cache backends return direct matches from `expire` and notify subscribers of affected dependents.
 - A save prepares resource arguments once per mounted level, even when a newer save replaces the load in flight. An independent `Store.set` during the save can still reuse fresh resources.
-- DevTools reports a shared in-flight load as `LoadJoined` and reserves `CacheHit` for retained answers.
 - Concurrent reads share compatible work across routers. A failed query can be retried through a composed loader. With `Cache.none`, sequential reads fetch again even during a save.
 - History restores persisted resources only when their keys match the current arguments, including on pages without a persisted loader value.
 
@@ -192,7 +205,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/adeptus-org/adeptus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/adeptus-org/adeptus/compare/v0.1.1...v0.1.2

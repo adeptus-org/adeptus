@@ -1,4 +1,5 @@
 import { Boolean as Bool, Clock, Deferred, Effect, Match, Option, Ref } from "effect"
+import { elapsedMillis } from "../../effect/Elapsed"
 import type { DataKey } from "../../Ids"
 import type { LateEntryOutcome, LateEntrySettled } from "../../journal/Event"
 import { allowsNoStore, sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
@@ -70,7 +71,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
   onSettled,
 }: Options): Effect.fn.Return<Reservation> {
   const version = yield* store.version(key)
-  const start = yield* Clock.currentTimeMillis
+  const start = yield* Clock.monotonicTimeNanos
   const inputs = Inputs.make(key, query)
   const arrived = yield* Deferred.make<Option.Option<Received>>()
   // A frame and the readers excluded by its contract can independently need
@@ -87,8 +88,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
         onTrue: () =>
           Effect.gen(function* () {
             yield* Effect.when(Effect.sync(release), Effect.succeed(Option.isNone(answer)))
-            const now = yield* Clock.currentTimeMillis
-            yield* onSettled({ key, query, outcome, ...details, millis: Math.max(0, now - start) })
+            const now = yield* Clock.monotonicTimeNanos
+            yield* onSettled({ key, query, outcome, ...details, millis: elapsedMillis(start, now) })
           }),
       }),
     )

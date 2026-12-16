@@ -492,6 +492,29 @@ export const agents: Article = {
       },
     },
     {
+      id: "weather-trace",
+      title: "Trace a slow page with your agent",
+      body: "Use the [Weather example](/docs/examples#weather) to reproduce the investigation on the homepage. Start its dev server, connect your agent to the MCP URL it prints and open `/city/zurich` in a dedicated tab. Give your agent this prompt.",
+      code: `Use the Adeptus MCP in the Weather tab. Add a 1,200 ms delay to
+weather-city, then navigate to /city/madrid. Which operation held
+up the page? How much of its time came from the delay? Show me
+the evidence and clear the rule even if the navigation fails.`,
+      file: "Agent prompt",
+    },
+    {
+      id: "read-weather-trace",
+      title: "Check the diagnosis",
+      subsection: true,
+      body: "The slowest loader tells you where the time went. The journal tells you how much of it came from the rule. Here’s how to check the agent’s answer against the two runs on the homepage.",
+      list: [
+        'Use `list_tabs` to select the Weather tab. Pass its `tabId` on each call. Call `set_chaos_rule` with `{ match: "weather-city", delayMillis: 1200 }` and call `navigate` with `{ href: "/city/madrid" }`.',
+        "Read `get_bottleneck` after the navigation commits. In the recorded run, the trip took 1,260 ms. The `weather-city` loader accounted for 1,218.7 ms. That tells you where to look.",
+        "Find the matching `LoaderEnded` event in `get_trace` for that navigation. Its `simulatedMillis` was 1,200.3. The loader succeeded and spent almost all of its time waiting on the test rule.",
+        "Call `clear_chaos_rules` in the dedicated tab. Open a fresh tab at `/city/zurich`, select its new ID and repeat the navigation without the delay. A fresh tab avoids reusing Madrid’s in-memory data.",
+      ],
+      note: "The second run took 90 ms. Both recordings used Weather’s fallback data with the external provider offline. Your timings will vary. Check that the simulated wait is gone and the screen is `Ready`.",
+    },
+    {
       id: "tools",
       title: "The tools",
       body: "Every tool takes an optional `tabId` from `list_tabs`; with one tab connected, it is picked automatically.",
@@ -540,7 +563,7 @@ export const agents: Article = {
         "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",
         'For a slow page, `get_trace` with `view: "summary"`, then `get_bottleneck` and `get_chain`.',
         "For pending and error screens, `set_chaos_rule` on the route, navigate, then `clear_chaos_rules` and `release_all_held`.",
-        "`export_vitest` saves the session as a test under `test/`: run it before and after the fix.",
+        "Save the file returned by `export_vitest` under `test/` and run it before and after the fix.",
       ],
       body: "The `adeptus-verify` skill walks an agent through the same steps.",
     },
@@ -567,7 +590,7 @@ export const performance: Article = {
     {
       id: "baseline",
       title: "The baseline cost",
-      body: "A new two-page `app` project builds to about 434 KB of client JavaScript, 150 KB gzipped. This includes Effect, the router, the renderer, the DOM outlet, caching and navigation. The browser downloads that runtime once. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
+      body: "A new two-page `app` project builds to about 433 KB of client JavaScript, 150 KB gzipped. This includes Effect, the router, the renderer, the DOM outlet, caching and navigation. The browser downloads that runtime once. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
     },
     {
       id: "split",
@@ -724,11 +747,39 @@ export const versioning: Article = {
   group: "Reference",
   sections: [
     {
+      id: "upgrade-0-3",
+      title: "Upgrade from 0.2 to 0.3",
+      body: "Install the Adeptus packages you use at the same exact version. In `Page.define`, `App.layout` and `Route.define`, move the loader function into `load.run`. Rename `dataSchema` to `load.success` and `errorSchema` to `load.error`. Move `key`, `tags`, `staleTime` and `freshness` inside `load`. Keep `ssr`, `persist` and `commit` on the page or layout.",
+      file: "src/trail.ts",
+      code: `import { Effect, Schema } from "effect"
+import { Page } from "@adeptus/core/web"
+
+export const trail = Page.define({
+  path: "/trails/:name",
+  params: { name: Schema.String },
+  ssr: true,
+  load: {
+    run: ({ params }) => Effect.succeed("Notes for " + params.name),
+    success: Schema.String,
+    staleTime: "30 seconds",
+  },
+  head: (page) => ({ title: page.data }),
+  view: (page, { el }) => el("h1", {}, page.data),
+})`,
+      list: [
+        "Keep `load: read` for a client loader without options. With `ssr: true`, provide `load.success` and cover every typed failure except redirects with `load.error` or handle it in `run`. Only encode fields the browser may see.",
+        "A `query` uses its own schemas and renders on the server by default. Setting `ssr: false` on a layout or page defers the whole matched branch to the browser.",
+        "After a save, omitting `invalidates` revalidates the screen and nested query reads. Return specific targets to refresh them and their dependents, or return `[]` to skip additional invalidation. Optimistic updates still reconcile their own key.",
+        "`Cache.none` shares compatible work in flight and retains no answers. An explicit `persist: true` can still save eligible snapshots for history restoration. A `no-store` response rules out both forms of reuse.",
+        "In DevTools, `LoadJoined` identifies a reader that joined ongoing work. `CacheHit` identifies a retained answer. Update exhaustive journal event handlers to cover `LoadJoined`.",
+      ],
+    },
+    {
       id: "policy",
       title: "Before 1.0",
       list: [
-        "A minor release (`0.2.0`) can change or remove public APIs. Its changelog entry lists each breaking change with the code to update.",
-        "A patch release (`0.2.1`) only fixes bugs, improves documentation or adds APIs.",
+        "A minor release (`0.3.0`) can change or remove public APIs. Its changelog entry lists each breaking change with the code to update.",
+        "A patch release (`0.3.1`) only fixes bugs, improves documentation or adds APIs.",
         "`@adeptus/core`, `@adeptus/ui`, `@adeptus/devtools` and `create-adeptus` are released together with the same version. Install them at the same exact version: each requires its siblings at that version.",
         "Effect is a peer dependency on the 4.2 line (`~4.2.0`). Changing the supported line requires a minor release.",
         "`@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.",

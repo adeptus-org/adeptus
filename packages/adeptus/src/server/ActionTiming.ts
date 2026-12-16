@@ -1,4 +1,5 @@
 import { Array as Arr, Clock, Effect, Option, Schema, Tracer } from "effect"
+import { recordedMillis } from "../core/effect/Elapsed"
 import { header, limit, Phase, stages, timingFrom, type ServerTiming } from "../core/journal/ActionTiming"
 
 const prefix = "Adeptus.stage."
@@ -13,15 +14,13 @@ export const stage = <A, E, R>(phase: Phase, effect: Effect.Effect<A, E, R>): Ef
 
 /** An optional nested operation of an action. Only its category and elapsed time can leave the request.
  *
- * @since 0.1.0
+ * @since 0.1.1
  * @category Actions
  */
 export const measure = <A, E, R>(
   phase: "database" | "service" | "external",
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => stage(phase, effect)
-
-const round = (nanos: bigint) => Math.round(Number(nanos) / 1000) / 1000
 
 type Slot = ServerTiming["phases"][number]
 
@@ -30,7 +29,7 @@ class TimedSpan implements Tracer.Span {
   readonly _tag = "Span"
   constructor(
     private readonly span: Tracer.Span,
-    private readonly ended: (endTime: bigint) => void,
+    private readonly ended: () => void,
   ) {}
   get name() {
     return this.span.name
@@ -63,7 +62,7 @@ class TimedSpan implements Tracer.Span {
     return this.span.kind
   }
   end(endTime: bigint, exit: Parameters<Tracer.Span["end"]>[1]) {
-    this.ended(endTime)
+    this.ended()
     this.span.end(endTime, exit)
   }
   attribute(key: string, value: unknown) {
@@ -83,45 +82,46 @@ class TimedSpan implements Tracer.Span {
  * whose spans are those it would have had. Only categories and durations, at most
  * `limit` of them, room kept for the built-in stages.
  */
-export const timed = <E, R>(respond: Effect.Effect<Response, E, R>) =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock
-    const inner = yield* Effect.tracer
-    const start = clock.currentTimeNanosUnsafe()
-    // Reserved in start order: parallel operations may end in another.
-    const slots: Array<Option.Option<Slot>> = []
-    const reserved: Array<Phase> = []
-    const tracer = Tracer.make({
-      span(options) {
-        const span = inner.span(options)
-        const phase = Option.filter(phaseOf(options.name), isPhase)
-        if (Option.isNone(phase) || slots.length >= limit) return span
-        const builtIn = (one: Phase) => stages.some((stage) => stage === one)
-        if (!builtIn(phase.value) && reserved.filter((one) => !builtIn(one)).length >= limit - stages.length)
-          return span
-        reserved.push(phase.value)
-        const index = slots.push(Option.none()) - 1
-        return new TimedSpan(span, (endTime) => {
-          slots[index] = Option.some({
-            phase: phase.value,
-            startMs: round(options.startTime - start),
-            durationMs: round(endTime - options.startTime),
-          })
+export const timed = /*#__PURE__*/ Effect.fnUntraced(function* <E, R>(respond: Effect.Effect<Response, E, R>) {
+  const clock = yield* Clock.Clock
+  const inner = yield* Effect.tracer
+  const start = clock.monotonicTimeNanosUnsafe()
+  // Reserved in start order: parallel operations may end in another.
+  const slots: Array<Option.Option<Slot>> = []
+  const reserved: Array<Phase> = []
+  const tracer = Tracer.make({
+    span(options) {
+      const span = inner.span(options)
+      const phase = Option.filter(phaseOf(options.name), isPhase)
+      if (Option.isNone(phase) || slots.length >= limit) return span
+      const builtIn = (one: Phase) => stages.some((stage) => stage === one)
+      if (!builtIn(phase.value) && reserved.filter((one) => !builtIn(one)).length >= limit - stages.length) return span
+      reserved.push(phase.value)
+      const index = slots.push(Option.none()) - 1
+      // Trace timestamps are absolute. Stage offsets and durations share
+      // the request's monotonic clock even when the system time changes.
+      const began = clock.monotonicTimeNanosUnsafe()
+      return new TimedSpan(span, () => {
+        slots[index] = Option.some({
+          phase: phase.value,
+          startMs: recordedMillis(start, began, 3),
+          durationMs: recordedMillis(began, clock.monotonicTimeNanosUnsafe(), 3),
         })
-      },
-      context: inner.context,
-    })
-    const response = yield* Effect.withTracer(respond, tracer)
-    const value = JSON.stringify({
-      totalMs: round(clock.currentTimeNanosUnsafe() - start),
-      phases: Arr.getSomes(slots),
-    })
-    if (timingFrom(value) !== undefined) {
-      response.headers.set("cache-control", "private, no-store")
-      response.headers.set(header, value)
-    }
-    return response
+      })
+    },
+    context: inner.context,
   })
+  const response = yield* Effect.withTracer(respond, tracer)
+  const value = JSON.stringify({
+    totalMs: recordedMillis(start, clock.monotonicTimeNanosUnsafe(), 3),
+    phases: Arr.getSomes(slots),
+  })
+  if (timingFrom(value) !== undefined) {
+    response.headers.set("cache-control", "private, no-store")
+    response.headers.set(header, value)
+  }
+  return response
+})
 
 /** Whether a request asks for its timings: a header the dev host keeps only on its own
  * loopback requests, read only by an entry built with `actionTimings`. */

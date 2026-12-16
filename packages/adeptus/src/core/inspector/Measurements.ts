@@ -1,4 +1,5 @@
 import { Boolean as Bool, Clock, Context, Effect, Option, Tracer } from "effect"
+import { recordedMillis } from "../effect/Elapsed"
 import { pageOf } from "../router/screen/Parts"
 import type { NavigationId } from "../Ids"
 import type { RouterPhase } from "../journal/Event"
@@ -18,13 +19,12 @@ const make = (journal: RouterJournal, clock: Clock.Clock): Timing => {
     Effect.withFiber((fiber) => {
       const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan))
       const record = (part: RouterPhase, from: bigint) => {
-        const elapsed = clock.monotonicTimeNanosUnsafe() - from
         journal.record({
           _tag: "RouterPhaseRecorded",
           phase: part,
           seq: 0,
           at: clock.currentTimeMillisUnsafe(),
-          millis: Math.max(0, Math.round(Number(elapsed) / 100_000) / 10),
+          millis: recordedMillis(from, clock.monotonicTimeNanosUnsafe()),
           fiberId: fiber.id,
           ...currentOperation(fiber),
           ...(span && { traceId: span.traceId, spanId: span.spanId }),

@@ -1,4 +1,5 @@
 import { Deferred, Effect, Fiber, Layer, Match, Option, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from "@effect/vitest"
 import { Journal, Query, Route, Router } from "../../src"
@@ -203,6 +204,32 @@ describe("query endpoints", () => {
         expect(yield* Detail.get(args)).toBe("3")
       }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory))
     },
+  )
+
+  it.effect("charges transport time and Age once even if the wall clock moves backwards", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(5000)
+      const sent = Promise.withResolvers<void>()
+      const response = Promise.withResolvers<Response>()
+      vi.stubGlobal("fetch", () => {
+        sent.resolve()
+        return response.promise
+      })
+      const store = yield* Store.Store
+      const args = { id: 7 }
+      const key = yield* Detail.keyOfEffect(args)
+      const request = yield* Effect.forkChild(Detail.get(args))
+      yield* Effect.promise(() => sent.promise)
+      yield* TestClock.adjust(250)
+      yield* TestClock.setTime(0)
+      response.resolve(
+        Response.json("ok", {
+          headers: { "x-router-lifetime": '{"freshFor":3000,"usableFor":4000}', age: "1" },
+        }),
+      )
+      expect(yield* Fiber.join(request)).toBe("ok")
+      expect(Option.getOrThrow(yield* lifetimeOf(store, key))).toEqual({ freshFor: 1750, usableFor: 2750 })
+    }).pipe(Effect.provide(Detail.toLayer(remote.fetch)), Effect.provide(layerMemory)),
   )
 
   it.effect("keeps the server's no-store bound through a wrapped respond and a parent query", () => {

@@ -1,4 +1,5 @@
-import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, Option, Ref } from "effect"
+import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, MutableRef, Option, Ref } from "effect"
+import { elapsedMillis } from "../effect/Elapsed"
 import type { Tracer } from "effect"
 import type { RouteId } from "../Ids"
 import type { Codec } from "../cache/CacheContract"
@@ -79,91 +80,83 @@ const attributesOf = (event: RouterEvent): Record<string, unknown> =>
       .map(([name, value]) => [`router.${name}`, value]),
   )
 
-const make = (journal: RouterJournal) =>
-  Effect.gen(function* () {
-    const seq = yield* Ref.make(0)
-    const links = yield* operations(journal.enabled)
-    const write = (body: EventBody) =>
-      Effect.gen(function* () {
-        const at = yield* Clock.currentTimeMillis
-        const nanos = yield* Clock.currentTimeNanos
-        const number = yield* Ref.updateAndGet(seq, (n) => n + 1)
-        const span = yield* Effect.option(Effect.currentSpan)
-        const ids = Option.match(span, {
-          onNone: () => ({}),
-          onSome: (span: Tracer.Span) => ({ traceId: span.traceId, spanId: span.spanId }),
-        })
-        const event: RouterEvent = { ...body, seq: number, at, ...ids, ...(yield* links.current) }
-        if (Option.isSome(span)) span.value.event(`router.${event._tag}`, nanos, attributesOf(event))
-        journal.record(event)
-      })
-    /** What a loader answered, as JSON: only kept, so only worked out, with a journal. */
-    const answered =
-      (codec: Option.Option<Codec>) =>
-      <A, E>(exit: Exit.Exit<A, E>) =>
-        Bool.match(journal.enabled, {
-          onFalse: () => ({}),
-          onTrue: () =>
-            Exit.match(exit, {
-              onSuccess: (value) =>
-                Option.match(Json.encode(codec, value), { onNone: () => ({}), onSome: (data) => ({ data }) }),
-              onFailure: (cause) => {
-                const summarized = summarizeCause(cause)
-                const errField = Option.match(
-                  Option.flatMap(Cause.findErrorOption(cause), (error) => Json.encode(Option.none(), error)),
-                  { onNone: () => ({}), onSome: (error) => ({ error }) },
-                )
-                return Bool.match(summarized.length > 0, {
-                  onTrue: () => ({ ...errField, cause: summarized }),
-                  onFalse: () => errField,
-                })
-              },
-            }),
-        })
-    return JournalWriter.of({
-      operations: links,
-      write,
-      last: () => Ref.getUnsafe(seq),
-      loader:
-        ({ route, key }, codec) =>
-        (run) =>
-          Effect.flatMap(
-            Effect.andThen(write({ _tag: "LoaderStarted", route, key }), Clock.currentTimeMillis),
-            (started) => {
-              let simulatedWaits: Array<SimulatedWait> | undefined
-              let details: ReadDetails = {}
-              const work = run({
-                wait: (wait) => {
-                  ;(simulatedWaits ??= []).push(wait)
-                },
-                report: (sample) =>
-                  Effect.sync(() => {
-                    details = sample
-                  }),
-              })
-              return work.pipe(
-                Effect.onExit((exit) =>
-                  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-                    write({
-                      _tag: "LoaderEnded",
-                      route,
-                      key,
-                      outcome: outcomeOf(exit),
-                      millis: now - started,
-                      ...(simulatedWaits && {
-                        simulatedWaits,
-                        simulatedMillis: simulatedWaits.reduce((total, wait) => total + wait.millis, 0),
-                      }),
-                      ...details,
-                      ...answered(codec)(exit),
-                    }),
-                  ),
-                ),
-              )
-            },
-          ),
+const make = Effect.fnUntraced(function* (journal: RouterJournal) {
+  const seq = yield* Ref.make(0)
+  const links = yield* operations(journal.enabled)
+  const write = Effect.fnUntraced(function* (body: EventBody) {
+    const at = yield* Clock.currentTimeMillis
+    const nanos = yield* Clock.currentTimeNanos
+    const number = yield* Ref.updateAndGet(seq, (n) => n + 1)
+    const span = yield* Effect.option(Effect.currentSpan)
+    const ids = Option.match(span, {
+      onNone: () => ({}),
+      onSome: (span: Tracer.Span) => ({ traceId: span.traceId, spanId: span.spanId }),
     })
+    const event: RouterEvent = { ...body, seq: number, at, ...ids, ...(yield* links.current) }
+    if (Option.isSome(span)) span.value.event(`router.${event._tag}`, nanos, attributesOf(event))
+    journal.record(event)
   })
+  /** What a loader answered, as JSON: only kept, so only worked out, with a journal. */
+  const answered =
+    (codec: Option.Option<Codec>) =>
+    <A, E>(exit: Exit.Exit<A, E>) =>
+      Bool.match(journal.enabled, {
+        onFalse: () => ({}),
+        onTrue: () =>
+          Exit.match(exit, {
+            onSuccess: (value) =>
+              Option.match(Json.encode(codec, value), { onNone: () => ({}), onSome: (data) => ({ data }) }),
+            onFailure: (cause) => {
+              const summarized = summarizeCause(cause)
+              const errField = Option.match(
+                Option.flatMap(Cause.findErrorOption(cause), (error) => Json.encode(Option.none(), error)),
+                { onNone: () => ({}), onSome: (error) => ({ error }) },
+              )
+              return Bool.match(summarized.length > 0, {
+                onTrue: () => ({ ...errField, cause: summarized }),
+                onFalse: () => errField,
+              })
+            },
+          }),
+      })
+  return JournalWriter.of({
+    operations: links,
+    write,
+    last: () => Ref.getUnsafe(seq),
+    loader:
+      ({ route, key }, codec) =>
+      (run) =>
+        Effect.gen(function* () {
+          yield* write({ _tag: "LoaderStarted", route, key })
+          const started = yield* Clock.monotonicTimeNanos
+          const waits = MutableRef.make<ReadonlyArray<SimulatedWait>>([])
+          const details = yield* Ref.make<ReadDetails>({})
+          const work = run({
+            wait: (wait) => MutableRef.update(waits, (prior) => [...prior, wait]),
+            report: (sample) => Ref.set(details, sample),
+          })
+          return yield* Effect.onExit(work, (exit) =>
+            Effect.gen(function* () {
+              const millis = elapsedMillis(started, yield* Clock.monotonicTimeNanos)
+              const simulatedWaits = MutableRef.get(waits)
+              yield* write({
+                _tag: "LoaderEnded",
+                route,
+                key,
+                outcome: outcomeOf(exit),
+                millis,
+                ...(simulatedWaits.length > 0 && {
+                  simulatedWaits,
+                  simulatedMillis: simulatedWaits.reduce((total, wait) => total + wait.millis, 0),
+                }),
+                ...(yield* Ref.get(details)),
+                ...answered(codec)(exit),
+              })
+            }),
+          )
+        }),
+  })
+})
 
 export const piece = /*#__PURE__*/ Wiring.piece(
   JournalWriter,

@@ -48,7 +48,7 @@ export const fromHttpApi = /*#__PURE__*/ Effect.fnUntraced(function* <A, E, R>(
   ctx: Fetch,
   call: Effect.Effect<readonly [A, HttpClientResponse.HttpClientResponse], E, R>,
 ) {
-  const started = yield* Clock.currentTimeNanos
+  const started = yield* Clock.monotonicTimeNanos
   const [data, response] = yield* withFetchOptions(ctx, call)
   const headers = new Headers(response.headers)
   yield* Bool.match(headers.has(lifetimeHeader), {

@@ -132,7 +132,7 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
         code: `npm install @adeptus/ui`,
         callout: {
           kind: "warning",
-          body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25 in 0.2.0). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
+          body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
         },
       },
       {
@@ -393,7 +393,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
         id: "timeline",
         subsection: true,
         title: "Trace a slow navigation",
-        body: "Open **Timeline**, click a link, select any event, and hit **Isolate chain** to filter down to the exact sequence of operations triggered by that click. You can compare when the URL committed against when the DOM actually updated, and spot streamed resources arriving later.\n\nCheck where each read came from before assuming it hit the network: a fetcher event measures your query code, which may still have been served from the browser's HTTP cache. **Hide** filters the current view; **Mute** excludes future matches from both the panel and exported traces.",
+        body: "Open **Timeline**, click a link, select any event, and hit **Isolate chain** to filter down to the exact sequence of operations triggered by that click. You can compare when the URL committed against when the DOM actually updated, and spot streamed resources arriving later.\n\nIn the [journal](/api/core/journal-events), `LoadJoined` means a reader joined work in progress. Follow its parent operations to find the producer when both used the same journal. `CacheHit` means a retained answer was available. Even when a query runs, the browser's HTTP cache can still serve its request. **Hide** filters the current view; **Mute** excludes future matches from both the panel and exported traces.",
       },
       {
         id: "bridge-check",

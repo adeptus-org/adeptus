@@ -1,4 +1,5 @@
 import { Clock, Effect, Layer, MutableRef, Option } from "effect"
+import { elapsedMillis } from "../effect/Elapsed"
 import type { Scope } from "effect"
 import { RecordedAnswers } from "./Answers"
 import { answersOf, inputsOf } from "./Recording"
@@ -51,11 +52,11 @@ export interface Driven {
 export const drive = (recording: Recording, router: Driven, settle = 1_000): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function* () {
     const origin = recording.events[0]?.at ?? 0
-    const started = yield* Clock.currentTimeMillis
+    const started = yield* Clock.monotonicTimeNanos
     const send = (input: Input) =>
       Effect.andThen(
-        Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          Effect.sleep(Math.max(0, input.at - origin - (now - started))),
+        Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
+          Effect.sleep(Math.max(0, input.at - origin - elapsedMillis(started, now))),
         ),
         Effect.ignore(
           input._tag === "Navigate"

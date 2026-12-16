@@ -74,7 +74,7 @@ export const Switch = {
    * when its first part mounts and stops once none is mounted. The Effects its callbacks
    * return run with the services of the page that draws it.
    *
-   * @since 0.2.0
+   * @since 0.1.0
    * @category Controls
    */
   local: (options: PrimitiveInit<SwitchOptions> & { readonly checked: boolean }) =>

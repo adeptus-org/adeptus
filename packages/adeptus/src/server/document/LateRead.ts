@@ -1,4 +1,4 @@
-import { Cause, Clock, Effect, Exit, Match, Option } from "effect"
+import { Cause, Duration, Effect, Exit, Match, Option } from "effect"
 import { inputsOfRead } from "../../core/cache/CacheContract"
 import type { LoadError } from "../../core/errors"
 import type { OmissionReason } from "../../core/journal/Event"
@@ -41,9 +41,8 @@ export const prepareLate = /*#__PURE__*/ Effect.fnUntraced(function* (
   disclosed: ReadonlySet<string>,
 ) {
   const { key, query } = pending
-  const start = yield* Clock.monotonicTimeNanos
-  const read = yield* Effect.exit(pending.read)
-  const serverMillis = pending.elapsed() ?? Number(((yield* Clock.monotonicTimeNanos) - start) / 1_000_000n)
+  const [duration, read] = yield* Effect.timed(Effect.exit(pending.read))
+  const serverMillis = pending.elapsed() ?? Math.trunc(Duration.toMillis(duration))
   const spent = { key, query: query.source.definition.name, lifetime: SPENT }
   const omitted = (reason: typeof OmissionReason.Type): LateAnswer => ({
     entry: () => ({ ...spent, result: { _tag: "Omitted", reason } }),

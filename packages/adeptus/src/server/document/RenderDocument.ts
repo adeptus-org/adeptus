@@ -11,6 +11,7 @@ import {
   Option,
   Scope,
 } from "effect"
+import { elapsedMillis } from "../../core/effect/Elapsed"
 import type { DataKey, MatchId, RouteId, ScreenId } from "../../core/Ids"
 import { CurrentTree, hrefIn, addressChain, prepareAddress, rootsOf, openRequestBranch } from "../../core/route/Route"
 import type {
@@ -400,7 +401,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           started.set(key, { asked, fiber: answer })
           const start = clock.monotonicTimeNanosUnsafe()
           answer.addObserver(() => {
-            durations.set(key, Number((clock.monotonicTimeNanosUnsafe() - start) / 1_000_000n))
+            durations.set(key, Math.trunc(elapsedMillis(start, clock.monotonicTimeNanosUnsafe())))
           })
         },
         onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),

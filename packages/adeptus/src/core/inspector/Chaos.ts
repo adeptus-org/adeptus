@@ -1,4 +1,5 @@
 import { Clock, Context, Deferred, Effect, Layer, Ref, Schema } from "effect"
+import { elapsedMillis } from "../effect/Elapsed"
 import type { SimulatedWait } from "../journal/Event"
 
 /** What a chaos rule intercepts: a route's loader or an action's run.
@@ -179,11 +180,11 @@ export const make: Effect.Effect<ChaosController> = /*#__PURE__*/ Effect.gen(fun
         const wait = (ruleId: string, kind: SimulatedWait["kind"], pause: Effect.Effect<void>) =>
           onWait === undefined
             ? pause
-            : Effect.flatMap(Clock.currentTimeMillis, (start) =>
+            : Effect.flatMap(Clock.monotonicTimeNanos, (start) =>
                 Effect.ensuring(
                   pause,
-                  Effect.map(Clock.currentTimeMillis, (end) =>
-                    onWait({ ruleId, kind, millis: Math.max(0, end - start) }),
+                  Effect.map(Clock.monotonicTimeNanos, (end) =>
+                    onWait({ ruleId, kind, millis: elapsedMillis(start, end) }),
                   ),
                 ),
               )

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Clock, Context, Deferred, Effect, Layer, Schema, Result } from "effect"
+import { Clock, Context, Deferred, Effect, Layer, MutableRef, Schema, Result } from "effect"
 import { expect, it } from "@effect/vitest"
 import { Journal, MatchId, Query, Route, ScreenId, Session } from "../../src"
 import { Store } from "../../src/advanced"
@@ -193,6 +193,30 @@ it.effect("keeps simultaneous changes private and compares each outlet against i
       "data · search · resource air: Loading → Ready · resource extended: Loading → Ready",
     ])
     expect(JSON.stringify(events)).not.toContain("private")
+  }),
+)
+
+it.effect("measures synchronous DOM work with the injected monotonic clock to a tenth of a millisecond", () =>
+  Effect.gen(function* () {
+    const events: Array<Draw> = []
+    const time = MutableRef.make(0n)
+    const nanos = () => MutableRef.get(time)
+    const base = yield* Clock.Clock
+    const clock = Clock.Clock.of({
+      currentTimeMillis: base.currentTimeMillis,
+      currentTimeMillisUnsafe: () => base.currentTimeMillisUnsafe(),
+      currentTimeNanos: base.currentTimeNanos,
+      currentTimeNanosUnsafe: () => base.currentTimeNanosUnsafe(),
+      sleep: (duration) => base.sleep(duration),
+      monotonicTimeNanosUnsafe: nanos,
+      monotonicTimeNanos: Effect.sync(nanos),
+    })
+    const record = recording(document.createElement("main"), collectDraws(events), clock)
+    record(initial, () => {
+      MutableRef.set(time, 12_345_678n)
+      return Result.succeed("mount" as const)
+    })
+    expect(events).toMatchObject([{ at: 0, millis: 12.3 }])
   }),
 )
 

@@ -33,7 +33,9 @@ export interface Landing {
   /** Exact local provenance captured by a composed query, including indirect
    * inputs. A one-shot adapter can return it as the landed answer's `inputs`. */
   readonly inputs?: ReadonlyArray<string> | undefined
-  /** Keys and tags observed through a recovered failure, without a value revision. */
+  /** Keys and tags observed through a recovered failure, without a value revision.
+   * @since 0.3.0
+   */
   readonly recovered?: ReadonlyArray<string> | undefined
   readonly said: Option.Option<Freshness>
 }
@@ -45,7 +47,9 @@ export interface Landing {
  * @category Cache
  */
 export interface CacheSession {
-  /** Synchronous local admission check after a reader suspended preparing its view. */
+  /** Synchronous local admission check after a reader suspended preparing its view.
+   * @since 0.3.0
+   */
   readonly isCurrent?: (key: string, version: string) => boolean
   /** What the cache answers without loading, after claiming the reader's contract.
    * `loading`: whether a load of the key is in flight. */

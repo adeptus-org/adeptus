@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Effect, Option, Schema } from "effect"
+import { Boolean as Bool, Clock, Duration, Effect, Option, Schema } from "effect"
 import { JournalWriter } from "../../journal/Writer"
 import type { InitialDatum } from "../../ServerPayload"
 import type { StoreShape } from "../../store/Store"
@@ -69,13 +69,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (store: StoreShape
     )
     const usable = () => current() && remainingAt(entry.lifetime, at, now()).usableFor !== 0
     const unchanged = Effect.filterOrFail(store.version(key), (latest) => latest === version && usable())
-    const answer = yield* decoded(Schema.toCodecJson(codec), raw)
+    const [duration, answer] = yield* Effect.timed(decoded(Schema.toCodecJson(codec), raw))
     if (Option.isSome(journal)) {
       yield* journal.value.write({
         _tag: "RenderPhaseRecorded",
         phase: "decode",
         label: key,
-        millis: Math.max(0, now() - start),
+        millis: Duration.toMillis(duration),
       })
     }
     const value = yield* Effect.fromOption(answer)

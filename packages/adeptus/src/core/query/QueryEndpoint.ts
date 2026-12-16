@@ -166,7 +166,7 @@ export function endpoint<Args, A, E, Acquire, Run>(
     const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
     const url = path + "?" + new URLSearchParams({ args: encoded })
     const send = FetchStatus.observe(yield* Effect.context<never>(), fetch)
-    const started = yield* Clock.currentTimeNanos
+    const started = yield* Clock.monotonicTimeNanos
     const { response, body } = yield* Effect.tryPromise({
       try: async (signal) => {
         const response = await send(url, {

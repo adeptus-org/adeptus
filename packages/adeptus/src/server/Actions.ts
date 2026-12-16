@@ -732,7 +732,7 @@ function writer(api: GroupApi, handlers: Writers<FormPage, unknown>, name: strin
  * })
  * ```
  *
- * @since 0.1.0
+ * @since 0.1.1
  * @category Actions
  */
 export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, unknown>>(
@@ -773,7 +773,7 @@ function keyFor(page: FormPage) {
 /** Register `bindings` once. Supply the page's writers with `Layer.succeed(Key, ...)`
  * or build them from per-request services in `Layer.effect`.
  *
- * @since 0.1.0
+ * @since 0.1.1
  * @category Actions
  */
 export function service<P extends FormPage>(

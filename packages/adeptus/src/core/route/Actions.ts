@@ -124,6 +124,9 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     readonly url: URL
     readonly intent: string
   }) => Effect.Effect<A, E, R>
+  /** Omit to revalidate the screen and its nested reads after success.
+   * Return targets to expire them and their dependents, or [] to skip
+   * additional invalidation. Optimistic updates reconcile their own key. */
   readonly invalidates?:
     | ((context: {
         readonly input: I

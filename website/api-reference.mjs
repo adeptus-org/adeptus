@@ -14,8 +14,9 @@
 //
 // In the repository, `npm run docs:api` and `npm run check:api` run it. It reads
 // `dist/*.d.ts`: build the packages first (`npm run build:framework`).
+import { execFileSync } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -40,6 +41,12 @@ const packages = [
 
 /** A declaration's longest text kept on a page; longer ones end with a marker. */
 const MAX_DECLARATION = 2500
+
+// TypeScript canonicalizes paths on case-insensitive file systems. Compare
+// against the actual install roots for both workspace links and npm archives.
+const canonical = (path) => String(path).replaceAll("\\", "/").toLowerCase()
+const distRoots = packages.map(({ dir }) => canonical(join(dir, "dist")) + "/")
+
 /** How deep namespaces are walked: `Query`, then `Query.define`. */
 const MAX_DEPTH = 2
 
@@ -174,7 +181,7 @@ function makeReader(checker, files) {
     const reexported =
       symbol.flags & SymbolFlags.ValueModule &&
       !(symbol.flags & SymbolFlags.Variable) &&
-      /_d_exports$/.test(symbol.name)
+      symbol.name.endsWith("_d_exports")
     if (own.doc || !reexported || !handle) return own
     const lines = moduleComment(textOf(String(handle.path))).split("\n")
     const start = lines.findIndex((line) => line.startsWith("@"))
@@ -189,7 +196,7 @@ function makeReader(checker, files) {
   }
   const target = (symbol) => (symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)
   const ours = (symbol) =>
-    symbol?.declarations.some((handle) => /\/packages\/adeptus[^/]*\/dist\//.test(String(handle.path))) ?? false
+    symbol?.declarations.some((handle) => distRoots.some((dir) => canonical(handle.path).startsWith(dir))) ?? false
 
   /** An object written as a namespace (`export const Route = { define, tree }`): its
    * members' documentation is the documentation of what each one holds. */
@@ -346,7 +353,7 @@ function journalEvents(checker, reader, moduleSymbol) {
     const symbol = reader.target(exported)
     if (!(symbol.flags & SymbolFlags.Variable)) continue
     const declaration = reader.declarationOf(symbol)
-    if (!/TaggedStruct<"/.test(declaration)) continue
+    if (!declaration.includes(`TaggedStruct<"${exported.name}",`)) continue
     const type = checker.getTypeOfSymbol(symbol)
     const fields = type && checker.getPropertyOfType(type, "fields")
     const fieldsType = fields && checker.getTypeOfSymbol(fields)
@@ -399,6 +406,38 @@ function gaps(pkg, module, symbols) {
   return found
 }
 
+/** Each example must stand on its own when copied from the reference. */
+async function checkExamples(modules) {
+  const examples = new Map()
+  const collect = (prefix, symbols) => {
+    for (const symbol of symbols) {
+      if (symbol.internal) continue
+      for (const [index, code] of (symbol.examples ?? []).entries()) {
+        examples.set(code, `${prefix}-${symbol.path}-${index + 1}.ts`)
+      }
+      if (symbol.members) collect(prefix, symbol.members)
+    }
+  }
+  for (const { pkg, module, symbols } of modules) collect(`${pkg}-${module}`, symbols)
+  if (!examples.size) throw new Error("No API examples found in the installed declarations")
+  const dir = await mkdtemp(join(root, "node_modules/.cache/api-docs/examples-"))
+  try {
+    for (const [code, file] of examples) await writeFile(join(dir, file), code + "\n")
+    await writeFile(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        extends: join(root, "tsconfig.json"),
+        include: ["*.ts"],
+      }),
+    )
+    const tsc = join(dirname(require.resolve("typescript/package.json")), "bin/tsc")
+    execFileSync(process.execPath, [tsc, "--project", dir], { cwd: root, stdio: "inherit" })
+    console.log(`Compiled ${examples.size} distinct API examples.`)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 const entries = await entryPoints()
 const config = await project(entries)
 const api = new API({ cwd: root })
@@ -434,13 +473,20 @@ try {
     })
     problems.push(...gaps(entry.pkg, entry.module, symbols))
     if (entry.pkg === "core" && entry.module === "index") {
+      const events = journalEvents(checker, reader, moduleSymbol)
+      if (!events.length) throw new Error("No journal events found in the core declarations")
+      for (const event of events) {
+        for (const field of event.members ?? []) {
+          if (!field.summary) problems.push(`core/journal-events#${field.path}: summary`)
+        }
+      }
       modules.push({
         pkg: "core",
         module: "journal-events",
         specifier: "@adeptus/core",
         summary: "The events the router writes to its journal, which DevTools, the MCP tools and Replay read.",
         doc: "The events the router writes to its journal, which DevTools, the MCP tools and Replay read. Every event also carries the envelope fields `seq` and `at` (its order and time in the journal) and, when known, `operationId`, `parentIds`, `traceId`, `spanId` and `origin` (`client` or `server`). `Journal.RouterEvent` is their union.",
-        symbols: journalEvents(checker, reader, moduleSymbol),
+        symbols: events,
       })
     }
   }
@@ -501,5 +547,6 @@ if (mode === "write") {
     )
   }
   if (fresh.length || fixed.length) process.exit(1)
+  await checkExamples(modules)
   console.log(`API docs: ${problems.length} known gaps, none new.`)
 }

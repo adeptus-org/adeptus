@@ -115,7 +115,7 @@ export const appHandlers = <
  * does not build. A request's own services are built in a child of the MemoMap the
  * routes are built in: a Layer the application built is reused.
  *
- * @since 0.1.0
+ * @since 0.2.0
  * @category Server
  */
 export const routes = <

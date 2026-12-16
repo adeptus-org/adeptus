@@ -408,9 +408,15 @@ function declare(group: boolean): unknown {
 
 /** One page and its address. Use the page itself in links, actions and `App.define`.
  *
- * It declares the page's `path`, its `params` and `search` schemas, its data (`load`,
- * `query`), `actions`, `head`, `screens` and `view` together, and infers their types
- * from one another.
+ * The `params` and `search` schemas type the input. Choose either `query` or
+ * `load` for the data that flows into `head`, `resources`, `actions` and `view`.
+ * A query supplies its own codecs and renders on the server by default.
+ *
+ * Use `load: read` for a client Effect. Since 0.3.0, configure it with
+ * `load: { run: read, success, error, key, tags, staleTime, freshness }`.
+ * For `ssr: true`, supply `success` and cover every typed failure except
+ * redirects with `error`. Both codecs can send data to the browser.
+ * Setting `ssr: false` defers the entire matched branch to the browser.
  *
  * @since 0.1.0
  * @category Pages
@@ -431,6 +437,22 @@ function declare(group: boolean): unknown {
  *   query: ({ params }) => Route.query(Project, params),
  *   head: (page) => ({ title: page.data }),
  *   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
+ * })
+ * ```
+ * @example
+ * ```ts
+ * import { Effect, Schema } from "effect"
+ * import { Page } from "@adeptus/core/web"
+ *
+ * export const trail = Page.define({
+ *   path: "/trails/:name",
+ *   params: { name: Schema.String },
+ *   ssr: true,
+ *   load: {
+ *     run: ({ params }) => Effect.succeed("Notes for " + params.name),
+ *     success: Schema.String,
+ *   },
+ *   view: (page, { el }) => el("h1", {}, page.data),
  * })
  * ```
  */

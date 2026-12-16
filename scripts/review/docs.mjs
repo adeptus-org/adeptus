@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { readFile, readdir } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
+import { Journal } from "@adeptus/core"
 import { chromium, webkit } from "playwright"
 import { preview } from "vite-plus"
 
@@ -58,6 +59,10 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     assert.equal(headings.length, 1, route + " must have one heading")
     assert.ok(headings[0], route + " needs a heading")
     assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
+    if (route === "/api/core/journal-events") {
+      const events = Journal.RouterEvent.members.map((event) => "Journal." + event.fields._tag.schema.literal)
+      assert.deepEqual(new Set(ids.filter((id) => id.startsWith("Journal."))), new Set(events), route)
+    }
     if (route === missing) assert.match(headings[0], /page not found/i)
     documents.set(route, documentInfo)
     for (const width of [320, 768, 1440]) {
@@ -148,13 +153,28 @@ async function checkNavigation(browser, baseURL, documents) {
 
   await page.goto("/")
   await page.locator("html[data-enhanced]").waitFor()
-  const result = page.locator("#trail-result")
-  await page.locator("#trail-url").fill("/trails/Rio?view=map")
-  assert.match(await result.textContent(), /name = Rio.*view = map/)
-  await page.getByRole("button", { name: "Invalid", exact: true }).click()
-  assert.match(await result.textContent(), /^Invalid/)
-  await page.getByRole("button", { name: "No match", exact: true }).click()
-  assert.match(await result.textContent(), /^NotFound/)
+  assert.equal(await page.locator("h1").textContent(), "A full-stack framework built for agents.")
+  assert.equal(await page.locator("#trail-url").count(), 0)
+  await page.getByRole("link", { name: "See the MCP trace" }).click()
+  await page.waitForURL("**/#runtime-mcp")
+  await page.getByText("Inspect the MCP trace", { exact: true }).click()
+  assert.match(await page.locator("#runtime-mcp pre").innerText(), /bottleneck.millis[\s\S]*simulatedMillis/)
+  const demo = page.locator(".navigation-demo")
+  const choose = async (name) => demo.getByRole("button", { name, exact: true }).click()
+  for (const [timing, history, previous] of [
+    ["Open C now", "A → C", "A"],
+    ["Wait for B, then open C", "A → B → C", "B"],
+  ]) {
+    await demo.locator('[data-page="B"][data-state="pending"]').waitFor()
+    assert.equal(await demo.locator("code").textContent(), "A")
+    await choose(timing)
+    await demo.locator('[data-page="C"][data-state="current"]').waitFor()
+    assert.equal(await demo.locator("code").textContent(), history)
+    await choose("Back")
+    await demo.locator(`[data-page="${previous}"][data-state="current"]`).waitFor()
+    assert.equal(page.url(), new URL("/#runtime-mcp", baseURL).href)
+    await choose("Try again")
+  }
   const documentRequests = []
   page.on("request", (request) => {
     if (request.isNavigationRequest()) documentRequests.push(request.url())
@@ -235,6 +255,14 @@ async function checkReader(browser, baseURL) {
   await page.locator('.toc a[aria-current="location"][href="#match-a-url"]').waitFor()
   await page.getByRole("button", { name: "Notes", exact: true }).click()
   assert.match(await page.locator("#trail-result").textContent(), /name = Tatacoa.*view = notes/)
+
+  const result = page.locator("#trail-result")
+  await page.locator("#trail-url").fill("/trails/Rio?view=map")
+  assert.match(await result.textContent(), /name = Rio.*view = map/)
+  await page.getByRole("button", { name: "Invalid", exact: true }).click()
+  assert.match(await result.textContent(), /^Invalid/)
+  await page.getByRole("button", { name: "No match", exact: true }).click()
+  assert.match(await result.textContent(), /^NotFound/)
 
   const nav = page.locator(".sidebar")
   await nav.locator("summary", { hasText: "Architecture" }).click()

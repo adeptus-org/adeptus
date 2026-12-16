@@ -1,7 +1,8 @@
+import { version } from "./version"
 import type { Page } from "@adeptus/core/web"
 import type { Child } from "@adeptus/core/renderer/template"
 import { groups, type Article } from "./article-model"
-import trailSource from "./trail.ts?raw"
+import { navigationDemo } from "./navigation-demo"
 import { apiHref, articleHref, articleIndex } from "./paths"
 import { copyPage } from "./clipboard"
 import { markdown } from "./markdown"
@@ -114,7 +115,7 @@ function header(el: El, current: string) {
         { class: "wordmark", href: "/", "aria-label": "Adeptus overview" },
         el("img", { src: "/adeptus.svg", alt: "Adeptus", width: 144, height: 40 }),
       ),
-      ...(current === "overview" ? [] : [el("span", { class: "version" }, "v0.2.0")]),
+      ...(current === "overview" ? [] : [el("span", { class: "version" }, `v${version}`)]),
     ),
     el(
       "nav",
@@ -309,77 +310,175 @@ const collections = [
   { title: "Data & production", icon: "launch", links: ["data-loading", "server-rendering", "devtools"] },
 ]
 
-const agentLoop = [
-  {
-    step: "01",
-    title: "Declare",
-    body: "Describe routes, schemas, queries, and `provides` layers once in plain TypeScript.",
-  },
-  {
-    step: "02",
-    title: "Compile",
-    body: "`tsc --noEmit` catches broken params, missing services, and client/server leaks immediately.",
-  },
-  {
-    step: "03",
-    title: "Test in memory",
-    body: "`layerMemory` + `TestClock` verify navigation, interruption, and rollbacks in milliseconds, without a DOM.",
-  },
-  {
-    step: "04",
-    title: "Inspect live via MCP",
-    body: "`/__adeptus/mcp` reads live traces, hydration reports, bottlenecks, and Chaos Lab rules.",
-  },
-]
-
 const pillars = [
   {
     icon: "ui",
-    title: "Screen-first state machine",
+    title: "Screen-first navigation",
     href: "screen-first",
-    body: 'Models the entire screen (`Ready`, `Loading`, `Failed`, `Invalid`, `NotFound`). `when-ready` commits and `onLoadError: "origin"` eliminate half-rendered pages and spinner flicker.',
+    body: "Keep the current page usable until the next page has its data and view. Choose where errors appear with `onLoadError`.",
   },
   {
     icon: "routes",
-    title: "Navigation API & in-memory",
+    title: "Browser and memory history",
     href: "navigation-drivers",
-    body: "Runs on `window.navigation`, with the browser's own precommit where it has one and Stop interrupting the pending navigation. Swaps to `layerMemory` for SSR, deterministic tests, and embedded hosts.",
+    body: "Use the browser’s Navigation API on the web and run the same routes, guards and loaders in memory for server rendering and tests.",
   },
   {
     icon: "components",
-    title: "Effect-native lifetimes",
+    title: "Service lifetimes",
     href: "services",
-    body: "Reference-counted `provides` layers (`RcMap`) keep shared layouts mounted, while `Page.ref` isolates browser-only `ClientNeeds` from the server at compile time.",
+    body: "Share an Effect service across a layout’s pages. Adeptus releases it when the last route that uses it leaves.",
   },
   {
     icon: "cache",
-    title: "Query graph & RFC 9111 cache",
+    title: "Query dependencies",
     href: "cache",
-    body: "`Query.get()` tracks dependencies, propagates `no-store`, and clamps lifetimes automatically, paired with CSRF-checked forms and per-`RunId` concurrent rollbacks.",
+    body: "Read one query from another with `Query.get()`. Adeptus tracks the dependency so a result can’t outlive the data it used.",
   },
   {
     icon: "launch",
-    title: "Outlet-scoped View Transitions",
+    title: "View transitions",
     href: "transitions",
-    body: "Built-in `Motion` presets animate only `[data-router-outlet]` while layouts stay still, with shared-element flight (`data-router-flight`) and 50+ `@adeptus/ui` primitives.",
+    body: "Animate the part of the page that changes. Keep shared layouts in place as a thumbnail moves from a list into a detail view.",
   },
   {
     icon: "terminal",
-    title: "Real runtime MCP & Replay",
+    title: "DevTools and replay",
     href: "devtools",
-    body: "`/__adeptus/mcp` inspects live tabs, causal operation chains, and hydration. `Replay.toVitest` exports any recorded session into a runnable test.",
+    body: "Inspect a live tab through MCP, follow a navigation back to its cause and export the recording as a Vitest replay.",
   },
 ]
 
-const mcpExample = `// Streamable HTTP on the Vite dev server: /__adeptus/mcp
-list_tabs()                          // one tab: later calls pick it
-navigate({ href: "/projects/atlas" }) // waits for the navigation to end
-get_trace({ view: "summary" })        // navigations, counts, failures
-get_bottleneck()                      // critical path of that navigation
-get_chain({ operationId, origin: "client" }) // an event's causes
-set_chaos_rule({ match: "projects/Notes", delayMillis: 1200 })
-get_console({ level: "error" })
-export_vitest()                       // a replay test for test/`
+// Rounded navigation times from the two local Weather runs described in the agent guide.
+function navigationTrace(el: El) {
+  const total = 1260
+  const bar = (label: string, duration: number, delay: number) =>
+    el(
+      "div",
+      { class: "trace-row" },
+      el("div", {}, label, el("strong", {}, duration.toLocaleString("en-US"), " ms")),
+      el(
+        "div",
+        { class: "trace-track", "aria-hidden": "true" },
+        el("span", { style: `width:${(100 * delay) / total}%` }),
+        el("span", { style: `width:${(100 * (duration - delay)) / total}%` }),
+      ),
+    )
+  return el(
+    "figure",
+    { class: "runtime-panel" },
+    el("figcaption", {}, icon(el, "cache"), "Navigation time", el("code", {}, "Two local runs")),
+    bar("With a simulated delay", total, 1200),
+    bar("Delay removed", 90, 0),
+    el("div", { class: "trace-key" }, el("span", {}, "Injected delay"), el("span", {}, "Remaining time")),
+    el(
+      "details",
+      {},
+      el("summary", {}, "Inspect the MCP trace"),
+      el("p", {}, "Selected fields from the delayed navigation, in milliseconds."),
+      el(
+        "pre",
+        {},
+        el(
+          "code",
+          {},
+          `get_bottleneck
+  totalMs           1260
+  bottleneck.millis 1218.7
+
+get_trace · LoaderEnded
+  millis            1218.7
+  outcome           success
+  simulatedMillis   1200.3`,
+        ),
+      ),
+    ),
+  )
+}
+
+function runtimeExamples(el: El) {
+  return [
+    el(
+      "section",
+      { class: "runtime-example", id: "runtime-mcp" },
+      el(
+        "div",
+        { class: "runtime-copy" },
+        el("div", { class: "section-eyebrow" }, "DevTools MCP · Recorded session"),
+        el("h2", {}, "Where did the time go?"),
+        el(
+          "p",
+          {},
+          "A page takes 1,260 ms to open. Before changing any code, your agent asks Adeptus which operation kept the page waiting.",
+        ),
+        el(
+          "p",
+          {},
+          "One loader accounts for 97% of the time. Its trace reveals a 1,200 ms delay set in Chaos Lab. The agent clears the rule and measures again. The same page opens in 90 ms.",
+        ),
+        el(
+          "a",
+          { class: "learn", href: articleHref("agents") + "#weather-trace" },
+          "Reproduce this with your agent",
+          icon(el, "arrow"),
+        ),
+      ),
+      navigationTrace(el),
+    ),
+    el(
+      "section",
+      { class: "runtime-example", id: "navigation-demo" },
+      el(
+        "div",
+        { class: "runtime-copy" },
+        el("div", { class: "section-eyebrow" }, "In-memory router"),
+        el("h2", {}, "When does a click become history?"),
+        el(
+          "p",
+          {},
+          "You start on A, click B, then click C. Where should Back take you? It depends on whether B ever made it to the screen.",
+        ),
+        el(
+          "p",
+          {},
+          "By default, Adeptus adds a page to history when it’s ready. Change the timing of the second click and watch the same router your agent can run in a test.",
+        ),
+        el(
+          "a",
+          { class: "learn", href: articleHref("testing") + "#interrupt-navigation" },
+          "See the regression test",
+          icon(el, "arrow"),
+        ),
+      ),
+      el(
+        "div",
+        { class: "runtime-panel navigation-demo", ref: navigationDemo() },
+        el("div", { class: "demo-heading" }, icon(el, "routes"), "Navigation history", el("code", {}, "A")),
+        el(
+          "div",
+          { class: "history-map", "aria-hidden": "true" },
+          ...["A", "B", "C"].map((letter, i) =>
+            el(
+              "div",
+              { "data-page": letter, "data-state": ["current", "pending", "next"][i] },
+              el("span", {}, letter),
+              el("small", {}, ["On screen", "Loading", "Next"][i]),
+            ),
+          ),
+        ),
+        el("p", { role: "status" }, "A stays on screen while B loads. If C opens first, Back goes straight to A."),
+        el(
+          "div",
+          { class: "demo-actions enhanced" },
+          el("button", { type: "button", hidden: true }, "Open C now"),
+          el("button", { type: "button", hidden: true }, "Wait for B, then open C"),
+          el("button", { type: "button", hidden: true }, "Back"),
+          el("button", { type: "button", hidden: true }, "Try again"),
+        ),
+      ),
+    ),
+  ]
+}
 
 export function overview(el: El) {
   return el(
@@ -408,21 +507,21 @@ export function overview(el: El) {
             "div",
             { class: "hero-label" },
             el("span", {}, "Adeptus"),
-            "v0.2.0",
+            `v${version}`,
             el("a", { href: "https://github.com/adeptus-org/adeptus" }, "GitHub", icon(el, "external")),
           ),
           el(
             "h1",
             { tabindex: -1, "data-router-focus": true },
-            "Full-stack apps",
+            "A full-stack framework",
             " ",
             el("br", {}),
-            el("em", {}, "built with Effect."),
+            el("em", {}, "built for agents."),
           ),
           el(
             "p",
             {},
-            "Define a page’s URL, data and view together in TypeScript. Stream HTML from the server, test navigation in memory and let your agent inspect the running app through MCP.",
+            "Build with TypeScript and Effect. From the first server render to the next click, your agent can follow what happened, see what took time and test a fix in memory.",
           ),
           el(
             "div",
@@ -439,62 +538,18 @@ export function overview(el: El) {
             "div",
             { class: "hero-actions" },
             el("a", { class: "button-primary", href: articleHref("quick-start") }, "Get started", icon(el, "arrow")),
-            el("a", { class: "button-secondary", href: "#try" }, icon(el, "terminal"), "Try a route"),
+            el("a", { class: "button-secondary", href: "#runtime-mcp" }, icon(el, "terminal"), "See the MCP trace"),
           ),
         ),
       ),
       el(
         "div",
         { class: "home-content" },
-        el(
-          "nav",
-          { class: "collections", "aria-label": "Featured guides" },
-          ...collections.map(({ title, icon: symbol, links }) =>
-            el(
-              "section",
-              {},
-              el("h2", {}, icon(el, symbol), title),
-              ...links.map((slug) =>
-                el(
-                  "a",
-                  { href: articleHref(slug) },
-                  articleIndex.find((a) => a.slug === slug)!.title,
-                  icon(el, "arrow"),
-                ),
-              ),
-            ),
-          ),
-        ),
+        ...runtimeExamples(el),
         el(
           "section",
           { class: "story-section", id: "why-ai" },
-          el("div", { class: "section-eyebrow" }, "Built for the AI era"),
-          el(
-            "div",
-            { class: "story-intro" },
-            el("h2", {}, "Why agents write better apps with Adeptus"),
-            el(
-              "p",
-              {},
-              ...inline(
-                el,
-                "Most frameworks leave agents guessing through `useEffect` race conditions, mocked DOMs, and static documentation proxies. Adeptus closes the entire loop, from strict compile-time contracts to millisecond in-memory tests and live runtime inspection.",
-              ),
-            ),
-          ),
-          el(
-            "ol",
-            { class: "agent-loop" },
-            ...agentLoop.map(({ step, title, body }) =>
-              el(
-                "li",
-                {},
-                el("span", { class: "loop-step" }, step),
-                el("h3", {}, title),
-                el("p", {}, ...inline(el, body)),
-              ),
-            ),
-          ),
+          el("h2", {}, "How Adeptus works"),
           el(
             "div",
             { class: "pillars-grid" },
@@ -515,51 +570,23 @@ export function overview(el: El) {
           ),
         ),
         el(
-          "section",
-          { class: "mcp-spotlight", id: "runtime-mcp" },
-          el(
-            "div",
-            { class: "mcp-copy" },
-            el("div", { class: "section-eyebrow" }, "Live runtime MCP"),
-            el("h2", {}, "An MCP that actually knows your app"),
+          "nav",
+          { class: "collections", "aria-label": "Featured guides" },
+          ...collections.map(({ title, icon: symbol, links }) =>
             el(
-              "p",
+              "section",
               {},
-              ...inline(
-                el,
-                "A documentation MCP knows the framework. The DevTools MCP knows your running app: `@adeptus/devtools/vite` serves it on the dev server at `/__adeptus/mcp`, wired into the router’s own `Journal`, `Inspector`, and `RouterChaos`.",
+              el("h2", {}, icon(el, symbol), title),
+              ...links.map((slug) =>
+                el(
+                  "a",
+                  { href: articleHref(slug) },
+                  articleIndex.find((a) => a.slug === slug)!.title,
+                  icon(el, "arrow"),
+                ),
               ),
             ),
-            el(
-              "p",
-              {},
-              ...inline(
-                el,
-                "An agent building your app can open a route, inspect every active layout and query, pull the critical-path bottleneck of the last navigation, verify SSR hydration reports, inject artificial delays or failures in Chaos Lab, and export any recorded session straight into Vitest via `Replay.toVitest`.",
-              ),
-            ),
-            el("a", { class: "learn", href: articleHref("agents") }, "Connect your agent", icon(el, "arrow")),
           ),
-          codeBlock(el, "/__adeptus/mcp", mcpExample),
-        ),
-        el(
-          "section",
-          { class: "route-demo", id: "try" },
-          el(
-            "div",
-            { class: "demo-controls" },
-            el("h2", {}, "Try a route"),
-            el(
-              "p",
-              { class: "enhanced" },
-              "Edit the address to see how ",
-              el("code", {}, "tree.match"),
-              " decodes a path and its search parameters. Try a different trail name or switch the view.",
-            ),
-            trailControls(el),
-            el("a", { class: "learn", href: articleHref("routes") }, "Read the routing guide", icon(el, "arrow")),
-          ),
-          codeBlock(el, "trail.ts", trailSource.trim()),
         ),
         el(
           "footer",

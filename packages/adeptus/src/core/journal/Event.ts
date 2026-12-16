@@ -44,9 +44,13 @@ export type NavigationBy = typeof NavigationBy.Type
  */
 export const NavigationStarted = /*#__PURE__*/ Schema.TaggedStruct("NavigationStarted", {
   ...told,
+  /** Correlates the request with its decision and any screen it publishes. */
   navigation: NavigationId,
+  /** Destination requested before guards or redirects run. */
   href: Schema.String,
+  /** History operation requested for this destination. */
   kind: NavigationKind,
+  /** Initiator of the request. Replay uses user-initiated requests as inputs. */
   by: NavigationBy,
 })
 
@@ -74,7 +78,9 @@ export type NavigationOutcome = typeof NavigationOutcome.Type
  */
 export const NavigationEnded = /*#__PURE__*/ Schema.TaggedStruct("NavigationEnded", {
   ...told,
+  /** Matches the corresponding NavigationStarted event. */
   navigation: NavigationId,
+  /** How the request ended, including requests that never committed. */
   outcome: NavigationOutcome,
   /** The screen drawn, by its tag (`Ready`, `Failed`, `NotFound`…), once committed. */
   screen: /*#__PURE__*/ Schema.optionalKey(Schema.String),
@@ -111,13 +117,21 @@ export type ScreenReason = typeof ScreenReason.Type
  */
 export const ScreenIdentityRecorded = /*#__PURE__*/ Schema.TaggedStruct("ScreenIdentityRecorded", {
   ...told,
+  /** Navigation that published the new screen. */
   navigation: NavigationId,
+  /** Screen visible immediately before publication. */
   previousScreenId: ScreenId,
+  /** Screen visible after publication. */
   screenId: ScreenId,
+  /** Previously mounted route, if any. */
   previousRoute: /*#__PURE__*/ Schema.NullOr(RouteId),
+  /** Route mounted after publication, if any. */
   nextRoute: /*#__PURE__*/ Schema.NullOr(RouteId),
+  /** Data key of the previous ready page, otherwise null. */
   previousKey: /*#__PURE__*/ Schema.NullOr(DataKey),
+  /** Data key of the next ready page, otherwise null. */
   nextKey: /*#__PURE__*/ Schema.NullOr(DataKey),
+  /** Why the router kept or replaced the mounted page. */
   reason: ScreenReason,
 })
 
@@ -136,7 +150,9 @@ export type Outcome = typeof Outcome.Type
  */
 export const LoaderStarted = /*#__PURE__*/ Schema.TaggedStruct("LoaderStarted", {
   ...told,
+  /** Route whose loader started the work. */
   route: RouteId,
+  /** Data key the loader is producing. */
   key: DataKey,
 })
 
@@ -188,10 +204,15 @@ export const HttpStatus = /*#__PURE__*/ Schema.Int.check(/*#__PURE__*/ Schema.is
  * @category Inspection
  */
 export const HttpObservation = /*#__PURE__*/ Schema.Struct({
+  /** Route associated with the observed request. */
   route: RouteId,
+  /** HTTP cache the adapter observed, independent of the router store. */
   cacheLayer: /*#__PURE__*/ Schema.Literals(["browser", "proxy"]),
+  /** Response status visible to the fetching client. */
   fetchStatus: HttpStatus,
+  /** Status at the origin, or null when the adapter cannot observe it. */
   originStatus: /*#__PURE__*/ Schema.NullOr(HttpStatus),
+  /** Whether the adapter observed new content, reused content or neither. */
   representation: /*#__PURE__*/ Schema.Literals(["new", "reused", "unobserved"]),
 })
 export type HttpObservation = typeof HttpObservation.Type
@@ -212,6 +233,7 @@ export const HttpReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("HttpReadRecor
  * @category Inspection
  */
 export const ReadDetails = /*#__PURE__*/ Schema.Struct({
+  /** Response status observed by the producer, when a response was available. */
   fetchStatus: /*#__PURE__*/ Schema.optionalKey(HttpStatus),
 })
 export type ReadDetails = typeof ReadDetails.Type
@@ -225,12 +247,17 @@ export type ReadDetails = typeof ReadDetails.Type
 export const LoaderEnded = /*#__PURE__*/ Schema.TaggedStruct("LoaderEnded", {
   ...told,
   ...ReadDetails.fields,
+  /** Route whose loader finished. */
   route: RouteId,
+  /** Data key requested when the loader started. */
   key: DataKey,
+  /** Whether the loader succeeded, failed or was interrupted. */
   outcome: Outcome,
+  /** Elapsed loader time in milliseconds, including simulated waits. */
   millis: Schema.Number,
   /** Observed portion of millis spent waiting on injected delays or holds. */
   simulatedMillis: /*#__PURE__*/ Schema.optionalKey(Schema.Number),
+  /** Injected waits and the chaos rule responsible for each one. */
   simulatedWaits: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(SimulatedWait)),
   /** What it answered, encoded to JSON by the route's schema (or as it was, if it was
    * JSON already): what a replay answers with. Absent if it could not be encoded. */
@@ -256,10 +283,15 @@ export type RunStatus = typeof RunStatus.Type
  */
 export const ActionRun = /*#__PURE__*/ Schema.TaggedStruct("ActionRun", {
   ...told,
+  /** Correlates status changes for one submission, even when intents repeat. */
   run: RunId,
+  /** Route that handles the submission. */
   route: RouteId,
+  /** Name of the action selected by the submission. */
   intent: Schema.String,
+  /** Address the action was submitted to. */
   href: Schema.String,
+  /** Current state of this submission. */
   status: RunStatus,
   /** Request-relative durations on the terminal event of a traced form. */
   server: /*#__PURE__*/ Schema.optionalKey(ServerTiming),
@@ -278,18 +310,23 @@ export const ActionRun = /*#__PURE__*/ Schema.TaggedStruct("ActionRun", {
  */
 export const KeysExpired = /*#__PURE__*/ Schema.TaggedStruct("KeysExpired", {
   ...told,
-  ...ExpiryBatch.fields,
+  /** How the store identified these entries for expiry. */
+  cause: ExpiryBatch.fields.cause,
+  /** Affected keys, including dependents and any explicitly requested names. */
+  keys: ExpiryBatch.fields.keys,
 })
 
 /** A route joined a load already in progress. Its parents identify the
  * consumer and, when recorded by this journal, the producer.
  *
- * @since 0.2.0
+ * @since 0.3.0
  * @category Inspection
  */
 export const LoadJoined = /*#__PURE__*/ Schema.TaggedStruct("LoadJoined", {
   ...told,
+  /** Route waiting for another reader's in-flight load. */
   route: RouteId,
+  /** Data key shared by the producer and the joining reader. */
   key: DataKey,
 })
 
@@ -300,8 +337,11 @@ export const LoadJoined = /*#__PURE__*/ Schema.TaggedStruct("LoadJoined", {
  */
 export const CacheHit = /*#__PURE__*/ Schema.TaggedStruct("CacheHit", {
   ...told,
+  /** Route that reused the retained answer. */
   route: RouteId,
+  /** Data key of the retained answer. */
   key: DataKey,
+  /** True when the answer was usable past its freshness window. */
   stale: Schema.Boolean,
 })
 
@@ -321,9 +361,13 @@ export type GuardOutcomeKind = typeof GuardOutcomeKind.Type
  */
 export const GuardEvaluated = /*#__PURE__*/ Schema.TaggedStruct("GuardEvaluated", {
   ...told,
+  /** Route whose guard made or reused the decision. */
   route: RouteId,
+  /** Address being checked. */
   href: Schema.String,
+  /** Decision for this route, including reuse within a server request. */
   outcome: GuardOutcomeKind,
+  /** Destination supplied by a redirect. */
   target: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
@@ -342,10 +386,15 @@ export type OptimisticPhase = typeof OptimisticPhase.Type
  */
 export const OptimisticUpdated = /*#__PURE__*/ Schema.TaggedStruct("OptimisticUpdated", {
   ...told,
+  /** Action run responsible for the optimistic change. */
   run: RunId,
+  /** Data key whose displayed value is being adjusted. */
   key: DataKey,
+  /** How the optimistic change affected the displayed value. */
   phase: OptimisticPhase,
+  /** Number of changes in the optimistic overlay at this observation. */
   depth: Schema.Int,
+  /** Generation of the overlay on this key. */
   epoch: Schema.Int,
 })
 
@@ -356,11 +405,17 @@ export const OptimisticUpdated = /*#__PURE__*/ Schema.TaggedStruct("OptimisticUp
  */
 export const HydrationDecided = /*#__PURE__*/ Schema.TaggedStruct("HydrationDecided", {
   ...told,
+  /** Identifier of the server render offered to the browser. */
   render: Schema.String,
+  /** Address considered for hydration. */
   href: Schema.String,
+  /** Whether the browser accepted the server payload. */
   adopted: Schema.Boolean,
+  /** Explanation of the adoption decision. */
   reason: Schema.String,
+  /** Number of entries supplied by the server. */
   entries: Schema.Int,
+  /** Number of resources marked pending in the payload. */
   pending: Schema.Int,
 })
 
@@ -379,9 +434,13 @@ export type ScopeAction = typeof ScopeAction.Type
  */
 export const ScopeChanged = /*#__PURE__*/ Schema.TaggedStruct("ScopeChanged", {
   ...told,
+  /** Route that owns the service layer. */
   route: RouteId,
+  /** How the lifetime of the layer changed. */
   action: ScopeAction,
+  /** Elapsed time of the scope operation in milliseconds, when measured. */
   millis: /*#__PURE__*/ Schema.optionalKey(Schema.Number),
+  /** Service identifiers reported for the layer. */
   services: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 
@@ -407,13 +466,19 @@ export const OmissionReason = /*#__PURE__*/ Schema.Literals(["no-store", "encode
  */
 export const LateEntrySettled = /*#__PURE__*/ Schema.TaggedStruct("LateEntrySettled", {
   ...told,
+  /** Data key reserved while waiting for the server. */
   key: DataKey,
+  /** Query that produced the pending resource. */
   query: Schema.String,
+  /** How the browser stopped waiting for the resource. */
   outcome: LateEntryOutcome,
   /** Client-side reservation time. Never add this to the server's read time. */
   millis: Schema.Number,
+  /** Elapsed read time reported by the server in milliseconds. */
   serverMillis: /*#__PURE__*/ Schema.optionalKey(Schema.Number),
+  /** Why the server omitted the answer from the stream. */
   reason: /*#__PURE__*/ Schema.optionalKey(OmissionReason),
+  /** True when the answer was delivered for one use without retention. */
   once: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
 })
 
@@ -424,7 +489,9 @@ export const LateEntrySettled = /*#__PURE__*/ Schema.TaggedStruct("LateEntrySett
  */
 export const ModuleLoaded = /*#__PURE__*/ Schema.TaggedStruct("ModuleLoaded", {
   ...told,
+  /** Route whose lazy view module was imported. */
   route: RouteId,
+  /** Time spent awaiting the module import in milliseconds. */
   millis: Schema.Number,
 })
 
@@ -458,13 +525,8 @@ export const RouterPhase = /*#__PURE__*/ Schema.Literals([
 ])
 export type RouterPhase = typeof RouterPhase.Type
 
-/** Wall time ending at `at`. Concurrent fibers can overlap, including while suspended. */
-const sample = {
-  ...told,
-  navigation: /*#__PURE__*/ Schema.optionalKey(NavigationId),
-  fiberId: /*#__PURE__*/ Schema.optionalKey(Schema.Int),
-  millis: Schema.Number,
-}
+const sampleNavigation = /*#__PURE__*/ Schema.optionalKey(NavigationId)
+const sampleFiber = /*#__PURE__*/ Schema.optionalKey(Schema.Int)
 
 /** How long a step of the router's own work took, ending at `at`.
  *
@@ -472,8 +534,16 @@ const sample = {
  * @category Inspection
  */
 export const RouterPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RouterPhaseRecorded", {
-  ...sample,
+  ...told,
+  /** Navigation associated with this phase, when known. */
+  navigation: sampleNavigation,
+  /** Effect fiber that observed the phase, when available. */
+  fiberId: sampleFiber,
+  /** Elapsed milliseconds ending at the event timestamp. Concurrent phases may overlap. */
+  millis: Schema.Number,
+  /** Step of navigation or publication being measured. */
   phase: RouterPhase,
+  /** Additional context for this occurrence of the phase. */
   label: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 
@@ -483,11 +553,21 @@ export const RouterPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RouterPhas
  * @category Inspection
  */
 export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceReadRecorded", {
-  ...sample,
+  ...told,
+  /** Navigation that requested the resource, when known. */
+  navigation: sampleNavigation,
+  /** Effect fiber that observed the read, when available. */
+  fiberId: sampleFiber,
+  /** Elapsed milliseconds for this reader, including time waiting for shared work. */
+  millis: Schema.Number,
   ...ReadDetails.fields,
+  /** Route that declared the resource. */
   route: RouteId,
+  /** Name of the resource in the route's resources record. */
   resource: Schema.String,
+  /** Query name without serialized arguments. */
   query: Schema.String,
+  /** How the reader obtained the result. A network read may still use the HTTP cache. */
   source: /*#__PURE__*/ Schema.Literals([
     "network",
     "cache",
@@ -498,9 +578,13 @@ export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceR
     "ssr",
     "shared",
   ]),
+  /** Whether the read succeeded, failed or was interrupted. */
   outcome: Outcome,
+  /** Whether this read required revalidation. */
   forced: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
+  /** Whether the answer was eligible for storage. */
   storable: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
+  /** Whether the answer was past its freshness window. */
   stale: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
 })
 
@@ -513,17 +597,29 @@ export const ResourceReadRecorded = /*#__PURE__*/ Schema.TaggedStruct("ResourceR
  */
 export const TransportRecorded = /*#__PURE__*/ Schema.TaggedStruct("TransportRecorded", {
   ...told,
+  /** Route that owns the live connection. */
   route: RouteId,
+  /** Mounted scope in which the channel was opened. */
   scopeId: Schema.Natural,
+  /** Correlates observations across connection attempts on the same channel. */
   channelId: Schema.Natural,
+  /** Protocol used by the channel. */
   transport: /*#__PURE__*/ Schema.Literals(["sse", "websocket"]),
+  /** Connection attempt associated with this observation. */
   attempt: Schema.Natural,
+  /** Connection state change, activity report or gap in message sequence. */
   phase: /*#__PURE__*/ Schema.Literals(["connecting", "open", "reconnecting", "closed", "activity", "gap"]),
+  /** Duration of the reported interval in milliseconds. */
   elapsedMs: /*#__PURE__*/ Schema.optionalKey(Schema.Number),
+  /** Messages counted during this activity interval. */
   messages: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
+  /** Messages marked as replays in this interval. */
   replayed: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
+  /** First sequence number in the reported activity or gap. */
   firstSequence: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
+  /** Last sequence number in the reported activity or gap. */
   lastSequence: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
+  /** Number of sequence positions skipped in a gap. */
   missing: /*#__PURE__*/ Schema.optionalKey(Schema.Natural),
 })
 
@@ -535,18 +631,27 @@ export const TransportRecorded = /*#__PURE__*/ Schema.TaggedStruct("TransportRec
  */
 export const RenderPhaseRecorded = /*#__PURE__*/ Schema.TaggedStruct("RenderPhaseRecorded", {
   ...told,
+  /** Step of rendering being measured. */
   phase: RenderPhase,
+  /** Work identified by the renderer within the phase. */
   label: Schema.String,
+  /** Elapsed time for this rendering step in milliseconds. */
   millis: Schema.Number,
   /** Outlet work is classified at draw time. Older journals only timed the pass. */
   plan: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literals(["mount", "adopt", "update", "watch", "keep"])),
+  /** Screen being drawn, when known. */
   screenId: /*#__PURE__*/ Schema.optionalKey(ScreenId),
+  /** Navigation associated with this draw, when known. */
   navigation: /*#__PURE__*/ Schema.optionalKey(NavigationId),
   /** Absent for renderers without counters. Zero is a measured result. */
   patches: /*#__PURE__*/ Schema.optionalKey(Schema.Int),
+  /** DOM mutation records observed during the step. */
   mutations: /*#__PURE__*/ Schema.optionalKey(Schema.Int),
+  /** Changes to event listener registrations during the step. */
   listenerChanges: /*#__PURE__*/ Schema.optionalKey(Schema.Int),
+  /** Changes to element references during the step. */
   refChanges: /*#__PURE__*/ Schema.optionalKey(Schema.Int),
+  /** Renderer's explanation of what triggered the work. */
   cause: /*#__PURE__*/ Schema.optionalKey(Schema.String),
 })
 

@@ -10,7 +10,7 @@ export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
 /**
  * A value a cache was asked to hold that does not fit its key: another owner's name, or a value its schema does not decode.
  *
- * @since 0.2.0
+ * @since 0.1.0
  * @category Cache
  */
 export class InvalidCacheWrite
@@ -40,7 +40,7 @@ export const fitting = (key: string, schema: Option.Option<Codec>, value: unknow
 /**
  * A cache entry's runtime evidence stays with its key all the way to a typed mutation.
  *
- * @since 0.2.0
+ * @since 0.1.0
  * @category Cache
  */
 export class CacheKey<in out A> {

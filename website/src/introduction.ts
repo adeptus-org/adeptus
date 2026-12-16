@@ -1,3 +1,4 @@
+import { version } from "./version"
 import type { Article } from "./article-model"
 import source from "../../packages/create-adeptus/templates/src/app.ts?raw"
 import test from "../../packages/create-adeptus/templates/src/app.test.ts?raw"
@@ -130,7 +131,7 @@ npm start`,
         title: "Manual installation",
         body: "In an existing Vite 8 project with ESM enabled, install the framework and Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). The second command is optional: `@adeptus/ui` brings headless controls, and `@adeptus/devtools` the inspector, which needs `@adeptus/ui` as a peer. Install the Adeptus packages at the same exact version.",
         file: "Terminal",
-        code: `npm install @adeptus/core effect@^4.2
+        code: `npm install @adeptus/core effect@~4.2.0
 npm install -D @adeptus/ui @adeptus/devtools`,
       },
       {
@@ -160,9 +161,9 @@ export const services = Layer.empty`,
         id: "offline",
         subsection: true,
         title: "Install without the npm registry",
-        body: "To try a build of this site's version without fetching the framework from npm, download [core](/downloads/adeptus-core-0.2.0.tgz), [UI](/downloads/adeptus-ui-0.2.0.tgz) and [DevTools](/downloads/adeptus-devtools-0.2.0.tgz) into one folder and pass the core archive to the generator. It copies the three archives into the project. Effect, Vite and TypeScript still come from npm or a populated npm cache.",
+        body: `To try a build of this site's version without fetching the framework from npm, download [core](/downloads/adeptus-core-${version}.tgz), [UI](/downloads/adeptus-ui-${version}.tgz) and [DevTools](/downloads/adeptus-devtools-${version}.tgz) into one folder and pass the core archive to the generator. It copies the three archives into the project. Effect, Vite and TypeScript still come from npm or a populated npm cache.`,
         file: "Terminal",
-        code: `npm create adeptus@latest trail-notes -- --template app --core ./adeptus-core-0.2.0.tgz`,
+        code: `npm create adeptus@${version} trail-notes -- --template app --core ./adeptus-core-${version}.tgz`,
       },
       {
         id: "next-steps",

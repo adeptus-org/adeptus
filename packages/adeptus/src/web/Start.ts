@@ -88,8 +88,23 @@ export const App = {
    * drawn around the active child (`ui.outlet()`). Child paths are absolute; a page at
    * the layout's own path is its index.
    *
-   * @since 0.1.0
+   * A layout can load its own data. As with `Page.define`, a query renders
+   * on the server by default. Use `ssr: true` and `load.success` for an Effect
+   * loader. Setting `ssr: false` here defers every matching child to the browser.
+   *
+   * @since 0.1.1
    * @category Hosting
+   * @example
+   * ```ts
+   * import { App, Page } from "@adeptus/core/web"
+   *
+   * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+   * export const shell = App.layout({
+   *   path: "/",
+   *   pages: [home],
+   *   view: (_, ui) => ui.el("main", {}, ui.outlet()),
+   * })
+   * ```
    */
   layout,
 }

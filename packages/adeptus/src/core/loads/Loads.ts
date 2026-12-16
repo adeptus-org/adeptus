@@ -50,6 +50,9 @@ export interface Starting {
   readonly failureOwner: Option.Option<object>
   /** Told of the load as it starts, before anything else can happen. */
   readonly onLoad: Option.Option<(load: LentLoad) => void>
+  /** Runs for a reader joining compatible work, before it waits for the result.
+   * @since 0.3.0
+   */
   readonly onJoin?: ((load: LentLoad) => Effect.Effect<void>) | undefined
 }
 
@@ -75,7 +78,10 @@ export interface LoadSession {
     run: (begun: A) => Effect.Effect<Landed, unknown>,
     starting: Starting,
   ) => Effect.Effect<Producers.Producer>
-  /** Join a compatible producer or publish a new one before any user code runs. */
+  /** Join compatible work or register a new producer before calling `begin`.
+   * `run` receives the effective revalidation requirement after replacement.
+   * @since 0.3.0
+   */
   readonly acquire: <A>(
     key: DataKey,
     begin: Effect.Effect<A>,

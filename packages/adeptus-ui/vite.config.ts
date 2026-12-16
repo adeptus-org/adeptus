@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus"
+import { preserveNamespaces } from "../../scripts/pack-namespaces"
 
 const components = [
   "accordion",
@@ -56,15 +57,18 @@ const components = [
   "waterfall",
 ] as const
 
+const entry = {
+  index: "src/index.ts",
+  primitive: "src/primitive.ts",
+  ...Object.fromEntries(components.map((name) => [name, `src/components/${name}.ts`])),
+}
+
 export default defineConfig({
   test: { include: ["test/**/*.test.ts"] },
   pack: {
     unbundle: true,
-    entry: {
-      index: "src/index.ts",
-      primitive: "src/primitive.ts",
-      ...Object.fromEntries(components.map((name) => [name, `src/components/${name}.ts`])),
-    },
+    entry,
+    plugins: [preserveNamespaces(import.meta.dirname, entry)],
     deps: { neverBundle: true },
     dts: true,
     format: "esm",
