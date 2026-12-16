@@ -102,6 +102,34 @@ it("compares whole paths: a layout's child and a page at the top with the same U
     collisions: [{ routeIds: ["project-edit", "landing-at"], paths: ["/projects/:id/edit", "/projects/:id/edit"] }],
   })
 })
+
+it("rejects two spellings of the same static URL", () => {
+  expect(
+    refusal([
+      { path: "/café", route: catalog },
+      { path: "/caf%C3%A9", route: landing },
+    ]),
+  ).toMatchObject({
+    _tag: "InvalidTree",
+    collisions: [{ routeIds: ["catalog", "landing"] }],
+  })
+})
+
+it.effect("encodes literal segments once while keeping the original route and parameter names", () =>
+  Effect.gen(function* () {
+    const page = Route.define({ params: Schema.Struct({ país: Schema.String }) })
+    const tree = Route.tree([
+      { path: "/café", layout: catalog, children: [{ path: "tea room/%23/:país", route: page }] },
+    ])
+    const href = tree.href(page, { país: "Perú" })
+    expect(href).toBe("/caf%C3%A9/tea%20room/%23/Per%C3%BA")
+    expect(yield* tree.match(new URL(href, "https://app.test"))).toMatchObject({
+      _tag: "Matched",
+      routeId: "/café/tea room/%23/:país",
+      params: { país: "Perú" },
+    })
+  }),
+)
 const landingAt = Route.define({ id: "landing-at", params, load: () => Effect.void })
 
 it.effect("lets a layout and its index share their path: one selection, the layout around its index", () =>

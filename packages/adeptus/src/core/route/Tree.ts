@@ -25,6 +25,14 @@ const joined = (prefix: string, path: string): string =>
 /** A path's params, by name. */
 const paramsOfPath = (path: string): ReadonlyArray<string> => Arr.getSomes(path.split("/").map(paramName))
 
+/** Match the spelling of URL.pathname, without escaping existing percent escapes or
+ * changing a parameter's name. The declared path still names the route. */
+const pathnameOf = (path: string) =>
+  path
+    .split("/")
+    .map((part) => (part.startsWith(":") ? part : part.replace(/[^\x21-\x7e]+/gu, encodeURIComponent)))
+    .join("/")
+
 /** The URLs a page's path claims, whatever its params are named: `/projects/:`. */
 const patternOf = (path: string): string =>
   path
@@ -64,9 +72,10 @@ const mountedIn = (
   above: ReadonlyArray<SearchLevel> = [],
 ): ReadonlyArray<MountedRoute> =>
   entries.map((entry) => {
-    const path = joined(prefix, entry.path)
+    const declared = joined(prefix, entry.path)
+    const path = pathnameOf(declared)
     const page = (route: AnyRoute, layouts: ReadonlyArray<SearchLevel>) => {
-      const id = route.id ?? path
+      const id = route.id ?? declared
       return RouteDescriptor.mountAt(route, {
         id,
         path,
@@ -76,14 +85,14 @@ const mountedIn = (
       })
     }
     if ("route" in entry) return page(entry.route, above)
-    const id = entry.layout.id ?? `layout:${path}`
+    const id = entry.layout.id ?? `layout:${declared}`
     const layouts = withSearch(above, entry.layout, id)
     const index = entry.index == null ? [] : [page(entry.index, layouts)]
     return RouteDescriptor.mountAt(entry.layout, {
       id,
       path,
       role: "Layout",
-      children: [...index, ...mountedIn(entry.children ?? [], path, layouts)],
+      children: [...index, ...mountedIn(entry.children ?? [], declared, layouts)],
       search: layouts.map((level) => level.schema),
     })
   })
