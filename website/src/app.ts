@@ -14,6 +14,7 @@ import {
   indexRoute,
 } from "./paths"
 import { apiIndexPage, apiModulePage } from "./api-view"
+import { apiHead, articleHead, moduleHead, pageHead } from "./head"
 import { articlePage, notFound, overview } from "./view"
 
 const missing = Page.screen((_, ui) => notFound(ui.el.bind(ui)))
@@ -35,21 +36,36 @@ const apiIndex = <R extends typeof apiIndexRoute | typeof apiIndexDirectoryRoute
 export const app = WebRouter.define({
   router: DocsRouter,
   pages: {
-    overview: { views: { ready: Page.template(indexRoute, (_, ui) => overview(ui.el.bind(ui))) } },
-    docs: { views: { ready: Page.template(docsRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) } },
+    overview: {
+      head: Page.head(indexRoute, ({ data }) => pageHead("/", data.title, data.description)),
+      views: { ready: Page.template(indexRoute, (_, ui) => overview(ui.el.bind(ui))) },
+    },
+    docs: {
+      head: Page.head(docsRoute, articleHead),
+      views: { ready: Page.template(docsRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
+    },
     "docs-directory": {
+      head: Page.head(docsDirectoryRoute, articleHead),
       views: { ready: Page.template(docsDirectoryRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
     },
     article: {
+      head: Page.head(articleRoute, articleHead),
       views: { ready: Page.template(articleRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
     },
     "article-directory": {
+      head: Page.head(directoryRoute, articleHead),
       views: { ready: Page.template(directoryRoute, (page, ui) => articlePage(ui.el.bind(ui), page.data)) },
     },
-    api: { views: { ready: apiIndex(apiIndexRoute) } },
-    "api-directory": { views: { ready: apiIndex(apiIndexDirectoryRoute) } },
-    "api-module": { views: { ready: apiModule(apiModuleRoute) } },
-    "api-module-directory": { views: { ready: apiModule(apiModuleDirectoryRoute) } },
+    api: { head: Page.head(apiIndexRoute, apiHead), views: { ready: apiIndex(apiIndexRoute) } },
+    "api-directory": {
+      head: Page.head(apiIndexDirectoryRoute, apiHead),
+      views: { ready: apiIndex(apiIndexDirectoryRoute) },
+    },
+    "api-module": { head: Page.head(apiModuleRoute, moduleHead), views: { ready: apiModule(apiModuleRoute) } },
+    "api-module-directory": {
+      head: Page.head(apiModuleDirectoryRoute, moduleHead),
+      views: { ready: apiModule(apiModuleDirectoryRoute) },
+    },
   },
   screens: {
     notFound: missing,

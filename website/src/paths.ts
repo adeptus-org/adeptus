@@ -1,12 +1,12 @@
 import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
 import { Article, ArticleSummary, SearchIndex } from "./article-model"
-import { ApiIndex, ApiModule, moduleTitle } from "./api-model"
+import { ApiIndex, ApiModule } from "./api-model"
 
-export const overviewHead = {
+const overviewHead = {
   title: "Adeptus · Full-stack TypeScript with Effect",
   description:
-    "Build a full-stack TypeScript app with Effect. Start with a working app, explore typed routes and queries, then add server rendering.",
+    "Build full-stack TypeScript apps with Effect. Define typed routes, stream HTML, test navigation in memory and inspect your running app through MCP.",
 }
 
 const Overview = Query.define("docs/Overview", {
@@ -26,8 +26,6 @@ const generatedSearch = import.meta.glob<unknown>("./generated/guides/search.jso
 /** Every guide, in reading order: the menu, search and the pager share it. The index is
  * build output, so one that does not decode is a broken build and stops it. */
 export const articleIndex = Schema.decodeUnknownSync(Schema.Array(ArticleSummary))(Object.values(generatedGuides)[0])
-
-const articlesBySlug = new Map(articleIndex.map((article) => [article.slug, article]))
 
 /** The sections of every guide, for search. Like the index, they are build output. */
 export const searchIndex: Effect.Effect<SearchIndex> = Effect.fromNullishOr(Object.values(generatedSearch)[0]).pipe(
@@ -141,30 +139,3 @@ export const articleHref = (slug: string) =>
 
 export const apiHref = (pkg?: string, module?: string) =>
   pkg && module ? DocsRouter.tree.href(apiModuleRoute, { pkg, module }) : DocsRouter.tree.href(apiIndexRoute)
-
-const apiHead = {
-  title: "API reference · Adeptus",
-  description:
-    "Every export of @adeptus/core, @adeptus/ui and @adeptus/devtools, with its declaration and documentation.",
-}
-
-const missingHead = {
-  title: "Page not found · Adeptus",
-  description: "Find a guide in the Adeptus documentation.",
-}
-
-export const headFor = Effect.fnUntraced(function* (url: URL) {
-  const match = yield* DocsRouter.tree.match(url)
-  if (match._tag !== "Matched") return missingHead
-  if (match.routeId === "overview") return overviewHead
-  if (match.routeId === "api" || match.routeId === "api-directory") return apiHead
-  if ("pkg" in match.params) {
-    const { pkg, module } = match.params
-    const found = (yield* Effect.orDie(apiIndex)).find((entry) => entry.pkg === pkg && entry.module === module)
-    return found
-      ? { title: `${moduleTitle(found)} · API · Adeptus`, description: found.summary || apiHead.description }
-      : missingHead
-  }
-  const article = articlesBySlug.get("slug" in match.params ? match.params.slug : "introduction")
-  return article ? { title: `${article.title} · Adeptus`, description: article.summary } : missingHead
-})

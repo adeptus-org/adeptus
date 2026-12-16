@@ -1279,7 +1279,7 @@ pre code,
   color: #80442c;
   gap: 12px;
 }
-.hero-label span {
+.hero-label > span {
   text-transform: uppercase;
   letter-spacing: 0.15em;
   font-weight: 700;
@@ -1287,11 +1287,27 @@ pre code,
   align-items: center;
   gap: 12px;
 }
-.hero-label span::after {
+.hero-label > span::after {
   content: "";
   width: 28px;
   height: 1px;
   background: currentColor;
+}
+.hero-label a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-left: 1px solid;
+  padding-left: 12px;
+  color: var(--ink);
+}
+.hero-label a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hero-label .icon {
+  width: 13px;
+  height: 13px;
 }
 .hero h1 {
   margin: 22px 0 19px;
@@ -1311,11 +1327,46 @@ pre code,
   letter-spacing: -0.018em;
   text-wrap: pretty;
 }
+.install-command {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 22px;
+  padding: 4px 5px 4px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.install-command code {
+  padding-block: 8px;
+  font: 13px/1.4 var(--mono);
+  user-select: all;
+}
+.install-command button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 5px;
+  padding: 9px;
+  font-size: 12px;
+  color: var(--accent);
+  background: transparent;
+}
+.install-command button:hover {
+  background: var(--soft);
+}
+.install-command .icon {
+  width: 15px;
+  height: 15px;
+}
 .hero-actions {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 30px;
+  margin-top: 16px;
   flex-wrap: wrap;
 }
 .button-primary,

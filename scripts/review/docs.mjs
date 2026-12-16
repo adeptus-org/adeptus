@@ -17,6 +17,12 @@ const routes = [
   ...api.map((path) => path.replace(/\/$/, "") || "/api"),
 ]
 const missing = "/docs/no-such-guide"
+const sitemap = await readFile(root + "dist/sitemap.xml", "utf8")
+const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
+const origin = new URL(process.env.DOCS_ORIGIN ?? locations[0]).origin
+const absolute = (route) => new URL(route, origin).href
+assert.deepEqual(locations.sort(), routes.map(absolute).sort(), "The sitemap must list each public document once")
+assert.ok((await readFile(root + "dist/robots.txt", "utf8")).includes("Sitemap: " + absolute("/sitemap.xml")))
 
 async function readDocuments(browser, baseURL, javaScriptEnabled) {
   const page = await browser.newPage({ baseURL, javaScriptEnabled })
@@ -28,6 +34,12 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     assert.equal(response.status(), route === missing ? 404 : 200, route)
     if (javaScriptEnabled) await page.locator("html[data-enhanced]").waitFor({ timeout: 8000 })
     const documentInfo = await page.evaluate(() => ({
+      title: document.title,
+      canonicals: Array.from(document.querySelectorAll('link[rel="canonical"]'), (link) => link.href),
+      socialUrl: document.querySelector('meta[property="og:url"]')?.content,
+      socialTitle: document.querySelector('meta[property="og:title"]')?.content,
+      image: document.querySelector('meta[property="og:image"]')?.content,
+      card: document.querySelector('meta[name="twitter:card"]')?.content,
       headings: Array.from(document.querySelectorAll("h1"), (el) => el.textContent.trim()),
       ids: Array.from(document.querySelectorAll("[id]"), (el) => el.id),
       urls: Array.from(
@@ -36,6 +48,13 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
       ),
     }))
     const { ids, headings } = documentInfo
+    assert.deepEqual(documentInfo.canonicals, route === missing ? [] : [absolute(route)], route)
+    if (route !== missing) {
+      assert.equal(documentInfo.socialUrl, absolute(route))
+      assert.equal(documentInfo.socialTitle, documentInfo.title)
+      assert.equal(documentInfo.image, absolute("/social.jpg"))
+      assert.equal(documentInfo.card, "summary_large_image")
+    }
     assert.equal(headings.length, 1, route + " must have one heading")
     assert.ok(headings[0], route + " needs a heading")
     assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
@@ -115,6 +134,8 @@ async function checkNavigation(browser, baseURL, documents) {
     await page.waitForURL(new URL(target, baseURL).href)
     const title = documents.get(target.split("#")[0]).headings[0]
     await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor()
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), absolute(target.split("#")[0]))
+    assert.equal(await page.locator('meta[property="og:title"]').getAttribute("content"), await page.title())
   }
   const search = async (query, target) => {
     await page.keyboard.press("Control+k")
@@ -172,8 +193,24 @@ async function checkReader(browser, baseURL) {
       },
     })
   })
+  await page.goto("/")
+  await page.locator("html[data-enhanced]").waitFor()
+  await page.getByRole("button", { name: "Copy install command" }).click()
+  assert.equal(await page.evaluate(() => window.copied), "npm create adeptus@latest")
+  assert.equal(
+    await page.getByRole("link", { name: "GitHub" }).getAttribute("href"),
+    "https://github.com/adeptus-org/adeptus",
+  )
+  const image = await page.evaluate(async () => {
+    const card = new Image()
+    card.src = new URL(document.querySelector('meta[property="og:image"]').content).pathname
+    await card.decode()
+    return [card.naturalWidth, card.naturalHeight]
+  })
+  assert.deepEqual(image, [1200, 630])
   await page.goto("/docs/")
   await page.locator("html[data-enhanced]").waitFor()
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), absolute("/docs"))
   assert.equal(await page.locator("h1").textContent(), "Introduction")
   // A control's spoken name starts with the words people see on it, so voice users can say them.
   const mismatched = await page.evaluate(() =>

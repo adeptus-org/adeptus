@@ -165,7 +165,7 @@ import { Session } from "@adeptus/core"`,
       {
         id: "server",
         title: "HTTP rendering",
-        body: "Server-side rendering built directly on Web `Request` and `Response`. Unknown routes return `404`, bad URLs return `400`, and failed loads return `500`. Pass a `status` callback to map typed errors to custom HTTP status codes.",
+        body: "Server-side rendering uses Web `Request` and `Response`. Unknown routes return `404` and invalid addresses return `400`. A declared failure uses its schema's `httpApiStatus`, or `422` without one. Undeclared failures and defects return `500`. The `status` callback can override a document's status.",
         table: {
           headers: ["Export", "What it does"],
           rows: [

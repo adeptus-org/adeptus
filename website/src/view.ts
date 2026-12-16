@@ -404,19 +404,36 @@ export function overview(el: El) {
         el(
           "div",
           { class: "hero-copy" },
-          el("div", { class: "hero-label" }, el("span", {}, "Adeptus"), "v0.2.0"),
+          el(
+            "div",
+            { class: "hero-label" },
+            el("span", {}, "Adeptus"),
+            "v0.2.0",
+            el("a", { href: "https://github.com/adeptus-org/adeptus" }, "GitHub", icon(el, "external")),
+          ),
           el(
             "h1",
             { tabindex: -1, "data-router-focus": true },
             "Full-stack apps",
             " ",
             el("br", {}),
-            el("em", {}, "built for agents."),
+            el("em", {}, "built with Effect."),
           ),
           el(
             "p",
             {},
-            "A screen-first TypeScript framework on Effect and the Navigation API. Strict schemas, in-memory navigation tests, and a real runtime MCP let AI agents write, run, and verify complete web apps without guessing.",
+            "Define a page’s URL, data and view together in TypeScript. Stream HTML from the server, test navigation in memory and let your agent inspect the running app through MCP.",
+          ),
+          el(
+            "div",
+            { class: "install-command" },
+            el("code", {}, "npm create adeptus@latest"),
+            el(
+              "button",
+              { type: "button", class: "enhanced", "data-copy": true, "aria-label": "Copy install command" },
+              icon(el, "copy"),
+              el("span", { "aria-live": "polite" }, "Copy"),
+            ),
           ),
           el(
             "div",

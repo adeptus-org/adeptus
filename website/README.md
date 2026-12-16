@@ -27,9 +27,9 @@ The development server and static build run [downloads.mjs](downloads.mjs). It p
 
 Quick start shows the files of the `app` template of [create-adeptus](../packages/create-adeptus/templates/) through Vite's raw imports, so the guide and the generator cannot drift apart. `npm run qa:starters` builds and exercises the generated projects.
 
-`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit.
+`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, the install command, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit. It also checks the sitemap, canonical URLs and social cards, including after navigation.
 
-The [Alchemy stack](../infra/README.md) publishes the built directory as a static site with a custom 404 page.
+The [Alchemy stack](../examples/infra/README.md) publishes the built directory as a static site with a custom 404 page.
 
 ## Edit the guides
 
@@ -47,7 +47,7 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 
 ## Absolute URLs for agents
 
-`prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://docs.example.com npm run build:docs`); without it the URLs point at the local preview.
+`prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. The static build uses the same origin for `sitemap.xml`, `robots.txt`, canonical URLs and social cards. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://adeptus.run npm run build:docs`); without it the URLs point at the local preview.
 
 ## Compile the snippets
 

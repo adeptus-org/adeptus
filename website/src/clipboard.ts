@@ -12,7 +12,7 @@ function announce(button: HTMLButtonElement, message: string, label: string) {
 
 /** Copy a code block's text, or select it for the reader when the clipboard refuses. */
 export async function copyCode(button: HTMLButtonElement) {
-  const code = button.closest(".code-block")?.querySelector("pre code")
+  const code = button.closest(".code-block, .install-command")?.querySelector("code")
   if (!code?.textContent) return
   try {
     await navigator.clipboard.writeText(code.textContent)

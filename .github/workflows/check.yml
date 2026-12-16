@@ -64,8 +64,11 @@ jobs:
       # The Playground's e2e drives Chromium, Firefox and WebKit.
       - run: npm exec -- playwright install --with-deps chromium webkit ${{ matrix.suite == 'playground' && 'firefox' || '' }}
       - if: matrix.suite == 'docs'
+        env:
+          DOCS_ORIGIN: https://adeptus.run
         run: |
           npm run build:docs
+          npm run typecheck --workspace adeptus-website
           npm run qa:docs
       - if: matrix.suite == 'market'
         run: |

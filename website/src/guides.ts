@@ -567,7 +567,7 @@ export const performance: Article = {
     {
       id: "baseline",
       title: "The baseline cost",
-      body: "A new `app` project builds to about 417 KB of JavaScript, 145 KB gzipped, for two pages. Most of it is Effect (about 187 KB before compression) and the router core (about 127 KB); the renderer, DOM outlet, cache and navigation add the rest, and the app's own code is about 1 KB. That cost is paid once: later pages add only their own code. It is in the same range as a React framework's hello world and well above a framework that compiles views away. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
+      body: "A new two-page `app` project builds to about 434 KB of client JavaScript, 150 KB gzipped. This includes Effect, the router, the renderer, the DOM outlet, caching and navigation. The browser downloads that runtime once. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
     },
     {
       id: "split",
@@ -710,7 +710,7 @@ export const comparison: Article = {
         "React Server Components or partial prerendering.",
         "An image component, a font loader or built-in i18n.",
         "A plugin ecosystem: Adeptus is pre-1.0 and its APIs can change in a minor release (see [Versioning](/docs/versioning)).",
-        "A small runtime: the baseline is about 145 KB gzipped (see [Performance](/docs/performance)).",
+        "A small runtime: the baseline is about 150 KB gzipped (see [Performance](/docs/performance)).",
       ],
       body: "Choose another framework if any of these is essential today.",
     },
@@ -730,7 +730,7 @@ export const versioning: Article = {
         "A minor release (`0.2.0`) can change or remove public APIs. Its changelog entry lists each breaking change with the code to update.",
         "A patch release (`0.2.1`) only fixes bugs, improves documentation or adds APIs.",
         "`@adeptus/core`, `@adeptus/ui`, `@adeptus/devtools` and `create-adeptus` are released together with the same version. Install them at the same exact version: each requires its siblings at that version.",
-        "Effect is a peer dependency on the 4.2 line. A change of the supported Effect version is a minor release.",
+        "Effect is a peer dependency on the 4.2 line (`~4.2.0`). Changing the supported line requires a minor release.",
         "`@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.",
         "`@adeptus/ui` is experimental and pins an exact beta of `@ui-sdk/core`.",
       ],
