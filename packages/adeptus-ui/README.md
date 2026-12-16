@@ -6,7 +6,7 @@ Use headless controls inside Adeptus templates. Each component exposes a scoped 
 
 | `@adeptus/ui` | `@ui-sdk/core`        | `@adeptus/core` | `effect` |
 | ------------- | --------------------- | --------------- | -------- |
-| 0.2.0         | 0.1.0-beta.25 (exact) | 0.2.0           | ^4.2.0   |
+| 0.2.0         | 0.1.0-beta.25 (exact) | 0.2.0           | ~4.2.0   |
 
 Install the controls alongside Adeptus and Effect.
 

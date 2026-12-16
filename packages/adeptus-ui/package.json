@@ -333,6 +333,6 @@
   },
   "peerDependencies": {
     "@adeptus/core": "0.2.0",
-    "effect": "^4.2.0"
+    "effect": "~4.2.0"
   }
 }

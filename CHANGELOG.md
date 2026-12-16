@@ -49,7 +49,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Changed
 
 - The starters test with `it.effect` from `@effect/vitest`, which gives each test a `Scope` and Effect's `TestClock` and interrupts it when Vitest cancels it: `src/app.test.ts` and `src/server.test.ts` no longer pipe `Effect.scoped` and `Effect.runPromise`. A new project installs `@effect/vitest` 4.2.1 and `vitest` 5.1.2, the Vitest that Vite+ runs, so both register their tests with one copy. The guides, the `adeptus-verify` skill and the testing pages use it too.
-- Effect is 4.2.1 in the starters, the examples and the packages' own development; the packages still accept `^4.2.0`.
+- Effect is 4.2.1 in the starters, the examples and the packages' own development. The packages now require `~4.2.0` as a peer, matching the supported 4.2 line.
 - A cache adapter implements `CacheStorage` from `@adeptus/core/cache`, a storage port of four members: `get`, `set` and `remove` of text by `DataKey`, all Effects that fail with `CacheStorageError`, and `changes`, a scoped Effect that starts listening when it runs and gives a `Stream` of the keys another writer changes from then on, so none is missed before the stream is read. Versions, locks, read contracts, expiry and retention are the framework's, layered over it, the same for every storage. Put the framework's cache on a storage with `Cache.over(storageLayer)`; `Cache.memoryStorage` and `Cache.keyValueStorage` (over any Effect `KeyValueStore`) are the bundled adapters, and `Cache.storage(kvLayer)` keeps working. `Cache.layer` now needs a `CacheStorage` instead of a `KeyValueStore`: write `Cache.over(Cache.keyValueStorage)`. `Cache.make` no longer needs `Persistence`.
 - `Cache.localStorage` and `Cache.localStorageOf(window)` hear the `storage` events of the other tabs: memory lets go of a value another tab wrote since, and the next read finds what that tab kept.
 - A server document costs less to draw: the router a request makes builds its pieces without a Layer each (no MemoMap entry, scope or finalizer apiece), the request's history and store and the views' static `RouterStatus` start no fibers, and the spans of every request and navigation capture no stack trace at each call.
@@ -88,6 +88,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- Links, navigation and SSR agree on static paths with spaces or Unicode characters, such as `/café`. A tree rejects two pages that declare the same address as `/café` and `/caf%C3%A9`.
+- `ServerActions.service` can be declared at module scope in a Cloudflare Worker, before a request allows Web Crypto randomness.
 - In Firefox, a page under the dev server no longer freezes when it leaves for another document that is slow to answer. Firefox closes Vite's socket as soon as the page starts leaving; DevTools then reported the error Vite logs for a message it could not send with another message, without end, and the page never reached the new document. The bridge sends nothing while Vite's socket is closed.
 - On Windows, a project with no `index.html` of its own builds: `vp build` stopped at `[UNRESOLVED_ENTRY] Cannot resolve entry module index.html`. Vite names that entry with the platform's separators, and the `adeptus()` plugin looked for the page it generates under forward slashes alone.
 - On Windows, the `adeptus()` plugin recognizes a project's files however Vite writes its root: with an 8.3 short name expanded (`RUNNER~1`) or either case of drive letter. A project under such a path kept serving an action module that had been moved, and skipped the generated entry's transform.
