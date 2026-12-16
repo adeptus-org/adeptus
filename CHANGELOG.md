@@ -28,7 +28,10 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - `Cache.none` now tracks invalidations across retries, including parent keys such as `list` for `list#summary`. All cache backends return direct matches from `expire` and notify subscribers of affected dependents.
-- Queries sharing an input during a save observe the same typed failure and can still retry. Other routers sharing the store refresh only the affected entries.
+- A save prepares resource arguments once per mounted level, even when a newer save replaces the load in flight. An independent `Store.set` during the save can still reuse fresh resources.
+- DevTools reports a shared in-flight load as `LoadJoined` and reserves `CacheHit` for retained answers.
+- Concurrent reads share compatible work across routers. A failed query can be retried through a composed loader. With `Cache.none`, sequential reads fetch again even during a save.
+- History restores persisted resources only when their keys match the current arguments, including on pages without a persisted loader value.
 
 ## [0.2.0] - 2026-12-15
 

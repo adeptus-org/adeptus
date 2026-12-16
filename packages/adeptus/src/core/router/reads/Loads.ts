@@ -10,6 +10,7 @@ import type { KeyRead } from "./Shapes"
 import { dataCodecOf } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
 import { BranchServices } from "../session/Branches"
+import { currentOperation } from "../../journal/OperationContext"
 import { JournalWriter } from "../../journal/Writer"
 import * as Json from "../../journal/Json"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
@@ -31,6 +32,7 @@ export interface Loads {
     url: URL,
     formData: Option.Option<FormData>,
     force: boolean,
+    observe?: (execution: symbol) => void,
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
@@ -41,7 +43,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { generation } = yield* Lifetimes
   const { runLoad, branchesOf, borrow } = yield* BranchServices
   const journal = yield* JournalWriter
-  const observe = yield* FetchStatus.loader
+  const observeLoader = yield* FetchStatus.loader
   const answers = yield* RecordedAnswers
   const chaos = yield* RouterChaos
   /** Reads a key through the store, with the loader's services and an abort
@@ -56,7 +58,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const owner = generation()
     // In a scope of its own, closed when the load ends: what the loader acquires is
     // released then, not when the router stops, and its signal is aborted with it.
-    const task = runLoad(found, (signal) => read.load(signal, force))
+    const task = runLoad(found, read.load)
     // A shared Store load may outlive its first reader. Hold the services
     // in the loader fiber itself until its last use.
     const load = Arr.match(branchesOf(found), {
@@ -73,6 +75,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     url: URL,
     formData: Option.Option<FormData>,
     force: boolean,
+    observe?: (execution: symbol) => void,
   ): Effect.Effect<CacheRead, LoadErrorData> => {
     const plan = planAt(store, found, url, formData)
     const { key } = plan
@@ -80,7 +83,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     /** What a replay recorded for this key, as its loader answered it then: in as long. */
     const recorded = (signal: AbortSignal) =>
       Option.match(answers.next(key), {
-        onNone: () => call(signal),
+        onNone: () => plan.load(signal),
         onSome: (answer) =>
           Effect.andThen(
             Effect.sleep(answer.millis),
@@ -92,22 +95,29 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
                 Option.match(Option.fromUndefinedOr(answered.data), {
                   onSome: (data) => Json.decode(codec, data),
                   // Not recorded as JSON: the loader answers it again.
-                  onNone: () => call(signal),
+                  onNone: () => plan.load(signal),
                 }),
               ),
             ),
           ),
       })
-    const call = (signal: AbortSignal) => plan.load(signal, force)
-    let loaded = false
     return readKey(
       {
         ...plan,
+        evidence: {
+          ...plan.evidence,
+          onLoad: observe && (({ execution }) => observe(execution)),
+          onJoin: ({ fiber, execution }) => {
+            observe?.(execution)
+            return journal
+              .write({ _tag: "LoadJoined", route: found.route.id, key })
+              .pipe(journal.operations.join(currentOperation(fiber)))
+          },
+        },
         // What it reads (a load of its own, or a query built from others): the store
         // hears it, so a later change to one of them makes this old, and it is
         // kept for no longer than they are (`no-store` in one: by nobody).
         load: (signal) => {
-          loaded = true
           const effect = recorded(signal)
           return journal.loader(
             { route: found.route.id, key },
@@ -117,7 +127,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               onFalse: () => effect,
               onTrue: () => chaos.intercept("loader", found.route.id, key, wait)(effect),
             })
-            return observe(work, report)
+            return observeLoader(work, report)
           })
         },
       },
@@ -126,7 +136,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       Effect.tap((answer) =>
         Effect.when(
           journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 }),
-          Effect.sync(() => !loaded),
+          Effect.succeed(answer.source !== "network"),
         ),
       ),
       journal.operations.load(key),

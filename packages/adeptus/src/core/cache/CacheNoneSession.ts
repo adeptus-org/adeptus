@@ -4,8 +4,8 @@ import type { CacheSession, CacheShape, Landed } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
 import { tagOf } from "../query/Key"
-import type { ReadOptions, VersionToken } from "./CacheContract"
-import { admission, expiryNames, expiryOf } from "./Coherence"
+import { queryTags, type ReadOptions, type VersionToken } from "./CacheContract"
+import { admission, expiryNames, expiryOf, landingTags } from "./Coherence"
 
 /** How long what it knows of a key nobody retains is kept after it was last used. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
@@ -13,7 +13,6 @@ export const IDLE_MILLIS = 5 * 60 * 1_000
 /** What it knows of a key while somebody uses it: the contract its readers share, and
  * what its last answer answers to (its tags) and was built from. */
 interface Known {
-  readonly identity: symbol
   readonly revision: VersionToken
   readonly owner: Option.Option<object>
   readonly tags: ReadonlyArray<string>
@@ -37,7 +36,6 @@ export const generation = (now: () => number, retained: (key: string) => boolean
 
   const knownOf = (key: string): Known =>
     Option.getOrElse(Option.fromUndefinedOr(known.get(key)), (): Known => ({
-      identity: Symbol(),
       revision: "",
       owner: Option.none(),
       tags: [],
@@ -104,19 +102,14 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     names.some((name) => (expiredAt.get(name) ?? 0) > from)
 
   const session: CacheSession = {
-    checkpoint: (key, tags) =>
-      Effect.sync(() => {
-        // Forgetting an unretained key also retires every observation of it,
-        // even if its next registration has the same initial revision.
-        used(key, (was) => (tags.length ? { ...was, tags } : was))
-        const before = knownOf(key)
-        return (read) =>
-          Effect.sync(() => {
-            const entry = known.get(key)
-            return entry?.identity === before.identity && entry.revision === (read?.version ?? before.revision)
-          })
+    isCurrent: (key, expected) => version(key) === expected,
+    lookup: (key, options) =>
+      Effect.gen(function* () {
+        yield* checkReader(key, options)
+        const tags = options[queryTags]
+        if (tags) used(key, (was) => (was.tags.length ? was : { ...was, tags }))
+        return Lookup.Network()
       }),
-    lookup: (key, options) => Effect.as(checkReader(key, options), Lookup.Network()),
     begin: (key, producing) =>
       Effect.sync(() => {
         const tick = MutableRef.incrementAndGet(ticks)
@@ -126,7 +119,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     joinable: (key) => !madeOldSince([key], begun.get(key)?.tick ?? Number.POSITIVE_INFINITY),
     commit: (key: string, options: ReadOptions, landing) =>
       Effect.sync(() => {
-        const tags = options.tags?.(landing.data) ?? []
+        const tags = landingTags(options, landing)
         const reads = [...landing.reads.keys()]
         // A parent may already have sampled an input when its first load is invalidated.
         const inputs = landing.inputs ?? reads

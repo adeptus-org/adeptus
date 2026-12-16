@@ -281,6 +281,18 @@ export const KeysExpired = /*#__PURE__*/ Schema.TaggedStruct("KeysExpired", {
   ...ExpiryBatch.fields,
 })
 
+/** A route joined a load already in progress. Its parents identify the
+ * consumer and, when recorded by this journal, the producer.
+ *
+ * @since 0.2.0
+ * @category Inspection
+ */
+export const LoadJoined = /*#__PURE__*/ Schema.TaggedStruct("LoadJoined", {
+  ...told,
+  route: RouteId,
+  key: DataKey,
+})
+
 /** A route's data read was satisfied by the cache without calling its loader.
  *
  * @since 0.1.0
@@ -551,6 +563,7 @@ export const RouterEvent = /*#__PURE__*/ Schema.Union([
   ActionRun,
   KeysExpired,
   CacheHit,
+  LoadJoined,
   GuardEvaluated,
   OptimisticUpdated,
   HydrationDecided,

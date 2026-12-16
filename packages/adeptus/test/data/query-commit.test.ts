@@ -397,7 +397,8 @@ it.effect("keeps in-memory dependency revisions when persistent storage refuses 
         KeyValueStore.KeyValueStore,
         KeyValueStore.KeyValueStore.of({
           ...kvs,
-          set: (key, value) => (key.includes(":version:") ? Effect.fail(refused) : kvs.set(key, value)),
+          set: (key, value) =>
+            key.includes(":version:") || key.includes(":expiry:") ? Effect.fail(refused) : kvs.set(key, value),
         }),
       ),
     )

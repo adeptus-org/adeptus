@@ -1,7 +1,8 @@
-import { Effect, Option } from "effect"
+import { Effect, type Option } from "effect"
+import { observeFailure } from "../query/Timing"
 import type { DataKey } from "../Ids"
 import type { VersionedRead } from "../cache/CacheLookup"
-import type { ReadOptions, queryEvidence } from "../cache/CacheContract"
+import { queryTags, type ReadOptions } from "../cache/CacheContract"
 import { cacheOwner, cacheFailureOwner } from "../cache/CacheKey"
 import type { StoreShape } from "../store/Store"
 import type { Freshness } from "../cache/Freshness"
@@ -13,9 +14,10 @@ export interface LoadPlan<A = unknown, E = unknown, R = unknown> {
   readonly staleMillis: number
   readonly tags: (data: unknown) => ReadonlyArray<string>
   readonly freshness: () => Option.Option<Freshness>
-  readonly load: (signal: AbortSignal, force: boolean) => Effect.Effect<A, E, R>
+  readonly load: (signal: AbortSignal) => Effect.Effect<A, E, R>
   readonly claim: Effect.Effect<void>
-  readonly evidence: Pick<ReadOptions, typeof queryEvidence | typeof cacheOwner | typeof cacheFailureOwner | "schema">
+  readonly declaredTags?: () => ReadonlyArray<string>
+  readonly evidence: Pick<ReadOptions, typeof cacheOwner | typeof cacheFailureOwner | "schema" | "onLoad" | "onJoin">
   readonly checkFailure: (error: unknown) => Effect.Effect<never, E>
 }
 
@@ -28,17 +30,24 @@ export const readPlan = <E>(
   force: boolean,
   registration: Pick<ReadOptions, "onLoad"> = {},
 ): Effect.Effect<VersionedRead, E> =>
-  Effect.andThen(
-    plan.claim,
-    store
+  Effect.gen(function* () {
+    yield* plan.claim
+    // Argument tags belong to the read. Resolve them once, after the key
+    // has passed validation and before either lookup or production.
+    const declared = plan.declaredTags?.()
+    return yield* store
       .read(plan.key, {
         ...plan.evidence,
         ...registration,
+        [queryTags]: declared,
         load,
         force,
         staleMillis: plan.staleMillis,
         freshness: plan.freshness,
-        tags: plan.tags,
+        tags: declared ? () => declared : plan.tags,
       })
-      .pipe(Effect.catch(plan.checkFailure)),
-  )
+      .pipe(
+        Effect.onError((cause) => observeFailure(plan.key, declared ?? [], cause)),
+        Effect.catch(plan.checkFailure),
+      )
+  })

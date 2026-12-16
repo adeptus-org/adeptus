@@ -10,10 +10,11 @@ import type { Freshness } from "./Freshness"
 
 /** Who may read a key back: the key's own schema, or what its reader declared. */
 export const cacheOwner: unique symbol = Symbol("adeptus/cache/owner")
-/** A query can declare its error and its tags before the value arrives. */
-export const queryEvidence: unique symbol = Symbol("adeptus/cache/queryEvidence")
 /** Whose failure a shared load's error is, for readers with no error schema. */
 export const cacheFailureOwner: unique symbol = Symbol("adeptus/cache/failureOwner")
+
+/** Query tags are known before a value exists, unlike a loader's data-dependent tags. */
+export const queryTags = Symbol("adeptus/cache/queryTags")
 
 /** A key's logical revision. A durable writer adds a random part to its count
  * so tabs cannot collide. A non-retaining session advances on invalidation.
@@ -162,6 +163,8 @@ export class IncompatibleLoadFailure
 
 /** A load a read started with its own services, as the read sees it. */
 export interface LentLoad {
+  /** The same waiting readers follow a replacement, even when its fiber changes. */
+  readonly execution: symbol
   readonly fiber: Fiber.Fiber<unknown, unknown>
   /** Ends the load if no reader waits for it now, and takes it from its key in the
    * same step, so the next read of the key starts a load of its own. A load another
@@ -176,8 +179,7 @@ export interface LentLoad {
  * @category Cache
  */
 export interface ReadOptions extends ReadTiming {
-  /** Query tags are known even when a fetch fails before producing data. */
-  readonly [queryEvidence]?: { readonly tags: () => ReadonlyArray<string>; readonly error: object }
+  readonly [queryTags]?: ReadonlyArray<string> | undefined
   readonly [cacheOwner]?: object | undefined
   /** Sharing a loader's value codec does not share its failure contract. */
   readonly [cacheFailureOwner]?: object | undefined
@@ -186,6 +188,8 @@ export interface ReadOptions extends ReadTiming {
    * anything else can happen: not when the read joins a load another started. What a
    * read that lends that load its services (a query's `define`) ends or waits for. */
   readonly onLoad?: ((load: LentLoad) => void) | undefined
+  /** Observation at the point this reader joins an existing producer. */
+  readonly onJoin?: (load: LentLoad) => Effect.Effect<void>
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
   /** Asked once a load ends: what the response said of its timing. */

@@ -1,12 +1,18 @@
 import { Match, Option } from "effect"
 import { queryNameOfKey, tagOf } from "../query/Key"
 import { levelsOf } from "../query/Tag"
-import { spent, type Lifetime } from "./CacheContract"
+import { spent, type Lifetime, type ReadOptions } from "./CacheContract"
 import type { Landed, Landing } from "./CachePort"
 import type { Freshness } from "./Freshness"
 
 // These rules do not depend on whether a session keeps the resulting value.
 const MAX_RELOADS = 3
+
+/** Names observed through recovery expire with the result that used them. */
+export const landingTags = (options: ReadOptions, { data, recovered }: Pick<Landing, "data" | "recovered">) => {
+  const tags = options.tags?.(data) ?? []
+  return recovered?.length ? [...tags, ...recovered] : tags
+}
 
 const lifetimeOf = (said: Option.Option<Freshness>, staleMillis: number): Lifetime => {
   const freshFor = Option.getOrElse(

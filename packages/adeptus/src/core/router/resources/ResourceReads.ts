@@ -21,8 +21,7 @@ export interface ResourceRead extends KeyRead {
 /** How each resource of a route is read: the key its query's arguments name, and its
  * query's timing, schema and fetcher. */
 export interface ResourceReads {
-  readonly resourceRead: (found: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
-  /** The same, its key added to `keys` (retained) before it is claimed. */
+  /** Add each key to the retained set before claiming it. */
   readonly retainedRead: (
     found: Found,
     url: URL,
@@ -39,7 +38,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     url: URL,
     name: string,
     resource: Resource,
-    retained: Option.Option<Set<string>>,
+    retained: Set<string>,
   ) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
     const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
@@ -52,11 +51,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     // Retention must precede claim, which can suspend and allow eviction.
     const valid = Result.getSuccess(encodedKey)
     if (Option.isSome(valid)) {
-      if (Option.isSome(retained)) retained.value.add(valid.value)
+      retained.add(valid.value)
       yield* store.claim(valid.value, query.success.ast, query.success)
     }
     const read: ResourceRead = {
-      ...queryPlan(key, query, asked.tags, asked.fetch, store.knows),
+      ...queryPlan(key, query, asked.tags, asked.fetch),
       owner,
       keyError: Option.map(
         Result.getFailure(encodedKey),
@@ -67,10 +66,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     }
     return read
   })
-  return ResourceReading.of({
-    resourceRead: (found, url, name, resource) => prepare(found, url, name, resource, Option.none()),
-    retainedRead: (found, url, name, resource, keys) => prepare(found, url, name, resource, Option.some(keys)),
-  })
+  return ResourceReading.of({ retainedRead: prepare })
 })
 
 /** How a resource of a mounted match is read. */

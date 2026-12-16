@@ -1,6 +1,7 @@
-import { Context, Effect, Fiber, Option } from "effect"
-import { constTrue } from "effect/Function"
+import { Array as Arr, Context, Effect, Fiber, MutableRef, Option, type Scope } from "effect"
+import type { RefreshRead } from "./Refreshes"
 import type { DataKey, ScreenId } from "../../Ids"
+import { pinRead } from "../../store/Evidence"
 import { fromPorts } from "../../store/Store"
 import type { CacheRead } from "../../store/Store"
 import { keepShown, reportDrawFailure } from "../Background"
@@ -14,8 +15,7 @@ import { Lifetimes } from "../session/Generations"
 import { Owners } from "../session/Owners"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
-import type { RefreshRead } from "./Refreshes"
-import { ScreenResources } from "./Resources"
+import { ScreenResources, type PreparedRefresh } from "./Resources"
 import * as Wiring from "../../effect/Wiring"
 
 // A displayed answer read again: refreshed behind what it shows, or a provisional one
@@ -29,17 +29,14 @@ export interface ReadTarget {
 
 /** A displayed answer read again, and delivered where it is still shown. */
 export interface Revalidations {
-  /** Reserves every part that still shows the key for this answer, at once, before a
-   * history write or a resource codec can suspend, and gives back the delivery: a newer
-   * answer, even one equal to what is shown, supersedes it for each match. */
-  readonly reserveRead: (
+  /** Identify the mounted targets before starting or joining their read. */
+  readonly prepareRead: (
     key: DataKey,
-    targets: ReadonlyArray<ReadTarget>,
+    targets: Arr.NonEmptyReadonlyArray<ReadTarget>,
     url: URL,
-    answer: CacheRead,
-  ) => Effect.Effect<Effect.Effect<void>>
-  /** An answer for a match's own key, delivered to it at once. */
-  readonly acceptRead: (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) => Effect.Effect<void>
+    force: boolean,
+    refresh?: RefreshRead,
+  ) => Effect.Effect<PreparedRefresh, never, Scope.Scope>
   /** Refresh a displayed answer, or confirm a provisional one at its own level, in a
    * fiber of its own. */
   readonly revalidate: (
@@ -47,7 +44,6 @@ export interface Revalidations {
     url: URL,
     page: Option.Option<ScreenId>,
     policy: Revalidation,
-    refresh: Option.Option<RefreshRead>,
   ) => Effect.Effect<Fiber.Fiber<void>>
 }
 
@@ -61,77 +57,91 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { persistData } = yield* EntryHistory
   const { shownOver, arrived } = yield* PendingChanges
 
-  const reserveRead = (key: DataKey, targets: ReadonlyArray<ReadTarget>, url: URL, answer: CacheRead) =>
-    Effect.sync(() => {
-      /** Whether the store still holds this answer, or nothing (a no-store answer has no Store version). */
-      const current = () =>
-        Option.match(store.peek(key), {
-          onNone: constTrue,
-          onSome: (held) => answer.keep && Object.is(held.data, answer.data),
-        })
-      const screen = now().screen
-      const deliveries = targets.flatMap(({ found, page }) =>
-        Option.toArray(Option.filter(partAt(screen, found, page), current)).flatMap((part) =>
-          Option.toArray(liveOwner(part)).map(({ receive }) => {
-            const latest = receive()
-            return { part, page, valid: () => latest() && current() }
-          }),
-        ),
+  const prepareRead: Revalidations["prepareRead"] = Effect.fnUntraced(function* (key, targets, url, force, refresh) {
+    const evidence = pinRead(store, key)
+    const mounted = targets.flatMap(({ found, page }) =>
+      Option.toArray(liveOwner(found)).map((owner) => ({ found, page, owner })),
+    )
+    // The producer identifies the policy only. Starting a read never revokes a valid publication.
+    const producing = MutableRef.make<symbol | undefined>(undefined)
+    const observe = (execution: symbol) => {
+      MutableRef.set(producing, execution)
+      if (refresh) for (const { owner } of mounted) owner.publication.refreshing(execution, { read: refresh, force })
+    }
+    if (refresh)
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const { owner } of mounted) owner.publication.finished(refresh)
+        }),
       )
-      return Effect.flatMap(shownOver(key, answer.data), (data) =>
-        Effect.forEach(
-          deliveries,
-          ({ part, page, valid }) =>
-            Effect.when(
-              reconcile(part, url, page, data, valid),
-              Effect.sync(() => valid() && !Object.is(part.data, data)),
-            ),
-          { discard: true },
-        ),
+    const draw = Effect.fnUntraced(function* (answer: CacheRead) {
+      const result = evidence(answer, MutableRef.get(producing))
+      const { current, id } = result
+      if (!current()) return
+      const screen = now().screen
+      yield* arrived(key)
+      const data = yield* shownOver(key, answer.data)
+      yield* Effect.forEach(
+        mounted,
+        ({ found, page, owner }) =>
+          Effect.gen(function* () {
+            const part = partAt(screen, found, page)
+            if (Option.isNone(part)) return
+            const valid = () =>
+              current() &&
+              Option.exists(liveOwner(found), (active) => active === owner) &&
+              Option.isSome(partAt(now().screen, found, page))
+            if (!valid()) return
+            const render = Effect.gen(function* () {
+              yield* reconcile(part.value, url, page, data, {
+                ...result,
+                current: valid,
+                policy: !answer.keep && refresh ? { read: refresh, force } : undefined,
+              })
+              if (!owner.publication.accepted(id)) return
+              if (Option.isNone(page)) return
+              yield* publishWith(({ screen, source }) =>
+                Option.map(
+                  Option.liftPredicate(
+                    screen,
+                    (current) =>
+                      valid() &&
+                      isScreen(page.value)(current) &&
+                      current._tag === "Ready" &&
+                      current.key === key &&
+                      source !== answer.source,
+                  ),
+                  () => ({ source: answer.source }),
+                ),
+              )
+            })
+            if (Option.isNone(page)) return yield* render
+            yield* drawnThenRetained(
+              answer,
+              render,
+              Effect.suspend(() =>
+                valid() && (!answer.storable || owner.publication.accepted(id))
+                  ? persistData(found, url, screen.screenId, key, answer)
+                  : Effect.void,
+              ),
+            )
+          }),
+        { concurrency: "unbounded", discard: true },
       )
     })
+    return { read: read(Arr.lastNonEmpty(targets).found, url, Option.none(), force, observe), draw }
+  })
 
-  const acceptRead = (found: Found, url: URL, page: Option.Option<ScreenId>, answer: CacheRead) =>
-    Effect.flatten(reserveRead(dataKeyOf(found, url), [{ found, page }], url, answer))
-
-  const revalidate = (
-    found: Found,
-    url: URL,
-    page: Option.Option<ScreenId>,
-    policy: Revalidation,
-    refresh: Option.Option<RefreshRead>,
-  ) => {
+  const revalidate = (found: Found, url: URL, page: Option.Option<ScreenId>, policy: Revalidation) => {
     const key = dataKeyOf(found, url)
-    const job = read(found, url, Option.none(), true)
-    const checked = Option.match(refresh, { onNone: () => job, onSome: (shared) => shared.read(key, job) }).pipe(
-      Effect.flatMap((answer) =>
-        Option.match(page, {
-          onNone: () => acceptRead(found, url, page, answer),
-          // The page's history snapshot follows its drawing (a no-store one goes first).
-          onSome: (screenId) =>
-            Effect.flatMap(reserveRead(key, [{ found, page }], url, answer), (draw) =>
-              drawnThenRetained(
-                answer,
-                Effect.andThen(
-                  Effect.andThen(arrived(key), draw),
-                  Effect.asVoid(
-                    publishWith(({ screen }) =>
-                      Option.map(Option.liftPredicate(screen, isScreen(screenId)), () => ({
-                        source: "network" as const,
-                      })),
-                    ),
-                  ),
-                ),
-                persistData(found, url, screenId, key, answer),
-              ),
-            ),
-        }),
-      ),
+    const checked = prepareRead(key, [{ found, page }], url, true).pipe(
+      Effect.flatMap(({ read, draw }) => Effect.flatMap(read, draw)),
       (effect) =>
         Revalidation.$match(policy, {
           Refresh: () => keepShown(effect),
           Confirm: ({ fail }) => Effect.catch(effect, fail),
         }),
+      Effect.scoped,
       Effect.catchCause(reportDrawFailure),
     )
     return Option.match(page, {
@@ -140,7 +150,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     })
   }
 
-  return ResourceRevalidation.of({ reserveRead, acceptRead, revalidate })
+  return ResourceRevalidation.of({ prepareRead, revalidate })
 })
 
 /** A displayed answer read again, and delivered where it is still shown. */

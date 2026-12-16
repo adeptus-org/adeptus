@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { createSwitchController } from "@ui-sdk/core/switch"
-import { Context, Effect, Option, SubscriptionRef } from "effect"
+import { Context, Effect, Option, Ref, SubscriptionRef } from "effect"
 import { Route, Router } from "@adeptus/core"
 import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
-import { Page, WebRouter, start } from "@adeptus/core/web"
+import * as Cache from "@adeptus/core/cache"
+import { App, Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "@effect/vitest"
 import { Dialog, SegmentedControl, Switch, resolvePart } from "../src/index"
 
@@ -217,6 +218,58 @@ it.live("keeps local controllers only on committed roots, including rebinds of a
       }),
     )
     expect(controller.getChecked()).toBeUndefined()
+  }),
+)
+
+it.live("updates a focused switch from a save without echoing it or replacing the editor", () =>
+  Effect.gen(function* () {
+    const enabled = yield* Ref.make(false)
+    const changed = vi.fn(() => Effect.void)
+    const Editor = Page.component(
+      { state: () => ({ toggle: Switch.local({ id: "alerts", checked: false, onCheckedChange: changed }) }) },
+      ({ checked }: { checked: boolean }, _services, ui) => {
+        const { toggle } = ui.state.value
+        return toggle.render({ checked }, () =>
+          ui.el(
+            "section",
+            {},
+            ui.el("input", { name: "draft" }),
+            Switch.Root(ui, toggle, {}, Switch.Thumb(ui, toggle)),
+          ),
+        )
+      },
+    )
+    const settings = Page.define({
+      path: "/",
+      load: () => Ref.get(enabled),
+      actions: ({ action }) => ({ save: action({ run: () => Ref.set(enabled, true) }) }),
+      view: (page, ui) => Editor(ui, { checked: page.data }),
+    })
+    const root = document.createElement("main")
+    document.body.append(root)
+    yield* Effect.addFinalizer(() => Effect.sync(() => root.remove()))
+    const running = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        start(App.define({ pages: [settings] }), {
+          root,
+          cache: Cache.none,
+          navigation: Navigation.layerMemory("https://app.test/"),
+        }),
+      ),
+      (app) => Effect.promise(() => app.dispose()),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    const button = root.querySelector("button")
+    const draft = root.querySelector("input")
+    if (!button || !draft) return yield* Effect.die("Editor did not mount")
+    expect(button.getAttribute("aria-checked")).toBe("false")
+    draft.value = "unfinished"
+    button.focus()
+    yield* Effect.promise(() => running.act(settings, "save", "/"))
+    yield* Effect.promise(() => expect.poll(() => button.getAttribute("aria-checked")).toBe("true"))
+    expect(document.activeElement).toBe(button)
+    expect(root.querySelector("input")?.value).toBe("unfinished")
+    expect(changed).not.toHaveBeenCalled()
   }),
 )
 

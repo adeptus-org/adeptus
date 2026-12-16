@@ -29,7 +29,11 @@ export const OwnState = /*#__PURE__*/ Schema.Struct({
   resources: /*#__PURE__*/ Schema.optional(
     /*#__PURE__*/ Schema.Record(
       Schema.String,
-      /*#__PURE__*/ Schema.Struct({ ...Snapshot.fields, key: /*#__PURE__*/ Schema.optional(DataKey) }),
+      /*#__PURE__*/ Schema.Struct({
+        ...Snapshot.fields,
+        href: /*#__PURE__*/ Schema.optional(Schema.String),
+        key: /*#__PURE__*/ Schema.optional(DataKey),
+      }),
     ),
   ),
 })

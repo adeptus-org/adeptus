@@ -42,11 +42,9 @@ const recording = (asked: Array<Asked>): Storage => {
       Effect.sync(() => {
         asked.push(["forget", name])
       }),
-    nextEpoch: () => Effect.succeed({ previous: "", token: "1.t" }),
-    setEpoch: () => Effect.void,
+    advanceEpochs: () => Effect.succeed({}),
     ownEpoch: () => Effect.succeed(false),
     expiries: Effect.succeed(""),
-    expired: Effect.void,
     save: (name, value) =>
       Effect.sync(() => {
         asked.push(["save", name, value.value])
@@ -145,7 +143,7 @@ it.effect("marks a no-store answer: a new version, nothing held, nothing stored"
       }),
     )
     expect(result.revision).toEqual({ previous: "1.t", token: "2.t" })
-    expect(result.entry.once).toBe(true)
+    expect(result.entry.onceVersion).toBe(result.revision.token)
     expect(Option.isNone(result.entry.held)).toBe(true)
     expect(asked).toEqual([
       ["setVersion", "k", "1.t"],

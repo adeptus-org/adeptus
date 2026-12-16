@@ -1,5 +1,6 @@
 import { Boolean as Bool, Context, Effect, Exit, Match, Option, Tracer } from "effect"
 import type { Clock, Fiber } from "effect"
+import { LoadAttempt } from "../store/LoadAttempt"
 import * as FetchStatus from "./FetchStatus"
 import type { NavigationId } from "../Ids"
 import type { ReadDetails, ResourceReadRecorded } from "../journal/Event"
@@ -63,11 +64,12 @@ export const resourceTiming =
         return readKey(
           {
             ...entry,
-            load: (signal, force) =>
+            load: (signal) =>
               Effect.withFiber((producer) => {
+                const attempt = Context.get(producer.context, LoadAttempt)
                 produced = true
                 const at = clock.monotonicTimeNanosUnsafe()
-                return FetchStatus.capture(entry.load(signal, force), (exit, details) =>
+                return FetchStatus.capture(entry.load(signal), (exit, details) =>
                   Effect.sync(() => {
                     const freshness = Option.getOrUndefined(entry.freshness())
                     record(
@@ -77,7 +79,7 @@ export const resourceTiming =
                       {
                         source: "network",
                         outcome: outcomeOf(exit),
-                        forced: force,
+                        forced: attempt?.force ?? forced,
                         ...details,
                         ...(freshness && { storable: freshness.keep }),
                       },
@@ -123,7 +125,7 @@ export const resourceTiming =
           )
         return Effect.tap(wait, (arrival) =>
           Match.value(arrival).pipe(
-            Match.tag("Missing", "Expired", () => Effect.void),
+            Match.tag("Missing", "Scheduled", () => Effect.void),
             Match.tag("Failed", () => heard("failure")),
             Match.tag("Once", () =>
               Effect.sync(() =>

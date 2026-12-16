@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, Option, Ref } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
@@ -12,15 +12,12 @@ import { expiredEntry, touchedAt, touching, withEntry, type State } from "./Stat
 // What makes a key old: an expiry the app asks for, and what follows from a write,
 // whatever was built from what changed.
 
-type Storage = Pick<
-  Durable.Storage,
-  "version" | "nextVersion" | "setVersion" | "unstore" | "nextEpoch" | "setEpoch" | "expired"
->
+type Storage = Pick<Durable.Storage, "version" | "nextVersion" | "setVersion" | "unstore" | "advanceEpochs">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
-  const { batches } = yield* SessionInputs
+  const { batches, retention } = yield* SessionInputs
   const { state, retained, exclusively, serially, whileOpen } = entries
   const { version, nextVersion, setVersion, unstore } = durable
   const targetsOf = (current: State, wanted: ReadonlySet<string>) =>
@@ -37,20 +34,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     // All of these keys will receive new versions. Retire transitive dependents
     // in the same batch, including those whose value is on disk.
     const keys = targetsOf(current, wanted)
-    const markers = yield* Effect.forEach(wanted, (name) =>
-      Effect.map(durable.nextEpoch(name), (v) => [name, v] as const),
-    )
     const revisions = yield* Effect.forEach(keys, (name) =>
       Effect.map(nextVersion(name), ({ token }) => [name, token] as const),
     )
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        // The storage's expiry token moves before the epochs, and again after them: what
-        // other sessions over it hold of these names checks its epochs again, and a load
-        // of theirs that began before this expiry did sees it began since.
-        if (markers.length > 0) yield* durable.expired
-        yield* Effect.forEach(markers, ([name, revision]) => durable.setEpoch(name, revision), { discard: true })
-        if (markers.length > 0) yield* durable.expired
+        yield* durable.advanceEpochs(wanted)
         yield* Effect.forEach(
           revisions,
           ([name, revision]) => Effect.andThen(setVersion(name, revision), unstore(name)),
@@ -90,27 +79,36 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 
   /** Complete invalidation before a writer acknowledges its change. Subscribers can
    * redraw asynchronously, while a following get/peek already sees it. */
-  const reconcile = (names: ReadonlyArray<string>) =>
+  const reconcile = (name: string, replacement: boolean) =>
     Effect.suspend(() => {
       const before = Ref.getUnsafe(state)
       if (
         !HashMap.size(before.queryFamilies) &&
-        ![...before.builtFrom].some(([, reads]) => names.some((name) => reads.has(name)))
+        !HashMap.some(before.builtFrom, (reads) => reads.has(name)) &&
+        !(replacement && HashMap.some(before.entries, (entry) => entry.tags.has(name)))
       )
         return Effect.void
       return exclusively(
         Effect.gen(function* () {
           const current = yield* Ref.get(state)
-          const versions = new Map(
-            yield* Effect.forEach(names, (name) => Effect.map(version(name), (v) => [name, v] as const)),
-          )
+          const revision = yield* version(name)
           const active = retainedInputs(current, retained)
           const obsolete = [...current.builtFrom]
-            .filter(([key]) =>
-              [...visibleReads(current, key, active)].some(([dep, v]) => versions.has(dep) && versions.get(dep) !== v),
-            )
+            .filter(([key]) => {
+              const expected = visibleReads(current, key, active).get(name)
+              return expected !== undefined && expected !== revision
+            })
             .map(([key]) => key)
-          const affected = [...obsolete, ...familyDependents(current, names, active)]
+          // Recovery observes an invalidation name. A retry supplies a value
+          // without changing that name. An application write changes both.
+          if (replacement) {
+            for (const [key, entry] of current.entries) {
+              // A projection committed after the replacement already saw it.
+              if (!entry.tags.has(name) || touchedAt(current, key) >= touchedAt(current, name)) continue
+              if (entry.onceVersion !== undefined || Option.isSome(entry.held)) obsolete.push(key)
+            }
+          }
+          const affected = [...obsolete, ...familyDependents(current, [name], active)]
           if (affected.length) yield* expireLocked(affected, "dependency")
         }),
       )
@@ -120,13 +118,13 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    * including when a writer is interrupted after its first external write.
    * Independent keys can still commit together. */
   const mutating =
-    (name: string, derived = false) =>
+    (name: string, mode: "independent" | "derived" | "replacement") =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.suspend(() => {
         const changed = MutableRef.make(false)
         const operation = serially(
           name,
-          derived,
+          mode === "derived",
         )(
           Effect.suspend(() => {
             const before = Ref.getUnsafe(state)
@@ -141,7 +139,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         return Effect.ensuring(
           operation,
           Effect.suspend(() =>
-            Bool.match(MutableRef.get(changed), { onTrue: () => reconcile([name]), onFalse: () => Effect.void }),
+            Bool.match(MutableRef.get(changed), {
+              onTrue: () => reconcile(name, mode === "replacement"),
+              onFalse: () => Effect.void,
+            }),
           ),
         )
       })
@@ -149,7 +150,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   /** Expires names as the app asked, all commits held. */
   const expire = (names: ReadonlyArray<string>) => exclusively(expireLocked(names, "explicit"))
 
-  return { expireLocked, expire, simulate, mutating }
+  /** A replacement also notifies projections that recovered this key's failure.
+   * Only shared storage needs a durable stamp for readers in other sessions. */
+  const replacing = <A, E, R>(
+    name: string,
+    change: (stamp: Effect.Effect<Readonly<Record<string, string>>>) => Effect.Effect<A, E, R>,
+  ) =>
+    mutating(name, "replacement")(change(retention.forgetsStored ? Effect.succeed({}) : durable.advanceEpochs([name])))
+
+  const committing = (name: string, derived: boolean) => mutating(name, derived ? "derived" : "independent")
+
+  return { expireLocked, expire, simulate, committing, replacing }
 })
 
 export type Expiry = Effect.Success<typeof make>

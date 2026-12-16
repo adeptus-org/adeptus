@@ -224,7 +224,7 @@ export type LevelOptions<
   readonly commit?: CommitWhen
   /** Only a `when-ready` navigation whose URL has not moved can show the error
    * at its origin; every other one shows it at the destination. Defaults to `origin`. */
-  readonly onLoadError?: ErrorPlacement | ((error: RouteError<E, GE, P>) => ErrorPlacement)
+  readonly onLoadError?: ErrorPlacement | ((error: NoInfer<RouteError<E, GE, P>>) => ErrorPlacement)
 }
 
 /** What changes this route's page can send, by name. */

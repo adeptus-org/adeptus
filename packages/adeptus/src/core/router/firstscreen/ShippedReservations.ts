@@ -35,6 +35,7 @@ export interface Reservations {
     asked: AnyRouteQuery,
     routeId: RouteId,
     bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
   ) => Effect.Effect<Arrival>
 }
 
@@ -101,13 +102,14 @@ export const make = (
     asked: AnyRouteQuery,
     routeId: RouteId,
     bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
   ): Effect.Effect<Arrival> =>
     Option.match(
       Option.filter(reservationOf(key, asked.source.definition.name), () => readsOnServer(asked)),
       {
         onNone: () => Effect.succeed(missing),
         onSome: (reservation) =>
-          Effect.map(reservation.bind(asked, bound), (result: LateDecision) =>
+          Effect.map(reservation.bind(asked, bound, fallback), (result: LateDecision) =>
             Match.value(result).pipe(
               Match.tag("Failed", ({ error }): Arrival => ({
                 _tag: "Failed",

@@ -16,7 +16,7 @@ export const retainedInputs = (s: State, retains: (key: string) => boolean) => {
 /** Stored projections keep observing while cached. A one-shot answer
  * releases its observations when its last consumer leaves. */
 export const observing = (s: State, key: string, active: ReadonlySet<string>) =>
-  !entryOf(s, key).once || active.has(key)
+  !entryOf(s, key).onceVersion || active.has(key)
 
 export const visibleReads = (s: State, key: string, active: ReadonlySet<string>) =>
   observing(s, key, active) ? recorded(s, key) : noReads

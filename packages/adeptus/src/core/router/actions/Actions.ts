@@ -68,6 +68,7 @@ import { ReceiveTiming, type ServerTiming } from "../../journal/ActionTiming"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
 import type { KeysShown } from "../resources/KeysShown"
+import type { RefreshPolicy } from "../resources/Refreshes"
 import type { Refreshing } from "../resources/Refresh"
 import { RouterNavigations } from "../navigation/Navigations"
 import { ScreenState } from "../screen/Screens"
@@ -118,6 +119,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   | OptimisticChanges
   | KeysShown
   | Refreshing
+  | RefreshPolicy
   | JournalWriter
   | RouterNavigations
   | ScreenState

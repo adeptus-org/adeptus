@@ -36,7 +36,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   /** What a key's value was built from: what a screen still shows of a `no-store`
    * answer's, or the graph's. */
   const readsOf = (s: State, key: string): ReadonlyMap<string, string> =>
-    Bool.match(entryOf(s, key).once === true, {
+    Bool.match(entryOf(s, key).onceVersion !== undefined, {
       onTrue: () => visibleReads(s, key, retainedInputs(s, retained)),
       onFalse: () => Option.getOrElse(HashMap.get(s.builtFrom, key), () => noReads),
     })

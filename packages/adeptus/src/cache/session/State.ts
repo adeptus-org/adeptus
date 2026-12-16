@@ -10,11 +10,13 @@ const Held = /*#__PURE__*/ Schema.Struct({
   version: VersionToken,
   epochs: /*#__PURE__*/ Schema.Record(Schema.String, VersionToken),
 })
-export type Held = typeof Held.Type
+/** Only a still-fresh in-memory value can satisfy the same write twice.
+ * The marker never goes to storage or survives replacement of the value. */
+export type Held = typeof Held.Type & { readonly validatedBy?: symbol | undefined }
 
 export interface Entry {
   /** Enabled by a read or adoption that requested persistent storage. Binding a type alone only validates memory. */
-  readonly once?: boolean
+  readonly onceVersion?: string | undefined
   readonly storesValue: boolean
   readonly owner?: object | undefined
   readonly known: boolean
@@ -87,7 +89,7 @@ export const heldOf = (
 
 export const holding = (entry: Entry, held: Held): Entry => ({
   ...entry,
-  once: false,
+  onceVersion: undefined,
   known: true,
   held: Option.some(held),
 })
@@ -99,4 +101,4 @@ export const staled = (entry: Entry): Entry => ({
 })
 
 /** Made old: nothing is held, and the next read loads it again. */
-export const expiredEntry = (entry: Entry): Entry => ({ ...entry, held: Option.none() })
+export const expiredEntry = (entry: Entry): Entry => ({ ...entry, onceVersion: undefined, held: Option.none() })

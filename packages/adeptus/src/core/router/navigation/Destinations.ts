@@ -105,6 +105,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           pageForce,
           layoutForce: (layout) => afterAction || availability.forced(layout, url, activation),
           restored,
+          entryState: request.deferred ? undefined : request.entryState,
         })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.

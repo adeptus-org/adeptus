@@ -5,6 +5,7 @@ import type { Freshness } from "../cache/Freshness"
 
 export interface Report {
   readonly reads: ReadonlyMap<string, string>
+  readonly recovered: ReadonlyArray<string>
   readonly inputs: ReadonlyArray<string>
   readonly freshness: Option.Option<Freshness>
 }
@@ -14,6 +15,8 @@ export interface Report {
 export const LoadAttempt = /*#__PURE__*/ Context.Reference<
   | {
       readonly key: DataKey
+      readonly force: boolean
+      readonly cache: RequestCache
       readonly complete: (report: Report) => void
     }
   | undefined

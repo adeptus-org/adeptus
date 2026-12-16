@@ -22,7 +22,7 @@ import type {
   MountedRoute,
   RouteTree,
 } from "../../core/route/Route"
-import { readsOnServer } from "../../core/query/RouteQuery"
+import { readsOnServer, type AnyRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
@@ -372,7 +372,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
-      const started = new Map<DataKey, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
+      const started = new Map<
+        DataKey,
+        { asked: AnyRouteQuery; fiber: Fiber.Fiber<Store.CacheRead, typeof LoadError.Type> }
+      >()
       // The resource can finish while a slower layout is still loading. Time its
       // fiber, not the later join that writes the document.
       const clock = yield* Clock.Clock
@@ -392,8 +395,9 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const router = yield* makeInitial(app.tree, {
         prepared: chain,
         given,
-        onResourceStarted: (key, answer) => {
-          started.set(key, answer)
+        resourceStarted: (key) => started.get(key),
+        onResourceStarted: (key, asked, answer) => {
+          started.set(key, { asked, fiber: answer })
           const start = clock.monotonicTimeNanosUnsafe()
           answer.addObserver(() => {
             durations.set(key, Number((clock.monotonicTimeNanosUnsafe() - start) / 1_000_000n))
@@ -460,7 +464,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
             Effect.sync(() =>
               Option.flatMap(
-                Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()),
+                Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)?.fiber), (fiber) => fiber.pollUnsafe()),
                 (exit) =>
                   // Its response let it be kept, and it is still fresh: it goes with the screen,
                   // whether the request's cache kept it or not.
@@ -509,7 +513,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           query,
           elapsed: () => durations.get(key),
           read: resourceAnswer(
-            Option.match(Option.fromNullishOr(started.get(key)), {
+            Option.match(Option.fromNullishOr(started.get(key)?.fiber), {
               onSome: Fiber.join,
               onNone: () => router.readResource(part, name, key),
             }),

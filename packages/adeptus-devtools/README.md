@@ -67,6 +67,8 @@ DevTools removes submitted fields before recording an action. To replay an expor
 
 ## Distinguish query reuse from HTTP validation
 
+`LoadJoined` marks a reader that joined a compatible load already in progress. The trace links that reader to the producer when both belong to the same journal. `CacheHit` means a retained answer was available.
+
 A resource labeled **query producer** ran its query (`source=network` in the journal). A producer can compute locally. Even if it calls Fetch, the browser can satisfy the request from cache. For a single instrumented request, `LoaderEnded` and `ResourceReadRecorded` expose the status Fetch delivered. Fetch can present a 200 after the origin returned a 304.
 
 If your adapter can correlate an origin response to this exact attempt, record both observations together. For example, [Orbit's HTTP lab](../../examples/orbit/src/cache/README.md) checks a per-attempt receipt separately from the response body.

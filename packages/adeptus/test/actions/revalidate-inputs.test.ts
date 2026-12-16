@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest"
 import { FormAction, Query, Route } from "../../src"
 import { Testing } from "../../src/testing"
 import { App, Page } from "../../src/web"
-import { memoryCache, testCache } from "../support/defaults"
+import { memoryCache, testCache, testCacheMode } from "../support/defaults"
 
 const settle = TestClock.adjust("1 millis")
 
@@ -244,7 +244,9 @@ it.effect("a confirmed optimistic projection stays current across a diamond and 
     yield* Fiber.join(save)
     yield* settle
     expect((yield* router.state).screen).toMatchObject({ data: 4, resources: { stock: { value: 2 } } })
-    expect(yield* Ref.get(calls)).toBe(1)
+    // Left, right and the resource read sequentially. Only a retaining
+    // cache can answer the latter two from the first fresh validation.
+    expect(yield* Ref.get(calls)).toBe(testCacheMode ? 1 : 3)
   }),
 )
 
@@ -275,5 +277,52 @@ it.effect("explicit targets refresh only their dependents; an empty list skips u
     yield* router.act(page, "none", "/")
     yield* settle
     expect(reads).toEqual(["a", "b", "a"])
+  }),
+)
+
+it.effect("a redirect reads a destination query once for its layout, page and resource", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make(0)
+    const item = Query.define("save/redirect/shared", {
+      success: Schema.Number,
+      fetch: () => Ref.updateAndGet(calls, (count) => count + 1),
+    })
+    const query = () => Route.query(item, {})
+    const home = Page.define({
+      path: "/",
+      query,
+      resources: () => ({ same: query() }),
+      view: (_, ui) => ui.el("p", {}),
+    })
+    const layout = App.layout({
+      path: "/",
+      pages: [home],
+      query,
+      view: (_, ui) => ui.el("div", {}, ui.outlet()),
+    })
+    const edit = Page.define({
+      path: "/edit",
+      actions: { save: FormAction.define({ input: Schema.Struct({}), success: Schema.String, error: Schema.Never }) },
+      view: (_, ui) => ui.el("p", {}),
+    })
+    const transport = Layer.succeed(FormAction.Fetch, async () =>
+      Response.json(
+        { _tag: "Success", value: "saved" },
+        { headers: { location: "/", "content-type": "application/vnd.adeptus.action+json" } },
+      ),
+    )
+    const router = yield* Testing.router(App.define({ pages: [layout, edit] }), {
+      services: Layer.merge(testCache, transport),
+      url: "/edit",
+    })
+    yield* router.act(edit, "save", "/edit")
+    yield* settle
+    expect(yield* Ref.get(calls)).toBe(1)
+    expect((yield* router.state).screen).toMatchObject({
+      href: "/",
+      data: 1,
+      layouts: [{ data: 1 }],
+      resources: { same: { value: 1 } },
+    })
   }),
 )

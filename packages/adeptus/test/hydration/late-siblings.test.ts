@@ -10,11 +10,13 @@ import { headless } from "../support/headless"
 // the first reader finishing and its sibling starting the same read.
 const cases = [
   { result: { _tag: "Success", value: "server" }, expected: "server", fetches: 0 },
+  { result: { _tag: "Defect" }, expected: "client", fetches: 1 },
+  { result: { _tag: "Success", value: 0 }, expected: "client", fetches: 1 },
   { result: { _tag: "Omitted", reason: "no-store" }, expected: "client", fetches: 1 },
 ] as const
 
 it.live.each(cases.flatMap((test) => [true, false].map((buffered) => ({ ...test, buffered }))))(
-  "shares a synchronous $result._tag with both readers (buffered=$buffered)",
+  "shares a synchronous $result._tag with both readers (buffered=$buffered, fetches=$fetches)",
   ({ result, expected, fetches, buffered }) =>
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<LateEntry, Cause.Done>()

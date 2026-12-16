@@ -26,6 +26,7 @@ const family = Match.fn((span: TraceSpan, _delivered: boolean) => span.raw[0]).p
   Match.when({ _tag: "TransportRecorded", phase: "activity" }, () => "Message windows"),
   Match.tags({
     RouterPhaseRecorded: ({ phase }) => phases[phase],
+    LoadJoined: () => "Shared loads",
     CacheHit: () => "Cache reads",
     ResourceReadRecorded: (event) =>
       Bool.match(event.source === "history", {

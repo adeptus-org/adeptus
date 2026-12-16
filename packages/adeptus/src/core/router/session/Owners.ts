@@ -1,6 +1,9 @@
-import { Context, Effect, MutableRef, Option } from "effect"
+import { Context, Effect, MutableRef, Option, Fiber } from "effect"
+import type { Evidence } from "../../store/Evidence"
 import { Lifetimes } from "./Generations"
 import type { Generation } from "./Generations"
+import type { Screens } from "../screen/Screens"
+import type { RefreshRead } from "../resources/Refreshes"
 import type { ResourceRead } from "../resources/ResourceReads"
 import { sameMatch, type Mounted } from "../screen/Matches"
 import { MatchHolds, type Holding } from "./MatchHolds"
@@ -15,9 +18,66 @@ export interface Owner {
   readonly found: Found
   readonly generation: Generation
   readonly resources: Map<string, ResourceRead>
-  /** Takes the turn of an answer this match receives (even one the Store cannot keep),
-   * and says, when asked later, whether it is still the latest it received. */
-  readonly receive: () => () => boolean
+  readonly publication: ReturnType<typeof publication>
+}
+
+type Policy = { readonly read: RefreshRead; readonly force: boolean }
+
+export interface Update extends Evidence {
+  readonly policy?: Policy | undefined
+}
+
+/** A level owns only the preparation of its latest accepted answer. A new
+ * request can supply policy to its own Store change, but cannot cancel a
+ * preparation until an answer is accepted. */
+const publication = () => {
+  const refresh = MutableRef.make<(Policy & { execution: symbol }) | undefined>(undefined)
+  const selected = MutableRef.make<string | symbol | undefined>(undefined)
+  const preparing = MutableRef.make<
+    { readonly fiber: Fiber.Fiber<void>; readonly current: Evidence["current"] } | undefined
+  >(undefined)
+  const accepted = (id: string | symbol) => MutableRef.get(selected) === id
+  const apply = Effect.fnUntraced(function* (
+    update: Update,
+    start: Screens["behindScreen"],
+    prepare: (current: () => boolean, policy: Policy | undefined) => Effect.Effect<void>,
+  ) {
+    const { id, current, execution } = update
+    if (!current()) return
+    const pending = MutableRef.get(preparing)
+    if (pending && accepted(id)) {
+      // The same revision needs one preparation. A direct delivery can outlive
+      // the retained copy that started it, but a notification cannot extend it.
+      if (update.delivery === "direct") MutableRef.set(preparing, { fiber: pending.fiber, current })
+      return yield* Fiber.join(pending.fiber)
+    }
+    const active = MutableRef.get(refresh)
+    const policy = update.policy ?? (active?.execution === execution ? active : undefined)
+    const job = Effect.withFiber<void>((fiber) => {
+      MutableRef.set(selected, id)
+      MutableRef.set(preparing, { fiber, current })
+      const valid = () => {
+        const latest = MutableRef.get(preparing)
+        return latest?.fiber === fiber && latest.current()
+      }
+      return prepare(valid, policy).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (MutableRef.get(preparing)?.fiber === fiber) MutableRef.set(preparing, undefined)
+          }),
+        ),
+      )
+    })
+    return yield* Fiber.join(yield* start(job))
+  })
+  return {
+    apply,
+    accepted,
+    refreshing: (execution: symbol, policy: Policy) => MutableRef.set(refresh, { execution, ...policy }),
+    finished: (read: RefreshRead) => {
+      if (MutableRef.get(refresh)?.read === read) MutableRef.set(refresh, undefined)
+    },
+  }
 }
 
 /** The owners of the parts of the screen. */
@@ -42,15 +102,11 @@ export const make = (generation: () => Generation, holds: Holding): Owning => {
   // keeps its match (no attempt holds it, and the screen does not show it).
   const mounted = holds.byMatch<Owner>()
   const mountOwner = (found: Found): Owner => {
-    const revision = MutableRef.make(0)
     const owner: Owner = {
       found,
       generation: generation(),
       resources: new Map(),
-      receive: () => {
-        const ticket = MutableRef.incrementAndGet(revision)
-        return () => MutableRef.get(revision) === ticket
-      },
+      publication: publication(),
     }
     mounted.set(found, owner)
     return owner

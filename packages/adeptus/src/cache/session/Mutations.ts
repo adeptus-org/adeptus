@@ -20,10 +20,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
   const writes = yield* SessionWrites
-  const expiry: Pick<Expiry, "mutating"> = yield* SessionExpiry
+  const expiry: Pick<Expiry, "committing" | "replacing"> = yield* SessionExpiry
   const { state, now, entryNow, readsOf, serially, isOpen } = entries
   const { write, revoked } = writes
-  const { mutating } = expiry
+  const { committing, replacing } = expiry
   const { version, versionIs } = durable
 
   /** The versions of the keys a shipped value was built from, as they are here. */
@@ -36,27 +36,28 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   // One write of a key at a time: an update reads, works out and writes its value
   // (the version, memory, the storage) as one step, so two at once both count. A
   // key's lock lives while some write holds it or waits for it, and goes after.
-  const setValue = Effect.fn("Store.set")(function* <A>(key: CacheKey<A>, data: A) {
-    const name = key.name
-    const entry = yield* entryNow(name)
-    const claim = claiming(key[cacheOwner], key.schema)
-    yield* checkContract(name, entry, key[cacheOwner], key.schema)
-    yield* fitting(name, claim(entry).schema, data)
-    const at = now()
-    const held = entry.held
-    // As fresh, and as usable, as what it replaces was; over nothing, stale at once.
-    const freshUntil = Option.match(held, { onNone: () => at, onSome: (held) => Math.max(at, held.freshUntil) })
-    const usableUntil = Option.match(held, {
-      onNone: () => Number.POSITIVE_INFINITY,
-      onSome: (held) => held.usableUntil,
-    })
-    yield* write(name, data, freshUntil, usableUntil, claim)
-  })
-
-  const set: CacheShape["set"] = (key, data) => mutating(key.name)(setValue(key, data))
+  const set: CacheShape["set"] = (key, data) =>
+    replacing(key.name, (replace) =>
+      Effect.gen(function* () {
+        const name = key.name
+        const entry = yield* entryNow(name)
+        const claim = claiming(key[cacheOwner], key.schema)
+        yield* checkContract(name, entry, key[cacheOwner], key.schema)
+        yield* fitting(name, claim(entry).schema, data)
+        const at = now()
+        const held = entry.held
+        // As fresh, and as usable, as what it replaces was; over nothing, stale at once.
+        const freshUntil = Option.match(held, { onNone: () => at, onSome: (held) => Math.max(at, held.freshUntil) })
+        const usableUntil = Option.match(held, {
+          onNone: () => Number.POSITIVE_INFINITY,
+          onSome: (held) => held.usableUntil,
+        })
+        yield* write(name, data, freshUntil, usableUntil, claim, undefined, { replace })
+      }),
+    ).pipe(Effect.withSpan("Store.set", { attributes: { key: key.name } }))
 
   const update = <A>(key: CacheKey<A>, change: (data: A) => A) =>
-    mutating(key.name)(
+    replacing(key.name, (replace) =>
       Effect.gen(function* () {
         const entry = yield* entryNow(key.name)
         const owner = key[cacheOwner]
@@ -74,6 +75,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             held.usableUntil,
             claim,
             readsOf(yield* Ref.get(state), key.name),
+            { replace },
           )
         }
       }),
@@ -81,7 +83,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 
   /** A value a server shipped, taken in over the version it was shipped at. */
   const adopt: CacheShape["adopt"] = (name, data, options) =>
-    mutating(
+    committing(
       name,
       !!options.builtFrom?.length,
     )(
@@ -123,7 +125,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 
   /** A `no-store` answer a server shipped, marked over the version it was shipped at. */
   const revoke: CacheShape["revoke"] = (name, ifVersion, observed = {}) =>
-    mutating(
+    committing(
       name,
       !!observed.keys?.length || !!observed.queries?.length,
     )(

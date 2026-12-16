@@ -1,6 +1,5 @@
 // The router's pieces declare what each offers: operations named for what their
 // callers mean, never the maps, refs or fiber sets kept inside their layers.
-import type { DataKey } from "../../src/core/Ids"
 import type { Effect, Option } from "effect"
 import type { ScreenState } from "../../src/core/router/screen/Screens"
 import type { Lifetimes } from "../../src/core/router/session/Generations"
@@ -45,9 +44,11 @@ export const revalidates: keyof ResourceRevalidation["Service"] = "revalidate"
 // A form's shared forced reads are there or not: never undefined.
 export const afterAction: Same<Started["afterAction"], Option.Option<RefreshRead>> = true
 
+// @ts-expect-error a navigation has no index of completed reads by data key
+export type AnswersByKey = Started["loads"]
+// @ts-expect-error a refresh cannot replay an outcome for another caller
+export type ReplayAnswer = RefreshRead["deliver"]
+
 // Refreshing keeps the caller's three Effect channels intact.
-export const refreshJob = <A, E, R>(
-  refresh: RefreshRead,
-  key: DataKey,
-  job: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => refresh.read(key, job)
+export const refreshJob = <A, E, R>(refresh: RefreshRead, job: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  refresh.read(job)

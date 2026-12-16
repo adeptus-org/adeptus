@@ -215,3 +215,17 @@ const local = Route.define({ load: { success, run: load } })
 expectTypeOf<ErrorOf<typeof local>>().toEqualTypeOf<"missing" | "closed">()
 const redirect = Route.define({ ssr: true, load: { success: Schema.Never, run: () => Route.redirect("/") } })
 expectTypeOf<ErrorOf<typeof redirect>>().toBeNever()
+
+const numericPlacement = (error: number): "origin" | "destination" =>
+  error.toFixed() === "2" ? "origin" : "destination"
+// @ts-expect-error The loader determines the error accepted by the placement callback.
+Route.define({ load: () => Effect.fail("missing"), onLoadError: numericPlacement })
+Page.define({
+  path: "/bad-placement",
+  load: () => Effect.fail("missing"),
+  // @ts-expect-error A placement callback cannot supply a public error schema.
+  onLoadError: numericPlacement,
+  view: (_, ui) => ui.el("p", {}),
+})
+// @ts-expect-error The declared query error is a string literal union.
+Route.define({ query, onLoadError: numericPlacement })

@@ -6,7 +6,7 @@ import { reportBackground } from "../Background"
 import { RouterNavigations } from "../navigation/Navigations"
 import { KeysShown } from "../resources/KeysShown"
 import { Refresh, Refreshing } from "../resources/Refresh"
-import { ScreenRefresh } from "../resources/Refreshes"
+import { RefreshPolicy } from "../resources/Refreshes"
 
 interface Save {
   readonly done: Effect.Effect<void>
@@ -27,6 +27,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const navigations = yield* RouterNavigations
   const { owner, visibleKeys, visibleKey } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
+  const { origin } = yield* RefreshPolicy
   const store = yield* fromPorts
 
   const expire = (keys: ReadonlyArray<string>) =>
@@ -50,10 +51,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             onTrue: () =>
               store
                 .expire(targets)
-                .pipe(
-                  Effect.provideService(ExpiryOrigin, new ScreenRefresh(owner, store.ports.loads.current())),
-                  Effect.andThen(done),
-                ),
+                .pipe(Effect.provideService(ExpiryOrigin, origin(owner, visibleKeys())), Effect.andThen(done)),
             onFalse: () =>
               Effect.andThen(
                 Effect.andThen(expireHere(targets), done),

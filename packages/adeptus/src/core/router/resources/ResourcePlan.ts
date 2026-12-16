@@ -1,12 +1,15 @@
-import { Array as Arr, Effect, Filter, Option } from "effect"
+import { Array as Arr, Effect, Filter, Option, type Fiber } from "effect"
 import { isRouteQuery, readsOnServer, type AnyRouteQuery } from "../../query/RouteQuery"
 import { holdsRedacted } from "../../redacted"
-import type { Found } from "../screen/State"
+import type { CacheRead } from "../../store/Store"
+import type { Found, LoadErrorData } from "../screen/State"
 import type { ResourceRead, ResourceReads } from "./ResourceReads"
 
-interface Named {
+export interface Named {
   readonly name: string
   readonly read: ResourceRead
+  /** The work started for this declaration, handed only to its own binding. */
+  readonly started?: Fiber.Fiber<CacheRead, LoadErrorData>
 }
 
 /** The prepared declarations of a single level, for this navigation only. */
@@ -22,21 +25,28 @@ const serverEligible = (query: AnyRouteQuery) => {
 }
 
 /** Deferred browser resources get a loading state without running their argument
- * codec or claiming a key on the server. Start each eligible read as it is prepared. */
+ * codec or claiming a key on the server. A level prepares only the resources it can deliver. */
 export const prepareResources = (client: boolean, prepare: ResourceReads["retainedRead"]) =>
   Effect.fnUntraced(function* (
     found: Found,
     url: URL,
     data: unknown,
     keys: Set<string>,
+    start?: (target: Named) => Effect.Effect<Named>,
   ): Effect.fn.Return<ResourcePlan> {
     const entries = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
     const [eligible, pending] = Arr.partition(
       entries,
       Filter.fromPredicate(([, query]) => client || !isRouteQuery(query) || serverEligible(query)),
     )
-    const reads = yield* Effect.forEach(eligible, ([name, query]) =>
-      Effect.map(prepare(found, url, name, query, keys), (read) => ({ name, read })),
+    const reads = yield* Effect.forEach(
+      eligible,
+      Effect.fnUntraced(function* ([name, query]) {
+        const read = yield* prepare(found, url, name, query, keys)
+        if (start) return yield* start({ name, read })
+        return { name, read }
+      }),
+      { concurrency: "unbounded" },
     )
     return { data, reads, pending }
   })

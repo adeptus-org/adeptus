@@ -316,7 +316,7 @@ describe("Router over the memory backend", () => {
         state: {
           adeptus: {
             data: { href: "/items/20", key: itemKey(20), version: "", value: "kept 20" },
-            resources: { details: { version: "", value: "kept details" } },
+            resources: { details: { key: DetailsOf.keyOf({ n: 20 }), version: "", value: "kept details" } },
           },
         },
       },

@@ -55,10 +55,10 @@ it.effect("tells two visits to one address apart, and a copy of a part from anot
       expect(owners.liveOwner(part)).toEqual(Option.some(owner))
       // The second visit's, equal as it is, has no owner of the first.
       expect(Option.isNone(owners.liveOwner(again))).toBe(true)
-      // A later answer for the match takes the turn of an earlier one.
-      const earlier = owner.receive()
-      const later = owner.receive()
-      expect([earlier(), later()]).toEqual([false, true])
+      const second = owners.mountOwner(again)
+      expect(owners.liveOwner(part)).toEqual(Option.some(owner))
+      expect(owners.liveOwner(again)).toEqual(Option.some(second))
+      expect(owner).not.toBe(second)
     }),
   ),
 )

@@ -1,8 +1,8 @@
 import { Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
-import { expiryNames } from "../../core/cache/Coherence"
 import { cacheOwner, fits } from "../../core/cache/CacheKey"
-import { Lookup, type VersionedRead } from "../../core/cache/Cache"
-import type { Codec, ReadOptions } from "../../core/cache/CacheContract"
+import { Lookup } from "../../core/cache/Cache"
+import { queryTags, type Codec, type ReadOptions } from "../../core/cache/CacheContract"
+import { policyFor } from "../../core/loads/Revalidation"
 import { SessionEntries } from "./Entries"
 import { SessionContracts } from "./Contracts"
 import { readHeld } from "./Held"
@@ -13,10 +13,7 @@ import type { Held } from "./State"
 
 // What a read finds before it loads: memory, or what the storage kept, put in memory.
 
-type Storage = Pick<
-  Durable.Storage,
-  "epochsOf" | "version" | "versionIs" | "storedReadsCurrent" | "currentEpochs" | "expiries" | "fromStore"
->
+type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "currentEpochs" | "expiries" | "fromStore">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -165,11 +162,13 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     yield* checkReader(name, options)
     yield* Effect.annotateCurrentSpan({ key: name, force: options.force })
     const schema = Option.fromNullishOr(options.schema)
-    if (options.schema && !peekEntry(name).storesValue) {
+    const declared = options[queryTags]
+    if (options.schema && (!peekEntry(name).storesValue || (declared && peekEntry(name).tags.size === 0))) {
       yield* Ref.update(state, (s) =>
         withEntry(s, name, (entry) => ({
           ...entry,
           storesValue: true,
+          tags: declared && !entry.tags.size ? new Set(declared) : entry.tags,
           schema: Option.orElse(entry.schema, () => schema),
         })),
       )
@@ -185,7 +184,15 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const at = now()
     // Fresh, and usable, until those times, not at them: an answer that is stale at once
     // (no-cache) is asked for again on every read, the same millisecond included.
-    const usable = Option.filter(held, (held) => !options.force && at < held.usableUntil)
+    const validation = options.force ? (yield* policyFor(name))?.validation : undefined
+    const usable = Option.filter(
+      held,
+      (held) =>
+        at < held.usableUntil &&
+        (!options.force ||
+          (mine && validation !== undefined && held.validatedBy === validation && at < held.freshUntil)),
+    )
+
     return yield* Match.value({ changed, another: !mine && !options.force }).pipe(
       // Changed while it was checked: read again.
       Match.when({ changed: true }, () => Effect.succeed(Lookup.Again({ options }))),
@@ -193,7 +200,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       Match.orElse(() =>
         Option.match(usable, {
           onSome: (held) =>
-            Effect.map(stillHeld(name, tags, held), (current) => {
+            Effect.gen(function* () {
+              const current = yield* stillHeld(name, tags, held)
+              if (
+                options.force &&
+                (!(yield* versionIs(name, Option.some(held.version))) ||
+                  !(yield* durable.storedReadsCurrent(entries.readsOf(yield* Ref.get(state), name))))
+              )
+                return Lookup.Network()
               // Made old by an expiry another writer finished: read again, from the storage or the network.
               if (!current) return Lookup.Again({ options })
               return Lookup.Answered({
@@ -212,23 +226,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
   })
 
-  // Reuse within a batch ignores staleTime, but never an intervening write
-  // or expiry. Failures and private reads have no held epochs to consult.
-  const checkpoint = Effect.fnUntraced(function* (name: string, names: ReadonlyArray<string>) {
-    const epochs = yield* durable.epochsOf(expiryNames(name, names))
-    const before = yield* durable.version(name)
-    return (read?: VersionedRead) =>
-      Effect.gen(function* () {
-        if (!(yield* versionIs(name, Option.some(read?.version ?? before)))) return false
-        if (!read?.keep) return yield* durable.currentEpochs(name, names, epochs)
-        const { held, tags } = peekEntry(name)
-        if (Option.isNone(held) || held.value.version !== read.version) return false
-        if (!(yield* stillHeld(name, tags, held.value))) return false
-        return yield* durable.storedReadsCurrent(entries.readsOf(yield* Ref.get(state), name))
-      })
-  })
-
-  return { lookup, checkpoint }
+  return { lookup }
 })
 
 export type Lookups = Effect.Success<typeof make>

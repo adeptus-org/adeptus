@@ -56,10 +56,10 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.Quer
   return { server, ids, page }
 }
 
-it.live("a save loads the resource once, with its new arguments", () =>
+it.live.each([true, false])("a save loads the resource once, with its new arguments (targeted %s)", (targeted) =>
   run(
     Effect.gen(function* () {
-      const { ids, page } = fixture(2)
+      const { ids, page } = fixture(2, targeted ? Option.some([pageTag]) : Option.none())
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen
       yield* settle

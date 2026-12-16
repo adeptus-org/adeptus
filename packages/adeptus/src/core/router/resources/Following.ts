@@ -1,18 +1,14 @@
 import { Context, Effect, Option, PubSub, Scope } from "effect"
-import { constFalse } from "effect/Function"
 import { Navigation } from "../../Navigation"
-import { DataKey, ScreenId } from "../../Ids"
+import { DataKey } from "../../Ids"
 import { showRead } from "../../query/PublishedResource"
+import { heldEvidence } from "../../store/Evidence"
 import { operationOf } from "../../journal/OperationEnvelope"
 import { JournalWriter } from "../../journal/Writer"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportDrawFailure } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
-import { matchOf } from "../screen/Matches"
-import type { MatchId } from "../../Ids"
-import type { BindingUpdate } from "./ResourceBindings"
-import type { Changed } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import type { Part, ScreenData } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
@@ -34,11 +30,11 @@ export interface Following {
 /** The store's changes, followed to the screen that shows their keys: a change reaches
  * it in place. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const { now, modify, behindScreen } = yield* ScreenState
+  const { now, publishWith, behindScreen } = yield* ScreenState
   const { liveOwner, boundKeys } = yield* Owners
   const { blocksPrevious } = yield* ShippedAnswers
   const { visibleKey } = yield* KeysShown
-  const { planBindings, startJobs } = yield* ScreenResources
+  const { reconcile } = yield* ScreenResources
   const { arrived, shownOver } = yield* PendingChanges
   const backend = yield* Navigation
   const { operations } = yield* JournalWriter
@@ -47,16 +43,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   // A key written anywhere (a load, a revalidation, a change the app made) reaches
   // the screen that shows it, in place.
 
-  /** A part of the screen as a key's new value leaves it: its data, if the key is
-   * its own (its resources then follow from the data, bound again), and each of its
-   * resources that reads the key. None if nothing of it changed. */
-  const told = <P extends Part>(
-    part: P,
-    key: DataKey,
-    data: unknown,
-    raw: unknown,
-    plans: ReadonlyMap<MatchId, BindingUpdate>,
-  ) => {
+  /** Project the raw value only onto slots which still follow this key. */
+  const told = <P extends Part>(part: P, key: DataKey, raw: unknown): P => {
     const owner = liveOwner(part)
     const arrived = Option.toArray(owner)
       .flatMap(({ resources }) => Array.from(resources))
@@ -68,65 +56,40 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           !showsReady(part.resources[name], raw),
       )
       .map(([name, read]) => [name, showRead(read, { _tag: "Ready", value: raw })] as const)
-    const resources = Option.map(
-      Option.liftPredicate(arrived, (entries) => entries.length > 0),
-      (entries) => ({ ...part.resources, ...Object.fromEntries(entries) }),
-    )
-    const plan = Option.filter(
-      Option.fromUndefinedOr(plans.get(matchOf(part))),
-      (plan) =>
-        part.key === key && !Object.is(part.data, data) && Option.exists(owner, (active) => active === plan.owner),
-    )
-    return Option.match(plan, {
-      onNone: () => Option.map(resources, (next) => ({ part: { ...part, resources: next }, jobs: [] })),
-      onSome: (plan) => {
-        const changed = { ...part, data, resources: Option.getOrElse(resources, () => part.resources) }
-        const update = plan.apply(changed)
-        return Option.some({ part: { ...changed, resources: update.resources }, jobs: update.jobs })
-      },
-    })
+    return arrived.length ? { ...part, resources: { ...part.resources, ...Object.fromEntries(arrived) } } : part
   }
 
   const onChange = Effect.fn("Router.onChange", { captureStackTrace: false })(function* (key: DataKey) {
     const peeked = store.peek(key)
     if (Option.isNone(peeked)) return
     const held = peeked.value
-    // What the screen shows of it: with the optimistic changes still pending over this
-    // very value, which a screen just drawn catches up with too.
+    const evidence = heldEvidence(store, key, held)
     const data = yield* shownOver(key, held.data)
     const shown = now().screen
     const url = new URL(shown.href, yield* backend.currentUrl)
-    const plans = new Map<MatchId, BindingUpdate>()
-    const preparePart = Effect.fnUntraced(function* (part: Part, page: Option.Option<ScreenId>) {
-      if (part.key !== key || Object.is(part.data, data)) return
-      const owner = liveOwner(part)
-      if (Option.isSome(owner)) {
-        plans.set(matchOf(part), yield* planBindings(owner.value, url, page, data, constFalse))
-      }
+    const apply = Effect.gen(function* () {
+      yield* publishWith(({ screen }) => {
+        if (!hasLayouts(screen) || !evidence.current()) return Option.none()
+        const layouts = screen.layouts.map((layout) => told(layout, key, held.data))
+        const page = screen._tag === "Ready" ? told(screen, key, held.data) : screen
+        if (page === screen && layouts.every((layout, i) => layout === screen.layouts[i])) return Option.none()
+        return Option.some({ screen: { ...page, layouts } })
+      })
+      const parts: ReadonlyArray<Part> = [...layoutsOf(shown), ...Option.toArray(pageOf(shown))]
+      yield* Effect.forEach(
+        parts.filter((part) => part.key === key),
+        (part) => {
+          const page = Option.map(
+            Option.liftPredicate(part, (level) => "screenId" in level),
+            (level) => level.screenId,
+          )
+          return reconcile(part, url, page, data, evidence)
+        },
+        { concurrency: "unbounded", discard: true },
+      )
     })
-    for (const part of layoutsOf(shown)) yield* preparePart(part, Option.none())
-    const shownPage = pageOf(shown)
-    if (Option.isSome(shownPage)) yield* preparePart(shownPage.value, Option.some(shownPage.value.screenId))
-    yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
-      if (!hasLayouts(screen) || !Option.exists(store.peek(key), (latest) => Object.is(latest.data, held.data)))
-        return [[], Option.none()]
-      const layouts = screen.layouts.map((layout) => ({ layout, change: told(layout, key, data, held.data, plans) }))
-      const page = Option.flatMap(pageOf(screen), (page) => told(page, key, data, held.data, plans))
-      const changes = [...layouts.flatMap(({ change }) => Option.toArray(change)), ...Option.toArray(page)]
-      if (!changes.length) return [[], Option.none()]
-      return [
-        changes.flatMap(({ jobs }) => jobs),
-        Option.some({
-          screen: {
-            ...Option.match(page, { onNone: () => screen, onSome: ({ part }) => part }),
-            layouts: layouts.map(({ layout, change }) =>
-              Option.match(change, { onNone: () => layout, onSome: ({ part }) => part }),
-            ),
-          },
-        }),
-      ]
-    }, startJobs).pipe(operations.resume(operationOf(held)))
-  }, Effect.scoped)
+    yield* apply.pipe(operations.resume(operationOf(held)))
+  })
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
   const followChange = (key: DataKey) => behindScreen(onChange(key).pipe(Effect.catchCause(reportDrawFailure)))

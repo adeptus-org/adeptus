@@ -52,7 +52,7 @@ export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreSha
   const { current, rotate, ...port } = cache
   const store: StoreShape = {
     ...port,
-    read: (name, options) => Effect.suspend(() => reader(current(), loads.current())(name, options)),
+    read: (name, options) => Effect.suspend(() => reader(current(), loads.current(), port.knows)(name, options)),
     interruptLoads: loads.interruptLoads,
     // Every load of the session it leaves ends with it: its answer, however late, is
     // never written.

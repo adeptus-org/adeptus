@@ -1,19 +1,15 @@
 import { Array as Arr, Context, Data, Effect, Option } from "effect"
 import type { Batch } from "../../journal/Operations"
 import { Navigation } from "../../Navigation"
-import { keepShown, reportBackground } from "../Background"
+import { reportBackground } from "../Background"
 import { pageOf } from "../screen/Parts"
-import { matchOf } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
 import type { Part } from "../screen/State"
 import { ScreenState } from "../screen/Screens"
 import { Owners } from "../session/Owners"
-import { KeyReads } from "../reads/Loads"
-import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
-import { ScreenResources } from "./Resources"
+import { ScreenResources, type LevelRefresh } from "./Resources"
 import { ResourceRevalidation } from "./ResourceRevalidation"
-import { RefreshesUnderway, type ScreenRefresh } from "./Refreshes"
-import { PendingChanges } from "../actions/PendingChanges"
+import { RefreshPolicy, type ScreenRefresh } from "./Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeysShown } from "./KeysShown"
 import * as Wiring from "../../effect/Wiring"
@@ -41,12 +37,9 @@ export interface Refreshes {
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { now } = yield* ScreenState
   const { liveOwner } = yield* Owners
-  const { read } = yield* KeyReads
-  const { persistData } = yield* EntryHistory
-  const { refreshResources } = yield* ScreenResources
-  const { reserveRead } = yield* ResourceRevalidation
-  const { during, start: newRefresh } = yield* RefreshesUnderway
-  const { arrived } = yield* PendingChanges
+  const { refreshBindings } = yield* ScreenResources
+  const { prepareRead } = yield* ResourceRevalidation
+  const { start: newRefresh } = yield* RefreshPolicy
   const { releaseExpired } = yield* ShippedAnswers
   const { visibleKeys } = yield* KeysShown
   const backend = yield* Navigation
@@ -79,41 +72,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       ),
       (target) => target.key,
     )
-    yield* during({ parts: new Set(included.map(matchOf)), read: once, force: forced }, includes)
-    yield* Effect.forEach(
-      Object.values(byKey),
-      (targets) => {
-        const { key, found } = Arr.lastNonEmpty(targets)
-        return once.read(key, read(found, url, Option.none(), forced)).pipe(
-          // Drawn as it arrives, in the order the reads arrive: an encoder that takes its
-          // time never holds an answer back behind a later one. The entry's snapshot
-          // follows, so a reload draws what the server said; a copy nobody may keep
-          // (`no-store`) goes before the answer is drawn.
-          Effect.tap((answer) =>
-            Effect.flatMap(reserveRead(key, targets, url, answer), (draw) =>
-              Effect.andThen(
-                arrived(key),
-                drawnThenRetained(answer, draw, persistData(found, url, screen.screenId, key, answer)),
-              ),
-            ),
-          ),
-          keepShown,
-          once.during(key),
-        )
-      },
-      { concurrency: "unbounded", discard: true },
-    )
-    yield* Effect.when(
-      refreshResources((key) => includes(key) && once.current(key), forced, once),
-      Effect.sync(() => now().screen.screenId === screen.screenId),
-    )
+    const levels = Object.values(byKey).map((targets): LevelRefresh => {
+      const { key } = Arr.lastNonEmpty(targets)
+      return {
+        key,
+        prepare: prepareRead(key, targets, url, forced, once),
+      }
+    })
+    yield* refreshBindings(levels, includes, forced, once)
   })
   /** The same in a fiber of its own, which nobody waits for: its failure is logged. */
   const refreshBehind = (request: Refresh) =>
-    refreshScreen(request).pipe(
-      Effect.scoped,
-      Effect.catchCause(reportBackground("The screen could not be loaded again")),
-    )
+    refreshScreen(request).pipe(Effect.catchCause(reportBackground("The screen could not be loaded again")))
   return Refreshing.of({ refreshBehind })
 })
 

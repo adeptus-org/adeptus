@@ -260,11 +260,13 @@ The ref preserves edits made while waiting for a reply. If a component stores a 
 
 The router applies a pending optimistic change to the screen, not to the stored value. A refusal removes that change. After a save the router reconciles the optimistic key with a read, and `invalidates` controls what else it refreshes:
 
-- **Omitted:** Revalidate the visible page, layouts and resources, including the queries they call with `.get()`. Two projections that read the same query share its result for this refresh, even if its previous value was still fresh.
+- **Omitted:** Revalidate the visible page, layouts and resources, including the queries they call with `.get()`. Each input must be revalidated after the save, even if its previous value was fresh.
 - **Named targets:** `invalidates: ({ params }) => [Route.query(ProjectById, params)]` expires that entry and results derived from it. Use the query itself for all its entries, or a tag for a group. Target the source that changed: expiring a projection alone does not invalidate its inputs.
 - **Empty list:** `invalidates: () => []` skips additional invalidation. Use it for a write that does not change other displayed data.
 
-During an automatic refresh, projections that share a query also share its typed failure. A projection can still retry with `Effect.retry`. An invalidation or a change of session rules out reusing the old result. When routers share a store, only the router that saved refreshes its whole screen. The others follow the affected keys.
+Overlapping reads can share a compatible fetch, including its typed failure. Once the fetch ends, a failure leaves nothing for the next read, so `Effect.retry` can run the whole query again. With `Cache.none`, two consecutive `.get()` calls always fetch twice. Memory and storage can reuse a fresh success validated after the save. During a refresh, a page and its mounted resources bound to the same `Route.query` receive one result together. A resource declared later makes its own read through the store. With `Cache.none`, it can join a compatible fetch still in flight. Once that fetch finishes, a new read starts a new fetch.
+
+When routers share a store, only the router that saved refreshes its whole screen. The others follow the affected keys.
 
 An action that cannot compute its targets falls back to full revalidation without repeating the write. A failed revalidation does not undo a confirmed write.
 
@@ -780,7 +782,7 @@ If you integrate a custom inspector, replace global `Inspect.enableInspection()`
 
 Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. `Cache.memory` lets go of an entry nothing has read, shown or loaded for five minutes; `Cache.memoryWith({ idleTime: "1 minute" })` sets that time.
 
-`Cache.none`, the server default, shares work in flight and keeps no values between independent reads. It tracks revisions, tags and dependencies so invalidation works the same way with every Layer. For example, expiring `list` also expires `list#summary` and any results derived from it. A response marked `no-store` also prevents downstream reuse, including in history.
+`Cache.none`, the server default, shares work in flight and keeps no values between independent reads. It tracks revisions, tags and dependencies so invalidation works the same way with every Layer. For example, expiring `list` also expires `list#summary` and any results derived from it. A page can opt into a separate snapshot for each history entry with `persist: true`, even with `Cache.none`. Back, Forward and reload can display that snapshot while refreshing. Ordinary reads never consult it. A response marked `no-store` also prevents downstream reuse, including in history.
 
 ```ts
 import * as Cache from "@adeptus/core/cache"

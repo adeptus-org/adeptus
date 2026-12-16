@@ -218,6 +218,20 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
   const expired = Effect.flatMap(expiries, (previous) =>
     storage.set(keys.expiries, nextToken(previous)).pipe(unkept("An expiry could not be written to the storage")),
   )
+  /** Bracket each batch of name changes so concurrent readers can detect
+   * an expiry even when they read a stamp while the batch is being written. */
+  const advanceEpochs = Effect.fnUntraced(function* (names: Iterable<string>) {
+    const markers = yield* Effect.forEach(names, (name) => Effect.map(nextEpoch(name), (next) => [name, next] as const))
+    if (markers.length > 0) {
+      yield* expired
+      yield* Effect.forEach(markers, ([name, next]) => setEpoch(name, next), { discard: true })
+      yield* expired
+    }
+    // A refused epoch must not invalidate the replacement in memory.
+    return Object.fromEntries(
+      markers.map(([name, next]) => [name, own.get(name) === next ? next.token : next.previous]),
+    )
+  })
   // The value is JSON already (the read's schema encoded it), so the record always
   // encodes: what can still go wrong is the storage's.
   const save = (name: string, value: Timed) =>
@@ -249,11 +263,9 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     fromStore,
     unstore,
     forget,
-    nextEpoch,
-    setEpoch,
+    advanceEpochs,
     ownEpoch,
     expiries,
-    expired,
     save,
     changedElsewhere,
   }

@@ -24,6 +24,8 @@ import {
 import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import type { LentLoad } from "../cache/CacheContract"
+import { CurrentRevalidation, covers, policyFor, replacement, type Intent } from "./Revalidation"
+import { Producing } from "./Execution"
 import * as Producers from "./Producers"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
@@ -48,6 +50,7 @@ export interface Starting {
   readonly failureOwner: Option.Option<object>
   /** Told of the load as it starts, before anything else can happen. */
   readonly onLoad: Option.Option<(load: LentLoad) => void>
+  readonly onJoin?: ((load: LentLoad) => Effect.Effect<void>) | undefined
 }
 
 /** The loads of one session.
@@ -64,13 +67,21 @@ export interface LoadSession {
   readonly size: () => number
   /** Producers already running when a refresh begins, even if another reader joins later. */
   readonly pending: () => WeakSet<Fiber.Fiber<unknown, unknown>>
-  /** Starts the load of a key, in place of one in flight: `begin` runs first, in the
-   * same step that makes the load the key's, and its result is the load's input. */
+  /** Starts the load of a key, in place of one in flight: the producer
+   * runs `begin` after registration and passes its result to the load. */
   readonly start: <A>(
     key: DataKey,
     begin: Effect.Effect<A>,
     run: (begun: A) => Effect.Effect<Landed, unknown>,
     starting: Starting,
+  ) => Effect.Effect<Producers.Producer>
+  /** Join a compatible producer or publish a new one before any user code runs. */
+  readonly acquire: <A>(
+    key: DataKey,
+    begin: Effect.Effect<A>,
+    run: (begun: A, force: boolean) => Effect.Effect<Landed, unknown>,
+    starting: Starting & { readonly force: boolean },
+    current: () => boolean,
   ) => Effect.Effect<Producers.Producer>
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. */
@@ -106,16 +117,18 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     begin: Effect.Effect<A>,
     run: (begun: A) => Effect.Effect<Landed, unknown>,
     starting: Starting,
+    intent: Intent = { force: false },
   ) {
-    const registered = yield* Deferred.make<void>()
-    const begun = yield* begin
+    const registered = yield* Deferred.make<symbol>()
     // The loader can wake another fiber as its very first instruction. Publish
     // ownership before running user code, so that fiber can already interrupt it.
     const fiber = yield* FiberSet.run(
       running,
-      Effect.andThen(Deferred.await(registered), () => run(begun)),
+      Effect.flatMap(Deferred.await(registered), (execution) =>
+        Effect.provideService(Effect.flatMap(begin, run), Producing, execution),
+      ),
     )
-    const producer = producers.install(key, fiber, starting.failureOwner)
+    const producer = producers.install(key, fiber, starting.failureOwner, intent)
     // A failed registration must leave neither a running loader nor a key
     // waiting forever for a gate its caller will never open.
     yield* Option.match(starting.onLoad, {
@@ -128,9 +141,37 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       Effect.forkIn(Fiber.interrupt(fiber), scope),
       Effect.sync(() => !accepting()),
     )
-    yield* Deferred.succeed(registered, undefined)
+    yield* Deferred.succeed(registered, producer.execution)
     return producer
   }, Effect.uninterruptible)
+
+  // Registration precedes even a suspending durable begin. Other keys and
+  // readers never wait for storage to discover who owns this execution.
+  const acquire: LoadSession["acquire"] = (key, begin, run, starting, current) =>
+    Effect.gen(function* () {
+      const policy = yield* policyFor(key)
+      const intent = { force: starting.force, policy }
+      const active = producers.get(key)
+      if (
+        Option.isSome(active) &&
+        (!intent.force || current()) &&
+        !policy?.before.has(active.value.fiber) &&
+        covers(active.value.intent, intent)
+      ) {
+        if (starting.onJoin) yield* starting.onJoin(active.value)
+        return active.value
+      }
+      const previous = Option.getOrUndefined(active)?.intent
+      const next = previous ? replacement(policy, previous) : policy
+      const force = intent.force || previous?.force === true
+      return yield* start(
+        key,
+        begin,
+        (from) => Effect.provideService(run(from, force), CurrentRevalidation, next),
+        starting,
+        { force, policy: next },
+      )
+    })
 
   const endAll: Effect.Effect<void> = Effect.suspend(() =>
     Bool.match(Iterable.isEmpty(live()), {
@@ -145,6 +186,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     size: () => Iterable.size(live()),
     pending: () => new WeakSet(live()),
     start,
+    acquire,
     interruptAll: Effect.acquireUseRelease(
       Effect.sync(() => MutableRef.update(endingLoads, (n) => n + 1)),
       () => endAll,

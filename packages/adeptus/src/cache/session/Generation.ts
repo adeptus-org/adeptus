@@ -20,6 +20,7 @@ import * as Starts from "./Starts"
 import * as Durable from "./Durable"
 import { entryOf, touchedAt, withReads } from "./State"
 import * as Writes from "./Writes"
+import { executionOf, stamp } from "../../core/loads/Execution"
 import { transferOperation } from "../../core/journal/OperationEnvelope"
 import { SessionInputs, type Retention } from "./Inputs"
 
@@ -76,13 +77,16 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   const contracts = Context.get(session, Contracts.SessionContracts)
   const expiry = Context.get(session, Expiry.SessionExpiry)
   const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
-  const { lookup, checkpoint } = Context.get(session, Lookups.SessionLookups)
+  const { lookup } = Context.get(session, Lookups.SessionLookups)
   const mutations = Context.get(session, Mutations.SessionMutations)
 
   return {
     claim: contracts.bind,
+    isCurrent: (key, expected) => {
+      const entry = peekEntry(key)
+      return entry.onceVersion === expected || Option.exists(entry.held, (held) => held.version === expected)
+    },
     lookup,
-    checkpoint,
     begin: Context.get(session, Starts.SessionStarts).begin,
     joinable: (name) => {
       const current = Ref.getUnsafe(state)
@@ -91,7 +95,10 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     // Store checked the producer's schema. Landings checks the actual owner
     // under the lock, including any claim made while this read was in flight.
     commit: (name, options, landing) =>
-      expiry.mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing)),
+      expiry.committing(
+        name,
+        landing.reads.size > 0 || !!landing.recovered?.length,
+      )(commitLoad(name, options, landing)),
     reading,
     peek: (name) => {
       const held = peekEntry(name).held
@@ -100,7 +107,10 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       return Option.map(
         Option.filter(held, (held) => at < held.usableUntil),
         (held) =>
-          transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
+          stamp(
+            transferOperation(held, { data: held.data, stale: at >= held.freshUntil, lifetime: remaining(held, at) }),
+            executionOf(held),
+          ),
       )
     },
     knows: (name) => peekEntry(name).known,

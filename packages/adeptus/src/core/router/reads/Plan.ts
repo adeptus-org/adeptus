@@ -1,7 +1,7 @@
 import { Effect, Option, Result } from "effect"
 import { cacheFailureOwner, cacheOwner } from "../../cache/CacheKey"
 import { queryPlan } from "../../query/Load"
-import { revalidating, timedLoad } from "../../query/Timing"
+import { timedLoad } from "../../query/Timing"
 import { runLoader } from "../../route/Route"
 import type { StoreShape } from "../../store/Store"
 import type { Found } from "../screen/State"
@@ -19,7 +19,7 @@ export const planAt = (store: StoreShape, owner: Found, url: URL, formData: Opti
     onSome: (query): KeyRead => ({
       owner,
       keyError,
-      ...queryPlan(key, query.source.definition, query.tags, query.fetch, store.knows),
+      ...queryPlan(key, query.source.definition, query.tags, query.fetch),
     }),
     onNone: (): KeyRead => {
       const schema = dataCodecOf(owner)
@@ -42,8 +42,8 @@ export const planAt = (store: StoreShape, owner: Found, url: URL, formData: Opti
           [cacheFailureOwner]: route.descriptor,
         },
         checkFailure: Effect.fail,
-        load: (signal, force) =>
-          timed.attempt((respond) =>
+        load: (signal) =>
+          timed.attempt((respond, cache) =>
             runLoader(owner.prepared, {
               params,
               search,
@@ -51,7 +51,7 @@ export const planAt = (store: StoreShape, owner: Found, url: URL, formData: Opti
               signal,
               respond,
               formData: Option.getOrNull(formData),
-              cache: revalidating(force || store.knows(key)),
+              cache,
             }),
           ),
       }

@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Option, Result, Schema } from "effect"
+import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Fiber, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { keyOf } from "../../query/Key"
 import { fromPorts, remainingAt } from "../../store/Store"
@@ -6,12 +6,12 @@ import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
 import { KeyReads } from "./Loads"
 import { ScreenResources } from "../resources/Resources"
-import { RefreshesUnderway, type RefreshRead } from "../resources/Refreshes"
+import { RefreshPolicy } from "../resources/Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { inputsOfRead } from "../../cache/CacheContract"
 import type { CacheRead, DataKey } from "../../store/Store"
 import { dataKeyOf } from "./Addresses"
-import { asLoadError } from "../screen/Failures"
+import { asLoadError, resourceAnswer } from "../screen/Failures"
 import { contractAt, queryAt } from "./Queries"
 import type { BranchAnswer, LevelRead } from "./Shapes"
 import { loadedAgain } from "../screen/Parts"
@@ -49,6 +49,7 @@ export interface BranchRead {
   readonly layoutForce: (layout: Found) => boolean
   /** What the history entry kept of this screen, drawn stale instead of read. */
   readonly restored: Option.Option<Restored>
+  readonly entryState: unknown
 }
 
 /** A layout of a branch read and held, with what starts once it shows. */
@@ -97,7 +98,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { shownOver } = yield* PendingChanges
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
-  const { start: newRefresh } = yield* RefreshesUnderway
+  const { start: newRefresh } = yield* RefreshPolicy
 
   const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
     const otherKey = keyOf(otherQuery.definition, otherArgs)
@@ -138,13 +139,52 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const pageKey = dataKeyOf(found, url)
     // A level and any resource using the same aged SSR answer share its
     // revalidation, including when no client cache retains the result.
-    const revalidations = new Map<DataKey, RefreshRead>()
+    const revalidations = new Set<DataKey>()
+    const afterAction = yield* Bool.match(branch.afterAction, {
+      onTrue: () => Effect.asSome(newRefresh([], branch.revalidateInputs)),
+      onFalse: () => Effect.succeedNone,
+    })
+    // A redirect declares all its levels up front. Start each explicit query
+    // once, with this navigation's lifetime. Free loaders still run independently.
+    const destinations = yield* Option.match(afterAction, {
+      onNone: () => Effect.succeed([]),
+      onSome: (refresh) => {
+        const levels = [...layouts, found].filter((level) => Option.isSome(queryAt(level)))
+        return Effect.forEach(Object.values(Arr.groupBy(levels, (level) => dataKeyOf(level, url))), (group) =>
+          Effect.gen(function* () {
+            const owner = Arr.lastNonEmpty(group)
+            const key = dataKeyOf(owner, url)
+            // Every recipient must claim its contract before a shared result can
+            // reach its typed view, even if the group never hits the cache.
+            const claims = Effect.forEach(
+              group,
+              (level) =>
+                Option.match(queryAt(level), {
+                  onNone: () => Effect.void,
+                  onSome: ({ source }) => {
+                    const codec = source.definition.success
+                    return store.claim(key, codec.ast, codec)
+                  },
+                }),
+              { discard: true },
+            )
+            const job = Effect.andThen(
+              Effect.catchCause(claims, asLoadError(owner.route.id)),
+              read(owner, url, owner === found ? branch.formData : Option.none(), true),
+            )
+            const fiber = yield* Effect.forkChild(refresh.read(job))
+            return { group, key, fiber }
+          }),
+        )
+      },
+    })
     /** One level's read, with its resources started as soon as its data is here.
      * On the first screen, what a server's render shipped stands for it: its data as
      * fresh, and its failure for every level that reads it (a layout and its page
      * under one key), on that screen only: a retry or the next visit loads. */
     const reading = (at: Found, formData: Option.Option<FormData>, force: boolean, early: Started) => {
       const key = dataKeyOf(at, url)
+      const destination = destinations.find(({ group }) => group.includes(at))
       // The server's own answer: what it drew this screen with, even on a reload of
       // the document (a new document, a new render). A form posted is not it.
       const asked = Bool.match(first, { onTrue: () => contractAt(at), onFalse: () => Option.none() })
@@ -196,10 +236,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                           Option.match(placeholderFor(at, key, force, formData), {
                             onSome: Effect.succeed,
                             onNone: () => {
+                              const asked = queryAt(at)
+                              if (destination && Option.isSome(asked)) {
+                                return resourceAnswer(
+                                  Fiber.join(destination.fiber),
+                                  at.route.id,
+                                  asked.value.source.definition,
+                                )
+                              }
                               const job = read(at, url, formData, force)
                               return Option.match(early.afterAction, {
                                 onNone: () => job,
-                                onSome: (shared) => shared.read(key, job),
+                                onSome: (shared) => shared.read(job),
                               })
                             },
                           }),
@@ -229,20 +277,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
               Effect.andThen(
                 branch.received(key),
                 Effect.suspend(() => {
-                  const start = () => startResources(at, url, answer.data, early)
-                  const stale =
+                  if (
                     answer.source === "stale-cache" &&
-                    !revalidations.has(key) &&
                     (Option.isSome(shipped) || Option.exists(asked, (query) => shippedFirst.wasShipped(key, query)))
-                  return Bool.match(stale, {
-                    onFalse: start,
-                    onTrue: () =>
-                      Effect.flatMap(newRefresh([]), (refresh) => {
-                        // A sibling may have installed this same key while the refresh was created.
-                        revalidations.set(key, revalidations.get(key) ?? refresh)
-                        return start()
-                      }),
-                  })
+                  ) {
+                    revalidations.add(key)
+                  }
+                  return startResources(at, url, answer.data, early, destination)
                 }),
               ),
           }),
@@ -274,19 +315,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const early: Started = {
       prepared: new Map(),
       // A redirected form cannot join reads that began before the mutation.
-      afterAction: yield* Bool.match(branch.afterAction, {
-        onTrue: () => Effect.asSome(newRefresh([], branch.revalidateInputs)),
-        onFalse: () => Effect.succeedNone,
-      }),
+      afterAction,
       initialReads: yield* Bool.match(first && hasReservations(), {
         onTrue: () => Effect.asSome(newRefresh([])),
         onFalse: () => Effect.succeedNone,
       }),
-      loads: new Map(),
       revalidations,
       keys,
       received: branch.received,
-      kept: Option.match(branch.restored, { onNone: () => new Map(), onSome: (restored) => restored.resources }),
+      entryState: branch.entryState,
     }
     const [layoutReads, pageRead] = yield* Effect.all(
       [

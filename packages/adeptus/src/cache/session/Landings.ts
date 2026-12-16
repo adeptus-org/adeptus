@@ -1,10 +1,12 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Ref } from "effect"
 import { cacheOwner, contractMismatch, fitting } from "../../core/cache/CacheKey"
-import { revocation } from "../../core/cache/CacheLookup"
+import { transition } from "../../core/cache/CacheLookup"
 import type { Landed, Landing } from "../../core/cache/CachePort"
 import { spent } from "../../core/cache/CacheContract"
-import { admission, expiryNames } from "../../core/cache/Coherence"
+import { admission, expiryNames, landingTags } from "../../core/cache/Coherence"
 import type { Lifetime, ReadOptions } from "../../core/cache/CacheContract"
+import { Producing } from "../../core/loads/Execution"
+import { policyFor } from "../../core/loads/Revalidation"
 import { SessionEntries } from "./Entries"
 import { entryOf, touchedSince } from "./State"
 import type { Entry, Held } from "./State"
@@ -44,11 +46,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   return Effect.fnUntraced(function* (
     name: string,
     options: ReadOptions,
-    { data, from, retries, reads, said, inputs: observed }: Landing,
+    landing: Landing,
   ): Effect.fn.Return<Option.Option<Landed>> {
+    const { data, from, retries, reads, said, inputs: observed } = landing
     const at = now()
     yield* checked(name, options, data)
-    const tags = options.tags?.(data) ?? []
+    const tags = landingTags(options, landing)
     // Before memory is read: an expiry of this session's own after it is told by `touched`.
     const elsewhere = yield* starts.landing(name, tags, from)
     const current = yield* Ref.get(state)
@@ -80,7 +83,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             data,
             keep: false,
             storable: false,
-            ...revocation(revision),
+            ...transition(revision),
             lifetime: spent,
             at: now(),
             builtFrom: [...reads.keys()],
@@ -88,10 +91,23 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           })
         }),
       )
+    const execution = yield* Producing
+    const validatedBy = options.force ? (yield* policyFor(name))?.validation : undefined
     const written = (lifetime: Lifetime) => {
       const freshUntil = at + lifetime.freshFor
       const usableUntil = at + (lifetime.usableFor ?? Number.POSITIVE_INFINITY)
-      return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads, elsewhere.epochs), committed)
+      return Effect.map(
+        write(name, data, freshUntil, usableUntil, loadedEntry, reads, {
+          epochs: elsewhere.epochs,
+          validatedBy,
+          execution,
+        }),
+        (held) =>
+          Option.map(committed(held), (answer) => ({
+            ...answer,
+            ...transition({ previous: held.previous, token: held.version }),
+          })),
+      )
     }
 
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))

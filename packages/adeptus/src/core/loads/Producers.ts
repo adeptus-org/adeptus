@@ -2,10 +2,12 @@ import { Boolean as Bool, Cause, Effect, Exit, Fiber, MutableHashMap, MutableRef
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 import type { LentLoad } from "../cache/CacheContract"
 import type { Landed } from "../cache/CachePort"
+import type { Intent } from "./Revalidation"
 import { DataKey } from "../Ids"
 
 /** A reader holds the producer it joined even after the key has changed hands. */
 export interface Producer extends LentLoad {
+  readonly intent: Intent
   readonly fiber: Fiber.Fiber<Landed, unknown>
   readonly await: (owner: Option.Option<object>) => Effect.Effect<Landed, unknown>
 }
@@ -40,7 +42,8 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
       Option.filter((active) => active !== producer),
     )
 
-  const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>): Producer => {
+  const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>, intent: Intent): Producer => {
+    const previous = get(key)
     const successor = MutableRef.make(Option.none<Producer>())
     // The readers awaiting it now, and whether it was ended for want of any.
     const waiting = MutableRef.make(0)
@@ -69,6 +72,9 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
         })
     const producer: Active = {
       fiber,
+      intent,
+      // A replacement inherits exactly the identity its waiting readers follow.
+      execution: Option.isSome(previous) ? previous.value.execution : Symbol(),
       replace: (next) => {
         MutableRef.set(successor, Option.some(next))
         // Request interruption in the same step as publication. The session's
@@ -96,7 +102,6 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
         fiber.interruptUnsafe()
       }),
     }
-    const previous = get(key)
     MutableHashMap.set(current, key, producer)
     fiber.addObserver(() => forget(key, producer))
     // Interrupting the previous producer can itself start another read.

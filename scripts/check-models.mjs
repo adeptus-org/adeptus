@@ -29,6 +29,8 @@ const expected = {
   // Links and router.navigate alone did not break the promises before the fixes.
   "Navigations_before_pushes.cfg": "pass",
   "Navigations_history_redirects.cfg": "pass",
+  "Publication.cfg": "pass",
+  "Publication_before.cfg": "violation",
   "SharedStorage.cfg": "pass",
   "SharedStorage_before_install.cfg": "violation",
 }

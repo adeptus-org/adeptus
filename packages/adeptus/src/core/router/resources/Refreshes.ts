@@ -1,91 +1,52 @@
-import { Array as Arr, Context, Effect, Option } from "effect"
-import { Loads, type LoadSession } from "../../loads/Loads"
-import { batch, ForceInput } from "../../store/Batch"
+import { Context, Effect } from "effect"
+import { Loads } from "../../loads/Loads"
+import { revalidation } from "../../loads/Revalidation"
 import { JournalWriter } from "../../journal/Writer"
 import type { Batch } from "../../journal/Operations"
-import { matchOf, type Mounted } from "../screen/Matches"
 import type { During } from "../../journal/RefreshOperations"
-import type { DataKey, MatchId } from "../../Ids"
 import * as Wiring from "../../effect/Wiring"
 
-// The refreshes under way: cache notifications and direct reads can both rebind a
-// resource while its page is being refreshed, and those jobs belong to the same
-// request as the page.
-
-export interface Refresh {
-  /** The parts of the screen the refresh is for, by the match each was mounted for. */
-  readonly parts: ReadonlySet<MatchId>
-  readonly read: RefreshRead
-  readonly force: boolean
-}
+/** Rebinding inherits the policy of the answer being drawn. A concurrent
+ * Store.set or optimistic edit has its own fiber and never borrows it. */
+export const Rebinding = /*#__PURE__*/ Context.Reference<
+  { readonly read: RefreshRead; readonly force: boolean } | undefined
+>("adeptus/router/Rebinding", { defaultValue: () => undefined })
 
 export interface RefreshRead {
-  readonly read: <A, E, R>(key: DataKey, job: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly read: <A, E, R>(job: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly during: During
-  readonly current: (key: DataKey) => boolean
-  readonly supersede: (includes: (key: string) => boolean) => void
 }
 
 /** One write, possibly seen by several routers. Only the owner refreshes
- * its entire screen. All observers share the Store's batch. */
+ * its entire screen. Observers share the same write boundary. */
 export class ScreenRefresh {
-  readonly reads: ReturnType<typeof batch>
   constructor(
     readonly owner: symbol,
-    session: LoadSession,
-  ) {
-    this.reads = batch(session)
-  }
+    readonly reads: ReturnType<typeof revalidation>,
+  ) {}
 }
 
-/** Jobs can outlive the initiating fiber. Keep their journal and draw
- * permissions together, leaving all result sharing to the Store. */
 export const make = /*#__PURE__*/ Effect.gen(function* () {
-  const refreshes = new Set<Refresh>()
-  const during = (refresh: Refresh, includes: (key: string) => boolean) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        for (const earlier of refreshes) earlier.read.supersede(includes)
-        refreshes.add(refresh)
-      }),
-      () => Effect.sync(() => void refreshes.delete(refresh)),
-    )
-  const latestFor = (part: Mounted): Option.Option<Refresh> =>
-    Arr.findLast(Array.from(refreshes), (one) => one.parts.has(matchOf(part)))
-
   const loads = yield* Loads
   const { operations } = yield* JournalWriter
   const start = Effect.fnUntraced(function* (
     events: Batch,
-    inputs = false,
+    inputs: boolean = false,
     origin?: ScreenRefresh,
   ): Effect.fn.Return<RefreshRead> {
-    const reads = origin?.reads ?? batch(loads.current())
-    const targets = new Set(events.flatMap((event) => event.keys))
-    const force = (key: DataKey) => inputs || (origin !== undefined && targets.has(key))
+    const policy = origin?.reads ?? revalidation(loads.current())
+    const reads = policy(inputs, new Set(events.flatMap((event) => event.keys)))
     const during = yield* operations.refresh(events)
-    const active = new Set<DataKey>()
-    const superseded = new Set<DataKey>()
-    return {
-      read: <A, E, R>(key: DataKey, job: Effect.Effect<A, E, R>) =>
-        Effect.suspend(() => {
-          active.add(key)
-          return job.pipe(reads, Effect.provideService(ForceInput, force))
-        }),
-      during,
-      current: (key: DataKey) => !superseded.has(key),
-      supersede: (includes: (key: string) => boolean) => {
-        for (const key of active) if (includes(key)) superseded.add(key)
-      },
-    }
+    return { read: reads, during }
   })
-  return { during, latestFor, start }
+  const origin = (owner: symbol, roots: ReadonlyArray<string>) =>
+    new ScreenRefresh(owner, revalidation(loads.current(), new Set(roots)))
+  return { start, origin }
 })
 export type Refreshes = Effect.Success<typeof make>
 
-/** The refreshes of the screen under way, shared by what binds a resource again and
- * what refreshes it. */
-export class RefreshesUnderway
-  extends /*#__PURE__*/ Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
+/** Creates a policy and a journal operation for a single refresh. */
+export class RefreshPolicy
+  extends /*#__PURE__*/ Context.Service<RefreshPolicy, Refreshes>()("adeptus/router/RefreshPolicy") {}
 
-export const piece = /*#__PURE__*/ Wiring.piece(RefreshesUnderway, make)
+export const piece = /*#__PURE__*/ Wiring.piece(RefreshPolicy, make)

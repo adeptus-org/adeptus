@@ -1,15 +1,15 @@
-import { Boolean as Bool, Context, Effect, Fiber, Option, Ref, Scope, Tracer } from "effect"
+import { Context, Effect, Fiber, Option, Ref, Scope, Tracer } from "effect"
 import { checked } from "../ResultContract"
 import { constTrue } from "effect/Function"
 import { readPlan } from "../loads/Plan"
 import { queryPlan } from "./Load"
-import { revokes, type VersionedRead } from "../cache/CacheLookup"
+import { previousOf, type VersionedRead } from "../cache/CacheLookup"
 import { inputsOfRead, type CacheSource, type LentLoad, type ReadOptions } from "../cache/CacheContract"
-import { fromPorts, remainingAt } from "../store/Store"
-import { ForceInput } from "../store/Batch"
+import { fromPorts } from "../store/Store"
+import { forceInput } from "../loads/Revalidation"
 import { entryKey } from "./Key"
 import { QueryAttempt, type Read } from "./ReadPolicy"
-import { shorterLifetime } from "./Timing"
+import { mergeRead } from "./Timing"
 import type { Definition, Fetcher } from "./Types"
 
 /** A stored fetch continues its reader's trace; a direct, untraced invocation starts its own. */
@@ -52,27 +52,14 @@ export const fromReader: ReadOwner = (run) =>
 
 export const fresh = (source: CacheSource) => source === "network" || source === "cache"
 
-/** Only consecutive no-store reads advance the observed revision. An intervening
- * write or expiry breaks the chain, leaving the conflict visible at commit. */
-const observation = (got: VersionedRead, previous: Option.Option<Read>): Read =>
-  Option.match(previous, {
-    onNone: () => ({
-      keep: got.storable,
-      version: got.version,
-      inputs: inputsOfRead(got),
-      lifetime: got.lifetime,
-      at: got.at,
-    }),
-    onSome: (prior) => ({
-      keep: prior.keep && got.storable,
-      version: Bool.match(!prior.keep && revokes(got, prior.version), {
-        onTrue: () => got.version,
-        onFalse: () => prior.version,
-      }),
-      inputs: [...new Set([...prior.inputs, ...inputsOfRead(got)])],
-      lifetime: shorterLifetime(remainingAt(prior.lifetime, prior.at, got.at), got.lifetime),
-      at: got.at,
-    }),
+const observation = (got: VersionedRead, previous: Read | undefined): Read =>
+  mergeRead(previous, {
+    keep: got.storable,
+    version: got.version,
+    previous: previousOf(got),
+    inputs: inputsOfRead(got),
+    lifetime: got.lifetime,
+    at: got.at,
   })
 
 /** The reader observes only answers it will actually use. In particular,
@@ -86,20 +73,19 @@ export const readEntry = /*#__PURE__*/ Effect.fnUntraced(function* <Args, A, E, 
   const store = yield* fromPorts
   const key = yield* entryKey(definition, args)
   const parent = yield* Effect.serviceOption(QueryAttempt)
-  const force = options.force || (yield* ForceInput)(key)
+  const force = options.force || (yield* forceInput(key))
   const plan = queryPlan(
     key,
     definition,
     () => definition.tags(args),
     (fetch) => fetcher(args, { ...fetch, cache: options.cache ?? fetch.cache }),
-    store.knows,
   )
   // The reader's services, for a fetch that reads them where it is read (`define`):
   // what the types asked the read for. Without its Scope and its span: the load runs
   // in one of its own, and goes on for the other readers if this one leaves.
   const services = Context.omit(Tracer.ParentSpan)(yield* Effect.context<Exclude<R, Scope.Scope>>())
   const load = Effect.flatMap(Effect.abortSignal, (own) =>
-    plan.load(AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]), force),
+    plan.load(AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))])),
   ).pipe(
     Effect.scoped,
     inFetchSpan,
@@ -108,9 +94,7 @@ export const readEntry = /*#__PURE__*/ Effect.fnUntraced(function* <Args, A, E, 
   const got = yield* options.owner((registration) => readPlan(store, plan, load, force, registration))
   const observed = Option.filter(parent, () => options.accepts(got.source))
   if (Option.isSome(observed)) {
-    yield* Ref.update(observed.value.reads, (seen) =>
-      new Map(seen).set(key, observation(got, Option.fromUndefinedOr(seen.get(key)))),
-    )
+    yield* Ref.update(observed.value.reads, (seen) => new Map(seen).set(key, observation(got, seen.get(key))))
   }
   const data = yield* checked(definition.name, "success", definition.success, got.data)
   return { ...got, data }

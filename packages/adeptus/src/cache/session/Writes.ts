@@ -1,3 +1,4 @@
+import { stamp } from "../../core/loads/Execution"
 import { queryNameOfTag } from "../../core/query/Key"
 import { carryOperation } from "../../core/journal/OperationEnvelope"
 import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
@@ -50,7 +51,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           // the response value nor its dependency graph is written to disk.
           const next = withReads(s, name, reads, queries)
           return touching(
-            withEntry(next, name, (entry) => ({ ...entry, once: true, tags: new Set(tags), held: Option.none() })),
+            withEntry(next, name, (entry) => ({
+              ...entry,
+              onceVersion: revision.token,
+              tags: new Set(tags),
+              held: Option.none(),
+            })),
             [name],
           )
         })
@@ -69,14 +75,20 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     usableUntil: number,
     update: (entry: Entry) => Entry = (entry) => entry,
     reads: ReadonlyMap<string, string> = noReads,
-    stamped?: Readonly<Record<string, string>>,
+    options: {
+      readonly epochs?: Readonly<Record<string, string>>
+      readonly replace?: Effect.Effect<Readonly<Record<string, string>>>
+      readonly validatedBy?: symbol | undefined
+      readonly execution?: symbol | undefined
+    } = {},
   ) {
     used(name)
     const entry = update(yield* entryNow(name))
     // A load's answer comes with the epochs it was checked against as it landed: read
     // again here, an expiry another writer made meanwhile would be taken for one it saw.
-    const stamps = stamped ?? (yield* epochsOf(expiryNames(name, entry.tags)))
-    const { token } = yield* nextVersion(name)
+    const { epochs, replace, validatedBy, execution } = options
+    const observed = epochs ?? (yield* epochsOf(expiryNames(name, entry.tags)))
+    const { token, previous } = yield* nextVersion(name)
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.
     // A query tag has no exact revision to check on a cold read. Keep the
@@ -91,6 +103,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
+        // Only an explicit replacement changes the invalidation name observed
+        // by fallbacks. The replacement itself carries the new stamp.
+        const stamps = replace ? { ...observed, ...(yield* replace) } : observed
         yield* setVersion(name, token)
         // Built from the entry as it is now, not as it was before the I/O above: what
         // is written outside the key's lock meanwhile (a load's `loadedFrom`, a read's
@@ -98,7 +113,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         // the stamps and the encoding were made for.
         const shown = yield* Ref.modify(state, (s) => {
           const live = update(entryOf(s, name))
-          const held = carryOperation(heldOf(data, freshUntil, usableUntil, token, stamps))
+          const held = stamp(
+            carryOperation({ ...heldOf(data, freshUntil, usableUntil, token, stamps), validatedBy }),
+            execution,
+          )
           return [
             held,
             touching(
@@ -119,7 +137,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           })
         }
         yield* tell(name)
-        return shown
+        return { ...shown, previous }
       }),
     )
   })
