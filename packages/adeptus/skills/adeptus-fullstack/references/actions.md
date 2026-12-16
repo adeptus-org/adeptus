@@ -60,7 +60,7 @@ export default [
 ```
 
 - The optimistic data is drawn over the screen and never written to the store. A refused write withdraws only its own change.
-- `invalidates` names what the write made stale: a query, a query with arguments, a tag or a key. Without it the router reloads the whole screen.
+- Omit `invalidates` to revalidate the screen and all the queries it reads, including nested `.get()` calls. Name a query, a query with arguments, a tag or a key for targeted invalidation of the changed input and its dependents. `invalidates: () => []` skips additional invalidation. Optimistic changes always reconcile their own key.
 - `fields` lists the inputs a native form the action did not save may be given back: in the status of the page drawn again, in the payload the browser hydrates with, and on the bare 422 form page. Leave secrets out.
 - `Page.define` cannot infer `data` for the callback while the loader's `params` are untyped, so annotate the loader's parameter as above. `Route.define` infers it without the annotation.
 

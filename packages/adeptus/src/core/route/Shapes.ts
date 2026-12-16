@@ -1,6 +1,7 @@
 import type { Effect, Layer, Option, Result, Scope } from "effect"
 import type { DataKey, RouteId } from "../Ids"
 import type { CacheKey, Codec } from "../store/Store"
+import type { ReadContract } from "../ResultContract"
 import type { Cache } from "../cache/CachePort"
 import type {
   AsyncQueryKey,
@@ -48,10 +49,11 @@ export interface AnyRoute extends RouteDescriptor {
  * matches, loads, guards and links. Made by `Route.tree`. */
 export interface MountedRoute {
   readonly id: RouteId
-  /** The route it mounts. */
+  /** Explicit rendering policy. By default only queries and empty routes render. */
+  readonly ssr: boolean | undefined
   readonly dataSchema: Codec | undefined
   /** The public wire contract of an opted-in Effect loader. */
-  readonly transport: { readonly success: Codec; readonly error: Codec } | undefined
+  readonly transport: ReadContract | undefined
   readonly descriptor: AnyRoute
   /** Its whole path, the layouts' above it included. */
   readonly path: string

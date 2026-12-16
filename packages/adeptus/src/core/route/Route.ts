@@ -32,7 +32,7 @@ export type {
 } from "./Actions"
 export { CurrentTree, Redirect, RedirectStatus } from "./Redirect"
 export { openRequestBranch } from "./Branch"
-export { addressChain, isDecoded, match, matchChain } from "./Address"
+export { addressChain, isDecoded, match, matchChain, prepareAddress } from "./Address"
 export type { Chain, DecodedAddress, DecodedMatch, InvalidMatch, Match } from "./Address"
 export { rank, selectRoute } from "./Selection"
 export { hrefIn, linkIn } from "./Links"
@@ -94,6 +94,14 @@ export { FreshnessMode } from "../cache/Freshness"
  * @category Routing
  */
 export const Route = {
+  /**
+   * Declare a route's data and behavior before mounting it in a tree. Queries
+   * render on the server by default; `ssr: false` defers the branch to the browser.
+   * An Effect loader opts in with `ssr: true` and `load: { run, success, error }`.
+   *
+   * @since 0.1.0
+   * @category Routing
+   */
   define,
   tree,
   query,

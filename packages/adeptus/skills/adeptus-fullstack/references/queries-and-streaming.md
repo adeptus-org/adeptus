@@ -40,9 +40,8 @@ const Report = Query.define("app/Report", {
 export const project = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
-  load: () => Effect.succeed("Project"),
+  load: { success: Schema.String, run: () => Effect.succeed("Project") },
   ssr: true,
-  dataSchema: Schema.String,
   resources: ({ params }) => ({ report: Route.query(Report, { id: params.id }) }),
   view: (page, ui) =>
     ui.el(

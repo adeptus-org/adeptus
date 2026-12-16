@@ -19,6 +19,8 @@ export interface Shown {
 
 /** The keys the screen shows now. */
 export interface Keys {
+  /** A screen policy belongs to one router, even when its store is shared. */
+  readonly owner: symbol
   /** What each part on screen shows now. */
   readonly shownNow: () => ReadonlyArray<Shown>
   /** Every key the screen shows now. */
@@ -42,7 +44,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const visibleKeys = () => parts().flatMap(keysOf)
   /** Whether the screen shows a key now. */
   const visibleKey = (key: string) => parts().some((part) => keysOf(part).some((visible) => visible === key))
-  return KeysShown.of({ shownNow, visibleKeys, visibleKey })
+  return KeysShown.of({ owner: Symbol("adeptus/router"), shownNow, visibleKeys, visibleKey })
 })
 
 /** The keys the screen shows now. */

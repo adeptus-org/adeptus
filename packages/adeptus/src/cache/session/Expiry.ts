@@ -1,13 +1,13 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, PubSub, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, MutableRef, Ref } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
-import { carryOperation } from "../../core/journal/OperationEnvelope"
+import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
-import { expiryNames, SessionStorage } from "./Durable"
+import { matchingKeys } from "../../core/cache/Coherence"
+import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
-import { expiredEntry, touchedAt, touching, withEntry } from "./State"
-import type { State } from "./State"
+import { expiredEntry, touchedAt, touching, withEntry, type State } from "./State"
 
 // What makes a key old: an expiry the app asks for, and what follows from a write,
 // whatever was built from what changed.
@@ -23,22 +23,20 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { batches } = yield* SessionInputs
   const { state, retained, exclusively, serially, whileOpen } = entries
   const { version, nextVersion, setVersion, unstore } = durable
+  const targetsOf = (current: State, wanted: ReadonlySet<string>) =>
+    dependentsOf(current, wanted, retainedInputs(current, retained))
+  const simulate = (names: ReadonlyArray<string>) =>
+    Effect.map(Ref.get(state), (current) => targetsOf(current, new Set(names)).sort())
 
   /** Explicit expiry also restarts a load in flight. A dependent's obsolete value
    * expires, but its current load validates its own dependency revisions. Callers
    * hold all commit permits across the entire invalidation batch. */
   const expireLocked = Effect.fn("Store.expire")(function* (names: ReadonlyArray<string>, cause: ExpiryBatch["cause"]) {
     const wanted = new Set(names)
-    const matching = (s: State) =>
-      [...s.entries]
-        .filter(([key, entry]) => [...expiryNames(key, entry.tags)].some((dep) => wanted.has(dep)))
-        .map(([key]) => key)
     const current = yield* Ref.get(state)
-    const direct = new Set([...wanted, ...matching(current)])
     // All of these keys will receive new versions. Retire transitive dependents
     // in the same batch, including those whose value is on disk.
-    const active = retainedInputs(current, retained)
-    const keys = dependentsOf(current, [...direct, ...familyDependents(current, direct, active, true)], active)
+    const keys = targetsOf(current, wanted)
     const markers = yield* Effect.forEach(wanted, (name) =>
       Effect.map(durable.nextEpoch(name), (v) => [name, v] as const),
     )
@@ -61,7 +59,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         // A load can start during the storage I/O. Mark it too before releasing
         // the commit lock; its answer must observe this expiry.
         const hit = yield* Ref.modify(state, (s) => {
-          const hits = matching(s)
+          const hits = matchingKeys(wanted, s.entries)
           const affected = new Set([...keys, ...hits])
           const next = Bool.match(cause === "explicit", {
             onTrue: () => touching(s, [...wanted, ...hits]),
@@ -84,7 +82,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         // What was asked for too, held or not: what was built from it must hear. In one
         // batch: who follows them hears what one expiry made old together.
         const affectedKeys = [...new Set([...hit, ...keys])]
-        yield* whileOpen(PubSub.publish(batches, carryOperation({ keys: affectedKeys, cause })))
+        yield* whileOpen(publishExpiry(batches, affectedKeys, cause))
         return hit
       }),
     )
@@ -112,7 +110,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               [...visibleReads(current, key, active)].some(([dep, v]) => versions.has(dep) && versions.get(dep) !== v),
             )
             .map(([key]) => key)
-          const affected = [...obsolete, ...familyDependents(current, names, active, false)]
+          const affected = [...obsolete, ...familyDependents(current, names, active)]
           if (affected.length) yield* expireLocked(affected, "dependency")
         }),
       )
@@ -151,7 +149,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   /** Expires names as the app asked, all commits held. */
   const expire = (names: ReadonlyArray<string>) => exclusively(expireLocked(names, "explicit"))
 
-  return { expireLocked, expire, mutating }
+  return { expireLocked, expire, simulate, mutating }
 })
 
 export type Expiry = Effect.Success<typeof make>

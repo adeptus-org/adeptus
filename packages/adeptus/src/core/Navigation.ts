@@ -60,6 +60,8 @@ export const RouterInfo = /*#__PURE__*/ Schema.Struct({
   ),
   /** A successful POST led here. Read this destination after the write. */
   afterAction: /*#__PURE__*/ flag(),
+  /** A save without named targets revalidates the destination's nested reads too. */
+  revalidateInputs: /*#__PURE__*/ Schema.optionalKey(Schema.Boolean),
   /** `router.navigate` asked the blockers (`Navigation.block`) already, and they let it through. */
   unblocked: /*#__PURE__*/ flag(),
 })

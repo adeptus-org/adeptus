@@ -15,9 +15,8 @@ import { DocumentShell, served } from "../support/served"
 // A loader that a cast let through: the type says a number, the value is not one.
 const price = Route.define({
   id: "price",
-  load: () => Effect.succeed({ amount: Number.NaN }),
+  load: { success: Schema.Struct({ amount: Schema.Finite }), run: () => Effect.succeed({ amount: Number.NaN }) },
   ssr: true,
-  dataSchema: Schema.Struct({ amount: Schema.Finite }),
 })
 const text = (document: Document, value: string) => document.createTextNode(value)
 const app = WebRouter.define({

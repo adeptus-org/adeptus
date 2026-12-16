@@ -129,7 +129,7 @@ const entry = createServerEntry(app, {
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
   ${staticSite ? "// Each page is built once: its ids come from its address, so a build is the same each time.\n  appLayer: Layer.succeed(RenderIds, addressRenderIds)," : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
-    "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
+    "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and load.success or a query."
   ) : undefined,
 })
 export const { render, handleRequest, apiPrefixes, dispose, pages, revalidate } = entry

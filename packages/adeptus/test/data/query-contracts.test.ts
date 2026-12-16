@@ -1,7 +1,8 @@
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { expect, expectTypeOf, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
-import { QueryContractMismatch, read as readQuery } from "../../src/core/query/Read"
+import { read as readQuery } from "../../src/core/query/Read"
+import { ReadContractMismatch } from "../../src/core/ResultContract"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import * as Cache from "../../src/core/cache/Cache"
@@ -78,7 +79,7 @@ it.effect("checks each reader's expected error when it joins another query's fet
     }).pipe(Effect.provide(layerMemory))
     expect(result.producer).toMatchObject({ _tag: "Failure", failure: "offline" })
     expect(result.fetched).toBe(false)
-    expect(Exit.isFailure(result.reader) && Cause.squash(result.reader.cause)).toBeInstanceOf(QueryContractMismatch)
+    expect(Exit.isFailure(result.reader) && Cause.squash(result.reader.cause)).toBeInstanceOf(ReadContractMismatch)
   }),
 )
 
@@ -90,20 +91,24 @@ it.effect("keeps an ordinary loader's error with its producer when two routes sh
       const unblock = yield* Deferred.make<void>()
       const text = Route.define({
         id: "text",
-        key: () => "shared",
-        dataSchema: Schema.Number,
-        load: (): Effect.Effect<number, string> =>
-          Effect.gen(function* () {
-            yield* Deferred.succeed(started, undefined)
-            yield* Deferred.await(unblock)
-            return yield* Effect.fail("offline")
-          }),
+        load: {
+          key: () => "shared",
+          success: Schema.Number,
+          run: (): Effect.Effect<number, string> =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(started, undefined)
+              yield* Deferred.await(unblock)
+              return yield* Effect.fail("offline")
+            }),
+        },
       })
       const numbers = Route.define({
         id: "numbers",
-        key: () => "shared",
-        dataSchema: Schema.Number,
-        load: (): Effect.Effect<number, number> => Effect.fail(42),
+        load: {
+          key: () => "shared",
+          success: Schema.Number,
+          run: (): Effect.Effect<number, number> => Effect.fail(42),
+        },
       })
       const routes = Route.tree([
         { path: "/text", route: text },

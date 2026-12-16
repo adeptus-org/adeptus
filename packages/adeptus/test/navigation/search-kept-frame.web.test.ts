@@ -16,8 +16,7 @@ it.live("a page kept across another search redraws its frame with it, and stays 
         id: "board",
         search: Schema.Struct({ tab: Schema.optional(Schema.String) }),
         // One entry for every tab: the page is the same screen.
-        key: () => "board",
-        load: () => Effect.succeed("board"),
+        load: { key: () => "board", run: () => Effect.succeed("board") },
       })
       const inputs: Array<HTMLInputElement> = []
       const site = WebRouter.define({

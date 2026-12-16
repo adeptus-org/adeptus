@@ -13,10 +13,12 @@ it("announces the screen drawn, and an alert when a navigation fails where it st
   const about = Page.define({ path: "/about", view: (_, ui) => ui.el("h1", {}, "About us") })
   const broken = Page.define({
     path: "/broken",
-    dataSchema: Schema.String,
     ssr: true,
-    errorSchema: Missing,
-    load: (): Effect.Effect<string, Missing> => Effect.fail(new Missing()),
+    load: {
+      success: Schema.String,
+      error: Missing,
+      run: (): Effect.Effect<string, Missing> => Effect.fail(new Missing()),
+    },
     view: (page, ui) => ui.el("h1", {}, page.data),
   })
   const app = App.define({ pages: [home, about, broken] })

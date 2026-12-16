@@ -20,9 +20,8 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
   const edit = Page.define({
     path: "/teams/:team/edit",
     params,
-    load: () => Effect.map(Team, (name) => "Edit " + name),
+    load: { success: Schema.String, run: () => Effect.map(Team, (name) => "Edit " + name) },
     ssr: true,
-    dataSchema: Schema.String,
     view: (page, ui) => ui.el("h1", {}, page.data),
   })
   const team = Page.define({
@@ -34,9 +33,8 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
     path: "/teams/:team",
     params,
     provides: ({ params }) => Layer.succeed(Team, params.team),
-    load: () => Effect.map(Team, (name) => "Team " + name),
+    load: { success: Schema.String, run: () => Effect.map(Team, (name) => "Team " + name) },
     ssr: true,
-    dataSchema: Schema.String,
     head: ({ data }) => ({ title: data }),
     view: (page, { el, outlet }) => el("section", {}, el("header", {}, page.data), outlet()),
     pages: [team, edit],

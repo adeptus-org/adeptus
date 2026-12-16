@@ -192,7 +192,7 @@ export const security: Article = {
     {
       id: "server-data",
       title: "What reaches the browser",
-      body: "Anything a query's success or error schema encodes, and anything in a page's `dataSchema` or `errorSchema`, is serialized into the HTML for hydration, even fields the view never draws. Keep those schemas to what the reader may see. `Schema.Redacted` fields keep a branch out of server rendering. A value its schema cannot encode answers `500` and is logged on the server; it is never sent. `PublicConfig` is public by name. Keep secrets, tokens and credentials out of query arguments and session identities: arguments appear in endpoint URLs, and identities in the document.",
+      body: "Anything a query's success or error schema encodes, and anything in a page's `load.success` or `load.error`, is serialized into the HTML for hydration, even fields the view never draws. Keep those schemas to what the reader may see. `Schema.Redacted` fields keep a branch out of server rendering. A value its schema cannot encode answers `500` and is logged on the server; it is never sent. `PublicConfig` is public by name. Keep secrets, tokens and credentials out of query arguments and session identities: arguments appear in endpoint URLs, and identities in the document.",
     },
     {
       id: "forms",
@@ -625,14 +625,14 @@ export const troubleshooting: Article = {
     {
       id: "hydration",
       title: "Hydration loads the data again",
-      body: "The browser adopts the server's HTML and data only when they match: same address, same session identity, and a complete payload from the same build. Open DevTools or call `get_hydration_report`: it names the reason. Common causes are a browser session that differs from the server's (see [Authentication](/docs/auth#browser-identity)), a page whose level has no public schema (`ssr: true` with `dataSchema`), a `no-store` answer, or client and server bundles from different builds.",
+      body: "The browser adopts the server's HTML and data only when they match: same address, same session identity, and a complete payload from the same build. Open DevTools or call `get_hydration_report`: it names the reason. Common causes are a browser session that differs from the server's (see [Authentication](/docs/auth#browser-identity)), a page whose level has no public schema (`ssr: true` with `load.success`), a `no-store` answer, or client and server bundles from different builds.",
     },
     {
       id: "contracts",
       title: "Contract defects",
       list: [
         "`QueryContractMismatch`: two readers of one cache entry declare different schemas. Give each query a unique name, or make the routes that share an entry share its data contract.",
-        "`InvalidCacheWrite`: a value could not be written under its schema, for example a loader returning a value its `dataSchema` refuses. The message names the key and the issue.",
+        "`InvalidCacheWrite`: a value could not be written under its schema, for example a loader returning a value its `load.success` refuses. The message names the key and the issue.",
         "`InvalidQueryArgs`: a query's arguments do not encode with its `args` schema.",
         "A first screen whose value its schema cannot ship answers `500`, and the server log names the query and the issue.",
       ],
@@ -654,7 +654,7 @@ await page.getByRole("status").getByText("Saved").waitFor()`,
     {
       id: "page-inference",
       title: "TS2769 on Page.define",
-      body: "`Page.define` has one overload per kind of loader, so a mistake in one option is reported as \"No overload matches this call\". Read the last overload's message: it is usually the one you meant. Check that `load` returns what `dataSchema` describes, that `query` returns a `Route.query(...)`, and that every `:segment` of `path` is in `params`. When a page and a component refer to each other (the component follows `status.action(page, intent)`), annotate the view's return type so TypeScript can finish inferring the page: `view: (page, ui): Page.TemplateRoot<RouterStatus> => ...`. A function given as `onLoadError` may need its parameter annotated with the loader's error type.",
+      body: "`Page.define` has one overload per kind of loader, so a mistake in one option is reported as \"No overload matches this call\". Read the last overload's message: it is usually the one you meant. Check that `load` returns what `load.success` describes, that `query` returns a `Route.query(...)`, and that every `:segment` of `path` is in `params`. When a page and a component refer to each other (the component follows `status.action(page, intent)`), annotate the view's return type so TypeScript can finish inferring the page: `view: (page, ui): Page.TemplateRoot<RouterStatus> => ...`. A function given as `onLoadError` may need its parameter annotated with the loader's error type.",
     },
     {
       id: "redirect-loop",

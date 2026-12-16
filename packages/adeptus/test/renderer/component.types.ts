@@ -1,7 +1,7 @@
 // Types only: what a component uses is carried through its template to its route's
 // page, and an app whose routes do not provide it, and that does not either, does not
 // compile where it is mounted. Each way the need could be lost fails closed.
-import { Context, Effect, Layer, type Scope, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, Schema, type Scope, SubscriptionRef } from "effect"
 import { Route } from "../../src"
 import type { RoutesOfTree, ServicesOfTree } from "../../src"
 import { Page, WebRouter } from "../../src/web"
@@ -47,10 +47,15 @@ const Plain = Page.component({ uses: {} }, (props: { readonly text: string }, _s
   ui.el("p", {}, props.text),
 )
 
-const root = Route.define({ id: "root", load: () => Effect.void, provides: Theme.layer })
+const root = Route.define({ id: "root", provides: Theme.layer })
 const shop = Route.define({ id: "shop", load: () => Effect.void, provides: CompareOpen.layer })
 const product = Route.define({ id: "product", load: () => Effect.succeed({ name: "Tee" }) })
-const about = Route.define({ id: "about", load: () => Effect.succeed("about") })
+// The head-service assertions below need a branch the server can actually render.
+const about = Route.define({
+  id: "about",
+  ssr: true,
+  load: { success: Schema.String, run: () => Effect.succeed("about") },
+})
 const entries = [
   {
     path: "/",

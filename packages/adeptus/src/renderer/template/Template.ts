@@ -380,8 +380,7 @@ const templates = viewFamily<TemplateRoot<unknown, unknown>>(TemplateFamily)
  * const trail = Route.define({
  *   id: "trail",
  *   params: Schema.Struct({ name: Schema.String }),
- *   dataSchema: Schema.String,
- *   load: ({ params }) => Effect.succeed("Notes for " + params.name),
+ *   load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
  * })
  *
  * export const trailView = Page.template(trail, (page, ui) =>

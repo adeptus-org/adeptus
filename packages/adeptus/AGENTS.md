@@ -15,7 +15,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 1. Describe the destination screen before splitting it into components.
 2. Put identity in path params and shareable controls in `search`. Decode both with Effect Schema.
 3. `Query.define` describes a reusable read. `Route.query` selects its arguments.
-4. Load the primary data once. Stream slower reads as `resources`.
+4. Load the primary data once. Use `load: read` for a client Effect or `ssr: true` and `load: { run: read, success, error }` for an SSR loader. Put `key`, `tags`, `staleTime` and `freshness` inside `load`. Queries supply their own contract and render by default. `ssr: false` on any page or layout defers the branch to the browser. Stream slower reads as `resources`.
 5. Allocate branch services in `provides` for the lifetime of their owner.
 6. Decide what stays visible during navigation with `commit` and `onLoadError`.
 7. The view draws loaded data. `Page.component` owns local interactions.
@@ -110,7 +110,7 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
-A declared error says its own HTTP status. A query's `error`, a route's `errorSchema` and a form's `error` answer the server-rendered document, the query endpoint and the action alike with the `httpApiStatus` annotation of the member the value is, or 422 without one. A failure the schema does not declare, or a defect, is a 500. Annotate a class through its third argument or any schema with `.annotate({ httpApiStatus })`: the key Effect's `HttpApiSchema.status` and `HttpApiError` classes set. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. When the status depends on a field of one class, give the union one member per status, refined with `Schema.makeFilter`: the first member a value is says its status. `options.status` in `src/app.server.ts` still overrides a document's.
+A declared error says its own HTTP status. A query's `error`, a route's `load.error` and a form's `error` answer the server-rendered document, the query endpoint and the action alike with the `httpApiStatus` annotation of the member the value is, or 422 without one. A failure the schema does not declare, or a defect, is a 500. Annotate a class through its third argument or any schema with `.annotate({ httpApiStatus })`: the key Effect's `HttpApiSchema.status` and `HttpApiError` classes set. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. When the status depends on a field of one class, give the union one member per status, refined with `Schema.makeFilter`: the first member a value is says its status. `options.status` in `src/app.server.ts` still overrides a document's.
 
 ```ts
 import { Schema } from "effect"
@@ -237,7 +237,7 @@ import { editor, rename } from "./app"
 export default [ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title))]
 ```
 
-The optimistic data shows at once and is withdrawn if the server refuses. Add `invalidates` to the action to say which other reads the change made stale. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
+The optimistic data shows at once and is withdrawn if the server refuses. Omit `invalidates` to revalidate the screen and its nested reads. Name changed queries or tags to refresh only those and their dependents. `invalidates: () => []` skips additional invalidation; an optimistic change still reconciles its own key. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
 
 ## Expose the same read to SSR and browser code
 
@@ -269,8 +269,7 @@ import { Motion, Page, WebRouter } from "@adeptus/core/web"
 
 const home = Route.define({
   id: "home",
-  dataSchema: Schema.String,
-  load: () => Effect.succeed("Home"),
+  load: { success: Schema.String, run: () => Effect.succeed("Home") },
 })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}

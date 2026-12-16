@@ -1,5 +1,6 @@
 import { Context, Effect, HashMap, Layer, Option, Record, Ref } from "effect"
-import { expiryNames, SessionStorage } from "./Durable"
+import { expiryNames } from "../../core/cache/Coherence"
+import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
 import { SessionEntries } from "./Entries"
 

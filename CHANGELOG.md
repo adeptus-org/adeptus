@@ -18,6 +18,18 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** In `Page.define`, `App.layout` and `Route.define`, replace `load: read, dataSchema: A, errorSchema: E` with `load: { run: read, success: A, error: E }`. Move `key`, `tags`, `staleTime` and `freshness` into `load` too. Use `load: read` for a client loader without options. For `ssr: true`, cover every typed failure except redirects with `load.error` or handle it inside `run`.
+- `ssr: false` on a page or layout defers the matched branch to the browser, including queries. Queries render by default. Effect loaders require explicit `ssr: true` and `load.success`.
+- Saving an action without `invalidates` revalidates the queries used to build the screen, including nested `.get()` calls. An explicit list targets only those entries and their dependents. `[]` skips additional invalidation. Optimistic changes always reconcile their own key.
+- Independent writes no longer prepare unrelated query arguments. A loader result outside its declared schema is a contract defect in both SSR and client navigation.
+
+### Fixed
+
+- `Cache.none` now tracks invalidations across retries, including parent keys such as `list` for `list#summary`. All cache backends return direct matches from `expire` and notify subscribers of affected dependents.
+- Queries sharing an input during a save observe the same typed failure and can still retry. Other routers sharing the store refresh only the affected entries.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

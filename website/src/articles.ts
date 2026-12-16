@@ -157,7 +157,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
       {
         id: "cache",
         title: "Cache and session identity",
-        body: "The browser uses `Cache.memory` for each mount. Choose `Cache.none` for in-flight deduplication only. Read [Caching and invalidation](/docs/cache) before persisting data across reloads. For signed-in apps, use `Session.fixed(id)` on the server and `Session.fromRef(ref)` in the browser to isolate accounts. See [Sessions and config](/docs/sessions).",
+        body: "The browser uses `Cache.memory` for each mount. Choose `Cache.none` to share work in flight without retaining answers for later visits. Read [Caching and invalidation](/docs/cache) before persisting data across reloads. For signed-in apps, use `Session.fixed(id)` on the server and `Session.fromRef(ref)` in the browser to isolate accounts. See [Sessions and config](/docs/sessions).",
         file: "@adeptus/core/cache",
         code: `import * as Cache from "@adeptus/core/cache"
 import { Session } from "@adeptus/core"`,

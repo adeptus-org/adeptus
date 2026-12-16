@@ -10,11 +10,14 @@ import type { Freshness } from "./Freshness"
 
 /** Who may read a key back: the key's own schema, or what its reader declared. */
 export const cacheOwner: unique symbol = Symbol("adeptus/cache/owner")
+/** A query can declare its error and its tags before the value arrives. */
+export const queryEvidence: unique symbol = Symbol("adeptus/cache/queryEvidence")
 /** Whose failure a shared load's error is, for readers with no error schema. */
 export const cacheFailureOwner: unique symbol = Symbol("adeptus/cache/failureOwner")
 
-/** A key's version: a count and a random part, one per write, so two tabs that read
- * the same count still write different versions. "" when none was written.
+/** A key's logical revision. A durable writer adds a random part to its count
+ * so tabs cannot collide. A non-retaining session advances on invalidation.
+ * The initial revision is "".
  *
  * @since 0.1.0
  * @category Cache
@@ -173,8 +176,10 @@ export interface LentLoad {
  * @category Cache
  */
 export interface ReadOptions extends ReadTiming {
+  /** Query tags are known even when a fetch fails before producing data. */
+  readonly [queryEvidence]?: { readonly tags: () => ReadonlyArray<string>; readonly error: object }
   readonly [cacheOwner]?: object | undefined
-  /** Plain route loaders have no error schema. Their own failure has their route's type. */
+  /** Sharing a loader's value codec does not share its failure contract. */
   readonly [cacheFailureOwner]?: object | undefined
   readonly load: Effect.Effect<unknown, unknown>
   /** Told of the load this read's `load` runs in, as the read starts it, before

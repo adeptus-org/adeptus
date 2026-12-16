@@ -18,20 +18,22 @@ function fixture() {
   const failNext = { load: false }
   const counter = Route.define({
     id: "counter",
-    key: () => "counter",
-    tags: () => [counterTag],
-    staleTime: "1 hour",
     // Reads the server as it starts, and answers a while later: a change saved
     // meanwhile is not in its answer.
-    load: () =>
-      Effect.suspend(() => {
-        if (failNext.load) {
-          failNext.load = false
-          return Effect.andThen(Effect.sleep("50 millis"), Effect.fail("offline" as const))
-        }
-        const count = server.count
-        return Effect.as(Effect.sleep("50 millis"), count)
-      }),
+    load: {
+      key: () => "counter",
+      tags: () => [counterTag],
+      staleTime: "1 hour",
+      run: () =>
+        Effect.suspend(() => {
+          if (failNext.load) {
+            failNext.load = false
+            return Effect.andThen(Effect.sleep("50 millis"), Effect.fail("offline" as const))
+          }
+          const count = server.count
+          return Effect.as(Effect.sleep("50 millis"), count)
+        }),
+    },
     actions: ({ action }) => ({
       bump: action({
         run: () => Effect.sync(() => ++server.count).pipe(Effect.delay("5 millis")),
@@ -143,22 +145,26 @@ describe("the screen refresh after a save", () => {
       })
       const shell = Route.define({
         id: "shell",
-        key: () => "shell",
-        tags: () => [shellTag, collectionTag],
-        staleTime: "1 hour",
-        load: () => Effect.sync(() => (loads.push("shell"), "shell")),
+        load: {
+          key: () => "shell",
+          tags: () => [shellTag, collectionTag],
+          staleTime: "1 hour",
+          run: () => Effect.sync(() => (loads.push("shell"), "shell")),
+        },
       })
       const page = Route.define({
         id: "page",
-        key: () => "page",
-        tags: () => [pageTag, collectionTag],
-        freshness: "http",
-        load: ({ respond }) =>
-          Effect.sync(() => {
-            respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))
-            loads.push("page")
-            return "page"
-          }),
+        load: {
+          key: () => "page",
+          tags: () => [pageTag, collectionTag],
+          freshness: "http",
+          run: ({ respond }) =>
+            Effect.sync(() => {
+              respond?.(new Headers({ "cache-control": noStore ? "no-store" : "max-age=3600" }))
+              loads.push("page")
+              return "page"
+            }),
+        },
         resources: () => ({ detail: Route.query(detail, {}) }),
         actions: ({ action }) => ({
           save: action(

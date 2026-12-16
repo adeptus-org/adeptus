@@ -29,8 +29,16 @@ import {
   RouteNotFound,
   validationIssues,
 } from "../../errors"
-import { RunId } from "../../Ids"
-import { contractOf, formFields, matchChain, prepareFormAction, rootsOf, selectRoute } from "../../route/Route"
+import { type DataKey, RunId } from "../../Ids"
+import {
+  addressChain,
+  contractOf,
+  formFields,
+  prepareAddress,
+  prepareFormAction,
+  rootsOf,
+  selectRoute,
+} from "../../route/Route"
 import { FormRequestError, ReceiveRedirect } from "../../route/FormAction"
 import type {
   ActionErrorOf,
@@ -39,6 +47,7 @@ import type {
   AnyRoute,
   AsLayout,
   BuiltAction,
+  DecodedAddress,
   IntentOf,
   RouteTree,
   Values,
@@ -58,13 +67,12 @@ import { RouterJournal } from "../../journal/Journal"
 import { ReceiveTiming, type ServerTiming } from "../../journal/ActionTiming"
 import { ChaosError, RouterChaos } from "../../inspector/Chaos"
 import { Lifetimes } from "../session/Generations"
-import type { Refreshing } from "../resources/Refresh"
 import type { KeysShown } from "../resources/KeysShown"
-import type { ShippedAnswers } from "../firstscreen/Shipped"
+import type { Refreshing } from "../resources/Refresh"
 import { RouterNavigations } from "../navigation/Navigations"
 import { ScreenState } from "../screen/Screens"
-import type { ActionRunData, Found } from "../screen/State"
-import { MatchIds } from "../screen/Matches"
+import type { ActionRunData } from "../screen/State"
+import { MatchIds, type MountedAddress } from "../screen/Matches"
 import type { Cache } from "../../cache/CachePort"
 import { invalidatedName } from "../../query/RouteQuery"
 import type { Loads } from "../../loads/Loads"
@@ -108,9 +116,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   | Lifetimes
   | ActionRuns
   | OptimisticChanges
-  | Refreshing
   | KeysShown
-  | ShippedAnswers
+  | Refreshing
   | JournalWriter
   | RouterNavigations
   | ScreenState
@@ -123,7 +130,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   const afterSave = yield* AfterSave.make()
   const scope = yield* Scope.Scope
   const { generation } = yield* Lifetimes
-  const { identify } = yield* MatchIds
+  const { identifyAddress } = yield* MatchIds
   const runs = yield* ActionRuns
   const optimism = yield* OptimisticChanges
   const journal = yield* JournalWriter
@@ -145,9 +152,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
   /** The route of the chain that has an action of this name, with its params decoded:
    * the only one, since a branch declares an intent once (`InvalidRoutes`). */
   interface Selected<A, E, R> {
-    readonly at: Found
+    readonly at: DecodedAddress
     readonly action: BuiltAction<Values, unknown, Values, A, E, R>
-    readonly branch: ReadonlyArray<Found>
+    readonly branch: ReadonlyArray<MountedAddress>
   }
   // A form may target any action in this tree. A typed request additionally checks
   // the exact route descriptor before allowing the action's result and error out.
@@ -169,17 +176,17 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     target: ByAddress | ByRoute<Tree>,
   ): Effect.Effect<Option.Option<Selected<unknown, unknown, unknown>>> {
     const accepts = Matching.valueTags(target, {
-      ByAddress: () => (_at: Found) => true,
+      ByAddress: () => (_at: DecodedAddress) => true,
       ByRoute:
         ({ route }) =>
-        (at: Found) =>
+        (at: DecodedAddress) =>
           at.route.descriptor === route,
     })
-    return Effect.map(Effect.map(matchChain(routes, url), Option.map(identify)), (chain) =>
+    return Effect.map(addressChain(routes, url), (chain) =>
       Option.flatMap(Option.flatMap(chain, branchOf), (branch) =>
         Arr.findLast(branch, (at, index) =>
           Option.filter(Rec.get(at.route.actionsOf, intent), () => accepts(at)).pipe(
-            Option.map((action) => ({ at, action, branch: branch.slice(0, index + 1) })),
+            Option.map((action) => ({ at, action, branch: branch.slice(0, index + 1).map(identifyAddress) })),
           ),
         ),
       ),
@@ -343,11 +350,20 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     }
     const fail = (error: ActionError<E>, server = Option.none<ServerTiming>()) =>
       Effect.andThen(say({ status: "error", error }, server), Effect.fail(error))
-    const key = dataKeyOf(at, url)
+    // A plain write needs only its authorized address. Only an optimistic
+    // projection consumes the identity of the data it changes.
+    const own = yield* Ref.make(Option.none<DataKey>())
     // The optimistic change this run shows on screen, if it shows one: what a failure
     // or an interruption takes back, and a success keeps. Settling a change never
     // shown, or settled already, does nothing.
-    const settleChange = (how: Settle) => optimism.settle(id, key, how)
+    const settleChange = (how: Settle) =>
+      Effect.flatMap(
+        Ref.get(own),
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: (key) => optimism.settle(id, key, how),
+        }),
+      )
 
     // The single publication of a successful save, once it is saved. Cleanup and defect
     // handling can finish it even if revalidation or drawing fails.
@@ -378,10 +394,6 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     /** The action's input, decoded by its own schema (which may be asynchronous, and
      * needs no services), and its optimistic change shown. */
     const decode = Effect.gen(function* () {
-      yield* Result.match(at.prepared, {
-        onSuccess: () => Effect.void,
-        onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })),
-      })
       const prepared = yield* prepareFormAction(action, {
         url,
         intent,
@@ -394,23 +406,27 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
           fail(new InvalidActionInput({ intent, issue: error.message, issues: validationIssues(error.issue) })),
         ),
       )
-      const optimistic = Option.fromNullishOr(prepared.optimistic)
-      if (Option.isSome(optimistic)) {
-        yield* optimism.apply(id, key, optimistic.value)
-      }
-      return { prepared, optimistic }
+      yield* Option.match(Option.fromNullishOr(prepared.optimistic), {
+        onNone: () => Effect.void,
+        onSome: (change) =>
+          Effect.gen(function* () {
+            const match = yield* prepareAddress(at, url)
+            const key = yield* Result.match(match.prepared, {
+              onSuccess: () => Effect.sync(() => dataKeyOf(match, url)),
+              onFailure: ({ cause }) => fail(new ActionDefect({ intent, cause })),
+            })
+            yield* Ref.set(own, Option.some(key))
+            yield* optimism.apply(id, key, change)
+          }),
+      })
+      return prepared
     })
 
     /** Saved: the change stays on screen until a load replaces it, so nothing flickers
      * back. What it made old (named keys and tags, and what was built from them) loads
      * again: now what is on screen, behind it, and the rest before it is drawn next. An
      * action that names nothing cannot say what it changed: the whole screen loads again. */
-    const saved = (
-      result: A,
-      invalidates: Parameters<typeof namedBy>[0],
-      own: Option.Option<unknown>,
-      sent: Omit<Sent<unknown, unknown>, "exit">,
-    ) =>
+    const saved = (result: A, invalidates: Parameters<typeof namedBy>[0], sent: Omit<Sent<unknown, unknown>, "exit">) =>
       Effect.gen(function* () {
         const done = yield* Effect.cached(say({ status: "done", result }, sent.server))
         yield* Ref.set(confirmed, Option.some(done))
@@ -418,7 +434,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
         yield* afterSave({
           done,
           named: yield* namedBy(invalidates),
-          own: Option.as(own, key),
+          own: yield* Ref.get(own),
           destination: sent.destination,
           scope: owner.scope,
           isCurrent,
@@ -430,7 +446,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     /** Runs the action with its level's services, once its guards let it through. */
     const run = (context: Context.Context<Services>) =>
       Effect.gen(function* () {
-        const { prepared, optimistic } = yield* decode
+        const prepared = yield* decode
         const request = Bool.match(chaos.enabled, {
           onFalse: () => prepared.run,
           onTrue: () => chaos.intercept("action", at.route.id, intent)(prepared.run),
@@ -438,7 +454,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
         return yield* Effect.uninterruptibleMask((restore) =>
           Effect.flatMap(send(request, action[contractOf] !== undefined, restore), (sent) =>
             Exit.match(sent.exit, {
-              onSuccess: ({ result, invalidates }) => saved(result, invalidates, optimistic, sent),
+              onSuccess: ({ result, invalidates }) => saved(result, invalidates, sent),
               onFailure: (cause) =>
                 Option.match(failureOf<E>(intent, cause), {
                   // Interrupted from within (the action's own effect stopped itself): forgotten.

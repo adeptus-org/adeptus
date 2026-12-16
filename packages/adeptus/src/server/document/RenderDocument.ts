@@ -12,8 +12,16 @@ import {
   Scope,
 } from "effect"
 import type { DataKey, MatchId, RouteId, ScreenId } from "../../core/Ids"
-import { CurrentTree, hrefIn, matchChain, rootsOf, openRequestBranch } from "../../core/route/Route"
-import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
+import { CurrentTree, hrefIn, addressChain, prepareAddress, rootsOf, openRequestBranch } from "../../core/route/Route"
+import type {
+  AnyRoute,
+  AsLayout,
+  DecodedAddress,
+  DecodedMatch,
+  ErrorOf,
+  MountedRoute,
+  RouteTree,
+} from "../../core/route/Route"
 import { readsOnServer } from "../../core/query/RouteQuery"
 import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { makeInitial } from "../../core/router/Router"
@@ -266,10 +274,24 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       Option.map(contractAt(at), (query) => ({ at, query }))
     const keyAt = ({ at }: Queried) => dataKeyOf(at, url)
 
+    const deferred = (page: DecodedAddress) =>
+      clientOnly(
+        200,
+        "Loading",
+        page.route.id,
+        Option.some({
+          _tag: "Loading",
+          routeId: page.route.id,
+          params: page.params,
+          search: page.search,
+          layouts: [],
+        }),
+      )
+
     // Authorize and build the branch before the first byte or load. A redirect
     // is a 302 unless it said another status. Guard refusals yield 403 and service failures yield 500.
-    type DecodedChain = Pick<Chain, "layouts"> & { readonly page: DecodedMatch }
-    const enter = Effect.fnUntraced(function* (chain: DecodedChain) {
+    type DecodedChain<A extends DecodedAddress> = { readonly layouts: ReadonlyArray<A>; readonly page: A }
+    const enter = Effect.fnUntraced(function* (chain: DecodedChain<DecodedAddress>) {
       const branch = [...chain.layouts, chain.page]
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
@@ -292,7 +314,15 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             Option.none(),
           ),
         ),
-        Match.tag("Open", () => queried(chain, branch, given)),
+        Match.tag("Open", () =>
+          Bool.match(
+            branch.some(({ route }) => route.ssr === false),
+            {
+              onTrue: () => deferred(chain.page),
+              onFalse: () => queried(chain, given),
+            },
+          ),
+        ),
         Match.exhaustive,
       )
     })
@@ -300,11 +330,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // A missing public contract or a redacted schema defers the entire branch
     // to the client before any loader runs, so no work is paid for twice.
     const queried = Effect.fnUntraced(function* (
-      chain: DecodedChain,
-      branch: ReadonlyArray<DecodedMatch>,
+      addresses: DecodedChain<DecodedAddress>,
       given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
-      const { page } = chain
+      const layouts = yield* Effect.forEach(addresses.layouts, (address) => prepareAddress(address, url))
+      const page = yield* prepareAddress(addresses.page, url)
+      const branch = [...layouts, page]
       const queries = branch.map(queriedAt)
       const blocked = Arr.zip(branch, queries)
         .filter(([, query]) => Option.isNone(query))
@@ -324,20 +355,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       return yield* Option.match(
         Option.filter(Option.all(queries), () => secrets.length === 0),
         {
-          onNone: () =>
-            clientOnly(
-              200,
-              "Loading",
-              page.route.id,
-              Option.some({
-                _tag: "Loading",
-                routeId: page.route.id,
-                params: page.params,
-                search: page.search,
-                layouts: [],
-              }),
-            ),
-          onSome: (levels) => rendered(chain, levels, given),
+          onNone: () => deferred(page),
+          onSome: (levels) => rendered({ layouts, page }, levels, given),
         },
       )
     })
@@ -345,7 +364,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // Every route of the screen has a public contract: loaded here, and drawn whether it is
     // Ready or Failed (its error view, with the status the app says).
     const rendered = Effect.fnUntraced(function* (
-      chain: DecodedChain,
+      chain: DecodedChain<DecodedMatch>,
       branch: ReadonlyArray<Queried>,
       given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
@@ -675,7 +694,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       })
     })
 
-    const found = yield* matchChain(rootsOf(app.tree), url)
+    const found = yield* addressChain(rootsOf(app.tree), url)
     return yield* Option.match(found, {
       onNone: () =>
         clientOnly(

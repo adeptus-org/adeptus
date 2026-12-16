@@ -1,8 +1,7 @@
 import { Boolean as Bool, Clock, Deferred, Effect, Match as Matching, Option } from "effect"
 import { LoadDefect, LoadFailed } from "../../errors"
 import type { RouteId } from "../../Ids"
-import type { Metadata } from "../../query/Query"
-import { sameQueryContract, sameQueryData } from "../../query/RouteQuery"
+import { sameResult, sameData, type ReadContract } from "../../ResultContract"
 import type { InitialDatum, ShippedEntry } from "../../ServerPayload"
 import { remainingAt, spent, type Lifetime, type StoreShape } from "../../store/Store"
 import type { DataContract } from "../reads/Queries"
@@ -73,7 +72,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   type Kind = "held" | "once" | "failure"
   const decisions = new Map<
     string,
-    { readonly query: Metadata; readonly kind: Kind; readonly result: Deferred.Deferred<Option.Option<unknown>> }
+    { readonly query: ReadContract; readonly kind: Kind; readonly result: Deferred.Deferred<Option.Option<unknown>> }
   >()
   const decide = (
     key: string,
@@ -84,8 +83,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     Effect.suspend(() => {
       const query = asked.source.definition
       const matches = Matching.value(kind).pipe(
-        Matching.when("failure", () => sameQueryContract),
-        Matching.orElse(() => sameQueryData),
+        Matching.when("failure", () => sameResult),
+        Matching.orElse(() => sameData),
       )
       return Option.match(Option.fromUndefinedOr(decisions.get(key)), {
         // Taken already: the same decision, for a reader of the same kind and contract.
@@ -129,15 +128,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     | (TimedAnswer & { readonly _tag: "Held"; readonly version: string })
     | (TimedAnswer & { readonly _tag: "Once"; readonly storable: boolean })
     | { readonly _tag: "Failure"; readonly forRoute: (routeId: RouteId) => LoadErrorData }
-  const answers = new Map<string, { readonly query: Metadata; readonly answer: FirstAnswer }>()
+  const answers = new Map<string, { readonly query: ReadContract; readonly answer: FirstAnswer }>()
   /** The first screen's answer of `key`, for a reader of its data (of its error
    * contract, for a failure). */
   const answerFor = (key: string, asked: DataContract): Option.Option<FirstAnswer> =>
     Option.map(
       Option.filter(Option.fromUndefinedOr(answers.get(key)), (entry) =>
         Matching.value(entry.answer).pipe(
-          Matching.tag("Failure", () => sameQueryContract),
-          Matching.orElse(() => sameQueryData),
+          Matching.tag("Failure", () => sameResult),
+          Matching.orElse(() => sameData),
         )(entry.query, asked.source.definition),
       ),
       (entry) => entry.answer,

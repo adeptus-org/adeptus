@@ -1,8 +1,7 @@
 import { Boolean as Bool, Context, Effect, Layer, Option, Ref } from "effect"
-import { cacheOwner, contractMismatch } from "../../core/cache/CacheKey"
+import { cacheOwner, contractMismatch, fitting } from "../../core/cache/CacheKey"
 import type { Codec, ReadOptions } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
-import { fitting } from "./Held"
 import { withEntry } from "./State"
 import type { Entry } from "./State"
 

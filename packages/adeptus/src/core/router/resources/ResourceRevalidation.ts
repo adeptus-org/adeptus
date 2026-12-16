@@ -14,7 +14,7 @@ import { Lifetimes } from "../session/Generations"
 import { Owners } from "../session/Owners"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
-import type { RefreshRead } from "./RefreshReads"
+import type { RefreshRead } from "./Refreshes"
 import { ScreenResources } from "./Resources"
 import * as Wiring from "../../effect/Wiring"
 

@@ -50,16 +50,6 @@ export interface Starting {
   readonly onLoad: Option.Option<(load: LentLoad) => void>
 }
 
-/** A refresh can only share work that began after the change it is refreshing.
- *
- * @since 0.1.0
- * @category Cache
- */
-export const BeforeRefresh = /*#__PURE__*/ Context.Reference<Option.Option<WeakSet<Fiber.Fiber<unknown, unknown>>>>(
-  "adeptus/BeforeRefresh",
-  { defaultValue: () => Option.none() },
-)
-
 /** The loads of one session.
  *
  * @since 0.1.0

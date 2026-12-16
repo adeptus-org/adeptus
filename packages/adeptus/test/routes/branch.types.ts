@@ -45,8 +45,7 @@ const project = Route.define({
         return yield* files.open(yield* Tenant, params.id)
       }),
     ),
-  load: () => Effect.map(Editor, (value) => value + 1),
-  key: ({ params }) => String(params.id),
+  load: { key: ({ params }) => String(params.id), run: () => Effect.map(Editor, (value) => value + 1) },
 })
 const tree = Route.tree([{ path: "/:org", layout: tenant, children: [{ path: ":id", route: project }] }])
 export const projectError: Same<ErrorOf<typeof project>, Denied | Offline> = true

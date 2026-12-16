@@ -29,8 +29,7 @@ const accountTag = Query.tag("account")
 const accountPage = (identity: SubscriptionRef.SubscriptionRef<string>) =>
   Route.define({
     id: "account",
-    tags: () => [accountTag],
-    load: () => SubscriptionRef.get(identity),
+    load: { tags: () => [accountTag], run: () => SubscriptionRef.get(identity) },
     actions: ({ action }) => ({
       save: action({ run: () => Effect.succeed("saved"), invalidates: () => [accountTag] }),
     }),

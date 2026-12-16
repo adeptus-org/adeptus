@@ -15,7 +15,7 @@ Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed vers
 | `run` of a callback action `action({ run })`                     | **The browser only**                                     |
 | `src/**/*.actions.server.ts`, `src/app.server.ts`, `*.server.ts` | The server only. The client build refuses to import them |
 
-Keep credentials, database clients and writes in server modules. Only data declared by `dataSchema` or a query's `success` schema reaches the browser.
+Keep credentials, database clients and writes in server modules. Both `success` and `error` can reach the browser. A query provides these codecs automatically. For SSR with a plain Effect, declare `ssr: true` and `load: { run, success, error }` and cover every typed failure except redirects. Use `ssr: false` to defer even a query to the browser.
 
 ## Save a form
 

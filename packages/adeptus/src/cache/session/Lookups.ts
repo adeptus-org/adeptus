@@ -1,10 +1,11 @@
 import { Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
-import { cacheOwner } from "../../core/cache/CacheKey"
-import { Lookup } from "../../core/cache/Cache"
+import { expiryNames } from "../../core/cache/Coherence"
+import { cacheOwner, fits } from "../../core/cache/CacheKey"
+import { Lookup, type VersionedRead } from "../../core/cache/Cache"
 import type { Codec, ReadOptions } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
 import { SessionContracts } from "./Contracts"
-import { fits, readHeld } from "./Held"
+import { readHeld } from "./Held"
 import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
 import { entryOf, expiredEntry, heldOf, holding, noReads, touchedSince, withEntry, withReads } from "./State"
@@ -12,7 +13,10 @@ import type { Held } from "./State"
 
 // What a read finds before it loads: memory, or what the storage kept, put in memory.
 
-type Storage = Pick<Durable.Storage, "versionIs" | "storedReadsCurrent" | "currentEpochs" | "expiries" | "fromStore">
+type Storage = Pick<
+  Durable.Storage,
+  "epochsOf" | "version" | "versionIs" | "storedReadsCurrent" | "currentEpochs" | "expiries" | "fromStore"
+>
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -208,7 +212,23 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
   })
 
-  return { lookup }
+  // Reuse within a batch ignores staleTime, but never an intervening write
+  // or expiry. Failures and private reads have no held epochs to consult.
+  const checkpoint = Effect.fnUntraced(function* (name: string, names: ReadonlyArray<string>) {
+    const epochs = yield* durable.epochsOf(expiryNames(name, names))
+    const before = yield* durable.version(name)
+    return (read?: VersionedRead) =>
+      Effect.gen(function* () {
+        if (!(yield* versionIs(name, Option.some(read?.version ?? before)))) return false
+        if (!read?.keep) return yield* durable.currentEpochs(name, names, epochs)
+        const { held, tags } = peekEntry(name)
+        if (Option.isNone(held) || held.value.version !== read.version) return false
+        if (!(yield* stillHeld(name, tags, held.value))) return false
+        return yield* durable.storedReadsCurrent(entries.readsOf(yield* Ref.get(state), name))
+      })
+  })
+
+  return { lookup, checkpoint }
 })
 
 export type Lookups = Effect.Success<typeof make>

@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Option, Result } from "effect"
 import { entryKey } from "../../query/Key"
-import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
+import { queryPlan } from "../../query/Load"
 import { LoadDefect, ResourceNotAQuery } from "../../errors"
 import type { Resource } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
@@ -8,8 +8,7 @@ import type { AnyRouteQuery } from "../../query/RouteQuery"
 import { fromPorts } from "../../store/Store"
 import type { Codec } from "../../store/Store"
 import { dataKeyOf, resourceKeyOf } from "../reads/Addresses"
-import { queryTags } from "../reads/Queries"
-import { ReadContract, type KeyRead } from "../reads/Shapes"
+import type { KeyRead } from "../reads/Shapes"
 import type { Found } from "../screen/State"
 import * as Wiring from "../../effect/Wiring"
 
@@ -56,24 +55,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       if (Option.isSome(retained)) retained.value.add(valid.value)
       yield* store.claim(valid.value, query.success.ast, query.success)
     }
-    const timed = timedLoad(key, queryTiming(query))
     const read: ResourceRead = {
+      ...queryPlan(key, query, asked.tags, asked.fetch, store.knows),
       owner,
-      key,
       keyError: Option.map(
         Result.getFailure(encodedKey),
         (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) }),
       ),
-      staleMillis: query.staleMillis,
-      contract: ReadContract.Query({ definition: query }),
       codec: query.success,
       asked,
-      tags: () => queryTags(asked),
-      freshness: timed.freshness,
-      // A forced read (a refresh after an action) asks the HTTP cache to check with the
-      // server, as one of a key a cache remembers does.
-      load: (signal, force) =>
-        timed.attempt((respond) => asked.fetch({ signal, cache: revalidating(force || store.knows(key)), respond })),
     }
     return read
   })

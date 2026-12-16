@@ -101,6 +101,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           keys,
           received: to.expiries.receive,
           afterAction,
+          revalidateInputs: request.info.revalidateInputs === true,
           pageForce,
           layoutForce: (layout) => afterAction || availability.forced(layout, url, activation),
           restored,

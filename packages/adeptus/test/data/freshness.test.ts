@@ -1,4 +1,5 @@
-import { Effect, Layer, Option } from "effect"
+import { Effect, Fiber, Layer, Option } from "effect"
+import { TestClock } from "effect/testing"
 import { KeyValueStore } from "effect/persistence"
 import { describe, expect, it } from "@effect/vitest"
 import { Route, Router } from "../../src"
@@ -76,6 +77,12 @@ describe("Freshness.fromHeaders", () => {
 })
 
 describe("a route with freshness: http", () => {
+  const fetchFeed = Effect.fnUntraced(function* (router: RouterService<AnyRoute>) {
+    const navigation = yield* Effect.forkChild(Effect.orDie(router.navigate("/feed")))
+    yield* TestClock.adjust("10 millis")
+    yield* Fiber.join(navigation)
+  })
+
   const onFeed = <A>(
     cacheControl: string,
     body: (router: RouterService<AnyRoute>, modes: Array<string>) => Effect.Effect<A>,
@@ -83,14 +90,16 @@ describe("a route with freshness: http", () => {
     const modes: Array<string> = []
     const feed = Route.define({
       id: "feed",
-      freshness: "http",
-      staleTime: "1 hour",
-      load: ({ cache, respond }) =>
-        Effect.sync(() => {
-          modes.push(cache ?? "default")
-          respond?.(headers(cacheControl))
-          return modes.length
-        }).pipe(Effect.delay("10 millis")),
+      load: {
+        freshness: "http",
+        staleTime: "1 hour",
+        run: ({ cache, respond }) =>
+          Effect.sync(() => {
+            modes.push(cache ?? "default")
+            respond?.(headers(cacheControl))
+            return modes.length
+          }).pipe(Effect.delay("10 millis")),
+      },
     })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const program = Effect.gen(function* () {
@@ -101,36 +110,36 @@ describe("a route with freshness: http", () => {
           { path: "/feed", route: feed },
         ]),
       }).pipe(Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)))
-      yield* Effect.sleep("20 millis")
+      yield* TestClock.adjust("20 millis")
       return yield* body(router, modes)
     })
     const services = storeLayer.pipe(Layer.provideMerge(KeyValueStore.layerMemory), Layer.merge(headless))
     return Effect.provide(program, services)
   }
 
-  it.live("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>
+  it.effect("goes by the response's headers, not staleTime, and revalidates with cache: no-cache", () =>
     onFeed("max-age=0, stale-while-revalidate=60", (router, modes) =>
       Effect.gen(function* () {
-        yield* Effect.orDie(router.navigate("/feed"))
+        yield* fetchFeed(router)
         yield* Effect.orDie(router.navigate("/"))
-        yield* Effect.sleep("5 millis")
+        yield* TestClock.adjust("5 millis")
         yield* Effect.orDie(router.navigate("/feed"))
         // Stale by its headers (max-age=0), though staleTime says an hour: drawn, and loaded again.
         expect(router.snapshot().source).toBe("stale-cache")
-        yield* Effect.sleep("30 millis")
+        yield* TestClock.adjust("10 millis")
         expect(router.snapshot().source).toBe("network")
         expect(modes).toEqual(["default", "no-cache"])
       }),
     ),
   )
 
-  it.live("past its stale-while-revalidate window it is not drawn: the navigation waits for the network", () =>
+  it.effect("past its stale-while-revalidate window it is not drawn: the navigation waits for the network", () =>
     onFeed("max-age=0", (router, modes) =>
       Effect.gen(function* () {
-        yield* Effect.orDie(router.navigate("/feed"))
+        yield* fetchFeed(router)
         yield* Effect.orDie(router.navigate("/"))
-        yield* Effect.sleep("5 millis")
-        yield* Effect.orDie(router.navigate("/feed"))
+        yield* TestClock.adjust("5 millis")
+        yield* fetchFeed(router)
         expect(router.snapshot().source).toBe("network")
         const screen = router.snapshot().screen
         expect(screen._tag === "Ready" && screen.data).toBe(2)

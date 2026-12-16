@@ -37,9 +37,8 @@ const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails"
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.flatMap(Notes, (notes) => notes.read(params.name)),
+  load: { success: Schema.String, run: ({ params }) => Effect.flatMap(Notes, (notes) => notes.read(params.name)) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { save },
   view: (page, { el }) => el("article", {}, el("h1", {}, page.params.name), el("p", {}, page.data)),
 })

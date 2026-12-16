@@ -1,20 +1,17 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Match, Option, Ref } from "effect"
-import { cacheOwner, contractMismatch } from "../../core/cache/CacheKey"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Ref } from "effect"
+import { cacheOwner, contractMismatch, fitting } from "../../core/cache/CacheKey"
 import { revocation } from "../../core/cache/CacheLookup"
 import type { Landed, Landing } from "../../core/cache/CachePort"
 import { spent } from "../../core/cache/CacheContract"
-import type { ReadOptions } from "../../core/cache/CacheContract"
+import { admission, expiryNames } from "../../core/cache/Coherence"
+import type { Lifetime, ReadOptions } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
-import { fitting } from "./Held"
 import { entryOf, touchedSince } from "./State"
 import type { Entry, Held } from "./State"
 import { SessionStarts } from "./Starts"
 import { SessionWrites } from "./Writes"
 
 // What becomes of a load's answer, under its key's lock.
-
-/** How many times a load made old in flight starts again before it settles for its answer. */
-export const MAX_RELOADS = 3
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
@@ -39,9 +36,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    *
    * 1. Written since the load started, and what was written is still usable: that
    *    write is the latest word, and this answer is dropped.
-   * 2. `no-store`: the answer is for the read that asked and nobody after it.
-   * 3. Made old while in flight (an `expire`, here or by another writer over the
+   * 2. Made old while in flight (an `expire`, here or by another writer over the
    *    storage): loaded again, a few times.
+   * 3. `no-store`: the answer is for the read that asked and nobody after it.
    * 4. Otherwise it is written, with the times its response allowed.
    */
   return Effect.fnUntraced(function* (
@@ -91,47 +88,22 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           })
         }),
       )
-    // Made old while in flight: the server changed after this load asked, so its
-    // answer may not have the change. Whoever waits gets a load that starts now;
-    // only a key made old again and again settles for the answer it has, and then
-    // never as fresh.
-    const madeOld = () =>
-      Bool.match(retries < MAX_RELOADS, {
-        onTrue: () => Effect.succeedNone,
-        onFalse: () => Effect.map(write(name, data, 0, 0, loadedEntry, reads, elsewhere.epochs), committed),
-      })
-    const written = () => {
-      // Fresh for as long as the response said, or the read's own time where it said nothing.
-      const freshUntil =
-        at +
-        Option.getOrElse(
-          Option.flatMapNullishOr(said, (said) => said.freshFor),
-          () => options.staleMillis,
-        )
-      const usableUntil = Option.match(said, {
-        onNone: () => Number.POSITIVE_INFINITY,
-        onSome: (said) => freshUntil + said.staleFor,
-      })
+    const written = (lifetime: Lifetime) => {
+      const freshUntil = at + lifetime.freshFor
+      const usableUntil = at + (lifetime.usableFor ?? Number.POSITIVE_INFINITY)
       return Effect.map(write(name, data, freshUntil, usableUntil, loadedEntry, reads, elsewhere.epochs), committed)
     }
 
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))
+    const obsolete = outdatedReads || elsewhere.madeOld || touchedSince(current, [...expiryNames(name, tags)], from)
     return yield* Option.match(latest, {
       onSome: (held) => Effect.succeed(kept(held)),
       onNone: () =>
-        Match.value({
-          noStore: Option.exists(said, (said) => !said.keep),
-          old: outdatedReads || elsewhere.madeOld || touchedSince(current, [name, ...tags], from),
-        }).pipe(
-          Match.when({ noStore: true }, () =>
-            Bool.match(outdatedReads && retries < MAX_RELOADS, {
-              onTrue: () => Effect.succeedNone,
-              onFalse: forThisReadOnly,
-            }),
-          ),
-          Match.when({ old: true }, madeOld),
-          Match.orElse(written),
-        ),
+        Option.match(admission({ said, retries }, options.staleMillis, obsolete), {
+          onNone: () => Effect.succeedNone,
+          onSome: ({ storable, lifetime }) =>
+            Bool.match(storable, { onTrue: () => written(lifetime), onFalse: forThisReadOnly }),
+        }),
     })
   })
 })

@@ -18,7 +18,6 @@ import type { Changed } from "../screen/Screens"
 import { Arrival, missing } from "../firstscreen/Arrival"
 import { layoutsOf } from "../screen/State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown } from "../screen/State"
-import * as RefreshReads from "./RefreshReads"
 import type { Owner } from "../session/Owners"
 import type { Started } from "./ResourceStart"
 import type { HeldAnswer } from "./ResourceSources"
@@ -28,7 +27,7 @@ import { ScreenState } from "../screen/Screens"
 import { Owners } from "../session/Owners"
 import { ResourceReading } from "./ResourceReads"
 import { ResourceSources } from "./ResourceSources"
-import { RefreshesUnderway } from "./Refreshes"
+import { RefreshesUnderway, type RefreshRead } from "./Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
@@ -123,7 +122,7 @@ export interface Resources {
   readonly refreshResources: (
     includes: (key: DataKey) => boolean,
     force: boolean,
-    refresh: RefreshReads.RefreshRead,
+    refresh: RefreshRead,
   ) => Effect.Effect<void>
   /** Loads the mounted bindings of a resource's key again (`router.retryResource`). */
   readonly retryResource: (key: string) => Effect.Effect<void>
@@ -132,7 +131,6 @@ export interface Resources {
 /** A screen's resources: bound to the match that mounts them, delivered to the part
  * of the screen that still shows them, and bound again when that data changes. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
   const store = yield* fromPorts
   const clock = yield* Clock.Clock
@@ -142,7 +140,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { mountOwner, liveOwner } = yield* Owners
   const { retainedRead } = yield* ResourceReading
   const { readResource, reserved, onceHeld, heldFrom, streamed } = yield* ResourceSources
-  const { latestFor } = yield* RefreshesUnderway
+  const { latestFor, start: newRefresh } = yield* RefreshesUnderway
   const prepare = prepareResources(delivers, retainedRead)
   const {
     bindShipped,
@@ -286,7 +284,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       readonly wait: Effect.Effect<Arrival>
       readonly force: (firstAnswer: boolean) => boolean
       readonly started: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>
-      readonly refresh: Option.Option<RefreshReads.RefreshRead>
+      readonly refresh: Option.Option<RefreshRead>
     },
   ) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function* (binding, plan) {
     const { found, url, page, name, read } = binding
@@ -410,7 +408,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** Subsequent reads never consume a first-screen answer. A forced read
    * supersedes any pending frame before the shared refresh starts. */
-  const reloadResource = (binding: Binding, force: boolean, refresh: Option.Option<RefreshReads.RefreshRead>) =>
+  const reloadResource = (binding: Binding, force: boolean, refresh: Option.Option<RefreshRead>) =>
     loadResource(binding, {
       wait: Bool.match(force, {
         onTrue: () => Effect.as(supersede(binding.read.key, binding.read.asked), missing),
@@ -485,7 +483,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const refreshResources = Effect.fnUntraced(function* (
     includes: (key: DataKey) => boolean,
     force: boolean,
-    refresh: RefreshReads.RefreshRead,
+    refresh: RefreshRead,
   ) {
     const screen = now().screen
     const url = new URL(screen.href, yield* backend.currentUrl)

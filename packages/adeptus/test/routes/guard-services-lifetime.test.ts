@@ -271,8 +271,7 @@ it.effect("reruns guards with the attempt scope and the parent Layer without rem
           expect(connection.open).toBe(true)
           steps.push("last")
         }),
-      load: () => Effect.map(Connection, (connection) => connection.open),
-      key: () => "mixed",
+      load: { key: () => "mixed", run: () => Effect.map(Connection, (connection) => connection.open) },
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout, index: page }]) })
     yield* router.firstScreen

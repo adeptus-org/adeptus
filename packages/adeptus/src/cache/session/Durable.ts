@@ -4,7 +4,7 @@ import { CountedVersion, VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 import type { CacheStorageShape } from "../../core/cache/CacheStorage"
 import { DataKey } from "../../core/Ids"
-import { levelsOf } from "../../core/query/Tag"
+import { expiryNames } from "../../core/cache/Coherence"
 
 // One session's part of the storage port: what a key's version is, when each name was
 // last expired, and what the storage keeps of a value. The storage only keeps text by
@@ -39,10 +39,6 @@ export type Timed = Omit<typeof Stored.Type, "storedUntil">
 /** A time as the storage keeps it: for ever is the greatest number JSON has. */
 const finite = (n: number) =>
   Bool.match(Number.isFinite(n), { onTrue: () => n, onFalse: () => Number.MAX_SAFE_INTEGER })
-
-/** A key, each prefix of it up to a `#`, and its tags (their groups included where
- * they were declared): every name whose expiry makes the key old. */
-export const expiryNames = (name: string, tags: Iterable<string>) => new Set([...levelsOf(name), ...tags])
 
 /** Where a session's names live in the storage: its own partition, the version and the
  * expiry of each name apart from its value. */

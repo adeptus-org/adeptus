@@ -7,9 +7,8 @@ import { expectTypeOf } from "vitest"
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.succeed(params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.name) },
   ssr: true,
-  dataSchema: Schema.String,
   head: (page) => ({ title: page.data }),
   view: (page, { el }) => {
     expectTypeOf(page.data).toEqualTypeOf<string>()
@@ -50,8 +49,13 @@ declare const conditionalSearch: { readonly search?: { readonly name: typeof Sch
 Page.define({ path: "/bad", ...conditionalSearch, view: (page, ui) => ui.el("p", {}, page.search.name) })
 // @ts-expect-error SSR needs a public contract
 Page.define({ path: "/bad", load: () => Effect.succeed(1), ssr: true, view: homeView })
-// @ts-expect-error the public contract must encode the loader result
-Page.define({ path: "/bad", load: () => Effect.succeed(1), ssr: true, dataSchema: Schema.String, view: homeView })
+Page.define({
+  path: "/bad",
+  // @ts-expect-error the public contract must encode the loader result
+  load: { success: Schema.String, run: () => Effect.succeed(1) },
+  ssr: true,
+  view: homeView,
+})
 function homeView(_: unknown, ui: Page.TemplateUI) {
   return ui.el("h1", {}, "Home")
 }

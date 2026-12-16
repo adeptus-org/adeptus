@@ -85,7 +85,7 @@ const offset = (side: Side, distance: string) => offsets[side](distance)
  * import { Route, Router } from "@adeptus/core"
  * import { Motion, Page, WebRouter } from "@adeptus/core/web"
  *
- * const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+ * const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("Home") } })
  * class AppRouter extends Router.Service<AppRouter>()("app/Router", Route.tree([{ path: "/", route: home }])) {}
  *
  * export const app = WebRouter.define({

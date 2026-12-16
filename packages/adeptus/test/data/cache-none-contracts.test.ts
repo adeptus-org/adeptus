@@ -22,15 +22,11 @@ it.live("refuses incompatible contracts that would share one load", () =>
     Effect.gen(function* () {
       const shell = Route.define({
         id: "shell",
-        key: () => "shared",
-        dataSchema: Schema.Number,
-        load: () => Effect.as(Effect.sleep("5 millis"), 42),
+        load: { key: () => "shared", success: Schema.Number, run: () => Effect.as(Effect.sleep("5 millis"), 42) },
       })
       const page = Route.define({
         id: "page",
-        key: () => "shared",
-        dataSchema: Schema.String,
-        load: () => Effect.as(Effect.sleep("5 millis"), "page"),
+        load: { key: () => "shared", success: Schema.String, run: () => Effect.as(Effect.sleep("5 millis"), "page") },
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout: shell, index: page }]) })
       yield* router.firstScreen
@@ -115,11 +111,10 @@ const tagRefresh = Effect.gen(function* () {
         return ++calls.detail
       }),
   })
-  const shell = Route.define({ id: "shell", key: () => "shell", load: () => Effect.sync(() => ++calls.shell) })
+  const shell = Route.define({ id: "shell", load: { key: () => "shell", run: () => Effect.sync(() => ++calls.shell) } })
   const page = Route.define({
     id: "page",
-    key: () => "page",
-    load: () => Effect.sync(() => ++calls.page),
+    load: { key: () => "page", run: () => Effect.sync(() => ++calls.page) },
     resources: () => ({ detail: Route.query(detail, {}) }),
     actions: ({ action }) => ({ save: action({ run: () => Effect.void, invalidates: () => [detailsTag] }) }),
   })

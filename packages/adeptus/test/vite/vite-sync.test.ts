@@ -160,7 +160,7 @@ it("typechecks the browser entry: a server-only service in a loader and a Query.
     export class Title extends Query.Service<Title>()("test/Title", { success: Schema.String, error: Schema.String }) {}
     const Plain = Query.define("test/Plain", { success: Schema.String, error: Schema.String, fetch: () => Effect.succeed("plain") })
     export const home = Page.define({
-      path: "/", ssr: true, dataSchema: Schema.String, load: () => Effect.gen(function*() { return yield* Db }),
+      path: "/", ssr: true, load: { success: Schema.String, run: () => Effect.gen(function*() { return yield* Db }) },
       view: (page, ui) => ui.el("p", {}, page.data),
     })
     export const queries = [${queries}]

@@ -56,7 +56,7 @@ export interface Navigations {
   /** The number of the newest navigation. */
   readonly latest: () => number
   /** A POST replaces its entry: the screen it leads to, waited for when it is the router's. */
-  readonly afterAction: (to: URL) => Effect.Effect<void>
+  readonly afterAction: (to: URL, revalidateInputs: boolean) => Effect.Effect<void>
   /** What the router decides for itself, with nobody's press behind it: the screen of
    * the address the URL bar has. */
   readonly ownRequest: (kind: NavigationRequest["kind"]) => Effect.Effect<NavigationRequest>
@@ -306,12 +306,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
 
   /** A POST replaces its entry. Wait for the new screen before expiring keys
    * that could trigger a read of the page the write just removed. */
-  const afterAction = (to: URL) =>
+  const afterAction = (to: URL, revalidateInputs: boolean) =>
     claims(to)
       ? Effect.ignore(
           awaitOperation(address(to), (token) =>
             Effect.asVoid(
-              moves.navigateBackend(to, "replace", RouterInfo.make({ token: Option.some(token), afterAction: true })),
+              moves.navigateBackend(
+                to,
+                "replace",
+                RouterInfo.make({ token: Option.some(token), afterAction: true, revalidateInputs }),
+              ),
             ),
           ),
         )

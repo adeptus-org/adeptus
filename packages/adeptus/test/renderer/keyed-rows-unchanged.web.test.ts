@@ -15,8 +15,10 @@ interface Row {
 }
 const route = Route.define({
   id: "rows",
-  dataSchema: Schema.Array(Schema.Struct({ id: Schema.Number, label: Schema.String })),
-  load: () => Effect.succeed([]),
+  load: {
+    success: Schema.Array(Schema.Struct({ id: Schema.Number, label: Schema.String })),
+    run: () => Effect.succeed([]),
+  },
 })
 type Props = ReadyProps<typeof route>
 

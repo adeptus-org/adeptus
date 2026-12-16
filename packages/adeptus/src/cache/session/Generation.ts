@@ -7,11 +7,12 @@ import type { LoadSession } from "../../core/loads/Loads"
 import type { Codec, ExpiryBatch } from "../../core/cache/CacheContract"
 import * as Collection from "./Collection"
 import * as Contracts from "./Contracts"
-import { dependentsOf, retainedInputs } from "./Dependencies"
+import { retainedInputs } from "./Dependencies"
 import * as Entries from "./Entries"
 import * as Expiry from "./Expiry"
 import * as Heard from "./Heard"
-import { ending, fits, fitting, remaining } from "./Held"
+import { fits } from "../../core/cache/CacheKey"
+import { ending, remaining } from "./Held"
 import * as Landings from "./Landings"
 import * as Lookups from "./Lookups"
 import * as Mutations from "./Mutations"
@@ -75,22 +76,22 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   const contracts = Context.get(session, Contracts.SessionContracts)
   const expiry = Context.get(session, Expiry.SessionExpiry)
   const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
-  const { lookup } = Context.get(session, Lookups.SessionLookups)
+  const { lookup, checkpoint } = Context.get(session, Lookups.SessionLookups)
   const mutations = Context.get(session, Mutations.SessionMutations)
 
   return {
     claim: contracts.bind,
     lookup,
+    checkpoint,
     begin: Context.get(session, Starts.SessionStarts).begin,
     joinable: (name) => {
       const current = Ref.getUnsafe(state)
       return entryOf(current, name).loadedFrom >= touchedAt(current, name)
     },
+    // Store checked the producer's schema. Landings checks the actual owner
+    // under the lock, including any claim made while this read was in flight.
     commit: (name, options, landing) =>
-      Effect.andThen(
-        fitting(name, Option.fromNullishOr(options.schema), landing.data),
-        expiry.mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing)),
-      ),
+      expiry.mutating(name, landing.reads.size > 0)(commitLoad(name, options, landing)),
     reading,
     peek: (name) => {
       const held = peekEntry(name).held
@@ -179,16 +180,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       }
       return result.sort((a, b) => a.key.localeCompare(b.key))
     }),
-    dependentsOf: (names) =>
-      Effect.map(Ref.get(state), (s): ReadonlyArray<string> => {
-        const retains = (key: string) => {
-          for (const consumer of consumers) if (consumer(key)) return true
-          return false
-        }
-        const active = new Set<string>()
-        for (const [key] of s.entries) if (retains(key)) active.add(key)
-        return [...dependentsOf(s, names, active)].sort()
-      }),
+    dependentsOf: expiry.simulate,
     dependOn: (name, reads) =>
       exclusively(
         Effect.gen(function* () {

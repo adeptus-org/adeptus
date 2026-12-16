@@ -12,12 +12,14 @@ it("keeps the shared layouts mounted while an immediate destination loads", asyn
   const slow = Page.define({
     path: "/slow",
     commit: "immediate",
-    dataSchema: Schema.String,
-    load: () =>
-      Effect.as(
-        Effect.promise(() => gate.promise),
-        "Slow",
-      ),
+    load: {
+      success: Schema.String,
+      run: () =>
+        Effect.as(
+          Effect.promise(() => gate.promise),
+          "Slow",
+        ),
+    },
     screens: { loading: (_, ui) => ui.el("p", {}, "Opening") },
     view: (page, ui) => ui.el("h1", {}, page.data),
   })

@@ -17,14 +17,16 @@ const counterTag = Query.tag("counter")
 function fixture(server: { count: number }) {
   const counter = Route.define({
     id: "counter",
-    key: () => "counter",
-    tags: () => [counterTag],
-    staleTime: "1 hour",
-    dataSchema: Counter,
-    load: () =>
-      Effect.suspend(() =>
-        Effect.as(Effect.sleep("20 millis"), { count: server.count, at: new Date(server.count * 1000) }),
-      ),
+    load: {
+      key: () => "counter",
+      tags: () => [counterTag],
+      staleTime: "1 hour",
+      success: Counter,
+      run: () =>
+        Effect.suspend(() =>
+          Effect.as(Effect.sleep("20 millis"), { count: server.count, at: new Date(server.count * 1000) }),
+        ),
+    },
     actions: ({ action }) => ({
       bump: action({
         run: ({ formData }) => Effect.sync(() => (server.count += Number(formData.get("by") ?? 1))),

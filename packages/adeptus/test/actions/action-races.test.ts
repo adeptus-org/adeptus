@@ -138,13 +138,15 @@ describe("action correctness regressions", () => {
         }
         const route = Route.define({
           id: "record",
-          tags: () => [recordListTag],
-          staleTime: "1 hour",
-          load: () =>
-            Effect.sync(() => {
-              pageReads++
-              return "base"
-            }),
+          load: {
+            tags: () => [recordListTag],
+            staleTime: "1 hour",
+            run: () =>
+              Effect.sync(() => {
+                pageReads++
+                return "base"
+              }),
+          },
           resources: () => ({ note: Route.query(Note, {}) }),
           actions: ({ action }) => ({
             edit: action({
@@ -192,17 +194,19 @@ describe("action correctness regressions", () => {
         })
         const list = Route.define({
           id: "results",
-          staleTime: "1 hour",
-          tags: () => [myListsTag],
-          load: () =>
-            Effect.gen(function* () {
-              const response = title
-              if (response === "old") {
-                began.open()
-                yield* release.wait
-              }
-              return response
-            }),
+          load: {
+            staleTime: "1 hour",
+            tags: () => [myListsTag],
+            run: () =>
+              Effect.gen(function* () {
+                const response = title
+                if (response === "old") {
+                  began.open()
+                  yield* release.wait
+                }
+                return response
+              }),
+          },
         })
         const mem = yield* open("/")
         const router = yield* Router.make({

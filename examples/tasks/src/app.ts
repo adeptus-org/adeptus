@@ -287,13 +287,15 @@ export const detail = Page.define({
 export const workspace = App.layout({
   path: "/tasks",
   guard: () => requireViewer,
-  load: () =>
-    Effect.map(
-      signedIn,
-      Option.getOrElse(() => ""),
-    ),
+  load: {
+    success: Schema.String,
+    run: () =>
+      Effect.map(
+        signedIn,
+        Option.getOrElse(() => ""),
+      ),
+  },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { signOut },
   pages: [list, detail],
   view: (page, ui) =>

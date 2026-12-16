@@ -6,7 +6,7 @@ import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
 import { KeyReads } from "./Loads"
 import { ScreenResources } from "../resources/Resources"
-import * as RefreshReads from "../resources/RefreshReads"
+import { RefreshesUnderway, type RefreshRead } from "../resources/Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { inputsOfRead } from "../../cache/CacheContract"
 import type { CacheRead, DataKey } from "../../store/Store"
@@ -44,6 +44,7 @@ export interface BranchRead {
   /** A read of the destination received now. */
   readonly received: (key: string) => Effect.Effect<void>
   readonly afterAction: boolean
+  readonly revalidateInputs: boolean
   readonly pageForce: boolean
   readonly layoutForce: (layout: Found) => boolean
   /** What the history entry kept of this screen, drawn stale instead of read. */
@@ -96,7 +97,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { shownOver } = yield* PendingChanges
   const { first: shippedFirst, hasReservations } = yield* ShippedAnswers
   const clock = yield* Clock.Clock
-  const beginRefresh = (yield* RefreshReads.make)([])
+  const { start: newRefresh } = yield* RefreshesUnderway
 
   const peekInStore: Query.PlaceholderPeek = (otherQuery, otherArgs) => {
     const otherKey = keyOf(otherQuery.definition, otherArgs)
@@ -137,7 +138,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const pageKey = dataKeyOf(found, url)
     // A level and any resource using the same aged SSR answer share its
     // revalidation, including when no client cache retains the result.
-    const revalidations = new Map<DataKey, RefreshReads.RefreshRead>()
+    const revalidations = new Map<DataKey, RefreshRead>()
     /** One level's read, with its resources started as soon as its data is here.
      * On the first screen, what a server's render shipped stands for it: its data as
      * fresh, and its failure for every level that reads it (a layout and its page
@@ -236,7 +237,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                   return Bool.match(stale, {
                     onFalse: start,
                     onTrue: () =>
-                      Effect.flatMap(beginRefresh, (refresh) => {
+                      Effect.flatMap(newRefresh([]), (refresh) => {
                         // A sibling may have installed this same key while the refresh was created.
                         revalidations.set(key, revalidations.get(key) ?? refresh)
                         return start()
@@ -274,11 +275,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       prepared: new Map(),
       // A redirected form cannot join reads that began before the mutation.
       afterAction: yield* Bool.match(branch.afterAction, {
-        onTrue: () => Effect.asSome(beginRefresh),
+        onTrue: () => Effect.asSome(newRefresh([], branch.revalidateInputs)),
         onFalse: () => Effect.succeedNone,
       }),
       initialReads: yield* Bool.match(first && hasReservations(), {
-        onTrue: () => Effect.asSome(beginRefresh),
+        onTrue: () => Effect.asSome(newRefresh([])),
         onFalse: () => Effect.succeedNone,
       }),
       loads: new Map(),

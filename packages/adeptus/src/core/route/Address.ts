@@ -95,19 +95,18 @@ const decodeAddress = (
   )
 }
 
-/** The same, for the router: a decoded address also has its data's key made, with
- * its query's codecs, before anything loads. */
+/** Prepare the data key without decoding the address a second time. The server
+ * can authorize the entire branch before asking any query for its arguments. */
+export const prepareAddress = (address: DecodedAddress, url: URL): Effect.Effect<DecodedMatch> => {
+  const { route, params, search } = address
+  return Effect.map(prepare(route.source, { params, search, url }, route.id), (prepared) => ({ ...address, prepared }))
+}
+
 const decodeAt = (selected: Selected, actual: ReadonlyArray<string>, url: URL): Effect.Effect<Match> =>
   Effect.flatMap(decodeAddress(selected, actual, url), (matched): Effect.Effect<Match> =>
     Matching.valueTags(matched, {
       Invalid: Effect.succeed,
-      Decoded: (address) => {
-        const { route, params, search } = address
-        return Effect.map(prepare(route.source, { params, search, url }, route.id), (prepared) => ({
-          ...address,
-          prepared,
-        }))
-      },
+      Decoded: (address) => prepareAddress(address, url),
     }),
   )
 

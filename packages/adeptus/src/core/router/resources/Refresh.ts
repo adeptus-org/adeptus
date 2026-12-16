@@ -2,7 +2,6 @@ import { Array as Arr, Context, Data, Effect, Option } from "effect"
 import type { Batch } from "../../journal/Operations"
 import { Navigation } from "../../Navigation"
 import { keepShown, reportBackground } from "../Background"
-import * as RefreshReads from "./RefreshReads"
 import { pageOf } from "../screen/Parts"
 import { matchOf } from "../screen/Matches"
 import { layoutsOf } from "../screen/State"
@@ -13,15 +12,22 @@ import { KeyReads } from "../reads/Loads"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { ScreenResources } from "./Resources"
 import { ResourceRevalidation } from "./ResourceRevalidation"
-import { RefreshesUnderway } from "./Refreshes"
+import { RefreshesUnderway, type ScreenRefresh } from "./Refreshes"
 import { PendingChanges } from "../actions/PendingChanges"
+import { ShippedAnswers } from "../firstscreen/Shipped"
+import { KeysShown } from "./KeysShown"
 import * as Wiring from "../../effect/Wiring"
 
-/** A save without named invalidations reloads the whole screen, except for the
- * keys already being refreshed. Expiration events target only the keys named. */
+/** A screen refresh includes resources rebound by the new page data, even
+ * when their new keys were not among the previous screen's visible keys. */
 type Refresh = Data.TaggedEnum<{
-  AllExcept: { readonly except: ReadonlySet<string> }
-  Keys: { readonly keys: ReadonlySet<string>; readonly force: boolean; readonly batch: Batch }
+  Screen: { readonly batch: Batch; readonly origin?: ScreenRefresh | undefined }
+  Keys: {
+    readonly keys: ReadonlySet<string>
+    readonly force: boolean
+    readonly batch: Batch
+    readonly origin?: ScreenRefresh | undefined
+  }
 }>
 export const Refresh = /*#__PURE__*/ Data.taggedEnum<Refresh>()
 
@@ -39,16 +45,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { persistData } = yield* EntryHistory
   const { refreshResources } = yield* ScreenResources
   const { reserveRead } = yield* ResourceRevalidation
-  const { during } = yield* RefreshesUnderway
+  const { during, start: newRefresh } = yield* RefreshesUnderway
   const { arrived } = yield* PendingChanges
-  const newRefresh = yield* RefreshReads.make
+  const { releaseExpired } = yield* ShippedAnswers
+  const { visibleKeys } = yield* KeysShown
   const backend = yield* Navigation
   const refreshScreen = Effect.fn("Router.refreshScreen")(function* (request: Refresh) {
     const { includes, forced, batch } = Refresh.$match(request, {
-      AllExcept: ({ except }) => ({ includes: (key: string) => !except.has(key), forced: true, batch: [] }),
+      Screen: ({ batch }) => ({ includes: () => true, forced: true, batch }),
       Keys: ({ keys, force, batch }) => ({ includes: (key: string) => keys.has(key), forced: force, batch }),
     })
-    const once = yield* newRefresh(batch)
+    const whole = request._tag === "Screen"
+    yield* Effect.when(
+      Effect.suspend(() => releaseExpired(visibleKeys())),
+      Effect.succeed(whole),
+    )
+    const once = yield* newRefresh(batch, whole, request.origin)
     const screen = now().screen
     const url = new URL(screen.href, yield* backend.currentUrl)
     const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]

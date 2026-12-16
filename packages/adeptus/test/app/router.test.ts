@@ -45,7 +45,7 @@ function fixture() {
       if (failure) return yield* failure
       return label
     })
-  const home = Route.define({ id: "home", load: () => slow("home"), staleTime: "1 minute" })
+  const home = Route.define({ id: "home", load: { staleTime: "1 minute", run: () => slow("home") } })
   const item = Route.define({
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),

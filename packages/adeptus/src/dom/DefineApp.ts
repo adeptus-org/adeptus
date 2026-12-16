@@ -11,7 +11,13 @@ import type {
   TreeEntry,
 } from "../core/route/Route"
 import { Router } from "../core/router/Router"
-import { define as defineRouter, type Definition, type ClientViewNeeds, type ViewNeeds } from "./Definition"
+import {
+  define as defineRouter,
+  type Definition,
+  type ClientViewNeeds,
+  type ServerViewNeeds,
+  type ViewNeeds,
+} from "./Definition"
 import { pageSpec, type Branch, type DeclaredPage, type Layout, type PageList } from "./DefinePage"
 import type { ScreensOf } from "./defaults"
 
@@ -96,7 +102,7 @@ export function define<
   | ServicesIn<Entries<P[number]>>
   | ViewNeeds<Routes<P[number]>, Pages<P[number]>, S>
   | ClientViewNeeds<Routes<P[number]>, Pages<P[number]>, S>,
-  ReadServicesIn<Entries<P[number]>> | ViewNeeds<Routes<P[number]>, Pages<P[number]>, S>,
+  ReadServicesIn<Entries<P[number]>> | ServerViewNeeds<Routes<P[number]>, Pages<P[number]>, S>,
   never,
   Layouts<P[number]>,
   AppRouter<P>

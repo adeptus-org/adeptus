@@ -1,7 +1,7 @@
 import { Boolean as Bool, Cause, Effect, Match as Matching, Option, Schema } from "effect"
 import type { RouteId } from "../../Ids"
 import * as Query from "../../query/Query"
-import { checkedFailure } from "../../query/Read"
+import { checkedFailure } from "../../ResultContract"
 import { LoadDefect, LoadFailed } from "../../errors"
 import { Redirect } from "../../route/Redirect"
 import type { ErrorPlacement } from "../../route/Route"

@@ -59,9 +59,7 @@ it.effect("validates shared in-memory data without making it persistent", () =>
       const store = yield* Caches.make
       const route = Route.define({
         id: "memory",
-        key: () => "count",
-        dataSchema: Schema.Number,
-        load: () => Effect.succeed(42),
+        load: { key: () => "count", success: Schema.Number, run: () => Effect.succeed(42) },
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
         Store.provide(store),

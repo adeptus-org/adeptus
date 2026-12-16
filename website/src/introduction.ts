@@ -56,7 +56,7 @@ npm run dev`,
       {
         id: "define-a-route",
         title: "Follow a URL through the app",
-        body: "`Page.define` keeps the URL, loader, and view together. The home page calls `page.href(trail, { name })` to build a typed link for each trail. At `/trails/Calima`, the `trail` page decodes `params.name` and loads the heading. The view and the document title both read that string from `page.data`.\n\n`ssr: true` lets the server run this loader. `dataSchema` describes the public result sent to the browser so it can reuse the data during hydration. Keep private fields out of that result. The headings carry `data-router-focus`, so keyboard and screen reader users land on the new heading after each navigation. `App.define` assembles the two pages into the app the plugin loads.",
+        body: "`Page.define` keeps the URL, loader, and view together. The home page calls `page.href(trail, { name })` to build a typed link for each trail. At `/trails/Calima`, the `trail` page decodes `params.name` and loads the heading. The view and the document title both read that string from `page.data`.\n\n`ssr: true` lets the server run this loader. `load.success` describes the public result sent to the browser so it can reuse the data during hydration. Keep private fields out of that result. The headings carry `data-router-focus`, so keyboard and screen reader users land on the new heading after each navigation. `App.define` assembles the two pages into the app the plugin loads.",
         callout: {
           kind: "tip",
           body: 'Add `"La Cumbre"` to `trails` and save. The list grows, and the new link points to `/trails/La%20Cumbre`: `page.href` encodes the name for you.',
@@ -224,7 +224,7 @@ const title: Effect.Effect<string, never, never> =
           rows: [
             [
               "A page or route `load`, `query` fetcher and `resources`",
-              "On the server for the first document when the data has a public schema (`ssr: true` with `dataSchema`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema.",
+              "On the server for the first document when the data has a public schema (`ssr: true` with `load.success`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema.",
             ],
             ["`guard`", "On the server for documents and form posts, and in the browser before each navigation."],
             [

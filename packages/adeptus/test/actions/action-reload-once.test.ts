@@ -35,9 +35,7 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.Quer
   })
   const page = Route.define({
     id: "p",
-    key: () => "p",
-    tags: () => [pageTag],
-    load: () => Effect.sync(() => server.page),
+    load: { key: () => "p", tags: () => [pageTag], run: () => Effect.sync(() => server.page) },
     resources: ({ data }) => ({ detail: Route.query(detail, { id: data }) }),
     actions: ({ action }) => {
       const run = () =>

@@ -59,8 +59,10 @@ it.live("a load behind a screen that fails is said in the log, and the screen st
       let loads = 0
       const page = Route.define({
         id: "page",
-        staleTime: "1 minute",
-        load: () => Effect.suspend(() => (++loads === 1 ? Effect.succeed("first") : Effect.fail("offline"))),
+        load: {
+          staleTime: "1 minute",
+          run: () => Effect.suspend(() => (++loads === 1 ? Effect.succeed("first") : Effect.fail("offline"))),
+        },
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen

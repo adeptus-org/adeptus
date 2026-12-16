@@ -46,7 +46,7 @@ function documentFor(pathname: string, html: string, hydrate: boolean, missing: 
         pathname +
         " (" +
         state.screen +
-        "). Each loader in the branch needs a public query or ssr: true and dataSchema.",
+        "). Each loader in the branch needs a public query or ssr: true and load.success.",
     )
   }
   if (hydrate) {

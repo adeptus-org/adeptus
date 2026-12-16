@@ -363,9 +363,11 @@ describe("a route whose own key throws", () => {
     Effect.gen(function* () {
       const route = Route.define({
         id: "k",
-        load: () => Effect.void,
-        key: () => {
-          throw new Error("no key")
+        load: {
+          key: () => {
+            throw new Error("no key")
+          },
+          run: () => Effect.void,
         },
       })
       const address = { params: {}, url: new URL("https://app.test/k") }

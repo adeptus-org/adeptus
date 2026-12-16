@@ -224,7 +224,7 @@ async function verifyStatic(project) {
   await checkStaticPages(project, false)
   const file = join(project, "src/app.ts")
   const source = await text(file)
-  await writeFile(file, source.replace("ssr: true,", "").replace("dataSchema: Schema.String,", ""))
+  await writeFile(file, source.replace("ssr: true,", "ssr: false,"))
   rejectBuild(project, /Cannot prerender \/trails\/Calima/)
   await writeFile(file, source)
   const config = join(project, "vite.config.ts")

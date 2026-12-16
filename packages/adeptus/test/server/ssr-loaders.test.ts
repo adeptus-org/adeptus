@@ -43,13 +43,15 @@ it.effect("shares one decoded branch across guards, SSR, initial state and each 
     const layout = Route.define({
       id: "parent",
       ssr: true,
-      dataSchema: Schema.BigInt,
-      load: () =>
-        Effect.map(Reader, (text) => {
-          layouts++
-          return BigInt(text)
-        }),
-      key: () => "app/parent",
+      load: {
+        success: Schema.BigInt,
+        key: () => "app/parent",
+        run: () =>
+          Effect.map(Reader, (text) => {
+            layouts++
+            return BigInt(text)
+          }),
+      },
     })
     const page = Route.define({
       id: "page",
@@ -102,12 +104,15 @@ it.effect("shares one decoded branch across guards, SSR, initial state and each 
 it("requires an explicit transport declaration and retains guard requirements", () => {
   const local = Route.define({
     id: "local",
-    dataSchema: Schema.String,
-    load: () => Effect.service(Client),
+    load: { success: Schema.String, run: () => Effect.service(Client) },
     guard: () => Effect.asVoid(Reader),
   })
   expectTypeOf<ReadServicesOf<typeof local>>().toEqualTypeOf<Reader>()
-  const child = Route.define({ id: "child", ssr: true, dataSchema: Schema.String, load: () => Effect.service(Client) })
+  const child = Route.define({
+    id: "child",
+    ssr: true,
+    load: { success: Schema.String, run: () => Effect.service(Client) },
+  })
   const blocked = Route.tree([{ path: "/", layout: local, index: child }])
   expectTypeOf<ReadServicesOfTree<typeof blocked>>().toEqualTypeOf<Reader>()
   const privateChild = Route.define({ id: "private", load: () => Effect.service(Reader) })
@@ -116,12 +121,15 @@ it("requires an explicit transport declaration and retains guard requirements", 
   const query = Query.define("test/ssr-loaders/remote", { success: Schema.String, fetch: () => Effect.service(Reader) })
   const remote = Route.define({ id: "remote", query: () => Route.query(query, {}) })
   expectTypeOf<ReadServicesOf<typeof remote>>().toEqualTypeOf<Reader>()
-  // @ts-expect-error Failure transport requires an explicit SSR declaration.
-  Route.define({ id: "bad", errorSchema: Schema.String, load: () => Effect.fail("private") })
+  const privateLoad = Route.define({
+    id: "private-load",
+    load: { success: Schema.String, error: Schema.String, run: () => Effect.service(Client) },
+  })
+  expectTypeOf<ReadServicesOf<typeof privateLoad>>().toBeNever()
   // @ts-expect-error A public loader needs an explicit success codec.
   Route.define({ id: "bad", ssr: true, load: () => Effect.succeed(0) })
   // @ts-expect-error A numeric load cannot be transported by a string codec.
-  Route.define({ id: "bad", ssr: true, dataSchema: Schema.String, load: () => Effect.succeed(0) })
+  Route.define({ id: "bad", ssr: true, load: { success: Schema.String, run: () => Effect.succeed(0) } })
 })
 
 it.effect("never loads a redacted public codec on the server", () =>
@@ -130,12 +138,14 @@ it.effect("never loads a redacted public codec on the server", () =>
     const page = Route.define({
       id: "secret",
       ssr: true,
-      dataSchema: Schema.Redacted(Schema.String),
-      load: () =>
-        Effect.sync(() => {
-          reads++
-          return Redacted.make("sensitive")
-        }),
+      load: {
+        success: Schema.Redacted(Schema.String),
+        run: () =>
+          Effect.sync(() => {
+            reads++
+            return Redacted.make("sensitive")
+          }),
+      },
     })
     const app = WebRouter.define({
       router: routerOf([{ path: "/", route: page }]),
@@ -156,8 +166,7 @@ it.effect("returns a loader redirect without entering a client-only destination"
     const from = Route.define({
       id: "from",
       ssr: true,
-      dataSchema: Schema.Never,
-      load: () => Route.redirect("/client?q=1"),
+      load: { success: Schema.Never, run: () => Route.redirect("/client?q=1") },
     })
     const client = Route.define({
       id: "client",
@@ -190,15 +199,13 @@ it.effect("answers a redirect with the status it was given, from a loader or a g
     const moved = Route.define({
       id: "moved",
       ssr: true,
-      dataSchema: Schema.Never,
-      load: () => Route.redirectWith(301)("/new"),
+      load: { success: Schema.Never, run: () => Route.redirectWith(301)("/new") },
     })
     const gone = Route.define({ id: "gone", guard: () => Route.redirectWith(308)("/new?from=guard") })
     const target = Route.define({
       id: "target",
       ssr: true,
-      dataSchema: Schema.String,
-      load: () => Effect.succeed("new"),
+      load: { success: Schema.String, run: () => Effect.succeed("new") },
     })
     const app = WebRouter.define({
       router: routerOf([
@@ -227,13 +234,15 @@ it.effect("hydrates a declared tagged failure without repeating the loader", () 
     const page = Route.define({
       id: "item",
       ssr: true,
-      dataSchema: Schema.Never,
-      errorSchema: Missing,
-      load: () =>
-        Effect.suspend(() => {
-          reads++
-          return Effect.fail(new Missing({ id: 3n }))
-        }),
+      load: {
+        success: Schema.Never,
+        error: Missing,
+        run: () =>
+          Effect.suspend(() => {
+            reads++
+            return Effect.fail(new Missing({ id: 3n }))
+          }),
+      },
     })
     const entries = [{ path: "/", route: page }] as const
     const app = WebRouter.define({

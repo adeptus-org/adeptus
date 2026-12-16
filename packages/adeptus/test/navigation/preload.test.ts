@@ -12,29 +12,33 @@ class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
 const make = () => {
   const loaded: Array<string> = []
-  const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
+  const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("home") } })
   const slow = Route.define({
     id: "slow",
-    dataSchema: Schema.String,
-    staleTime: "1 minute",
-    load: () =>
-      Effect.as(
-        Effect.andThen(
-          Effect.sleep("1 second"),
-          Effect.sync(() => loaded.push("slow")),
+    load: {
+      success: Schema.String,
+      staleTime: "1 minute",
+      run: () =>
+        Effect.as(
+          Effect.andThen(
+            Effect.sleep("1 second"),
+            Effect.sync(() => loaded.push("slow")),
+          ),
+          "slow",
         ),
-        "slow",
-      ),
+    },
   })
   const closed = Route.define({
     id: "closed",
-    dataSchema: Schema.String,
     guard: () => Effect.fail(new Refused()),
-    load: () =>
-      Effect.as(
-        Effect.sync(() => loaded.push("closed")),
-        "closed",
-      ),
+    load: {
+      success: Schema.String,
+      run: () =>
+        Effect.as(
+          Effect.sync(() => loaded.push("closed")),
+          "closed",
+        ),
+    },
   })
   const tree = Route.tree([
     { path: "/", route: home },

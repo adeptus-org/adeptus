@@ -111,7 +111,7 @@ export interface PlatformOptions<CacheError = never, CacheNeeds = Loads> {
    * address, read as it moves. */
   readonly base?: URL
   /** Each platform gets its own in-memory cache, scoped to the current session.
-   * Pass `Cache.none` from `@adeptus/core/cache` to share only in-flight loads,
+   * Pass `Cache.none` from `@adeptus/core/cache` to disable value retention,
    * or provide a different cache Layer. The platform supplies `Loads` and
    * inherits the Layer's errors and remaining requirements. */
   readonly cache?: Layer.Layer<Cache, CacheError, CacheNeeds>
@@ -526,7 +526,7 @@ export const WebRouter = {
    * import { Route, Router } from "@adeptus/core"
    * import { Page, WebRouter } from "@adeptus/core/web"
    *
-   * const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+   * const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("Home") } })
    * class AppRouter extends Router.Service<AppRouter>()("app/Router", Route.tree([{ path: "/", route: home }])) {}
    *
    * export const app = WebRouter.define({

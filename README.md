@@ -13,7 +13,7 @@ Define each page once: its URL, typed data loader, and HTML view. On a direct vi
 ## Why Adeptus
 
 - **Typed end to end.** Route params, links (`page.href`), loaders, queries, and actions are type-checked from the same page definition.
-- **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
+- **Explicit server-to-browser boundary.** A query or SSR loader declares which data and errors can reach the browser during hydration.
 - **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
 - **No UI framework required.** Ships its own template renderer and optional headless controls (`@adeptus/ui`) instead of React. The browser runs Effect and the router: a starter app's client is about 150 KB of gzipped JavaScript.
 - **Testable without a browser.** `Testing.router` and `Testing.server` from `@adeptus/core/testing` run an app's router and server in memory, on Effect's `TestClock`.
@@ -47,9 +47,8 @@ import { App, Page } from "@adeptus/core/web"
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  dataSchema: Schema.String,
   head: (page) => ({ title: page.data }),
   view: (page, { el }) => el("article", {}, el("h1", {}, page.data), el("a", { href: "/" }, "All trails")),
 })
@@ -65,7 +64,7 @@ export const app = App.define({ pages: [home, trail] })
 What this gives you out of the box:
 
 - **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`; the loader result feeds both the heading and `<title>`.
-- **Safe hydration:** `dataSchema` defines the exact payload the server is allowed to send to the browser.
+- **Safe hydration:** `load.success` describes the public result. For a fallible SSR loader, `load.error` describes its public failures.
 - **Per-request server services:** Keep databases, tokens, and write operations in server layers (see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them)).
 
 ## Choose a template

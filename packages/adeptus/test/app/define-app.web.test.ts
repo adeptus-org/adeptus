@@ -18,13 +18,15 @@ it("uses the page descriptor for SSR, head, hydration and typed links", async ()
   const trail = Page.define({
     path: "/trails/:name",
     params: { name: Schema.String },
-    load: ({ params }) =>
-      Effect.sync(() => {
-        loads++
-        return params.name
-      }),
+    load: {
+      success: Schema.String,
+      run: ({ params }) =>
+        Effect.sync(() => {
+          loads++
+          return params.name
+        }),
+    },
     ssr: true,
-    dataSchema: Schema.String,
     head: ({ data }) => ({ title: "Trail " + data }),
     view: (page, { el }) => el("h1", {}, page.data),
   })

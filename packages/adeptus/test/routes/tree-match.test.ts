@@ -84,7 +84,8 @@ it("needs nothing to run, and is typed by the tree", () => {
   const matching = tree.match(new URL("https://app.test/"))
   // Each route as the tree holds it, marked with what its place gives it: the team's
   // Layer gives the User to the layout and to the routes under it, and nothing to home.
-  type Under<R> = Given<R, User>
+  // The team layout has a client loader, so no ready view below it renders on the server.
+  type Under<R> = Given<R, User> & { readonly "~clientView"?: true }
   expectTypeOf(matching).toEqualTypeOf<
     Effect.Effect<
       TreeMatch<

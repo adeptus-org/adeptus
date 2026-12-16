@@ -23,8 +23,7 @@ const landing = Route.define({ id: "landing", load: () => Effect.succeed("landin
 const projectLayout = Route.define({
   id: "project-layout",
   params,
-  key: ({ params }) => `project:${params.id}`,
-  load: ({ params }) => Effect.succeed(params.id),
+  load: { key: ({ params }) => `project:${params.id}`, run: ({ params }) => Effect.succeed(params.id) },
 })
 const project = Route.define({ id: "project", params, load: ({ params }) => Effect.succeed(`project ${params.id}`) })
 const projectEdit = Route.define({
@@ -183,8 +182,7 @@ it.effect("keeps the layout, and its key, while its pages change", () =>
     const counted = Route.define({
       id: "counted",
       params,
-      key: ({ params }) => `counted:${params.id}`,
-      load: () => Effect.sync(() => ++layoutLoads),
+      load: { key: ({ params }) => `counted:${params.id}`, run: () => Effect.sync(() => ++layoutLoads) },
     })
     const tree = Route.tree([
       { path: "/projects/:id", layout: counted, index: project, children: [{ path: "edit", route: projectEdit }] },

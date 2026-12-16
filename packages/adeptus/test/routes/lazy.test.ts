@@ -58,8 +58,7 @@ it.live(
         const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
         const target = Route.define({
           id: "target",
-          load: () => Effect.sync(() => ++targetLoads).pipe(Effect.as("target")),
-          staleTime: "1 minute",
+          load: { staleTime: "1 minute", run: () => Effect.sync(() => ++targetLoads).pipe(Effect.as("target")) },
         })
         const lazy = flakyModule<Draw<Page.Props<typeof target, "ready">>>((props) => text(`ready ${props.data}`))
 

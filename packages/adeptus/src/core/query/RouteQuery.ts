@@ -51,13 +51,7 @@ export interface RouteQuery<A, E, R> extends QueryBinding<A, E, R> {
   readonly delivery: "auto"
 }
 
-/** Cacheable answers share the query name and the same runtime data contract. */
-export const sameQueryData = (a: Query.Metadata, b: Query.Metadata) =>
-  a.name === b.name && a.success.ast === b.success.ast
-
-/** A decoded failure also requires the receiving query's error contract. */
-export const sameQueryContract = (a: Query.Metadata, b: Query.Metadata) =>
-  sameQueryData(a, b) && a.error.ast === b.error.ast
+export { sameData as sameQueryData, sameResult as sameQueryContract } from "../ResultContract"
 
 /** Any route's query, its own types erased: what the router reads. */
 export type AnyRouteQuery = QueryBinding<unknown, unknown, unknown>

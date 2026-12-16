@@ -11,7 +11,7 @@ import type { SearchSchema, Values } from "./Schemas"
 import type { Source } from "./Queries"
 import type { CacheKeyError } from "./Shapes"
 import { repeatedFields } from "./Search"
-import type { ErasedSpec } from "./Spec"
+import type { Options as LoaderOptions } from "./Loader"
 
 // The key of a route's data at an address: its query's entry, its own `key`, or else the
 // address it was loaded at; and the store's key, typed by the schema it is kept with.
@@ -83,32 +83,34 @@ interface Address {
 }
 
 export const make = (deps: {
-  readonly spec: Pick<ErasedSpec, "key" | "dataSchema" | "search">
+  readonly loader: LoaderOptions | undefined
+  readonly success: LoaderOptions["success"]
+  readonly search: SearchSchema | undefined
   readonly source: Source
   /** The descriptor that owns a key it names itself. */
   readonly owner: () => object
 }) => {
-  const { spec, source } = deps
+  const { loader, source } = deps
 
   const ownName = (id: RouteId, params: Values, url: URL, search: Values, unkeyed: (url: URL) => DataKey): DataKey =>
-    Option.match(Option.fromUndefinedOr(spec.key), {
-      onSome: (key) => ownDataKey(id, key({ params, search, url })),
+    Option.match(Option.fromUndefinedOr(loader?.key), {
+      onSome: (key) => ownDataKey(id, key.call(loader?.receiver, { params, search, url })),
       onNone: () => unkeyed(url),
     })
 
   const keyWith = (id: RouteId, unkeyed: (url: URL) => DataKey) => (params: Values, url: URL, search: Values) =>
     ownName(id, params, url, search, unkeyed)
 
-  /** A key it names itself, kept with its `dataSchema` or owned by the descriptor. */
+  /** A key it names itself, kept with its success codec or owned by the descriptor. */
   const ownKey = (name: DataKey): CacheKey<unknown> =>
-    Option.match(Option.fromUndefinedOr(spec.dataSchema), {
+    Option.match(Option.fromUndefinedOr(deps.success), {
       onSome: (schema) => schemaKey(name, schema),
       onNone: () => routeKey(name, deps.owner()),
     })
 
   // Only a named descriptor knows its key before a tree has mounted it.
   const direct = (id: RouteId) => {
-    const atAddress = addressKey(id, fieldsOf(Arr.fromNullishOr(spec.search)))
+    const atAddress = addressKey(id, fieldsOf(Arr.fromNullishOr(deps.search)))
     /** Direct callers supply the decoded inputs independently of any match. */
     const cacheKeyEffect = ({
       params,
@@ -117,6 +119,7 @@ export const make = (deps: {
     }: Address): Effect.Effect<CacheKey<unknown>, InvalidQueryArgs> =>
       Effect.suspend(() =>
         Match.valueTags(source, {
+          Empty: () => Effect.succeed(ownKey(atAddress(url))),
           Effect: () => Effect.succeed(ownKey(ownName(id, params, url, search, atAddress))),
           Query: ({ query }) => {
             const asked = query({ params, search, url })

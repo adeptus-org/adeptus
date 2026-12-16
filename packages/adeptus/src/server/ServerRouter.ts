@@ -125,9 +125,9 @@ type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> = Omit<
  * cancelled, or the request is aborted, every load still under way is interrupted.
  *
  * Each level must have a public contract, either a query, an omitted loader,
- * or an Effect loader with `ssr: true` and `dataSchema`. Every field encoded by
- * that schema or its optional `errorSchema` can reach the browser. A missing
- * contract leaves the whole branch for the client to load.
+ * or an Effect loader with `ssr: true` and `load.success`. Every field encoded by
+ * that schema or `load.error` can reach the browser. A missing contract or
+ * `ssr: false` on any level leaves the whole branch for the client to load.
  *
  * A level whose answer said `no-store` (nobody may keep it) still goes with the screen
  * drawn from it, once (`ServerPayload.initialData`): the browser decides that first

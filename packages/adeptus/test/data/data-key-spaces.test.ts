@@ -29,7 +29,7 @@ it.effect("refuses a key a route names itself in the space of query entries, tag
     })
     const entry = yield* entryKey(Project.definition, { id: "a" })
     for (const name of [entry, Query.tag("projects"), "route:other:/"]) {
-      const route = Route.define({ id: "own", key: () => name, load: () => Effect.succeed("own") })
+      const route = Route.define({ id: "own", load: { key: () => name, run: () => Effect.succeed("own") } })
       const found = route.cacheKeyResult({ params: {}, url: url("/") })
       if (!Result.isFailure(found)) throw new Error(`Expected ${name} to be refused`)
       expect(found.failure).toBeInstanceOf(QueryKeyDefect)
@@ -37,7 +37,7 @@ it.effect("refuses a key a route names itself in the space of query entries, tag
       expect(defect).toBeInstanceOf(ReservedDataKey)
       expect(defect).toMatchObject({ routeId: "own", key: name })
     }
-    const shared = Route.define({ id: "shared", key: () => "board#2", load: () => Effect.succeed("board") })
+    const shared = Route.define({ id: "shared", load: { key: () => "board#2", run: () => Effect.succeed("board") } })
     expect(shared.cacheKey({ params: {}, url: url("/") }).name).toBe("board#2")
   }),
 )

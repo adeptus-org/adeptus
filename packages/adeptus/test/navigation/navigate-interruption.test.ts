@@ -8,16 +8,14 @@ import { Route, Router, Session } from "../../src"
 import { Renderer, Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 
-const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
+const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("home") } })
 const slow = Route.define({
   id: "slow",
-  dataSchema: Schema.String,
-  load: () => Effect.as(Effect.sleep("2 seconds"), "slow"),
+  load: { success: Schema.String, run: () => Effect.as(Effect.sleep("2 seconds"), "slow") },
 })
 const later = Route.define({
   id: "later",
-  dataSchema: Schema.String,
-  load: () => Effect.as(Effect.sleep("2 seconds"), "later"),
+  load: { success: Schema.String, run: () => Effect.as(Effect.sleep("2 seconds"), "later") },
   commit: "immediate",
 })
 const tree = Route.tree([

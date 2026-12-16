@@ -79,12 +79,14 @@ describe("a load built from queries", () => {
     const page = Route.define({
       id: "p",
       params: Schema.Struct({ id: Schema.String }),
-      staleTime: "1 minute",
-      load: ({ params }) =>
-        Effect.suspend(() => {
-          loads.count++
-          return Effect.map(Item.get({ id: params.id }), (item) => `page of ${item}`)
-        }),
+      load: {
+        staleTime: "1 minute",
+        run: ({ params }) =>
+          Effect.suspend(() => {
+            loads.count++
+            return Effect.map(Item.get({ id: params.id }), (item) => `page of ${item}`)
+          }),
+      },
     })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     return withServices(

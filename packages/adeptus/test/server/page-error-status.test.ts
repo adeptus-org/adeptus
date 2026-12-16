@@ -105,14 +105,16 @@ describe("a declared error's HTTP status", () => {
     }
   })
 
-  it("answers a layout's declared failure with its errorSchema's status", async () => {
+  it("answers a layout's declared failure with its load.error's status", async () => {
     const layout = App.layout({
       path: "/issues",
       pages: [detail],
       ssr: true,
-      dataSchema: Schema.Never,
-      errorSchema: Schema.Literal("locked").pipe(HttpApiSchema.status(423)),
-      load: () => Effect.fail("locked" as const),
+      load: {
+        success: Schema.Never,
+        error: Schema.Literal("locked").pipe(HttpApiSchema.status(423)),
+        run: () => Effect.fail("locked" as const),
+      },
       view: (_, ui) => ui.outlet(),
     })
     const locked = createServerEntry(App.define({ pages: [layout] }), { requestLayer: () => issues })
@@ -125,12 +127,11 @@ describe("a declared error's HTTP status", () => {
     })
   })
 
-  it("answers a load failure its contract does not declare with 500", async () => {
+  it("answers a failure rejected by the error schema at runtime with 500", async () => {
     const page = Page.define({
       path: "/plain",
       ssr: true,
-      dataSchema: Schema.String,
-      load: () => Effect.fail("nope"),
+      load: { success: Schema.String, error: Schema.NonEmptyString, run: () => Effect.fail("") },
       view: (_, ui) => ui.el("p", {}),
     })
     const plain = createServerEntry(App.define({ pages: [page] }))
@@ -165,9 +166,7 @@ describe("an error status outside 400 to 599", () => {
       Route.define({
         id: "bad-status",
         ssr: true,
-        dataSchema: Schema.String,
-        errorSchema: error,
-        load: () => Effect.succeed(""),
+        load: { success: Schema.String, error: error, run: () => Effect.succeed("") },
       }),
     ).toThrow(refused("Route.define"))
   })

@@ -149,7 +149,7 @@ export const app = WebRouter.define({
         id: "public-effect-loader",
         subsection: true,
         title: "Check every matched layout",
-        body: "For a branch to render on the server, every matched layout and page needs either a `query`, no loader at all, or a plain `load` function opted into SSR with both `ssr: true` and `dataSchema` (plus `errorSchema` if you want typed failures hydrated too). If any level is missing a public schema or uses a redacted codec, Adeptus hands that branch off to the browser instead. Guards still run on the server either way, and redirects return HTTP 302.",
+        body: "Pages and layouts with a `query` or no loader render on the server by default. For a plain Effect, use `ssr: true` and `load: { run, success, error }`. Cover all typed failures except redirects with `error`. A query supplies both codecs automatically. If any level sets `ssr: false`, lacks a public contract or uses a redacted codec, Adeptus hands the whole matched branch off to the browser. Guards still run on the server, and redirects return HTTP 302 by default.",
       },
       {
         id: "mark-the-document",
@@ -213,7 +213,7 @@ curl -NsS http://localhost:5174/`,
       {
         id: "status-codes",
         title: "Status codes",
-        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `errorSchema`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
+        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `load.error`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
         table: {
           headers: ["Request and outcome", "Status"],
           rows: [

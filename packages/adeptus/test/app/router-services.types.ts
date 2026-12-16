@@ -1,5 +1,6 @@
 // The router's pieces declare what each offers: operations named for what their
 // callers mean, never the maps, refs or fiber sets kept inside their layers.
+import type { DataKey } from "../../src/core/Ids"
 import type { Effect, Option } from "effect"
 import type { ScreenState } from "../../src/core/router/screen/Screens"
 import type { Lifetimes } from "../../src/core/router/session/Generations"
@@ -8,7 +9,7 @@ import type { FirstRedirect, Redirecting } from "../../src/core/router/navigatio
 import type { ScreenResources } from "../../src/core/router/resources/Resources"
 import type { ResourceStart, Started } from "../../src/core/router/resources/ResourceStart"
 import type { ResourceRevalidation } from "../../src/core/router/resources/ResourceRevalidation"
-import type { RefreshRead } from "../../src/core/router/resources/RefreshReads"
+import type { RefreshRead } from "../../src/core/router/resources/Refreshes"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
@@ -43,3 +44,10 @@ export const starts: keyof ResourceStart["Service"] = "startResources"
 export const revalidates: keyof ResourceRevalidation["Service"] = "revalidate"
 // A form's shared forced reads are there or not: never undefined.
 export const afterAction: Same<Started["afterAction"], Option.Option<RefreshRead>> = true
+
+// Refreshing keeps the caller's three Effect channels intact.
+export const refreshJob = <A, E, R>(
+  refresh: RefreshRead,
+  key: DataKey,
+  job: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> => refresh.read(key, job)

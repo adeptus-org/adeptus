@@ -2,15 +2,15 @@ import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
 import type { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
-import { carryOperation } from "../journal/OperationEnvelope"
+import { publishExpiry } from "./Invalidation"
 import type { ExpiryBatch } from "./CacheContract"
 
 /**
  * The cache that keeps nothing. Every read loads (the loads in flight still share one
  * load per key). Local retention (`keep: false`) is independent of whether
  * the response allows the receiving cache or history to reuse it (`storable`).
- * It holds no value, so it has no version (`""`),
- * adopts nothing, and `set` and `update` change nothing.
+ * It keeps only the logical revision and observations, never the value.
+ * `set` and `update` change nothing.
  *
  * What it remembers is only what keeps reads correct and expiries reaching the screen,
  * and only while somebody uses it:
@@ -37,7 +37,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
   const expire = (names: ReadonlyArray<string>) =>
     Effect.suspend(() => {
       const { hits, keys } = current().expire(names)
-      return Effect.as(PubSub.publish(batches, carryOperation<ExpiryBatch>({ keys, cause: "explicit" })), hits)
+      return Effect.as(publishExpiry(batches, keys, "explicit"), hits)
     })
 
   yield* Effect.forkScoped(
@@ -54,7 +54,8 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
     knows: () => false,
     holds: () => Effect.succeed(false),
     snapshot: () => Option.none(),
-    version: () => Effect.succeed(""),
+    version: (key) => Effect.sync(() => current().version(key)),
+    dependentsOf: (names) => Effect.sync(() => current().dependentsOf(names)),
     adopt: (...args) => Effect.suspend(() => current().adopt(...args)),
     revoke: (...args) => Effect.suspend(() => current().revoke(...args)),
     set: () => Effect.void,

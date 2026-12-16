@@ -10,17 +10,14 @@ class Gone extends Schema.TaggedError<Gone>()("Gone", {}) {}
 
 const broken = Page.define({
   path: "/docs/broken",
-  load: () => Effect.fail(new Gone()),
+  load: { success: Schema.String, error: Gone, run: () => Effect.fail(new Gone()) },
   ssr: true,
-  dataSchema: Schema.String,
-  errorSchema: Gone,
   view: (page, ui) => ui.el("p", {}, page.data),
 })
 const docs = App.layout({
   path: "/docs",
-  load: () => Effect.succeed("Docs"),
+  load: { success: Schema.String, run: () => Effect.succeed("Docs") },
   ssr: true,
-  dataSchema: Schema.String,
   head: () => ({ meta: [{ name: "description", content: "The docs" }] }),
   view: (_, ui) => ui.el("div", {}, ui.outlet()),
   pages: [broken],

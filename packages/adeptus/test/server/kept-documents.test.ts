@@ -14,8 +14,7 @@ const site = () => {
   const route = Route.define({
     id: "news",
     ssr: true,
-    dataSchema: Schema.Number,
-    load: () => Effect.sync(() => ++draws),
+    load: { success: Schema.Number, run: () => Effect.sync(() => ++draws) },
   })
   const app = WebRouter.define({
     router: routerOf([{ path: "/news", route }]),
@@ -90,8 +89,7 @@ it("forgets a kept document from an action that changed it", async () => {
   const route = Route.define({
     id: "news",
     ssr: true,
-    dataSchema: Schema.Number,
-    load: () => Effect.sync(() => ++draws),
+    load: { success: Schema.Number, run: () => Effect.sync(() => ++draws) },
     actions: ({ action }) => ({ publish: action({ ...publish }) }),
   })
   const app = WebRouter.define({

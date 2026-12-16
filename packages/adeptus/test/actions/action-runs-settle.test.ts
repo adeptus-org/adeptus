@@ -13,8 +13,7 @@ import { headless } from "../support/headless"
 const fixture = () => {
   const counter = Route.define({
     id: "counter",
-    key: () => "counter",
-    load: () => Effect.succeed(0),
+    load: { key: () => "counter", run: () => Effect.succeed(0) },
     actions: ({ action }) => ({
       bump: action({
         optimistic: (): number => {

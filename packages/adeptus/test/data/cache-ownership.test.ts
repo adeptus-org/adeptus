@@ -9,15 +9,11 @@ import { headless } from "../support/headless"
 
 const numbers = Route.define({
   id: "numbers",
-  key: () => "shared",
-  staleTime: "1 minute",
-  load: () => Effect.succeed(42),
+  load: { key: () => "shared", staleTime: "1 minute", run: () => Effect.succeed(42) },
 })
 const words = Route.define({
   id: "words",
-  key: () => "shared",
-  staleTime: "1 minute",
-  load: () => Effect.succeed("hello"),
+  load: { key: () => "shared", staleTime: "1 minute", run: () => Effect.succeed("hello") },
 })
 
 it.effect.each(["initial", "immediate"] as const)(
@@ -41,13 +37,15 @@ it.effect.each(["initial", "immediate"] as const)(
       const page = Route.define({
         id: "page",
         commit: "immediate",
-        key: () => "page-data",
-        freshness: "http",
-        load: ({ respond }) =>
-          Effect.sync(() => {
-            respond?.(new Headers({ "cache-control": "no-store" }))
-            return 42
-          }),
+        load: {
+          key: () => "page-data",
+          freshness: "http",
+          run: ({ respond }) =>
+            Effect.sync(() => {
+              respond?.(new Headers({ "cache-control": "no-store" }))
+              return 42
+            }),
+        },
         resources: () => ({ detail: Route.query(detail, {}) }),
       })
       const layout = Route.define({ id: "slow", load: () => Deferred.await(layoutReady) })
@@ -101,8 +99,7 @@ it.effect("delivers an invalid resource key as a defect even if its fallback nam
     })
     const page = Route.define({
       id: "page",
-      key: () => "page-data",
-      load: () => Effect.void,
+      load: { key: () => "page-data", run: () => Effect.void },
       resources: () => ({ detail: Route.query(detail, { rank: 0 }) }),
     })
     const store = yield* Store.Store
@@ -296,8 +293,10 @@ it.effect("refuses a conflicting reader while the first private loader is still 
     const release = yield* Deferred.make<void>()
     const slow = Route.define({
       id: "slow",
-      key: () => "shared",
-      load: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.as(Deferred.await(release), 42)),
+      load: {
+        key: () => "shared",
+        run: () => Effect.andThen(Deferred.succeed(started, undefined), Effect.as(Deferred.await(release), 42)),
+      },
     })
     const store = yield* Store.Store
     const first = yield* Effect.forkChild(

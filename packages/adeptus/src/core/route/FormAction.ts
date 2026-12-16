@@ -3,6 +3,7 @@ import { constVoid } from "effect/Function"
 import { InvalidDeclaration } from "../errors"
 import { header, ReceiveTiming, timingFrom } from "../journal/ActionTiming"
 import { checkErrorStatus } from "../ErrorStatus"
+import type { ResultContract } from "../ResultContract"
 import { holdsRedacted } from "../redacted"
 import { contractOf } from "./Route"
 import type { ActionFields, BuiltAction, FormContract } from "./Route"
@@ -59,11 +60,13 @@ const acceptLocation = (headers: Headers, from: URL, invalid: (cause: unknown) =
   })
 
 type Codec = Schema.Codec<unknown, unknown, never, never>
-export interface Definition<I extends Schema.Codec<unknown, ActionFields>, A extends Codec, E extends Codec> {
+export interface Definition<
+  I extends Schema.Codec<unknown, ActionFields>,
+  A extends Codec,
+  E extends Codec,
+> extends ResultContract<A, E> {
   readonly [contractOf]: FormContract
   readonly input: I
-  readonly success: A
-  readonly error: E
   readonly run: (at: {
     readonly url: URL
     readonly intent: string

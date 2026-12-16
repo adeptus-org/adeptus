@@ -104,9 +104,8 @@ const rename = FormAction.define({
 })
 const editor = Page.define({
   path: "/edit",
-  load: () => Effect.flatMap(Titles, (service) => service.current),
+  load: { success: Schema.String, run: () => Effect.flatMap(Titles, (service) => service.current) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { rename },
   view: (page, { el }) =>
     el(

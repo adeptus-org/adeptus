@@ -272,15 +272,17 @@ it.live.each([
         const modes: Array<RequestCache | undefined> = []
         const route = Route.define({
           id: "docs",
-          key: () => "doc",
-          freshness: "http",
-          load: ({ cache, respond }) =>
-            Effect.gen(function* () {
-              modes.push(cache)
-              respond?.(new Headers({ "cache-control": cacheControl }))
-              if (modes.length === 2) yield* Deferred.succeed(secondRead, undefined)
-              return modes.length
-            }),
+          load: {
+            key: () => "doc",
+            freshness: "http",
+            run: ({ cache, respond }) =>
+              Effect.gen(function* () {
+                modes.push(cache)
+                respond?.(new Headers({ "cache-control": cacheControl }))
+                if (modes.length === 2) yield* Deferred.succeed(secondRead, undefined)
+                return modes.length
+              }),
+          },
         })
         const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
         const memory = yield* Navigation.makeMemory("https://app.test/")

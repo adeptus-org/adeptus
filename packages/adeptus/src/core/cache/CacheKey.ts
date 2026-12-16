@@ -1,6 +1,6 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { DataKey } from "../Ids"
-import { cacheFailureOwner, cacheOwner } from "./CacheContract"
+import { cacheFailureOwner, cacheOwner, type Codec } from "./CacheContract"
 
 /** Internal capabilities, intentionally absent from the public package exports. */
 export { cacheFailureOwner, cacheOwner }
@@ -23,6 +23,19 @@ export class InvalidCacheWrite
     return `The value for ${this.key} does not match its schema:\n${this.issue}`
   }
 }
+
+/** A receiving reader can reject a shared value and try its own load. A
+ * producer writing a value outside its own contract is a defect instead. */
+const validate = (schema: Option.Option<Codec>, value: unknown) =>
+  Option.match(schema, {
+    onNone: () => Effect.void,
+    onSome: (codec) => Effect.asVoid(Schema.decodeUnknownEffect(Schema.toType(codec))(value)),
+  })
+
+export const fits = (schema: Option.Option<Codec>, value: unknown) => Effect.isSuccess(validate(schema, value))
+
+export const fitting = (key: string, schema: Option.Option<Codec>, value: unknown) =>
+  Effect.catch(validate(schema, value), (issue) => Effect.die(new InvalidCacheWrite({ key, issue: issue.message })))
 
 /**
  * A cache entry's runtime evidence stays with its key all the way to a typed mutation.

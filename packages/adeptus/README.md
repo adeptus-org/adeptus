@@ -30,9 +30,8 @@ import { App, Page } from "@adeptus/core/web"
 
 const home = Page.define({
   path: "/",
-  load: () => Effect.succeed("Trail notes"),
+  load: { success: Schema.String, run: () => Effect.succeed("Trail notes") },
   ssr: true,
-  dataSchema: Schema.String,
   head: (page) => ({ title: page.data }),
   view: (page, { el }) => el("h1", {}, page.data),
 })
@@ -256,6 +255,18 @@ ui.el("button", { ...page.intent("rename"), ref: Form.resetOnSuccess() }, "Save"
 ```
 
 The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+
+### Revalidate after a save
+
+The router applies a pending optimistic change to the screen, not to the stored value. A refusal removes that change. After a save the router reconciles the optimistic key with a read, and `invalidates` controls what else it refreshes:
+
+- **Omitted:** Revalidate the visible page, layouts and resources, including the queries they call with `.get()`. Two projections that read the same query share its result for this refresh, even if its previous value was still fresh.
+- **Named targets:** `invalidates: ({ params }) => [Route.query(ProjectById, params)]` expires that entry and results derived from it. Use the query itself for all its entries, or a tag for a group. Target the source that changed: expiring a projection alone does not invalidate its inputs.
+- **Empty list:** `invalidates: () => []` skips additional invalidation. Use it for a write that does not change other displayed data.
+
+During an automatic refresh, projections that share a query also share its typed failure. A projection can still retry with `Effect.retry`. An invalidation or a change of session rules out reusing the old result. When routers share a store, only the router that saved refreshes its whole screen. The others follow the affected keys.
+
+An action that cannot compute its targets falls back to full revalidation without repeating the write. A failed revalidation does not undo a confirmed write.
 
 ### Observe a form or follow a link
 
@@ -487,7 +498,7 @@ import { Effect, Schema } from "effect"
 import { Route, Router } from "@adeptus/core"
 import { Page, WebRouter } from "@adeptus/core/web"
 
-const home = Route.define({ ssr: true, dataSchema: Schema.String, load: () => Effect.succeed("Home") })
+const home = Route.define({ ssr: true, load: { success: Schema.String, run: () => Effect.succeed("Home") } })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
 
@@ -583,7 +594,9 @@ Acquisition runs on the client in the element's ref scope. An asynchronous acqui
 
 ## Server rendering and hydration
 
-A route that returns `Route.query(...)` already has a public data contract. For a plain Effect loader, set `ssr: true` and supply `dataSchema` to render on the server and reuse its answer in the browser. Add `errorSchema` to hydrate declared failures. **Any field these schemas encode can reach the browser.** A loader with only `dataSchema` can still share a cache key without publishing its data.
+With `query: ({ params }) => Route.query(TrailByName, params)`, the router uses the query's `success` and `error` codecs and renders on the server by default. Set `ssr: false` on a page or layout to load the entire matched branch in the browser. Services used only by that page's query, ready view or head need no server Layer. A shared layout still needs its view services on the server when another child can render there. Guards, branch Layers and loading screens can still run on the server.
+
+Use `load: read` for a client-side Effect. To configure the loader, use `load: { run: read, key, tags, staleTime, freshness }` with just the options you need. Set `ssr: true` alongside `load: { run: read, success: Trail, error: TrailFailure }` to render on the server and reuse the result in the browser. Cover every typed failure except redirects with `load.error` or handle it inside `run`. **Any field either codec encodes can reach the browser.** Without `ssr: true`, `load.success` can still validate a shared memory key without publishing the result.
 
 Each level authorizes access and builds its Layer before the next level starts. If any level lacks a public contract or uses a redacted codec, the client loads the whole branch. A route without a loader needs no configuration. A server redirect returns HTTP 302, or the status of `Route.redirectWith`, without running the destination.
 
@@ -608,7 +621,7 @@ On Cloudflare Workers each isolate keeps its own memory, so leave `keepDocuments
 
 ### Show a page error and return the right HTTP status
 
-An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. A failure its query (or `errorSchema`) declares answers the document with the `httpApiStatus` annotation of its schema, 422 without one; any other failure is a 500. The same status answers the query endpoint, and a form action's declared `error` its refusal. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. A page's error view receives a wrapper.
+An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. A failure its query (or `load.error`) declares answers the document with the `httpApiStatus` annotation of its schema, 422 without one; any other failure is a 500. The same status answers the query endpoint, and a form action's declared `error` its refusal. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. A page's error view receives a wrapper.
 
 ```ts
 class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(
@@ -765,7 +778,9 @@ If you integrate a custom inspector, replace global `Inspect.enableInspection()`
 
 ## Choose a cache
 
-Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. Use `Cache.none` to share only in-flight reads. On the server this is the default. `Cache.memory` lets go of an entry nothing has read, shown or loaded for five minutes; `Cache.memoryWith({ idleTime: "1 minute" })` sets that time. Pass a different Layer from `@adeptus/core/cache` to change the lifetime.
+Each browser mount uses `Cache.memory` by default. A plain `load` stays fresh for 30 seconds. A query follows its HTTP policy or configured freshness. `Cache.memory` lets go of an entry nothing has read, shown or loaded for five minutes; `Cache.memoryWith({ idleTime: "1 minute" })` sets that time.
+
+`Cache.none`, the server default, shares work in flight and keeps no values between independent reads. It tracks revisions, tags and dependencies so invalidation works the same way with every Layer. For example, expiring `list` also expires `list#summary` and any results derived from it. A response marked `no-store` also prevents downstream reuse, including in history.
 
 ```ts
 import * as Cache from "@adeptus/core/cache"
@@ -795,7 +810,7 @@ resources: ({ params }) => ({
 })
 ```
 
-In `resources`, the optional third argument sets the delivery policy for one deferred query. The `ResourceDelivery` schema defines the three string values accepted by `delivery`. Omitting the third argument is equivalent to passing `{ delivery: "auto" }`. The page still declares each region with `ui.stream`. A plain Effect in `load` without an SSR contract leaves the entire branch to the browser. Use `ssr: true` with `dataSchema` on the route to render that loader on the server.
+In `resources`, the optional third argument sets the delivery policy for one deferred query. The `ResourceDelivery` schema defines the three string values accepted by `delivery`. Omitting the third argument is equivalent to passing `{ delivery: "auto" }`. The page still declares each region with `ui.stream`. A plain Effect in `load` without an SSR contract leaves the entire branch to the browser. Use `ssr: true` with `load.success` on the route to render that loader on the server.
 
 - **`delivery: "auto"`** lets SSR stream the query's result when transferable. If the response says `no-store`, the server sends an omission signal without the data or a DOM patch. The browser can start its read as soon as the signal arrives and the client is ready. This can still run the query twice.
 - **`delivery: "hydrate-no-store"`** explicitly permits a successful `no-store` response to reach the initial readers through the private document. Every encoded field can be read in the HTML. Only use this for data the viewer is authorized to receive. All server bindings of the same deferred key must opt in. They share the initial answer without writing it to the Store, durable storage or history. A second router, a later visit or an invalidation must obtain its own answer. A schema containing `Schema.Redacted` remains ineligible.

@@ -59,7 +59,7 @@ const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
   actionTimings: false,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
-    "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and dataSchema or a query."
+    "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and load.success or a query."
   ) : undefined,
   ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })

@@ -7,7 +7,7 @@ import { Context } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
-import type { Lookup } from "./CacheLookup"
+import type { Lookup, VersionedRead } from "./CacheLookup"
 import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from "./CacheContract"
 
 /** What one load brought, as its cache took it: its answer, at the version it was
@@ -16,18 +16,7 @@ import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from ".
  * @since 0.2.0
  * @category Cache
  */
-export interface Landed {
-  /** Observed inputs of this exact read, when known beyond its direct dependencies. */
-  readonly inputs?: ReadonlyArray<string>
-  readonly data: unknown
-  readonly keep: boolean
-  readonly storable: boolean
-  readonly version: string
-  readonly lifetime: Lifetime
-  /** When `lifetime` was told, by this machine's clock. */
-  readonly at: number
-  readonly builtFrom: ReadonlyArray<string>
-}
+export type Landed = Omit<VersionedRead, "source">
 
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response
@@ -54,6 +43,12 @@ export interface Landing {
  * @category Cache
  */
 export interface CacheSession {
+  /** Capture the evidence needed to check a completed read later. A failed
+   * attempt has no committed entry and must use the pre-load checkpoint. */
+  readonly checkpoint: (
+    key: string,
+    tags: ReadonlyArray<string>,
+  ) => Effect.Effect<(read?: VersionedRead) => Effect.Effect<boolean>>
   /** What the cache answers without loading, after claiming the reader's contract.
    * `loading`: whether a load of the key is in flight. */
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
@@ -118,6 +113,8 @@ export interface CacheWrites {
   readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
   readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
   readonly invalidate: (key: string) => Effect.Effect<void>
+  /** Return the directly matched keys. Subscribers receive the names and
+   * every affected key, including transitive dependents, in one batch. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   readonly rotate: (identity: string) => Effect.Effect<boolean>
 }

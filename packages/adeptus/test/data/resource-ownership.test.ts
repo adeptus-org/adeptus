@@ -141,9 +141,7 @@ it.effect("rebinds a resource when its error schema changes under the same cache
     const number = Query.define(name, { success: Schema.String, error: Schema.Number, fetch: () => Effect.fail(42) })
     const page = Route.define({
       id: "page",
-      dataSchema: Schema.Boolean,
-      key: () => "resource-version",
-      load: () => Effect.succeed(false),
+      load: { success: Schema.Boolean, key: () => "resource-version", run: () => Effect.succeed(false) },
       resources: ({ data }) => ({ value: data ? Route.query(number, {}) : Route.query(text, {}) }),
     })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
@@ -167,9 +165,7 @@ it.effect("publishes updates to the visible query when two pages share their dat
       const makePage = (id: string) =>
         Route.define({
           id,
-          dataSchema: Schema.String,
-          key: () => "shared-data",
-          load: () => Effect.succeed("initial"),
+          load: { success: Schema.String, key: () => "shared-data", run: () => Effect.succeed("initial") },
           resources: () => ({ label: Route.query(Label, { id }) }),
         })
       const a = makePage("a")
@@ -369,9 +365,7 @@ it.effect("rebinds a resource when Store.set changes its arguments on the same s
       const release = yield* Deferred.make<void>()
       const route = Route.define({
         id: "changing",
-        dataSchema: Schema.String,
-        key: () => "selection",
-        load: () => Effect.succeed("a"),
+        load: { success: Schema.String, key: () => "selection", run: () => Effect.succeed("a") },
         resources: ({ data }) => ({ label: Route.query(Label, { id: data }) }),
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: route }]) }).pipe(
@@ -419,9 +413,7 @@ it.effect("publishes new data together with its conditional resource bindings fo
       const changing = (id: string) =>
         Route.define({
           id,
-          dataSchema: Schema.String,
-          key: () => "selected",
-          load: () => Effect.succeed("complete"),
+          load: { success: Schema.String, key: () => "selected", run: () => Effect.succeed("complete") },
           resources: ({ data }): Record<string, ReturnType<typeof label>> =>
             data === "complete" ? {} : { label: label(data) },
         })
@@ -495,9 +487,7 @@ it.effect("a newer write can publish its own bindings while an older resource ke
       }) {}
       const route = Route.define({
         id: "document",
-        dataSchema: Schema.String,
-        key: () => "document",
-        load: () => Effect.succeed("first"),
+        load: { success: Schema.String, key: () => "document", run: () => Effect.succeed("first") },
         resources: ({ data }) => ({ detail: Route.query(SlowKey, { id: data }) }),
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
@@ -654,9 +644,7 @@ it.effect("a failing renderer cannot strand the resource it was just told is loa
       const label = (id: string) => Route.query(Label, { id })
       const route = Route.define({
         id: "document",
-        dataSchema: Schema.String,
-        key: () => "document",
-        load: () => Effect.succeed("first"),
+        load: { success: Schema.String, key: () => "document", run: () => Effect.succeed("first") },
         resources: ({ data }): Record<string, ReturnType<typeof label>> =>
           data === "first" ? {} : { label: label(data) },
       })

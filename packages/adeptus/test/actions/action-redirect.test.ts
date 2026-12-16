@@ -303,10 +303,7 @@ it.live("does not re-read an explicitly invalidated source while its destination
     const load = vi.fn(() => Effect.succeed("old"))
     const source = Route.define({
       id: "source",
-      key: () => "old",
-      tags: () => [old],
-      staleTime: "1 hour",
-      load,
+      load: { key: () => "old", tags: () => [old], staleTime: "1 hour", run: load },
       actions: ({ action }) => ({
         save: action({ ...create, optimistic: () => "saving", invalidates: () => [old] }),
       }),
@@ -324,7 +321,7 @@ it.live("does not re-read an explicitly invalidated source while its destination
       load: () => Effect.void,
     })
     let value = "before"
-    const next = Route.define({ id: "next", staleTime: "1 hour", load: () => Effect.succeed(value) })
+    const next = Route.define({ id: "next", load: { staleTime: "1 hour", run: () => Effect.succeed(value) } })
     const routes = Route.tree([
       { path: "/", route: source },
       { path: "/guarded", route: guarded },

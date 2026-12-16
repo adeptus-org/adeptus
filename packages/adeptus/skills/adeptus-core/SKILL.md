@@ -23,9 +23,8 @@ const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
   search: { tab: Schema.optional(Schema.Literals(["notes", "map"])) },
-  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  dataSchema: Schema.String,
   head: (page) => ({ title: page.data }),
   view: (page, { el }) =>
     el(
@@ -43,7 +42,7 @@ export const app = App.define({ pages: [home, trail] })
 ```
 
 - Identity goes in path `params`, shareable controls in `search`. Decode both with Schema. Build links with `page.href`, `page.hrefSelf` or `app.href`, never by string concatenation. A search field declared as a list (`Schema.Array(Schema.String)`) reads every value of its name (`?label=a&label=b`), and links repeat the name for each value; any other field reads the first.
-- `ssr: true` with `dataSchema` renders a plain `load` on the server. Every field the schema encodes reaches the browser. A `query: ({ params }) => Route.query(MyQuery, params)` already has a public contract.
+- Use `load: read` for a client Effect, or `load: { run: read, success: Data, error: Failure }` with `ssr: true` for SSR. Put `key`, `tags`, `staleTime` and `freshness` inside `load`. For SSR, omit `error` only when the loader cannot fail except by redirecting. Every encoded field can reach the browser. `query: ({ params }) => Route.query(MyQuery, params)` uses its own contract automatically. `ssr: false` on a page or layout defers the matched branch to the browser.
 - Mark the heading that should take focus after a navigation with `data-router-focus` and `tabindex: -1`.
 - Use `App.layout({ path, pages, view })` with `ui.outlet()` for a shell that stays mounted.
 

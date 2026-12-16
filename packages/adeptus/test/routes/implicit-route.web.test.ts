@@ -62,12 +62,14 @@ it("hydrates independent server and client trees even when declarations are reor
     const trail = Route.define({
       params,
       ssr: true,
-      dataSchema: Schema.String,
-      load: ({ params }) =>
-        Effect.sync(() => {
-          loads++
-          return params.slug
-        }),
+      load: {
+        success: Schema.String,
+        run: ({ params }) =>
+          Effect.sync(() => {
+            loads++
+            return params.slug
+          }),
+      },
     })
     const root = { path: "/", route: home } as const
     const detail = { path: "/trails/:slug", layout, index: trail } as const

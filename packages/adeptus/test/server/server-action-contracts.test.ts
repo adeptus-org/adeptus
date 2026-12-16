@@ -257,8 +257,7 @@ it.effect("checks access before acquiring a fresh page service for each SSR requ
           ),
         ),
       ssr: true,
-      dataSchema: Schema.String,
-      load: () => Draft,
+      load: { success: Schema.String, run: () => Draft },
       actions: ({ action }) => ({ save: action({ ...form }) }),
     })
     const router = routerOf([{ path: "/:id", route: editor }])

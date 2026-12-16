@@ -15,12 +15,14 @@ const started = vi.fn()
 const interrupted = vi.fn()
 const slow = Route.define({
   id: "slow",
-  load: () =>
-    Effect.andThen(Effect.sync(started), Effect.as(Effect.never, "late")).pipe(
-      Effect.onInterrupt(() => Effect.sync(interrupted)),
-    ),
+  load: {
+    success: Schema.String,
+    run: () =>
+      Effect.andThen(Effect.sync(started), Effect.as(Effect.never, "late")).pipe(
+        Effect.onInterrupt(() => Effect.sync(interrupted)),
+      ),
+  },
   ssr: true,
-  dataSchema: Schema.String,
 })
 const text = (document: Document, value: string) => document.createTextNode(value)
 const app = WebRouter.define({

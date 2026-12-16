@@ -25,9 +25,8 @@ const save = FormAction.define({
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.flatMap(Notes, (service) => service.read(params.name)),
+  load: { success: Schema.String, run: ({ params }) => Effect.flatMap(Notes, (service) => service.read(params.name)) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { save },
   view: (page, { el }) => el("h1", {}, page.data),
 })

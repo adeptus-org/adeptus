@@ -1,9 +1,21 @@
 import { Predicate, Schema, type Layer } from "effect"
-import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Resources } from "../core/route/Route"
+import type { Actions, AnyRoute, DefinedRoute, ParamsOf, ParamsSchema, Redirect, Resources } from "../core/route/Route"
 import { descriptor } from "../core/route/Define"
 import type { RouteError } from "../core/route/BranchSpec"
 import type { Decoded, DecodedSearch } from "../core/route/Schemas"
-import type { ActionsOption, DataSource, Declared, ErasedSpec, LevelOptions, SourceKind } from "../core/route/Spec"
+import type {
+  ActionsOption,
+  ClientLoad,
+  ClientOnly,
+  DataSource,
+  Declared,
+  ErasedSpec,
+  LevelOptions,
+  LoadFailure,
+  RouteBehavior,
+  ServerOf,
+  SsrPolicy,
+} from "../core/route/Spec"
 import { pageForms, type ClientActions, type Definitions, type WithForms } from "../core/route/FormAction"
 import type { ParamsAt } from "../core/route/TreeTypes"
 import { screen, template } from "../renderer/template/Template"
@@ -62,11 +74,13 @@ type PageRouteOptions<
   GE,
   GR,
   P extends Layer.Any,
-  Kind extends SourceKind,
+  Policy extends SsrPolicy,
   F extends Definitions,
-> = DataSource<ParamsIn<Params>, SearchIn<Search>, Data, E, R, Kind> &
+  PublicError,
+> = DataSource<ParamsIn<Params>, SearchIn<Search>, Data, E, R, Policy, PublicError> &
+  Policy &
   Declared<{ provides: P }> &
-  LevelOptions<ParamsIn<Params>, SearchIn<Search>, Data, E, Res, GE, GR, P, Kind> &
+  LevelOptions<ParamsIn<Params>, SearchIn<Search>, Data, LoadFailure<E, PublicError>, Res, GE, GR, P> &
   PageActions<Params, Search, Data, Acts, F>
 /** A page without data: no load, no query, nothing that describes either. */
 type PageNoLoadOptions<
@@ -79,7 +93,7 @@ type PageNoLoadOptions<
   P extends Layer.Any,
   F extends Definitions,
 > = { readonly load?: never; readonly query?: never } & Declared<{ provides: P }> &
-  Omit<LevelOptions<ParamsIn<Params>, SearchIn<Search>, null, never, Res, GE, GR, P, undefined>, "ssr"> &
+  LevelOptions<ParamsIn<Params>, SearchIn<Search>, null, never, Res, GE, GR, P> &
   PageActions<Params, Search, null, Acts, F>
 
 type ScreenRoot = TemplateRoot<unknown, unknown>
@@ -193,8 +207,13 @@ type Entry<
   R extends DeclaredPage,
 > = Group extends true ? Layout<Path, R, Children> : R
 
-/** Page.define and App.layout share route, template and service inference. */
-export interface Declare<Group extends boolean> {
+/** Select the policy by overload even when the caller fixes the path/data
+ * generics. TypeScript does not infer later defaulted generics in that case. */
+export type Declare<Group extends boolean> = PageDeclarations<Group, ClientOnly> &
+  PageDeclarations<Group, ClientLoad> &
+  PageDeclarations<Group, SsrPolicy>
+
+interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
   // A page with no data first: a mistake in a page that loads is then told by the
   // overload of loads, the last one, which names what is wrong with its source.
   <
@@ -214,6 +233,7 @@ export interface Declare<Group extends boolean> {
     Failure extends ScreenRoot = never,
   >(
     options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F> &
+      Policy &
       PageOptions<
         Path,
         Params,
@@ -251,7 +271,8 @@ export interface Declare<Group extends boolean> {
       FieldsOf<Search>,
       GE,
       GR,
-      P
+      P,
+      ServerOf<Policy>
     > &
       DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> &
       WithForms<F>
@@ -268,15 +289,15 @@ export interface Declare<Group extends boolean> {
     GE = never,
     GR = never,
     P extends Layer.Any = never,
-    Kind extends SourceKind = undefined,
     Needs = never,
     ClientNeeds = never,
     const Children extends PageList = PageList,
     const F extends Definitions = {},
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
+    PublicError = Exclude<E, Redirect>,
   >(
-    options: PageRouteOptions<Params, Search, Data, E, R, Res, Acts, GE, GR, P, Kind, F> &
+    options: PageRouteOptions<Params, Search, Data, E, R, Res, Acts, GE, GR, P, Policy, F, PublicError> &
       PageOptions<
         Path,
         Params,
@@ -285,7 +306,7 @@ export interface Declare<Group extends boolean> {
           FieldsOf<Params>,
           Id<Group, Path>,
           Data,
-          E,
+          LoadFailure<E, PublicError>,
           R,
           Res,
           Acts & ClientActions<F>,
@@ -297,7 +318,7 @@ export interface Declare<Group extends boolean> {
         Needs,
         ClientNeeds
       > &
-      PageScreens<Params, Search, Data, RouteError<E, GE, P>, Loading, Failure> &
+      PageScreens<Params, Search, Data, RouteError<LoadFailure<E, PublicError>, GE, P>, Loading, Failure> &
       ChildrenOf<Group, Path, Params, Children>,
   ): Entry<
     Group,
@@ -307,7 +328,7 @@ export interface Declare<Group extends boolean> {
       FieldsOf<Params>,
       Id<Group, Path>,
       Data,
-      E,
+      LoadFailure<E, PublicError>,
       R,
       Res,
       Acts & ClientActions<F>,
@@ -315,7 +336,7 @@ export interface Declare<Group extends boolean> {
       GE,
       GR,
       P,
-      Kind extends true | "RouteQuery" ? true : false
+      ServerOf<Policy>
     > &
       DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> &
       WithForms<F>
@@ -333,16 +354,18 @@ function pageActions(actions: ErasedSpec["actions"] | Definitions) {
 
 function declare<Group extends boolean>(group: Group): Declare<Group>
 function declare(group: boolean): unknown {
-  return (options: {
-    readonly path: string
-    readonly pages?: PageList
-    readonly actions?: ErasedSpec["actions"] | Definitions
-    readonly params?: ParamFields
-    readonly search?: SearchFields
-    readonly view: PageDraw<AnyRoute, unknown, unknown> | Lazy<LazyDraw<unknown, unknown>>
-    readonly head?: (page: never) => DocumentHeadInput
-    readonly transitions?: Transitions
-  }) => {
+  return (
+    options: RouteBehavior & {
+      readonly path: string
+      readonly pages?: PageList
+      readonly actions?: ErasedSpec["actions"] | Definitions
+      readonly params?: ParamFields
+      readonly search?: SearchFields
+      readonly view: PageDraw<AnyRoute, unknown, unknown> | Lazy<LazyDraw<unknown, unknown>>
+      readonly head?: (page: never) => DocumentHeadInput
+      readonly transitions?: Transitions
+    },
+  ) => {
     // Each callback is installed exclusively on the descriptor whose types it declared.
     const {
       path,
@@ -353,15 +376,18 @@ function declare(group: boolean): unknown {
       head: metadata,
       transitions,
       pages,
-      ...optionsOfRoute
     } = options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown> &
-      PageScreens<ParamFields, SearchFields, unknown, unknown, ScreenRoot, ScreenRoot> & { readonly pages?: PageList }
+      PageScreens<ParamFields, SearchFields, unknown, unknown, ScreenRoot, ScreenRoot> &
+      SsrPolicy & { readonly pages?: PageList }
+    const { [pageForms]: forms, ...actions } = pageActions(options.actions)
     const declaration = {
-      ...optionsOfRoute,
-      ...pageActions(options.actions),
+      ...actions,
       id: group ? "layout:" + path : path,
       params: params && Schema.Struct(params),
       search: search && Schema.Struct(search),
+    }
+    const metadataOfPage = {
+      [pageForms]: forms,
       [pageSpec]: () => ({
         views: {
           ready: Predicate.isFunction(view)
@@ -375,7 +401,7 @@ function declare(group: boolean): unknown {
         transitions,
       }),
     }
-    const route = descriptor(declaration)
+    const route = descriptor(declaration, options, metadataOfPage)
     return group ? { path, layout: route, pages } : route
   }
 }

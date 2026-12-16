@@ -11,26 +11,28 @@ import { ABANDONED_LOAD_GRACE } from "../../src/core/loads/Loads"
 
 const make = () => {
   const seen = { started: 0, aborted: 0, finished: 0 }
-  const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
-  const other = Route.define({ id: "other", dataSchema: Schema.String, load: () => Effect.succeed("other") })
+  const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("home") } })
+  const other = Route.define({ id: "other", load: { success: Schema.String, run: () => Effect.succeed("other") } })
   const slow = Route.define({
     id: "slow",
-    dataSchema: Schema.String,
-    load: ({ signal }) =>
-      Effect.suspend(() => {
-        seen.started++
-        // Aborted while it still runs: a signal is aborted too once its load is over.
-        signal.addEventListener("abort", () => {
-          if (seen.finished === 0) seen.aborted++
-        })
-        return Effect.as(
-          Effect.andThen(
-            Effect.sleep("20 seconds"),
-            Effect.sync(() => seen.finished++),
-          ),
-          "slow",
-        )
-      }),
+    load: {
+      success: Schema.String,
+      run: ({ signal }) =>
+        Effect.suspend(() => {
+          seen.started++
+          // Aborted while it still runs: a signal is aborted too once its load is over.
+          signal.addEventListener("abort", () => {
+            if (seen.finished === 0) seen.aborted++
+          })
+          return Effect.as(
+            Effect.andThen(
+              Effect.sleep("20 seconds"),
+              Effect.sync(() => seen.finished++),
+            ),
+            "slow",
+          )
+        }),
+    },
   })
   const tree = Route.tree([
     { path: "/", route: home },

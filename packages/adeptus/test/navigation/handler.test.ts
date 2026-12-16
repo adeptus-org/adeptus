@@ -63,15 +63,17 @@ it.effect("stops the decision of a replaced navigation, and keeps its load going
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })
     const slow = Route.define({
       id: "slow",
-      key: () => "slow",
-      load: () =>
-        Effect.sync(() => loads++).pipe(
-          Effect.andThen(Deferred.succeed(started, undefined)),
-          Effect.andThen(Deferred.await(finish)),
-          Effect.as("slow"),
-          Effect.onInterrupt(() => Effect.sync(() => (loadInterrupted = true))),
-        ),
-      staleTime: "1 minute",
+      load: {
+        key: () => "slow",
+        staleTime: "1 minute",
+        run: () =>
+          Effect.sync(() => loads++).pipe(
+            Effect.andThen(Deferred.succeed(started, undefined)),
+            Effect.andThen(Deferred.await(finish)),
+            Effect.as("slow"),
+            Effect.onInterrupt(() => Effect.sync(() => (loadInterrupted = true))),
+          ),
+      },
     })
     const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
     const router = yield* Router.make({

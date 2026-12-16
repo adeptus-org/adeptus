@@ -1,4 +1,5 @@
 import { HashMap, Option } from "effect"
+import { expiryOf } from "../../core/cache/Coherence"
 import { queryNameOfKey, tagOf } from "../../core/query/Key"
 import { entryOf, noReads } from "./State"
 import type { State } from "./State"
@@ -22,43 +23,24 @@ export const visibleReads = (s: State, key: string, active: ReadonlySet<string>)
 
 /** A hydrated value can observe a family without disclosing the
  * private arguments of a child. Local loads replace this with exact edges. */
-export const familyDependents = (
-  s: State,
-  names: Iterable<string>,
-  active: ReadonlySet<string>,
-  includeTags: boolean,
-) => {
+export const familyDependents = (s: State, names: Iterable<string>, active: ReadonlySet<string>) => {
   if (HashMap.size(s.queryFamilies) === 0) return []
-  const changed = new Set(names)
   const families = new Set<string>()
-  for (const key of changed) {
+  for (const key of names) {
     const name = queryNameOfKey(key)
     if (Option.isSome(name)) families.add(name.value)
   }
   return [...s.queryFamilies]
-    .filter(
-      ([key, watched]) =>
-        observing(s, key, active) &&
-        watched.some((family) => families.has(family) || (includeTags && changed.has(tagOf(family)))),
-    )
+    .filter(([key, watched]) => observing(s, key, active) && watched.some((family) => families.has(family)))
     .map(([key]) => key)
 }
 
 /** Which values become unusable when these keys all receive new revisions.
  * The reverse index is local to this batch; cycles visit a key just once. */
-export const dependentsOf = (s: State, direct: Iterable<string>, active: ReadonlySet<string>) => {
-  const reverse = new Map<string, Array<string>>()
-  for (const [parent] of s.builtFrom) {
-    for (const child of visibleReads(s, parent, active).keys()) {
-      const parents = reverse.get(child)
-      if (parents) parents.push(parent)
-      else reverse.set(child, [parent])
-    }
-  }
-  const keys = new Set(direct)
-  for (const child of keys) {
-    for (const parent of reverse.get(child) ?? []) keys.add(parent)
-    for (const family of familyDependents(s, [child], active, false)) keys.add(family)
-  }
-  return keys
+export const dependentsOf = (s: State, names: ReadonlySet<string>, active: ReadonlySet<string>) => {
+  const exact = [...s.builtFrom].map(([parent]) => [parent, visibleReads(s, parent, active).keys()] as const)
+  const families = [...s.queryFamilies]
+    .filter(([parent]) => observing(s, parent, active))
+    .map(([parent, names]) => [parent, names.map(tagOf)] as const)
+  return expiryOf(names, s.entries, [...exact, ...families]).keys
 }

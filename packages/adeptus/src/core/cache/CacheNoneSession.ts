@@ -3,37 +3,18 @@ import { constFalse } from "effect/Function"
 import type { CacheSession, CacheShape, Landed } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
-import type { Freshness } from "./Freshness"
-import { queryNameOfKey, tagOf } from "../query/Key"
-import type { Lifetime, ReadOptions } from "./CacheContract"
-
-/** How many times a load made old in flight begins again before it settles for its answer. */
-const MAX_RELOADS = 3
+import { tagOf } from "../query/Key"
+import type { ReadOptions, VersionToken } from "./CacheContract"
+import { admission, expiryNames, expiryOf } from "./Coherence"
 
 /** How long what it knows of a key nobody retains is kept after it was last used. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
 
-/** The time an answer has left as it lands: what its response said, or its reader's
- * own time where it said nothing; usable for as long as nothing replaces it, unsaid. */
-const lifetimeOf = (said: Option.Option<Freshness>, staleMillis: number): Lifetime => {
-  const freshFor = Option.getOrElse(
-    Option.flatMapNullishOr(said, (said) => said.freshFor),
-    () => staleMillis,
-  )
-  return {
-    freshFor,
-    usableFor: Option.getOrNull(
-      Option.filter(
-        Option.map(said, (said) => freshFor + said.staleFor),
-        Number.isFinite,
-      ),
-    ),
-  }
-}
-
 /** What it knows of a key while somebody uses it: the contract its readers share, and
  * what its last answer answers to (its tags) and was built from. */
 interface Known {
+  readonly identity: symbol
+  readonly revision: VersionToken
   readonly owner: Option.Option<object>
   readonly tags: ReadonlyArray<string>
   readonly builtFrom: ReadonlyArray<string>
@@ -50,9 +31,14 @@ export const generation = (now: () => number, retained: (key: string) => boolean
   const ticks = MutableRef.make(0)
   const begun = new Map<string, { readonly tick: number; readonly producing: () => boolean }>()
   const expiredAt = new Map<string, number>()
+  // A revision marks validity, not retention. Unlike the short-lived ticks
+  // used by commit, it survives the last producer for the life of the key.
+  const version = (key: string) => known.get(key)?.revision ?? ""
 
   const knownOf = (key: string): Known =>
     Option.getOrElse(Option.fromUndefinedOr(known.get(key)), (): Known => ({
+      identity: Symbol(),
+      revision: "",
       owner: Option.none(),
       tags: [],
       builtFrom: [],
@@ -118,6 +104,18 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     names.some((name) => (expiredAt.get(name) ?? 0) > from)
 
   const session: CacheSession = {
+    checkpoint: (key, tags) =>
+      Effect.sync(() => {
+        // Forgetting an unretained key also retires every observation of it,
+        // even if its next registration has the same initial revision.
+        used(key, (was) => (tags.length ? { ...was, tags } : was))
+        const before = knownOf(key)
+        return (read) =>
+          Effect.sync(() => {
+            const entry = known.get(key)
+            return entry?.identity === before.identity && entry.revision === (read?.version ?? before.revision)
+          })
+      }),
     lookup: (key, options) => Effect.as(checkReader(key, options), Lookup.Network()),
     begin: (key, producing) =>
       Effect.sync(() => {
@@ -133,29 +131,23 @@ export const generation = (now: () => number, retained: (key: string) => boolean
         // A parent may already have sampled an input when its first load is invalidated.
         const inputs = landing.inputs ?? reads
         // Made old while it loaded: loaded again (a few times at most), not landed.
-        const again = madeOldSince([key, ...tags, ...inputs], landing.from) && landing.retries < MAX_RELOADS
-        return Option.map(
-          Option.liftPredicate(landing, () => !again),
-          (landing): Landed => {
-            const attempt = begun.get(key)
-            if (attempt !== undefined && attempt.tick === landing.from) begun.delete(key)
-            settled(key)
-            used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
-            return {
-              data: landing.data,
-              keep: false,
-              storable: Option.getOrElse(
-                Option.map(landing.said, (said) => said.keep),
-                () => true,
-              ),
-              version: "",
-              lifetime: lifetimeOf(landing.said, options.staleMillis),
-              at: now(),
-              builtFrom: reads,
-              inputs,
-            }
-          },
-        )
+        const obsolete = madeOldSince([...expiryNames(key, tags), ...inputs], landing.from)
+        return Option.map(admission(landing, options.staleMillis, obsolete), ({ storable, lifetime }): Landed => {
+          const attempt = begun.get(key)
+          if (attempt !== undefined && attempt.tick === landing.from) begun.delete(key)
+          settled(key)
+          used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
+          return {
+            data: landing.data,
+            keep: false,
+            storable,
+            version: version(key),
+            lifetime,
+            at: now(),
+            builtFrom: reads,
+            inputs,
+          }
+        })
       }),
     reading: (key, by) =>
       Effect.sync(() => {
@@ -168,66 +160,51 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       }),
   }
 
+  const targetsOf = (names: ReadonlyArray<string>) =>
+    expiryOf(
+      new Set(names),
+      known,
+      Array.from(known, ([key, entry]) => [key, [...entry.builtFrom, ...entry.families.map(tagOf)]] as const),
+    )
+  const dependentsOf = (names: ReadonlyArray<string>) => targetsOf(names).keys.sort()
+
   const expire = (names: ReadonlyArray<string>) => {
     forget(true)
-    const wanted = new Set(names)
-    const hits = new Set<string>()
-    const parents = new Map<string, Set<string>>()
-    for (const [key, was] of known) {
-      for (const hit of [key].filter(() => wanted.has(key) || was.tags.some((tag) => wanted.has(tag)))) hits.add(hit)
-      for (const input of [...was.builtFrom, ...was.families.map(tagOf)]) {
-        const subscribed = parents.get(input) ?? new Set<string>()
-        subscribed.add(key)
-        parents.set(input, subscribed)
-      }
-    }
-    const keys = new Set([...names, ...hits])
-    for (const key of keys) {
-      for (const input of [key, ...Option.toArray(Option.map(queryNameOfKey(key), tagOf))]) {
-        for (const parent of parents.get(input) ?? []) {
-          hits.add(parent)
-          keys.add(parent)
-        }
-      }
-    }
+    const batch = targetsOf(names)
+    const tick = MutableRef.incrementAndGet(ticks)
+    const revision = `${tick}.local`
+    for (const key of batch.keys.filter((key) => known.has(key))) used(key, (entry) => ({ ...entry, revision }))
     // Marked only while something loads: what began after it reads the change.
-    for (const name of Array.from(keys).filter(() => begun.size > 0))
-      expiredAt.set(name, MutableRef.incrementAndGet(ticks))
-    return { hits: [...hits], keys: [...keys] }
+    for (const name of Bool.match(begun.size > 0, { onTrue: () => batch.keys, onFalse: () => [] }))
+      expiredAt.set(name, tick)
+    return batch
   }
 
-  const hydrated: Pick<CacheShape, "adopt" | "revoke"> = {
-    // The screen can consume the shipped value once. Keep the metadata it will
-    // need for invalidation even though this cache does not adopt the value.
-    adopt: (key, _data, options) =>
-      Effect.sync(() => {
-        // A first screen's own shipment (no version asked) is what this key was built from.
-        for (const shipped of [key].filter(() => !options.ifVersion)) {
-          used(shipped, (was) => ({
-            ...was,
-            tags: options.tags ?? [],
-            builtFrom: options.builtFrom ?? [],
-            families: [],
-          }))
-        }
-        return false
+  /** Test and record the shipment's observations atomically, even though
+   * this session will not retain the shipped data. */
+  const observe = (key: string, expected: string | undefined, inputs: Pick<Known, "tags" | "builtFrom" | "families">) =>
+    Effect.sync(() =>
+      Bool.match(expected === undefined || expected === version(key), {
+        onTrue: () => {
+          used(key, (was) => ({ ...was, ...inputs }))
+          return true
+        },
+        onFalse: constFalse,
       }),
-    revoke: (key, version, observed = {}) =>
-      Effect.sync(() => {
-        // This cache's only version is "": any other was never one of its own.
-        return Bool.match(version === "", {
-          onTrue: () => {
-            used(key, (was) => ({
-              ...was,
-              tags: observed.tags ?? [],
-              builtFrom: observed.keys ?? [],
-              families: observed.queries ?? [],
-            }))
-            return true
-          },
-          onFalse: constFalse,
-        })
+    )
+
+  const hydrated: Pick<CacheShape, "adopt" | "revoke"> = {
+    adopt: (key, _data, options) =>
+      Effect.as(
+        observe(key, options.ifVersion, { tags: options.tags ?? [], builtFrom: options.builtFrom ?? [], families: [] }),
+        false,
+      ),
+    revoke: (key, expected, observed = {}) =>
+      observe(key, expected, {
+        tags: observed.tags ?? [],
+        builtFrom: observed.keys ?? [],
+        families: observed.queries ?? [],
       }),
   }
-  return { session, claim, forget, expire, ...hydrated }
+  return { session, claim, forget, expire, dependentsOf, version, ...hydrated }
 }

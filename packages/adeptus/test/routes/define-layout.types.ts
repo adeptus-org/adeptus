@@ -17,9 +17,8 @@ const member = Page.define({
   path: "/teams/:team/:member",
   params: { ...params, member: Schema.NumberFromString },
   search: { tab: Schema.String },
-  load: ({ params }) => Effect.map(Workspace, (name) => name + params.member),
+  load: { success: Schema.String, run: ({ params }) => Effect.map(Workspace, (name) => name + params.member) },
   ssr: true,
-  dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),
 })
 const team = App.layout({
@@ -27,9 +26,8 @@ const team = App.layout({
   params,
   search: { lang: Schema.String },
   provides: ({ params }) => Layer.succeed(Workspace, params.team),
-  load: ({ params }) => Effect.succeed(params.team),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.team) },
   ssr: true,
-  dataSchema: Schema.String,
   head: (page) => ({ title: page.data }),
   view: (page, ui) => {
     expectTypeOf(page.params.team).toEqualTypeOf<string>()
@@ -71,9 +69,8 @@ expectTypeOf<ReadServicesOfTree<typeof standalone.tree>>().toEqualTypeOf<Theme>(
 const themed = Page.define({
   path: "/themed",
   provides: Layer.succeed(Theme, "dark"),
-  load: () => Effect.map(Theme, (value) => value.toUpperCase()),
+  load: { success: Schema.String, run: () => Effect.map(Theme, (value) => value.toUpperCase()) },
   ssr: true,
-  dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),
 })
 const plain = App.define({ pages: [themed] })

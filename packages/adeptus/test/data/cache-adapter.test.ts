@@ -58,9 +58,7 @@ const storeOver = (storage: Shared): Effect.Effect<Store.StoreShape, never, Scop
 
 const counter = Route.define({
   id: "counter",
-  key: () => "counter",
-  dataSchema: Schema.Number,
-  load: () => Effect.succeed(1),
+  load: { key: () => "counter", success: Schema.Number, run: () => Effect.succeed(1) },
 })
 const url = new URL("https://app.test/")
 

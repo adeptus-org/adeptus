@@ -227,9 +227,7 @@ it.live(
       let value = 0
       const counter = Route.define({
         id: "counter",
-        key: () => "counter",
-        tags: () => [count],
-        load: () => Effect.sync(() => String(value)),
+        load: { key: () => "counter", tags: () => [count], run: () => Effect.sync(() => String(value)) },
         actions: ({ action }) => ({
           bump: action({ run: () => Effect.sync(() => ++value), invalidates: () => [count] }),
         }),

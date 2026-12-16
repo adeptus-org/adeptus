@@ -36,17 +36,18 @@ it.live("a refresh starts a new request when a prefetch for a rebound resource p
     })
     const shell = Route.define({
       id: "shell",
-      key: () => "shell",
-      load: () =>
-        Effect.gen(function* () {
-          if (state.lockLayout) yield* Deferred.await(finishLayout)
-          return "shell"
-        }),
+      load: {
+        key: () => "shell",
+        run: () =>
+          Effect.gen(function* () {
+            if (state.lockLayout) yield* Deferred.await(finishLayout)
+            return "shell"
+          }),
+      },
     })
     const page = Route.define({
       id: "p",
-      key: () => "p",
-      load: () => Effect.sync(() => state.id),
+      load: { key: () => "p", run: () => Effect.sync(() => state.id) },
       resources: ({ data }) => ({ detail: Route.query(detail, { id: data }) }),
       actions: ({ action }) => ({
         save: action({
@@ -216,20 +217,19 @@ it.live("a layout action refreshes only the sibling page whose current tag it na
     const state = { tag: antesTag, a: 0, b: 0, shell: 0, invalidated: antesTag }
     const a = Route.define({
       id: "a",
-      key: () => "a",
-      load: () => Effect.sync(() => ++state.a),
-      tags: () => [antesTag],
+      load: { key: () => "a", tags: () => [antesTag], run: () => Effect.sync(() => ++state.a) },
     })
     const b = Route.define({
       id: "b",
-      key: () => "b",
-      load: () => Effect.sync(() => ({ n: ++state.b, tag: state.tag })),
-      tags: ({ data }) => [data.tag],
+      load: {
+        key: () => "b",
+        tags: ({ data }) => [data.tag],
+        run: () => Effect.sync(() => ({ n: ++state.b, tag: state.tag })),
+      },
     })
     const shell = Route.define({
       id: "shell",
-      key: () => "shell",
-      load: () => Effect.sync(() => ++state.shell),
+      load: { key: () => "shell", run: () => Effect.sync(() => ++state.shell) },
       actions: ({ action }) => ({
         save: action({ run: () => Effect.void, invalidates: () => [state.invalidated] }),
       }),

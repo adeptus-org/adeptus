@@ -138,20 +138,23 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
             ],
             [
               "`load`",
-              "A plain Effect loader, given `params`, `search`, `url`, `signal`, `cache`, `respond` and `formData`.",
+              "Use `load: read` or `load: { run: read, ... }` for an Effect loader. Both receive `params`, `search`, `url`, `signal`, `cache`, `respond` and `formData`.",
             ],
             [
-              "`ssr` and `dataSchema`",
-              "Let the server run a `load` and ship its result: `ssr: true` with `dataSchema` (the public shape). Without them the branch loads in the browser.",
+              "`ssr`",
+              "Queries and pages without a loader render on the server by default. For an Effect loader, use `ssr: true` and `load.success`. Set `ssr: false` on a page or layout to defer the matched branch to the browser.",
             ],
-            ["`errorSchema`", "Hydrate a `load`'s declared failures from the server."],
             [
-              "`key`",
+              "`load.error`",
+              "For SSR, cover every typed failure of `load` except redirects. A `query` supplies its own success and error schemas.",
+            ],
+            [
+              "`load.key`",
               "A `load`'s cache key from `{ params, search, url }`. Default: the page ID, pathname and search string. See [cache keys](/docs/cache#cache-keys).",
             ],
-            ["`tags`", "`Query.tag` groups a `load`'s entry belongs to, from `{ params, search, data }`."],
+            ["`load.tags`", "`Query.tag` groups a `load`'s entry belongs to, from `{ params, search, data }`."],
             [
-              "`staleTime` and `freshness`",
+              "`load.staleTime` and `load.freshness`",
               "How long a `load`'s answer stays fresh (30 seconds by default), or `freshness: \"http\"` to follow the response's `Cache-Control`.",
             ],
             [
@@ -527,7 +530,7 @@ export const project = Page.define({
       {
         id: "enable-reuse",
         title: "Keep answers in memory",
-        body: "Every browser mount shares in-flight reads and keeps eligible answers in its own memory cache. Open **Notes**, wait for the note to appear, click **Edit**, and come back within 20 seconds. The fresh note appears without another fetch. Reloading the document starts a new cache. To share only in-flight reads, pass `cache: Cache.none` from `@adeptus/core/cache` to `start`.",
+        body: "Every browser mount shares in-flight reads and keeps eligible answers in its own memory cache. Open **Notes**, wait for the note to appear, click **Edit**, and come back within 20 seconds. The fresh note appears without another fetch. Reloading the document starts a new cache. To fetch again on later navigations, pass `cache: Cache.none` from `@adeptus/core/cache` to `start`.",
         file: "src/entry.client.ts",
         code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
@@ -552,7 +555,7 @@ whenStale: "wait",`,
       {
         id: "invalidate-an-entry",
         title: "Invalidate by argument, query or tag",
-        body: "After a mutation, tell Adeptus what went stale instead of wiping the whole cache. Inside an Effect with access to the store, yield `ProjectById.invalidate({ id })` for one record or `ProjectById.invalidateAll` for every project. Inside a route action, return the affected queries or `Query.tag` groups from `invalidates`: anything currently on screen refreshes immediately, and everything else expires for the next visit.",
+        body: "After a save, omit `invalidates` to refresh the visible screen and the queries it reads through `.get()`. During that refresh, two queries reading the same input share its result, even with `Cache.none`. If both handle the same typed failure, both see it. An explicit `Effect.retry` can fetch again, and invalidating the input retires the previous result.\n\nTo refresh a subset, name the queries or `Query.tag` groups that changed. Their dependents expire too. Visible entries reload now, others on the next visit. Returning `[]` skips additional invalidation. An optimistic change still refreshes its own key. Other routers sharing the store refresh only the affected entries they display.\n\nInside an Effect with access to the store, yield `ProjectById.invalidate({ id })` for one record or `ProjectById.invalidateAll` for every project.",
         file: "src/queries.ts · optional list query",
         code: `export const lists = Query.tag("project-lists")
 export const ProjectList = Query.define("projects/List", {
@@ -579,7 +582,10 @@ export const ProjectList = Query.define("projects/List", {
         table: {
           headers: ["Storage", "Lifetime & Scope"],
           rows: [
-            ["`Cache.none` (server default)", "Shares in-flight reads only. Later navigations fetch again."],
+            [
+              "`Cache.none` (server default)",
+              "Tracks revisions and dependencies without keeping values between reads. Later navigations fetch again.",
+            ],
             [
               "`Cache.memory` (browser default)",
               "Lives for one browser mount or a single SSR request, and lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })` sets that time). Memory stays bounded in a long session.",

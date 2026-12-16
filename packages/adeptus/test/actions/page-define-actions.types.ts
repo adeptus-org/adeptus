@@ -85,9 +85,11 @@ const bySsr = Page.define({
       run: ({ search }) => Effect.succeed(search.tab),
     }),
   }),
-  load: ({ params, search }) => Effect.succeed({ id: params.id, title: search.tab ?? "" }),
+  load: {
+    success: Schema.Struct({ id: Schema.String, title: Schema.String }),
+    run: ({ params, search }) => Effect.succeed({ id: params.id, title: search.tab ?? "" }),
+  },
   ssr: true,
-  dataSchema: Schema.Struct({ id: Schema.String, title: Schema.String }),
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
 
@@ -153,8 +155,7 @@ Page.define({
 // schema's, which is what a server-rendered page decodes.
 Page.define({
   path: "/c",
-  load: () => Effect.succeed({ r: [1] }),
-  dataSchema: Schema.Struct({ r: Schema.Array(Schema.Number) }),
+  load: { success: Schema.Struct({ r: Schema.Array(Schema.Number) }), run: () => Effect.succeed({ r: [1] }) },
   view: (page, ui) => {
     expectTypeOf(page.data).toEqualTypeOf<{ readonly r: ReadonlyArray<number> }>()
     return ui.el("p", {}, String(page.data.r.length))
@@ -163,19 +164,24 @@ Page.define({
 Page.define({
   path: "/c/:id",
   params: { id: Schema.String },
-  load: ({ params }) => Effect.succeed({ rows: [params.id] }),
+  load: {
+    success: Schema.Struct({ rows: Schema.Array(Schema.String) }),
+    run: ({ params }) => Effect.succeed({ rows: [params.id] }),
+  },
   ssr: true,
-  dataSchema: Schema.Struct({ rows: Schema.Array(Schema.String) }),
   view: (page, ui) => ui.el("p", {}, page.data.rows.join()),
 })
 Route.define({
   id: "c",
-  load: () => Effect.succeed({ r: [1] }),
-  dataSchema: Schema.Struct({ r: Schema.Array(Schema.Number) }),
+  load: { success: Schema.Struct({ r: Schema.Array(Schema.Number) }), run: () => Effect.succeed({ r: [1] }) },
 })
 const nums = Schema.Struct({ r: Schema.Array(Schema.Number) })
-// @ts-expect-error the schema must still encode what `load` gives
-Page.define({ path: "/c2", load: () => Effect.succeed({ r: ["1"] }), dataSchema: nums, view: (_, u) => u.el("p", {}) })
+Page.define({
+  path: "/c2",
+  // @ts-expect-error the schema must still encode what `load` gives
+  load: { success: nums, run: () => Effect.succeed({ r: ["1"] }) },
+  view: (_, u) => u.el("p", {}),
+})
 
 // A head may mix `name`, `property` and `http-equiv` meta tags.
 Page.define({

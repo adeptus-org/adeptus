@@ -19,8 +19,7 @@ describe("work run for a screen", () => {
         id: "list",
         search: Schema.Struct({ q: Schema.optional(Schema.String) }),
         // The same key whatever the query: the screen is updated in place.
-        key: () => "list",
-        load: () => Effect.succeed("list"),
+        load: { key: () => "list", run: () => Effect.succeed("list") },
       })
       const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
       const memory = yield* Navigation.makeMemory("https://app.test/list")
