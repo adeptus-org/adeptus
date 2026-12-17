@@ -27,7 +27,7 @@ it.effect("a write waiting on its version keeps the schema a read installed mean
         get: (name) =>
           backing.get(name).pipe(
             Effect.tap(() => {
-              if (!armed || name !== "adeptus-v2:0::version:counter") return Effect.void
+              if (!armed || name !== "adeptus-v3:0::version:counter") return Effect.void
               armed = false
               return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
             }),

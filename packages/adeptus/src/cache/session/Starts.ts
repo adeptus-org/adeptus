@@ -55,7 +55,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const version = start?.version
       const evidence = {
         version,
-        condition: { _tag: "Prepared" as const, version, epochs, tick },
+        condition: { _tag: "Prepared" as const, version, epochs, names, localNames: names, tick },
       }
       if (!seen || !start) return { ...evidence, madeOld: true }
 

@@ -1,5 +1,5 @@
 import { Match, Option } from "effect"
-import { queryNameOfKey, tagOf } from "../query/Key"
+import { queryNameOfKey, queryNameOfTag, tagOf } from "../query/Key"
 import { levelsOf } from "../query/Tag"
 import { spent, type Lifetime, type ReadOptions } from "./CacheContract"
 import type { Landed, Landing } from "./CachePort"
@@ -45,8 +45,67 @@ export const admission = (
     Match.orElse(() => Option.some({ storable: true, lifetime: lifetimeOf(said, staleMillis) })),
   )
 
-/** A key, each prefix up to a #, and its tags all name the same read. */
-export const expiryNames = (key: string, tags: Iterable<string>) => new Set([...levelsOf(key), ...tags])
+/** Even a first write has a family expiry stamp, before any member or
+ * reverse edge exists. Sibling writes advance a different marker. */
+export const expiryNames = (key: string, tags: Iterable<string>) => {
+  const names = new Set([...levelsOf(key), ...tags])
+  const family = queryNameOfKey(key)
+  if (Option.isSome(family)) names.add(tagOf(family.value))
+  return names
+}
+
+/** A member change reaches exact readers and observers of its family.
+ * Only explicit family expiry targets every member. */
+export const inputNames = (key: string) =>
+  Option.match(queryNameOfKey(key), { onNone: () => [key], onSome: (family) => [key, tagOf(family)] })
+
+/** Both a member change and an explicit family expiry reach family observers. */
+export const affectedFamily = (name: string) =>
+  inputNames(name)[1] ?? (Option.isSome(queryNameOfTag(name)) ? name : undefined)
+
+/** Expand metadata roots through exact inputs and every observed family.
+ * Build the member index only if a family is reachable during this sweep. */
+export const retainEvidence = (
+  roots: Set<string>,
+  keys: Iterable<string>,
+  inputs: (key: string) => Iterable<string>,
+) => {
+  let members: Map<string, string[]> | undefined
+  for (const key of roots) {
+    for (const input of inputs(key)) roots.add(input)
+    if (Option.isNone(queryNameOfTag(key))) continue
+    if (!members) {
+      members = new Map()
+      for (const member of keys) {
+        const group = inputNames(member)[1]
+        if (group === undefined) continue
+        const list = members.get(group) ?? []
+        list.push(member)
+        members.set(group, list)
+      }
+    }
+    for (const member of members.get(key) ?? []) roots.add(member)
+  }
+}
+
+/** Replacing a key must not retire a value used to build its replacement.
+ * Follow the same exact and family edges that collection preserves. */
+export const closesCycle = (
+  target: string,
+  reads: Iterable<string>,
+  keys: Iterable<string>,
+  inputs: (key: string) => Iterable<string>,
+) => {
+  const dependencies = new Set(reads)
+  retainEvidence(dependencies, keys, inputs)
+  // A first publication has no member row yet, but it changes its family.
+  return inputNames(target).some((name) => dependencies.has(name))
+}
+
+/** Local ticks distinguish a change to a member from invalidateAll.
+ * Prefix both kinds so even an arbitrary application key stays disjoint. */
+export const directTick = (name: string) => "key:" + name
+export const familyTick = (query: string) => "family:" + query
 
 type Entries = Iterable<readonly [string, { readonly tags: Iterable<string> }]>
 
@@ -54,11 +113,7 @@ type Entries = Iterable<readonly [string, { readonly tags: Iterable<string> }]>
  * identifies the family that invalidateAll targets. */
 export const matchingKeys = (names: ReadonlySet<string>, entries: Entries) =>
   [...entries]
-    .filter(
-      ([key, entry]) =>
-        [...expiryNames(key, entry.tags)].some((name) => names.has(name)) ||
-        Option.exists(queryNameOfKey(key), (family) => names.has(tagOf(family))),
-    )
+    .filter(([key, entry]) => [...expiryNames(key, entry.tags)].some((name) => names.has(name)))
     .map(([key]) => key)
 
 /** Return direct matches to the caller; publish the full closure to readers.
@@ -81,8 +136,7 @@ export const expiryOf = (
   // The growing set is the work queue and the visited set, including cycles.
   const affected = new Set([...names, ...hits])
   for (const key of affected) {
-    const family = Option.map(queryNameOfKey(key), tagOf)
-    for (const input of [key, ...Option.toArray(family)]) {
+    for (const input of inputNames(key)) {
       for (const parent of parents.get(input) ?? []) affected.add(parent)
     }
   }

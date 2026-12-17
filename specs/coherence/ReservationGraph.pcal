@@ -1,0 +1,59 @@
+------------------------- MODULE ReservationGraph -------------------------
+(* Reservation at revision zero. A family observer watches all items. An
+   exact reader watches item B. A third page reads Input built from Source.
+   The oracle uses the event, independently of the algorithm's graph. *)
+EXTENDS Naturals
+CONSTANT Fault
+Family == {"A", "B", "all"}
+
+(* --algorithm Dependencies
+variables phase = "pending", policy \in {"stored", "once"},
+          target \in {"family", "B", "page"}, event = "none",
+          changes = {}, accepted = FALSE;
+
+define
+  Lost == (phase = "pending" /\ Fault = "tagOnly") \/
+          (phase = "published" /\ Fault = "dropEdge" /\ policy = "stored")
+  Roots(e) ==
+    LET family == IF e = "all" \/ (e \in Family /\ ~Lost) THEN {"family"} ELSE {}
+        exact == IF e = "all" \/ (Fault = "broadcast" /\ e = "A") THEN {"B"} ELSE {}
+        input == IF e \in {"replace", "revoke"} /\ ~(Fault = "directOnly" /\ policy = "once")
+                 THEN {"input"} ELSE {}
+    IN {e} \cup family \cup exact \cup input
+end define;
+
+process Writer = "writer"
+begin
+  Change: while TRUE do
+    await event = "none" /\ phase # "done";
+    with e \in Family \cup {"other", "input", "replace", "revoke"} do
+      event := e;
+      changes := IF "input" \in Roots(e) THEN Roots(e) \cup {"page"} ELSE Roots(e);
+    end with;
+  end while;
+end process;
+
+process Consumer = "consumer"
+begin
+  Decide: while TRUE do
+    await phase = "pending";
+    accepted := (target \notin changes);
+    if accepted then
+      phase := "published";
+      Read: accepted := (target \notin changes);
+      phase := "done";
+    else
+      phase := "done";
+    end if;
+  end while;
+end process;
+end algorithm *)
+
+Affected == (target = "family" /\ event \in Family) \/
+            (target = "B" /\ event \in {"B", "all"}) \/
+            (target = "page" /\ event \in {"input", "replace", "revoke"})
+PendingFamily == target = "family" /\ phase = "pending" /\ event \in Family => target \in changes
+PublishedFamily == target = "family" /\ phase = "done" /\ Affected => ~accepted
+TransitiveInputs == target = "page" /\ phase = "done" /\ Affected => ~accepted
+IndependentKeys == phase = "done" /\ ~Affected => accepted
+=========================================================================

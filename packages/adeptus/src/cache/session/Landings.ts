@@ -92,7 +92,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     // A private response can revoke only the revision it observed.
     const forThisReadOnly = Effect.gen(function* () {
       const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
-      const revokedResult = yield* Effect.result(revoked(name, reads, [], tags, elsewhere.condition))
+      const revokedResult = yield* Effect.result(revoked(name, reads, tags, elsewhere.condition))
       if (Result.isFailure(revokedResult)) return Option.some(unkept())
       const revision = revokedResult.success
       if (Option.isNone(revision)) return yield* conflict

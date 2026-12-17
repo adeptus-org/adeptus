@@ -39,7 +39,7 @@ const gated = Effect.fnUntraced(function* (target: string) {
 for (const operation of ["set", "revoke"]) {
   it.effect(`a ${operation} and all retired projections become visible together`, () =>
     Effect.gen(function* () {
-      const { cache, arm, paused, resume } = yield* gated("adeptus-v2:0::version:summary")
+      const { cache, arm, paused, resume } = yield* gated("adeptus-v3:0::version:summary")
       yield* cache.adopt(key.name, "old", options)
       yield* cache.adopt("summary", "old summary", { ...options, builtFrom: [key.name] })
       yield* cache.adopt("page", "old page", { ...options, builtFrom: ["summary"] })
@@ -71,7 +71,7 @@ for (const operation of ["set", "revoke"]) {
 
 it.effect("an unrelated key can publish while a single-key storage write waits", () =>
   Effect.gen(function* () {
-    const { cache, arm, paused, resume } = yield* gated("adeptus-v2:0::version:item")
+    const { cache, arm, paused, resume } = yield* gated("adeptus-v3:0::version:item")
     yield* arm
     const first = yield* Effect.forkChild(cache.adopt(key.name, "one", options))
     yield* paused
@@ -124,7 +124,7 @@ it.effect("expiry during a suspended update codec wins without replaying the cal
 
 it.effect("a queued expiry goes before later independent writers", () =>
   Effect.gen(function* () {
-    const { cache, arm, paused, resume, writes } = yield* gated("adeptus-v2:0::version:item")
+    const { cache, arm, paused, resume, writes } = yield* gated("adeptus-v3:0::version:item")
     yield* arm
     const first = yield* Effect.forkChild(cache.adopt(key.name, "one", options))
     yield* paused
@@ -137,15 +137,15 @@ it.effect("a queued expiry goes before later independent writers", () =>
     yield* Fiber.join(expiry)
     yield* Effect.forEach(later, Fiber.join)
     const log = yield* writes
-    const batch = log.indexOf("adeptus-v2:0::expiry:catalog")
-    expect(batch).toBeGreaterThan(log.indexOf("adeptus-v2:0::version:item"))
-    for (const name of ["a", "b", "c"]) expect(log.indexOf("adeptus-v2:0::version:" + name)).toBeGreaterThan(batch)
+    const batch = log.indexOf("adeptus-v3:0::expiry:catalog")
+    expect(batch).toBeGreaterThan(log.indexOf("adeptus-v3:0::version:item"))
+    for (const name of ["a", "b", "c"]) expect(log.indexOf("adeptus-v3:0::version:" + name)).toBeGreaterThan(batch)
   }).pipe(storage),
 )
 
 it.effect("interrupting a queued expiry reopens admission to independent writers", () =>
   Effect.gen(function* () {
-    const { cache, arm, paused, resume, writes } = yield* gated("adeptus-v2:0::version:item")
+    const { cache, arm, paused, resume, writes } = yield* gated("adeptus-v3:0::version:item")
     yield* arm
     const first = yield* Effect.forkChild(cache.adopt(key.name, "one", options))
     yield* paused
@@ -158,7 +158,7 @@ it.effect("interrupting a queued expiry reopens admission to independent writers
     yield* Fiber.join(second)
     yield* cache.expire(["other"])
     expect(Option.getOrUndefined(visible)?.data).toBe("two")
-    expect(yield* writes).not.toContain("adeptus-v2:0::expiry:canceled")
+    expect(yield* writes).not.toContain("adeptus-v3:0::expiry:canceled")
     expect(Option.isNone(cache.peek("other"))).toBe(true)
   }).pipe(storage),
 )
@@ -217,8 +217,8 @@ it.effect(
       const adapter = KeyValueStore.KeyValueStore.of({
         ...kv,
         set: (name, value) => {
-          const batch = name.startsWith("adeptus-v2:0::expiry:")
-          if (!batch && !name.startsWith("adeptus-v2:0::version:")) return kv.set(name, value)
+          const batch = name.startsWith("adeptus-v3:0::expiry:")
+          if (!batch && !name.startsWith("adeptus-v3:0::version:")) return kv.set(name, value)
           const field = batch ? "batches" : "writes"
           return Effect.acquireUseRelease(
             Ref.update(active, (s) => ({

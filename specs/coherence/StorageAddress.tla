@@ -10,7 +10,7 @@ Identities == {<<"adeptus">>, <<"adeptus.a">>, <<"adeptus.a", "b">>}
 Names == {<<"">>, <<"lesson">>, <<"catalog">>, <<"b", "lesson">>,
           <<"version", "lesson">>, <<"evidence", "lesson">>,
           <<"expiry", "catalog">>, <<"expiries">>, <<"value", "lesson">>}
-Records == [partition : Identities, kind : {"value","version","evidence","expiry"}, name : Names]
+Records == [partition : Identities, kind : {"value","version","evidence","expiry","family","graph"}, name : Names]
            \cup [partition : Identities, kind : {"expiries"}, name : {<<>>}]
 Legacy(r) == r.partition \o (IF r.kind = "value" THEN <<>> ELSE <<r.kind>>) \o r.name
 Address(r) ==

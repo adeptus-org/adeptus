@@ -1,5 +1,6 @@
-import { Boolean as Bool, Effect, HashMap, Layer, Ref, Schedule, Scope } from "effect"
+import { Boolean as Bool, Effect, HashMap, Layer, Ref, Result, Schedule, Scope } from "effect"
 import { DataKey } from "../../core/Ids"
+import { retainEvidence } from "../../core/cache/Coherence"
 import { emptyEntry } from "./State"
 import { observing, retainedInputs, visibleReads } from "./Dependencies"
 import { SessionEntries } from "./Entries"
@@ -7,7 +8,7 @@ import { SessionInputs } from "./Inputs"
 
 // What one session forgets: every idle period, the entries nothing reads, loads, uses,
 // shows or was built from lately, and the touches no read in flight can need. Over a
-// private memory generation a reservation pins a revision independently of the bytes.
+// private memory generation a reservation pins its evidence independently of the bytes.
 
 /** How long an entry nothing uses stays, unless the cache says otherwise. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
@@ -36,27 +37,28 @@ const start = /*#__PURE__*/ Effect.gen(function* () {
 
     const kept = yield* Ref.updateAndGet(state, (s) => {
       const active = retainedInputs(s, retained)
-      const live = new Set([...s.entries].filter(([key]) => stays(key, active)).map(([key]) => key))
-      for (const key of live) {
-        for (const dep of visibleReads(s, key, active).keys()) live.add(dep)
+      const live = new Set<string>()
+      const pinned = new Set<string>()
+      for (const [key, entry] of s.entries) {
+        if (stays(key, active)) live.add(key)
+        if (entry.reservations) pinned.add(key)
       }
-      const pinned = HashMap.filter(s.entries, (entry) => !!entry.reservations)
-      let entries = HashMap.filter(s.entries, (_, key) => live.has(key))
-      for (const [key, entry] of pinned) {
-        if (!live.has(key))
-          entries = HashMap.set(entries, key, {
-            ...emptyEntry,
-            revision: entry.revision,
-            reservations: entry.reservations,
-          })
-      }
-      const observed = (_: unknown, key: string) => live.has(key) && observing(s, key, active)
+      const inputs = (key: string) => visibleReads(s, key, active).keys()
+      for (const key of live) for (const dep of inputs(key)) live.add(dep)
+      const evidence = new Set([...pinned, ...live])
+      retainEvidence(evidence, HashMap.keys(s.entries), inputs)
+      const entries = HashMap.filterMap(s.entries, (entry, key) => {
+        if (live.has(key)) return Result.succeed(entry)
+        if (!evidence.has(key)) return Result.failVoid
+        const { revision, reservations, tags } = entry
+        return Result.succeed({ ...emptyEntry, revision, reservations, tags })
+      })
+      const observed = (_: unknown, key: string) => HashMap.has(entries, key) && observing(s, key, active)
       return {
         ...s,
         entries,
-        queryFamilies: HashMap.filter(s.queryFamilies, observed),
         builtFrom: HashMap.filter(s.builtFrom, observed),
-        touched: Bool.match(canForgetTouches && !HashMap.size(pinned), {
+        touched: Bool.match(canForgetTouches && !pinned.size, {
           onTrue: () => HashMap.filter(s.touched, (touchedAt) => touchedAt > watermark),
           onFalse: () => s.touched,
         }),

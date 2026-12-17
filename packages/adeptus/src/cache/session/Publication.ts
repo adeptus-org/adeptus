@@ -1,10 +1,10 @@
 import { Array as Arr, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
-import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
+import { dependentsOf, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
 import { SessionEntries } from "./Entries"
 import { SessionInputs } from "./Inputs"
-import { expiryNames, matchingKeys } from "../../core/cache/Coherence"
+import { closesCycle, expiryNames, inputNames, matchingKeys } from "../../core/cache/Coherence"
 import { SessionStarts } from "./Starts"
 import { SessionStorage } from "./Durable"
 import {
@@ -28,6 +28,9 @@ export type Condition =
       readonly _tag: "Prepared"
       readonly version: string | undefined
       readonly epochs: Held["epochs"]
+      readonly names: ReadonlySet<string>
+      readonly localNames: Iterable<string>
+      readonly queries?: ReadonlyArray<string>
       readonly tick: number
       readonly active?: () => boolean
     }
@@ -39,11 +42,11 @@ type Transition = (state: State) => State
 const retire = (s: State, wanted: ReadonlySet<string>, keys: ReadonlyArray<string>, cause: Cause) => {
   const affected = new Set(keys)
   const hits = matchingKeys(wanted, s.entries).filter((key) => affected.has(key))
-  const next = cause === "explicit" ? touching(s, [...wanted, ...hits]) : s
+  const direct = cause === "explicit" ? touching(s, [...wanted, ...hits]) : s
+  const next = touching(direct, affected, true)
   const forgotten = {
     ...next,
     builtFrom: HashMap.removeMany(s.builtFrom, affected),
-    queryFamilies: HashMap.removeMany(s.queryFamilies, affected),
   }
   return [
     hits,
@@ -91,10 +94,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const expireLocked = Effect.fn("Store.expire")(function* (
     names: ReadonlyArray<string>,
     cause: Cause,
-    install: Transition = (s) => s,
+    install?: Transition,
   ) {
     const wanted = new Set(names)
-    const current = install(yield* Ref.get(state))
+    const apply = install ?? ((s: State) => s)
+    const current = apply(yield* Ref.get(state))
+    // A local traversal serves the session and its observers. Only explicit
+    // roots may seed a shared mutation. The atomic graph owns the rest.
+    const indirect = (key: string) => durable.atomic && (install !== undefined || !wanted.has(key))
     const active = retainedInputs(current, retained)
     const pending = new Set([...wanted, ...matchingKeys(wanted, current.entries)])
     const affected: Array<readonly [string, Effect.Success<ReturnType<typeof durable.nextVersion>>]> = []
@@ -109,7 +116,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     // Validate ownership before following any outgoing edge. A stale path
     // never contributes a vertex to the work queue of a current branch.
     for (const name of pending) {
-      const revision = yield* durable.nextVersion(name)
+      const revision = yield* durable.nextVersion(name, indirect(name))
       const entry = entryOf(current, name)
       const owner = entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version
       if (
@@ -119,23 +126,29 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       )
         continue
       affected.push([name, revision] as const)
-      for (const [parent, expected] of parents.get(name) ?? []) {
-        if (expected === revision.previous || entryOf(current, parent).onceVersion !== undefined) pending.add(parent)
+      for (const input of inputNames(name)) {
+        for (const [parent, expected] of parents.get(input) ?? []) {
+          if (input !== name || expected === revision.previous || entryOf(current, parent).onceVersion !== undefined)
+            pending.add(parent)
+        }
       }
-      for (const key of familyDependents(current, [name], active)) pending.add(key)
     }
     const keys = affected.map(([name]) => name)
     yield* durable.advanceEpochs(
-      cause === "explicit" ? wanted : affected.map(([name]) => name).filter((name) => wanted.has(name)),
+      cause === "explicit"
+        ? wanted
+        : affected.map(([name]) => name).filter((name) => wanted.has(name) && !indirect(name)),
     )
     for (const [name, { previous, token }] of affected) {
-      yield* durable.setVersion(name, token)
+      if (!indirect(name)) {
+        yield* durable.setVersion(name, token)
+        yield* durable.unstore(name)
+      }
       if (cause === "dependency") yield* durable.afterCommit(retireProjection(name, previous, token))
-      yield* durable.unstore(name)
     }
     return Effect.gen(function* () {
       const hit = yield* Ref.modify(state, (s) => {
-        const [hits, next] = retire(install(s), wanted, keys, cause)
+        const [hits, next] = retire(apply(s), wanted, keys, cause)
         if (!retention.forgetsStored) return [hits, next] as const
         const stamped = affected.reduce(
           (acc, [key, { token }]) => withEntry(acc, key, (entry) => ({ ...entry, revision: token })),
@@ -158,8 +171,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         Effect.gen(function* () {
           const s = yield* Ref.get(state)
           if (
-            HashMap.size(s.queryFamilies) ||
-            HashMap.some(s.builtFrom, (reads) => reads.has(name)) ||
+            inputNames(name).some((input) => HashMap.some(s.builtFrom, (reads) => reads.has(input))) ||
             (replacement && HashMap.some(s.entries, (entry) => entry.tags.has(name)))
           )
             return Option.none<A>()
@@ -179,21 +191,29 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   ) {
     const current = yield* Ref.get(state)
     const active = retainedInputs(current, retained)
-    const obsolete = familyDependents(current, [name], active)
+    const obsolete: string[] = []
+    const inputs = inputNames(name)
     for (const [key] of current.builtFrom) {
-      const expected = visibleReads(current, key, active).get(name)
-      // Private answers subscribe to a name for the lifetime of a binding.
-      // Only reusable projections depend on an exact productive revision.
+      const reads = visibleReads(current, key, active)
       if (
         key !== name &&
-        expected !== undefined &&
-        (expected === previous || entryOf(current, key).onceVersion !== undefined)
+        inputs.some(
+          (input) =>
+            reads.has(input) &&
+            (input !== name || reads.get(input) === previous || entryOf(current, key).onceVersion !== undefined),
+        )
       )
         obsolete.push(key)
     }
     if (replacement) {
       for (const [key, entry] of current.entries) {
-        if (key !== name && entry.tags.has(name) && (entry.onceVersion !== undefined || Option.isSome(entry.held)))
+        // A private revision can still carry a tag after its payload leaves memory.
+        if (key === name || !entry.tags.has(name)) continue
+        if (
+          entry.onceVersion !== undefined ||
+          Option.isSome(entry.held) ||
+          (retention.forgetsStored && entry.revision !== undefined)
+        )
           obsolete.push(key)
       }
     }
@@ -207,7 +227,6 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     name: string,
     change: {
       readonly reads: ReadonlyMap<string, string>
-      readonly families: ReadonlyArray<string>
       readonly tags: ReadonlySet<string>
       readonly replace?: boolean
       readonly condition?: Condition | undefined
@@ -217,27 +236,42 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       ) => Effect.Effect<readonly [A, (entry: Entry) => Entry]>
     },
   ) => {
-    const { reads, families, tags, condition, replace = false } = change
+    const { reads, tags, condition, replace = false } = change
+    if (reads.size && !retention.forgetsStored && inputNames(name).some((key) => reads.has(key)))
+      return Effect.succeed(Option.none<A>())
     const active = condition?._tag === "Prepared" && condition.active ? condition.active : isOpen
-    const names = expiryNames(name, tags)
+    // Validate the proof itself. The final value may declare only additional tags.
+    const names = condition?._tag === "Prepared" ? condition.names : expiryNames(name, tags)
     const valid = condition
       ? Match.valueTags(condition, {
           Held: ({ held }) => validBase(name, held),
           Prepared: (proof) =>
             Effect.gen(function* () {
-              if (proof.version === undefined || touchedSince(yield* Ref.get(state), names, proof.tick)) return false
-              return yield* durable.checked(name, { version: proof.version, epochs: proof.epochs }, tags, reads)
+              const current = yield* Ref.get(state)
+              if (proof.version === undefined || touchedSince(current, proof.localNames, proof.tick, proof.queries))
+                return false
+              return yield* durable.checked(name, { version: proof.version, epochs: proof.epochs }, names, reads)
             }),
         })
       : Effect.succeed(true)
     return publishing(
       name,
-      !!(reads.size || families.length || tags.size),
+      !!(reads.size || tags.size),
       replace,
       durable.transact(
         Effect.gen(function* () {
           const observed = condition?._tag === "Prepared" ? condition.epochs : yield* durable.epochsOf(names)
           const revision = yield* durable.nextVersion(name)
+          if (reads.size && retention.forgetsStored) {
+            const s = yield* Ref.get(state)
+            const activeInputs = retainedInputs(s, retained)
+            if (
+              closesCycle(name, reads.keys(), HashMap.keys(s.entries), (key) =>
+                visibleReads(s, key, activeInputs).keys(),
+              )
+            )
+              return Option.none<A>()
+          }
           if (!condition && durable.atomic && reads.size && !(yield* durable.storedReadsCurrent(reads)))
             return Option.none<A>()
           if (!(yield* valid) || !active()) return Option.none<A>()
@@ -250,7 +284,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             const [result, update] = yield* change.persist(revision, stamps)
             yield* publish(name, revision.previous, replace, (s) =>
               touching(
-                withEntry(withReads(s, name, reads, families), name, (entry) => ({
+                withEntry(withReads(s, name, reads), name, (entry) => ({
                   ...update(entry),
                   revision: revision.token,
                 })),
@@ -270,13 +304,16 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
   }
 
-  const expireBatch = (names: ReadonlyArray<string>, cause: Cause) =>
-    Effect.uninterruptibleMask((restore) => {
-      const prepare = Effect.map(expireLocked(names, cause), Effect.asSome)
-      return Effect.flatten(
-        durable.transact(durable.atomic ? restore(prepare) : prepare, () => Effect.succeedNone, true, isOpen),
-      )
-    })
+  // Keep the graph walk and retries interruptible. The transaction owns
+  // both the durable commit and the local transition that reports its hits.
+  const expireBatch = Effect.fnUntraced(function* (names: ReadonlyArray<string>, cause: Cause) {
+    const result = yield* Ref.make(Option.none<ReadonlyArray<string>>())
+    const prepare = Effect.flatMap(expireLocked(names, cause), (apply) =>
+      durable.afterCommit(Effect.flatMap(apply, (hits) => Ref.set(result, Option.some(hits)))),
+    )
+    yield* durable.atomic ? durable.transact(prepare, () => undefined, true, isOpen) : Effect.uninterruptible(prepare)
+    return yield* Ref.get(result)
+  })
   const expire = (names: ReadonlyArray<string>) => batch(expireBatch(names, "explicit"))
   const dependOn = (name: string, reads: ReadonlyMap<string, string>) =>
     batch(

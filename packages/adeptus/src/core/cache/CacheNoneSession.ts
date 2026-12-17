@@ -1,11 +1,20 @@
 import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
-import { singleUse, immediate } from "./Reservation"
-import type { CacheSession, CacheShape, Reservation, Landed } from "./CachePort"
+import { singleUse, immediate, observations } from "./Reservation"
+import type { CacheSession, CacheShape, Reservation, Landed, Observations } from "./CachePort"
 import { cacheOwner, contractMismatch } from "./CacheKey"
 import { Lookup } from "./CacheLookup"
-import { tagOf } from "../query/Key"
 import { queryTags, type ReadOptions, type VersionToken } from "./CacheContract"
-import { admission, expiryNames, expiryOf, landingTags } from "./Coherence"
+import { queryNameOfKey } from "../query/Key"
+import {
+  admission,
+  directTick,
+  familyTick,
+  expiryNames,
+  expiryOf,
+  closesCycle,
+  landingTags,
+  retainEvidence,
+} from "./Coherence"
 
 /** How long what it knows of a key nobody retains is kept after it was last used. */
 export const IDLE_MILLIS = 5 * 60 * 1_000
@@ -17,7 +26,6 @@ interface Known {
   readonly owner: Option.Option<object>
   readonly tags: ReadonlyArray<string>
   readonly builtFrom: ReadonlyArray<string>
-  readonly families: ReadonlyArray<string>
   readonly usedAt: number
 }
 
@@ -40,7 +48,6 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       owner: Option.none(),
       tags: [],
       builtFrom: [],
-      families: [],
       usedAt: now(),
     }))
   const used = (key: string, change: (was: Known) => Known) =>
@@ -64,9 +71,9 @@ export const generation = (now: () => number, retained: (key: string) => boolean
         )
         .map(([key]) => key),
     )
-    for (const key of live) {
-      for (const input of known.get(key)?.builtFrom ?? []) live.add(input)
-    }
+    // A family may have readers without ever having had a value.
+    for (const key of readers.keys()) live.add(key)
+    retainEvidence(live, known.keys(), (key) => known.get(key)?.builtFrom ?? [])
     Array.from(known.keys())
       .filter((key) => !live.has(key))
       .forEach((key) => known.delete(key))
@@ -96,7 +103,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
 
   /** Whether one of the names was made old after the load that began at `from`. */
   const madeOldSince = (names: ReadonlyArray<string>, from: number) =>
-    names.some((name) => (expiredAt.get(name) ?? 0) > from)
+    names.some((name) => (expiredAt.get(directTick(name)) ?? 0) > from)
 
   const session: CacheSession = {
     isCurrent: (key, expected) => version(key) === expected,
@@ -130,7 +137,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
         // Made old while it loaded: loaded again (a few times at most), not landed.
         const obsolete = madeOldSince([...expiryNames(key, tags), ...inputs], landing.from)
         return Option.map(admission(landing, options.staleMillis, obsolete), ({ storable, lifetime }): Landed => {
-          used(key, (was) => ({ ...was, tags, builtFrom: inputs, families: [] }))
+          used(key, (was) => ({ ...was, tags, builtFrom: inputs }))
           return {
             data: landing.data,
             keep: false,
@@ -154,75 +161,76 @@ export const generation = (now: () => number, retained: (key: string) => boolean
       }),
   }
 
-  const targetsOf = (names: ReadonlyArray<string>) =>
+  const targetsOf = (names: ReadonlyArray<string>, explicit = true) =>
     expiryOf(
       new Set(names),
-      known,
-      Array.from(known, ([key, entry]) => [key, [...entry.builtFrom, ...entry.families.map(tagOf)]] as const),
+      explicit ? known : [],
+      Array.from(known, ([key, entry]) => [key, entry.builtFrom] as const),
     )
   const dependentsOf = (names: ReadonlyArray<string>) => targetsOf(names).keys.sort()
 
-  const expire = (names: ReadonlyArray<string>) => {
-    forget(true)
-    const batch = targetsOf(names)
+  // Replacements follow the same dependency graph as expiry, without
+  // treating the written key as an explicit tag invalidation.
+  const change = (names: ReadonlyArray<string>, explicit: boolean) => {
+    const batch = targetsOf(names, explicit)
     const tick = MutableRef.incrementAndGet(ticks)
     const revision = `${tick}.local`
     for (const key of batch.keys.filter((key) => known.has(key))) used(key, (entry) => ({ ...entry, revision }))
     // Marked only while something loads: what began after it reads the change.
-    for (const name of Bool.match(begun.size > 0 || readers.size > 0, { onTrue: () => batch.keys, onFalse: () => [] }))
-      expiredAt.set(name, tick)
+    if (begun.size || readers.size)
+      for (const name of batch.keys) {
+        expiredAt.set(directTick(name), tick)
+        const family = queryNameOfKey(name)
+        if (Option.isSome(family)) expiredAt.set(familyTick(family.value), tick)
+      }
     return batch
   }
 
-  const reserve: CacheShape["reserve"] = (key, known = {}) =>
+  const expire = (names: ReadonlyArray<string>) => {
+    forget(true)
+    return change(names, true)
+  }
+
+  const reserve: CacheShape["reserve"] = (key, declared = {}) =>
     Effect.gen(function* () {
-      const use = yield* singleUse(session.reading(key, 1), session.reading(key, -1), current)
+      const snapshot = observations(declared)
+      const pin = (by: 1 | -1) =>
+        Effect.forEach([key, ...snapshot.keys], (input) => session.reading(input, by), { discard: true })
+      const use = yield* singleUse(pin(1), pin(-1), current)
       const tick = MutableRef.get(ticks)
       const base = version(key)
-      const valid = (
-        tags: ReadonlyArray<string> = [],
-        keys: ReadonlyArray<string> = [],
-        queries: ReadonlyArray<string> = [],
-      ) =>
+      const reads = snapshot.keys.map((input) => [input, version(input)] as const)
+      const valid = ({ tags, keys, queries }: typeof snapshot) =>
         use.active() &&
         base === version(key) &&
-        !madeOldSince(
-          [
-            ...expiryNames(key, [...(known.tags ?? []), ...tags]),
-            ...(known.keys ?? []),
-            ...keys,
-            ...(known.queries ?? []).map(tagOf),
-            ...queries.map(tagOf),
-          ],
-          tick,
-        )
-      const observe = (
-        tags: ReadonlyArray<string> = [],
-        builtFrom: ReadonlyArray<string> = [],
-        families: ReadonlyArray<string> = [],
-      ) =>
+        reads.every(([input, expected]) => version(input) === expected) &&
+        !madeOldSince([...expiryNames(key, tags), ...keys], tick) &&
+        queries.every((query) => (expiredAt.get(familyTick(query)) ?? 0) <= tick)
+      const observe = (extra: Observations) =>
         Effect.sync(() => {
-          if (!valid(tags, builtFrom, families)) return false
+          const all = observations(snapshot, extra)
+          if (!valid(all) || closesCycle(key, all.keys, known.keys(), (input) => known.get(input)?.builtFrom ?? []))
+            return false
+          change([key], false)
           used(key, (was) => ({
             ...was,
-            tags,
-            builtFrom,
-            families,
-            revision: `${MutableRef.incrementAndGet(ticks)}.local`,
+            tags: all.tags,
+            builtFrom: all.keys,
+            revision: `${MutableRef.get(ticks)}.local`,
           }))
           return true
         })
       return {
         version: base,
-        check: Effect.sync(() => use.available() && valid()),
+        check: Effect.sync(() => use.available() && valid(snapshot)),
         adopt: (_, options) =>
           use.once(
-            Effect.map(observe(options.tags, options.builtFrom), (ok) =>
+            Effect.map(observe({ tags: options.tags, keys: options.builtFrom }), (ok) =>
               ok ? ("Delivered" as const) : ("Rejected" as const),
             ),
             "Rejected" as const,
           ),
-        revoke: (observed = {}) => use.once(observe(observed.tags, observed.keys, observed.queries), false),
+        revoke: (observed = {}) => use.once(observe(observed), false),
       } satisfies Reservation
     })
   return { session, claim, forget, expire, dependentsOf, version, reserve, adopt: immediate(reserve) }

@@ -88,16 +88,29 @@ const backend = (db: IDBDatabase): AtomicStorage["Service"] => {
 
   return AtomicStorage.of({
     read: (key) => transaction("readonly", key, (entries, complete, abort) => read(entries, key, complete, abort)),
-    commit: ({ checks, writes, advance }) => {
-      const mode = advance !== undefined || HashMap.size(writes) ? "readwrite" : "readonly"
-      const key = advance ?? HashMap.keys(writes).next().value ?? HashMap.keys(checks).next().value
+    commit: ({ checks, writes, advance = [] }) => {
+      const mode = advance.length || HashMap.size(writes) ? "readwrite" : "readonly"
+      const key = advance[0] ?? HashMap.keys(writes).next().value ?? HashMap.keys(checks).next().value
       if (key === undefined) return Effect.succeed(true)
       return transaction(mode, key, (entries, complete, abort) => {
         // Queue writes in the last success callback while this transaction
         // is still active. Only oncomplete acknowledges the whole batch.
-        const publish = (marker?: string) => {
+        const publish = () => {
           try {
-            if (advance !== undefined) entries.put(nextMarker(marker), advance)
+            for (const key of advance) {
+              read(
+                entries,
+                key,
+                (marker) => {
+                  try {
+                    entries.put(nextMarker(marker), key)
+                  } catch (cause) {
+                    abort(cause)
+                  }
+                },
+                abort,
+              )
+            }
             for (const [key, value] of writes) {
               if (value === undefined) entries.delete(key)
               else entries.put(value, key)
@@ -107,9 +120,8 @@ const backend = (db: IDBDatabase): AtomicStorage["Service"] => {
             abort(cause)
           }
         }
-        const apply = () => (advance === undefined ? publish() : read(entries, advance, publish, abort))
         let remaining = HashMap.size(checks)
-        if (!remaining) return apply()
+        if (!remaining) return publish()
         let matches = true
         for (const [key, expected] of checks) {
           read(
@@ -118,7 +130,7 @@ const backend = (db: IDBDatabase): AtomicStorage["Service"] => {
             (value) => {
               if (value !== expected) matches = false
               if (--remaining === 0) {
-                if (matches) apply()
+                if (matches) publish()
                 else complete(false)
               }
             },

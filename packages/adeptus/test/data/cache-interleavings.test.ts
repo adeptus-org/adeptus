@@ -35,7 +35,7 @@ const pair = Effect.fnUntraced(function* (target: string) {
 for (const operation of ["adopt", "revoke"]) {
   it.effect.fails(`only one session can consume the same version when racing ${operation} against adopt`, () =>
     Effect.gen(function* () {
-      const { a, b, paused, resume } = yield* pair("adeptus-v2:0::version:lesson")
+      const { a, b, paused, resume } = yield* pair("adeptus-v3:0::version:lesson")
       const left = yield* a.reserve(key.name)
       const right = yield* b.reserve(key.name)
       const first = yield* Effect.forkChild(
@@ -52,7 +52,7 @@ for (const operation of ["adopt", "revoke"]) {
 for (const operation of ["adopt", "revoke"]) {
   it.effect.fails(`a delayed payload cannot undo a later ${operation} in storage`, () =>
     Effect.gen(function* () {
-      const { a, b, kv, paused, resume } = yield* pair("adeptus-v2:0::value:lesson")
+      const { a, b, kv, paused, resume } = yield* pair("adeptus-v3:0::value:lesson")
       const first = yield* Effect.forkChild(a.adopt(key.name, "A", options))
       yield* paused
       const right = yield* b.reserve(key.name)
@@ -61,7 +61,7 @@ for (const operation of ["adopt", "revoke"]) {
         : right.revoke()
       yield* resume
       yield* Fiber.join(first)
-      const raw = yield* kv.get("adeptus-v2:0::value:lesson")
+      const raw = yield* kv.get("adeptus-v3:0::value:lesson")
       const cold = yield* Caches.make
       const result = yield* cold.read(key.name, read)
       expect({ accepted, obsoleteBytes: raw?.includes('"A"') ?? false, data: result.data }).toEqual({
@@ -112,12 +112,12 @@ it.effect("an expiry from a codec waits for its sibling's storage write", () =>
       ...kv,
       set: (name, value) =>
         Effect.gen(function* () {
-          if (name === "adeptus-v2:0::version:sibling") {
+          if (name === "adeptus-v3:0::version:sibling") {
             yield* Deferred.succeed(entered, undefined)
             yield* Deferred.await(release)
             yield* Ref.update(order, (xs) => [...xs, "write"])
           }
-          if (name === "adeptus-v2:0::expiry:other") yield* Ref.update(order, (xs) => [...xs, "expiry"])
+          if (name === "adeptus-v3:0::expiry:other") yield* Ref.update(order, (xs) => [...xs, "expiry"])
           yield* kv.set(name, value)
         }),
     })

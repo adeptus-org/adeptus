@@ -9,7 +9,7 @@ import type { ArgsSchema, NoServices } from "./Types"
  * A typed cache tag produced by `Query.tag(...)`. Branded so plain strings cannot be
  * mixed up with tags in `Query.define({ tags })`, `Route.define({ tags })`, or an
  * action's `invalidates`, and prefixed with `tag:` so it never collides with cache keys
- * or per-query tags (`query:…`).
+ * or per-query tags (`query-family:…`).
  *
  * @since 0.1.0
  * @category Data

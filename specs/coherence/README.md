@@ -1,7 +1,7 @@
 # Cache publication contracts
 
-The [six invariants](../cache-coherence.md#publication-contract-after-the-audit-of-073be0a2)
-describe cache publication. The baseline for the negative controls is `073be0a2`.
+The [publication invariants](../cache-coherence.md#publication-contract-after-the-audit-of-073be0a2)
+describe cache publication. The negative controls cover audits three through seven and release stabilization.
 The [implementation guide](design.md) links each boundary to its runtime checks.
 
 ## What the models establish
@@ -9,10 +9,15 @@ The [implementation guide](design.md) links each boundary to its runtime checks.
 | Model                                            | Scope                                                                              | Distinct states with TLC 1.8.0 |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------- | -----------------------------: |
 | [ReservationLifetime](ReservationLifetime.tla)   | One idle memory key, two reservations, two external changes, one possible rotation |                          5,210 |
+| [ReservationEvidence](ReservationEvidence.pcal)  | One reserved page, two input levels, two known names, one external change          |                            360 |
+| [ReservationGraph](ReservationGraph.pcal)        | One family, two members, an indirect input, stored and one-shot answers            |                            144 |
+| [FamilyRetention](FamilyRetention.pcal)          | A member, its source and tag, a warm or cold writer, collection and publication    |                            412 |
+| [ReservationBoundary](ReservationBoundary.pcal)  | First use, indirect cycles, family expiry and cancellation at submission           |                             92 |
+| [FamilyRevision](FamilyRevision.pcal)            | Two inputs, a detached member, an ambiguous name and a possible self-observation   |                            236 |
 | [SharedStorage](../SharedStorage.tla)            | Two sessions, one key, one relevant tag, up to two attempts and two expiries       |                         17,512 |
 | [ProjectionExpiry](ProjectionExpiry.tla)         | Three keys, two sessions, one replacement per key, direct and transitive inputs    |                            385 |
 | [CheckedUpdate](CheckedUpdate.tla)               | One checked update on a held base, one competing replacement, three failure sites  |                             20 |
-| [StorageAddress](StorageAddress.tla)             | 111 records across three partitions, all ordered pairs including identical records |                         12,321 |
+| [StorageAddress](StorageAddress.tla)             | 165 records across three partitions, all ordered pairs including identical records |                         27,225 |
 | [VersionCompatibility](VersionCompatibility.tla) | Two keys, three changes, one raw observation and one scoped observation            |                          1,959 |
 
 ### Reservation and collection
@@ -36,6 +41,68 @@ write. Rejecting every collected reservation would lose a valid answer here.
 The memory collection regression exercises this case. The model assumes an otherwise
 usable response, abstracts elapsed time and omits untracked callers that keep
 a version string indefinitely.
+
+### Evidence from reservation through delivery
+
+[ReservationEvidence](ReservationEvidence.pcal) starts with a page that depends on
+an input derived from a source. A collector may drop the payload before or during
+encoding. The input must still react to its tag and source. The page declares a
+tag and a query family. Adoption may repeat any subset. A local invalidation
+can also touch the input without changing its revision.
+
+The model records one event independently of the evidence available to the
+algorithm. `PendingGraph` rules out accepting the page after indirect expiry.
+`KnownAtPublication` checks all original names at the final decision.
+`CurrentDelivery` requires an unchanged input revision even for a single
+delivery. `UnchangedCanPublish` covers both no change and an unrelated expiry.
+Multiple simultaneous changes and backend failures are outside this model.
+
+### Query families and indirect inputs
+
+[ReservationGraph](ReservationGraph.pcal) distinguishes an observer of all
+items from a reader of item B. A change to A reaches the observer while B
+stays usable. An explicit family expiry reaches both. The same rule holds
+at admission and after publication. A source replacement or revocation
+reaches a page through an intermediate input, including for one-shot delivery.
+The oracle uses the event and target independently of graph traversal.
+This model considers one event and abstracts storage transactions.
+
+### Family evidence across sessions and collection
+
+[FamilyRetention](FamilyRetention.pcal) splits preparation from commit. A writer
+may lack all local edges. A member may have detached from its source and tag
+before the reservation. One change can occur before preparation, between
+preparation and commit, or before a fresh reader checks the published page.
+Collection may release payloads throughout the trace.
+
+`PendingSafe` rules out committing an obsolete answer, including one-shot
+delivery. `StoredSafe` covers reuse. `Independent` requires unrelated changes
+and detached dependencies to leave the answer usable. `PayloadReleased`
+checks that evidence retention still permits payload eviction. The model
+abstracts atomic index maintenance as a shared edge. Runtime tests exercise
+concurrent edge registration, failed reads and retries of the physical batch.
+
+### Family identity and retirement
+
+[FamilyRevision](FamilyRevision.pcal) starts with an active or retired member.
+The writer may remember its old inputs. The event can change the member,
+one input, or an unrelated key before preparation, during commit preparation
+or after publication. `Identity` checks that even a JSON-shaped name observes
+a member change. `WriterIndependent` requires a fresh projection to survive
+changes to detached inputs. `ReadAfterPublication` checks that a successful
+publication cannot invalidate itself. The model abstracts the key codec and
+index as observations. The runtime tests exercise the actual names and
+compare-and-set operations.
+
+### Submission boundaries
+
+[ReservationBoundary](ReservationBoundary.pcal) separates planning, submission,
+acknowledgement and the next read. Family expiry reaches the first member and
+its exact observers before any reverse edge exists. An unchanged sibling
+remains independent. A member cannot consume an input which already depends
+on it directly or through its family. Cancellation can withdraw a plan until
+submission. Once submitted, the local transition completes with the commit.
+The runtime tests exercise the graph walk and commit with separate gates.
 
 ### Rejected alternative for raw strings
 
@@ -103,18 +170,35 @@ every record. The text adapter uses a new prefix and counts UTF-16 code units. R
 
 ## Expected counterexamples
 
-Each control checks one named property. The first group isolates behavior
-observed in the third audit. The second tests additional design assumptions.
+The first group isolates behavior observed in audits three through seven and release stabilization.
+The second tests additional design assumptions.
 
-| Control                | Expected violation   | Failure                                                    |
-| ---------------------- | -------------------- | ---------------------------------------------------------- |
-| StorageAddress_text    | DisjointAddresses    | A value called version:lesson aliases the lesson revision  |
-| ReservationLifetime_gc | NoRestoredAuthority  | Collection restores an old permission                      |
-| ProjectionExpiry_edges | IndependentSurvives  | Filtering after traversal retires an independent dashboard |
-| SharedStorage_late     | NoBorrowedEpoch      | A response acquires a stamp after encoding                 |
-| CheckedUpdate_swallow  | TypedFailure         | A failed read looks like a conflict                        |
-| CheckedUpdate_validate | ValidationFailure    | A failed validation looks like a conflict                  |
-| CheckedUpdate_evict    | FailurePreservesBase | A failed observation evicts the held base                  |
+| Control                        | Expected violation   | Failure                                                       |
+| ------------------------------ | -------------------- | ------------------------------------------------------------- |
+| ReservationBoundary_missing    | FirstMember          | An unseeded member misses the family expiry                   |
+| ReservationBoundary_shallow    | NoCycle              | An intermediate entry hides a cycle                           |
+| ReservationBoundary_masked     | Cancellable          | Cancellation during graph planning still submits the mutation |
+| FamilyRevision_alias           | Identity             | A numeric suffix identifies an entry instead of a family      |
+| FamilyRevision_local           | WriterIndependent    | A former input advances the family revision again             |
+| FamilyRevision_cycle           | ReadAfterPublication | Publication changes its own observed revision                 |
+| FamilyRetention_cold           | PendingSafe          | A cold writer consults only its own graph                     |
+| FamilyRetention_collect        | PendingSafe          | An idle sweep drops the member path                           |
+| FamilyRetention_commit         | PendingSafe          | A change between preparation and commit goes unchecked        |
+| FamilyRetention_stale          | Independent          | A detached member still follows its previous source           |
+| ReservationGraph_pending       | PendingFamily        | A member changes before publication                           |
+| ReservationGraph_published     | PublishedFamily      | A stored page loses its family edge                           |
+| ReservationGraph_transitive    | TransitiveInputs     | A one-shot answer misses an indirect change                   |
+| ReservationGraph_siblings      | IndependentKeys      | Expiring one member retires an unrelated sibling              |
+| ReservationEvidence_collection | PendingGraph         | Collection loses tag or source edges                          |
+| ReservationEvidence_encoding   | KnownAtPublication   | Publication checks only repeated names                        |
+| ReservationEvidence_delivery   | CurrentDelivery      | One-shot delivery ignores an input revision                   |
+| StorageAddress_text            | DisjointAddresses    | A value called version:lesson aliases the lesson revision     |
+| ReservationLifetime_gc         | NoRestoredAuthority  | Collection restores an old permission                         |
+| ProjectionExpiry_edges         | IndependentSurvives  | Filtering after traversal retires an independent dashboard    |
+| SharedStorage_late             | NoBorrowedEpoch      | A response acquires a stamp after encoding                    |
+| CheckedUpdate_swallow          | TypedFailure         | A failed read looks like a conflict                           |
+| CheckedUpdate_validate         | ValidationFailure    | A failed validation looks like a conflict                     |
+| CheckedUpdate_evict            | FailurePreservesBase | A failed observation evicts the held base                     |
 
 | Additional control             | Expected violation             | Failure                                                                   |
 | ------------------------------ | ------------------------------ | ------------------------------------------------------------------------- |
@@ -127,9 +211,10 @@ observed in the third audit. The second tests additional design assumptions.
 
 ## Reproduce
 
-Run from the repository root with Java 21 on PATH and `TLA2TOOLS` set to the
-absolute path of the [pinned TLC jar](../../.github/workflows/models.yml).
-The Models workflow runs the same recursive check. All 42 configurations have
+Run from the repository root with `everystate` on PATH. The runner translates
+the five PlusCal sources in a temporary directory. To reproduce CI, use
+everystate 0.4.12, put Java 21 on PATH and set `TLA2TOOLS` to the absolute
+path of the [pinned TLC jar](../../.github/workflows/models.yml). All 64 configurations have
 an explicit expected result, including the controls for the discarded design.
 
 ```sh

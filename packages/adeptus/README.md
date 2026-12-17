@@ -699,7 +699,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/server`            | Server rendering, actions, the document shell and response headers                                                                                                                                                        |
 | `@adeptus/core/server/http`       | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several                                            |
 | `@adeptus/core/advanced`          | The `Loads` port, the store over it and the cache, HTTP freshness policies and renderer services                                                                                                                          |
-| `@adeptus/core/cache`             | The `Cache` port and the caches that implement it: `none`, `memory`, `sessionStorage`, `localStorage`, `storage(kvLayer)`                                                                                                 |
+| `@adeptus/core/cache`             | Cache layers including `memory`, `none`, Web Storage, `storage`, `over` and `atomic(indexedDB(name))`                                                                                                                     |
 | `@adeptus/core/navigation`        | Browser and in-memory navigation implementations                                                                                                                                                                          |
 | `@adeptus/core/renderer`          | The view renderer contract for implementing a renderer                                                                                                                                                                    |
 | `@adeptus/core/renderer/template` | Template primitives and the default template renderer                                                                                                                                                                     |
@@ -795,6 +795,10 @@ const handle = ServerRouter.handler(app, { cache: Cache.memory })
 ```
 
 `start(app, { cache })` takes the same option. On the server the cache is built anew for each request.
+
+For concurrent tabs, pass `Cache.atomic(Cache.indexedDB("trail-cache"))` as the browser cache. Dedicate the database to Adeptus. A single transaction validates the revisions and commits the value and its dependencies. Text adapters such as `Cache.localStorage`, `Cache.storage(layer)` and `Cache.over(layer)` can lose a concurrent write. Use them where best-effort persistence is enough.
+
+Adapter authors can use `store.mutations` to observe rejection separately from an atomic storage failure. For delayed hydration, reserve before fetching inside `Effect.scoped`. The reservation accepts a single `adopt` or `revoke` attempt. See the [adapter guide](https://adeptus.run/docs/extending#reservations).
 
 On reload, history can supply a placeholder until a resource arrives in the HTML or stream. A fresh server answer satisfies that read. Its age includes time spent rendering and waiting for hydration. A resource shipped with `no-cache` or `staleTime: 0` answers the initial request once and stays stale for the next visit. Within a finite stale-while-revalidate window the router can display the value while refreshing it. A `no-store` response cannot be retained in cache or history.
 

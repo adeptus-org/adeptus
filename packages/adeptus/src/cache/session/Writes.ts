@@ -1,7 +1,6 @@
 import { stamp } from "../../core/loads/Execution"
-import { queryNameOfTag } from "../../core/query/Key"
 import { carryOperation } from "../../core/journal/OperationEnvelope"
-import { Array as Arr, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
+import { Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { SessionStorage } from "./Durable"
 import { SessionPublication, type Condition } from "./Publication"
@@ -15,7 +14,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const durable = yield* SessionStorage
   const { commit } = yield* SessionPublication
   const { state, used, entryNow } = entries
-  const { version, unstore } = durable
+  const { observeInput, unstore } = durable
 
   /** A child's own inputs belong to the version the parent saw. If a later value
    * replaced it, include the child but never follow the replacement. */
@@ -24,7 +23,13 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const graph = (yield* Ref.get(state)).builtFrom
     for (const [key, expected] of inputs) {
       const children = HashMap.get(graph, key)
-      if (Option.isNone(children) || (yield* version(key)) !== expected) continue
+      if (
+        Option.isNone(children) ||
+        !(yield* Effect.map(observeInput(key), (current) => current === expected).pipe(
+          Effect.orElseSucceed(() => false),
+        ))
+      )
+        continue
       for (const [child, revision] of children.value) if (!inputs.has(child)) inputs.set(child, revision)
     }
     return [...inputs.keys()]
@@ -32,17 +37,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 
   /** A `no-store` answer's mark on its key: neither held nor stored, at a new version,
    * so no snapshot or copy taken before it is current any more. */
-  const revoked = (
-    name: string,
-    reads = noReads,
-    families: ReadonlyArray<string> = [],
-    names: ReadonlyArray<string> = [],
-    condition?: Condition,
-  ) => {
+  const revoked = (name: string, reads = noReads, names: ReadonlyArray<string> = [], condition?: Condition) => {
     const tags = new Set(names)
     return commit(name, {
       reads,
-      families,
       tags,
       condition,
       persist: (revision) =>
@@ -75,11 +73,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const { replace = false, validatedBy, execution } = options
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.
-    // A query tag has no exact revision to check on a cold read. Keep the
-    // projection in this session until a local load observes the actual keys.
-    const families = Arr.getSomes(Array.from(reads.keys(), queryNameOfTag))
     const encoded = yield* Option.match(
-      Option.filter(entry.schema, () => entry.storesValue && families.length === 0),
+      Option.filter(entry.schema, () => entry.storesValue),
       {
         onNone: () => Effect.succeedNone,
         onSome: (schema) => Effect.option(Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(data)),
@@ -87,7 +82,6 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
     return yield* commit(name, {
       reads,
-      families,
       tags: entry.tags,
       replace,
       condition: options.condition,

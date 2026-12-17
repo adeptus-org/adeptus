@@ -4,7 +4,7 @@ import type { CacheKey } from "../store/Store"
 import { key as schemaKey, routeKey } from "../cache/CacheKey"
 import { AsyncQueryKey, QueryKeyDefect, ReservedDataKey } from "../errors"
 import type { InvalidQueryArgs } from "../errors"
-import { entryKey } from "../query/Key"
+import { entryKey, familyPrefix } from "../query/Key"
 import { synchronousResult } from "../effect/synchronous"
 import type { MountPoint } from "./Mount"
 import type { SearchSchema, Values } from "./Schemas"
@@ -51,13 +51,13 @@ const fieldsOf = (schemas: ReadonlyArray<SearchSchema>): Declared => ({
 })
 
 /** Data names share one space, each kind behind its own prefix, so none can be taken
- * for another: a query's entries and the query itself (`query:`), a `Query.tag`
+ * for another: query entries (`query:`) and families (`query-family:`), a `Query.tag`
  * (`tag:`) and a route's data at the address it matched (`route:`). A key a route
  * names itself is the app's own name, kept as written so the app can address it, and
  * may start with none of them. Whatever an app calls a route or a query, no name of one
  * kind is ever a name of another. */
 const addressSpace = "route:"
-const reservedSpaces = ["query:", "tag:", addressSpace] as const
+const reservedSpaces = ["query:", familyPrefix, "tag:", addressSpace] as const
 
 /** A key a route names itself: refused, as the app's mistake, when it would be read as
  * a query's entry, a tag or another route's address. */

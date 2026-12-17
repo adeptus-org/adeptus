@@ -1,11 +1,16 @@
 # Models
 
-What passes late between the router's parts, checked on models: each `.tla` is a
-description of that logic in TLA+, small enough for
-[everystate](https://www.npmjs.com/package/everystate) to try every order its events
-can come in (`npm install -g everystate`). What it finds is the shortest order that
-breaks a promise. Each module says at its head what it stands for, what it leaves
-out, and the commit it was read against: passing says nothing of code changed since.
+Model new concurrent algorithms in PlusCal in a `.pcal` file. Keep each
+invariant beside the algorithm and put the parameters and expected checks
+in its `.cfg` files. A label starts an atomic step. Place separate labels
+around work that another writer or a collector may interrupt.
+
+`npm run qa:specs` copies the models to a temporary directory, generates TLA+
+with [everystate pcal](https://github.com/mattzcarey/everystate#pluscal)
+and checks every configuration. The translator runs with `-nocfg` so the
+controls keep their own settings. Commit the PlusCal source and configurations.
+Existing standalone `.tla` models run unchanged. Each module describes a
+bounded system. Runtime tests replay the failures against the implementation.
 
 [Cache publication contracts](coherence/README.md) covers the scoped publication
 algorithm, the controls for 073be0a2 and the rejected raw-token alternative.
@@ -72,8 +77,12 @@ check in the code, and the test that replayed its counterexample was retired wit
 Its expiry and late-answer promises still describe the Store.
 
 ```sh
-npm run qa:specs                                       # with everystate on PATH
-TLA2TOOLS=path/to/tla2tools.jar npm run qa:specs       # with TLC (Java 11 or newer)
+# Generate and check with the same everystate release used for generation in CI.
+npm exec --yes --package=everystate@0.4.12 -- npm run qa:specs
+
+# With everystate on PATH, optionally select TLC for verification.
+npm run qa:specs
+TLA2TOOLS=path/to/tla2tools.jar npm run qa:specs
 ```
 
 `scripts/check-models.mjs` runs every `.cfg` under `specs/` with its model and compares the result

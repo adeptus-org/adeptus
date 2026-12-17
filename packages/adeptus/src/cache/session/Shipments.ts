@@ -1,9 +1,9 @@
 import { Effect, Option, Ref } from "effect"
 import { contractMismatch, fitting } from "../../core/cache/CacheKey"
 import { expiryNames } from "../../core/cache/Coherence"
-import { singleUse } from "../../core/cache/Reservation"
-import { tagOf } from "../../core/query/Key"
-import type { CacheShape, Reservation, Observations } from "../../core/cache/CachePort"
+import { observations, singleUse } from "../../core/cache/Reservation"
+import { queryNameOfTag, tagOf } from "../../core/query/Key"
+import type { CacheShape, Reservation } from "../../core/cache/CachePort"
 import type { Entries } from "./Entries"
 import type { Storage } from "./Durable"
 import type { Writes } from "./Writes"
@@ -15,8 +15,9 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
   const { state, now, entryNow, serially, isOpen } = entries
   const reserve: CacheShape["reserve"] = (name, known = {}) =>
     Effect.gen(function* () {
-      const inputs = [...new Set(known.keys)]
-      const keys = [name, ...inputs]
+      const snapshot = observations(known)
+      const inheritTags = known.tags === undefined
+      const keys = [name, ...snapshot.keys]
       const pin = (delta: 1 | -1) =>
         Ref.update(state, (s) =>
           keys.reduce(
@@ -26,20 +27,27 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
           ),
         )
       const use = yield* singleUse(pin(1), pin(-1), isOpen)
-      return yield* prepare(name, known, inputs, use).pipe(Effect.onError(() => use.close))
+      return yield* prepare(name, snapshot, inheritTags, use).pipe(Effect.onError(() => use.close))
     })
   const prepare = Effect.fnUntraced(function* (
     name: string,
-    known: Observations,
-    inputs: ReadonlyArray<string>,
+    known: ReturnType<typeof observations>,
+    inheritTags: boolean,
     use: Effect.Success<ReturnType<typeof singleUse>>,
   ): Effect.fn.Return<Reservation, import("../../core/cache/CacheStorage").CacheStorageError> {
     const tick = (yield* Ref.get(state)).clock
-    const tags = [...(known.tags ?? entries.peekEntry(name).tags), ...(known.queries ?? []).map(tagOf)]
+    const inputs = known.keys
+    const declared = [...known.tags, ...known.queries.map(tagOf)]
+    // Family stamps belong to the current inputs. A replacement can drop
+    // those edges even when it inherits the key's ordinary application tags.
+    const inherited = inheritTags
+      ? [...entries.peekEntry(name).tags].filter((tag) => Option.isNone(queryNameOfTag(tag)))
+      : []
+    const tags = [...inherited, ...declared]
     const initial = yield* durable.capture(name, expiryNames(name, tags), true)
     const reads = new Map(
       yield* Effect.forEach(inputs, (key) =>
-        Effect.map(durable.observeVersion(key), (revision) => [key, revision] as const),
+        Effect.map(durable.observeInput(key), (revision) => [key, revision] as const),
       ),
     )
     // Late names can only be accepted with continuous evidence. An expiry
@@ -57,15 +65,28 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
             if (initial.epochs[key] !== latest.epochs[key]) return false
           } else if (initial.token !== latest.token && latest.epochs[key]) return false
         }
-        for (const [key, revision] of reads) if ((yield* durable.observeVersion(key)) !== revision) return false
-        if (!use.active() || touchedSince(yield* Ref.get(state), [...names, ...inputs], tick)) return false
-        return { _tag: "Prepared" as const, version: initial.version, epochs: latest.epochs, tick, active: use.active }
+        for (const [key, revision] of reads) if ((yield* durable.observeInput(key)) !== revision) return false
+        // Local invalidation can stale an input without changing its durable revision.
+        const localNames = [...names, ...inputs]
+        const current = yield* Ref.get(state)
+        if (!use.active() || touchedSince(current, localNames, tick, known.queries)) return false
+        return {
+          _tag: "Prepared" as const,
+          version: initial.version,
+          epochs: latest.epochs,
+          names,
+          localNames,
+          queries: known.queries,
+          tick,
+          active: use.active,
+        }
       })
     const adopt: Reservation["adopt"] = (data, options) =>
       use.once(
         serially(name)(
           Effect.gen(function* () {
-            const condition = yield* proof(options.tags, options.builtFrom)
+            const adopted = new Set(options.tags ? [...declared, ...options.tags] : tags)
+            const condition = yield* proof(adopted, options.builtFrom)
             if (!condition) return "Rejected" as const
             const entry = yield* entryNow(name)
             if (
@@ -92,7 +113,7 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
                 ...current,
                 schema,
                 storesValue: current.storesValue || options.schema !== undefined,
-                tags: new Set(options.tags ?? current.tags),
+                tags: adopted,
               }),
               reads,
               {
@@ -110,16 +131,17 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
           Effect.gen(function* () {
             // A private answer creates only local invalidation subscriptions.
             // It cannot supply reusable evidence for another publication.
+            const all = observations(known, observed)
             const subscriptions = new Map(reads)
-            for (const key of observed.keys ?? [])
-              if (!subscriptions.has(key)) subscriptions.set(key, yield* durable.observeVersion(key))
+            for (const key of all.keys)
+              if (!subscriptions.has(key)) subscriptions.set(key, yield* durable.observeInput(key))
             const condition = yield* proof([
               ...(observed.tags ?? []),
               ...(observed.queries ?? []).map(tagOf),
               ...(observed.keys ?? []),
             ])
             if (!condition) return false
-            return Option.isSome(yield* revoked(name, subscriptions, observed.queries, observed.tags, condition))
+            return Option.isSome(yield* revoked(name, subscriptions, all.tags, condition))
           }),
         ),
         false,

@@ -3,10 +3,12 @@ import { entryOf, type State } from "./State"
 import type { Clock, Random, Scope } from "effect"
 import { CountedVersion, VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
+import { keysOf } from "../storage/Addresses"
 import { transactions, type Storage as Backend, type Transactions } from "../storage/Protocol"
 import { CacheStorageError } from "../../core/cache/CacheStorage"
 import { DataKey } from "../../core/Ids"
-import { expiryNames } from "../../core/cache/Coherence"
+import { queryNameOfTag } from "../../core/query/Key"
+import { affectedFamily, expiryNames } from "../../core/cache/Coherence"
 
 // One session's part of the storage port: what a key's version is, when each name was
 // last expired, and what the storage keeps of a value. The storage only keeps text by
@@ -51,26 +53,6 @@ export type Timed = Omit<typeof Stored.Type, "storedUntil">
 /** A time as the storage keeps it: for ever is the greatest number JSON has. */
 const finite = (n: number) => (Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER)
 
-/** Where a session's names live in the storage: its own partition, the version and the
- * expiry of each name apart from its value. */
-const keysOf = (identity: string, atomic: boolean) => {
-  const partition = `${atomic ? "" : "adeptus-v2:"}${identity.length}:${identity}`
-  const values = `${partition}:value:`
-  const versions = `${partition}:version:`
-  return {
-    value: (name: string) => DataKey.make(`${values}${name}`),
-    version: (name: string) => DataKey.make(`${versions}${name}`),
-    evidence: (name: string) => DataKey.make(`${partition}:evidence:${name}`),
-    expiry: (name: string) => DataKey.make(`${partition}:expiry:${name}`),
-    /** What changes with every expiry, of any name, by any writer. */
-    expiries: DataKey.make(`${partition}:expiries`),
-    /** Whether a storage key is the version of one of this session's names. */
-    isVersion: (key: string) => key.startsWith(versions),
-    /** The name a version key of this session is the version of. */
-    nameOfVersion: (key: string) => key.slice(versions.length),
-  }
-}
-
 /** The storage, revisions and expiry epochs of one Store session. */
 export const open = (identity: string, storage: Backend, clock: Clock.Clock, random: Random.Random) => {
   const atomic = storage[transactions]
@@ -105,6 +87,10 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
       const local = unwritten.get(name)?.version
       return local !== undefined ? Effect.succeed(local) : observeToken(keys.version(name))
     })
+  // A family edge has its own revision. Changing a member must never
+  // advance the invalidateAll epoch shared by its siblings.
+  const observeInput = (name: string) =>
+    Option.isSome(queryNameOfTag(name)) ? observeToken(keys.family(name)) : observeVersion(name)
   const version = (name: string) => observeVersion(name).pipe(Effect.orElseSucceed(() => ""))
   const observeEpochs = (names: Iterable<string>) =>
     Effect.map(
@@ -131,10 +117,22 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
   const countOf = (previous: string) =>
     Option.getOrUndefined(Schema.decodeUnknownOption(CountedVersion)(previous))?.[0] ?? 0
   const nextToken = (previous: string) => `${countOf(previous) + 1}.${random.nextIntUnsafe().toString(36)}`
-  const nextVersion = (name: string) =>
-    Effect.map(atomic ? observeVersion(name) : version(name), (previous) => ({ previous, token: nextToken(previous) }))
+  const nextVersion = (name: string, indirect = false) =>
+    Effect.map(atomic ? observeVersion(name) : version(name), (previous) => ({
+      previous,
+      token: atomic && indirect ? atomic.nextMarker(previous) : nextToken(previous),
+    }))
+  const advanceFamily = Effect.fnUntraced(function* (name: string) {
+    const family = affectedFamily(name)
+    if (family === undefined) return
+    const address = keys.family(family)
+    yield* storage.set(address, nextToken(yield* observeToken(address)))
+  })
   const setVersion = (name: string, token: string, proof?: Omit<typeof Evidence.Type, "version">) =>
     storage.set(keys.version(name), token).pipe(
+      Effect.tap(() =>
+        atomic ? atomic.track({ partition: keys.partition, kind: "version", name, proof }) : advanceFamily(name),
+      ),
       Effect.tap(() =>
         proof
           ? storage.set(keys.evidence(name), encodeEvidence({ version: token, ...proof }))
@@ -188,9 +186,8 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
   const storedReadsCurrent = Effect.fnUntraced(function* (reads: Iterable<readonly [string, string]>) {
     const pending = new Map(reads)
     for (const [key, expected] of pending) {
-      if (!(yield* versionIs(key, Option.some(expected)))) return false
-      // An absent key has never supplied a revision (e.g. a query family).
-      if (!expected) continue
+      if ((yield* observeInput(key)) !== expected) return false
+      if (!expected || Option.isSome(queryNameOfTag(key))) continue
       const address = keys.evidence(key)
       const proof = unwritten.has(key)
         ? Option.fromUndefinedOr(unwritten.get(key)?.proof)
@@ -254,6 +251,7 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
   const own = new Map<string, { readonly previous: string; readonly token: string }>()
   const setEpoch = (name: string, next: { readonly previous: string; readonly token: string }) =>
     storage.set(keys.expiry(name), next.token).pipe(
+      Effect.tap(() => (atomic ? atomic.track({ partition: keys.partition, kind: "expiry", name }) : Effect.void)),
       Effect.tap(() =>
         afterCommit(
           Effect.sync(() => {
@@ -324,7 +322,7 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
     epochsOf,
     checked,
     capture,
-    observeVersion,
+    observeInput,
     isCurrent,
     fromStore,
     unstore,
@@ -366,7 +364,7 @@ export const memory = (state: Ref.Ref<State>): Storage => {
     transact: (prepare) => prepare,
     afterCommit: (change) => change,
     version,
-    observeVersion: version,
+    observeInput: version,
     capture,
     observe: capture,
     checked,

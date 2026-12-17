@@ -1,6 +1,24 @@
-import { Effect, Ref } from "effect"
-import type { CacheHydration, Reservation } from "./CachePort"
+import { queryNameOfKey, queryNameOfTag, tagOf } from "../query/Key"
+import { Array as Arr, Effect, Ref } from "effect"
+import type { CacheHydration, Observations, Reservation } from "./CachePort"
 import type { CacheStorageError } from "./CacheStorage"
+
+/** Snapshot the declaration before suspension. Terminal observations can
+ * extend the reserved inputs, never replace them. */
+export const observations = (known: Observations, extra?: Observations) => {
+  const keys = [...(known.keys ?? []), ...(extra?.keys ?? [])]
+  const queries = [
+    ...new Set([...(known.queries ?? []), ...(extra?.queries ?? []), ...Arr.getSomes(keys.map(queryNameOfTag))]),
+  ]
+  // An exact input observes invalidateAll even before the first member
+  // exists. Its siblings remain independent, so this is a tag, not a read.
+  const families = Arr.getSomes(keys.map(queryNameOfKey)).map(tagOf)
+  return {
+    keys: [...new Set([...keys, ...queries.map(tagOf)])],
+    tags: [...new Set([...(known.tags ?? []), ...(extra?.tags ?? []), ...families])],
+    queries,
+  }
+}
 
 /** One caller can start preparation. Closing the scope also fences an
  * already preparing caller at the backend's final submission check. */

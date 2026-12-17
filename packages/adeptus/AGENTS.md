@@ -39,7 +39,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
 - `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter (`handler`, and `routes` for Effect's HttpRouter), CurrentRequest, DocumentShell, ServerActions, ResponseHeaders, KeptDocuments, signedCookieSession, SignedSession
 - `@adeptus/core/testing`: Testing (`router` over a history in memory, `server` in process)
-- `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: the cache layers and `CacheStorage`, the storage port an adapter implements (`Cache.over(storage)`)
+- `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: use `Cache.atomic(Cache.indexedDB(name))` for concurrent tabs. Text adapters (`Cache.over`, `Cache.storage`, Web Storage) coordinate writers on a best-effort basis. For custom hydration use `store.reserve` inside `Effect.scoped` before the request. Use `store.mutations` to observe rejection or atomic storage errors.
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute, eventRoute, mount, mounts
 - `@adeptus/core/vite`: adeptus, routerPlugin

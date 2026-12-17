@@ -1,9 +1,10 @@
-import { Context, Effect, HashMap, Layer, Option, Ref, Schema, Stream } from "effect"
+import { Array as Arr, Context, Effect, HashMap, HashSet, Layer, Option, Ref, Schema, Stream } from "effect"
 import { CountedVersion } from "../../core/cache/CacheContract"
 import { CacheStorage } from "../../core/cache/CacheStorage"
 import type { CacheStorageError } from "../../core/cache/CacheStorage"
 import type { DataKey } from "../../core/Ids"
-import { transactions, type Storage, type Transactions } from "./Protocol"
+import { plan } from "./Graph"
+import { type GraphChange, transactions, type Storage, type Transactions } from "./Protocol"
 
 type Values = HashMap.HashMap<DataKey, string | undefined>
 
@@ -17,13 +18,13 @@ type Values = HashMap.HashMap<DataKey, string | undefined>
 export interface AtomicBatch {
   readonly checks: Values
   readonly writes: Values
-  /** Advance this marker from its current value inside the transaction.
-   * Use nextMarker even when its key is absent. It is independent of checks. */
-  readonly advance?: DataKey | undefined
+  /** Advance each listed marker once using nextMarker on its current value
+   * inside the transaction. Only explicit observers compare a marker. */
+  readonly advance?: ReadonlyArray<DataKey> | undefined
 }
 
 /**
- * Next expiry marker for an atomic adapter. Read the previous marker and
+ * Next expiry, family or retired entry marker for an atomic adapter. Read the previous marker and
  * store the result as part of the same commit as the batch's writes.
  *
  * @since 0.4.0
@@ -71,7 +72,7 @@ export const atomicMemory: Layer.Layer<AtomicStorage> = /*#__PURE__*/ Layer.effe
         Ref.modify(state, (values) => {
           for (const [key, expected] of checks) if (at(values, key) !== expected) return [false, values]
           const next = HashMap.mutate(values, (draft) => {
-            if (advance !== undefined) HashMap.set(draft, advance, nextMarker(at(values, advance)))
+            for (const key of advance ?? []) HashMap.set(draft, key, nextMarker(at(values, key)))
             for (const [key, value] of writes) {
               if (value === undefined) HashMap.remove(draft, key)
               else HashMap.set(draft, key, value)
@@ -83,9 +84,13 @@ export const atomicMemory: Layer.Layer<AtomicStorage> = /*#__PURE__*/ Layer.effe
   }),
 )
 
-interface Journal extends AtomicBatch {
+interface Journal extends Omit<AtomicBatch, "advance"> {
+  readonly graph: HashMap.HashMap<string, GraphChange>
+  readonly markers: HashSet.HashSet<DataKey>
   readonly after: Effect.Effect<void>
 }
+
+const MAX_RETRIES = 3
 
 // Nested validity checks join the caller's read set. Only storage operations
 // run in this context. Application code and notifications run outside it.
@@ -106,20 +111,31 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
       // Only unconditional set and expiry can repeat preparation. Keep
       // contention bounded even when an adapter always reports a conflict.
       for (let attempt = 0; ; attempt++) {
-        const ref = yield* Ref.make<Journal>({ checks: HashMap.empty(), writes: HashMap.empty(), after: Effect.void })
+        const ref = yield* Ref.make<Journal>({
+          checks: HashMap.empty(),
+          writes: HashMap.empty(),
+          graph: HashMap.empty(),
+          markers: HashSet.empty(),
+          after: Effect.void,
+        })
         const result = yield* Effect.provideService(prepare, current, { owner: storage, ref })
         const batch = yield* Ref.get(ref)
-        // Recheck admission after all suspending preparation, including retries.
-        // A read-only snapshot is interruptible. A submitted write must finish
-        // acknowledgement and local publication together.
-        if (isOpen && !isOpen()) return rejected()
-        const submit = storage.commit({ checks: batch.checks, writes: batch.writes, advance: batch.advance }).pipe(
-          Effect.tap((ok) => (ok ? batch.after : Effect.void)),
-          Effect.tapError(report),
-        )
-        const accepted = yield* HashMap.size(batch.writes) ? Effect.uninterruptible(submit) : submit
-        if (accepted) return result
-        if (!retry || attempt === 3) return rejected()
+        const original = { checks: batch.checks, writes: batch.writes, advance: [...batch.markers] }
+        const changes = [...HashMap.values(batch.graph)]
+        for (let replan = 0; ; replan++) {
+          const prepared = Arr.isArrayNonEmpty(changes)
+            ? yield* plan(storage, original, changes).pipe(Effect.tapError(report))
+            : undefined
+          if ((changes.length && !prepared) || (isOpen && !isOpen())) return rejected()
+          const submit = storage.commit(prepared?.batch ?? original).pipe(
+            Effect.tap((ok) => (ok ? batch.after : Effect.void)),
+            Effect.tapError(report),
+          )
+          const accepted = yield* HashMap.size(batch.writes) ? Effect.uninterruptible(submit) : submit
+          if (accepted) return result
+          if (retry || !prepared || replan === MAX_RETRIES || !(yield* prepared.changed)) break
+        }
+        if (!retry || attempt === MAX_RETRIES) return rejected()
         yield* Effect.yieldNow
       }
     })
@@ -143,12 +159,20 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
         ? Ref.update(ref, (s) => ({ ...s, writes: HashMap.set(s.writes, key, value) }))
         : Effect.die("Atomic storage write outside publication"),
     )
+  const track: Transactions["track"] = (change) =>
+    Effect.flatMap(active, (ref) =>
+      ref
+        ? Ref.update(ref, (s) => ({ ...s, graph: HashMap.set(s.graph, change.kind + change.name, change) }))
+        : Effect.die("Dependency outside publication"),
+    )
   const advance = (key: DataKey) =>
     Effect.flatMap(active, (ref) =>
-      ref ? Ref.update(ref, (s) => ({ ...s, advance: key })) : Effect.die("Expiry outside publication"),
+      ref
+        ? Ref.update(ref, (s) => ({ ...s, markers: HashSet.add(s.markers, key) }))
+        : Effect.die("Expiry outside publication"),
     )
   return {
-    [transactions]: { run, afterCommit, advance },
+    [transactions]: { run, afterCommit, advance, track, nextMarker },
     get,
     set: stage,
     remove: stage,

@@ -154,11 +154,16 @@ export interface Shipment {
 export interface Observations {
   readonly tags?: ReadonlyArray<string> | undefined
   readonly keys?: ReadonlyArray<string> | undefined
+  /** Watch every member of each family. An ordinary family tag only observes explicit family expiry. */
   readonly queries?: ReadonlyArray<string> | undefined
 }
 
 /** One attempt on one key. Only its first terminal operation may publish.
- * Closing the scope or rotating the session withdraws permission.
+ * The final check includes all reserved keys, tags and query families even
+ * when omitted at adoption or revocation. Delivery without retention also
+ * checks the input revisions. Closing the scope or rotating the session
+ * withdraws permission. A target that depends on itself or its own query
+ * family cannot publish. An ordinary invalidation tag is not a dependency.
  * @since 0.4.0
  * @category Cache
  */

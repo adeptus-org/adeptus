@@ -119,7 +119,7 @@ type LoadOptions<Params extends Values, Search extends Values, Data> = {
    * its layouts declare, in order of name (a route that declares none: the whole
    * search). A layout uses its id and matched path prefix. Each resource uses its
    * own query key. A load that reads undeclared search from `url` names its own key.
-   * An own key is kept as written. It may not start with `query:`, `tag:` or `route:`,
+   * An own key is kept as written. It may not start with `query:`, `query-family:`, `tag:` or `route:`,
    * the prefixes of query entries, tags and derived address keys: such a key is refused
    * with `ReservedDataKey`. Routes that name the same key share their data. A `#`
    * separates a key's levels: what makes `a` old makes `a#b` (and a resource of `a`)

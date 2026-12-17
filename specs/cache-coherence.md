@@ -81,8 +81,19 @@ boundaries, regression tests and storage formats.
 | Evidence before suspension | An answer begins with the revision and relevant expiry evidence it will need at publication. An expiry during preparation invalidates that answer even if encoding finishes later.                        | `NoBorrowedEpoch`, `AcceptsUnchanged`          |
 | Dependency identity        | A committed edge names the consumer revision and the exact revision of the input used to compute it. If any required input changes before commit, the prepared projection loses authority.                | `InputsAtPublication`                          |
 | Invalidation scope         | Each transitive retirement needs a path of current edges at commit. A stale path stops at the first mismatch. An alternative current path still counts.                                                   | `OnlyCurrentPaths`, `EveryCurrentPath`         |
+| Family evidence            | An indirect change to a member fences pending and stored family observers even after idle collection or when the writer has no local graph. Detached edges and unrelated changes leave them valid.        | `PendingSafe`, `StoredSafe`, `Independent`     |
+| Family identity            | An entry and a family have disjoint names even when the query name ends in valid JSON.                                                                                                                    | `Identity`                                     |
+| Writer independence        | The shared graph alone decides which current consumers to retire. A local observation of a past edge cannot retire a later projection.                                                                    | `WriterIndependent`                            |
+| Publication consistency    | A stored projection cannot invalidate its own inputs during publication.                                                                                                                                  | `ReadAfterPublication`                         |
 | Checked failures           | A backend failure during read, validation or commit reaches the typed error channel. An unavailable backend supplies no evidence that the held base is obsolete. A real conflict can reject the mutation. | `TypedFailure`, `FailurePreservesBase`, `Once` |
 | Address identity           | The storage address uniquely identifies the partition, record kind and full logical name. Deleting one record cannot delete another. Legacy bytes cannot alias the new format.                            | `DisjointAddresses`, `LegacyIsolated`          |
+
+The [reservation model](coherence/ReservationEvidence.pcal) refines these
+requirements after the audit of `b4f4ac16`. Collection preserves the tags and
+transitive inputs of pending revisions (`PendingGraph`). Publication checks
+all original names even when the caller omits them after encoding
+(`KnownAtPublication`). A one-shot delivery also compares the revisions of
+known inputs (`CurrentDelivery`).
 
 The acceptance point remains the storage transaction for an atomic backend.
 Evidence captured earlier must still hold at that point. This leaves the router
@@ -219,10 +230,19 @@ observation cannot establish that starting state. The load spends its existing
 retry budget and cannot publish on the strength of an uncertain observation.
 
 An expiry or replacement compares the affected keys and advances the partition
-marker in the same transaction. Custom adapters must apply `batch.advance`
-using `Cache.nextMarker` on the latest value inside that transaction. Competing
+marker in the same transaction. Custom adapters must apply `Cache.nextMarker` to the
+latest value of each key in the optional `batch.advance` array inside that
+transaction. The array replaces the single marker key. A query member
+advances the marker for observers of its family. Exact readers of a sibling
+only watch their own revision and the explicit family expiry epoch. Competing
 writers on unrelated keys can both succeed. A loader uses this marker to
 detect invalidations of tags it discovered only after starting.
+
+The atomic adapter commits the reverse edges for inputs, tags and families
+with the revisions they describe. Every changed path to a member advances
+its family marker, even in a session with an empty local graph. The adapter
+compares all visited rows at commit. The [family model](coherence/FamilyRetention.pcal)
+covers the same validity rule across idle collection and one-shot delivery.
 
 A revocation removes the payload and retains
 the new revision. When a session follows its own dependency graph, it can

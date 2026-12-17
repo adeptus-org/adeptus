@@ -27,7 +27,7 @@ export const VersionToken = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Sche
 export type VersionToken = typeof VersionToken.Type
 /** A version token read as its parts: how many writes it counts, and the random
  * mark that tells two writes with the same count apart. "" (never written) is none. */
-export const CountedVersion = VersionToken.pipe(
+export const CountedVersion = /*#__PURE__*/ VersionToken.pipe(
   /*#__PURE__*/ Schema.decodeTo(
     /*#__PURE__*/ Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String]),
   ),

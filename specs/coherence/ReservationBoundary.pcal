@@ -1,0 +1,64 @@
+---------------------- MODULE ReservationBoundary ----------------------
+(* A first member or an exact projection can be pending before any edge
+   is indexed. The target may also be a member consumed by an intermediate
+   input. Cancellation is effective until the transaction is submitted. *)
+EXTENDS Naturals
+CONSTANT Fault
+
+(* --algorithm Boundary
+variables seeded \in BOOLEAN, path \in {"independent", "exact", "family"},
+          phase = "reserved", event = "none", epoch = 0, retired = FALSE,
+          submitted = FALSE, installed = FALSE, reused = FALSE;
+
+define
+  Tracked == seeded \/ Fault # "missing"
+  Valid == ~Tracked \/ epoch = 0
+  Acyclic == path = "independent" \/ Fault = "shallow"
+end define;
+
+process Environment = "environment"
+begin
+  Change: while TRUE do
+    await event = "none" /\ phase # "done";
+    with e \in {"expire", "sibling", "cancel"} do
+      event := e;
+      if e = "expire" then
+        epoch := 1;
+        retired := submitted /\ Tracked;
+      end if;
+    end with;
+  end while;
+end process;
+
+process Publisher = "publisher"
+begin
+  Prepare: while TRUE do
+    await phase = "reserved";
+    if event # "cancel" /\ Valid then
+      phase := "planning";
+      Submit: if Acyclic /\ Valid /\ (event # "cancel" \/ Fault = "masked") then
+        submitted := TRUE;
+        phase := "submitted";
+        Acknowledge: installed := TRUE;
+        phase := "published";
+      else phase := "done" end if;
+    else phase := "done" end if;
+  end while;
+end process;
+
+process Reader = "reader"
+begin
+  Read: while TRUE do
+    await phase = "published";
+    reused := Valid /\ ~retired;
+    phase := "done";
+  end while;
+end process;
+end algorithm *)
+
+FirstMember == event = "expire" => ~reused /\ ~(ENABLED (Submit /\ submitted'))
+NoCycle == submitted => path = "independent"
+Cancellable == event = "cancel" => ~(ENABLED (Submit /\ submitted'))
+Acknowledged == phase = "done" => installed = submitted
+Independent == phase = "done" /\ path = "independent" /\ event \in {"sibling", "none"} => reused
+==========================================================================

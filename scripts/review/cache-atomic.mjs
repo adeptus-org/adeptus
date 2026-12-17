@@ -5,7 +5,7 @@ import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
 
 const client = `
-import { Effect, HashMap, Layer, Option, Schema } from "effect"
+import { Effect, HashMap, Layer, Option, Schema, SchemaGetter } from "effect"
 import * as Cache from "@adeptus/core/cache"
 import { Store } from "@adeptus/core/advanced"
 
@@ -21,8 +21,40 @@ export const run = ({ name, operation, delayed, conditional }) => Effect.runProm
     })
     const ports = yield* Layer.build(Store.ports(Cache.atomic(storage)))
     const cache = yield* Effect.provide(Store.fromPorts, ports)
+    if (operation === "family") {
+      const family = "products:2026"
+      const member = 'query:products:2026:{"id":1}'
+      const inputs = ["price", "inventory"]
+      for (const key of inputs) yield* cache.adopt(key, "v1", options)
+      yield* cache.adopt(member, "derived", { ...options, builtFrom: inputs })
+      const reserve = () => cache.reserve("catalog-page", { queries: [family] })
+      const pending = yield* reserve()
+      const before = yield* cache.version(member)
+      yield* Effect.promise(() => window.expirePrice())
+      const retired = yield* cache.version(member)
+      const stale = yield* pending.adopt("stale", options)
+      const fresh = yield* (yield* reserve()).adopt("fresh", options)
+      yield* cache.expire(["inventory"])
+      const cycle = yield* (yield* cache.reserve(member, { queries: [family] })).adopt("cycle", options)
+      return { changed: before !== retired, stable: retired === (yield* cache.version(member)), stale, fresh, cycle }
+    }
+    if (operation === "seed") {
+      yield* cache.adopt("origin", "v1", options)
+      return yield* cache.adopt('query:items:{"id":1}', "derived", {
+        ...options, builtFrom: ["origin"], tags: ["member-tag"]
+      })
+    }
+    if (operation === "encode") {
+      const pending = yield* cache.reserve(name, { tags: ["catalog"], queries: ["items"] })
+      const schema = Schema.String.pipe(Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transform(value => value),
+        encode: SchemaGetter.transformEffect(value =>
+          Effect.as(Effect.promise(() => window.expireDuringEncoding()), value)),
+      }))
+      return yield* pending.adopt("shipped", { ...options, schema })
+    }
     if (operation === "expire") {
-      const marker = Store.DataKey.make("0::expiries")
+      const marker = Store.DataKey.make("atomic-v3:0::expiries")
       const previous = yield* db.read(marker)
       const result = yield* cache.mutations.expire([name])
       return Option.isSome(result) && (yield* db.read(marker)) === Cache.nextMarker(previous)
@@ -164,16 +196,58 @@ const check = async (engine) => {
 
     const page = await context.newPage()
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/atomic-test`)
-    for (const name of ["catalog", "unrelated"]) {
+    // A second connection changes an epoch while the first tab is encoding.
+    // The shipment deliberately omits the tag declared by its reservation.
+    const writer = await context.newPage()
+    await writer.goto(page.url())
+    for (const [name, invalidated] of [
+      ["origin", true],
+      ["member-tag", true],
+      ["catalog", true],
+      ["unrelated", false],
+      ['query:items:{"id":1}', true],
+      ['query:items:other:{"id":1}', false],
+    ]) {
       assert.equal(
-        await page.evaluate(
-          async (name) => (await import("/atomic-client.js")).run({ name, operation: "expire" }),
-          name,
-        ),
+        await page.evaluate(async () => (await import("/atomic-client.js")).run({ operation: "seed" })),
         true,
       )
+      const reader = await context.newPage()
+      await reader.goto(page.url())
+      await reader.exposeFunction("expireDuringEncoding", async () => {
+        const expired = await writer.evaluate(
+          async (name) => (await import("/atomic-client.js")).run({ name, operation: "expire" }),
+          name,
+        )
+        assert.equal(expired, true)
+      })
+      const key = "pending-" + name
+      const decision = await reader.evaluate(
+        async (name) => (await import("/atomic-client.js")).run({ name, operation: "encode" }),
+        key,
+      )
+      const value = await page.evaluate(
+        async (name) => (await import("/atomic-client.js")).run({ name, operation: "read" }),
+        key,
+      )
+      assert.deepEqual([decision, value], invalidated ? ["Rejected", "miss"] : ["Stored", "shipped"])
+      await reader.close()
     }
-    console.log(engine.name(), "expiry marker passed")
+    await page.exposeFunction("expirePrice", async () => {
+      const expired = await writer.evaluate(async () =>
+        (await import("/atomic-client.js")).run({ name: "price", operation: "expire" }),
+      )
+      assert.equal(expired, true)
+    })
+    const result = await page.evaluate(async () => (await import("/atomic-client.js")).run({ operation: "family" }))
+    assert.deepEqual(result, { changed: true, stable: true, stale: "Rejected", fresh: "Stored", cycle: "Rejected" })
+    const catalog = await writer.evaluate(async () =>
+      (await import("/atomic-client.js")).run({ name: "catalog-page", operation: "read" }),
+    )
+    assert.equal(catalog, "fresh")
+    console.log(engine.name(), "family identity, retirement and circular publication passed")
+    await writer.close()
+    console.log(engine.name(), "expiry marker and reservation during encoding passed")
     const rollback = await page.evaluate(async () => {
       const { run } = await import("/atomic-client.js")
       const name = "abort-second-put"

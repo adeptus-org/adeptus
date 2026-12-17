@@ -16,9 +16,9 @@
  * - `atomic(indexedDB(name))` checks revisions and publishes all changes in a
  *   single transaction across tabs. Use a database dedicated to this cache.
  *
- * Versions, locks, read contracts, expiry and what a read may reuse are the
- * framework's, the same over every storage. The web platform selects its default
- * here. The router core depends only on the `Cache` service.
+ * Text stores acknowledge local mutations. Two sessions can accept the same
+ * revision or overwrite newer bytes. Choose atomic storage when multiple
+ * writers require a single winner. The router depends only on `Cache`.
  */
 import { Duration, Effect, Layer, Queue, Stream } from "effect"
 import type { Scope } from "effect"
@@ -67,8 +67,8 @@ export const layer: Layer.Layer<Cache, never, CacheStorage | Loads.Loads> = /*#_
 
 /** The memory cache, kept besides memory in the `CacheStorage` Layer given (the app's
  * own adapter, `keyValueStorage`, `memoryStorage`), and the loads it is read through.
- * What memory forgets stays in the storage; what another writer changed in it, memory
- * lets go of.
+ * Reads validate stored revisions. Concurrent writers can race between
+ * validation and persistence. Use `atomic` for conditional writes across sessions.
  *
  * @example
  * ```ts
@@ -89,7 +89,7 @@ export const over = <E, R>(storage: Layer.Layer<CacheStorage, E, R>): Layer.Laye
   layer.pipe(Layer.provide(storage))
 
 /** The memory cache, kept besides memory over the `KeyValueStore` Layer given, and
- * the loads it is read through. What memory forgets stays in the storage.
+ * the loads it is read through. This text adapter has no cross-session transaction or change stream.
  *
  * @since 0.1.0
  * @category Cache
@@ -100,7 +100,8 @@ export const storage = <E, R>(
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
  * let go of once nothing has read, loaded, shown or been built from it for
- * `idleTime`: its value leaves memory. A live reservation can still need its revision.
+ * `idleTime`. Pending reservations keep revisions, tags and dependency edges
+ * until release, even when collection discards the values.
  *
  * @example
  * ```ts
@@ -165,8 +166,8 @@ const webStorage = (window: Window, area: (window: Window) => Storage): Layer.La
 export const sessionStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.Loads> =>
   over(webStorage(window, (window) => window.sessionStorage))
 
-/** A window's storage of every tab of its origin, which outlives the browser. What
- * another tab writes there, this one's memory lets go of.
+/** The window's shared local storage. Notifications help retire stale
+ * entries. Concurrent writes across tabs are best effort.
  *
  * @since 0.1.0
  * @category Cache
@@ -183,8 +184,8 @@ export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE
   /* @__PURE__ */ Effect.sync(() => sessionStorageOf(globalThis.window)),
 )
 
-/** The page's storage of every tab, which outlives the browser. What another tab
- * writes there, this one's memory lets go of.
+/** Shared local storage with best-effort coordination. Use
+ * `atomic(indexedDB(name))` when tabs must commit conditional writes atomically.
  *
  * @since 0.1.0
  * @category Cache
@@ -221,7 +222,7 @@ export { AtomicStorage, atomicMemory, nextMarker, type AtomicBatch } from "./sto
  * or store.mutations.update for a boolean acknowledgement. An accepted
  * store.mutations.expire returns Some of the matching local keys. A rejected
  * batch returns None. Publication errors use the Effect error channel.
- * Custom adapters must apply AtomicBatch.advance with nextMarker inside commit.
+ * Custom adapters must apply nextMarker to each key in AtomicBatch.advance inside commit.
  *
  * @example
  * ```ts

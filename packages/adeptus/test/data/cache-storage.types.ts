@@ -53,7 +53,7 @@ export const browser: Layer.Layer<Cache.Cache, Cache.CacheStorageError, Loads> =
 // @ts-expect-error A text storage has no atomic commit.
 export const unsupported = Cache.atomic(Cache.memoryStorage)
 
-export const marker: Same<Cache.AtomicBatch["advance"], Store.DataKey | undefined> = true
+export const marker: Same<Cache.AtomicBatch["advance"], ReadonlyArray<Store.DataKey> | undefined> = true
 export const expiryResult: Same<
   ReturnType<Store.StoreShape["mutations"]["expire"]>,
   Effect.Effect<Option.Option<ReadonlyArray<string>>, Cache.CacheStorageError>

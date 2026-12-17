@@ -25,7 +25,7 @@ const recording = (asked: Array<Asked>): Storage => {
     atomic: false,
     storedReadsCurrent: () => Effect.succeed(true),
     version,
-    observeVersion: version,
+    observeInput: version,
     checked: () => Effect.succeed(true),
     capture: () => Effect.succeed({ version: "", token: "", epochs: {} }),
     nextVersion: (name) =>

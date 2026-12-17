@@ -1,4 +1,6 @@
 import { Array as Arr, HashMap, Option, Ref, Schema } from "effect"
+import { directTick, familyTick } from "../../core/cache/Coherence"
+import { queryNameOfKey } from "../../core/query/Key"
 import { VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 
@@ -33,7 +35,6 @@ export interface Entry {
 
 export interface State {
   readonly clock: number
-  readonly queryFamilies: HashMap.HashMap<string, ReadonlyArray<string>>
   readonly builtFrom: HashMap.HashMap<string, ReadonlyMap<string, string>>
   readonly entries: HashMap.HashMap<string, Entry>
   /** When each key or tag was last written, expired or invalidated. */
@@ -46,18 +47,11 @@ export const makeState = () =>
     entries: HashMap.empty(),
     touched: HashMap.empty(),
     builtFrom: HashMap.empty(),
-    queryFamilies: HashMap.empty(),
   })
 
 export const noReads: ReadonlyMap<string, string> = new Map()
-export const withReads = (
-  s: State,
-  name: string,
-  reads: ReadonlyMap<string, string>,
-  queries: ReadonlyArray<string> = [],
-): State => ({
+export const withReads = (s: State, name: string, reads: ReadonlyMap<string, string>): State => ({
   ...s,
-  queryFamilies: queries.length ? HashMap.set(s.queryFamilies, name, queries) : HashMap.remove(s.queryFamilies, name),
   builtFrom: reads.size ? HashMap.set(s.builtFrom, name, reads) : HashMap.remove(s.builtFrom, name),
 })
 
@@ -78,18 +72,32 @@ export const withEntry = (state: State, name: string, change: (entry: Entry) => 
   entries: HashMap.set(state.entries, name, change(entryOf(state, name))),
 })
 
-/** Each name touched now, one tick of the clock after the one before it. */
-export const touching = (state: State, names: Iterable<string>): State =>
-  Arr.reduce(Arr.fromIterable(names), state, (s, name) => ({
-    ...s,
-    clock: s.clock + 1,
-    touched: HashMap.set(s.touched, name, s.clock + 1),
-  }))
+/** Retiring a dependent fences its family observers while a replacement
+ * loader keeps the right to validate its own exact reads. */
+export const touching = (state: State, names: Iterable<string>, membersOnly = false) =>
+  Arr.reduce(Arr.fromIterable(names), state, (s, name) => {
+    const family = queryNameOfKey(name)
+    if (membersOnly && Option.isNone(family)) return s
+    const clock = s.clock + 1
+    const touched = membersOnly ? s.touched : HashMap.set(s.touched, directTick(name), clock)
+    return {
+      ...s,
+      clock,
+      touched: Option.isSome(family) ? HashMap.set(touched, familyTick(family.value), clock) : touched,
+    }
+  })
 
-export const touchedAt = (state: State, name: string) => Option.getOrElse(HashMap.get(state.touched, name), () => 0)
+const tickAt = (state: State, id: string) => Option.getOrElse(HashMap.get(state.touched, id), () => 0)
+export const touchedAt = (state: State, name: string) => tickAt(state, directTick(name))
 
-export const touchedSince = (state: State, names: Iterable<string>, since: number) =>
-  Arr.fromIterable(names).some((name) => touchedAt(state, name) > since)
+export const touchedSince = (
+  state: State,
+  names: Iterable<string>,
+  since: number,
+  queries: ReadonlyArray<string> = [],
+) =>
+  Arr.fromIterable(names).some((name) => touchedAt(state, name) > since) ||
+  queries.some((query) => tickAt(state, familyTick(query)) > since)
 
 /** A value as it is held: what was written, with its times and its version. */
 export const heldOf = (

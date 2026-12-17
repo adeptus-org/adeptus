@@ -271,7 +271,7 @@ const pause = Effect.gen(function* () {
   return { wait, entered: Deferred.await(entered), release: Deferred.succeed(release, undefined) }
 })
 
-for (const operation of ["expire", "adopt", "validate"] as const) {
+for (const operation of ["expire", "expiry graph traversal", "adopt", "validate"] as const) {
   it.effect(`cancelling ${operation} during preparation leaves the old revision and sends no event`, () =>
     Effect.gen(function* () {
       const db = yield* memory
@@ -282,13 +282,16 @@ for (const operation of ["expire", "adopt", "validate"] as const) {
       const cancelled = yield* Deferred.make<void>()
       const wait = gate.wait.pipe(Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)))
       const a = yield* session({
-        read: (k) => (operation === "validate" ? db.read(k) : Effect.andThen(wait, db.read(k))),
+        read: (k) =>
+          operation === "validate" || (operation === "expiry graph traversal" && !k.includes(":graph:"))
+            ? db.read(k)
+            : Effect.andThen(wait, db.read(k)),
         commit: (batch) => (operation === "validate" ? Effect.andThen(wait, db.commit(batch)) : db.commit(batch)),
       })
       const changes = yield* a.changes
       const expirations = yield* a.expirations
       const job =
-        operation === "expire"
+        operation === "expire" || operation === "expiry graph traversal"
           ? Effect.asVoid(a.expire([key.name]))
           : operation === "adopt"
             ? Effect.asVoid(a.adopt(key.name, "A", options))
@@ -396,3 +399,185 @@ for (const depth of [0, 1, 4, 10]) {
     }),
   )
 }
+
+it.effect("independent members advance the family without consuming each other's revision", () =>
+  Effect.gen(function* () {
+    const { a, b, paused, resume, storage } = yield* pair
+    const first = yield* Effect.forkChild(a.adopt('query:items:{"id":1}', "A", options))
+    yield* paused
+    const second = yield* b.adopt('query:items:{"id":2}', "B", options)
+    const pending = yield* b.reserve("page", { queries: ["items"] })
+    yield* resume
+    expect([yield* Fiber.join(first), second]).toEqual([true, true])
+    expect(yield* pending.check).toBe(false)
+    const cold = yield* session(storage)
+    expect((yield* cold.read(Store.DataKey.make('query:items:{"id":1}'), read)).data).toBe("A")
+    expect((yield* cold.read(Store.DataKey.make('query:items:{"id":2}'), read)).data).toBe("B")
+  }),
+)
+
+for (const operation of ["adopt", "revoke"]) {
+  it.effect(`a member expiry between validation and atomic ${operation} rejects the whole batch`, () =>
+    Effect.gen(function* () {
+      const { a, b, paused, resume } = yield* pair
+      const pending = yield* a.reserve("page", { queries: ["items"] })
+      const first = yield* Effect.forkChild(
+        operation === "adopt"
+          ? Effect.map(pending.adopt("old", options), (decision) => decision === "Stored")
+          : pending.revoke(),
+      )
+      yield* paused
+      yield* b.expire(['query:items:{"id":1}'])
+      yield* resume
+      expect(yield* Fiber.join(first)).toBe(false)
+      expect(yield* b.version("page")).toBe("")
+      expect(Option.isNone(a.peek("page"))).toBe(true)
+    }),
+  )
+}
+
+it.effect("racing registrations keep both family paths to the same source", () =>
+  Effect.gen(function* () {
+    const { a, b, paused, resume, storage } = yield* pair
+    yield* b.adopt("source", "v1", options)
+    const derived = { ...options, builtFrom: ["source"], tags: ["catalog"] }
+    const first = yield* Effect.forkChild(a.adopt("query:left:1", "L", derived))
+    yield* paused
+    const second = yield* b.adopt("query:right:1", "R", derived)
+    yield* resume
+    expect([yield* Fiber.join(first), second]).toEqual([true, true])
+    const observer = yield* session(storage)
+    const left = yield* observer.reserve("page-l", { queries: ["left"] })
+    const right = yield* observer.reserve("page-r", { queries: ["right"] })
+    yield* (yield* session(storage)).expire(["source"])
+    expect([yield* left.check, yield* right.check]).toEqual([false, false])
+  }),
+)
+
+it.effect("a cold expiry includes an edge registered just before its commit", () =>
+  Effect.gen(function* () {
+    const { a, b, paused, resume } = yield* pair
+    yield* b.adopt("source", "v1", options)
+    const expiring = yield* Effect.forkChild(a.mutations.expire(["source"]))
+    yield* paused
+    expect(yield* b.adopt("query:items:1", "v1", { ...options, builtFrom: ["source"] })).toBe(true)
+    const pending = yield* b.reserve("page", { queries: ["items"] })
+    yield* resume
+    expect(Option.isSome(yield* Fiber.join(expiring))).toBe(true)
+    expect(yield* pending.check).toBe(false)
+  }),
+)
+
+it.effect("malformed membership evidence fails a checked expiry before any writes", () =>
+  Effect.gen(function* () {
+    const storage = yield* memory
+    const b = yield* session(storage)
+    yield* b.adopt("source", "v1", options)
+    const a = yield* session({
+      ...storage,
+      read: (name) => (name.endsWith(":graph:v:source") ? Effect.succeed("broken") : storage.read(name)),
+    })
+    const error = yield* Effect.flip(a.mutations.expire(["source"]))
+    expect(error).toBeInstanceOf(Cache.CacheStorageError)
+    expect((yield* (yield* session(storage)).read(Store.DataKey.make("source"), read)).data).toBe("v1")
+  }),
+)
+
+it.effect("concurrent member refreshes preserve unchanged edges without fighting over the whole family", () =>
+  Effect.gen(function* () {
+    const db = yield* memory
+    const seed = yield* session(db)
+    const members = Array.from({ length: 12 }, (_, id) => "query:items:" + id)
+    const derived = { ...options, tags: ["catalog"], builtFrom: ["source"] }
+    expect(yield* seed.adopt("source", "original", options)).toBe(true)
+    for (const name of members) expect(yield* seed.adopt(name, "before", derived)).toBe(true)
+
+    // Every session prepares against the same graph before any of them commits.
+    const ready = yield* Deferred.make<void>()
+    const attempts = yield* Ref.make(0)
+    const backend: Backend = {
+      ...db,
+      commit: (batch) =>
+        Effect.gen(function* () {
+          if (HashMap.size(batch.writes)) {
+            const n = yield* Ref.updateAndGet(attempts, (n) => n + 1)
+            if (n === members.length) yield* Deferred.succeed(ready, undefined)
+            yield* Deferred.await(ready)
+          }
+          return yield* db.commit(batch)
+        }),
+    }
+    const results = yield* Effect.forEach(
+      members,
+      (name) => Effect.flatMap(session(backend), (store) => store.adopt(name, "after", derived)),
+      { concurrency: "unbounded" },
+    )
+    expect(results.every(Boolean)).toBe(true)
+    expect(yield* Ref.get(attempts)).toBe(members.length)
+    const cold = yield* session(db)
+    for (const name of members) expect((yield* cold.read(Store.DataKey.make(name), read)).data).toBe("after")
+    yield* (yield* session(db)).expire(["catalog"])
+    for (const name of members) expect(yield* cold.holds(name, Schema.String)).toBe(false)
+  }),
+)
+
+it.effect("retiring a family releases its old graph rows after repeated input changes", () =>
+  Effect.gen(function* () {
+    const db = yield* memory
+    const live = yield* Ref.make(new Set<string>())
+    const tracing: Backend = {
+      ...db,
+      commit: (batch) =>
+        Effect.tap(db.commit(batch), (ok) =>
+          Ref.update(live, (rows) => {
+            const next = new Set(rows)
+            if (ok)
+              for (const [key, value] of batch.writes) {
+                if (!key.includes(":graph:")) continue
+                if (value === undefined) next.delete(key)
+                else next.add(key)
+              }
+            return next
+          }),
+        ),
+    }
+    const writer = yield* session(tracing)
+    for (let id = 0; id < 40; id++) {
+      expect(
+        yield* writer.adopt("query:items:1", "data", {
+          ...options,
+          tags: ["tag-" + id],
+          builtFrom: ["source-" + id],
+        }),
+      ).toBe(true)
+      // Member, family expiry, current tag and current input.
+      expect((yield* Ref.get(live)).size).toBe(4)
+    }
+    yield* (yield* session(tracing)).expire(["query-family:items"])
+    expect(yield* Ref.get(live)).toEqual(new Set())
+  }),
+)
+
+it.effect("a failed graph commit leaves the old edges intact and consumes the attempt", () =>
+  Effect.gen(function* () {
+    const db = yield* memory
+    const writer = yield* session(db)
+    const member = "query:items:1"
+    expect(yield* writer.adopt(member, "before", { ...options, tags: ["old"] })).toBe(true)
+    const failure = new Cache.CacheStorageError({ operation: "set", key: Store.DataKey.make(member), cause: "quota" })
+    const broken = yield* session({
+      ...db,
+      commit: (batch) => (HashMap.size(batch.writes) ? Effect.fail(failure) : db.commit(batch)),
+    })
+    const attempt = yield* broken.reserve(member, { tags: ["new"] })
+    expect(yield* Effect.flip(attempt.adopt("after", options))).toBe(failure)
+    expect(yield* attempt.revoke()).toBe(false)
+    const reader = yield* session(db)
+    const page = yield* reader.reserve("page", { queries: ["items"] })
+    yield* writer.expire(["new"])
+    expect(yield* page.check).toBe(true)
+    expect((yield* reader.read(Store.DataKey.make(member), read)).data).toBe("before")
+    yield* writer.expire(["old"])
+    expect(yield* page.check).toBe(false)
+  }),
+)

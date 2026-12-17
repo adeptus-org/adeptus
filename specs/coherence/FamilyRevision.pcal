@@ -1,0 +1,59 @@
+-------------------------- MODULE FamilyRevision --------------------------
+(* A member derives from two inputs. A previous retirement may already
+   have detached both. The writer may still remember those edges. A second
+   family name can look like the first member's serialized argument. *)
+EXTENDS Naturals
+CONSTANT Fault
+
+(* --algorithm Revisions
+variables warm \in BOOLEAN, retired \in BOOLEAN, ambiguous \in BOOLEAN,
+          selfRead \in BOOLEAN, event = "none", phase = "reserved",
+          revision = 0, published = FALSE, readable = FALSE;
+
+define
+  Advances(e) == e = "member" \/
+    (e = "input" /\ (~retired \/ (Fault = "local" /\ warm)))
+  Observed == IF Fault = "alias" /\ ambiguous THEN 0 ELSE revision
+end define;
+
+process Writer = "writer"
+begin
+  Change: while TRUE do
+    await event = "none" /\ phase # "done";
+    with e \in {"member", "input", "other"} do
+      event := e;
+      if Advances(e) then revision := revision + 1 end if;
+    end with;
+  end while;
+end process;
+
+process Publisher = "publisher"
+begin
+  Prepare: while TRUE do
+    await phase = "reserved";
+    if Observed = 0 then
+      phase := "prepared";
+      Commit: if Observed = 0 /\ (~selfRead \/ Fault = "cycle") then
+        published := TRUE;
+        if selfRead then revision := revision + 1 end if;
+        phase := "published";
+      else phase := "done" end if;
+    else phase := "done" end if;
+  end while;
+end process;
+
+process Reader = "reader"
+begin
+  Read: while TRUE do
+    await phase = "published";
+    readable := (Observed = 0);
+    phase := "done";
+  end while;
+end process;
+end algorithm *)
+
+Changed == event = "member" \/ (event = "input" /\ ~retired)
+Identity == Changed => ~readable /\ ~(ENABLED (Commit /\ published'))
+WriterIndependent == phase = "done" /\ ~Changed /\ ~selfRead => published /\ readable
+ReadAfterPublication == phase = "done" /\ published /\ ~Changed => readable
+==========================================================================

@@ -13,7 +13,7 @@ import type { Entry, Held, State } from "./State"
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const deps = yield* SessionInputs
   // What the storage says of a key's version: all these entries ask of it.
-  const { version, checked } = yield* SessionStorage
+  const { observeInput, checked } = yield* SessionStorage
   const scope = yield* Scope.Scope
   const state = deps.state
 
@@ -66,9 +66,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   /** Whether each read is still at the version it saw. */
   const readsCurrent = (reads: Iterable<readonly [string, string]>) =>
     Effect.map(
-      Effect.findFirst(reads, ([name, expected]) => Effect.map(version(name), (current) => current !== expected)),
+      Effect.findFirst(reads, ([name, expected]) => Effect.map(observeInput(name), (current) => current !== expected)),
       Option.isNone,
-    )
+    ).pipe(Effect.orElseSucceed(() => false))
   /** Marks the load about to start for a key, and says where the clock stood: one step.
    * The clock moves one tick for it, so each load's tick is its own; a key touched
    * before it is touched at an earlier tick, one touched after it at a later one. */

@@ -50,3 +50,10 @@ await clientBytes(
   'import { Query } from "@adeptus/core"; globalThis.result = Query.client',
   "QueryTransportError",
 )
+
+// Private memory has no remote winner or disk restoration path.
+await clientBytes(
+  "memory-cache",
+  'import * as Cache from "@adeptus/core/cache"; globalThis.result = Cache.memory',
+  '"stored"',
+)

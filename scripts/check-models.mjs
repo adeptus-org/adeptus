@@ -3,12 +3,25 @@
 // The checker is TLC from the jar named by TLA2TOOLS (`java` on PATH), or else the
 // TLC-compatible `everystate` on PATH. Both exit 0 on a pass, 12 on a broken
 // invariant and 13 on a broken property.
-import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { cpSync, existsSync, mkdtempDisposableSync, readdirSync, renameSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const specs = resolve(import.meta.dirname, "../specs")
+// PlusCal writes its translation into the input file. Give each run a
+// private directory so concurrent checks leave sources and controls intact.
+using workspace = mkdtempDisposableSync(join(tmpdir(), "adeptus-models-"))
+const specs = workspace.path
+cpSync(resolve(import.meta.dirname, "../specs"), specs, { recursive: true })
+const files = readdirSync(specs, { recursive: true }).map((name) => name.replaceAll("\\", "/"))
+for (const source of files.filter((name) => name.endsWith(".pcal"))) {
+  const base = source.slice(0, -".pcal".length)
+  const target = base + ".tla"
+  if (existsSync(join(specs, target))) throw new Error(`Duplicate sources for ${target}`)
+  if (!files.includes(base + ".cfg")) throw new Error(`Missing target configuration for ${source}`)
+  renameSync(join(specs, source), join(specs, target))
+  execFileSync("everystate", ["pcal", "-nocfg", target], { cwd: specs, stdio: "inherit" })
+}
 
 // What each configuration is expected to find. A configuration missing here fails
 // the check, so a new one is never skipped in silence.
@@ -17,11 +30,33 @@ const expected = {
   "coherence/CheckedUpdate_evict.cfg": "violation",
   "coherence/CheckedUpdate_swallow.cfg": "violation",
   "coherence/CheckedUpdate_validate.cfg": "violation",
+  "coherence/FamilyRetention.cfg": "pass",
+  "coherence/FamilyRetention_cold.cfg": "violation",
+  "coherence/FamilyRetention_collect.cfg": "violation",
+  "coherence/FamilyRetention_commit.cfg": "violation",
+  "coherence/FamilyRetention_stale.cfg": "violation",
+  "coherence/FamilyRevision.cfg": "pass",
+  "coherence/FamilyRevision_alias.cfg": "violation",
+  "coherence/FamilyRevision_local.cfg": "violation",
+  "coherence/FamilyRevision_cycle.cfg": "violation",
   "coherence/ProjectionExpiry.cfg": "pass",
   "coherence/ProjectionExpiry_branch.cfg": "violation",
   "coherence/ProjectionExpiry_edges.cfg": "violation",
   "coherence/ProjectionExpiry_inputs.cfg": "violation",
   "coherence/ProjectionExpiry_plan.cfg": "violation",
+  "coherence/ReservationBoundary.cfg": "pass",
+  "coherence/ReservationBoundary_missing.cfg": "violation",
+  "coherence/ReservationBoundary_shallow.cfg": "violation",
+  "coherence/ReservationBoundary_masked.cfg": "violation",
+  "coherence/ReservationEvidence.cfg": "pass",
+  "coherence/ReservationEvidence_collection.cfg": "violation",
+  "coherence/ReservationEvidence_encoding.cfg": "violation",
+  "coherence/ReservationEvidence_delivery.cfg": "violation",
+  "coherence/ReservationGraph.cfg": "pass",
+  "coherence/ReservationGraph_pending.cfg": "violation",
+  "coherence/ReservationGraph_published.cfg": "violation",
+  "coherence/ReservationGraph_transitive.cfg": "violation",
+  "coherence/ReservationGraph_siblings.cfg": "violation",
   "coherence/ReservationLifetime.cfg": "pass",
   "coherence/ReservationLifetime_gc.cfg": "violation",
   "coherence/ReservationLifetime_lost.cfg": "violation",
@@ -85,10 +120,7 @@ const checker =
         ],
       ]
 
-const configs = readdirSync(specs, { recursive: true })
-  .map((name) => name.replaceAll("\\", "/"))
-  .filter((name) => name.endsWith(".cfg"))
-  .sort()
+const configs = files.filter((name) => name.endsWith(".cfg")).sort()
 const failures = []
 for (const name of Object.keys(expected)) if (!configs.includes(name)) failures.push(`${name}: missing configuration`)
 for (const name of configs.filter((name) => !(name in expected))) failures.push(`${name}: no expected outcome`)
@@ -96,11 +128,10 @@ for (const name of configs.filter((name) => !(name in expected))) failures.push(
 for (const config of configs.filter((name) => name in expected)) {
   const module =
     config === "coherence/SharedStorage_late.cfg" ? "SharedStorage.tla" : config.replace(/(_.*)?\.cfg$/, ".tla")
-  const metadir = mkdtempSync(join(tmpdir(), "adeptus-tlc-"))
-  const [command, args] = checker(config, module, metadir)
+  using metadir = mkdtempDisposableSync(join(tmpdir(), "adeptus-tlc-"))
+  const [command, args] = checker(config, module, metadir.path)
   const started = performance.now()
   const run = spawnSync(command, args, { cwd: specs, encoding: "utf8" })
-  rmSync(metadir, { recursive: true, force: true })
   const seconds = ((performance.now() - started) / 1000).toFixed(1)
   if (run.error !== undefined) throw run.error
   const found = outcome(run.status)
@@ -113,5 +144,5 @@ for (const config of configs.filter((name) => name in expected)) {
 
 if (failures.length > 0) {
   console.error(failures.join("\n"))
-  process.exit(1)
+  process.exitCode = 1
 }

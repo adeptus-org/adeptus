@@ -18,6 +18,23 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `Cache.atomic(Cache.indexedDB(name))` commits a value, its revision and its dependencies in one transaction across tabs. Use a dedicated database. `Cache.atomicMemory` supports shared tests and `Cache.AtomicStorage` supports custom transactional backends.
+- `store.mutations.set` and `update` report acceptance. `store.mutations.expire` returns `Some(localMatches)` on acceptance and `None` on rejection. Atomic storage errors reach the Effect error channel. Text adapters provide best-effort coordination and acknowledge local changes only.
+
+### Changed
+
+- **Breaking for adapter authors.** Replace `adopt(key, data, { ifVersion, ...options })` and `store.revoke` with `const pending = yield* store.reserve(key, observations)` inside `Effect.scoped` before fetching. Call `pending.adopt(data, options)` or `pending.revoke()` once. Handle `Stored`, `Delivered` and `Rejected` on adoption. A custom cache session now implements `begin(key)` with scoped cleanup, and cache ports supply `reserve` and `mutations`.
+- **Breaking for custom keys.** Rename any loader key beginning with `query-family:`. Use `query.invalidateAll` to invalidate a family. Persisted entries use a new format. The first read after upgrade starts cold and leaves older records untouched.
+- Memory-only clients omit the storage listener and the code that restores persisted answers.
+
+### Fixed
+
+- Reservations retain dependency evidence through idle collection and recheck known inputs and tags at publication. One-shot delivery rejects superseded inputs.
+- A family expiry reaches a pending first member and its projections. Changing an individual member invalidates observers of its family while preserving unrelated siblings. Publishing a circular dependency is rejected.
+- Cancelling an atomic expiry during dependency traversal leaves storage and subscribers untouched. Refreshing a member with unchanged dependencies avoids rewriting shared reverse edges.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

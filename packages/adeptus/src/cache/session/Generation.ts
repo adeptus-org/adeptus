@@ -1,4 +1,5 @@
-import { Context, Effect, HashMap, Layer, Option, PubSub, Ref } from "effect"
+import { queryNameOfTag } from "../../core/query/Key"
+import { Array as Arr, Context, Effect, Layer, Option, PubSub, Ref } from "effect"
 import type { Scope } from "effect"
 import type { Clock, Random } from "effect"
 import type { CacheStorageShape } from "../../core/cache/CacheStorage"
@@ -10,6 +11,7 @@ import * as Contracts from "./Contracts"
 import { retainedInputs } from "./Dependencies"
 import * as Entries from "./Entries"
 import * as Publication from "./Publication"
+import * as Restoration from "./Restoration"
 import * as Heard from "./Heard"
 import { fits } from "../../core/cache/CacheKey"
 import { ending, remaining } from "./Held"
@@ -32,12 +34,20 @@ import { SessionInputs, type Retention } from "./Inputs"
 // read from its requirements and built by its layer here and only here: one can be
 // taken out or replaced without touching the ones that use it.
 
-export type OpenStorage = (identity: string, state: Ref.Ref<import("./State").State>) => Durable.Storage
-export const local: OpenStorage = (_, state) => Durable.memory(state)
-export const persistent =
-  (storage: CacheStorageShape, clock: Clock.Clock, random: Random.Random): OpenStorage =>
-  (identity) =>
-    Durable.open(identity, storage, clock, random)
+export interface OpenStorage {
+  readonly open: (identity: string, state: Ref.Ref<import("./State").State>) => Durable.Storage
+  readonly restoration: typeof Restoration.layer
+}
+
+export const local: OpenStorage = {
+  open: (_, state) => Durable.memory(state),
+  restoration: Restoration.local,
+}
+
+export const persistent = (storage: CacheStorageShape, clock: Clock.Clock, random: Random.Random): OpenStorage => ({
+  open: (identity) => Durable.open(identity, storage, clock, random),
+  restoration: Layer.merge(Restoration.layer, Heard.layer),
+})
 
 interface Services {
   readonly clock: Clock.Clock
@@ -67,8 +77,9 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
 ): Effect.fn.Return<Generation, never, Scope.Scope> {
   const local = yield* makeState()
   const session = yield* Layer.build(
-    Layer.mergeAll(Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
+    Layer.mergeAll(Mutations.layer, Landings.layer, Collection.layer).pipe(
       Layer.provideMerge(Lookups.layer),
+      Layer.provide(storage.restoration),
       Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer)),
       Layer.provideMerge(Publication.layer),
       Layer.provideMerge(Starts.layer),
@@ -76,7 +87,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(SessionInputs, { state: local, clock, consumers, changed, batches, loads, retention }),
-          Layer.succeed(Durable.SessionStorage, storage(identity, local)),
+          Layer.succeed(Durable.SessionStorage, storage.open(identity, local)),
         ),
       ),
     ),
@@ -173,7 +184,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
         if (at >= held.usableUntil) continue
         const left = remaining(held, at)
         const builtFrom = [...readsOf(s, key).keys()]
-        const families = Option.getOrElse(HashMap.get(s.queryFamilies, key), () => [])
+        const families = Arr.getSomes(builtFrom.map(queryNameOfTag))
         result.push({
           key,
           stale: at >= held.freshUntil,
@@ -184,7 +195,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
               : Math.max(0, Math.round(left.usableFor)),
           builtFrom,
           dependents: reverse.get(key) ?? [],
-          families: [...families],
+          families,
           retained: retains(key) || retained.has(key),
           version: held.version,
         })
