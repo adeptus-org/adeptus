@@ -18,6 +18,17 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
+### Fixed
+
+- DevTools Vitest exports restore the initial history operation and reusable first-screen cache entries. They compare client decisions before the router closes, leaving server spans, hydration and rendering to browser diagnostics.
+- Replay consumes recorded loader answers once and advances the test clock through the session. Missing initial fixtures produce an `IncompleteRecording` error. Record again from page load if an older export lacks those values.
+
+### Added
+
+- Apps can export a `replayLayer()` factory alongside `app` to supply typed test services. The Weather example demonstrates offline replay.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
@@ -226,7 +237,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...v0.2.0

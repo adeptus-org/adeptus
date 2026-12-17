@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/ui",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Headless, white-label UI primitives with full SSR, Scope lifecycle, and ARIA support.",
   "keywords": [
     "adeptus",
@@ -322,7 +322,7 @@
     "@ui-sdk/core": "0.1.0-beta.25"
   },
   "devDependencies": {
-    "@adeptus/core": "0.4.0",
+    "@adeptus/core": "0.4.1",
     "@types/node": "^24.0.0",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
@@ -332,7 +332,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@adeptus/core": "0.4.0",
+    "@adeptus/core": "0.4.1",
     "effect": "~4.2.0"
   }
 }

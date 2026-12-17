@@ -23,7 +23,7 @@ const decisions = (events: ReadonlyArray<RouterEvent>) =>
 
 /** The client decisions a memory router can reproduce. Keep the full journal for diagnostics.
  *
- * @since unreleased
+ * @since 0.4.1
  * @category Testing
  */
 export const scenario = (recording: Recording): Recording => {
@@ -34,14 +34,14 @@ export const scenario = (recording: Recording): Recording => {
 
 /** Compare the same portable events on both sides, preserving application scope changes.
  *
- * @since unreleased
+ * @since 0.4.1
  * @category Testing
  */
 export const behavior = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<string> => outline(decisions(events))
 
 /** A recording lacks an input needed to replay it without a live data source.
  *
- * @since unreleased
+ * @since 0.4.1
  * @category Testing
  */
 export class IncompleteRecording extends Schema.TaggedError<IncompleteRecording>()("IncompleteRecording", {
@@ -51,7 +51,7 @@ export class IncompleteRecording extends Schema.TaggedError<IncompleteRecording>
 /** Restore the first screen through the router's ordinary decoding and cache adoption.
  * Never seed it with a value from a later navigation or a server diagnostic.
  *
- * @since unreleased
+ * @since 0.4.1
  * @category Testing
  */
 export const initial = Effect.fn("Replay.initial")(function* (recording: Recording, identity: string) {
