@@ -6,6 +6,7 @@ import { fromPorts } from "../../store/Store"
 import type { CacheRead } from "../../store/Store"
 import type { VersionedRead } from "../../cache/CacheLookup"
 import { asLoadError } from "../screen/Failures"
+import type { ReadContract } from "../../ResultContract"
 import type { KeyRead } from "./Shapes"
 import { dataCodecOf } from "./Queries"
 import { Lifetimes, owned } from "../session/Generations"
@@ -20,6 +21,11 @@ import * as Wiring from "../../effect/Wiring"
 
 // How a route's address and a resource's key are read through the store: the one cache.
 
+interface ReadOptions {
+  readonly observe?: (execution: symbol) => void
+  readonly initial?: ReadContract | undefined
+}
+
 /** How the engine reads a key or an address through the store. */
 export interface Loads {
   /** Reads a key through the store, with the loader's services and an abort signal for
@@ -32,7 +38,7 @@ export interface Loads {
     url: URL,
     formData: Option.Option<FormData>,
     force: boolean,
-    observe?: (execution: symbol) => void,
+    options?: ReadOptions,
   ) => Effect.Effect<CacheRead, LoadErrorData>
 }
 
@@ -75,15 +81,16 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     url: URL,
     formData: Option.Option<FormData>,
     force: boolean,
-    observe?: (execution: symbol) => void,
+    { observe, initial }: ReadOptions = {},
   ): Effect.Effect<CacheRead, LoadErrorData> => {
     const plan = planAt(store, found, url, formData)
     const { key } = plan
     const codec = dataCodecOf(found)
+    const fallback = (signal: AbortSignal) => answers.missing?.(key) ?? plan.load(signal)
     /** What a replay recorded for this key, as its loader answered it then: in as long. */
     const recorded = (signal: AbortSignal) =>
       Option.match(answers.next(key), {
-        onNone: () => plan.load(signal),
+        onNone: () => fallback(signal),
         onSome: (answer) =>
           Effect.andThen(
             Effect.sleep(answer.millis),
@@ -94,8 +101,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               Matching.orElse((answered) =>
                 Option.match(Option.fromUndefinedOr(answered.data), {
                   onSome: (data) => Json.decode(codec, data),
-                  // Not recorded as JSON: the loader answers it again.
-                  onNone: () => plan.load(signal),
+                  onNone: () => fallback(signal),
                 }),
               ),
             ),
@@ -133,12 +139,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       },
       force,
     ).pipe(
-      Effect.tap((answer) =>
-        Effect.when(
-          journal.write({ _tag: "CacheHit", route: found.route.id, key, stale: answer.lifetime.freshFor <= 0 }),
-          Effect.succeed(answer.source !== "network"),
-        ),
-      ),
+      Effect.tap((answer) => {
+        if (answer.source === "network") return Effect.void
+        return journal.hit({ route: found.route.id, key }, answer, initial)
+      }),
       journal.operations.load(key),
       Effect.withSpan(
         "Router.load",

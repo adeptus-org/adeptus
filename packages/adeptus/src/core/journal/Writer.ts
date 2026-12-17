@@ -1,8 +1,9 @@
 import { Boolean as Bool, Cause, Clock, Context, Effect, Exit, MutableRef, Option, Ref } from "effect"
 import { elapsedMillis } from "../effect/Elapsed"
 import type { Tracer } from "effect"
+import type { ReadContract } from "../ResultContract"
 import type { RouteId } from "../Ids"
-import type { Codec } from "../cache/CacheContract"
+import { remainingAt, type CacheRead, type Codec } from "../cache/CacheContract"
 import * as Json from "./Json"
 import { summarizeCause } from "./CauseSummary"
 import type { EventBody, LoaderStarted, Outcome, ReadDetails, RenderPhase, RouterEvent, SimulatedWait } from "./Event"
@@ -29,6 +30,8 @@ export class JournalWriter
     {
       readonly operations: Operations
       readonly write: (body: EventBody) => Effect.Effect<void>
+      /** Only an initial read with a public contract can supply a replay fixture. */
+      readonly hit: (identity: LoaderIdentity, answer: CacheRead, initial?: ReadContract) => Effect.Effect<void>
       /** The number of the last event written: 0 before any. */
       readonly last: () => number
       /** A loader's call, heard as it starts and as it ends; with a journal, with what it
@@ -64,6 +67,7 @@ const told = new Set([
   "seq",
   "at",
   "data",
+  "seed",
   "error",
   "fields",
   "server",
@@ -123,6 +127,14 @@ const make = Effect.fnUntraced(function* (journal: RouterJournal) {
     operations: links,
     write,
     last: () => Ref.getUnsafe(seq),
+    hit: Effect.fnUntraced(function* (identity, answer, initial) {
+      const hit = { _tag: "CacheHit" as const, ...identity, stale: answer.lifetime.freshFor <= 0 }
+      if (!journal.enabled || !answer.storable || initial === undefined) return yield* write(hit)
+      const encoded = Json.encode(Option.some(initial.success), answer.data)
+      if (Option.isNone(encoded)) return yield* write(hit)
+      const lifetime = remainingAt(answer.lifetime, answer.at, yield* Clock.currentTimeMillis)
+      yield* write({ ...hit, data: encoded.value, seed: { query: initial.name, lifetime } })
+    }),
     loader:
       ({ route, key }, codec) =>
       (run) =>

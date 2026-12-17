@@ -1,3 +1,5 @@
+import { Effect, Layer } from "effect"
+import { AirQualityQuery, CitiesOverview, CityWeatherQuery, ExtendedForecastQuery } from "./data"
 import { Motion, Page, WebRouter } from "@adeptus/core/web"
 import { city, overview, shell, WeatherRouter } from "./routes"
 import { cityView } from "./views/city.view"
@@ -39,3 +41,14 @@ export const app = WebRouter.define({
     notFound: notFoundView,
   },
 })
+
+// The memory router uses recorded answers. Any other request must stay offline.
+export const replayLayer = () => {
+  const offline = () => Effect.die(new Error("Weather replay attempted an unrecorded request"))
+  return Layer.mergeAll(
+    CitiesOverview.toLayer(offline),
+    CityWeatherQuery.toLayer(offline),
+    ExtendedForecastQuery.toLayer(offline),
+    AirQualityQuery.toLayer(offline),
+  )
+}

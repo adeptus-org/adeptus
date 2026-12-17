@@ -236,15 +236,17 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                           Option.match(placeholderFor(at, key, force, formData), {
                             onSome: Effect.succeed,
                             onNone: () => {
-                              const asked = queryAt(at)
-                              if (destination && Option.isSome(asked)) {
+                              const query = queryAt(at)
+                              if (destination && Option.isSome(query)) {
                                 return resourceAnswer(
                                   Fiber.join(destination.fiber),
                                   at.route.id,
-                                  asked.value.source.definition,
+                                  query.value.source.definition,
                                 )
                               }
-                              const job = read(at, url, formData, force)
+                              const job = read(at, url, formData, force, {
+                                initial: Option.getOrUndefined(asked)?.source.definition,
+                              })
                               return Option.match(early.afterAction, {
                                 onNone: () => job,
                                 onSome: (shared) => shared.read(job),

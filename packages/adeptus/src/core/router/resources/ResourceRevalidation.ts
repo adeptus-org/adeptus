@@ -129,7 +129,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         { concurrency: "unbounded", discard: true },
       )
     })
-    return { read: read(Arr.lastNonEmpty(targets).found, url, Option.none(), force, observe), draw }
+    return { read: read(Arr.lastNonEmpty(targets).found, url, Option.none(), force, { observe }), draw }
   })
 
   const revalidate = (found: Found, url: URL, page: Option.Option<ScreenId>, policy: Revalidation) => {

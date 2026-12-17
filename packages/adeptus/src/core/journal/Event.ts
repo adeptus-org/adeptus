@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { ServerTiming } from "./ActionTiming"
 import { DataKey, NavigationId, RouteId, RunId, ScreenId } from "../Ids"
-import { ExpiryBatch } from "../cache/CacheContract"
+import { ExpiryBatch, Lifetime } from "../cache/CacheContract"
 import { NavigationKind } from "../Navigation"
 
 /**
@@ -343,6 +343,10 @@ export const CacheHit = /*#__PURE__*/ Schema.TaggedStruct("CacheHit", {
   key: DataKey,
   /** True when the answer was usable past its freshness window. */
   stale: Schema.Boolean,
+  /** A reusable answer observed by a local journal, encoded through the route codec. */
+  data: /*#__PURE__*/ Schema.optionalKey(Schema.Json),
+  /** Contract and remaining lifetime for seeding the same first screen in memory. */
+  seed: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Struct({ query: Schema.String, lifetime: Lifetime })),
 })
 
 /** A guard ran, or the server renderer reused its decision for the same request.

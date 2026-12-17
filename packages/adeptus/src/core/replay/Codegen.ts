@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { Recording } from "./Recording"
+import { scenario } from "./Scenario"
 
 /** How `toVitest` writes its test: its title, where the app is imported from and
  * under what name, the route tree, the origin, and how long the end may settle.
@@ -25,9 +26,10 @@ export interface VitestCodegenOptions {
 const encodeRecording = /*#__PURE__*/ Schema.encodeSync(/*#__PURE__*/ Schema.toCodecJson(Recording))
 
 /**
- * Turns a recorded browser session into a standalone, deterministic Vitest regression test
+ * Builds a Vitest test of the recorded client decisions and first-screen cache fixtures
  * using `TestClock`, `Navigation.makeMemory`, `Replay.answers`, and `Replay.drive`. By
- * default it replays against the `app` exported by `src/app.ts`, from a test in `test/`.
+ * default it imports `app` from `src/app.ts` for a test in `test/`. Export a
+ * `replayLayer()` there to provide typed test services for routes that need them.
  *
  * @example
  * ```ts
@@ -45,7 +47,8 @@ const encodeRecording = /*#__PURE__*/ Schema.encodeSync(/*#__PURE__*/ Schema.toC
  * @since 0.1.0
  * @category Testing
  */
-export const toVitest = (recording: Recording, options: VitestCodegenOptions = {}): string => {
+export const toVitest = (source: Recording, options: VitestCodegenOptions = {}): string => {
+  const recording = scenario(source)
   const name = options.name ?? `replays recorded session from ${recording.start}`
   const appImport = options.appImport ?? "../src/app"
   const appExport = options.appExport ?? "app"
@@ -63,7 +66,12 @@ import { Journal, Replay, Router, Session } from "@adeptus/core"
 import { Renderer, Store } from "@adeptus/core/advanced"
 import * as Cache from "@adeptus/core/cache"
 import * as Navigation from "@adeptus/core/navigation"
-import { ${appExport} } from ${JSON.stringify(appImport)}
+import * as application from ${JSON.stringify(appImport)}
+
+const { ${appExport} } = application
+// Apps needing services can export a replayLayer factory alongside their app.
+const defaults = { replayLayer: () => Layer.empty }
+const { replayLayer } = { ...defaults, ...application }
 
 const recordedJson = ${encoded} as const
 
@@ -81,28 +89,37 @@ describe("recorded session replay", () => {
     if (recording.events.some(event => event._tag === "ActionRun" && event.status === "pending" && event.fieldsRedacted)) {
       throw new Error("DevTools removed form inputs. Replace each fieldsRedacted marker with a fields object containing synthetic test values before replay.")
     }
-    const journal = Effect.runSync(Journal.make())
+    const journal = Effect.runSync(Journal.make({ size: Math.max(1000, recording.events.length * 2) }))
     const program = Effect.gen(function*() {
-      yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
-      const memory = yield* Navigation.makeMemory(${JSON.stringify(startUrl)})
-      const router = yield* Router.make({ routes: ${routes} }).pipe(
+      const { activation, hydrate } = yield* Replay.initial(recording, "replay")
+      const memory = yield* Navigation.makeMemory(${JSON.stringify(startUrl)}, { activation })
+      const router = yield* Router.make({ routes: ${routes}, hydrate }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
       yield* Replay.drive(recording, {
         navigate: (href, history) => router.navigate(href, { history }),
-        traverse: (href) => router.navigate(href),
+        reload: () => memory.backend.reload(Navigation.RouterInfo.make({})),
+        traverse: (href) => Effect.suspend(() => {
+          const index = memory.index()
+          const target = memory.entries().findIndex((entry, i) => entry === href && i !== index)
+          if (target < 0) return Effect.die(new Replay.IncompleteRecording({ message: "Missing history entry for " + href }))
+          return memory.backend.traverse(target - index)
+        }),
         submit: (href, intent, fields) => router.submit(href, formOf(intent, fields)),
-      }, ${settleMillis})
+      }, ${settleMillis}, TestClock.adjust)
+      return yield* journal.events
     })
     const services = Store.ports(Cache.memory).pipe(
       Layer.merge(Layer.mergeAll(Renderer.headless, Session.fixed("replay"))),
-      Layer.provideMerge(TestClock.layer()),
+      Layer.merge(replayLayer()),
       Layer.merge(Layer.succeed(Journal.RouterJournal, journal)),
       Layer.merge(Replay.answers(recording)),
     )
-    await Effect.runPromise(Effect.scoped(Effect.provide(program, services)))
-    const actual = Replay.outline(Effect.runSync(journal.events))
-    const expected = Replay.outline(recording.events)
+    const events = await Effect.runPromise(
+      Effect.scoped(Effect.provide(program, services)).pipe(Effect.provide(TestClock.layer())),
+    )
+    const actual = Replay.behavior(events)
+    const expected = Replay.behavior(recording.events)
     expect(actual).toEqual(expected)
   })
 })

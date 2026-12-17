@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, expectTypeOf, it } from "@effect/vitest"
-import { Journal, Query, Route, Router, type ErrorOf } from "../../src"
+import { Journal, Query, Replay, Route, Router, type ErrorOf } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { DataKey, RunId } from "../../src/core/Ids"
 import { ServerRouter } from "../../src/server"
@@ -121,7 +121,15 @@ it("keeps app values, private keys, service names and trace fields out of an SSR
       { ...fields, seq: 2, _tag: "LoaderEnded", key: privateKey, data: secret, outcome: "success", millis: 42 },
       { ...fields, seq: 3, _tag: "ScopeChanged", action: "opened", services: [secret] },
       { ...fields, seq: 4, _tag: "GuardEvaluated", href: "/", outcome: "redirect", target: secret },
-      { ...fields, seq: 5, _tag: "CacheHit", stale: false, key: publicKey },
+      {
+        ...fields,
+        seq: 5,
+        _tag: "CacheHit",
+        stale: false,
+        key: publicKey,
+        data: secret,
+        seed: { query: secret, lifetime: { freshFor: 10, usableFor: null } },
+      },
       {
         ...fields,
         seq: 6,
@@ -179,8 +187,18 @@ it.effect("adopts an SSR Effect loader in memory while persisting only the query
     const hydrate = decode(payloadText(yield* Effect.promise(() => response.text())))
     expect(hydrate.entries).toHaveLength(2)
     yield* Effect.gen(function* () {
-      const router = yield* Router.make({ routes: site.tree, hydrate })
+      const journal = yield* Journal.make()
+      const router = yield* Router.make({ routes: site.tree, hydrate }).pipe(
+        Effect.provideService(Journal.RouterJournal, journal),
+      )
       yield* router.firstScreen
+      const replay = yield* Replay.initial({ start: "/", events: yield* journal.events }, "test")
+      expect(replay.hydrate.entries.map((entry) => entry.result)).toEqual(
+        expect.arrayContaining([
+          { _tag: "Success", value: "memory-only-value" },
+          { _tag: "Success", value: "durable-value" },
+        ]),
+      )
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", layouts: [{ data: "memory-only-value" }] })
       expect(reads).toBe(1)
       const kv = yield* KeyValueStore.KeyValueStore

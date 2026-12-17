@@ -54,6 +54,14 @@ The optional categories are `database`, `service` and `external`. The timing hea
 
 Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. The DevTools HTTP bridge and MCP only answer direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
 
+### Replaying a browser session
+
+Record from page load, let navigation settle, then save the source returned by `export_vitest` under `test/`. Run typecheck and Vitest. The test restores the initial history operation and reusable cache entries with the route codecs. It compares client navigations, screen outcomes, route scopes, guards, loader and cache events, actions and optimistic updates before teardown. Use the full journal and a browser test for hydration, streams and DOM updates.
+
+If your routes require application services, export a `replayLayer()` factory next to `app`. Return an Effect Layer with test implementations. The Weather example supplies offline query services. Actions and guards still run, so isolate their dependencies too. You can also point `appImport` at a test module that re-exports the app and provides this factory.
+
+Review recorded data before sharing the test. An export can include encoded loader responses and cache values from the first screen. A missing initial navigation or missing fixture raises `IncompleteRecording`. Record again if the journal was truncated or the original export predates cache capture.
+
 DevTools removes submitted fields before recording an action. To replay an exported Vitest test, replace each `"fieldsRedacted": true` in the recording with a `"fields"` object containing synthetic values.
 
 ## Inspect a recording

@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { createServer } from "vite-plus"
+import { checkReplay } from "./replay.mjs"
 
 const cacheDir = await mkdtemp(join(tmpdir(), "router-devtools-"))
 const request = globalThis.fetch
@@ -117,7 +118,7 @@ try {
     assert.ok(!error, JSON.stringify(error))
     assert.equal(Boolean(result.isError), expectError, result.content[0].text.slice(0, 220))
     // A refused call says why in plain text.
-    return expectError ? result.content[0].text : JSON.parse(result.content[0].text)
+    return expectError || name === "export_vitest" ? result.content[0].text : JSON.parse(result.content[0].text)
   }
   browser = await engine.launch(
     nativeWebMcp ? { channel: "chrome", args: ["--enable-experimental-web-platform-features"] } : {},
@@ -139,6 +140,23 @@ try {
     await p.waitForSelector("html[data-app-ready]")
     return p
   }
+  const replay = await open("/city/zurich")
+  await replay.locator("#view .air-grid").waitFor({ state: "attached" })
+  await rpc("set_chaos_rule", { match: "weather-city", delayMillis: 1200 })
+  await until(
+    () => rpc("get_snapshot"),
+    (x) => x.snapshot?.rules.length === 1,
+  )
+  assert.equal((await rpc("navigate", { href: "/city/madrid" })).screen, "Ready")
+  await replay.locator("#view .air-grid").waitFor({ state: "attached" })
+  await rpc("clear_chaos_rules")
+  const recording = await rpc("get_recording")
+  const hits = recording.events.filter((event) => event._tag === "CacheHit" && event.origin !== "server")
+  assert.deepEqual(hits.map((event) => event.seed?.query).sort(), ["weather/cities", "weather/city", undefined])
+  assert.equal(hits.at(-1).data, undefined, "Subsequent cache hits must not copy the payload again")
+  const source = await rpc("export_vitest")
+  await replay.close()
+  await checkReplay(root, source)
   const data = []
   const p = await open("/city/zurich", data)
   const dt = p.locator("[data-adeptus-devtools]")

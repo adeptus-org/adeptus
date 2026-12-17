@@ -37,7 +37,7 @@ Keep the dev server on a trusted loopback host. The bridge can navigate tabs and
 4. `get_bottleneck` measures the latest completed navigation. Read `get_trace` with `view: "summary"` first, then filter by navigation, tags, route or origin; `get_chain` shows causal links. `get_console` lists errors and `get_dom` an accessible outline of the page.
 5. In a dedicated tab, `set_chaos_rule` with `match` set to a route id and `delayMillis` or `fail` checks pending and error screens. Always call `clear_chaos_rules` and `release_all_held` afterwards.
 6. `invalidate` with `keys` reloads the matching data on screen. `back`, `forward` and `reload` drive the tab's history.
-7. `export_vitest` turns the recording into a Vitest file: save it under `test/` and run it before and after a fix.
+7. Save the source returned by `export_vitest` under `test/`. Review captured data, supply synthetic form fields and run typecheck and Vitest before and after a fix. Record from page load so the initial cache fixtures are available. For routes requiring services, export a `replayLayer()` factory alongside `app` that returns a test Layer. Guards and actions execute application code. Keep their dependencies offline. Use browser tests for hydration, streams and rendering.
 
 ## Record an observed HTTP revalidation
 

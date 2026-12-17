@@ -134,7 +134,16 @@ describe("WebMCP", () => {
         previousKey: null,
         nextKey: key,
       }
-      journal.record({ _tag: "CacheHit", seq: 1, at: 1, route, key, stale: false })
+      journal.record({
+        _tag: "CacheHit",
+        seq: 1,
+        at: 1,
+        route,
+        key,
+        stale: false,
+        data: "private-answer",
+        seed: { query: "private-query", lifetime: { freshFor: 10, usableFor: null } },
+      })
       journal.record(sample)
       journal.record({
         ...sample,
@@ -164,6 +173,7 @@ describe("WebMCP", () => {
       ]
       expect(result).toMatchObject({ events, spans: events.map((_, index) => ({ events: [index] })) })
       expect(JSON.stringify(result)).not.toContain(key)
+      expect(JSON.stringify(result)).not.toMatch(/private-answer|private-query/)
     }),
   )
 

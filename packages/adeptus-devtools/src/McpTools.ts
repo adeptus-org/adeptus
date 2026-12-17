@@ -72,7 +72,7 @@ export const DevtoolsToolkit = Toolkit.make(
   read(
     "export_vitest",
     "Write a Vitest file that replays the tab's recording against the app with TestClock and memory navigation. " +
-      "Save it under test/ in the app and run it before and after a fix.",
+      "Record from page load. Review captured data and save the source under test/. Export replayLayer() beside app for test services.",
     inTab({
       appImport: Schema.optionalKey(
         Schema.NonEmptyString.annotate({
