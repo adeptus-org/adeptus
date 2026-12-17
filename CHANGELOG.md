@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
 
 - `Cache.atomic(Cache.indexedDB(name))` commits a value, its revision and its dependencies in one transaction across tabs. Use a dedicated database. `Cache.atomicMemory` supports shared tests and `Cache.AtomicStorage` supports custom transactional backends.
@@ -33,6 +35,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 - Reservations retain dependency evidence through idle collection and recheck known inputs and tags at publication. One-shot delivery rejects superseded inputs.
 - A family expiry reaches a pending first member and its projections. Changing an individual member invalidates observers of its family while preserving unrelated siblings. Publishing a circular dependency is rejected.
+- Reservations track parameterized tag groups through publication. Revocation checks late inputs against family changes, and unrelated expirations preserve known input revisions.
+- A replacement is rejected if publishing it would invalidate one of its own stored inputs.
 - Cancelling an atomic expiry during dependency traversal leaves storage and subscribers untouched. Refreshing a member with unchanged dependencies avoids rewriting shared reverse edges.
 
 ## [0.3.0] - 2026-12-16
@@ -222,7 +226,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/adeptus-org/adeptus/compare/v0.1.2...v0.1.3
