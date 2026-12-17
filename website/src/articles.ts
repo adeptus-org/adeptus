@@ -1,3 +1,4 @@
+import { version } from "./version"
 import { groups } from "./article-model"
 import { welcome } from "./welcome"
 import { structure } from "./structure"
@@ -50,16 +51,16 @@ const chapters: ReadonlyArray<Article> = [
     slug: "api-reference",
     title: "Where imports live",
     summary:
-      "A map of where every import lives across `@adeptus/core`, `@adeptus/ui`, and `@adeptus/devtools`. The generated [API reference](/api) lists every export of each entry point with its declaration.",
+      "Find the imports for common tasks in `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools`. Browse the [API reference](/api) for public TypeScript exports.",
     group: "Reference",
     sections: [
       {
         id: "install-the-package",
         title: "Install the packages",
-        body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To install without the npm registry, see [offline archives](/docs/quick-start#offline).",
+        body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To download the three libraries from this site, see [framework archives](/docs/quick-start#offline).",
         file: "Terminal",
-        code: `npm install @adeptus/core effect@~4.2.0
-npm install -D @adeptus/devtools @adeptus/ui`,
+        code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
+npm install -D --save-exact @adeptus/devtools@${version} @adeptus/ui@${version}`,
       },
       {
         id: "core",

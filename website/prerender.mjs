@@ -80,7 +80,7 @@ const guides = []
 const index = [
   "# Adeptus",
   `> Full-stack TypeScript with Effect. Documentation for version ${version}.`,
-  "Adeptus is a screen-first framework on Effect and the Navigation API: pages declare their URL, data and view; the router loads data before it changes the screen, renders on the server and hydrates in the browser. Each link below is the Markdown version of a page.",
+  "Adeptus is a TypeScript framework built on Effect. Pages declare their URL, data and view. By default, a link navigation waits for essential data before changing the screen. The app starter renders on the server and hydrates in the browser. Each link below opens a Markdown guide.",
   "## Guides",
 ]
 await mkdir("dist/docs", { recursive: true })

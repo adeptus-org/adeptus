@@ -39,7 +39,7 @@ export const apiHead = () =>
   pageHead(
     apiHref(),
     "API reference · Adeptus",
-    "Every export of @adeptus/core, @adeptus/ui and @adeptus/devtools, with its declaration and documentation.",
+    "Public TypeScript APIs for @adeptus/core, @adeptus/ui and @adeptus/devtools, grouped by package and entry point.",
   )
 
 export const moduleHead = ({ data }: { data: ApiModule }) =>

@@ -495,7 +495,7 @@ export const project = Page.define({
           rows: [
             [
               "Implementation",
-              "`Query.define`: one `fetch` that runs wherever the query is read. `Query.Service`: a contract; each side provides `Query.toLayer(...)`.",
+              "`Query.define`: one `fetch` that runs wherever the query is read. `Query.Service`: a contract; each side supplies a fetcher through the service class, for example `Title.toLayer(...)`.",
             ],
             [
               "Browser reads",
@@ -541,7 +541,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       {
         id: "set-freshness",
         title: "Choose what to show after expiry",
-        body: 'Setting `staleTime` controls how long a cached answer counts as fresh on the next read. It never spins up a background polling timer. Once that window passes, the default `whenStale: "draw"` shows the cached value right away while refreshing in the background. If displaying an outdated answer would confuse the user (say, a payment status), set `whenStale: "wait"` so the router holds for a fresh response.',
+        body: 'Setting `staleTime` controls how long a cached answer counts as fresh on the next read. It never spins up a background polling timer. Once that window passes, the default `whenStale: "draw"` can show a still-usable cached value right away while refreshing in the background. If displaying an outdated answer would confuse the user (say, a payment status), set `whenStale: "wait"` so the router holds for a fresh response.',
         file: "src/queries.ts · options inside ProjectById",
         code: `staleTime: "1 minute",
 whenStale: "wait",`,
@@ -550,7 +550,7 @@ whenStale: "wait",`,
         id: "http-freshness",
         subsection: true,
         title: "Use the response’s cache policy",
-        body: 'A plain `load` is fresh for 30 seconds by default. When a query omits `staleTime`, Adeptus defaults to `freshness: "http"`, implementing real RFC 9111 `Cache-Control` and `Age` accounting. Forward the supplied `signal` and `cache` to `fetch` and hand the response to `respond(response)`:\n\n`max-age=60` with `Age: 20` leaves 40 seconds of freshness; `stale-while-revalidate` controls the background refresh window; `must-revalidate` blocks stale draws; `no-cache` marks the entry immediately stale; and `no-store` prevents the answer from ever entering cache or history, even if a custom `staleTime` is set.',
+        body: 'A plain `load` defaults to 30 seconds of freshness. A query without `staleTime` defaults to `freshness: "http"`. Adeptus uses the response’s `Cache-Control` and `Age` headers to calculate freshness. Forward the supplied `signal` and `cache` to `fetch` and hand the response to `respond(response)`.\n\n`max-age=60` with `Age: 20` leaves 40 seconds of freshness; `stale-while-revalidate` controls the background refresh window; `must-revalidate` blocks stale draws; `no-cache` marks the entry immediately stale; and `no-store` prevents the answer from ever entering cache or history, even if a custom `staleTime` is set.',
       },
       {
         id: "invalidate-an-entry",
@@ -584,11 +584,11 @@ export const ProjectList = Query.define("projects/List", {
           rows: [
             [
               "`Cache.none` (server default)",
-              "Tracks revisions and dependencies without keeping values between reads. Later navigations fetch again.",
+              "Shares compatible reads in flight and tracks revisions without retaining values. Explicit history snapshots are separate.",
             ],
             [
               "`Cache.memory` (browser default)",
-              "Lives for one browser mount or a single SSR request, and lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })` sets that time). Memory stays bounded in a long session.",
+              "Lives for one browser mount or a single SSR request, and lets go of an entry nothing has read, shown or loaded for five minutes (`Cache.memoryWith({ idleTime })` sets that time). Active reads and reservations can keep dependency information alive.",
             ],
             ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
             [
@@ -626,7 +626,7 @@ export const cache = Cache.atomic(Cache.indexedDB("trail-cache"))`,
         id: "history-and-session",
         subsection: true,
         title: "Restore history for the right session",
-        body: "Adding `persist: true` to a page saves eligible query snapshots inside the browser's history entry so reloads and Back/Forward jumps paint immediately while refreshing in the background. This also works with `Cache.none`. Only history restoration can read that snapshot. A `no-store` response rules out a snapshot even with `persist: true`. For apps with signed-in users, pass a public, opaque session ID that matches the server: whenever that ID changes, Adeptus rotates the store and drops snapshots from the previous account.",
+        body: "Adding `persist: true` to a page saves eligible query snapshots inside the browser's history entry so a reload or a traversal into a fresh document can show a matching snapshot while the router revalidates it. A plain `load` result is ineligible. If encoding, storage or decoding fails, the router loads the page normally. This also works with `Cache.none`. Only history restoration can read that snapshot. A `no-store` response rules out a snapshot even with `persist: true`. For apps with signed-in users, pass a public, opaque session ID that matches the server: whenever that ID changes, Adeptus rotates the store and drops snapshots from the previous account.",
         file: "src/entry.client.ts · session-aware variant",
         code: `import { Effect, SubscriptionRef } from "effect"
 import { Session } from "@adeptus/core"

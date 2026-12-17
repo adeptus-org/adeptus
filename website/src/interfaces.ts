@@ -1,3 +1,4 @@
+import { version } from "./version"
 import type { Article } from "./article-model"
 
 export const interfaces: ReadonlyArray<Article> = [
@@ -127,9 +128,9 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "The `app` and `spa` starters already install `@adeptus/ui` as a development dependency for DevTools. To ship controls in your pages, install it as a regular dependency at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
+        body: "The `app`, `spa` and `cloudflare` starters already install `@adeptus/ui` as a development dependency for DevTools. To ship controls in your pages, install it as a regular dependency at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
-        code: `npm install @adeptus/ui`,
+        code: `npm install --save-prod --save-exact @adeptus/ui@${version}`,
         callout: {
           kind: "warning",
           body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
@@ -304,7 +305,7 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "available-primitives",
         title: "Available primitives",
-        body: "`@adeptus/ui` includes over 50 unstyled, keyboard-accessible controls that work with SSR and clean up through Effect's `Scope`. Import any of them from `@adeptus/ui/<subpath>` so your bundle only includes what you use.",
+        body: "Import the controls below from `@adeptus/ui/<subpath>`. They ship without a visual theme. The [primitive helpers](/api/ui/primitive) support custom controls.",
         table: {
           headers: ["Category", "Subpaths"],
           rows: [
@@ -342,15 +343,15 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "The `app` and `spa` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the command below.",
+        body: "The `app`, `spa` and `cloudflare` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the command below.",
         file: "Terminal",
-        code: `npm install -D @adeptus/devtools @adeptus/ui`,
+        code: `npm install -D --save-exact @adeptus/devtools@${version} @adeptus/ui@${version}`,
       },
       {
         id: "vite-bridge",
         subsection: true,
         title: "Add the Vite bridge",
-        body: "In the starter, enable `devtools: true` and restart Vite. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
+        body: "In a custom project, set `devtools: true` and restart Vite. The starters that include DevTools already set this option. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
           body: "Only expose the DevTools bridge on a trusted local dev host. Anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
@@ -460,7 +461,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
             ],
             [
               "**Session Replay** (`Replay.toVitest`, `export_vitest`)",
-              "Export any recorded `Journal` session directly into runnable Vitest test code.",
+              "Generate a Vitest file from the retained journal to replay navigation against your app. Recordings omit form inputs.",
             ],
             [
               "**Headless SSR & test tracing**",
@@ -498,7 +499,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
         id: "exposure",
         subsection: true,
         title: "Who can reach the bridge",
-        body: "The bridge and the MCP endpoint answer only requests that arrive over loopback, without proxy headers, naming a loopback host, and, from a browser, from a page of the same dev server. Other machines and other origins get `403`, even when Vite listens on the network with `--host`. `adeptus({ devtools: { remoteBridge: true } })` lifts that check: then anyone who reaches the dev server can read the app's state and drive its tabs. The check does not authenticate local processes, so keep test data in development and authorize every write on the server.",
+        body: "By default, the bridge and the MCP endpoint answer only requests that arrive over loopback, without proxy headers, naming a loopback host, and, from a browser, from a page of the same dev server. Other machines and other origins get `403`, even when Vite listens on the network with `--host`. `adeptus({ devtools: { remoteBridge: true } })` lifts that check: then anyone who reaches the dev server can read the app's state and drive its tabs. The check does not authenticate local processes, so keep test data in development and authorize every write on the server.",
       },
     ],
   },

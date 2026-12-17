@@ -5,7 +5,7 @@ export const structure: Article = {
   project: "trail-notes",
   title: "Directory structure",
   summary:
-    "A new `app` project keeps its application code in one file. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
+    "The `app` starter defines both pages in `src/app.ts` and keeps server services in `src/app.server.ts`. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
   group: "Getting started",
   sections: [
     {
@@ -16,6 +16,7 @@ export const structure: Article = {
       code: `trail-notes/
 ├── AGENTS.md          instructions for coding agents
 ├── CLAUDE.md          imports AGENTS.md
+├── .gitignore        local dependencies, builds and generated files
 ├── .mcp.json          the DevTools MCP endpoint of the dev server
 ├── README.md
 ├── package.json
@@ -25,6 +26,7 @@ export const structure: Article = {
     ├── app.ts         pages and the app
     ├── app.server.ts  server-only services
     ├── app.test.ts    a navigation test
+    ├── server.test.ts  a server rendering test
     └── style.css`,
     },
     {
@@ -74,7 +76,7 @@ export const app = App.define({ pages: [guide] })`,
       title: "Tests and build output",
       body: "Place [route and rendering tests](/docs/testing#test-urls) in `test/` next to `src/` and add it to `tsconfig.json`.\n\n`npm run build` writes the browser assets to `dist/client/` and the server to `dist/server/`. Keep the server files and the raw document shell private. See [Build and deploy](/docs/deployment#build-both-entries).",
       file: "tsconfig.json · include",
-      code: `"include": ["src", "test", "vite.config.ts"]`,
+      code: `"include": ["src", "src/.adeptus/*.ts", "test", "*.ts"]`,
     },
   ],
 }

@@ -1,3 +1,4 @@
+import { version } from "./version"
 import type { Article } from "./article-model"
 
 /** Guides that cut across the tutorials: signing in, security, hosting, the tools
@@ -23,7 +24,7 @@ export const checkPassword = (email: string, _password: string) =>
       title: "How the pieces fit",
       body: "Adeptus does not ship a user database or a password check: it gives you the places to put them and keeps three things apart.",
       list: [
-        "**Credentials** stay in an `HttpOnly` cookie the browser sends with every request. Page code never reads them.",
+        "The **session cookie** contains a signed identity and expiry. The browser sends it on matching requests. Keep passwords out of the cookie.",
         "**Identity** is an opaque, public string such as a user ID (`SessionIdentity`). The router partitions its cache and history snapshots by it, ships it with each server render, and adopts a server render only for the same identity.",
         "**Authorization** happens on the server, where the request is: in guards for documents and form posts, in action handlers, and in `authorize` for query endpoints. A guard in the browser only decides navigation.",
       ],
@@ -369,11 +370,15 @@ export const vitePlugin: Article = {
           ],
           [
             "`hydrate`",
-            "Whether the browser starts the router. On by default for server and SPA output; off for static output, which then ships no JavaScript.",
+            "Server and SPA builds always start the browser router. Static builds ship HTML without client JavaScript by default. Set `hydrate: true` to enable client navigation on a static site.",
           ],
           [
             "`prerender`",
             "For static output: the exact URLs to write. Defaults to `pagePaths` exported by `src/app.ts`, else every literal path.",
+          ],
+          [
+            "`sitemap`",
+            'For static output, pass `{ origin: "https://example.com" }` to write `sitemap.xml` for the prerendered pages. The plugin also writes a `robots.txt` pointing to the sitemap unless you supply `public/robots.txt`.',
           ],
           [
             "`devtools`",
@@ -471,7 +476,7 @@ export const agents: Article = {
     {
       id: "mcp",
       title: "Register the DevTools MCP server",
-      body: "With `adeptus({ devtools: true })` (the `app` and `spa` templates), `npm run dev` serves a Streamable HTTP MCP server at `/__adeptus/mcp` and prints its URL. The templates register it in `.mcp.json` for port 5173; change the port there if Vite picks another. Open the app in a browser tab: the tools act on connected tabs.",
+      body: "With `adeptus({ devtools: true })` (enabled by the `app`, `spa` and `cloudflare` templates), `npm run dev` serves a Streamable HTTP MCP server at `/__adeptus/mcp` and prints its URL. The templates register it in `.mcp.json` for port 5173; change the port there if Vite picks another. Open the app in a browser tab: the tools act on connected tabs.",
       table: {
         headers: ["Client", "How to add it"],
         rows: [
@@ -517,21 +522,21 @@ the evidence and clear the rule even if the navigation fails.`,
     {
       id: "tools",
       title: "The tools",
-      body: "Every tool takes an optional `tabId` from `list_tabs`; with one tab connected, it is picked automatically.",
+      body: "Use `list_tabs` to find the tab ID. The other tools accept an optional `tabId`. With one tab connected, it is picked automatically.",
       table: {
         headers: ["Tool", "What it does"],
         rows: [
           ["`list_tabs`", "Read: the connected tabs and where each is."],
           [
             "`get_snapshot`",
-            "Read: a fresh router snapshot: address, screen, pending navigation and its origin, route levels, cache, optimistic overlays, Chaos Lab state.",
+            "Read the address, screen, pending navigation, route levels, cache, optimistic overlays and Chaos Lab state. If the tab times out, the last snapshot is marked `fresh: false`.",
           ],
           [
             "`get_trace`",
             'Read: the latest events with spans, filtered by navigation, tags, route or origin; `view: "summary"` for counts and failures; a cursor to page.',
           ],
           ["`get_chain`", "Read: the causal chain of an event's `operationId` and `origin`."],
-          ["`get_bottleneck`", "Read: the critical path of the latest completed navigation."],
+          ["`get_bottleneck`", "Read: the critical path of the latest committed navigation."],
           ["`get_hydration_report`", "Read: whether the browser adopted the server's HTML and data, and why not."],
           ["`get_console`", "Read: uncaught errors, rejections and console errors and warnings."],
           ["`get_dom`", "Read: an accessible outline of the page under a selector, without form values."],
@@ -547,7 +552,7 @@ the evidence and clear the rule even if the navigation fails.`,
           ["`invalidate`", "Write: make cache keys stale, as a query's `invalidate` does."],
           [
             "`set_chaos_rule`, `clear_chaos_rules`, `release_all_held`",
-            "Write: delay, fail or hold matching loads, and undo it.",
+            "Write rules to delay, fail or hold matching loads. Clearing rules leaves existing holds in place. Use `release_all_held` to resume them.",
           ],
           ["`clear_journal`", "Write: forget the tab's retained events."],
         ],
@@ -590,12 +595,12 @@ export const performance: Article = {
     {
       id: "baseline",
       title: "The baseline cost",
-      body: "A new two-page `app` project builds to about 433 KB of client JavaScript, 150 KB gzipped. This includes Effect, the router, the renderer, the DOM outlet, caching and navigation. The browser downloads that runtime once. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
+      body: "The two-page `app` starter built with Adeptus 0.4.0 and Effect 4.2.1 produced about 432 kB of client JavaScript, 152 kB gzipped. That includes Effect, the router, the renderer, the DOM outlet, caching and navigation. Check the size of your own build with `npm run build`. The Node server sends assets uncompressed, so put a proxy or CDN that compresses in front of it.",
     },
     {
       id: "split",
       title: "Keep views out of the first chunk",
-      body: "`Page.lazy` moves a page's view into a module of its own, loaded next to the page's data the first time it is needed, so the code never adds a step to the navigation. The page's route, schemas and loader stay in the first chunk because the router needs them to match and load. Split the views of large or rarely visited pages, and import heavy third-party libraries inside those modules or inside `Page.elementResource`.",
+      body: "`Page.lazy` moves a page's view into a module of its own, loaded alongside the page's data the first time it is needed. A slow module download can still delay the view. The page's route, schemas and loader stay in the first chunk because the router needs them to match and load. Split the views of large or rarely visited pages, and import heavy third-party libraries inside those modules or inside `Page.elementResource`.",
       file: "src/app.ts · a lazy view",
       code: `view: Page.lazy(async () => (await import("./report.view")).reportView),`,
     },
@@ -690,7 +695,7 @@ await page.getByRole("status").getByText("Saved").waitFor()`,
 export const comparison: Article = {
   slug: "comparison",
   title: "Comparison",
-  summary: "How Adeptus differs from React Router, Next.js and TanStack Router, and what it does not have yet.",
+  summary: "Compare navigation, data storage and agent tooling in Adeptus, Next.js, Remix 3 and TanStack Start.",
   group: "Reference",
   sections: [
     {
@@ -701,11 +706,11 @@ export const comparison: Article = {
         rows: [
           [
             "Data before the screen",
-            "Waits for a destination's data before changing the screen, like React Router and Remix loaders. In Chromium the browser itself holds the navigation (precommit), so its Stop button and spinner follow it.",
+            "By default, the current page stays interactive until the destination is ready. Where the browser supports precommit, its Stop button and spinner follow the pending navigation.",
           ],
           [
             "Where loaders run",
-            "A page's `load` runs on the server for the first document and **in the browser** afterwards. Server-only reads go through `Query.Service` endpoints. React Router loaders always run on the server; Next.js Server Components never run in the browser.",
+            "A page's `load` can run on the server for the first document when you set `ssr: true`. Client navigations run it **in the browser**. Keep server-only reads behind `Query.Service` endpoints.",
           ],
           [
             "Views",
@@ -726,14 +731,59 @@ export const comparison: Article = {
       body: "Adeptus is closest in spirit to React Router's data APIs and TanStack Router's typed search, with Effect underneath.",
     },
     {
+      id: "scope",
+      title: "How to read the comparison",
+      body: `The [homepage tables](/#compare) compare documented capabilities in Adeptus ${version}, the Next.js App Router, Remix 3 and TanStack Start for React with TanStack Router. They follow the feature-by-feature format of the [TanStack Query comparison](https://tanstack.com/query/latest/docs/framework/react/comparison). The tables describe what ships with each stack. They do not measure speed.`,
+      list: [
+        "**Built in** includes opt-in features of the framework and its UI runtime. Both React stacks can use [useOptimistic](https://react.dev/reference/react/useOptimistic).",
+        "**Separate package** means the named integration supplies the capability, even if a starter installs it for you. **App code** means you implement the behavior using the APIs provided.",
+        "**No documented equivalent** means we found no matching feature in the named product. A plugin or custom implementation may still be possible.",
+      ],
+    },
+    {
+      id: "frameworks",
+      title: "Routing and storage in each framework",
+      body: "Storage covers three different jobs here. A router cache reuses data across navigations, browser storage can keep that data after a reload, and file storage holds objects such as uploaded images.",
+      list: [
+        "**Adeptus** uses the [Navigation API](/docs/navigation-drivers#browser-support) in supported browsers and offers a [memory driver](/docs/navigation-drivers#in-memory-driver) for tests. You can [choose when to commit](/docs/navigation#choose-when-to-commit) and [prefetch links](/docs/navigation#prefetch).",
+        "**Next.js** integrates [link prefetching, streaming and the History API](https://nextjs.org/docs/app/getting-started/linking-and-navigating). [Typed routes](https://nextjs.org/docs/app/api-reference/config/next-config-js/typedRoutes) are opt-in. [Revalidation](https://nextjs.org/docs/app/getting-started/revalidating) targets paths or tags. Its [custom cache handlers](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheHandlers) manage server storage.",
+        "**Remix 3** builds links from [route maps](https://docs.remix.run/api/router/). [Frames](https://docs.remix.run/api/component/) use the Navigation API where supported and fall back to document navigation. A custom frame resolver can choose how to cache HTML. Remix also provides [link prefetching and frame updates](https://docs.remix.run/interactivity/), [validation for URLSearchParams](https://docs.remix.run/api/data-schema/) and [S3 file storage](https://docs.remix.run/api/file-storage/s3/).",
+        "**TanStack Start** includes TanStack Router’s [browser and memory history](https://tanstack.com/router/latest/docs/guide/history-types), [search validation](https://tanstack.com/router/latest/docs/guide/search-params), [preloading](https://tanstack.com/router/latest/docs/guide/preloading) and [in-memory loader cache](https://tanstack.com/router/latest/docs/guide/data-loading). [TanStack Query](https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query) adds a separate query cache with [persistence adapters](https://tanstack.com/query/latest/docs/framework/react/plugins/persistQueryClient).",
+      ],
+      note: "In Adeptus, a page that reads an author through an article query can [refresh both when the author changes](/docs/cache#invalidate-an-entry). [Cache storage](/docs/cache#choose-storage) determines where results live. [History snapshots](/docs/cache#history-and-session) belong to one entry and session. A page can save an eligible snapshot even with `Cache.none`. An HTTP `no-store` response rules out both.",
+    },
+    {
+      id: "devtools",
+      title: "DevTools and AI support",
+      body: "The DevTools rows compare each project’s official development tools, including separately installed panels. A runtime MCP endpoint lets a coding agent talk to the dev server. WebMCP lets a supported browser call tools registered by the page.",
+      list: [
+        "**Adeptus** includes [agent guides and skills](/docs/agents#guides). The `app`, `spa` and `cloudflare` starters install [Adeptus DevTools](/docs/devtools#install-devtools). Pick an element, trace its [navigation timeline](/docs/devtools#timeline) and review [earlier screen snapshots](/docs/devtools#features). Snapshots show recorded state without rerunning effects. The optional [WebMCP tools](/docs/devtools#panel-options) read the trace, event chain, bottleneck and hydration report.",
+        "**Next.js** shows [rendering mode and build status](https://nextjs.org/blog/next-15-2) in its development indicator. It ships [version-matched docs](https://nextjs.org/docs/app/guides/ai-agents) from 16.2. Agents can list routes using [the MCP endpoint](https://nextjs.org/docs/app/guides/mcp).",
+        "**Remix 3** supplies a [coding agent skill](https://docs.remix.run/) and a [CLI](https://docs.remix.run/api/cli/) that prints the route tree and inspects asset mappings.",
+        "**TanStack Start** ships [agent skills](https://github.com/TanStack/router/blob/main/packages/react-start/skills/react-start/SKILL.md). Install [Router Devtools](https://tanstack.com/router/latest/docs/devtools) to see [active matches and parameters](https://tanstack.com/router/latest/docs/how-to/debug-router-issues). [TanStack Devtools](https://tanstack.com/devtools/latest) supports custom panels, including [time travel you implement](https://tanstack.com/devtools/latest/docs/bidirectional-communication). The [CLI MCP server was removed](https://tanstack.com/cli/latest/docs/mcp-migration).",
+      ],
+    },
+    {
+      id: "agent-tools",
+      title: "What the agent can observe and control",
+      body: "With permission to read files and run commands, [Claude Opus](https://code.claude.com/docs/en/model-config) in [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) can inspect source and run tests in any of these projects. The last table compares tools that connect to a running app.",
+      list: [
+        "**Adeptus MCP** can identify a slow load, then hold just that route or key with [set_chaos_rule](/docs/agents#tools). Start B, open C while B is pending, then clear the rule and release held loads. Try the same ordering in the [navigation demo](/#navigation-demo).",
+        "**Next.js MCP** exposes [page metadata, development logs, errors and Server Action lookups](https://nextjs.org/docs/app/guides/mcp) in Next.js 16 and later. With Turbopack, `compile_route` checks a route without a page request. Enable experimental Request Insights for server fetches, cache behavior and request timelines. [Next.js DevTools MCP](https://github.com/vercel/next-devtools-mcp) provides a `browser_eval` gateway to the separate `agent-browser` CLI.",
+        "**Chrome DevTools MCP** captures [performance traces, network requests and screenshots](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md). Throttling changes conditions across the page. Use the trace to see when the browser painted after a load finished.",
+        "**TanStack WebMCP** lets an agent in the browser call [tools you register](https://tanstack.com/devtools/latest/docs/webmcp-tools). You supply callbacks that expose the state you want the agent to read.",
+      ],
+      note: "`export_vitest` returns test source. Save it and run it. Replay compares the recorded sequence of router events. To check where Back should go, add the [history assertion](/docs/testing#interrupt-navigation). Keep a browser test for what actually paints.",
+    },
+    {
       id: "missing",
       title: "What it does not have",
       list: [
         "JSX or a component model from another library. Plan to port views.",
-        "React Server Components or partial prerendering.",
+        "Partial prerendering.",
         "An image component, a font loader or built-in i18n.",
         "A plugin ecosystem: Adeptus is pre-1.0 and its APIs can change in a minor release (see [Versioning](/docs/versioning)).",
-        "A small runtime: the baseline is about 150 KB gzipped (see [Performance](/docs/performance)).",
+        "A small runtime: the starter measured about 152 kB gzipped (see [Performance](/docs/performance)).",
       ],
       body: "Choose another framework if any of these is essential today.",
     },
@@ -790,7 +840,7 @@ export const trail = Page.define({
       list: [
         "A minor release (`0.3.0`) can change or remove public APIs. Its changelog entry lists each breaking change with the code to update.",
         "A patch release (`0.3.1`) only fixes bugs, improves documentation or adds APIs.",
-        "`@adeptus/core`, `@adeptus/ui`, `@adeptus/devtools` and `create-adeptus` are released together with the same version. Install them at the same exact version: each requires its siblings at that version.",
+        "`@adeptus/core`, `@adeptus/ui`, `@adeptus/devtools` and `create-adeptus` are released together with the same version. Keep the packages you use at the same version. The UI and DevTools packages require matching versions of their Adeptus peers.",
         "Effect is a peer dependency on the 4.2 line (`~4.2.0`). Changing the supported line requires a minor release.",
         "`@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.",
         "`@adeptus/ui` is experimental and pins an exact beta of `@ui-sdk/core`.",
@@ -888,7 +938,7 @@ export const receive = (fetchSummary: Effect.Effect<string>) =>
     {
       id: "reference",
       title: "Read the signatures",
-      body: "The [API reference](/api) is generated from the packages' type declarations and lists every export of each entry point with its signature and documentation.",
+      body: "The [API reference](/api) groups public TypeScript exports by entry point. For the full text of a truncated declaration, open its definition in your editor.",
     },
   ],
 }

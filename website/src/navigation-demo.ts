@@ -4,12 +4,14 @@ import { Renderer, Store } from "@adeptus/core/advanced"
 import { makeMemory, Navigation } from "@adeptus/core/navigation"
 import { Page } from "@adeptus/core/web"
 
-const click = (button: HTMLButtonElement) =>
+const onEvent = (target: HTMLElement, event: "click" | "change") =>
   Effect.callback<void>((resume) => {
     const done = () => resume(Effect.void)
-    button.addEventListener("click", done, { once: true })
-    return Effect.sync(() => button.removeEventListener("click", done))
+    target.addEventListener(event, done, { once: true })
+    return Effect.sync(() => target.removeEventListener(event, done))
   })
+
+const click = (button: HTMLButtonElement) => onEvent(button, "click")
 
 const labels = {
   current: "On screen",
@@ -22,19 +24,23 @@ const labels = {
 
 export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
   Effect.gen(function* () {
+    const mode = panel.querySelector("fieldset")
+    const immediate = panel.querySelector<HTMLInputElement>('input[value="immediate"]')
     const history = panel.querySelector("code")
     const status = panel.querySelector("p")
     const nodes = panel.querySelectorAll<HTMLElement>("[data-page]")
     const [now, wait, back, reset] = panel.querySelectorAll("button")
-    if (!history || !status || !now || !wait || !back || !reset) return
+    if (!mode || !immediate || !history || !status || !now || !wait || !back || !reset) return
 
-    // Each attempt gets its own history. The two barriers put the second click
-    // on either side of B's commit without relying on a timer.
+    // Restart with a fresh router when the policy changes. Hold B's data so the
+    // commit policy alone determines whether B enters history before the next click.
     const run = Effect.gen(function* () {
+      const commit = immediate.checked ? "immediate" : "when-ready"
       const started = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const page = Route.define({
         id: "page",
+        commit,
         params: Schema.Struct({ slug: Schema.String }),
         load: ({ params }) =>
           Effect.gen(function* () {
@@ -49,7 +55,12 @@ export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
       const router = yield* Router.make({ routes: Route.tree([{ path: "/:slug", route: page }]) }).pipe(
         Effect.provideService(Navigation, memory.backend),
       )
+      const ready = (href: string) =>
+        Stream.runHead(
+          router.changes.pipe(Stream.filter(({ screen }) => screen._tag === "Ready" && screen.href === href)),
+        )
       yield* router.firstScreen
+      yield* ready("/a")
       const draw = (message: string, ...buttons: HTMLButtonElement[]) => {
         const { screen, pending } = router.snapshot()
         const entries = memory.entries()
@@ -63,7 +74,7 @@ export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
               : pending?.href === path
                 ? "pending"
                 : index < 0
-                  ? pending
+                  ? pending || screen._tag === "Loading"
                     ? "next"
                     : "skipped"
                   : index < memory.index()
@@ -71,10 +82,10 @@ export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
                     : "forward"
           node.dataset.state = state
           const label = node.querySelector("small")
-          if (label) label.textContent = labels[state]
+          if (label) label.textContent = state === "current" && screen._tag === "Loading" ? "Loading" : labels[state]
         }
         status.textContent = message
-        const focus = panel.contains(document.activeElement)
+        const focus = [now, wait, back, reset].some((button) => button === document.activeElement)
         for (const button of [now, wait, back, reset]) button.hidden = !buttons.includes(button)
         if (focus) buttons[0]?.focus({ preventScroll: true })
       }
@@ -82,16 +93,30 @@ export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
         router.navigate("/b").pipe(Effect.catchTag("NavigationAborted", (error) => Effect.succeed(error))),
       )
       yield* Deferred.await(started)
-      draw("A is still on screen. When should C open?", now, wait)
+      // An immediate navigation resolves at the loading screen, before its data arrives.
+      if (commit === "immediate") yield* Fiber.join(loading)
+      draw(
+        commit === "immediate"
+          ? "B’s loading screen is visible. B is already in history."
+          : "A stays on screen while B loads. B hasn’t entered history yet.",
+        now,
+        wait,
+      )
       const interrupt = yield* Effect.raceFirst(click(now).pipe(Effect.as(true)), click(wait).pipe(Effect.as(false)))
       if (interrupt) yield* router.navigate("/c")
       yield* Deferred.succeed(release, undefined)
-      const result = yield* Fiber.join(loading)
-      if (!interrupt) yield* router.navigate("/c")
+      if (commit === "when-ready") yield* Fiber.join(loading)
+      if (!interrupt) {
+        yield* ready("/b")
+        yield* router.navigate("/c")
+      }
+      yield* ready("/c")
       draw(
-        result._tag === "NavigationAborted"
-          ? "C interrupted B. Only A and C entered history."
-          : "B finished before C opened. All three pages entered history.",
+        !interrupt
+          ? "B finished before C opened. All three pages entered history."
+          : memory.entries().includes("/b")
+            ? "C opened while B was loading. Back will return to B."
+            : "C interrupted B. Only A and C entered history.",
         back,
         reset,
       )
@@ -109,7 +134,7 @@ export const navigationDemo = Page.ref<HTMLDivElement>()((panel) =>
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Store.none, Session.anonymous, Renderer.headless)))
 
-    yield* run.pipe(
+    yield* Effect.raceFirst(onEvent(mode, "change"), run).pipe(
       Effect.forever,
       Effect.catchCause(() =>
         Effect.sync(() => {

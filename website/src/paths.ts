@@ -6,7 +6,7 @@ import { ApiIndex, ApiModule } from "./api-model"
 const overviewHead = {
   title: "Adeptus · A full-stack framework built for agents",
   description:
-    "Build full-stack apps with TypeScript and Effect. Give your agent live navigation traces through the DevTools MCP server and test changes in memory.",
+    "Adeptus gives coding agents typed pages, a built-in data cache and a DevTools MCP server to verify changes in a running TypeScript app.",
 }
 
 const Overview = Query.define("docs/Overview", {

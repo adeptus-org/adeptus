@@ -314,7 +314,7 @@ curl -i http://localhost:5174/_data/missing`,
         id: "endpoint-errors",
         subsection: true,
         title: "Map failures and paths explicitly",
-        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error answers with the status its schema's `httpApiStatus` annotation gives, or 422 without one (see [Status codes](#status-codes)), while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only. Handle writes through [server actions](/docs/actions#bind-native-post).",
+        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error answers with the status its schema's `httpApiStatus` annotation gives, or 422 without one (see [Status codes](/docs/server-rendering#status-codes)), while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only. Handle writes through [server actions](/docs/actions#bind-native-post).",
       },
       {
         id: "existing-api",
