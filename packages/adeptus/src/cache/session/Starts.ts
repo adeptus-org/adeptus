@@ -1,42 +1,39 @@
-import { Context, Effect, HashMap, Layer, Option, Record, Ref } from "effect"
+import { Context, Effect, Layer, Option, Record, Ref } from "effect"
 import { expiryNames } from "../../core/cache/Coherence"
 import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
+import { withEntry } from "./State"
 import { SessionEntries } from "./Entries"
 
 // Other sessions do not take our locks. A revision tracks writes to the key.
 // Epochs also cover invalidations that only name a tag or a query family.
 
 /** Storage observations taken before the loader starts, indexed by its local tick. */
-interface Start {
+export interface Start {
   readonly version: string
   readonly token: string | undefined
   readonly epochs: Readonly<Record<string, string>>
-  /** Whether its key is still being loaded: once not, nobody lands it any more. */
-  readonly producing: () => boolean
 }
 
-type Storage = Pick<Durable.Storage, "isCurrent" | "observe" | "ownEpoch">
+type Storage = Pick<Durable.Storage, "observe" | "ownEpoch">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
-  const { markLoad, peekEntry } = yield* SessionEntries
+  const { state, markLoad, peekEntry } = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
-  const starts = yield* Ref.make(HashMap.empty<number, Start>())
-
-  /** Mark the start before storage I/O so a local write during that I/O still wins. */
-  const begin = (name: string, producing: () => boolean) =>
-    Effect.gen(function* () {
-      const tick = yield* markLoad(name)
-      const seen = yield* durable.observe(name, expiryNames(name, peekEntry(name).tags), true)
-      yield* Ref.update(starts, (all) =>
-        HashMap.set(
-          HashMap.filter(all, (start) => start.producing()),
-          tick,
-          { version: seen?.version ?? "", token: seen?.token, epochs: seen?.epochs ?? {}, producing },
-        ),
-      )
-      return tick
-    })
+  // Keep the current producer's proof with the entry. A superseded
+  // producer cannot consume or release its replacement's observations.
+  const begin = Effect.fnUntraced(function* (name: string) {
+    const tick = yield* Effect.acquireRelease(markLoad(name), (tick) =>
+      Ref.update(state, (s) =>
+        withEntry(s, name, (entry) => (entry.loadedFrom === tick ? { ...entry, start: undefined } : entry)),
+      ),
+    )
+    const seen = yield* durable.observe(name, expiryNames(name, peekEntry(name).tags), true)
+    yield* Ref.update(state, (s) =>
+      withEntry(s, name, (entry) => (entry.loadedFrom === tick ? { ...entry, start: seen } : entry)),
+    )
+    return tick
+  })
 
   /**
    * The epochs of the names that make a key with these tags old, as the storage says
@@ -48,25 +45,24 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    * the final stamps to catch expiry of tags discovered by the loader.
    * If it moved, compare only relevant names, including newly discovered tags.
    */
-  const landing = (name: string, tags: Iterable<string>, tick: number, reads: ReadonlyMap<string, string>) =>
+  const landing = (name: string, tags: Iterable<string>, tick: number) =>
     Effect.gen(function* () {
       const names = expiryNames(name, tags)
       const seen = yield* durable.observe(name, names, false)
       const epochs: Readonly<Record<string, string>> = seen?.epochs ?? {}
-      const start = HashMap.get(yield* Ref.get(starts), tick)
-      yield* Ref.update(starts, HashMap.remove(tick))
-      const version = Option.getOrUndefined(start)?.version
+      const entry = peekEntry(name)
+      const start = entry.loadedFrom === tick ? entry.start : undefined
+      const version = start?.version
       const evidence = {
         version,
-        epochs,
-        ifCurrent: durable.isCurrent(name, { version, epochs }, tags, reads),
+        condition: { _tag: "Prepared" as const, version, epochs, tick },
       }
-      if (!seen || (Option.isSome(start) && start.value.token === undefined)) return { ...evidence, madeOld: true }
-      if (Option.isNone(start)) return { ...evidence, madeOld: false }
+      if (!seen || !start) return { ...evidence, madeOld: true }
+
       // Adoption and revocation can change the key without expiring any tag.
-      if (start.value.version !== seen.version) return { ...evidence, madeOld: true }
-      if (start.value.token === seen.token) return { ...evidence, madeOld: false }
-      const before = start.value.epochs
+      if (start.version !== seen.version) return { ...evidence, madeOld: true }
+      if (start.token === seen.token) return { ...evidence, madeOld: false }
+      const before = start.epochs
       const madeOld = yield* Effect.findFirst(names, (key) => {
         const was = Option.getOrElse(Record.get(before, key), () => "")
         const is = epochs[key] ?? ""
@@ -80,9 +76,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    * replacement validates its own inputs at landing. Follow only an exact local
    * transition so a remote revision in between still fences the result. */
   const retireProjection = (name: string, previous: string, token: string) =>
-    Ref.update(starts, (all) =>
-      HashMap.modify(all, peekEntry(name).loadedFrom, (start) =>
-        start.version === previous ? { ...start, version: token } : start,
+    Ref.update(state, (s) =>
+      withEntry(s, name, (entry) =>
+        entry.start?.version === previous ? { ...entry, start: { ...entry.start, version: token } } : entry,
       ),
     )
 

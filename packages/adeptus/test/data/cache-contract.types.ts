@@ -5,10 +5,16 @@ import { DataKey } from "../../src/core/Ids"
 import { queryPlan } from "../../src/core/query/Load"
 import type { LoadPlan } from "../../src/core/loads/Plan"
 import type { Evidence } from "../../src/core/store/Evidence"
-import type { CacheSession, Landing } from "../../src/core/cache/CachePort"
+import type { Scope } from "effect"
+import type { CacheHydration, Reservation, Shipment, CacheSession, Landing } from "../../src/core/cache/CachePort"
 import type { LentLoad } from "../../src/core/cache/CacheContract"
 import type { CacheStorageError, CacheStorageShape } from "../../src/core/cache/CacheStorage"
 
+expectTypeOf<ReturnType<CacheHydration["reserve"]>>().toEqualTypeOf<
+  Effect.Effect<Reservation, CacheStorageError, Scope.Scope>
+>()
+
+expectTypeOf<"ifVersion" extends keyof Shipment ? true : false>().toEqualTypeOf<false>()
 expectTypeOf<Landing["recovered"]>().toEqualTypeOf<ReadonlyArray<string> | undefined>()
 expectTypeOf<Evidence["delivery"]>().toEqualTypeOf<"direct" | "retained">()
 // Publication must check local validity without a suspension.

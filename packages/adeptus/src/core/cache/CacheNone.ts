@@ -1,5 +1,5 @@
 import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
-import type { Scope } from "effect"
+import { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
 import { publishExpiry } from "./Invalidation"
@@ -24,6 +24,7 @@ import type { ExpiryBatch } from "./CacheContract"
  * has not been used for a while.
  */
 export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
+  const scope = yield* Scope.Scope
   const clock = yield* Clock.Clock
   const now = () => clock.currentTimeMillisUnsafe()
   const changed = yield* PubSub.unbounded<string>()
@@ -31,7 +32,10 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
   const identity = MutableRef.make("")
   const consumers = new Set<(key: string) => boolean>()
   const retained = (key: string) => [...consumers].some((holds) => holds(key))
-  const open = () => generation(now, retained)
+  const open = () => {
+    const owner = generation(now, retained, () => scope.state._tag !== "Closed" && MutableRef.get(state) === owner)
+    return owner
+  }
   const state = MutableRef.make(open())
   const current = () => MutableRef.get(state)
   const expire = (names: ReadonlyArray<string>) =>
@@ -57,7 +61,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
     version: (key) => Effect.sync(() => current().version(key)),
     dependentsOf: (names) => Effect.sync(() => current().dependentsOf(names)),
     adopt: (...args) => Effect.suspend(() => current().adopt(...args)),
-    revoke: (...args) => Effect.suspend(() => current().revoke(...args)),
+    reserve: (...args) => Effect.suspend(() => current().reserve(...args)),
     mutations: {
       set: () => Effect.succeed(false),
       update: () => Effect.succeed(false),

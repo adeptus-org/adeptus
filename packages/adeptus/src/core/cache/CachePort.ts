@@ -48,10 +48,6 @@ export interface Landing {
  * @category Cache
  */
 export interface CacheSession {
-  /** A non-retaining session can deliver a shipment once without storing it.
-   * @since 0.4.0
-   */
-  readonly deliveryOnly?: true
   /** Synchronous local admission check after a reader suspended preparing its view.
    * @since 0.3.0
    */
@@ -61,7 +57,7 @@ export interface CacheSession {
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
   /** Marks the load about to begin. Its producer can still be running after its
    * last reader leaves. The returned tick is carried through to commit. */
-  readonly begin: (key: string, producing: () => boolean) => Effect.Effect<number>
+  readonly begin: (key: string) => Effect.Effect<number, never, Scope.Scope>
   /** Whether the load in flight began after the key was last written: a forced read joins it. */
   readonly joinable: (key: string) => boolean
   /** Takes what a load brought, under the key's lock: the answer to give, or None to
@@ -139,35 +135,52 @@ export interface CacheWrites {
   readonly rotate: (identity: string) => Effect.Effect<boolean>
 }
 
-/** What a history entry and a server's render bring to it: stamps of a committed
- * value, and answers the network gave elsewhere.
- *
+/** The data and expiry policy of one shipped value.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Shipment {
+  readonly lifetime: Lifetime
+  readonly receivedAt?: number | undefined
+  readonly schema?: Codec | undefined
+  readonly tags?: ReadonlyArray<string> | undefined
+  readonly builtFrom?: ReadonlyArray<string> | undefined
+}
+
+/** Inputs known before a codec or a network operation can suspend.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Observations {
+  readonly tags?: ReadonlyArray<string> | undefined
+  readonly keys?: ReadonlyArray<string> | undefined
+  readonly queries?: ReadonlyArray<string> | undefined
+}
+
+/** One attempt on one key. Only its first terminal operation may publish.
+ * Closing the scope or rotating the session withdraws permission.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Reservation {
+  readonly version: string
+  readonly check: Effect.Effect<boolean, CacheStorageError>
+  readonly adopt: (
+    data: unknown,
+    options: Shipment,
+  ) => Effect.Effect<"Stored" | "Delivered" | "Rejected", CacheStorageError>
+  readonly revoke: (observed?: Observations) => Effect.Effect<boolean, CacheStorageError>
+}
+
+/** Reserve before asynchronous work. Immediate adoption opens its own scope
+ * and reports whether the cache kept the value.
  * @since 0.2.0
  * @category Cache
  */
 export interface CacheHydration {
   readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
-  readonly adopt: (
-    key: string,
-    data: unknown,
-    options: {
-      readonly lifetime: Lifetime
-      readonly receivedAt?: number | undefined
-      readonly schema?: Codec | undefined
-      readonly tags?: ReadonlyArray<string>
-      readonly ifVersion?: string
-      readonly builtFrom?: ReadonlyArray<string> | undefined
-    },
-  ) => Effect.Effect<boolean>
-  readonly revoke: (
-    key: string,
-    ifVersion: string,
-    observed?: {
-      readonly tags?: ReadonlyArray<string>
-      readonly keys?: ReadonlyArray<string>
-      readonly queries?: ReadonlyArray<string>
-    },
-  ) => Effect.Effect<boolean>
+  readonly reserve: (key: string, known?: Observations) => Effect.Effect<Reservation, CacheStorageError, Scope.Scope>
+  readonly adopt: (key: string, data: unknown, options: Shipment) => Effect.Effect<boolean>
 }
 
 /**

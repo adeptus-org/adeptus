@@ -7,7 +7,7 @@ export const transactions = Symbol("adeptus/cache/transactions")
 
 export interface Transactions {
   readonly run: <A>(
-    prepare: Effect.Effect<A>,
+    prepare: Effect.Effect<A, CacheStorageError>,
     rejected: () => A,
     retry?: boolean,
     isOpen?: () => boolean,

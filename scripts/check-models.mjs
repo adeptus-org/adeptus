@@ -13,6 +13,25 @@ const specs = resolve(import.meta.dirname, "../specs")
 // What each configuration is expected to find. A configuration missing here fails
 // the check, so a new one is never skipped in silence.
 const expected = {
+  "coherence/CheckedUpdate.cfg": "pass",
+  "coherence/CheckedUpdate_evict.cfg": "violation",
+  "coherence/CheckedUpdate_swallow.cfg": "violation",
+  "coherence/CheckedUpdate_validate.cfg": "violation",
+  "coherence/ProjectionExpiry.cfg": "pass",
+  "coherence/ProjectionExpiry_branch.cfg": "violation",
+  "coherence/ProjectionExpiry_edges.cfg": "violation",
+  "coherence/ProjectionExpiry_inputs.cfg": "violation",
+  "coherence/ProjectionExpiry_plan.cfg": "violation",
+  "coherence/ReservationLifetime.cfg": "pass",
+  "coherence/ReservationLifetime_gc.cfg": "violation",
+  "coherence/ReservationLifetime_lost.cfg": "violation",
+  "coherence/SharedStorage_late.cfg": "violation",
+  "coherence/StorageAddress.cfg": "pass",
+  "coherence/StorageAddress_text.cfg": "violation",
+  "coherence/VersionCompatibility.cfg": "pass",
+  "coherence/VersionCompatibility_reset.cfg": "violation",
+  "coherence/VersionCompatibility_unrelated.cfg": "violation",
+
   "ActionRuns.cfg": "pass",
   "ActionRuns_before.cfg": "violation",
   "ActionRuns_before_redirect.cfg": "violation",
@@ -66,14 +85,17 @@ const checker =
         ],
       ]
 
-const configs = readdirSync(specs)
+const configs = readdirSync(specs, { recursive: true })
+  .map((name) => name.replaceAll("\\", "/"))
   .filter((name) => name.endsWith(".cfg"))
   .sort()
 const failures = []
+for (const name of Object.keys(expected)) if (!configs.includes(name)) failures.push(`${name}: missing configuration`)
 for (const name of configs.filter((name) => !(name in expected))) failures.push(`${name}: no expected outcome`)
 
 for (const config of configs.filter((name) => name in expected)) {
-  const module = config.replace(/(_.*)?\.cfg$/, ".tla")
+  const module =
+    config === "coherence/SharedStorage_late.cfg" ? "SharedStorage.tla" : config.replace(/(_.*)?\.cfg$/, ".tla")
   const metadir = mkdtempSync(join(tmpdir(), "adeptus-tlc-"))
   const [command, args] = checker(config, module, metadir)
   const started = performance.now()

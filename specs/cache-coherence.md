@@ -69,6 +69,28 @@ permission and lifetime. `Cache.none` retains no reusable value.
   effects become visible. An interrupted caller cannot convert a conflict into success.
   Remote notifications may accelerate eviction. Missing one must be safe.
 
+### Publication contract after the audit of 073be0a2
+
+The [bounded models](coherence/README.md) check these requirements independently.
+The [implementation guide](coherence/design.md) maps them to scopes, transaction
+boundaries, regression tests and storage formats.
+
+| Invariant                  | Required behavior                                                                                                                                                                                         | Principal check                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Reservation lifetime       | Until completion, cancellation or session rotation, a reservation must distinguish an unchanged key from one changed and then collected. A pending reservation may outlive the payload.                   | `NoRestoredAuthority`, `UnchangedCanCommit`    |
+| Evidence before suspension | An answer begins with the revision and relevant expiry evidence it will need at publication. An expiry during preparation invalidates that answer even if encoding finishes later.                        | `NoBorrowedEpoch`, `AcceptsUnchanged`          |
+| Dependency identity        | A committed edge names the consumer revision and the exact revision of the input used to compute it. If any required input changes before commit, the prepared projection loses authority.                | `InputsAtPublication`                          |
+| Invalidation scope         | Each transitive retirement needs a path of current edges at commit. A stale path stops at the first mismatch. An alternative current path still counts.                                                   | `OnlyCurrentPaths`, `EveryCurrentPath`         |
+| Checked failures           | A backend failure during read, validation or commit reaches the typed error channel. An unavailable backend supplies no evidence that the held base is obsolete. A real conflict can reject the mutation. | `TypedFailure`, `FailurePreservesBase`, `Once` |
+| Address identity           | The storage address uniquely identifies the partition, record kind and full logical name. Deleting one record cannot delete another. Legacy bytes cannot alias the new format.                            | `DisjointAddresses`, `LegacyIsolated`          |
+
+The acceptance point remains the storage transaction for an atomic backend.
+Evidence captured earlier must still hold at that point. This leaves the router
+responsible for the lifetime of a pending screen and the cache responsible for
+validating publication. A session can release a revision when no pending operation
+or retained dependency needs it. A version string is read-only evidence. Conditional mutations require
+a live reservation from the issuing session.
+
 ## Delivery order and gates
 
 1. **Reuse and lifetime (implemented).** Use one validity check for held and
@@ -218,10 +240,12 @@ error channel.
 A conflict never replays an update callback. Unconditional set and expiry
 may retry preparation up to three times. A storage failure is logged and
 skips publication. A loaded value can still serve its caller once without
-replaying the loader. Existing Store operations retain their return types,
-so adopt and revoke report false on either rejection. Use `store.mutations`
-to check the outcome of set, update and expire. Set and update return a boolean.
-An unavailable update base also returns false. Expiry returns `Some(keys)` for
+replaying the loader. The advanced Store exposes `reserve` for conditional work.
+A reservation reports `Stored`, `Delivered` or `Rejected` on adoption and a
+boolean on revocation. The immediate `store.adopt` helper reports retention.
+Use `store.mutations` to check the outcome of set, update and expire.
+Set and update return a boolean. A missing or stale base returns false.
+An unreadable base fails with `CacheStorageError`. Expiry returns `Some(keys)` for
 an accepted batch, including an empty match, and `None` for rejection.
 Atomic publication failures reach the Effect error channel. Text stores can
 only acknowledge a local change. The original convenience methods discard
@@ -252,8 +276,10 @@ restore a resource under `Cache.none` while the cache itself stays empty.
 The browser suite suspends Web Storage events until a warm projection has
 been read and then replays them. IndexedDB repeats the same scenario without
 notifications. The SharedStorage model covers two sessions, one key, one tag,
-two writes and two expiries. The three controls isolate a stale install, a
-missing revision comparison and split publication.
+two writes and two expiries. The three original controls isolate a stale
+install, a missing revision comparison and split publication. The
+[encoding control](coherence/SharedStorage_late.cfg) adds suspension during
+conditional adoption and detects an answer borrowing a later tag epoch.
 
 The atomic memory test counts reads for a warm chain of adopted string values
 with one input per link. A single validation batch compares each distinct key

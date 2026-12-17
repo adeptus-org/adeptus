@@ -5,7 +5,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 import type { Option, Scope, Stream } from "effect"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
-import type { CacheSession } from "../../src/core/cache/CachePort"
+
 import type { Loads } from "../../src/core/loads/Loads"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
@@ -52,8 +52,6 @@ export const shared: Layer.Layer<Cache.Cache, StorageDown, Database | Loads> = C
 export const browser: Layer.Layer<Cache.Cache, Cache.CacheStorageError, Loads> = Cache.atomic(Cache.indexedDB("cache"))
 // @ts-expect-error A text storage has no atomic commit.
 export const unsupported = Cache.atomic(Cache.memoryStorage)
-
-export const deliveryOnly: Same<CacheSession["deliveryOnly"], true | undefined> = true
 
 export const marker: Same<Cache.AtomicBatch["advance"], Store.DataKey | undefined> = true
 export const expiryResult: Same<

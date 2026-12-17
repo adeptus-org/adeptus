@@ -1,8 +1,10 @@
-import { Context, Effect, Layer, Option, Record, Schema, Stream } from "effect"
+import { Context, Effect, Option, Record, Ref, Schema, Stream } from "effect"
+import { entryOf, type State } from "./State"
 import type { Clock, Random, Scope } from "effect"
 import { CountedVersion, VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 import { transactions, type Storage as Backend, type Transactions } from "../storage/Protocol"
+import { CacheStorageError } from "../../core/cache/CacheStorage"
 import { DataKey } from "../../core/Ids"
 import { expiryNames } from "../../core/cache/Coherence"
 
@@ -23,7 +25,7 @@ const Evidence = /*#__PURE__*/ Schema.Struct({
   reads: /*#__PURE__*/ Schema.Array(/*#__PURE__*/ Schema.Tuple([Schema.String, VersionToken])),
 })
 const EvidenceText = /*#__PURE__*/ Schema.fromJsonString(Evidence)
-const decodeEvidence = /*#__PURE__*/ Schema.decodeUnknownOption(EvidenceText)
+const decodeEvidence = /*#__PURE__*/ Schema.decodeUnknownEffect(EvidenceText)
 const encodeEvidence = /*#__PURE__*/ Schema.encodeSync(EvidenceText)
 
 /** What the storage keeps of a key: its value, encoded with the read's schema as JSON,
@@ -52,8 +54,8 @@ const finite = (n: number) => (Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER)
 /** Where a session's names live in the storage: its own partition, the version and the
  * expiry of each name apart from its value. */
 const keysOf = (identity: string, atomic: boolean) => {
-  const partition = atomic ? `${identity.length}:${identity}` : identity ? `adeptus.${identity}` : "adeptus"
-  const values = atomic ? `${partition}:value:` : `${partition}:`
+  const partition = `${atomic ? "" : "adeptus-v2:"}${identity.length}:${identity}`
+  const values = `${partition}:value:`
   const versions = `${partition}:version:`
   return {
     value: (name: string) => DataKey.make(`${values}${name}`),
@@ -85,7 +87,13 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
   // observations cannot be used as evidence across a suspended load.
   const decodeToken = Schema.decodeUnknownEffect(VersionToken)
   const observeToken = (key: DataKey) =>
-    Effect.flatMap(storage.get(key), (text) => decodeToken(Option.getOrElse(text, () => "")))
+    Effect.flatMap(storage.get(key), (text) =>
+      Option.match(text, {
+        onNone: () => Effect.succeed(""),
+        onSome: (value) =>
+          decodeToken(value).pipe(Effect.mapError((cause) => new CacheStorageError({ key, operation: "get", cause }))),
+      }),
+    )
   const tokenAt = (key: DataKey) => observeToken(key).pipe(Effect.orElseSucceed(() => ""))
 
   // Versions: a token per write. Another tab's write gives another token, so a
@@ -103,30 +111,28 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
       Effect.forEach(names, (key) => Effect.map(observeToken(keys.expiry(key)), (v) => [key, v] as const)),
       Object.fromEntries,
     )
-  const observe = (name: string, names: Iterable<string>, start: boolean) =>
+  const capture = (name: string, names: Iterable<string>, start: boolean, includeMarker = true) =>
     Effect.gen(function* () {
       const before = start ? yield* observeVersion(name) : undefined
       const marker = start ? yield* observeToken(keys.expiries) : undefined
       const epochs = yield* observeEpochs(names)
-      const token = marker ?? (yield* observeToken(keys.expiries))
+      const token = marker ?? (includeMarker ? yield* observeToken(keys.expiries) : "")
       const version = before ?? (yield* observeVersion(name))
       return { version, token, epochs }
-    }).pipe(Effect.orElseSucceed(() => undefined))
+    })
+  const observe = (...args: Parameters<typeof capture>) => capture(...args).pipe(Effect.orElseSucceed(() => undefined))
   /** Whether the key's version is the one expected, where one is. */
   const versionIs = (name: string, expected: Option.Option<string>) =>
     Option.isNone(expected)
       ? Effect.succeed(true)
-      : observeVersion(name).pipe(
-          Effect.map((current) => current === expected.value),
-          Effect.orElseSucceed(() => false),
-        )
+      : observeVersion(name).pipe(Effect.map((current) => current === expected.value))
   // The count of the token before, one more; anything else (never written, or not a
   // token) counts none.
   const countOf = (previous: string) =>
     Option.getOrUndefined(Schema.decodeUnknownOption(CountedVersion)(previous))?.[0] ?? 0
   const nextToken = (previous: string) => `${countOf(previous) + 1}.${random.nextIntUnsafe().toString(36)}`
   const nextVersion = (name: string) =>
-    Effect.map(version(name), (previous) => ({ previous, token: nextToken(previous) }))
+    Effect.map(atomic ? observeVersion(name) : version(name), (previous) => ({ previous, token: nextToken(previous) }))
   const setVersion = (name: string, token: string, proof?: Omit<typeof Evidence.Type, "version">) =>
     storage.set(keys.version(name), token).pipe(
       Effect.tap(() =>
@@ -147,7 +153,7 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
       unkept("A key's version could not be written to the storage"),
     )
 
-  const epoch = (name: string) => tokenAt(keys.expiry(name))
+  const epoch = (name: string) => (atomic ? observeToken(keys.expiry(name)) : tokenAt(keys.expiry(name)))
   const epochsOf = (names: Iterable<string>) =>
     Effect.map(
       Effect.forEach(names, (name) => Effect.map(epoch(name), (v) => [name, v] as const)),
@@ -159,7 +165,6 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
       Effect.findFirst(expiryNames(name, tags), (key) =>
         observeToken(keys.expiry(key)).pipe(
           Effect.map((current) => current !== Option.getOrElse(Record.get(stamps, key), () => "")),
-          Effect.orElseSucceed(() => true),
         ),
       ),
       Option.isNone,
@@ -186,9 +191,17 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
       if (!(yield* versionIs(key, Option.some(expected)))) return false
       // An absent key has never supplied a revision (e.g. a query family).
       if (!expected) continue
+      const address = keys.evidence(key)
       const proof = unwritten.has(key)
         ? Option.fromUndefinedOr(unwritten.get(key)?.proof)
-        : Option.flatMap(yield* read(keys.evidence(key)), decodeEvidence)
+        : yield* Option.match(yield* storage.get(address), {
+            onNone: () => Effect.succeedNone,
+            onSome: (text) =>
+              decodeEvidence(text).pipe(
+                Effect.mapError((cause) => new CacheStorageError({ key: address, operation: "get", cause })),
+                Effect.asSome,
+              ),
+          })
       if (Option.isNone(proof) || proof.value.version !== expected) return false
       const saved = proof.value
       if (!(yield* currentEpochs(key, saved.tags, saved.epochs))) return false
@@ -214,8 +227,8 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
     )
   })
 
-  const isCurrent = (...args: Parameters<typeof validate>) =>
-    transact(validate(...args), () => false).pipe(Effect.orElseSucceed(() => false))
+  const checked = (...args: Parameters<typeof validate>) => transact(validate(...args), () => false)
+  const isCurrent = (...args: Parameters<typeof validate>) => checked(...args).pipe(Effect.orElseSucceed(() => false))
 
   const restore = Effect.fnUntraced(function* (
     name: string,
@@ -234,24 +247,6 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
 
   const unstore = (name: string) =>
     storage.remove(keys.value(name)).pipe(unkept("A key could not be removed from the storage"))
-
-  /** Lets go of all a key keeps in the storage: its value and its version. For a
-   * storage that is only memory, once memory forgets the key. */
-  const forget = (name: string) =>
-    Effect.andThen(
-      Effect.andThen(
-        unstore(name),
-        storage.remove(keys.evidence(name)).pipe(unkept("Could not forget dependency evidence")),
-      ),
-      storage.remove(keys.version(name)).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            unwritten.delete(name)
-          }),
-        ),
-        unkept("A key's version could not be removed from the storage"),
-      ),
-    )
 
   const nextEpoch = (name: string) => Effect.map(epoch(name), (previous) => ({ previous, token: nextToken(previous) }))
   // The last epoch this session wrote of each name, and the one it found there: what
@@ -325,12 +320,15 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
     version,
     nextVersion,
     setVersion,
-    versionIs,
+
     epochsOf,
+    checked,
+    capture,
+    observeVersion,
     isCurrent,
     fromStore,
     unstore,
-    forget,
+
     advanceEpochs,
     ownEpoch,
     observe,
@@ -345,4 +343,45 @@ export type Storage = ReturnType<typeof open>
 export class SessionStorage
   extends /*#__PURE__*/ Context.Service<SessionStorage, Storage>()("adeptus/cache/SessionStorage") {}
 
-export const layer = (...given: Parameters<typeof open>) => Layer.sync(SessionStorage, () => open(...given))
+/** A private generation has exactly one authority. Publication installs
+ * revisions and values together on this Ref, collection drops them there. */
+export const memory = (state: Ref.Ref<State>): Storage => {
+  const at = (s: State, key: string) => entryOf(s, key).revision ?? ""
+  const version = (key: string) => Ref.get(state).pipe(Effect.map((s) => at(s, key)))
+  const capture = (key: string) => Effect.map(version(key), (version) => ({ version, epochs: {}, token: "" }))
+  const checked = (
+    name: string,
+    value: Pick<Timed, "version">,
+    _tags: Iterable<string>,
+    reads: Iterable<readonly [string, string]>,
+  ) =>
+    Effect.map(
+      Ref.get(state),
+      (s) => at(s, name) === value.version && Array.from(reads).every(([key, expected]) => at(s, key) === expected),
+    )
+  const skip = () => Effect.void
+  const empty = () => Effect.succeed({})
+  return {
+    atomic: false,
+    transact: (prepare) => prepare,
+    afterCommit: (change) => change,
+    version,
+    observeVersion: version,
+    capture,
+    observe: capture,
+    checked,
+    isCurrent: checked,
+    nextVersion: (name) =>
+      Effect.map(Ref.get(state), (s) => ({ previous: at(s, name), token: `${s.clock + 1}.local` })),
+    setVersion: skip,
+    save: skip,
+    unstore: skip,
+    epochsOf: empty,
+    advanceEpochs: empty,
+    ownEpoch: () => Effect.succeed(false),
+    fromStore: () => Effect.succeedNone,
+    changedElsewhere: Effect.succeed(Stream.empty),
+    storedReadsCurrent: (reads) =>
+      Effect.map(Ref.get(state), (s) => Array.from(reads).every(([key, v]) => at(s, key) === v)),
+  }
+}

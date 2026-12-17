@@ -11,6 +11,8 @@ on:
       - tear/**
       - packages/adeptus/src/core/router/**
       - packages/adeptus/src/cache/**
+      - packages/adeptus/src/core/cache/**
+      - packages/adeptus/src/core/store/**
       - scripts/check-models.mjs
       - .github/workflows/models.yml
   push:
@@ -20,6 +22,8 @@ on:
       - tear/**
       - packages/adeptus/src/core/router/**
       - packages/adeptus/src/cache/**
+      - packages/adeptus/src/core/cache/**
+      - packages/adeptus/src/core/store/**
       - scripts/check-models.mjs
       - .github/workflows/models.yml
 

@@ -376,7 +376,7 @@ describe("Router over the memory backend", () => {
         activation: "reload",
         // Version 1 of the key was written after the entry kept its copy: no version is asked.
         before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-          Effect.orDie(store.set(`adeptus:version:${itemKey(31)}`, "1.abc")),
+          Effect.orDie(store.set(`adeptus-v2:0::version:${itemKey(31)}`, "1.abc")),
         ),
         state: { adeptus: { data: { href: "/items/31", key: itemKey(31), value: "kept 31" } } },
       },

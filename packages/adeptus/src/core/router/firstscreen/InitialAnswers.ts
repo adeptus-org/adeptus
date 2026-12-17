@@ -1,10 +1,12 @@
 import { Boolean as Bool, Clock, Deferred, Effect, Match as Matching, Option } from "effect"
 import { LoadDefect, LoadFailed } from "../../errors"
+import type { CacheStorageError } from "../../cache/CacheStorage"
+import type { Scope } from "effect"
 import type { RouteId } from "../../Ids"
 import { sameResult, sameData, type ReadContract } from "../../ResultContract"
 import type { InitialDatum, ShippedEntry } from "../../ServerPayload"
 import { remainingAt, spent, type Lifetime, type StoreShape } from "../../store/Store"
-import type { DataContract } from "../reads/Queries"
+import { queryTags, type DataContract } from "../reads/Queries"
 import type { LoadErrorData } from "../screen/State"
 import type { Adoption } from "./Adoption"
 import { staleByDesign, type Received } from "./Arrival"
@@ -78,7 +80,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     key: string,
     asked: DataContract,
     kind: Kind,
-    decision: (current: () => boolean) => Effect.Effect<Option.Option<unknown>>,
+    decision: (current: () => boolean) => Effect.Effect<Option.Option<unknown>, CacheStorageError, Scope.Scope>,
   ) =>
     Effect.suspend(() => {
       const query = asked.source.definition
@@ -98,7 +100,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
           decisions.set(key, { query, kind, result })
           const session = store.ports.cache.current()
           const current = () => decisions.get(key)?.result === result && session === store.ports.cache.current()
-          return Effect.onExit(decision(current), (exit) => Deferred.done(result, exit))
+          return Effect.onExit(Effect.scoped(decision(current)).pipe(Effect.orElseSucceed(Option.none)), (exit) =>
+            Deferred.done(result, exit),
+          )
         },
       })
     })
@@ -107,15 +111,17 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
    * taken as the render's one answer for the first decision, as its `no-store` data is. */
   const accept = (key: string, asked: DataContract, received: Received, raw: unknown) =>
     decide(key, asked, "held", (current) =>
-      Effect.flatMap(store.version(key), (version) =>
-        Effect.map(
-          adoption.retain(key, asked, received, raw, version, current),
-          Option.map((taken) => {
-            if (taken.kept) rememberHeld(key, asked, taken.value, received.entry, taken.at)
-            else rememberOnce(key, asked, taken.value, true, received.entry, taken.at)
-            return taken.value
-          }),
-        ),
+      Effect.flatMap(
+        store.reserve(key, { keys: received.entry.builtFrom, tags: "loaderTags" in asked ? [] : queryTags(asked) }),
+        (reservation) =>
+          Effect.map(
+            adoption.retain(key, asked, received, raw, reservation, current),
+            Option.map((taken) => {
+              if (taken.kept) rememberHeld(key, asked, taken.value, received.entry, taken.at)
+              else rememberOnce(key, asked, taken.value, true, received.entry, taken.at)
+              return taken.value
+            }),
+          ),
       ),
     )
 
@@ -145,8 +151,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   const acceptFailure = (key: string, asked: DataContract, raw: unknown) =>
     decide(key, asked, "failure", (current) =>
       Effect.gen(function* () {
-        const version = yield* store.version(key)
-        const error = yield* adoption.failure(key, asked, raw, version, current)
+        const reservation = yield* store.reserve(key, { tags: "loaderTags" in asked ? [] : queryTags(asked) })
+        const error = yield* adoption.failure(key, asked, raw, reservation, current)
         if (Option.isSome(error)) {
           answers.set(key, {
             query: asked.source.definition,
@@ -266,12 +272,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   ) =>
     decide(key, asked, "once", (current) =>
       Effect.gen(function* () {
-        const version = yield* store.version(key)
+        const reservation = yield* store.reserve(key, {
+          ...datum.observes,
+          tags: "loaderTags" in asked ? [] : queryTags(asked),
+        })
         const accepted = yield* adoption.once(
           key,
           asked,
           datum,
-          version,
+          reservation,
           Effect.map(active, (live) => live && current()),
         )
         if (Option.isSome(accepted)) rememberOnce(key, asked, accepted.value, datum.storable === true, datum, at)

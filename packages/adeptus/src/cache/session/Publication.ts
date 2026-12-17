@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, HashMap, Layer, Option, Ref, Semaphore } from "effect"
+import { Array as Arr, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
 import { dependentsOf, familyDependents, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
@@ -7,16 +7,38 @@ import { SessionInputs } from "./Inputs"
 import { expiryNames, matchingKeys } from "../../core/cache/Coherence"
 import { SessionStarts } from "./Starts"
 import { SessionStorage } from "./Durable"
-import { entryOf, expiredEntry, touching, withEntry, withReads, type Entry, type Held, type State } from "./State"
+import {
+  entryOf,
+  expiredEntry,
+  touchedSince,
+  touching,
+  withEntry,
+  withReads,
+  type Entry,
+  type Held,
+  type State,
+} from "./State"
 
 type Cause = ExpiryBatch["cause"]
+/** Publication takes facts from preparation. Only an unconditional mutation
+ * may rebase on a different revision after an atomic conflict. */
+export type Condition =
+  | { readonly _tag: "Held"; readonly held: Held }
+  | {
+      readonly _tag: "Prepared"
+      readonly version: string | undefined
+      readonly epochs: Held["epochs"]
+      readonly tick: number
+      readonly active?: () => boolean
+    }
+
 type Transition = (state: State) => State
 
 /** Apply a write and retire every affected projection in the same memory transition.
  * Include keys that started loading while the storage acknowledged the batch. */
 const retire = (s: State, wanted: ReadonlySet<string>, keys: ReadonlyArray<string>, cause: Cause) => {
-  const hits = matchingKeys(wanted, s.entries)
-  const affected = new Set([...keys, ...hits])
+  const affected = new Set(keys)
+  const hits = matchingKeys(wanted, s.entries).filter((key) => affected.has(key))
   const next = cause === "explicit" ? touching(s, [...wanted, ...hits]) : s
   const forgotten = {
     ...next,
@@ -73,19 +95,36 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   ) {
     const wanted = new Set(names)
     const current = install(yield* Ref.get(state))
-    const keys = targetsOf(current, wanted)
-    const revisions = yield* Effect.forEach(keys, (name) =>
-      Effect.map(durable.nextVersion(name), (revision) => [name, revision] as const),
-    )
-    // Local edges only describe the revision that installed them. A remote
-    // replacement can already be independent of the retired input.
-    const affected = durable.atomic
-      ? revisions.filter(([name, { previous }]) => {
-          if (cause === "explicit" && wanted.has(name)) return true
-          const entry = entryOf(current, name)
-          return (entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version) === previous
-        })
-      : revisions
+    const active = retainedInputs(current, retained)
+    const pending = new Set([...wanted, ...matchingKeys(wanted, current.entries)])
+    const affected: Array<readonly [string, Effect.Success<ReturnType<typeof durable.nextVersion>>]> = []
+    const parents = new Map<string, Array<readonly [string, string]>>()
+    for (const [key] of current.builtFrom) {
+      for (const [input, revision] of visibleReads(current, key, active)) {
+        const edges = parents.get(input) ?? []
+        edges.push([key, revision])
+        parents.set(input, edges)
+      }
+    }
+    // Validate ownership before following any outgoing edge. A stale path
+    // never contributes a vertex to the work queue of a current branch.
+    for (const name of pending) {
+      const revision = yield* durable.nextVersion(name)
+      const entry = entryOf(current, name)
+      const owner = entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version
+      if (
+        !(cause === "explicit" && wanted.has(name)) &&
+        owner !== revision.previous &&
+        (owner !== undefined || durable.atomic)
+      )
+        continue
+      affected.push([name, revision] as const)
+      for (const [parent, expected] of parents.get(name) ?? []) {
+        if (expected === revision.previous || entryOf(current, parent).onceVersion !== undefined) pending.add(parent)
+      }
+      for (const key of familyDependents(current, [name], active)) pending.add(key)
+    }
+    const keys = affected.map(([name]) => name)
     yield* durable.advanceEpochs(
       cause === "explicit" ? wanted : affected.map(([name]) => name).filter((name) => wanted.has(name)),
     )
@@ -95,7 +134,15 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       yield* durable.unstore(name)
     }
     return Effect.gen(function* () {
-      const hit = yield* Ref.modify(state, (s) => retire(install(s), wanted, keys, cause))
+      const hit = yield* Ref.modify(state, (s) => {
+        const [hits, next] = retire(install(s), wanted, keys, cause)
+        if (!retention.forgetsStored) return [hits, next] as const
+        const stamped = affected.reduce(
+          (acc, [key, { token }]) => withEntry(acc, key, (entry) => ({ ...entry, revision: token })),
+          next,
+        )
+        return [hits, { ...stamped, clock: stamped.clock + 1 }] as const
+      })
       yield* whileOpen(publishExpiry(batches, [...new Set([...hit, ...keys])], cause))
       return hit
     })
@@ -124,13 +171,25 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   }
 
   /** Publish after persistence. Changes and expiry events observe the same state. */
-  const publish = Effect.fnUntraced(function* (name: string, token: string, replacement: boolean, install: Transition) {
+  const publish = Effect.fnUntraced(function* (
+    name: string,
+    previous: string,
+    replacement: boolean,
+    install: Transition,
+  ) {
     const current = yield* Ref.get(state)
     const active = retainedInputs(current, retained)
     const obsolete = familyDependents(current, [name], active)
     for (const [key] of current.builtFrom) {
       const expected = visibleReads(current, key, active).get(name)
-      if (key !== name && expected !== undefined && expected !== token) obsolete.push(key)
+      // Private answers subscribe to a name for the lifetime of a binding.
+      // Only reusable projections depend on an exact productive revision.
+      if (
+        key !== name &&
+        expected !== undefined &&
+        (expected === previous || entryOf(current, key).onceVersion !== undefined)
+      )
+        obsolete.push(key)
     }
     if (replacement) {
       for (const [key, entry] of current.entries) {
@@ -151,25 +210,37 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       readonly families: ReadonlyArray<string>
       readonly tags: ReadonlySet<string>
       readonly replace?: boolean
-      readonly ifCurrent?: Effect.Effect<boolean> | undefined
-      readonly epochs?: Readonly<Record<string, string>> | undefined
+      readonly condition?: Condition | undefined
       readonly persist: (
         revision: Effect.Success<ReturnType<typeof durable.nextVersion>>,
         stamps: Readonly<Record<string, string>>,
       ) => Effect.Effect<readonly [A, (entry: Entry) => Entry]>
     },
   ) => {
-    const { reads, families, tags, replace = false } = change
+    const { reads, families, tags, condition, replace = false } = change
+    const active = condition?._tag === "Prepared" && condition.active ? condition.active : isOpen
+    const names = expiryNames(name, tags)
+    const valid = condition
+      ? Match.valueTags(condition, {
+          Held: ({ held }) => validBase(name, held),
+          Prepared: (proof) =>
+            Effect.gen(function* () {
+              if (proof.version === undefined || touchedSince(yield* Ref.get(state), names, proof.tick)) return false
+              return yield* durable.checked(name, { version: proof.version, epochs: proof.epochs }, tags, reads)
+            }),
+        })
+      : Effect.succeed(true)
     return publishing(
       name,
       !!(reads.size || families.length || tags.size),
       replace,
       durable.transact(
         Effect.gen(function* () {
-          const observed = change.epochs ?? (yield* durable.epochsOf(expiryNames(name, tags)))
+          const observed = condition?._tag === "Prepared" ? condition.epochs : yield* durable.epochsOf(names)
           const revision = yield* durable.nextVersion(name)
-          if (durable.atomic && reads.size && !(yield* durable.storedReadsCurrent(reads))) return Option.none<A>()
-          if ((change.ifCurrent && !(yield* change.ifCurrent)) || !isOpen()) return Option.none<A>()
+          if (!condition && durable.atomic && reads.size && !(yield* durable.storedReadsCurrent(reads)))
+            return Option.none<A>()
+          if (!(yield* valid) || !active()) return Option.none<A>()
           const stage = Effect.gen(function* () {
             const stamps =
               replace && !retention.forgetsStored
@@ -177,8 +248,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
                 : observed
             yield* durable.setVersion(name, revision.token, { epochs: stamps, tags: [...tags], reads: [...reads] })
             const [result, update] = yield* change.persist(revision, stamps)
-            yield* publish(name, revision.token, replace, (s) =>
-              touching(withEntry(withReads(s, name, reads, families), name, update), [name]),
+            yield* publish(name, revision.previous, replace, (s) =>
+              touching(
+                withEntry(withReads(s, name, reads, families), name, (entry) => ({
+                  ...update(entry),
+                  revision: revision.token,
+                })),
+                [name],
+              ),
             )
             return Option.some(result)
           })
@@ -187,8 +264,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           return yield* durable.atomic ? stage : Effect.uninterruptible(stage)
         }),
         Option.none<A>,
-        replace && !change.ifCurrent,
-        isOpen,
+        replace && !condition,
+        active,
       ),
     )
   }

@@ -52,7 +52,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     yield* checked(name, options, data)
     const tags = landingTags(options, landing)
     // Before memory is read: an expiry of this session's own after it is told by `touched`.
-    const elsewhere = yield* starts.landing(name, tags, from, reads)
+    const elsewhere = yield* starts.landing(name, tags, from)
     const current = yield* Ref.get(state)
     const entry = entryOf(current, name)
     const loadedEntry = (entry: Entry): Entry => ({
@@ -92,7 +92,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     // A private response can revoke only the revision it observed.
     const forThisReadOnly = Effect.gen(function* () {
       const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
-      const revokedResult = yield* Effect.result(revoked(name, reads, [], tags, elsewhere.ifCurrent))
+      const revokedResult = yield* Effect.result(revoked(name, reads, [], tags, elsewhere.condition))
       if (Result.isFailure(revokedResult)) return Option.some(unkept())
       const revision = revokedResult.success
       if (Option.isNone(revision)) return yield* conflict
@@ -113,7 +113,8 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const obsolete = outdatedReads || elsewhere.madeOld || touchedSince(current, [...expiryNames(name, tags)], from)
     if (Option.isSome(latest)) {
       const held = latest.value
-      if ((yield* entries.validBase(name, held)) && held.usableUntil > now()) return kept(held)
+      if ((yield* entries.validBase(name, held).pipe(Effect.orElseSucceed(() => false))) && held.usableUntil > now())
+        return kept(held)
       return yield* conflict
     }
     if (obsolete) return yield* conflict
@@ -130,8 +131,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         loadedEntry,
         reads,
         {
-          epochs: elsewhere.epochs,
-          ifCurrent: elsewhere.ifCurrent,
+          condition: elsewhere.condition,
           validatedBy,
           execution,
         },

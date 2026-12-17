@@ -13,15 +13,9 @@ import type { Entry, Held, State } from "./State"
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const deps = yield* SessionInputs
   // What the storage says of a key's version: all these entries ask of it.
-  const { version, isCurrent } = yield* SessionStorage
+  const { version, checked } = yield* SessionStorage
   const scope = yield* Scope.Scope
-  const state = yield* Ref.make<State>({
-    clock: 0,
-    entries: HashMap.empty(),
-    touched: HashMap.empty(),
-    builtFrom: HashMap.empty(),
-    queryFamilies: HashMap.empty(),
-  })
+  const state = deps.state
 
   // The clock is the one the store was built with (a `TestClock` in tests): read
   // synchronously, since `peek` draws without running an Effect.
@@ -65,7 +59,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const entry = entryOf(before, name)
     if (Option.getOrUndefined(entry.held) !== held) return false
     return (
-      (yield* isCurrent(name, held, entry.tags, readsOf(before, name))) &&
+      (yield* checked(name, held, entry.tags, readsOf(before, name))) &&
       Option.getOrUndefined(peekEntry(name).held) === held
     )
   })
@@ -81,7 +75,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const markLoad = (name: string) =>
     Ref.modify(state, (s) => {
       const tick = s.clock + 1
-      return [tick, { ...withEntry(s, name, (entry) => ({ ...entry, loadedFrom: tick })), clock: tick }] as const
+      return [
+        tick,
+        { ...withEntry(s, name, (entry) => ({ ...entry, loadedFrom: tick, start: undefined })), clock: tick },
+      ] as const
     })
   /** Whether this session's store is still open. */
   const isOpen = () => scope.state._tag !== "Closed"

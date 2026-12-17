@@ -21,8 +21,8 @@ it.live.each([false, true])(
         ...kv,
         set: (key, value) =>
           Effect.gen(function* () {
-            if (key === "adeptus:expiry:first" && startedInside) yield* Effect.forkChild(worker)
-            if (key === "adeptus:expiry:second") {
+            if (key === "adeptus-v2:0::expiry:first" && startedInside) yield* Effect.forkChild(worker)
+            if (key === "adeptus-v2:0::expiry:second") {
               order.push("begin")
               yield* Deferred.succeed(task, write)
               yield* Effect.sleep("25 millis")

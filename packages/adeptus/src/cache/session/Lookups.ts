@@ -167,7 +167,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         Option.match(usable, {
           onSome: (held) =>
             Effect.gen(function* () {
-              if (!(yield* currentHeld(name, held))) return Lookup.Again({ options })
+              const current = yield* Effect.option(currentHeld(name, held))
+              if (Option.isNone(current)) return Lookup.Network()
+              if (!current.value) return Lookup.Again({ options })
               const checkedAt = now()
               if (checkedAt >= held.usableUntil || (options.force && checkedAt >= held.freshUntil))
                 return Lookup.Network()

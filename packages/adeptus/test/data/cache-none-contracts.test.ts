@@ -255,7 +255,7 @@ it.effect("pins the metadata of a late commit to the session that began the load
   Effect.gen(function* () {
     const cache = yield* Cache.Cache
     const previous = cache.current()
-    const from = yield* previous.begin("item", () => true)
+    const from = yield* previous.begin("item")
     yield* cache.rotate("next")
     yield* previous.commit(
       "item",

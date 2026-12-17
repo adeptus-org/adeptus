@@ -1,4 +1,6 @@
-import { Boolean as Bool, Clock, Deferred, Effect, Match, Option, Ref } from "effect"
+import type { Reservation as CacheReservation } from "../../cache/CachePort"
+import { tagOf } from "../../query/Key"
+import { Exit, Scope, Boolean as Bool, Clock, Deferred, Effect, Match, Option, Ref } from "effect"
 import { elapsedMillis } from "../../effect/Elapsed"
 import type { DataKey } from "../../Ids"
 import type { LateEntryOutcome, LateEntrySettled } from "../../journal/Event"
@@ -17,16 +19,17 @@ interface Request {
 export type Take = (
   request: Request & {
     readonly key: DataKey
-    readonly version: string
+    readonly reservation: CacheReservation
     readonly current: () => boolean
     readonly active: Effect.Effect<boolean>
   },
 ) => Effect.Effect<LateDecision>
 
 interface Options {
+  readonly owner: Scope.Scope
   readonly key: DataKey
   readonly query: string
-  readonly store: Pick<StoreShape, "version" | "expire">
+  readonly store: Pick<StoreShape, "reserve" | "expire">
   readonly mine: Effect.Effect<boolean>
   readonly current: () => boolean
   readonly release: () => void
@@ -61,6 +64,7 @@ export interface Reservation {
 }
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
+  owner,
   key,
   query,
   store,
@@ -69,8 +73,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
   release,
   take,
   onSettled,
-}: Options): Effect.fn.Return<Reservation> {
-  const version = yield* store.version(key)
+}: Options): Effect.fn.Return<Reservation, import("../../cache/CacheStorage").CacheStorageError> {
+  const scope = yield* Scope.fork(owner)
+  const close = Scope.close(scope, Exit.void)
+  const reservation = yield* store.reserve(key, { tags: [tagOf(query)] }).pipe(
+    Scope.provide(scope),
+    Effect.onError(() => close),
+  )
+  const { version } = reservation
+  const finish = Effect.andThen(Effect.sync(release), close)
   const start = yield* Clock.monotonicTimeNanos
   const inputs = Inputs.make(key, query)
   const arrived = yield* Deferred.make<Option.Option<Received>>()
@@ -87,7 +98,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
         onFalse: () => Effect.void,
         onTrue: () =>
           Effect.gen(function* () {
-            yield* Effect.when(Effect.sync(release), Effect.succeed(Option.isNone(answer)))
+            yield* Effect.when(finish, Effect.succeed(Option.isNone(answer)))
             const now = yield* Clock.monotonicTimeNanos
             yield* onSettled({ key, query, outcome, ...details, millis: elapsedMillis(start, now) })
           }),
@@ -103,8 +114,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
   }
   const cancel = (result: LateDecision, outcome: LateEntryOutcome) =>
     Effect.suspend(() => {
-      release()
-      return Effect.andThen(Deferred.succeed(canceled, result), settle(Option.none(), outcome))
+      return Effect.andThen(finish, Effect.andThen(Deferred.succeed(canceled, result), settle(Option.none(), outcome)))
     })
   const invalidate = cancel(scheduledRead, "expired")
   // An input discovered after the original expiry batch needs a new
@@ -137,15 +147,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
 
   const adopt = Effect.gen(function* () {
     const request = yield* Deferred.await(requested)
-    const now = yield* store.version(key)
-    return yield* Bool.match(now === version && current(), {
-      onTrue: () => take({ ...request, key, version, current, active }),
+    const valid = yield* reservation.check.pipe(Effect.orElseSucceed(() => false))
+    return yield* Bool.match(valid && current(), {
+      onTrue: () => take({ ...request, key, reservation, current, active }),
       onFalse: () => Effect.succeed(missing),
     })
   })
-  const decision = yield* Effect.cached(
-    Effect.raceFirst(adopt, Deferred.await(canceled)).pipe(Effect.ensuring(Effect.sync(release))),
-  )
+  const decision = yield* Effect.cached(Effect.raceFirst(adopt, Deferred.await(canceled)).pipe(Effect.ensuring(finish)))
   const bind = (
     asked: AnyRouteQuery,
     bound: () => boolean,
@@ -170,7 +178,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
       const received = frame.value
       const privateFrame = received.entry.result._tag === "Once"
       if (!bound() || (privateFrame && !allowsNoStore(asked))) {
-        if (!hasReader(privateFrame)) release()
+        if (!hasReader(privateFrame)) yield* finish
         return yield* request(excluded, (query) => !allowsNoStore(query))
       }
       if (inputs.invalidated(received)) return yield* expireBinding

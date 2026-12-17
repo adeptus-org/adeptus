@@ -29,7 +29,6 @@ import * as Loads from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
 import { IDLE_MILLIS } from "./session/Collection"
-import type { Retention } from "./session/Inputs"
 import * as Atomic from "./storage/Atomic"
 import * as KeyValue from "./storage/KeyValue"
 import * as InMemory from "./storage/Memory"
@@ -39,19 +38,8 @@ export type { CacheKey } from "../core/cache/Cache"
 export { CacheStorage, CacheStorageError } from "../core/cache/CacheStorage"
 export type { CacheStorageShape } from "../core/cache/CacheStorage"
 
-/** A storage of the platform keeps what memory forgets, for the next document. */
-const stored: Retention = { idleMillis: IDLE_MILLIS, forgetsStored: false }
-
-/** The memory cache over the `CacheStorage` provided, and the loads it is read
- * through, keeping what nothing uses as `retention` says. */
-const kept = (retention: Retention): Layer.Layer<Cache, never, CacheStorage | Loads.Loads> =>
-  Layer.effect(
-    Cache,
-    Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), retention)),
-  )
-
 /** A storage that is only memory: what it keeps lasts as long as its Layer, and nobody
- * else writes it. What `memory` keeps behind its memory.
+ * else writes it. Use with `over` for an explicitly shared text store.
  *
  * @since 0.2.0
  * @category Cache
@@ -72,7 +60,10 @@ export const keyValueStorage: Layer.Layer<CacheStorage, never, KeyValueStore.Key
  * @since 0.1.0
  * @category Cache
  */
-export const layer: Layer.Layer<Cache, never, CacheStorage | Loads.Loads> = kept(stored)
+export const layer: Layer.Layer<Cache, never, CacheStorage | Loads.Loads> = /*#__PURE__*/ Layer.effect(
+  Cache,
+  /*#__PURE__*/ Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), IDLE_MILLIS)),
+)
 
 /** The memory cache, kept besides memory in the `CacheStorage` Layer given (the app's
  * own adapter, `keyValueStorage`, `memoryStorage`), and the loads it is read through.
@@ -109,7 +100,7 @@ export const storage = <E, R>(
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
  * let go of once nothing has read, loaded, shown or been built from it for
- * `idleTime`: its value and its version leave memory altogether.
+ * `idleTime`: its value leaves memory. A live reservation can still need its revision.
  *
  * @example
  * ```ts
@@ -124,8 +115,11 @@ export const storage = <E, R>(
  * @category Cache
  */
 export const memoryWith = (options: { readonly idleTime: Duration.Input }): Layer.Layer<Cache, never, Loads.Loads> =>
-  kept({ idleMillis: Duration.toMillis(Duration.fromInputUnsafe(options.idleTime)), forgetsStored: true }).pipe(
-    Layer.provide(memoryStorage),
+  Layer.effect(
+    Cache,
+    Effect.flatMap(Loads.Loads, (loads) =>
+      Memory.local(() => loads.current(), Duration.toMillis(Duration.fromInputUnsafe(options.idleTime))),
+    ),
   )
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
@@ -208,7 +202,7 @@ export const localStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE__
 export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore> =
   /*#__PURE__*/ Effect.gen(function* () {
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current(), stored).pipe(
+    const cache = yield* Memory.make(() => loads.current(), IDLE_MILLIS).pipe(
       Effect.provideServiceEffect(
         CacheStorage,
         Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),

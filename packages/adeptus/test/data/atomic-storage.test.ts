@@ -35,12 +35,13 @@ for (const operation of ["adopt", "revoke"]) {
     Effect.gen(function* () {
       const { a, b, paused, resume } = yield* pair
       const changes = yield* a.changes
-      const ifVersion = yield* a.version(key.name)
+      const left = yield* a.reserve(key.name)
+      const right = yield* b.reserve(key.name)
       const first = yield* Effect.forkChild(
-        operation === "adopt" ? a.adopt(key.name, "A", { ...options, ifVersion }) : a.revoke(key.name, ifVersion),
+        operation === "adopt" ? Effect.map(left.adopt("A", options), (result) => result === "Stored") : left.revoke(),
       )
       yield* paused
-      const second = yield* b.adopt(key.name, "B", { ...options, ifVersion })
+      const second = yield* Effect.map(right.adopt("B", options), (result) => result === "Stored")
       yield* resume
       expect([yield* Fiber.join(first), second]).toEqual([false, true])
       expect(Option.isNone(a.peek(key.name))).toBe(true)
@@ -53,11 +54,11 @@ for (const operation of ["adopt", "revoke"]) {
       const { a, b, storage, paused, resume } = yield* pair
       const first = yield* Effect.forkChild(a.adopt(key.name, "A", options))
       const batch = yield* paused
-      const ifVersion = yield* b.version(key.name)
-      expect(ifVersion).toBe("")
+      const right = yield* b.reserve(key.name)
+      expect(right.version).toBe("")
       const accepted = yield* operation === "adopt"
-        ? b.adopt(key.name, "B", { ...options, ifVersion })
-        : b.revoke(key.name, ifVersion)
+        ? Effect.map(right.adopt("B", options), (result) => result === "Stored")
+        : right.revoke()
       yield* resume
       expect(yield* Fiber.join(first)).toBe(false)
       expect(accepted).toBe(true)
@@ -138,7 +139,7 @@ it.effect("an unreadable base is never treated as an absent revision", () =>
       ...storage,
       read: (key) => Effect.fail(new Cache.CacheStorageError({ operation: "get", key, cause: "closed" })),
     })
-    expect(yield* broken.adopt(key.name, "A", { ...options, ifVersion: "" })).toBe(false)
+    expect(yield* broken.adopt(key.name, "A", options)).toBe(false)
     expect(Option.isNone(broken.peek(key.name))).toBe(true)
   }),
 )

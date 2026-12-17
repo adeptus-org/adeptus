@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Match, Option } from "effect"
+import { Scope, Array as Arr, Boolean as Bool, Context, Effect, Match, Option } from "effect"
 import type { Stream } from "effect"
 import { JournalWriter } from "../../journal/Writer"
 import type { InitialDatum, ReceivedLate, ServerPayload, ShippedAction, ShippedEntry } from "../../ServerPayload"
@@ -50,18 +50,19 @@ export interface Shipped extends InitialAnswers.InitialAnswers, Reservations.Res
 /** What a server's render shipped, as this router takes it: the entries reserved until
  * they come, and the first screen's answers, failures and `no-store` values. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
+  const scope = yield* Scope.Scope
   const store = yield* fromPorts
   const journal = yield* Effect.serviceOption(JournalWriter)
   const adoption = yield* Adoption.make(store)
   const initial = yield* InitialAnswers.make(store, adoption)
-  const take: Reservations.Take = ({ key, asked, received, version, current, active }) => {
+  const take: Reservations.Take = ({ key, asked, received, reservation, current, active }) => {
     const { entry } = received
     return Match.valueTags(entry.result, {
       Omitted: () => Effect.succeed(missing),
       Defect: () => Effect.succeed(missing),
       Once: (datum) =>
         Effect.map(
-          adoption.once(key, asked, datum, version, active),
+          adoption.once(key, asked, datum, reservation, active),
           Option.match({
             onNone: () => missing,
             onSome: (value): LateDecision => ({ _tag: "Once", value }),
@@ -69,7 +70,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         ),
       Failure: ({ error }) =>
         Effect.map(
-          adoption.failure(key, asked, error, version, current),
+          adoption.failure(key, asked, error, reservation, current),
           Option.match({
             onNone: () => missing,
             onSome: (error): LateDecision => ({ _tag: "Failed", error }),
@@ -77,7 +78,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         ),
       Success: ({ value }) =>
         Effect.map(
-          adoption.retain(key, asked, received, value, version, current),
+          adoption.retain(key, asked, received, value, reservation, current),
           Option.match({
             onNone: () => missing,
             onSome: (taken): LateDecision =>
@@ -97,7 +98,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   }
   return ShippedAnswers.of({
     ...initial,
-    ...Reservations.make(store, take, (info) =>
+    ...Reservations.make(scope, store, take, (info) =>
       Option.match(journal, {
         onNone: () => Effect.void,
         onSome: (writer) => writer.write({ _tag: "LateEntrySettled", ...info }),

@@ -46,9 +46,19 @@ it.effect("a late reservation measures the real wait across a wall clock correct
     yield* TestClock.setTime(100)
     const settled: Array<Reservation.LateSettledInfo> = []
     const reservation = yield* Reservation.make({
+      owner: yield* Effect.scope,
       key: DataKey.make("sample"),
       query: "sample",
-      store: { version: () => Effect.succeed(""), expire: () => Effect.succeed([]) },
+      store: {
+        reserve: () =>
+          Effect.succeed({
+            version: "",
+            check: Effect.succeed(true),
+            adopt: () => Effect.die("unused"),
+            revoke: () => Effect.die("unused"),
+          }),
+        expire: () => Effect.succeed([]),
+      },
       mine: Effect.succeed(true),
       current: () => true,
       release: () => {},

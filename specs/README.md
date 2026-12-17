@@ -7,16 +7,17 @@ can come in (`npm install -g everystate`). What it finds is the shortest order t
 breaks a promise. Each module says at its head what it stands for, what it leaves
 out, and the commit it was read against: passing says nothing of code changed since.
 
-The `.cfg` of a model's own name is the code as it is; each `_before` one is the code
-before a fix, kept to see the check fail.
+[Cache publication contracts](coherence/README.md) covers the scoped publication
+algorithm, the controls for 073be0a2 and the rejected raw-token alternative.
+The same runner checks both directories.
 
-| Model              | Promise                                                                                                                                     | Code as it is                    | Before the fix                                       |
+| Model              | Promise                                                                                                                                     | Target configuration             | Before the fix                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------- |
 | `DataCache`        | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back      | passes                           | `DataCache_before*.cfg` fail                         |
 | `Publication`      | a pending or failed read leaves an accepted answer eligible to publish until another answer replaces it or the mount loses authority        | passes                           | `Publication_before.cfg` fails                       |
 | `LocalPublication` | a batch runs alone, the write and its dependent eviction appear together, and cancellation leaves a runnable queue                          | passes                           | `LocalPublication_before*.cfg` fail                  |
 | `CommitLock`       | historical model of child fibers and inherited sections before the local publication refactor                                               | passes within its original scope | `CommitLock_before_inherit.cfg` fails                |
-| `SharedStorage`    | cold installs check epochs, conditional writers consume a revision once, and the winning revision owns the payload or tombstone             | the fix passes                   | `SharedStorage_before*.cfg` fail                     |
+| `SharedStorage`    | cold installs check epochs, conditional writers consume a revision once, and the winning revision owns the payload or tombstone             | passes with early stamps         | `SharedStorage_before*.cfg` fail                     |
 | `ActionRuns`       | the page's summary of an intent, and a button's state, tell the latest run not interrupted; a run never navigates once a newer one started  | passes                           | `ActionRuns_before*.cfg` fail                        |
 | `Navigations`      | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes                           | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
@@ -51,7 +52,10 @@ step. A writer can prepare a value or a revocation. The CAS control accepts
 two writers over the same revision and violates `SingleConsumer`. The split
 control delays the payload after the revision moves. Even after all writers
 finish, the last bytes can disagree with the winning decision and violate
-`PayloadMatches`. Runtime tests cover warm reads and transitive dependencies.
+`PayloadMatches`. The `Encoded` step lets an expiry intervene between starting
+an adoption and finishing its codec. The `SharedStorage_late.cfg` control in
+`coherence/` reproduces a stale response borrowing the new stamp. That directory
+also models transitive dependencies, collection, checked errors and addresses.
 
 `ActionRuns` also says when a run may navigate (`core/router/actions/Actions.ts`,
 `performAction`): a save's destination is followed only while the run owns the
@@ -72,12 +76,11 @@ npm run qa:specs                                       # with everystate on PATH
 TLA2TOOLS=path/to/tla2tools.jar npm run qa:specs       # with TLC (Java 11 or newer)
 ```
 
-`scripts/check-models.mjs` runs every `.cfg` with its model and compares the result
-with the outcome it lists for it: a pass for the code as it is, a violation for each
+`scripts/check-models.mjs` runs every `.cfg` under `specs/` with its model and compares the result
+with the outcome it lists for it: a pass for the target, a violation for each
 `_before` one (but `_before_pushes`). A configuration it does not list fails the
 check, so a new one is given its outcome there. Exit 0 is a pass, 12 an invariant
-broken, 13 a property broken, for TLC and everystate alike; each configuration is
-checked in well under a second.
+broken, 13 a property broken, for TLC and everystate alike; run time depends on the checker and the state space.
 
 The [Models workflow](../.github/workflows/models.yml) runs the same check with TLC
 v1.8.0 (`tla2tools.jar`, pinned by its SHA-256) on Java 21, every Monday, by hand,

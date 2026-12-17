@@ -78,7 +78,7 @@ for (const change of ["revoke", "expire", "adopt", "unchanged"]) {
       const pending = yield* Effect.forkChild(a.read(key.name, { ...read, load }))
       yield* Deferred.await(started)
       yield* a.adopt(key.name, "local", options)
-      if (change === "revoke") yield* b.revoke(key.name, yield* b.version(key.name))
+      if (change === "revoke") yield* (yield* b.reserve(key.name)).revoke()
       if (change === "expire") yield* b.expire([key.name])
       if (change === "adopt") yield* b.adopt(key.name, "remote", options)
       yield* Deferred.succeed(release, undefined)

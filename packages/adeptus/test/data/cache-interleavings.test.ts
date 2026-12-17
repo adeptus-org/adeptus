@@ -35,13 +35,14 @@ const pair = Effect.fnUntraced(function* (target: string) {
 for (const operation of ["adopt", "revoke"]) {
   it.effect.fails(`only one session can consume the same version when racing ${operation} against adopt`, () =>
     Effect.gen(function* () {
-      const { a, b, paused, resume } = yield* pair("adeptus:version:lesson")
-      const ifVersion = yield* a.version(key.name)
+      const { a, b, paused, resume } = yield* pair("adeptus-v2:0::version:lesson")
+      const left = yield* a.reserve(key.name)
+      const right = yield* b.reserve(key.name)
       const first = yield* Effect.forkChild(
-        operation === "adopt" ? a.adopt(key.name, "A", { ...options, ifVersion }) : a.revoke(key.name, ifVersion),
+        operation === "adopt" ? Effect.map(left.adopt("A", options), (result) => result === "Stored") : left.revoke(),
       )
       yield* paused
-      const second = yield* b.adopt(key.name, "B", { ...options, ifVersion })
+      const second = yield* Effect.map(right.adopt("B", options), (result) => result === "Stored")
       yield* resume
       expect([yield* Fiber.join(first), second]).toEqual([false, true])
     }).pipe(storage),
@@ -51,16 +52,16 @@ for (const operation of ["adopt", "revoke"]) {
 for (const operation of ["adopt", "revoke"]) {
   it.effect.fails(`a delayed payload cannot undo a later ${operation} in storage`, () =>
     Effect.gen(function* () {
-      const { a, b, kv, paused, resume } = yield* pair("adeptus:lesson")
+      const { a, b, kv, paused, resume } = yield* pair("adeptus-v2:0::value:lesson")
       const first = yield* Effect.forkChild(a.adopt(key.name, "A", options))
       yield* paused
-      const ifVersion = yield* b.version(key.name)
+      const right = yield* b.reserve(key.name)
       const accepted = yield* operation === "adopt"
-        ? b.adopt(key.name, "B", { ...options, ifVersion })
-        : b.revoke(key.name, ifVersion)
+        ? Effect.map(right.adopt("B", options), (result) => result === "Stored")
+        : right.revoke()
       yield* resume
       yield* Fiber.join(first)
-      const raw = yield* kv.get("adeptus:lesson")
+      const raw = yield* kv.get("adeptus-v2:0::value:lesson")
       const cold = yield* Caches.make
       const result = yield* cold.read(key.name, read)
       expect({ accepted, obsoleteBytes: raw?.includes('"A"') ?? false, data: result.data }).toEqual({
@@ -80,7 +81,7 @@ const changeRemote = Effect.fnUntraced(function* (
   if (operation === "set") yield* b.set(key, "new")
   else if (operation === "expire") yield* b.expire([key.name])
   else if (operation === "adopt") yield* b.adopt(key.name, "new", options)
-  else yield* b.revoke(key.name, yield* b.version(key.name))
+  else yield* (yield* b.reserve(key.name)).revoke()
 })
 
 for (const operation of operations) {
@@ -111,12 +112,12 @@ it.effect("an expiry from a codec waits for its sibling's storage write", () =>
       ...kv,
       set: (name, value) =>
         Effect.gen(function* () {
-          if (name === "adeptus:version:sibling") {
+          if (name === "adeptus-v2:0::version:sibling") {
             yield* Deferred.succeed(entered, undefined)
             yield* Deferred.await(release)
             yield* Ref.update(order, (xs) => [...xs, "write"])
           }
-          if (name === "adeptus:expiry:other") yield* Ref.update(order, (xs) => [...xs, "expiry"])
+          if (name === "adeptus-v2:0::expiry:other") yield* Ref.update(order, (xs) => [...xs, "expiry"])
           yield* kv.set(name, value)
         }),
     })
@@ -145,11 +146,12 @@ it.effect("an expiry from a codec waits for its sibling's storage write", () =>
 it.effect("same-session conditional writers consume a version once", () =>
   Effect.gen(function* () {
     const a = yield* Caches.make
-    const ifVersion = yield* a.version(key.name)
-    const writes = yield* Effect.forEach(["A", "B"], (data) => a.adopt(key.name, data, { ...options, ifVersion }), {
+    const reservation = yield* a.reserve(key.name)
+    const other = yield* a.reserve(key.name)
+    const writes = yield* Effect.forEach([reservation, other], (attempt, i) => attempt.adopt(String(i), options), {
       concurrency: "unbounded",
     })
-    expect(writes.filter(Boolean)).toHaveLength(1)
+    expect(writes.filter((result) => result === "Stored")).toHaveLength(1)
   }).pipe(storage),
 )
 
@@ -259,11 +261,15 @@ for (const operation of ["adopt", "update", "load"]) {
       )
       const typed = Store.key(key.name, schema)
       yield* a.adopt(key.name, "base", { ...options, schema })
-      const ifVersion = yield* a.version(key.name)
+      const reservation = yield* a.reserve(key.name)
       const attempts = yield* Ref.make(0)
       const pending = yield* Effect.forkChild(
         Effect.gen(function* () {
-          if (operation === "adopt") return yield* a.adopt(key.name, "stale", { ...options, schema, ifVersion })
+          if (operation === "adopt")
+            return yield* Effect.map(
+              reservation.adopt("stale", { ...options, schema }),
+              (result) => result === "Stored",
+            )
           if (operation === "update") return yield* a.update(typed, () => "stale")
           return yield* a.read(key.name, {
             ...read,

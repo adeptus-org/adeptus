@@ -18,7 +18,7 @@ import * as Lookups from "./Lookups"
 import * as Mutations from "./Mutations"
 import * as Starts from "./Starts"
 import * as Durable from "./Durable"
-import { entryOf, touchedAt } from "./State"
+import { makeState, entryOf, touchedAt } from "./State"
 import * as Writes from "./Writes"
 import { executionOf, stamp } from "../../core/loads/Execution"
 import { transferOperation } from "../../core/journal/OperationEnvelope"
@@ -32,11 +32,17 @@ import { SessionInputs, type Retention } from "./Inputs"
 // read from its requirements and built by its layer here and only here: one can be
 // taken out or replaced without touching the ones that use it.
 
+export type OpenStorage = (identity: string, state: Ref.Ref<import("./State").State>) => Durable.Storage
+export const local: OpenStorage = (_, state) => Durable.memory(state)
+export const persistent =
+  (storage: CacheStorageShape, clock: Clock.Clock, random: Random.Random): OpenStorage =>
+  (identity) =>
+    Durable.open(identity, storage, clock, random)
+
 interface Services {
   readonly clock: Clock.Clock
   /** The storage port the session keeps what outlives memory in. */
-  readonly storage: CacheStorageShape
-  readonly random: Random.Random
+  readonly storage: OpenStorage
   readonly consumers: ReadonlySet<(key: string) => boolean>
   readonly changed: PubSub.PubSub<string>
   readonly batches: PubSub.PubSub<ExpiryBatch>
@@ -57,8 +63,9 @@ export type Generation = CacheSession &
 /** Owns the mutable entries, locks and fibers of one session until its Scope closes. */
 export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   identity: string,
-  { clock, storage, random, consumers, changed, batches, loads, retention }: Services,
+  { clock, storage, consumers, changed, batches, loads, retention }: Services,
 ): Effect.fn.Return<Generation, never, Scope.Scope> {
+  const local = yield* makeState()
   const session = yield* Layer.build(
     Layer.mergeAll(Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
       Layer.provideMerge(Lookups.layer),
@@ -68,8 +75,8 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       Layer.provideMerge(Entries.layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.succeed(SessionInputs, { clock, consumers, changed, batches, loads, retention }),
-          Durable.layer(identity, storage, clock, random),
+          Layer.succeed(SessionInputs, { state: local, clock, consumers, changed, batches, loads, retention }),
+          Layer.succeed(Durable.SessionStorage, storage(identity, local)),
         ),
       ),
     ),
@@ -116,7 +123,10 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     holds: Effect.fn("Store.holds")(function* (name: string, schema?: Codec) {
       const asked = Option.fromNullishOr(schema)
       const held = (yield* entryNow(name)).held
-      if (Option.isSome(held) && (yield* publication.currentHeld(name, held.value))) {
+      if (
+        Option.isSome(held) &&
+        (yield* publication.currentHeld(name, held.value).pipe(Effect.orElseSucceed(() => false)))
+      ) {
         return (yield* fits(asked, held.value.data)) && now() < held.value.usableUntil
       }
       if (!schema) return false
@@ -134,7 +144,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       )
     },
     adopt: mutations.adopt,
-    revoke: mutations.revoke,
+    reserve: mutations.reserve,
     mutations: { set: mutations.set, update: mutations.update, expire: publication.expire },
     invalidate: mutations.invalidate,
     version: durable.version,

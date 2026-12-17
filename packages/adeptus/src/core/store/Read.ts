@@ -1,4 +1,5 @@
 import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
+import { Scope } from "effect"
 import type { DataKey } from "../Ids"
 import { cacheFailureOwner, fits, fitting } from "../cache/CacheKey"
 import { Lookup } from "../cache/Cache"
@@ -21,11 +22,12 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
   const attempt = Effect.fnUntraced(function* (
     name: DataKey,
     options: ReadOptions,
-    from: number,
     retries: number,
-  ): Effect.fn.Return<Landed, unknown> {
+  ): Effect.fn.Return<Option.Option<Landed>, unknown, Scope.Scope> {
+    const from = yield* cache.begin(name)
     const report = MutableRef.make(Option.none<Report>())
     const data = yield* Effect.provideService(options.load, LoadAttempt, {
+      scope: yield* Scope.Scope,
       key: name,
       force: options.force,
       // Only the producer knows the effective intent after joining or replacing a load.
@@ -44,19 +46,19 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
         said: Option.flatMap(Option.fromUndefinedOr(options.freshness), (freshness) => freshness()),
       }),
     })
-    const taken = yield* cache.commit(name, options, { data, from, retries, ...observed })
-    return yield* Option.match(taken, {
-      onSome: Effect.succeed,
-      onNone: () =>
-        Effect.flatMap(
-          cache.begin(name, () => loads.loading(name)),
-          (from) => attempt(name, options, from, retries + 1),
-        ),
-    })
+    return yield* cache.commit(name, options, { data, from, retries, ...observed })
   })
-  const load = Effect.fn("Store.load", { captureStackTrace: false })(
-    (name: DataKey, options: ReadOptions, from: number) => attempt(name, options, from, 0),
-  )
+  // Registration belongs to Loads. Every retry in that producer owns a
+  // separate scope, including preparation and the final cache decision.
+  const load = Effect.fn("Store.load", { captureStackTrace: false })(function* (
+    name: DataKey,
+    options: ReadOptions,
+  ): Effect.fn.Return<Landed, unknown> {
+    for (let retries = 0; ; retries++) {
+      const result = yield* Effect.scoped(attempt(name, options, retries))
+      if (Option.isSome(result)) return result.value
+    }
+  })
 
   /** A forced read needs a producer started since the last write. During a
    * refresh its input policy must also cover what this read requires. */
@@ -67,8 +69,8 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     const failureOwner = Option.fromUndefinedOr(options[cacheFailureOwner])
     const producer = yield* loads.acquire(
       name,
-      cache.begin(name, () => loads.loading(name)),
-      (from, force) => load(name, { ...options, force }, from),
+      Effect.void,
+      (_, force) => load(name, { ...options, force }),
       { force: options.force, failureOwner, onJoin: options.onJoin, onLoad: Option.fromUndefinedOr(options.onLoad) },
       () => cache.joinable(name),
     )
@@ -107,7 +109,14 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
   return (name: DataKey, options: ReadOptions): Effect.Effect<VersionedRead, unknown> =>
     Effect.acquireUseRelease(
       cache.reading(name, 1),
-      () => go(name, options),
+      () =>
+        Effect.flatMap(LoadAttempt, (parent) => {
+          if (!parent) return go(name, options)
+          // Transfer interest before this reader leaves, even if the parent
+          // later recovers a typed failure from this input.
+          const pin = Effect.acquireRelease(cache.reading(name, 1), () => cache.reading(name, -1))
+          return Effect.andThen(Scope.provide(pin, parent.scope), go(name, options))
+        }),
       () => cache.reading(name, -1),
     ).pipe(Effect.tap((answer) => Effect.when(Effect.map(NoStoreSeen, markNoStore), Effect.succeed(!answer.storable))))
 }

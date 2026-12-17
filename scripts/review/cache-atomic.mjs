@@ -34,8 +34,9 @@ export const run = ({ name, operation, delayed, conditional }) => Effect.runProm
       })
       return result.data
     }
-    if (operation === "revoke") return yield* cache.revoke(name, "")
-    return yield* cache.adopt(name, delayed ? "A" : "B", conditional ? { ...options, ifVersion: "" } : options)
+    if (operation === "revoke") return yield* (yield* cache.reserve(name)).revoke()
+    if (conditional) return (yield* (yield* cache.reserve(name)).adopt(delayed ? "A" : "B", options)) === "Stored"
+    return yield* cache.adopt(name, delayed ? "A" : "B", options)
   }).pipe(Effect.provide(Cache.indexedDB("adeptus-review")), Effect.scoped)
 )
 // Keep the first Store alive while the second tab changes an input. With

@@ -1,11 +1,13 @@
 import { Context, Effect, Layer, Option, Ref } from "effect"
-import { cacheOwner, contractMismatch, decodeBase, fitting } from "../../core/cache/CacheKey"
+import { cacheOwner, decodeBase, fitting } from "../../core/cache/CacheKey"
 import type { CacheKey } from "../../core/cache/CacheKey"
+import { reservations } from "./Shipments"
+import { immediate } from "../../core/cache/Reservation"
 import type { CacheShape } from "../../core/cache/CachePort"
 import { checkContract, claiming } from "./Contracts"
 import { SessionEntries } from "./Entries"
 import { SessionStorage } from "./Durable"
-import type * as Durable from "./Durable"
+
 import { staled, touching, withEntry } from "./State"
 import { SessionPublication } from "./Publication"
 import { SessionWrites } from "./Writes"
@@ -13,24 +15,13 @@ import { SessionWrites } from "./Writes"
 // What the app, and what a server shipped, write to a key: one write at a time per
 // key, each under the contract the key is held with.
 
-type Storage = Pick<Durable.Storage, "version" | "versionIs">
-
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
-  const durable: Storage = yield* SessionStorage
+  const durable = yield* SessionStorage
   const writes = yield* SessionWrites
   const { currentHeld } = yield* SessionPublication
-  const { state, now, entryNow, readsOf, serially, isOpen } = entries
-  const { write, revoked } = writes
-  const { version, versionIs } = durable
-
-  /** The versions of the keys a shipped value was built from, as they are here. */
-  const shippedReads = (keys: ReadonlyArray<string>) =>
-    Effect.map(
-      Effect.forEach(keys, (dep) => Effect.map(version(dep), (revision) => [dep, revision] as const)),
-      (reads) => new Map(reads),
-    )
-
+  const { state, now, entryNow, readsOf, serially } = entries
+  const { write } = writes
   // One write of a key at a time: an update reads, works out and writes its value
   // (the version, memory, the storage) as one step, so two at once both count. A
   // key's lock lives while some write holds it or waits for it, and goes after.
@@ -71,7 +62,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               held.usableUntil,
               claim,
               readsOf(yield* Ref.get(state), key.name),
-              { replace: true, ifCurrent: entries.validBase(key.name, held) },
+              { replace: true, condition: { _tag: "Held", held } },
             ),
           )
         }
@@ -79,74 +70,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       }),
     ).pipe(Effect.withSpan("Store.update", { attributes: { key: key.name } }))
 
-  /** A value a server shipped, taken in over the version it was shipped at. */
-  const adopt: CacheShape["adopt"] = (name, data, options) =>
-    serially(name)(
-      Effect.gen(function* () {
-        // Only over the version asked for, where one is: another was written since.
-        const ifCurrent = versionIs(name, Option.fromUndefinedOr(options.ifVersion))
-        if (!(yield* ifCurrent)) return false
-        const entry = yield* entryNow(name)
-        if (
-          entry.owner !== undefined &&
-          (Option.isNone(entry.schema) || (options.schema && options.schema.ast !== entry.owner))
-        ) {
-          return yield* Effect.die(contractMismatch(name))
-        }
-        const schema = Option.orElse(entry.schema, () => Option.fromUndefinedOr(options.schema))
-        yield* fitting(name, schema, data)
-        const at = Math.min(now(), options.receivedAt ?? Number.POSITIVE_INFINITY)
-        const { freshFor, usableFor } = options.lifetime
-        const usableUntil = Option.match(Option.fromNullOr(usableFor), {
-          onNone: () => Number.POSITIVE_INFINITY,
-          onSome: (usableFor) => at + usableFor,
-        })
-        const reads = yield* shippedReads(options.builtFrom ?? [])
-        const published = yield* write(
-          name,
-          data,
-          at + freshFor,
-          usableUntil,
-          (current) => ({
-            ...current,
-            schema,
-            storesValue: current.storesValue || options.schema !== undefined,
-            tags: new Set(options.tags ?? current.tags),
-          }),
-          reads,
-          {
-            ifCurrent: Effect.andThen(ifCurrent, (valid) =>
-              valid ? entries.readsCurrent(reads) : Effect.succeed(false),
-            ),
-          },
-        )
-        return Option.isSome(published)
-      }).pipe(
-        Effect.orElseSucceed(() => false),
-        Effect.withSpan("Store.adopt", { attributes: { key: name } }),
-      ),
-    )
-
-  /** A `no-store` answer a server shipped, marked over the version it was shipped at. */
-  const revoke: CacheShape["revoke"] = (name, ifVersion, observed = {}) =>
-    serially(name)(
-      Effect.gen(function* () {
-        if (!isOpen()) return false
-        const reads = yield* shippedReads(observed.keys ?? [])
-        return Option.isSome(
-          yield* revoked(name, reads, observed.queries, observed.tags, versionIs(name, Option.some(ifVersion))),
-        )
-      }).pipe(
-        Effect.orElseSucceed(() => false),
-        Effect.withSpan("Store.revoke", { attributes: { key: name } }),
-      ),
-    )
+  const reserve = reservations(entries, durable, writes)
+  const adopt = immediate(reserve)
 
   /** Makes a key's value stale at once, held as it is. */
   const invalidate = (name: string) =>
     serially(name)(Ref.update(state, (s) => touching(withEntry(s, name, staled), [name])))
 
-  return { set, update, adopt, revoke, invalidate }
+  return { set, update, adopt, reserve, invalidate }
 })
 
 export type Mutations = Effect.Success<typeof make>

@@ -1,4 +1,4 @@
-import { Array as Arr, HashMap, Option, Schema } from "effect"
+import { Array as Arr, HashMap, Option, Ref, Schema } from "effect"
 import { VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
 
@@ -15,14 +15,18 @@ const Held = /*#__PURE__*/ Schema.Struct({
 export type Held = typeof Held.Type & { readonly validatedBy?: symbol | undefined }
 
 export interface Entry {
-  /** Enabled by a read or adoption that requested persistent storage. Binding a type alone only validates memory. */
+  /** Revision retained independently of the payload in a memory generation. */
+  readonly revision?: string | undefined
+  readonly reservations?: number | undefined
   readonly onceVersion?: string | undefined
+  /** Only a read or adoption requesting persistence enables payload storage. */
   readonly storesValue: boolean
   readonly owner?: object | undefined
   readonly known: boolean
   readonly held: Option.Option<Held>
   readonly tags: ReadonlySet<string>
   readonly schema: Option.Option<Codec>
+  readonly start?: import("./Starts").Start | undefined
   /** The clock when the load in flight started. */
   readonly loadedFrom: number
 }
@@ -36,6 +40,15 @@ export interface State {
   readonly touched: HashMap.HashMap<string, number>
 }
 
+export const makeState = () =>
+  Ref.make<State>({
+    clock: 0,
+    entries: HashMap.empty(),
+    touched: HashMap.empty(),
+    builtFrom: HashMap.empty(),
+    queryFamilies: HashMap.empty(),
+  })
+
 export const noReads: ReadonlyMap<string, string> = new Map()
 export const withReads = (
   s: State,
@@ -48,7 +61,7 @@ export const withReads = (
   builtFrom: reads.size ? HashMap.set(s.builtFrom, name, reads) : HashMap.remove(s.builtFrom, name),
 })
 
-const emptyEntry: Entry = {
+export const emptyEntry: Entry = {
   storesValue: false,
   known: false,
   held: /*#__PURE__*/ Option.none(),

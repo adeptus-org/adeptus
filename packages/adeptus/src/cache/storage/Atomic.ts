@@ -85,7 +85,6 @@ export const atomicMemory: Layer.Layer<AtomicStorage> = /*#__PURE__*/ Layer.effe
 
 interface Journal extends AtomicBatch {
   readonly after: Effect.Effect<void>
-  readonly failure?: CacheStorageError
 }
 
 // Nested validity checks join the caller's read set. Only storage operations
@@ -110,7 +109,6 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
         const ref = yield* Ref.make<Journal>({ checks: HashMap.empty(), writes: HashMap.empty(), after: Effect.void })
         const result = yield* Effect.provideService(prepare, current, { owner: storage, ref })
         const batch = yield* Ref.get(ref)
-        if (batch.failure) return yield* Effect.fail(batch.failure)
         // Recheck admission after all suspending preparation, including retries.
         // A read-only snapshot is interruptible. A submitted write must finish
         // acknowledgement and local publication together.
@@ -135,14 +133,7 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
     const { checks, writes } = yield* Ref.get(ref)
     const known = Option.orElse(HashMap.get(writes, key), () => HashMap.get(checks, key))
     if (Option.isSome(known)) return Option.fromUndefinedOr(known.value)
-    const value = yield* storage.read(key).pipe(
-      Effect.tapError((failure) =>
-        Effect.andThen(
-          Ref.update(ref, (s) => ({ ...s, failure })),
-          report(failure),
-        ),
-      ),
-    )
+    const value = yield* storage.read(key).pipe(Effect.tapError(report))
     yield* Ref.update(ref, (s) => ({ ...s, checks: HashMap.set(s.checks, key, value) }))
     return Option.fromUndefinedOr(value)
   })

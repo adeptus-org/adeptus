@@ -15,7 +15,7 @@ export const memoryWith = (
 ): Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore> =>
   Effect.gen(function* () {
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current(), { idleMillis: 5 * 60 * 1_000, forgetsStored: false }).pipe(
+    const cache = yield* Memory.make(() => loads.current(), 5 * 60 * 1_000).pipe(
       Effect.provideServiceEffect(
         CacheStorage,
         Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),

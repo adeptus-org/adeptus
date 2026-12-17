@@ -4,7 +4,7 @@ import { carryOperation } from "../../core/journal/OperationEnvelope"
 import { Array as Arr, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { SessionStorage } from "./Durable"
-import { SessionPublication } from "./Publication"
+import { SessionPublication, type Condition } from "./Publication"
 import { heldOf, holding, noReads } from "./State"
 import type { Entry } from "./State"
 
@@ -37,14 +37,14 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     reads = noReads,
     families: ReadonlyArray<string> = [],
     names: ReadonlyArray<string> = [],
-    ifCurrent?: Effect.Effect<boolean>,
+    condition?: Condition,
   ) => {
     const tags = new Set(names)
     return commit(name, {
       reads,
       families,
       tags,
-      ifCurrent,
+      condition,
       persist: (revision) =>
         Effect.as(unstore(name), [
           revision,
@@ -62,8 +62,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     update: (entry: Entry) => Entry = (entry) => entry,
     reads: ReadonlyMap<string, string> = noReads,
     options: {
-      readonly ifCurrent?: Effect.Effect<boolean>
-      readonly epochs?: Readonly<Record<string, string>>
+      readonly condition?: Condition
       readonly replace?: boolean
       readonly validatedBy?: symbol | undefined
       readonly execution?: symbol | undefined
@@ -73,7 +72,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const entry = update(yield* entryNow(name))
     // A load's answer comes with the epochs it was checked against as it landed: read
     // again here, an expiry another writer made meanwhile would be taken for one it saw.
-    const { epochs, replace = false, validatedBy, execution } = options
+    const { replace = false, validatedBy, execution } = options
     // App codecs can suspend indefinitely. Run them before the first external
     // write, with the same JSON representation Persistence uses for this schema.
     // A query tag has no exact revision to check on a cold read. Keep the
@@ -91,8 +90,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       families,
       tags: entry.tags,
       replace,
-      epochs,
-      ifCurrent: options.ifCurrent,
+      condition: options.condition,
       persist: ({ token, previous }, stamps) =>
         Effect.gen(function* () {
           if (Option.isSome(encoded)) {

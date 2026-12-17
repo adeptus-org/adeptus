@@ -8,7 +8,7 @@ import { SessionStorage } from "../../src/cache/session/Durable"
 import type { Storage } from "../../src/cache/session/Durable"
 import * as Entries from "../../src/cache/session/Entries"
 import { SessionInputs } from "../../src/cache/session/Inputs"
-import { entryOf } from "../../src/cache/session/State"
+import { makeState, entryOf } from "../../src/cache/session/State"
 import * as Publication from "../../src/cache/session/Publication"
 import * as Starts from "../../src/cache/session/Starts"
 import * as Writes from "../../src/cache/session/Writes"
@@ -25,6 +25,9 @@ const recording = (asked: Array<Asked>): Storage => {
     atomic: false,
     storedReadsCurrent: () => Effect.succeed(true),
     version,
+    observeVersion: version,
+    checked: () => Effect.succeed(true),
+    capture: () => Effect.succeed({ version: "", token: "", epochs: {} }),
     nextVersion: (name) =>
       Effect.map(version(name), (previous) => ({ previous, token: `${(Number.parseInt(previous, 10) || 0) + 1}.t` })),
     setVersion: (name, token) =>
@@ -32,20 +35,12 @@ const recording = (asked: Array<Asked>): Storage => {
         versions.set(name, token)
         asked.push(["setVersion", name, token])
       }),
-    versionIs: (name, expected) =>
-      Effect.map(version(name), (current) =>
-        Option.match(expected, { onNone: () => true, onSome: (v) => v === current }),
-      ),
     epochsOf: () => Effect.succeed({}),
     isCurrent: () => Effect.succeed(true),
     fromStore: () => Effect.succeedNone,
     unstore: (name) =>
       Effect.sync(() => {
         asked.push(["unstore", name])
-      }),
-    forget: (name) =>
-      Effect.sync(() => {
-        asked.push(["forget", name])
       }),
     advanceEpochs: () => Effect.succeed({}),
     ownEpoch: () => Effect.succeed(false),
@@ -71,6 +66,7 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
           SessionInputs,
           Effect.gen(function* () {
             return {
+              state: yield* makeState(),
               clock: yield* Clock.Clock,
               consumers: new Set<(key: string) => boolean>(),
               changed,

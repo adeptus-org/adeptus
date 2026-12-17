@@ -175,7 +175,7 @@ it.effect("overlapping version writes in two independent tabs cannot accept the 
         get: (name: string) =>
           Effect.gen(function* () {
             const captured = yield* kv.get(name)
-            if (name === "adeptus:version:shared" && reads < 2) {
+            if (name === "adeptus-v2:0::version:shared" && reads < 2) {
               reads++
               if (reads === 2) yield* Deferred.succeed(bothRead, undefined)
               yield* Deferred.await(bothRead)
