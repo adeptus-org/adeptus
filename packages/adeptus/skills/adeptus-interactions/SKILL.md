@@ -5,7 +5,7 @@ description: Use when working on interactive Adeptus components, local state, sh
 
 # Choose the lifetime of an interaction
 
-Read `node_modules/@adeptus/core/AGENTS.md`. Determine what should survive a redraw, a sibling navigation and a reload.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces. Determine what should survive a redraw, a sibling navigation and a reload.
 
 - For a single control use `Page.component` with local state and event handlers. For a value that should survive a reload in a shared link, use typed URL fields.
 - For state shared across pages, provide an Effect service at their common layout. Use `SubscriptionRef` with component `uses` and `follows`. See [shared state](../adeptus-core/references/shared-state.md).

@@ -1,5 +1,6 @@
 // Rehearse the published instructions without workspace resolution or a starter.
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { npmSync } from "./npm.mjs"
 import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -21,11 +22,51 @@ try {
   npm("install", "--prefer-offline", "--no-audit", "--no-fund", "-D", "vite@^8", "typescript@7.0.2", "@types/node")
   const core = "skills/adeptus-core/"
   assert.ok(!(await readdir(cwd)).includes(".agents"))
+  // Simulate a filesystem without symlinks, including when QA runs as root.
+  const blocked = join(cwd, "block-links.mjs")
+  await writeFile(
+    blocked,
+    `
+    import fs from "node:fs"
+    import {syncBuiltinESMExports} from "node:module"
+    fs.symlinkSync = () => { throw new Error("links unavailable") }
+    syncBuiltinESMExports()
+  `,
+  )
+  const runBlocked = (...flags) =>
+    spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(blocked).href, "node_modules/@adeptus/core/adeptus.mjs", "init", ...flags],
+      { cwd, encoding: "utf8" },
+    )
+  const automatic = runBlocked("--optional")
+  assert.equal(automatic.status, 0, automatic.stderr)
+  assert.match(automatic.stderr, /links unavailable[\s\S]*npx adeptus init/)
+  const explicit = runBlocked()
+  assert.equal(explicit.status, 1)
+  assert.match(explicit.stderr, /links unavailable/)
   npm("exec", "--offline", "--", "adeptus", "init")
   npm("exec", "--offline", "--", "adeptus", "init")
   for (const agent of [".agents", ".claude"]) {
     const linked = join(cwd, agent, "skills", "adeptus-core", "SKILL.md")
     assert.equal(await readFile(linked, "utf8"), await read(core + "SKILL.md"))
+  }
+  const nested = join(cwd, "apps", "nested")
+  await mkdir(nested, { recursive: true })
+  await writeFile(join(nested, "package.json"), "{}")
+  const hoisted = spawnSync(process.execPath, [join(cwd, "node_modules/@adeptus/core/adeptus.mjs"), "init"], {
+    cwd: nested,
+    encoding: "utf8",
+  })
+  assert.equal(hoisted.status, 0, hoisted.stderr)
+  const resolver = "require.resolve('@adeptus/core/package.json')"
+  const resolved = spawnSync(process.execPath, ["-p", resolver], { cwd: nested, encoding: "utf8" })
+  assert.equal(resolved.status, 0, resolved.stderr)
+  assert.equal(await readFile(join(resolved.stdout.trim(), "..", "AGENTS.md"), "utf8"), await read("AGENTS.md"))
+  for (const skill of await readdir(join(nested, ".agents", "skills"), { withFileTypes: true })) {
+    if (!skill.isSymbolicLink()) continue
+    const instructions = await readFile(join(nested, ".agents", "skills", skill.name, "SKILL.md"), "utf8")
+    assert.ok(instructions.includes(resolver), skill.name)
   }
   assert.ok((await read("AGENTS.md")).includes(core + "SKILL.md"))
   assert.ok((await read(core + "SKILL.md")).includes("references/first-site.md"))

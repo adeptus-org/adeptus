@@ -1,5 +1,15 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  readFileSync,
+  writeFileSync,
+  unlinkSync,
+  symlinkSync,
+} from "node:fs"
+import { dirname, join, relative, toNamespacedPath } from "node:path"
 
 /** Resolve from the application, including packages hoisted to a workspace root.
  * Keep the logical node_modules path so a package manager can retarget its links. */
@@ -10,6 +20,30 @@ function installed(root: string, name: string) {
     if (dirname(folder) === folder) break
   }
   return undefined
+}
+
+// Compare the recorded link text, even if its destination is now missing.
+// A matching live destination alone does not prove that we created the link.
+function ensureLink(folder: string, name: string, source: string) {
+  const link = join(folder, name)
+  const record = join(folder, "." + name + ".target")
+  const target = process.platform === "win32" ? source : relative(folder, source)
+  const file = lstatSync(record, { throwIfNoEntry: false })
+  const existing = lstatSync(link, { throwIfNoEntry: false })
+  const previous = file?.isFile() ? readFileSync(record, "utf8") : undefined
+  if (file && !previous?.startsWith("adeptus init\n")) return "Kept existing"
+  if (existing) {
+    if (!existing.isSymbolicLink()) return "Kept existing"
+    const current = readlinkSync(link)
+    if (current === target || (process.platform === "win32" && current === toNamespacedPath(source))) return
+    if (previous !== "adeptus init\n" + current) return "Kept existing"
+    unlinkSync(link)
+  }
+  if (process.platform === "win32") symlinkSync(target, link, "junction")
+  else symlinkSync(target, link, "dir")
+  if (file) unlinkSync(record)
+  writeFileSync(record, "adeptus init\n" + readlinkSync(link), { flag: "wx" })
+  return existing ? "Updated" : "Linked"
 }
 
 export function linkSkills(root: string) {
@@ -40,16 +74,8 @@ export function linkSkills(root: string) {
     }
     mkdirSync(folder, { recursive: true })
     for (const { name, source } of skills) {
-      const link = join(folder, name)
-      const existing = lstatSync(link, { throwIfNoEntry: false })
-      if (existing) {
-        if (!existing.isSymbolicLink() || !existsSync(link) || realpathSync(link) !== realpathSync(source))
-          messages.push("Kept existing " + relative(root, link))
-        continue
-      }
-      if (process.platform === "win32") symlinkSync(source, link, "junction")
-      else symlinkSync(relative(dirname(link), source), link, "dir")
-      messages.push("Linked " + relative(root, link))
+      const result = ensureLink(folder, name, source)
+      if (result) messages.push(result + " " + relative(root, join(folder, name)))
     }
   }
   return messages

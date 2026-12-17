@@ -5,7 +5,7 @@ description: Use when working on Adeptus page loaders, cached queries, freshness
 
 # Decide where a read belongs
 
-Read `node_modules/@adeptus/core/AGENTS.md`. Trace each value to the page, service or server that owns it.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces. Trace each value to the page, service or server that owns it.
 
 - Use a page loader for work that belongs to one destination. A loader can combine multiple reads and other Effects.
 - Use `Query.define` for a reusable resource and `Route.query` to select its arguments. Include inputs that distinguish answers. Keep session-specific data within its intended scope.

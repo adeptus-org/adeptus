@@ -117,6 +117,8 @@ function agentGuide(template) {
 
 This is an Adeptus \`${template}\` project: a full-stack TypeScript framework on Effect and Vite. Do not translate React or Next.js patterns.
 
+Resolve each package path below from the app directory. If dependencies are hoisted, use the nearest ancestor node_modules containing that package. For example, run \`node -p "require.resolve('@adeptus/core/package.json')"\` to find the core package root.
+
 Before writing code, read \`node_modules/@adeptus/core/AGENTS.md\`. It matches the installed version.${inspected(template) ? " `node_modules/@adeptus/ui/AGENTS.md` and `node_modules/@adeptus/devtools/AGENTS.md` cover the UI controls and DevTools." : ""} For Effect itself, read \`node_modules/effect/AGENTS.md\`.
 
 ## Skills
@@ -215,7 +217,7 @@ function frameworkSources(template, core) {
 function manifest(name, template, sources) {
   const range = Object.fromEntries(sources.map((source) => [source.name, source.range]))
   const scripts = {
-    prepare: "adeptus init",
+    prepare: "adeptus init --optional",
     dev: "vp dev",
     build: "vp build",
     preview: "vp preview",
@@ -270,6 +272,22 @@ function create({ folder, template, core }) {
 
   const read = (file) => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
   const sources = frameworkSources(template, core)
+  const skillNames = [
+    "core",
+    "data",
+    "fullstack",
+    "interactions",
+    "routing",
+    "verify",
+    ...(inspected(template) ? ["ui"] : []),
+  ]
+  const ignores = [".agents", ".claude"].flatMap((agent) =>
+    skillNames.flatMap((name) => {
+      const dir = "/" + agent + "/skills/"
+      // Git sees generated symlinks as files. Keep same-name custom directories visible.
+      return [dir + "adeptus-" + name, "!" + dir + "adeptus-" + name + "/", dir + ".adeptus-" + name + ".target"]
+    }),
+  )
   const files = {
     "README.md": readme(name, template),
     "AGENTS.md": agentGuide(template),
@@ -280,8 +298,7 @@ function create({ folder, template, core }) {
     "src/app.test.ts": read("src/app.test.ts"),
     ...(template === "spa" ? {} : { "src/server.test.ts": read("src/server.test.ts") }),
     "src/style.css": read("src/style.css"),
-    ".gitignore":
-      ".agents/skills/adeptus-*\n.claude/skills/adeptus-*\nnode_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
+    ".gitignore": ignores.join("\n") + "\nnode_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
   }
   if (inspected(template)) {
     const mcp = { mcpServers: { adeptus: { type: "http", url: "http://localhost:5173/__adeptus/mcp" } } }

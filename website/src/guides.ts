@@ -469,7 +469,7 @@ export const agents: Article = {
       id: "skills",
       subsection: true,
       title: "Install the skills",
-      body: "The starter links installed Adeptus skills into `.agents/skills/` and `.claude/skills/` during npm prepare. In an existing project or after skipping install scripts, run this command from the project root. It keeps existing entries and does not change your agent configuration.",
+      body: "The starter links installed Adeptus skills into `.agents/skills/` and `.claude/skills/` during npm prepare. In an existing project or after skipping install scripts, run this command from the project root. It repairs generated links after a dependency moves and preserves custom skills and agent configuration.",
       file: "Terminal",
       code: `npx adeptus init`,
     },

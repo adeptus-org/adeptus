@@ -416,7 +416,23 @@ try {
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
-    assert.equal(manifest.scripts.prepare, "adeptus init")
+    assert.equal(manifest.scripts.prepare, "adeptus init --optional")
+    execFileSync("git", ["init", "--quiet"], { cwd: project })
+    for (const agent of [".agents", ".claude"]) {
+      const folder = agent + "/skills/"
+      const ignored = execFileSync(
+        "git",
+        [
+          "check-ignore",
+          "--no-index",
+          folder + "adeptus-core",
+          folder + ".adeptus-core.target",
+          folder + "adeptus-company-conventions/SKILL.md",
+        ],
+        { cwd: project, encoding: "utf8" },
+      )
+      assert.deepEqual(ignored.trim().split(/\r?\n/), [folder + "adeptus-core", folder + ".adeptus-core.target"])
+    }
     for (const agent of [".agents", ".claude"]) {
       const skills = join(project, agent, "skills")
       for (const name of ["core", "routing", "interactions", "data", "fullstack", "verify"]) {

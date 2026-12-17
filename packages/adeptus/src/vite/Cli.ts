@@ -3,8 +3,8 @@ import { linkSkills } from "./Skills"
 import { syncActions } from "./Sync"
 
 const [, , command, flag, ...rest] = process.argv
-const usage = "Usage: adeptus sync [--check]\n       adeptus init"
-const init = command === "init" && flag === undefined
+const usage = "Usage: adeptus sync [--check]\n       adeptus init [--optional]"
+const init = command === "init" && (flag === undefined || flag === "--optional")
 const sync = command === "sync" && (flag === undefined || flag === "--check")
 if (command === "--help" || command === "-h") {
   console.log(usage)
@@ -18,7 +18,16 @@ if (command === "--help" || command === "-h") {
       console.log(messages.join("\n") || "Adeptus skills already linked.")
     } else syncActions(process.cwd(), flag === "--check")
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
-    process.exitCode = 1
+    const reason = error instanceof Error ? error.message : String(error)
+    if (init && flag === "--optional") {
+      console.warn(
+        "Skipped automatic Adeptus skill setup: " +
+          reason +
+          "\nRun npx adeptus init from the project root after resolving the error.",
+      )
+    } else {
+      console.error(reason)
+      process.exitCode = 1
+    }
   }
 }

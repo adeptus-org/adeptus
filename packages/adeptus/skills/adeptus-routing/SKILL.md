@@ -5,7 +5,7 @@ description: Use when working on deep links, route parameters, nested layouts, r
 
 # Route a visitor through an Adeptus application
 
-Read the installed `node_modules/@adeptus/core/AGENTS.md`. Start with the URLs a visitor should be able to bookmark.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces. Start with the URLs a visitor should be able to bookmark.
 
 1. Identify which part changes the page identity, which is a shareable filter and which is transient UI. Use path params, search and component state respectively. Decode URL fields with Schema.
 2. Keep full paths on pages inside a layout. Place shared chrome and services at the nearest common layout and draw the active child with `ui.outlet()`.

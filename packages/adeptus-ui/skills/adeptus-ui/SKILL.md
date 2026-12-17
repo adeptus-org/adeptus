@@ -5,7 +5,7 @@ description: Use when adding, wiring or styling @adeptus/ui controls (switch, ta
 
 # Compose @adeptus/ui controls
 
-Read `node_modules/@adeptus/ui/AGENTS.md` for the switch recipes and `node_modules/@adeptus/core/AGENTS.md` for pages. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
+Read `AGENTS.md` beside each installed package manifest. From the app directory run `node -p "require.resolve('@adeptus/ui/package.json')"` for UI and `node -p "require.resolve('@adeptus/core/package.json')"` for pages, including in hoisted workspaces. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
 
 ## 1. Choose one state owner
 
@@ -46,7 +46,7 @@ export const Notifications = Page.component(
 
 ## 3. Style
 
-Select parts by role and data attributes, for example `[role="switch"][data-checked]`. The selector table in `node_modules/@adeptus/ui/README.md` covers the common parts. For others, inspect the part's `data-slot` and attributes in the browser while changing its state. Supply the visual styles in the application CSS.
+Select parts by role and data attributes, for example `[role="switch"][data-checked]`. The selector table in the installed UI package’s `README.md` covers the common parts. For others, inspect the part's `data-slot` and attributes in the browser while changing its state. Supply the visual styles in the application CSS.
 
 ## 4. Check
 

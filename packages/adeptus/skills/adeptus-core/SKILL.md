@@ -5,7 +5,7 @@ description: Use when asked to build a website or application with Adeptus from 
 
 # Build a website with Adeptus
 
-Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Start from the request
 

@@ -7,6 +7,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -78,4 +79,33 @@ it("requires the project and the installed core guide before writing anything", 
   expect(() => linkSkills(root)).toThrow("package.json")
   expect(() => linkSkills(app)).toThrow("Install @adeptus/core")
   expect(existsSync(join(app, ".agents"))).toBe(false)
+})
+
+it("retargets owned links when a nearer copy appears or disappears", () => {
+  const { app, install } = project()
+  const hoisted = install("core")
+  linkSkills(app)
+  const local = join(app, "node_modules", "@adeptus", "core")
+  const localSkill = join(local, "skills", "adeptus-core")
+  mkdirSync(localSkill, { recursive: true })
+  writeFileSync(join(local, "package.json"), "{}")
+  writeFileSync(join(localSkill, "SKILL.md"), "local")
+  const links = [".agents", ".claude"].map((agent) => join(app, agent, "skills", "adeptus-core"))
+  linkSkills(app)
+  for (const link of links) expect(realpathSync(link)).toBe(realpathSync(localSkill))
+  rmSync(local, { recursive: true })
+  linkSkills(app)
+  for (const link of links) expect(realpathSync(link)).toBe(realpathSync(hoisted))
+  expect(linkSkills(app)).toEqual([])
+})
+
+it("does not claim a skill replaced by the user", () => {
+  const { root, app, install } = project()
+  install("core")
+  linkSkills(app)
+  const link = join(app, ".agents", "skills", "adeptus-core")
+  unlinkSync(link)
+  symlinkSync(root, link, process.platform === "win32" ? "junction" : "dir")
+  linkSkills(app)
+  expect(realpathSync(link)).toBe(realpathSync(root))
 })

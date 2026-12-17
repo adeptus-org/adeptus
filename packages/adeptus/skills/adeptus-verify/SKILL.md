@@ -5,7 +5,7 @@ description: Use when testing an Adeptus app (navigation, loaders, failures, sup
 
 # Verify an Adeptus app
 
-Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Deterministic tests
 
