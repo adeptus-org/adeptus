@@ -198,3 +198,18 @@ for (const [mode, layer] of modes) {
     }
   }
 }
+
+for (const [mode, layer] of modes) {
+  it.effect(`${mode}: unrelated expiry preserves an already refreshed exact input`, () =>
+    Effect.gen(function* () {
+      const store = yield* Effect.provide(Store.fromPorts, yield* Layer.build(Store.ports(layer)))
+      yield* store.adopt("source", "old", options)
+      yield* store.expire(["source"])
+      yield* store.adopt("source", "fresh", options)
+      const pending = yield* store.reserve(page.name, { keys: ["source"] })
+      yield* store.expire(["other"])
+      expect(yield* pending.check).toBe(true)
+      expect(yield* pending.revoke()).toBe(true)
+    }),
+  )
+}

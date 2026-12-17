@@ -133,9 +133,11 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
             // It cannot supply reusable evidence for another publication.
             const all = observations(known, observed)
             const subscriptions = new Map(reads)
-            for (const key of all.keys)
-              if (!subscriptions.has(key)) subscriptions.set(key, yield* durable.observeInput(key))
-            const condition = yield* proof([...all.tags, ...all.keys], [], all.queries)
+            // Known inputs already have revision proofs. Treating them as new
+            // expiry names would make an unrelated expiry invalidate them.
+            const late = all.keys.filter((key) => !reads.has(key))
+            for (const key of late) subscriptions.set(key, yield* durable.observeInput(key))
+            const condition = yield* proof([...all.tags, ...late], [], all.queries)
             if (!condition) return false
             return Option.isSome(yield* revoked(name, subscriptions, all.tags, condition))
           }),
