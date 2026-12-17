@@ -747,6 +747,16 @@ export const versioning: Article = {
   group: "Reference",
   sections: [
     {
+      id: "upgrade-0-4",
+      title: "Upgrade from 0.3 to 0.4",
+      body: "The default browser and server caches remain `Cache.memory` and `Cache.none`. Persistent caches start empty on upgrade. The new layout separates query families from individual entries. It ignores previously stored records and leaves those bytes untouched.",
+      list: [
+        "Rename custom loader keys starting with `query-family:`. Use the query’s `invalidateAll` method to expire a family and `invalidate(args)` for one member.",
+        "For shared writes, use [the atomic IndexedDB layer](/docs/cache#shared-cache). Existing text adapters still provide best-effort coordination.",
+        "For custom hydration, replace `adopt(..., { ifVersion })` and `store.revoke` with [a scoped reservation](/docs/extending#reservations). The router already manages reservations for shipped data.",
+      ],
+    },
+    {
       id: "upgrade-0-3",
       title: "Upgrade from 0.2 to 0.3",
       body: "Install the Adeptus packages you use at the same exact version. In `Page.define`, `App.layout` and `Route.define`, move the loader function into `load.run`. Rename `dataSchema` to `load.success` and `errorSchema` to `load.error`. Move `key`, `tags`, `staleTime` and `freshness` inside `load`. Keep `ssr`, `persist` and `commit` on the page or layout.",
@@ -819,7 +829,7 @@ export const extending: Article = {
           ],
           [
             "`Cache` (`@adeptus/core/cache`)",
-            "What answers are kept and for how long: `none`, `memory`, `sessionStorage`, `localStorage`, `Cache.storage(kvLayer)` over any Effect `KeyValueStore`, or `Cache.over(storage)` over a `CacheStorage` of your own.",
+            "Choose retention and coordination. Use `Cache.atomic(Cache.indexedDB(name))` for shared transactions, `memory` for one mount or request, or `none` for one-shot reads. Text storage is best effort.",
           ],
           [
             "`Store`, `Loads` (`@adeptus/core/advanced`)",
@@ -843,7 +853,32 @@ export const extending: Article = {
     {
       id: "storage",
       title: "Keep the cache in another store",
-      body: "A storage adapter implements `CacheStorage` from `@adeptus/core/cache`: `get`, `set` and `remove` of text by `DataKey`, each an Effect that may fail with `CacheStorageError`, and `changes`, a scoped Effect that starts listening when it runs and gives a `Stream` of the keys another writer changes from then on (another tab, another process), or `Effect.succeed(Stream.empty)` when nobody else writes it. Versions, locks, read contracts, expiry and what a read may reuse stay the framework's, so every storage keeps answers the same way. `Cache.over(storageLayer)` puts the cache on it; `Cache.storage(layer)` does so over an Effect `KeyValueStore` Layer, so IndexedDB or a native host's storage only needs a `KeyValueStore` implementation. Pass the result as `cache` to `start` or `WebRouter.platform`, or to `ServerRouter.handler` on the server. Persisted answers are partitioned by session identity and versioned per query.",
+      body: "A text adapter implements `CacheStorage` from `@adeptus/core/cache`. Its `get`, `set` and `remove` effects operate on text by `DataKey`. Its scoped `changes` effect subscribes to external writes and returns a stream of changed keys. Use `Cache.over(storageLayer)` for this port or `Cache.storage(kvLayer)` for an Effect `KeyValueStore`. Neither can guarantee atomic writes across sessions.",
+      list: [
+        "For atomic publication, supply `Cache.atomic(layer)` with a layer for `Cache.AtomicStorage`. Use `Cache.indexedDB(name)` in the browser or share one `Cache.atomicMemory` instance in tests.",
+        "Implement `read` and `commit`. In one transaction, compare every check including absent values, advance every marker with `Cache.nextMarker`, and apply all writes and deletions. Return `false` on conflict without changing storage. Report failures through `CacheStorageError`.",
+        "Use `store.mutations.set` and `update` for an acceptance boolean. An update needs a current local value and runs its callback at most once. An accepted `store.mutations.expire` returns `Some(keys)`, possibly empty. A rejected expiry returns `None`. Atomic storage failures use the error channel. Text adapters acknowledge local changes only.",
+      ],
+    },
+    {
+      id: "reservations",
+      title: "Reserve before fetching a shipped answer",
+      body: "Custom adapters should reserve the target and declare dependencies before starting a request. Use `keys` for exact entries, `queries` for any member of a family and `tags` for explicit invalidation. A change to one member leaves its siblings valid. Expiring a family also reaches pending reads of its first member.",
+      file: "src/shipment.ts",
+      code: `import { Effect, Schema } from "effect"
+import { Store } from "@adeptus/core/advanced"
+
+export const receive = (fetchSummary: Effect.Effect<string>) =>
+  Effect.scoped(Effect.gen(function* () {
+    const store = yield* Store.Store
+    const pending = yield* store.reserve("summary", { queries: ["items"] })
+    const data = yield* fetchSummary
+    return yield* pending.adopt(data, {
+      schema: Schema.String,
+      lifetime: { freshFor: 30_000, usableFor: 60_000 },
+    })
+  }))`,
+      note: "The first `adopt` or `revoke` consumes the reservation. Adoption returns `Stored`, `Delivered` for one-shot use, or `Rejected`. Discard a rejected answer. Closing the scope or rotating the session prevents a pending attempt from submitting. A write already submitted finishes in its original partition.",
     },
     {
       id: "renderer",

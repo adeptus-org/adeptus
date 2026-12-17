@@ -593,9 +593,13 @@ export const ProjectList = Query.define("projects/List", {
             ["`Cache.sessionStorage`", "Survives reloads inside the same browser tab."],
             [
               "`Cache.localStorage`",
-              "Shared across tabs on the same origin. A tab lets go of what another tab wrote since and reads that tab's answer.",
+              "Shares text across tabs on the same origin. Storage events help tabs drop old values. Simultaneous writes can still overwrite each other.",
             ],
-            ["`Cache.storage(layer)`", "Plugs in any custom Effect `KeyValueStore` layer."],
+            [
+              "`Cache.atomic(Cache.indexedDB(name))`",
+              "Shares a dedicated IndexedDB database across tabs. One transaction checks revisions and publishes the data and its dependencies together.",
+            ],
+            ["`Cache.storage(layer)`", "Uses an Effect `KeyValueStore` with best-effort coordination between writers."],
             [
               "`Cache.over(storage)`",
               "Keeps answers in a `CacheStorage` of your own: `get`, `set` and `remove` of text by key, and the keys another writer changed.",
@@ -606,6 +610,17 @@ export const ProjectList = Query.define("projects/List", {
           kind: "warning",
           body: "Keep tokens, passwords, and private user fields out of query arguments and session identifiers: both can end up in URLs, hydration scripts, or browser storage.",
         },
+      },
+      {
+        id: "shared-cache",
+        subsection: true,
+        title: "Coordinate writes across tabs",
+        body: "If two tabs can update the same data, pass this layer to `start(app, { cache })`. Give the cache its own database. Opening it can fail with `CacheStorageError`. Each read checks the revisions it depends on, even when the other tab has never loaded the page. An open page refreshes on its next read.",
+        file: "src/cache.ts",
+        code: `import * as Cache from "@adeptus/core/cache"
+
+export const cache = Cache.atomic(Cache.indexedDB("trail-cache"))`,
+        note: "Use a text adapter for disposable data when a lost write is acceptable. With `localStorage`, `Cache.storage` or `Cache.over`, two writers can accept the same revision or a delayed write can overwrite newer bytes. See [storage adapters](/docs/extending#storage) for the transaction contract.",
       },
       {
         id: "history-and-session",
