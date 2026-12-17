@@ -52,7 +52,7 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
     )
     // Late names can only be accepted with continuous evidence. An expiry
     // marker can rule out tag changes but cannot rule out an input rewrite.
-    const proof = (extra: Iterable<string> = [], dependencies: ReadonlyArray<string> = []) =>
+    const proof = (extra: Iterable<string> = [], dependencies: ReadonlyArray<string> = [], queries = known.queries) =>
       Effect.gen(function* () {
         if (!use.active() || dependencies.some((key) => !reads.has(key))) return false
         const names = expiryNames(name, [...tags, ...extra])
@@ -69,14 +69,14 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
         // Local invalidation can stale an input without changing its durable revision.
         const localNames = [...names, ...inputs]
         const current = yield* Ref.get(state)
-        if (!use.active() || touchedSince(current, localNames, tick, known.queries)) return false
+        if (!use.active() || touchedSince(current, localNames, tick, queries)) return false
         return {
           _tag: "Prepared" as const,
           version: initial.version,
           epochs: latest.epochs,
           names,
           localNames,
-          queries: known.queries,
+          queries,
           tick,
           active: use.active,
         }
@@ -135,11 +135,7 @@ export const reservations = (entries: Entries, durable: Storage, { write, revoke
             const subscriptions = new Map(reads)
             for (const key of all.keys)
               if (!subscriptions.has(key)) subscriptions.set(key, yield* durable.observeInput(key))
-            const condition = yield* proof([
-              ...(observed.tags ?? []),
-              ...(observed.queries ?? []).map(tagOf),
-              ...(observed.keys ?? []),
-            ])
+            const condition = yield* proof([...all.tags, ...all.keys], [], all.queries)
             if (!condition) return false
             return Option.isSome(yield* revoked(name, subscriptions, all.tags, condition))
           }),

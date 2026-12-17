@@ -174,3 +174,27 @@ for (const [mode, layer] of modes) {
     }),
   )
 }
+
+// A one-shot answer may disclose its inputs only when it arrives.
+for (const [mode, layer] of modes) {
+  for (const declaration of ["early", "late"]) {
+    for (const input of ["exact", "family", "family key"]) {
+      for (const change of ["family expiry", "sibling write", "unrelated"]) {
+        it.effect(`${mode}: ${declaration} ${input} revocation after ${change}`, () =>
+          Effect.gen(function* () {
+            const store = yield* Effect.provide(Store.fromPorts, yield* Layer.build(Store.ports(layer)))
+            const member = yield* items.keyOfEffect({ id: 1 })
+            const sibling = yield* items.keyOfEffect({ id: 2 })
+            const observed =
+              input === "family" ? { queries: ["items"] } : { keys: [input === "exact" ? member : tagOf("items")] }
+            const pending = yield* store.reserve(page.name, declaration === "early" ? observed : {})
+            if (change === "family expiry") yield* store.expire([tagOf("items")])
+            else yield* store.adopt(change === "sibling write" ? sibling : "other", "new", options)
+            const accepted = yield* pending.revoke(declaration === "late" ? observed : {})
+            expect(accepted).toBe(change === "unrelated" || (change === "sibling write" && input === "exact"))
+          }),
+        )
+      }
+    }
+  }
+}
