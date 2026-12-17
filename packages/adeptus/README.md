@@ -20,6 +20,18 @@ npm install -D @adeptus/devtools @adeptus/ui
 
 This README matches the version it ships with. The guides and the API reference are at [adeptus.run](https://adeptus.run), with [llms.txt](https://adeptus.run/llms.txt) for agents. The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists what changed between versions, and the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) are complete applications.
 
+## Working with a coding agent
+
+The starter links skills during `npm install`. In an existing project, after installing `@adeptus/core`, run this once from the directory containing your application's `package.json`.
+
+```sh
+npx adeptus init
+```
+
+This links installed Adeptus skills into `.agents/skills/` and `.claude/skills/`. It includes the UI skill when available, preserves existing entries and leaves your instructions, scripts and MCP configuration unchanged. No additional packages are downloaded by the command. The links follow package updates. Run it again after adding packages or skills, or if you skipped install scripts. Keep generated links out of version control. On Windows, directory junctions point to absolute paths.
+
+If your agent does not discover skills, point it to `node_modules/@adeptus/core/AGENTS.md` and the [first-site guide](skills/adeptus-core/references/first-site.md). The guide walks through a standalone Vite application without a starter.
+
 ## One Vite plugin
 
 Put the app in `src/app.ts`. A page combines its URL, loader and view. A plain Effect loader needs an explicit public data contract to send its result to the browser. Include only fields the reader is allowed to see.

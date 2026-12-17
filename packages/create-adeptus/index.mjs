@@ -121,13 +121,14 @@ Before writing code, read \`node_modules/@adeptus/core/AGENTS.md\`. It matches t
 
 ## Skills
 
-Read the skill that matches the task:
+For a website brief, begin with the core skill. Use the project’s existing setup and branding. Read other skills as needed.
 
 - \`node_modules/@adeptus/core/skills/adeptus-core/SKILL.md\`: pages, routes, links, data loading, navigation policy and components.
+- For focused tasks, use \`adeptus-routing\`, \`adeptus-data\` or \`adeptus-interactions\` under \`node_modules/@adeptus/core/skills/\`.
 - \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions and queries.
 - \`node_modules/@adeptus/core/skills/adeptus-verify/SKILL.md\`: tests and the DevTools MCP.
 ${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: `@adeptus/ui` controls.\n" : ""}
-\`npx skills sync -y\` links them into \`.agents/skills/\` and \`.claude/skills/\`.
+The project prepare script links the installed skills into \`.agents/skills/\` and \`.claude/skills/\`. If install scripts were disabled, run \`npx adeptus init\` from the project root.
 
 ## Commands
 
@@ -214,6 +215,7 @@ function frameworkSources(template, core) {
 function manifest(name, template, sources) {
   const range = Object.fromEntries(sources.map((source) => [source.name, source.range]))
   const scripts = {
+    prepare: "adeptus init",
     dev: "vp dev",
     build: "vp build",
     preview: "vp preview",
@@ -278,7 +280,8 @@ function create({ folder, template, core }) {
     "src/app.test.ts": read("src/app.test.ts"),
     ...(template === "spa" ? {} : { "src/server.test.ts": read("src/server.test.ts") }),
     "src/style.css": read("src/style.css"),
-    ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
+    ".gitignore":
+      ".agents/skills/adeptus-*\n.claude/skills/adeptus-*\nnode_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
   }
   if (inspected(template)) {
     const mcp = { mcpServers: { adeptus: { type: "http", url: "http://localhost:5173/__adeptus/mcp" } } }

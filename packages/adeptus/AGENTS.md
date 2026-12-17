@@ -3,8 +3,15 @@
 This guide matches the installed version. The task skills next to it go deeper, each with compiled examples:
 
 - `skills/adeptus-core/SKILL.md`: pages, routes, queries, links, navigation policy and components.
+- `skills/adeptus-routing/SKILL.md`: typed destinations, history and navigation policy.
+- `skills/adeptus-data/SKILL.md`: loaders, caching and refresh.
+- `skills/adeptus-interactions/SKILL.md`: UI state, browser integration and cleanup.
 - `skills/adeptus-fullstack/SKILL.md`: server rendering, server services, form actions and HTTP queries.
 - `skills/adeptus-verify/SKILL.md`: Vitest navigation tests and the DevTools MCP of a running app.
+
+## Start a website from a brief
+
+Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm install, [the first-site guide](skills/adeptus-core/references/first-site.md) includes the Vite setup, a minimal application and a browser check. Use the project’s existing design and delivery requirements. Read the specialized skills when their features are needed.
 
 ## Choose how to declare pages
 

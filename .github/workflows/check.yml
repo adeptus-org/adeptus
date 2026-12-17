@@ -127,6 +127,7 @@ jobs:
       - run: npm ci
       - run: npm exec -- playwright install --with-deps chromium webkit
       - run: npm run qa:package
+      - run: npm run qa:first-site
       - run: npm run pack:release
       - run: npm run qa:starters
       - run: npm run qa:application

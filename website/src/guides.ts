@@ -460,7 +460,7 @@ export const agents: Article = {
       body: "Projects from `create-adeptus` include an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point to the guides shipped inside the packages, which match the installed version:",
       list: [
         "`node_modules/@adeptus/core/AGENTS.md`: pages, routes, data, navigation and forms, with compiled examples.",
-        "`node_modules/@adeptus/core/skills/`: the `adeptus-core`, `adeptus-fullstack` and `adeptus-verify` skills.",
+        "`node_modules/@adeptus/core/skills/`: the `adeptus-core`, `adeptus-routing`, `adeptus-data`, `adeptus-interactions`, `adeptus-fullstack` and `adeptus-verify` skills.",
         "`node_modules/@adeptus/ui/AGENTS.md` and its `adeptus-ui` skill, and `node_modules/@adeptus/devtools/AGENTS.md`.",
         "`node_modules/effect/AGENTS.md` for Effect itself.",
       ],
@@ -469,9 +469,9 @@ export const agents: Article = {
       id: "skills",
       subsection: true,
       title: "Install the skills",
-      body: "`npx skills sync -y` links the skills of the installed packages into `.agents/skills/` and `.claude/skills/`. `npx skills add adeptus-org/adeptus` installs them from GitHub instead.",
+      body: "The starter links installed Adeptus skills into `.agents/skills/` and `.claude/skills/` during npm prepare. In an existing project or after skipping install scripts, run this command from the project root. It keeps existing entries and does not change your agent configuration.",
       file: "Terminal",
-      code: `npx skills sync -y`,
+      code: `npx adeptus init`,
     },
     {
       id: "mcp",

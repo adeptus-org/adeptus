@@ -1,0 +1,81 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, expect, it } from "vitest"
+import { linkSkills } from "../../src/vite/Skills"
+
+const roots: string[] = []
+afterEach(() => {
+  for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true })
+})
+function project() {
+  const root = mkdtempSync(join(tmpdir(), "adeptus skills "))
+  roots.push(root)
+  const app = join(root, "apps", "site")
+  mkdirSync(app, { recursive: true })
+  writeFileSync(join(app, "package.json"), "{}")
+  const install = (name: string) => {
+    const pkg = join(root, "node_modules", "@adeptus", name)
+    const skill = join(pkg, "skills", "adeptus-" + name)
+    mkdirSync(skill, { recursive: true })
+    writeFileSync(join(pkg, "package.json"), "{}")
+    writeFileSync(join(skill, "SKILL.md"), name)
+    return skill
+  }
+  return { app, root, install }
+}
+it("links hoisted packages once, following updates and picking up a later UI install", () => {
+  const { app, install } = project()
+  const core = install("core")
+  expect(linkSkills(app)).toHaveLength(2)
+  expect(linkSkills(app)).toEqual([])
+  writeFileSync(join(core, "SKILL.md"), "updated")
+  const ui = install("ui")
+  expect(linkSkills(app)).toHaveLength(2)
+  for (const agent of [".agents", ".claude"]) {
+    const dir = join(app, agent, "skills")
+    expect(readFileSync(join(dir, "adeptus-core", "SKILL.md"), "utf8")).toBe("updated")
+    expect(realpathSync(join(dir, "adeptus-ui"))).toBe(realpathSync(ui))
+  }
+})
+it("preserves custom skills, broken links, and agent instructions", () => {
+  const { app, root, install } = project()
+  install("core")
+  install("ui")
+  const folder = join(app, ".agents", "skills")
+  mkdirSync(join(folder, "adeptus-core"), { recursive: true })
+  const custom = join(folder, "adeptus-core", "SKILL.md")
+  writeFileSync(custom, "custom")
+  const broken = join(folder, "adeptus-ui")
+  symlinkSync(join(root, "missing"), broken, process.platform === "win32" ? "junction" : "dir")
+  const guide = join(app, "AGENTS.md")
+  writeFileSync(guide, "keep")
+  expect(linkSkills(app).filter((m) => m.startsWith("Kept"))).toHaveLength(2)
+  expect(readFileSync(custom, "utf8")).toBe("custom")
+  expect(lstatSync(broken).isSymbolicLink()).toBe(true)
+  expect(existsSync(broken)).toBe(false)
+  expect(readFileSync(guide, "utf8")).toBe("keep")
+})
+it("skips linked agent folders and never writes through them", () => {
+  const { app, root, install } = project()
+  install("core")
+  symlinkSync(root, join(app, ".agents"), process.platform === "win32" ? "junction" : "dir")
+  expect(linkSkills(app).some((m) => m.startsWith("Skipped"))).toBe(true)
+  expect(existsSync(join(root, "skills"))).toBe(false)
+})
+it("requires the project and the installed core guide before writing anything", () => {
+  const { app, root } = project()
+  expect(() => linkSkills(root)).toThrow("package.json")
+  expect(() => linkSkills(app)).toThrow("Install @adeptus/core")
+  expect(existsSync(join(app, ".agents"))).toBe(false)
+})

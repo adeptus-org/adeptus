@@ -84,14 +84,17 @@ Every template includes `npm run typecheck`, `npm test` and `npm run preview`. I
 
 Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
 
-| Skill               | Use it when                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| `adeptus-core`      | Adding pages, routes, queries, links, navigation policy or components                             |
-| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries                            |
-| `adeptus-verify`    | Testing an app with `@adeptus/core/testing`, or inspecting a running app through the DevTools MCP |
-| `adeptus-ui`        | Composing `@adeptus/ui` controls                                                                  |
+| Skill                  | Use it when                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `adeptus-core`         | Adding pages, routes, queries, links, navigation policy or components                             |
+| `adeptus-routing`      | Choosing URL state, layouts, links and navigation behavior                                        |
+| `adeptus-data`         | Planning reads, cache reuse, refresh and invalidation                                             |
+| `adeptus-interactions` | Sharing UI state and managing browser widgets                                                     |
+| `adeptus-fullstack`    | Adding server rendering, server services, form actions or HTTP queries                            |
+| `adeptus-verify`       | Testing an app with `@adeptus/core/testing`, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui`           | Composing `@adeptus/ui` controls                                                                  |
 
-Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
+Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. The starter links installed Adeptus skills into `.agents/skills/` and `.claude/skills/` during npm prepare. In existing projects or after skipping install scripts, run `npx adeptus init` once from the project root. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
 
 ## Packages
 

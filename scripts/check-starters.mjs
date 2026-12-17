@@ -416,6 +416,18 @@ try {
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
+    assert.equal(manifest.scripts.prepare, "adeptus init")
+    for (const agent of [".agents", ".claude"]) {
+      const skills = join(project, agent, "skills")
+      for (const name of ["core", "routing", "interactions", "data", "fullstack", "verify"]) {
+        const skill = "adeptus-" + name
+        assert.equal(
+          realpathSync(join(skills, skill, "SKILL.md")),
+          realpathSync(join(project, "node_modules/@adeptus/core/skills", skill, "SKILL.md")),
+        )
+      }
+      assert.equal(readdirSync(skills).includes("adeptus-ui"), inspected)
+    }
     // One Vitest in the whole tree: @effect/vitest declares its tests with the copy it
     // imports, and `vp test` runs the one Vite+ depends on.
     assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])

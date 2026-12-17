@@ -13,6 +13,17 @@ read `node_modules/effect/AGENTS.md` in full and follow the links relevant to
 the task. For APIs or concepts the guide does not cover, search the installed
 source in `node_modules/effect/src`.
 
+## Building Adeptus applications
+
+Before creating or changing an app, including a showcase under `examples/`, read
+`packages/adeptus/AGENTS.md` and `.agents/skills/adeptus-core/SKILL.md`. Start
+with the page API in that skill. Existing showcases may demonstrate the
+lower-level API for their own requirements. Choose a state owner before
+adding interactions. For browser integrations read the skill's
+`references/interactive-pages.md`. Use `adeptus-verify` for tests and MCP,
+`adeptus-fullstack` for server data and actions, and `adeptus-ui` for headless controls.
+Edit the source skills under `packages/`. The workspace entries link to them.
+
 ## Workspace
 
 The framework lives in `packages/adeptus`. Applications in `examples/` import its public package exports. Use the project-local Vite+ CLI and keep its configuration in `vite.config.ts`. The matching toolchain reference ships in `node_modules/vite-plus/docs/`.
