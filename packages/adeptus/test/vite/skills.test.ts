@@ -109,3 +109,37 @@ it("does not claim a skill replaced by the user", () => {
   linkSkills(app)
   expect(realpathSync(link)).toBe(realpathSync(root))
 })
+
+it("removes obsolete managed skills and records in both agent directories", () => {
+  const { app, install } = project()
+  install("core")
+  const ui = install("ui")
+  linkSkills(app)
+  rmSync(join(ui, "..", ".."), { recursive: true })
+  linkSkills(app)
+  for (const agent of [".agents", ".claude"]) {
+    const folder = join(app, agent, "skills")
+    for (const name of ["adeptus-ui", ".adeptus-ui.target"]) {
+      expect(lstatSync(join(folder, name), { throwIfNoEntry: false })).toBeUndefined()
+    }
+    expect(existsSync(join(folder, "adeptus-core", "SKILL.md"))).toBe(true)
+  }
+  expect(linkSkills(app)).toEqual([])
+})
+
+it("preserves user replacements when a skill disappears", () => {
+  const { app, root, install } = project()
+  install("core")
+  const ui = install("ui")
+  linkSkills(app)
+  const custom = join(app, ".agents", "skills", "adeptus-ui")
+  const directory = join(app, ".claude", "skills", "adeptus-ui")
+  unlinkSync(custom)
+  unlinkSync(directory)
+  symlinkSync(root, custom, process.platform === "win32" ? "junction" : "dir")
+  mkdirSync(directory)
+  rmSync(ui, { recursive: true })
+  linkSkills(app)
+  expect(realpathSync(custom)).toBe(realpathSync(root))
+  expect(lstatSync(directory).isDirectory()).toBe(true)
+})

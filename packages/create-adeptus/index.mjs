@@ -272,15 +272,7 @@ function create({ folder, template, core }) {
 
   const read = (file) => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
   const sources = frameworkSources(template, core)
-  const skillNames = [
-    "core",
-    "data",
-    "fullstack",
-    "interactions",
-    "routing",
-    "verify",
-    ...(inspected(template) ? ["ui"] : []),
-  ]
+  const skillNames = ["core", "data", "fullstack", "interactions", "routing", "verify", "ui"]
   const ignores = [".agents", ".claude"].flatMap((agent) =>
     skillNames.flatMap((name) => {
       const dir = "/" + agent + "/skills/"

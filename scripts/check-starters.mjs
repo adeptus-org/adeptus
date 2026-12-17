@@ -452,7 +452,21 @@ try {
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")
     if (template !== "cloudflare") await exercise(project, template, "preview")
-    if (template === "static") await verifyStatic(project)
+    if (template === "static") {
+      await verifyStatic(project)
+      npm(project, ...install, packages["@adeptus/ui"])
+      npm(project, "run", "prepare")
+      for (const agent of [".agents", ".claude"]) {
+        const folder = agent + "/skills/"
+        const paths = [folder + "adeptus-ui", folder + ".adeptus-ui.target"]
+        assert.ok(readdirSync(join(project, folder)).includes("adeptus-ui"))
+        const ignored = execFileSync("git", ["check-ignore", "--no-index", ...paths], {
+          cwd: project,
+          encoding: "utf8",
+        })
+        assert.deepEqual(ignored.trim().split(/\r?\n/), paths)
+      }
+    }
     if (template === "spa") await verifyClientBoundary(project)
     if (template === "app") checkClientBudget(project)
     if (template === "app") await verifyFetch(project)

@@ -60,6 +60,7 @@ export function linkSkills(root: string) {
         : []
     })
   })
+  const active = new Set(skills.map(({ name }) => name))
   const messages: string[] = []
   for (const agent of [".agents", ".claude"]) {
     const folder = join(root, agent, "skills")
@@ -73,6 +74,21 @@ export function linkSkills(root: string) {
       continue
     }
     mkdirSync(folder, { recursive: true })
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const name = /^\.(adeptus-[a-z0-9-]+)\.target$/.exec(entry.name)?.[1]
+      if (!name || active.has(name) || !entry.isFile()) continue
+      const record = join(folder, entry.name)
+      const link = join(folder, name)
+      const previous = readFileSync(record, "utf8")
+      if (!previous.startsWith("adeptus init\n")) continue
+      const existing = lstatSync(link, { throwIfNoEntry: false })
+      if (existing) {
+        if (!existing.isSymbolicLink() || previous !== "adeptus init\n" + readlinkSync(link)) continue
+        unlinkSync(link)
+        messages.push("Removed " + relative(root, link))
+      }
+      unlinkSync(record)
+    }
     for (const { name, source } of skills) {
       const result = ensureLink(folder, name, source)
       if (result) messages.push(result + " " + relative(root, join(folder, name)))
