@@ -8,7 +8,7 @@ import { transactions, type Storage as Backend, type Transactions } from "../sto
 import { CacheStorageError } from "../../core/cache/CacheStorage"
 import { DataKey } from "../../core/Ids"
 import { queryNameOfTag } from "../../core/query/Key"
-import { affectedFamily, expiryNames } from "../../core/cache/Coherence"
+import { affectedFamily, expiryNames, inputNames } from "../../core/cache/Coherence"
 
 // One session's part of the storage port: what a key's version is, when each name was
 // last expired, and what the storage keeps of a value. The storage only keeps text by
@@ -183,9 +183,14 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
 
   // A cold session has no memory graph. A tag may have expired while neither
   // parent nor child was in memory, leaving the child's own revision unchanged.
-  const storedReadsCurrent = Effect.fnUntraced(function* (reads: Iterable<readonly [string, string]>) {
+  const storedReadsCurrent = Effect.fnUntraced(function* (reads: Iterable<readonly [string, string]>, name: string) {
     const pending = new Map(reads)
+    if (!pending.size) return true
+    // Publishing this key retires both exact and family observers, even
+    // when the edge back to the key is only present in stored evidence.
+    const retired = inputNames(name)
     for (const [key, expected] of pending) {
+      if (retired.includes(key)) return false
       if ((yield* observeInput(key)) !== expected) return false
       if (!expected || Option.isSome(queryNameOfTag(key))) continue
       const address = keys.evidence(key)
@@ -220,7 +225,7 @@ export const open = (identity: string, storage: Backend, clock: Clock.Clock, ran
     return (
       (yield* versionIs(name, Option.fromUndefinedOr(value.version))) &&
       (yield* currentEpochs(name, tags, value.epochs ?? {})) &&
-      (yield* storedReadsCurrent(reads))
+      (yield* storedReadsCurrent(reads, name))
     )
   })
 

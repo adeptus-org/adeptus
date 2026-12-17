@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, HashMap, Layer, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
 import { tagOf } from "../../src/core/query/Key"
 import { Query } from "../../src"
 import { Store } from "../../src/advanced"
@@ -41,6 +42,8 @@ const shared = Effect.gen(function* () {
 
 // A member cannot publish from a summary that the publication itself retires.
 for (const [mode, layer] of [
+  ["text", undefined],
+  ["cold text", undefined],
   ["memory", Cache.memory],
   ["none", Cache.none],
   ["atomic", Cache.atomic(Cache.atomicMemory)],
@@ -48,7 +51,9 @@ for (const [mode, layer] of [
   for (const edge of ["exact", "family", "independent"]) {
     it.effect(`${mode}: replacing a member using its ${edge} observer`, () =>
       Effect.gen(function* () {
-        const store = yield* Effect.provide(Store.fromPorts, yield* Layer.build(Store.ports(layer)))
+        const store = layer
+          ? yield* Effect.provide(Store.fromPorts, yield* Layer.build(Store.ports(layer)))
+          : yield* Cache.make
         const member = yield* items.keyOfEffect({ id: 1 })
         yield* store.adopt(member, "original", options)
         const summary = yield* store.reserve(
@@ -56,18 +61,19 @@ for (const [mode, layer] of [
           edge === "family" ? { queries: ["items"] } : { keys: [edge === "exact" ? member : "other"] },
         )
         yield* summary.adopt("summary", options)
-        const before = yield* store.version(member)
-        const attempt = yield* store.reserve(member, { keys: [page.name] })
+        const writer = mode === "cold text" ? yield* Cache.make : store
+        const before = yield* writer.version(member)
+        const attempt = yield* writer.reserve(member, { keys: [page.name] })
         const decision = yield* attempt.adopt("next", options)
-        const changed = before !== (yield* store.version(member))
-        const data = mode === "none" ? undefined : (yield* store.read(member, read)).data
+        const changed = before !== (yield* writer.version(member))
+        const data = mode === "none" ? undefined : (yield* writer.read(member, read)).data
         const independent = edge === "independent"
         expect({ decision, changed, data }).toEqual({
           decision: independent ? (mode === "none" ? "Delivered" : "Stored") : "Rejected",
           changed: independent,
           data: mode === "none" ? undefined : independent ? "next" : "original",
         })
-      }),
+      }).pipe(Effect.provide(KeyValueStore.layerMemory)),
     )
   }
 }

@@ -272,7 +272,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             )
               return Option.none<A>()
           }
-          if (!condition && durable.atomic && reads.size && !(yield* durable.storedReadsCurrent(reads)))
+          if (!condition && durable.atomic && reads.size && !(yield* durable.storedReadsCurrent(reads, name)))
             return Option.none<A>()
           if (!(yield* valid) || !active()) return Option.none<A>()
           const stage = Effect.gen(function* () {
