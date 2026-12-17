@@ -21,7 +21,8 @@ export function markdown(article: Article, origin?: string) {
       if (section.file) blocks.push("**" + section.file + "**")
       blocks.push("```\n" + section.code + "\n```")
     }
-    if (section.demo) blocks.push("[Try the route](" + url + "#" + section.id + ")")
+    if (section.demo === "history") blocks.push("[Try the navigation demo](" + url + "#" + section.id + ")")
+    if (section.demo === "route") blocks.push("[Try the route](" + url + "#" + section.id + ")")
     if (section.callout)
       blocks.push(`> **${section.callout.kind.toUpperCase()}**: ${absoluteLinks(section.callout.body)}`)
     if (section.note) blocks.push("> " + absoluteLinks(section.note))

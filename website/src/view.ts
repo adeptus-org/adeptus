@@ -311,22 +311,22 @@ const collections = [
 
 const principles = [
   {
-    icon: "components",
-    title: "One typed definition per page",
+    icon: "routes",
+    title: "Typed from URL to view",
     href: "routes",
-    body: "`Page.define` ties the URL, loader, actions and view together. TypeScript checks the links and data your agent passes around. Effect schemas validate incoming values.",
+    body: "Effect schemas validate route parameters and form input at runtime. TypeScript checks the links you build and infers `page.data` from the loader.",
   },
   {
-    icon: "cache",
-    title: "A built-in data cache",
-    href: "cache",
-    body: "Queries describe how to read data. Adeptus shares compatible reads and tracks dependencies. Invalidate a query after a write to refresh the views that depend on it.",
+    icon: "components",
+    title: "Loaders and actions run on Effect",
+    href: "services",
+    body: "Each Effect declares what it returns, how it can fail and which services it needs. Supply a live service on the server and a test implementation in memory.",
   },
   {
-    icon: "terminal",
-    title: "DevTools your agent can use",
-    href: "agents",
-    body: "In a connected development tab, the agent can use MCP to navigate, inspect the cache and trace a slow load. After changing the code, it can run the same checks again.",
+    icon: "navigation",
+    title: "Navigation timing per route",
+    href: "navigation",
+    body: "By default, a link keeps the current page usable until the next view and its essential data are ready. A route can also open immediately and show a loading state.",
   },
 ]
 
@@ -338,17 +338,20 @@ function howItWorks(el: El) {
       "div",
       { class: "runtime-copy" },
       el("h2", {}, "How Adeptus works"),
-      el("p", { class: "premise" }, "“Let editors change an author’s name across every article.”"),
       el(
         "p",
         {},
-        "An agent can build that form a dozen ways. If every page takes a different approach, you spend review after review explaining where to load data, what to cache and how to verify a save.",
+        ...inline(
+          el,
+          "A page defines its URL, data, actions and view together in `Page.define`. Change the result of a query and TypeScript points your agent to the views that still expect the old shape.",
+        ),
       ),
       el(
         "p",
         {},
-        "Adeptus is opinionated about how pages fit together. Its guides and skills ship with the version you install, so your agent starts each feature with the same conventions.",
+        "The starter includes guides for the installed version. Your agent can follow them to build a page, run its tests and inspect the result in DevTools.",
       ),
+      el("a", { class: "learn", href: "#runtime-mcp" }, "See the MCP trace", icon(el, "arrow")),
       el("a", { class: "learn", href: "#compare" }, "Compare frameworks", icon(el, "arrow")),
     ),
     el(
@@ -389,10 +392,18 @@ function navigationTrace(el: El) {
   return el(
     "figure",
     { class: "runtime-panel" },
-    el("figcaption", {}, icon(el, "cache"), "Navigation time", el("code", {}, "Two recorded runs")),
-    bar("With a simulated delay", total, 1200),
-    bar("Delay removed", 90, 0),
+    el("figcaption", {}, icon(el, "terminal"), "Time from click to commit", el("code", {}, "Two local runs")),
+    bar("Chaos Lab delay on", total, 1200),
+    bar("Delay off", 90, 0),
     el("div", { class: "trace-key" }, el("span", {}, "Injected delay"), el("span", {}, "Remaining time")),
+    el(
+      "p",
+      {},
+      ...inline(
+        el,
+        "The `weather-city` loader ran for 1,219 ms. Its trace shows that a Chaos Lab rule added 1,200 ms of that time. With the rule cleared, the same trip took 90 ms in a fresh tab.",
+      ),
+    ),
     el(
       "details",
       {},
@@ -425,16 +436,21 @@ function traceExample(el: El) {
     el(
       "div",
       { class: "runtime-copy" },
-      el("h2", {}, "Where did the time go?"),
+      el("h2", {}, "Trace a click through the app"),
       el(
         "p",
         {},
-        "TypeScript can tell your agent it passed the right data to a page. To find out why that page took a second to open, the agent can ask the running app.",
+        "The app starter includes DevTools. Its timeline shows which link started a navigation, which reads hit the cache, how long each loader ran and when the page changed.",
       ),
       el(
         "p",
         {},
-        "In our Weather app, we used Chaos Lab to delay one loader. The MCP trace identified the city loader and attributed 1,200 ms to the rule. With the rule off, the next navigation took 90 ms.",
+        "Connect your agent to the DevTools MCP server and it can inspect the same events. Ask it to find the slowest step, explain the delay and repeat the navigation to check its answer.",
+      ),
+      el(
+        "p",
+        {},
+        "We tried this in the Weather demo with a deliberate delay and offline data. Both runs used the same route.",
       ),
       el(
         "a",
@@ -449,93 +465,45 @@ function traceExample(el: El) {
 
 function historyExample(el: El) {
   return el(
-    "section",
-    { class: "runtime-example", id: "navigation-demo" },
+    "div",
+    { class: "runtime-panel navigation-demo", ref: navigationDemo() },
+    el("div", { class: "demo-heading" }, icon(el, "routes"), "When does a click become history?", el("code", {}, "A")),
     el(
-      "div",
-      { class: "runtime-copy" },
-      el("h2", {}, "Choose when the page changes"),
-      el(
-        "p",
-        {},
-        "For an article, keep the list usable until the story is ready. For a dashboard, open the new screen immediately and show its layout while the charts load.",
-      ),
-      el(
-        "p",
-        {},
-        ...inline(
-          el,
-          'Adeptus uses the browser’s Navigation API where available. For a link click, the default `when-ready` waits for the page’s essential data and view before changing the URL and screen. Use `commit: "immediate"` to show a loading view while the data arrives.',
-        ),
-      ),
-      el(
-        "p",
-        { class: "enhanced" },
-        "Open C while B loads, then press Back. Switch modes and try again. This demo runs the router in memory.",
-      ),
-      el(
-        "a",
-        { class: "learn", href: articleHref("navigation") + "#choose-when-to-commit" },
-        "Set the navigation policy",
-        icon(el, "arrow"),
-      ),
+      "fieldset",
+      { class: "commit-policy enhanced" },
+      el("legend", {}, "Navigation timing"),
+      el("label", {}, el("input", { type: "radio", name: "commit", value: "when-ready", checked: true }), "When ready"),
+      el("label", {}, el("input", { type: "radio", name: "commit", value: "immediate" }), "Immediate"),
     ),
     el(
       "div",
-      { class: "runtime-panel navigation-demo", ref: navigationDemo() },
-      el(
-        "div",
-        { class: "demo-heading" },
-        icon(el, "routes"),
-        "When does a click become history?",
-        el("code", {}, "A"),
-      ),
-      el(
-        "fieldset",
-        { class: "commit-policy enhanced" },
-        el("legend", {}, "Navigation timing"),
+      { class: "history-map", "aria-hidden": "true" },
+      ...["A", "B", "C"].map((letter, i) =>
         el(
-          "label",
-          {},
-          el("input", { type: "radio", name: "commit", value: "when-ready", checked: true }),
-          "When ready",
-        ),
-        el("label", {}, el("input", { type: "radio", name: "commit", value: "immediate" }), "Immediate"),
-      ),
-      el(
-        "div",
-        { class: "history-map", "aria-hidden": "true" },
-        ...["A", "B", "C"].map((letter, i) =>
-          el(
-            "div",
-            { "data-page": letter, "data-state": ["current", "pending", "next"][i] },
-            el("span", {}, letter),
-            el("small", {}, ["On screen", "Loading", "Next"][i]),
-          ),
+          "div",
+          { "data-page": letter, "data-state": ["current", "pending", "next"][i] },
+          el("span", {}, letter),
+          el("small", {}, ["On screen", "Loading", "Next"][i]),
         ),
       ),
-      el("p", { role: "status" }, "A stays on screen while B loads. If C opens first, Back goes straight to A."),
-      el(
-        "div",
-        { class: "demo-actions enhanced" },
-        el("button", { type: "button", hidden: true }, "Open C now"),
-        el("button", { type: "button", hidden: true }, "Wait for B, then open C"),
-        el("button", { type: "button", hidden: true }, "Back"),
-        el("button", { type: "button", hidden: true }, "Try again"),
-      ),
+    ),
+    el("p", { role: "status" }, "A stays on screen while B loads. If C opens first, Back goes straight to A."),
+    el(
+      "div",
+      { class: "demo-actions enhanced" },
+      el("button", { type: "button", hidden: true }, "Open C now"),
+      el("button", { type: "button", hidden: true }, "Wait for B, then open C"),
+      el("button", { type: "button", hidden: true }, "Back"),
+      el("button", { type: "button", hidden: true }, "Try again"),
     ),
   )
 }
 
-const editorPrompt = `Build a small article editor with two articles by the same author and one by someone else. Let me edit an author’s name from an article and update every byline that uses it.
-
-Use the installed Adeptus guides. Run the type checks and tests. After I rename the author, use Adeptus MCP to revisit all three articles. Check the bylines and show me which queries ran. If a byline is stale, fix it and repeat the check.`
-
 function cacheExample(el: El) {
   const entries = [
-    ["Open article", "Uses this author", "Refresh now"],
-    ["Other cached articles", "Same author", "Refresh on next visit"],
-    ["Other authors’ articles", "Unrelated", "Keep cached"],
+    ["On this page", "The view reads the changed data", "Refresh now"],
+    ["In another cached page", "Its query depends on the same data", "Refresh on next visit"],
+    ["In an unrelated query", "Its inputs are unchanged", "Keep cached"],
   ]
   return el(
     "section",
@@ -543,21 +511,17 @@ function cacheExample(el: El) {
     el(
       "div",
       { class: "runtime-copy" },
-      el("h2", {}, "Who updates the bylines?"),
+      el("h2", {}, "A built-in cache that tracks dependencies"),
       el(
         "p",
         {},
-        "An editor corrects a name. The open article needs the new byline right away. The other articles can wait until the reader opens them.",
+        "When two parts of a page request the same data, Adeptus can share the work. If one query reads another, the cache remembers the connection.",
       ),
       el(
         "p",
         {},
-        ...inline(
-          el,
-          "An article query reads the author with `Author.get({ id })`. Adeptus tracks that dependency. Have the save action invalidate just that author. The open article refreshes and other cached articles by the same author expire.",
-        ),
+        "After a save, your action can invalidate just the entry it changed. Adeptus follows those connections to find the other results that depend on it. Your agent doesn’t need to maintain a list of pages to refresh.",
       ),
-      el("p", {}, "Your agent can then reopen each article through MCP, read its byline and check which queries ran."),
       el(
         "a",
         { class: "learn", href: articleHref("cache") + "#invalidate-an-entry" },
@@ -568,7 +532,7 @@ function cacheExample(el: El) {
     el(
       "figure",
       { class: "runtime-panel dependencies" },
-      el("figcaption", {}, icon(el, "components"), "After the author’s name changes"),
+      el("figcaption", {}, icon(el, "cache"), "After an action invalidates one entry"),
       el(
         "dl",
         {},
@@ -576,19 +540,75 @@ function cacheExample(el: El) {
           el("div", {}, el("dt", {}, name, el("small", {}, reason)), el("dd", {}, result)),
         ),
       ),
+    ),
+  )
+}
+
+const starterPrompt = `Create my first full-stack Adeptus app in a new folder. Run npm create --yes adeptus@latest my-app -- --template app, then cd my-app and run npm install. Read the generated AGENTS.md and follow the installed guides.
+
+Build a page where I can list, create, edit and delete items. Use a typed route, a cached query, form actions and local sample data. Test that the page shows the new value after a save.
+
+Run npm run typecheck and npm test. Start the app with npm run dev and give me the local URL. If Adeptus MCP is connected, verify the save in a browser tab and show me which queries ran. Tell me what you verified and what you couldn’t check.`
+
+function agentPrompt(el: El) {
+  return el(
+    "section",
+    { id: "agent-prompt", class: "runtime-example", tabindex: -1, "aria-labelledby": "prompt-title" },
+    el(
+      "div",
+      { class: "runtime-copy" },
+      el("h2", { id: "prompt-title" }, "Get started"),
       el(
-        "details",
+        "p",
         {},
-        el("summary", {}, "Try this with your agent"),
+        "Paste this prompt into your coding agent to create your first Adeptus app, run its tests and open it locally.",
+      ),
+      el("a", { class: "learn", href: articleHref("quick-start") }, "Follow the quick start", icon(el, "arrow")),
+    ),
+    el(
+      "div",
+      { class: "code-block" },
+      el(
+        "div",
+        { class: "code-header" },
+        el("span", { class: "filename" }, icon(el, "terminal"), "Agent prompt"),
         el(
-          "p",
-          {},
-          ...inline(
-            el,
-            "Start with a [new app](/docs/quick-start), [connect the DevTools MCP server](/docs/agents#mcp) and give your agent this task.",
-          ),
+          "button",
+          { type: "button", class: "copy enhanced", "data-copy": true, "aria-label": "Copy agent prompt" },
+          icon(el, "copy"),
+          el("span", { "aria-live": "polite" }, "Copy"),
         ),
-        codeBlock(el, "Agent prompt", editorPrompt),
+      ),
+      el("pre", { tabindex: 0, "aria-label": "Agent prompt" }, el("code", {}, starterPrompt)),
+    ),
+  )
+}
+
+function getStarted(el: El) {
+  return el(
+    "div",
+    { class: "get-started" },
+    el(
+      "div",
+      { class: "agent-start" },
+      el("a", { class: "button-primary", href: "#agent-prompt" }, "Start with an agent", icon(el, "down")),
+      el("a", { class: "quick-start", href: articleHref("quick-start") }, "Quick start", icon(el, "arrow")),
+    ),
+    el(
+      "div",
+      { class: "install-command" },
+      el("code", {}, "npm create adeptus@latest"),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "enhanced",
+          "data-copy": true,
+          "aria-label": "Copy install command",
+          "data-copy-label": "",
+        },
+        icon(el, "copy"),
+        el("span", { "aria-live": "polite" }, ""),
       ),
     ),
   )
@@ -628,25 +648,9 @@ export function overview(el: El) {
           el(
             "p",
             {},
-            "Adeptus gives your agent typed pages and a built-in data cache on top of TypeScript and Effect. With the DevTools MCP server, it can check each change in the running app.",
+            "Adeptus carries types from the URL to the UI with TypeScript and Effect. Your agent can trace a click, inspect the built-in cache and verify a fix through the DevTools MCP server.",
           ),
-          el(
-            "div",
-            { class: "install-command" },
-            el("code", {}, "npm create adeptus@latest"),
-            el(
-              "button",
-              { type: "button", class: "enhanced", "data-copy": true, "aria-label": "Copy install command" },
-              icon(el, "copy"),
-              el("span", { "aria-live": "polite" }, "Copy"),
-            ),
-          ),
-          el(
-            "div",
-            { class: "hero-actions" },
-            el("a", { class: "button-primary", href: articleHref("quick-start") }, "Get started", icon(el, "arrow")),
-            el("a", { class: "button-secondary", href: "#runtime-mcp" }, icon(el, "terminal"), "See the MCP trace"),
-          ),
+          getStarted(el),
         ),
       ),
       el(
@@ -655,7 +659,7 @@ export function overview(el: El) {
         howItWorks(el),
         cacheExample(el),
         traceExample(el),
-        historyExample(el),
+        agentPrompt(el),
         comparison(el),
         el(
           "nav",
@@ -733,6 +737,7 @@ function sectionView(el: El, section: Article["sections"][number]) {
     ...body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
     ...(list ? [el("ul", { class: "doc-list" }, ...list.map((item) => el("li", {}, ...inline(el, item))))] : []),
     ...(table ? [tableBlock(el, table)] : []),
+    ...(demo === "history" ? [historyExample(el)] : []),
     ...(code ? [codeBlock(el, file ?? "TypeScript", code)] : []),
     ...(demo === "route" ? [trailControls(el)] : []),
     ...(callout ? [calloutBlock(el, callout.kind, callout.body)] : []),

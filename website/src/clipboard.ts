@@ -14,16 +14,17 @@ function announce(button: HTMLButtonElement, message: string, label: string) {
 export async function copyCode(button: HTMLButtonElement) {
   const code = button.closest(".code-block, .install-command")?.querySelector("code")
   if (!code?.textContent) return
+  const label = button.dataset.copyLabel ?? "Copy"
   try {
     await navigator.clipboard.writeText(code.textContent)
-    announce(button, "Copied", "Copy")
+    announce(button, "Copied", label)
   } catch {
     const range = document.createRange()
     range.selectNodeContents(code)
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
-    announce(button, "Code selected", "Copy")
+    announce(button, "Text selected", label)
   }
 }
 

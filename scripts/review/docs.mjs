@@ -117,9 +117,9 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     if (route === "/") {
       assert.deepEqual(await page.locator(".home-content > section > h2, .runtime-copy > h2").allTextContents(), [
         "How Adeptus works",
-        "Who updates the bylines?",
-        "Where did the time go?",
-        "Choose when the page changes",
+        "A built-in cache that tracks dependencies",
+        "Trace a click through the app",
+        "Get started",
         "How does Adeptus compare?",
       ])
       assert.deepEqual(
@@ -127,7 +127,7 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
           .getByRole("list", { name: "Design principles" })
           .locator("a")
           .evaluateAll((links) => links.map((link) => link.pathname)),
-        ["/docs/routes", "/docs/cache", "/docs/agents"],
+        ["/docs/routes", "/docs/services", "/docs/navigation"],
       )
       assert.equal(await page.getByRole("link", { name: "Compare frameworks" }).getAttribute("href"), "#compare")
       assert.deepEqual(await page.locator("#query-dependencies dd").allTextContents(), [
@@ -208,6 +208,13 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
         return document.documentElement.scrollWidth - document.documentElement.clientWidth
       })
       if (route === "/" && width === 320) {
+        assert.ok(await page.locator("#agent-prompt pre code").isVisible())
+        assert.equal(await page.locator(".hero .button-primary").getAttribute("href"), "#agent-prompt")
+        assert.ok(
+          await page
+            .locator("#agent-prompt pre")
+            .evaluate((node) => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth),
+        )
         const groups = page.locator("#compare .matrix")
         const frameworks = groups.first()
         const agents = groups.last()
@@ -332,35 +339,15 @@ async function checkNavigation(browser, baseURL, documents) {
   await page.locator("html[data-enhanced]").waitFor()
   assert.equal(await page.locator("h1").textContent(), "A full-stack framework built for agents.")
   assert.equal(await page.locator("#trail-url").count(), 0)
-  await page.getByText("Try this with your agent", { exact: true }).click()
-  const prompt = page.locator("#query-dependencies pre code")
-  assert.match(await prompt.innerText(), /Adeptus MCP.*bylines.*repeat the check/s)
-  assert.equal(await page.getByRole("button", { name: "Copy Agent prompt" }).count(), 1)
+  assert.equal(await page.locator(".navigation-demo").count(), 0)
+  assert.equal(
+    await page.getByRole("link", { name: "Quick start", exact: true }).first().getAttribute("href"),
+    "/docs/quick-start",
+  )
   await page.getByRole("link", { name: "See the MCP trace" }).click()
   await page.waitForURL("**/#runtime-mcp")
   await page.getByText("Inspect the MCP trace", { exact: true }).click()
   assert.match(await page.locator("#runtime-mcp pre").innerText(), /bottleneck.millis[\s\S]*simulatedMillis/)
-  const demo = page.locator(".navigation-demo")
-  const choose = async (name) => demo.getByRole("button", { name, exact: true }).click()
-  assert.ok(await demo.getByRole("radio", { name: "When ready" }).isChecked())
-  for (const [mode, timing, history, previous] of [
-    ["When ready", "Open C now", "A → C", "A"],
-    ["Immediate", "Open C now", "A → B → C", "B"],
-    ["Immediate", "Wait for B, then open C", "A → B → C", "B"],
-    ["When ready", "Wait for B, then open C", "A → B → C", "B"],
-  ]) {
-    await demo.getByRole("radio", { name: mode }).check()
-    const state = mode === "Immediate" ? "current" : "pending"
-    await demo.locator(`[data-page="B"][data-state="${state}"]`).filter({ hasText: "Loading" }).waitFor()
-    assert.equal(await demo.locator("code").textContent(), mode === "Immediate" ? "A → B" : "A")
-    await choose(timing)
-    await demo.locator('[data-page="C"][data-state="current"]').waitFor()
-    assert.equal(await demo.locator("code").textContent(), history)
-    await choose("Back")
-    await demo.locator(`[data-page="${previous}"][data-state="current"]`).waitFor()
-    assert.equal(page.url(), new URL("/#runtime-mcp", baseURL).href)
-    await choose("Try again")
-  }
   const documentRequests = []
   page.on("request", (request) => {
     if (request.isNavigationRequest()) documentRequests.push(request.url())
@@ -382,6 +369,29 @@ async function checkNavigation(browser, baseURL, documents) {
   await page.goForward()
   await ready(section)
   assert.deepEqual(documentRequests, [], "Search and history should keep the current document")
+  await page.goto("/docs/testing#interrupt-navigation")
+  await page.locator("html[data-enhanced]").waitFor()
+  const demo = page.locator(".navigation-demo")
+  const choose = async (name) => demo.getByRole("button", { name, exact: true }).click()
+  assert.ok(await demo.getByRole("radio", { name: "When ready" }).isChecked())
+  for (const [mode, timing, history, previous] of [
+    ["When ready", "Open C now", "A → C", "A"],
+    ["Immediate", "Open C now", "A → B → C", "B"],
+    ["Immediate", "Wait for B, then open C", "A → B → C", "B"],
+    ["When ready", "Wait for B, then open C", "A → B → C", "B"],
+  ]) {
+    await demo.getByRole("radio", { name: mode }).check()
+    const state = mode === "Immediate" ? "current" : "pending"
+    await demo.locator(`[data-page="B"][data-state="${state}"]`).filter({ hasText: "Loading" }).waitFor()
+    assert.equal(await demo.locator("code").textContent(), mode === "Immediate" ? "A → B" : "A")
+    await choose(timing)
+    await demo.locator('[data-page="C"][data-state="current"]').waitFor()
+    assert.equal(await demo.locator("code").textContent(), history)
+    await choose("Back")
+    await demo.locator(`[data-page="${previous}"][data-state="current"]`).waitFor()
+    assert.equal(page.url(), new URL("/docs/testing#interrupt-navigation", baseURL).href)
+    await choose("Try again")
+  }
   assert.deepEqual(errors, [])
 }
 
@@ -401,8 +411,40 @@ async function checkReader(browser, baseURL) {
   })
   await page.goto("/")
   await page.locator("html[data-enhanced]").waitFor()
+  const prompt = page.locator("#agent-prompt pre code")
+  const start = page.getByRole("link", { name: "Start with an agent" })
+  const copyPrompt = page.locator("#agent-prompt button[data-copy]")
+  assert.ok(await prompt.isVisible())
+  assert.equal(await page.locator(".hero + .home-content > section:first-child").getAttribute("id"), "why-ai")
+  assert.equal(await page.locator("#agent-prompt + #compare").count(), 1)
+  const sizes = () =>
+    page
+      .locator(".hero, .hero-art, #agent-prompt, #why-ai")
+      .evaluateAll((nodes) => nodes.map((node) => [node.offsetTop, node.offsetWidth, node.offsetHeight]))
+  await page.evaluate(() => document.fonts.ready)
+  const before = await sizes()
+  await start.click()
+  await page.waitForURL("**/#agent-prompt")
+  await page.waitForFunction(() => {
+    const title = document.querySelector("#prompt-title").getBoundingClientRect()
+    return title.top >= 0 && title.bottom <= innerHeight
+  })
+  await copyPrompt.click()
+  assert.deepEqual(await sizes(), before)
+  const copied = await page.evaluate(() => window.copied)
+  assert.match(copied, /npm create --yes adeptus@latest my-app -- --template app.*npm install/s)
+  assert.match(copied, /AGENTS.md.*typed route.*npm run typecheck.*npm test.*Adeptus MCP/s)
   await page.getByRole("button", { name: "Copy install command" }).click()
   assert.equal(await page.evaluate(() => window.copied), "npm create adeptus@latest")
+  assert.equal(await prompt.textContent(), copied)
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("Clipboard disabled")
+    }
+  })
+  await copyPrompt.click()
+  await prompt.waitFor({ state: "visible" })
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), copied)
   assert.equal(
     await page.getByRole("link", { name: "GitHub" }).getAttribute("href"),
     "https://github.com/adeptus-org/adeptus",

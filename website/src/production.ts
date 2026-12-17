@@ -598,7 +598,8 @@ it.effect("keeps the list until the notes arrive", () =>
         id: "interrupt-navigation",
         subsection: true,
         title: "Interrupt a pending navigation",
-        body: "This is the race from the [homepage demo](/#navigation-demo). The first `Deferred` signals that page B has started loading. The second holds its response until C has opened. Now you can check both the screen and the Back destination without guessing how long to wait.",
+        demo: "history",
+        body: "Start on A and open C while B is still loading. Press Back to see whether B entered history. Switch between When ready and Immediate to compare the two policies in an in-memory router.\n\nThe test below controls the order of events. The first `Deferred` signals that page B has started loading. The second holds its response until C has opened. Now you can check both the screen and the Back destination without guessing how long to wait.",
         file: "test/history.test.ts",
         code: `import { Deferred, Effect, Fiber, Option, Schema } from "effect"
 import { expect, it } from "@effect/vitest"
