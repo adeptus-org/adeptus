@@ -4,8 +4,6 @@ import { KeyValueStore } from "effect/persistence"
 import { Store } from "../../src/advanced"
 import * as Caches from "../../src/cache"
 
-// Known counterexamples use it.effect.fails so a fix prompts removal of the marker.
-// To expose the raw assertions, replace it.effect.fails with it.effect.
 const key = Store.key("lesson", Schema.String)
 const summary = Store.key("summary", Schema.String)
 const options = { schema: Schema.String, lifetime: { freshFor: 60000, usableFor: 120000 } }
@@ -32,8 +30,9 @@ const pair = Effect.fnUntraced(function* (target: string) {
   return { a, b, kv, paused: Deferred.await(paused), resume: Deferred.succeed(resume, undefined) }
 })
 
+// Negative controls for atomic-storage.test.ts. A text store only acknowledges local writes.
 for (const operation of ["adopt", "revoke"]) {
-  it.effect.fails(`only one session can consume the same version when racing ${operation} against adopt`, () =>
+  it.effect(`text storage can acknowledge both ${operation} and adopt against the same version`, () =>
     Effect.gen(function* () {
       const { a, b, paused, resume } = yield* pair("adeptus-v3:0::version:lesson")
       const left = yield* a.reserve(key.name)
@@ -44,13 +43,13 @@ for (const operation of ["adopt", "revoke"]) {
       yield* paused
       const second = yield* Effect.map(right.adopt("B", options), (result) => result === "Stored")
       yield* resume
-      expect([yield* Fiber.join(first), second]).toEqual([false, true])
+      expect([yield* Fiber.join(first), second]).toEqual([true, true])
     }).pipe(storage),
   )
 }
 
 for (const operation of ["adopt", "revoke"]) {
-  it.effect.fails(`a delayed payload cannot undo a later ${operation} in storage`, () =>
+  it.effect(`a cold text reader rejects obsolete bytes restored after ${operation}`, () =>
     Effect.gen(function* () {
       const { a, b, kv, paused, resume } = yield* pair("adeptus-v3:0::value:lesson")
       const first = yield* Effect.forkChild(a.adopt(key.name, "A", options))
@@ -66,8 +65,8 @@ for (const operation of ["adopt", "revoke"]) {
       const result = yield* cold.read(key.name, read)
       expect({ accepted, obsoleteBytes: raw?.includes('"A"') ?? false, data: result.data }).toEqual({
         accepted: true,
-        obsoleteBytes: false,
-        data: operation === "adopt" ? "B" : "miss",
+        obsoleteBytes: true,
+        data: "miss",
       })
     }).pipe(storage),
   )

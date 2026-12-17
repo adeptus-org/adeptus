@@ -271,8 +271,10 @@ Atomic publication failures reach the Effect error channel. Text stores can
 only acknowledge a local change. The original convenience methods discard
 these acknowledgements.
 
-The four text-store counterexamples remain executable controls in
-`cache-interleavings.test.ts`. `atomic-storage.test.ts` gates the first
+Four negative controls in `cache-interleavings.test.ts` exercise the limits
+of text storage. Two sessions can both acknowledge writes against one revision.
+A delayed write can restore old bytes, which a cold reader must reject.
+`atomic-storage.test.ts` gates the first
 writer immediately before commit and covers those cases, stale dependencies,
 read validation, failure and event ordering. Run `npm run build:framework`
 and `npm run qa:cache` to repeat the races in two tabs and inject a failure
