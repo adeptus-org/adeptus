@@ -48,7 +48,15 @@ export const admission = (
 /** Even a first write has a family expiry stamp, before any member or
  * reverse edge exists. Sibling writes advance a different marker. */
 export const expiryNames = (key: string, tags: Iterable<string>) => {
-  const names = new Set([...levelsOf(key), ...tags])
+  const names = new Set(levelsOf(key))
+  // Reservations can receive a parameterized tag directly, before a query
+  // declaration has expanded its groups. Leave opaque application names alone.
+  for (const tag of tags) {
+    names.add(tag)
+    if (tag.startsWith("tag:") && tag.includes("#")) {
+      for (const group of levelsOf(tag)) names.add(group)
+    }
+  }
   const family = queryNameOfKey(key)
   if (Option.isSome(family)) names.add(tagOf(family.value))
   return names
