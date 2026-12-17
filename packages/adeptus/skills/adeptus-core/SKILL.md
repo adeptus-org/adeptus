@@ -1,17 +1,25 @@
 ---
 name: adeptus-core
-description: Use when adding or changing pages, layouts, routes, links, search parameters, data loading, shared client state, browser integrations or components in an Adeptus app, or when deciding what stays on screen while a navigation loads or fails (commit "when-ready" or "immediate", onLoadError). Covers Page.define with App.define and Route.define with WebRouter.define.
+description: Use when asked to build a website or application with Adeptus from a brief, design, reference or fresh npm install, or when adding or changing pages, layouts, routes, links, search parameters, data loading, shared client state, browser integrations or components in an Adeptus app, or when deciding what stays on screen while a navigation loads or fails (commit "when-ready" or "immediate", onLoadError). Covers Page.define with App.define and Route.define with WebRouter.define.
 ---
 
-# Build Adeptus pages
+# Build a website with Adeptus
 
-Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
+
+## Start from the request
+
+For a website brief, a visual reference or a direct npm install, follow [the first-site guide](references/first-site.md). It covers setup without a starter, rendering choices, a working example and browser verification. Use the requested design and the project's own identity. Examples illustrate APIs and do not prescribe features, routes or visual style.
+
+For a focused task, follow [routing](../adeptus-routing/SKILL.md), [data](../adeptus-data/SKILL.md) or [interactions](../adeptus-interactions/SKILL.md) as needed. For a first page, continue below.
 
 ## 1. Choose how to declare pages
 
 - **Default:** `Page.define` and `App.define` from `@adeptus/core/web` in `src/app.ts`. The `adeptus()` Vite plugin builds the document, the browser entry and the server entry from `app`.
 - **Only when the route must exist without its view** (a routes module for tests, a server or another renderer, or one tree shared by several apps): `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core`, then `WebRouter.define` with `Page.template`. See [references/routes-and-views.md](references/routes-and-views.md).
 - Keep one style per app. Read the existing `src/app.ts` before adding a page.
+
+For a new app, start from the declaration below before copying an example. Keep the generated entry unless you need a specific bootstrap hook. A custom widget, DevTools or a persistent layout alone does not need a manual entry.
 
 ## 2. Declare the page
 
@@ -59,7 +67,7 @@ Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. R
 
 ## 4. Draw and interact
 
-Before writing a component or browser integration, choose the owner of each value. Read [shared state and browser integrations](references/shared-state.md) when multiple consumers need a value or a browser object survives navigation.
+Before writing a component or browser integration, choose the owner of each value. When a browser integration needs to coordinate with application state, see the [optional worked example](references/interactive-pages.md). Read [shared state and browser integrations](references/shared-state.md) when multiple consumers need a value or a browser object survives navigation.
 
 - Cache reusable data through a query. Put addressable state in params or search. Keep a single component's transient state in `Page.component({ state }, draw)`.
 - Put shared client state in an Effect service with `SubscriptionRef`. Set `provides` on the lowest page or layout that must retain it. Components use `uses` and `follows` to read the same instance.
@@ -69,4 +77,4 @@ Before writing a component or browser integration, choose the owner of each valu
 
 ## 5. Check
 
-Run `npm run typecheck`. Test navigation with `Testing.router` and `TestClock`, and the server's HTML with `Testing.server`, as in the adeptus-verify skill. Open the page with JavaScript disabled to check the server HTML.
+Run the project’s typecheck and build scripts. Test navigation with `Testing.router` and `TestClock`, and the server's HTML with `Testing.server`, as in the adeptus-verify skill. For server-rendered pages, open the page with JavaScript disabled to check the server HTML. For SPA output, load a nested URL directly in the production preview and reload it.

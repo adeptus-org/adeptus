@@ -416,6 +416,34 @@ try {
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
+    assert.equal(manifest.scripts.prepare, "adeptus init --optional")
+    execFileSync("git", ["init", "--quiet"], { cwd: project })
+    for (const agent of [".agents", ".claude"]) {
+      const folder = agent + "/skills/"
+      const ignored = execFileSync(
+        "git",
+        [
+          "check-ignore",
+          "--no-index",
+          folder + "adeptus-core",
+          folder + ".adeptus-core.target",
+          folder + "adeptus-company-conventions/SKILL.md",
+        ],
+        { cwd: project, encoding: "utf8" },
+      )
+      assert.deepEqual(ignored.trim().split(/\r?\n/), [folder + "adeptus-core", folder + ".adeptus-core.target"])
+    }
+    for (const agent of [".agents", ".claude"]) {
+      const skills = join(project, agent, "skills")
+      for (const name of ["core", "routing", "interactions", "data", "fullstack", "verify"]) {
+        const skill = "adeptus-" + name
+        assert.equal(
+          realpathSync(join(skills, skill, "SKILL.md")),
+          realpathSync(join(project, "node_modules/@adeptus/core/skills", skill, "SKILL.md")),
+        )
+      }
+      assert.equal(readdirSync(skills).includes("adeptus-ui"), inspected)
+    }
     // One Vitest in the whole tree: @effect/vitest declares its tests with the copy it
     // imports, and `vp test` runs the one Vite+ depends on.
     assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])
@@ -424,7 +452,21 @@ try {
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")
     if (template !== "cloudflare") await exercise(project, template, "preview")
-    if (template === "static") await verifyStatic(project)
+    if (template === "static") {
+      await verifyStatic(project)
+      npm(project, ...install, packages["@adeptus/ui"])
+      npm(project, "run", "prepare")
+      for (const agent of [".agents", ".claude"]) {
+        const folder = agent + "/skills/"
+        const paths = [folder + "adeptus-ui", folder + ".adeptus-ui.target"]
+        assert.ok(readdirSync(join(project, folder)).includes("adeptus-ui"))
+        const ignored = execFileSync("git", ["check-ignore", "--no-index", ...paths], {
+          cwd: project,
+          encoding: "utf8",
+        })
+        assert.deepEqual(ignored.trim().split(/\r?\n/), paths)
+      }
+    }
     if (template === "spa") await verifyClientBoundary(project)
     if (template === "app") checkClientBudget(project)
     if (template === "app") await verifyFetch(project)

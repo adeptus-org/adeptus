@@ -22,7 +22,7 @@ Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm
 
 ## Work with coding agents
 
-Every project includes an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point agents to the guide and skills shipped in `node_modules/@adeptus/core`. Run `npx skills sync -y` to link the skills into `.agents/skills/` and `.claude/skills/`.
+Every project includes an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point agents to the guide and skills shipped in `node_modules/@adeptus/core`. The generated project runs `adeptus init --optional` during npm prepare to link the installed Adeptus skills into `.agents/skills/` and `.claude/skills/`. If install scripts were disabled or linking failed, run `npx adeptus init` once in the project.
 
 The `app`, `spa` and `cloudflare` templates install `@adeptus/devtools` and `@adeptus/ui` as development dependencies and enable `adeptus({ devtools: true })`. `npm run dev` then serves the DevTools panel and an MCP endpoint at `/__adeptus/mcp`, registered in `.mcp.json` for the default port 5173. Production builds leave both out.
 

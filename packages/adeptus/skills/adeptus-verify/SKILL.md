@@ -5,7 +5,7 @@ description: Use when testing an Adeptus app (navigation, loaders, failures, sup
 
 # Verify an Adeptus app
 
-Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Deterministic tests
 
@@ -140,6 +140,20 @@ it.effect("a saved title is in the next document", () =>
 ```
 
 Read each body, or cancel it: a streamed document keeps its request open until then.
+
+## Verify the requested website
+
+Start with the visitor's main task. Check the rendered content, responsive layout, keyboard access, links and direct URLs in a production preview. Exercise empty, pending and failure states when the brief requires data. Verify forms against the intended backend or label a simulated result. A package-only installation can run browser checks without the optional DevTools bridge.
+
+## Interactive pages and persistent layouts
+
+Apply only the checks relevant to the interactions the app implements.
+
+- Inspect the source for simulated navigation clicks, observers that infer route changes and strings assembled into internal URLs. Check the intent of each match. Native controls, external URLs and measurement observers can be legitimate.
+- Follow a real anchor, then a keyboard shortcut. Wait for the target URL and selected view before Back. Reload the deep link and verify the same selection. Check that Escape closes the topmost dialog before it leaves the page.
+- Use the browser clock for native timers and TestClock for Effect time. Start playback, change steps, pause, advance past the deadline, then leave the layout and repeat. Assert that each deadline advances at most one step and a disposed page never navigates.
+- Test at a portrait viewport and with a pointer. A drag ending on a link must not activate it. Verify that a real click still opens it.
+- Run the built app separately from the dev server. The development MCP bridge can observe a tab, but a successful command alone cannot verify rendered content or production bootstrap.
 
 ## Browser tests with Playwright
 

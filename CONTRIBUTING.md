@@ -12,6 +12,14 @@ npm run check
 npm run test:memory
 ```
 
+The Adeptus skills in the workspace link to the package sources. Edit the files under `packages/*/skills/`. Run `npm run check:agents` to compile the examples. After building the framework, `npm run qa:first-site` installs the core archive in a clean npm project, runs skill setup twice, and builds and browses the shipped example.
+
+For a discovery evaluation, generate a fresh app with the packed starter outside the repository, install dependencies and open a new agent session there. Give it only this brief.
+
+> Build a responsive product catalog with search, shareable product details, favorites and a shopping cart. Verify the main shopping journey.
+
+Record the agent and version, which skills it opened without prompting, whether it used typed links and scoped state, and what it actually verified. Test a deep link, Back, cart persistence across sibling pages and a narrow viewport. Repeat in a fresh directory per agent. Passing the archive checks proves the skills are discoverable on disk. Record agent selection separately.
+
 The Effect skills in `.agents/skills/` and `.claude/skills/` are the same files. `npx skills install` restores both from `skills-lock.json`: `.agents/skills/` is the shared location for coding agents and `.claude/skills/` is where Claude Code looks. Update them with `npx skills update`, not by hand.
 
 `npm run check` starts by checking the formatting: run `npm run fmt` to apply it. The formatter (oxfmt, through `vp fmt`) skips the files that scripts write (see `fmt.ignorePatterns` in `vite.config.ts`), and the one commit that formatted the whole repository is listed in `.git-blame-ignore-revs`, so `git blame` looks past it once you run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.

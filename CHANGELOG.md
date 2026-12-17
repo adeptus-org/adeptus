@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- New projects link the installed Adeptus skills for coding agents during npm prepare. Existing projects can run `npx adeptus init`. Core now includes focused skills for routing, data and interactions.
+
 ## [0.4.1] - 2026-12-17
 
 ### Fixed
