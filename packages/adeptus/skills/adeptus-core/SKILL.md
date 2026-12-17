@@ -1,6 +1,6 @@
 ---
 name: adeptus-core
-description: Use when adding or changing pages, layouts, routes, links, search parameters, data loading or components in an Adeptus app, or when deciding what stays on screen while a navigation loads or fails (commit "when-ready" or "immediate", onLoadError). Covers Page.define with App.define and Route.define with WebRouter.define.
+description: Use when adding or changing pages, layouts, routes, links, search parameters, data loading, shared client state, browser integrations or components in an Adeptus app, or when deciding what stays on screen while a navigation loads or fails (commit "when-ready" or "immediate", onLoadError). Covers Page.define with App.define and Route.define with WebRouter.define.
 ---
 
 # Build Adeptus pages
@@ -59,9 +59,12 @@ Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. R
 
 ## 4. Draw and interact
 
-- The `view` draws loaded data. `Page.component({ state }, draw)` owns local state. `uses` and `follows` subscribe to services such as `RouterStatus`.
-- Allocate services that live with a page or layout in `provides`. A factory receives the decoded params.
-- Use `Page.ref` for browser objects that need an element and cleanup. Never read browser services in a loader.
+Before writing a component or browser integration, choose the owner of each value. Read [shared state and browser integrations](references/shared-state.md) when multiple consumers need a value or a browser object survives navigation.
+
+- Cache reusable data through a query. Put addressable state in params or search. Keep a single component's transient state in `Page.component({ state }, draw)`.
+- Put shared client state in an Effect service with `SubscriptionRef`. Set `provides` on the lowest page or layout that must retain it. Components use `uses` and `follows` to read the same instance.
+- Use `RouterStatus` for current, pending and failed navigation. Use `Navigator` for programmatic navigation. Do not infer router state by observing DOM mutations or trigger a synthetic link click.
+- Mount browser objects in `Page.ref` and clean them up with the ref. Use `tools.follow` or `tools.linkState` there. A bare stream subscription does not retain a router link ref. Never read browser services in a loader.
 - Keep unsaved changes with the `block` of `Navigator` inside a `Page.ref` on the form: the blocker is held while the element exists, asked synchronously before each navigation (`Navigate` or `Unload`), and refuses the ones it returns true for. Fragments, actions, redirects and the navigation after a saved action are never asked.
 
 ## 5. Check

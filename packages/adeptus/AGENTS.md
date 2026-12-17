@@ -18,7 +18,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 4. Load the primary data once. Use `load: read` for a client Effect or `ssr: true` and `load: { run: read, success, error }` for an SSR loader. Put `key`, `tags`, `staleTime` and `freshness` inside `load`. Queries supply their own contract and render by default. `ssr: false` on any page or layout defers the branch to the browser. Stream slower reads as `resources`.
 5. Allocate branch services in `provides` for the lifetime of their owner.
 6. Decide what stays visible during navigation with `commit` and `onLoadError`.
-7. The view draws loaded data. `Page.component` owns local interactions.
+7. The view draws loaded data. `Page.component` owns local interactions. For shared client state or a persistent browser widget, read [the ownership guide](skills/adeptus-core/references/shared-state.md).
 8. `Testing.router` and `TestClock` drive the same navigation in Vitest; `Testing.server` answers its requests.
 
 ## Stop before translating a React or Next.js pattern
