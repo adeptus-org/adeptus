@@ -1,7 +1,7 @@
 import { stamp } from "../../core/loads/Execution"
 import { queryNameOfTag } from "../../core/query/Key"
 import { carryOperation } from "../../core/journal/OperationEnvelope"
-import { Array as Arr, Boolean as Bool, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
+import { Array as Arr, Context, Effect, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { SessionEntries } from "./Entries"
 import { SessionStorage } from "./Durable"
 import { SessionPublication } from "./Publication"
@@ -45,7 +45,6 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       families,
       tags,
       ifCurrent,
-      epochs: {},
       persist: (revision) =>
         Effect.as(unstore(name), [
           revision,
@@ -104,7 +103,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               version: token,
               epochs: stamps,
               tags: [...entry.tags],
-              ...Bool.match(reads.size > 0, { onTrue: () => ({ reads: [...reads] }), onFalse: () => ({}) }),
+              ...(reads.size ? { reads: [...reads] } : {}),
             })
           } else if (durable.atomic) yield* unstore(name)
           const shown = stamp(

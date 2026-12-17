@@ -34,7 +34,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   // One write of a key at a time: an update reads, works out and writes its value
   // (the version, memory, the storage) as one step, so two at once both count. A
   // key's lock lives while some write holds it or waits for it, and goes after.
-  const set: CacheShape["set"] = (key, data) =>
+  const set: CacheShape["mutations"]["set"] = (key, data) =>
     serially(key.name)(
       Effect.gen(function* () {
         const name = key.name
@@ -43,16 +43,13 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         yield* checkContract(name, entry, key[cacheOwner], key.schema)
         yield* fitting(name, claim(entry).schema, data)
         const at = now()
-        const held = entry.held
-        // As fresh, and as usable, as what it replaces was; over nothing, stale at once.
-        const freshUntil = Option.match(held, { onNone: () => at, onSome: (held) => Math.max(at, held.freshUntil) })
-        const usableUntil = Option.match(held, {
-          onNone: () => Number.POSITIVE_INFINITY,
-          onSome: (held) => held.usableUntil,
-        })
-        yield* write(name, data, freshUntil, usableUntil, claim, undefined, { replace: true })
+        const held = Option.getOrUndefined(entry.held)
+        // As fresh and usable as what it replaces. Over nothing, stale at once.
+        const freshUntil = Math.max(at, held?.freshUntil ?? at)
+        const usableUntil = held?.usableUntil ?? Number.POSITIVE_INFINITY
+        return Option.isSome(yield* write(name, data, freshUntil, usableUntil, claim, undefined, { replace: true }))
       }),
-    ).pipe(Effect.ignore, Effect.withSpan("Store.set", { attributes: { key: key.name } }))
+    ).pipe(Effect.withSpan("Store.set", { attributes: { key: key.name } }))
 
   const update = <A>(key: CacheKey<A>, change: (data: A) => A) =>
     serially(key.name)(
@@ -66,18 +63,21 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           const base = yield* key[decodeBase](owner, held.data)
           const next = change(base)
           yield* fitting(key.name, claim(entry).schema, next)
-          yield* write(
-            key.name,
-            next,
-            held.freshUntil,
-            held.usableUntil,
-            claim,
-            readsOf(yield* Ref.get(state), key.name),
-            { replace: true, ifCurrent: entries.validBase(key.name, held) },
+          return Option.isSome(
+            yield* write(
+              key.name,
+              next,
+              held.freshUntil,
+              held.usableUntil,
+              claim,
+              readsOf(yield* Ref.get(state), key.name),
+              { replace: true, ifCurrent: entries.validBase(key.name, held) },
+            ),
           )
         }
+        return false
       }),
-    ).pipe(Effect.ignore, Effect.withSpan("Store.update", { attributes: { key: key.name } }))
+    ).pipe(Effect.withSpan("Store.update", { attributes: { key: key.name } }))
 
   /** A value a server shipped, taken in over the version it was shipped at. */
   const adopt: CacheShape["adopt"] = (name, data, options) =>

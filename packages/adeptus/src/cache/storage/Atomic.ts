@@ -1,4 +1,5 @@
-import { Context, Effect, HashMap, Layer, Option, Ref, Stream } from "effect"
+import { Context, Effect, HashMap, Layer, Option, Ref, Schema, Stream } from "effect"
+import { CountedVersion } from "../../core/cache/CacheContract"
 import { CacheStorage } from "../../core/cache/CacheStorage"
 import type { CacheStorageError } from "../../core/cache/CacheStorage"
 import type { DataKey } from "../../core/Ids"
@@ -16,7 +17,23 @@ type Values = HashMap.HashMap<DataKey, string | undefined>
 export interface AtomicBatch {
   readonly checks: Values
   readonly writes: Values
+  /** Advance this marker from its current value inside the transaction.
+   * Use nextMarker even when its key is absent. It is independent of checks. */
+  readonly advance?: DataKey | undefined
 }
+
+/**
+ * Next expiry marker for an atomic adapter. Read the previous marker and
+ * store the result as part of the same commit as the batch's writes.
+ *
+ * @since 0.4.0
+ * @category Cache
+ */
+export const nextMarker = (previous: string | undefined): string =>
+  Option.match(Schema.decodeUnknownOption(CountedVersion)(previous), {
+    onNone: () => "1.atomic",
+    onSome: ([count]) => `${count + 1}.atomic`,
+  })
 
 /**
  * A shared cache backend. Commit compares every check and applies all writes
@@ -50,10 +67,11 @@ export const atomicMemory: Layer.Layer<AtomicStorage> = /*#__PURE__*/ Layer.effe
       Option.getOrUndefined(HashMap.get(values, key))
     return AtomicStorage.of({
       read: (key) => Effect.map(Ref.get(state), (values) => at(values, key)),
-      commit: ({ checks, writes }) =>
+      commit: ({ checks, writes, advance }) =>
         Ref.modify(state, (values) => {
           for (const [key, expected] of checks) if (at(values, key) !== expected) return [false, values]
           const next = HashMap.mutate(values, (draft) => {
+            if (advance !== undefined) HashMap.set(draft, advance, nextMarker(at(values, advance)))
             for (const [key, value] of writes) {
               if (value === undefined) HashMap.remove(draft, key)
               else HashMap.set(draft, key, value)
@@ -97,7 +115,7 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
         // A read-only snapshot is interruptible. A submitted write must finish
         // acknowledgement and local publication together.
         if (isOpen && !isOpen()) return rejected()
-        const submit = storage.commit({ checks: batch.checks, writes: batch.writes }).pipe(
+        const submit = storage.commit({ checks: batch.checks, writes: batch.writes, advance: batch.advance }).pipe(
           Effect.tap((ok) => (ok ? batch.after : Effect.void)),
           Effect.tapError(report),
         )
@@ -134,7 +152,17 @@ const bridge = (storage: AtomicStorage["Service"]): Storage => {
         ? Ref.update(ref, (s) => ({ ...s, writes: HashMap.set(s.writes, key, value) }))
         : Effect.die("Atomic storage write outside publication"),
     )
-  return { [transactions]: { run, afterCommit }, get, set: stage, remove: stage, changes: Effect.succeed(Stream.empty) }
+  const advance = (key: DataKey) =>
+    Effect.flatMap(active, (ref) =>
+      ref ? Ref.update(ref, (s) => ({ ...s, advance: key })) : Effect.die("Expiry outside publication"),
+    )
+  return {
+    [transactions]: { run, afterCommit, advance },
+    get,
+    set: stage,
+    remove: stage,
+    changes: Effect.succeed(Stream.empty),
+  }
 }
 
 export const adapter = /*#__PURE__*/ Layer.effect(CacheStorage, Effect.map(AtomicStorage, bridge))

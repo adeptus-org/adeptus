@@ -62,7 +62,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   const service = () => MutableRef.get(current).service
   // Delegate when an Effect runs, so one prepared before a rotation still reads the
   // current session. An operation already in progress retains its original one.
+  const mutations: CacheShape["mutations"] = {
+    set: (key, data) => Effect.suspend(() => service().mutations.set(key, data)),
+    update: (key, change) => Effect.suspend(() => service().mutations.update(key, change)),
+    expire: (keys) => Effect.suspend(() => service().mutations.expire(keys)),
+  }
   const cache: CacheShape = {
+    mutations,
     current: service,
     claim: (...args) => Effect.suspend(() => service().claim(...args)),
     peek: (name) => service().peek(name),
@@ -71,11 +77,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     snapshot: (...args) => service().snapshot(...args),
     adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
     revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
-    set: (key, data) => Effect.suspend(() => service().set(key, data)),
-    update: (key, change) => Effect.suspend(() => service().update(key, change)),
+    set: (key, data) => Effect.ignore(mutations.set(key, data)),
+    update: (key, change) => Effect.ignore(mutations.update(key, change)),
     invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
     version: (key) => Effect.suspend(() => service().version(key)),
-    expire: (keys) => Effect.suspend(() => service().expire(keys)),
+    expire: (keys) =>
+      mutations.expire(keys).pipe(Effect.orElseSucceed(Option.none), Effect.map(Option.getOrElse(() => []))),
     inspect: Effect.suspend(() => service().inspect ?? Effect.succeed([])),
     dependentsOf: (names) => Effect.suspend(() => service().dependentsOf?.(names) ?? Effect.succeed([...names])),
     // Moved only to another session: two routers over one cache that follow one

@@ -1,4 +1,4 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Ref, Result } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Ref, Result } from "effect"
 import { cacheOwner, contractMismatch, fitting } from "../../core/cache/CacheKey"
 import { transition } from "../../core/cache/CacheLookup"
 import type { Landed, Landing } from "../../core/cache/CachePort"
@@ -25,15 +25,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { winner } = yield* SessionLookups
 
   /** The contract its key is held under, if one is: the answer's owner and type must be its. */
-  const checked = (name: string, options: ReadOptions, data: unknown): Effect.Effect<void> =>
-    Option.match(Option.fromUndefinedOr(peekEntry(name).owner), {
-      onNone: () => Effect.void,
-      onSome: (owner) =>
-        Bool.match(owner !== (options[cacheOwner] ?? options.schema?.ast), {
-          onTrue: () => Effect.die(contractMismatch(name)),
-          onFalse: () => fitting(name, peekEntry(name).schema, data),
-        }),
-    })
+  const checked = (name: string, options: ReadOptions, data: unknown): Effect.Effect<void> => {
+    const entry = peekEntry(name)
+    if (entry.owner === undefined) return Effect.void
+    if (entry.owner !== (options[cacheOwner] ?? options.schema?.ast)) return Effect.die(contractMismatch(name))
+    return fitting(name, entry.schema, data)
+  }
 
   /**
    * The first of these that applies. None says to load again.
@@ -67,10 +64,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     // Only the winning attempt owns these transitive observations. A newer
     // write that won the race keeps its own dependency graph.
     const committed = (held: Held): Option.Option<Landed> =>
-      Option.match(Option.filter(Option.fromUndefinedOr(observed), Arr.isReadonlyArrayNonEmpty), {
-        onNone: () => kept(held),
-        onSome: (inputs) => Option.some({ ...answering(name, held), inputs }),
-      })
+      observed?.length ? Option.some({ ...answering(name, held), inputs: observed }) : kept(held)
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
 
@@ -117,7 +111,11 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const validatedBy = options.force ? (yield* policyFor(name))?.validation : undefined
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))
     const obsolete = outdatedReads || elsewhere.madeOld || touchedSince(current, [...expiryNames(name, tags)], from)
-    if (Option.isSome(latest)) return kept(latest.value)
+    if (Option.isSome(latest)) {
+      const held = latest.value
+      if ((yield* entries.validBase(name, held)) && held.usableUntil > now()) return kept(held)
+      return yield* conflict
+    }
     if (obsolete) return yield* conflict
     const accepted = admission({ said, retries }, options.staleMillis, false)
     if (Option.isNone(accepted)) return Option.none()

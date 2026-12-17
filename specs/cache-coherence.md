@@ -184,7 +184,25 @@ fiber-local journal shares observations with nested checks. It is discarded
 after the operation. No writer registry or cross-tab notification is required.
 
 Each partition starts with the length of its identity. Values, revisions and
-epochs have distinct prefixes. A revocation removes the payload and retains
+epochs and dependency evidence have distinct prefixes. Each committed value
+records its revision, direct inputs, tags and expiry stamps independently of
+its encoded payload. These observations remain available after the seven-day
+payload limit and for values without a persistence schema. They contain no
+response body. Validation follows each observed revision transitively. Missing,
+malformed or mismatched evidence for a nonempty revision prevents reuse.
+A local value that wins during a load must pass the same check at landing.
+
+An absent revision or marker starts at the empty token. A failed or malformed
+observation cannot establish that starting state. The load spends its existing
+retry budget and cannot publish on the strength of an uncertain observation.
+
+An expiry or replacement compares the affected keys and advances the partition
+marker in the same transaction. Custom adapters must apply `batch.advance`
+using `Cache.nextMarker` on the latest value inside that transaction. Competing
+writers on unrelated keys can both succeed. A loader uses this marker to
+detect invalidations of tags it discovered only after starting.
+
+A revocation removes the payload and retains
 the new revision. When a session follows its own dependency graph, it can
 retire the shared record only if it still owns the observed revision.
 A replacement may have different dependencies. An explicit expiry of the
@@ -201,8 +219,13 @@ A conflict never replays an update callback. Unconditional set and expiry
 may retry preparation up to three times. A storage failure is logged and
 skips publication. A loaded value can still serve its caller once without
 replaying the loader. Existing Store operations retain their return types,
-so adopt and revoke report false on either rejection. Adapters can distinguish
-conflicts from failures through the success and error channels of commit.
+so adopt and revoke report false on either rejection. Use `store.mutations`
+to check the outcome of set, update and expire. Set and update return a boolean.
+An unavailable update base also returns false. Expiry returns `Some(keys)` for
+an accepted batch, including an empty match, and `None` for rejection.
+Atomic publication failures reach the Effect error channel. Text stores can
+only acknowledge a local change. The original convenience methods discard
+these acknowledgements.
 
 The four text-store counterexamples remain executable controls in
 `cache-interleavings.test.ts`. `atomic-storage.test.ts` gates the first

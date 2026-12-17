@@ -1,7 +1,7 @@
 import { Effect, HashMap, Layer, Option, Schema } from "effect"
 import { CacheStorageError } from "../../core/cache/CacheStorage"
 import { DataKey } from "../../core/Ids"
-import { AtomicStorage } from "./Atomic"
+import { AtomicStorage, nextMarker } from "./Atomic"
 
 const store = "entries"
 const text = /*#__PURE__*/ Schema.decodeUnknownOption(Schema.String)
@@ -88,15 +88,16 @@ const backend = (db: IDBDatabase): AtomicStorage["Service"] => {
 
   return AtomicStorage.of({
     read: (key) => transaction("readonly", key, (entries, complete, abort) => read(entries, key, complete, abort)),
-    commit: ({ checks, writes }) => {
-      const mode = HashMap.size(writes) ? "readwrite" : "readonly"
-      const key = HashMap.keys(writes).next().value ?? HashMap.keys(checks).next().value
+    commit: ({ checks, writes, advance }) => {
+      const mode = advance !== undefined || HashMap.size(writes) ? "readwrite" : "readonly"
+      const key = advance ?? HashMap.keys(writes).next().value ?? HashMap.keys(checks).next().value
       if (key === undefined) return Effect.succeed(true)
       return transaction(mode, key, (entries, complete, abort) => {
         // Queue writes in the last success callback while this transaction
         // is still active. Only oncomplete acknowledges the whole batch.
-        const apply = () => {
+        const publish = (marker?: string) => {
           try {
+            if (advance !== undefined) entries.put(nextMarker(marker), advance)
             for (const [key, value] of writes) {
               if (value === undefined) entries.delete(key)
               else entries.put(value, key)
@@ -106,6 +107,7 @@ const backend = (db: IDBDatabase): AtomicStorage["Service"] => {
             abort(cause)
           }
         }
+        const apply = () => (advance === undefined ? publish() : read(entries, advance, publish, abort))
         let remaining = HashMap.size(checks)
         if (!remaining) return apply()
         let matches = true

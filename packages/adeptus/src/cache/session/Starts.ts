@@ -10,13 +10,13 @@ import { SessionEntries } from "./Entries"
 /** Storage observations taken before the loader starts, indexed by its local tick. */
 interface Start {
   readonly version: string
-  readonly token: string
+  readonly token: string | undefined
   readonly epochs: Readonly<Record<string, string>>
   /** Whether its key is still being loaded: once not, nobody lands it any more. */
   readonly producing: () => boolean
 }
 
-type Storage = Pick<Durable.Storage, "isCurrent" | "version" | "expiries" | "epochsOf" | "ownEpoch">
+type Storage = Pick<Durable.Storage, "isCurrent" | "observe" | "ownEpoch">
 
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { markLoad, peekEntry } = yield* SessionEntries
@@ -27,14 +27,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const begin = (name: string, producing: () => boolean) =>
     Effect.gen(function* () {
       const tick = yield* markLoad(name)
-      const version = yield* durable.version(name)
-      const token = yield* durable.expiries
-      const epochs = yield* durable.epochsOf(expiryNames(name, peekEntry(name).tags))
+      const seen = yield* durable.observe(name, expiryNames(name, peekEntry(name).tags), true)
       yield* Ref.update(starts, (all) =>
         HashMap.set(
           HashMap.filter(all, (start) => start.producing()),
           tick,
-          { version, token, epochs, producing },
+          { version: seen?.version ?? "", token: seen?.token, epochs: seen?.epochs ?? {}, producing },
         ),
       )
       return tick
@@ -45,19 +43,16 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
    * now, and whether an expiry another writer started since the load landing at `tick`
    * began made one of them old: then its answer may not have that change.
    *
-   * The token moves before an expiry writes its epochs and after: read after the epochs,
-   * unchanged since the load began, no expiry started since, and every epoch read is of
-   * one that started before the load did, whose change the load saw. Moved, a name the
-   * load began knowing is old if its epoch moved, and one it did not know if it was ever
-   * expired at all, unless this session's own expiry alone moved it: that one is told by
-   * `touched` (an explicit expiry) or by the versions the load read (one that followed
-   * a write), as before. A load this session did not see begin is not made old here.
+   * Atomic storage advances the marker with the epochs. Text stores bracket
+   * the writes with two advances. Read it before the initial stamps and after
+   * the final stamps to catch expiry of tags discovered by the loader.
+   * If it moved, compare only relevant names, including newly discovered tags.
    */
   const landing = (name: string, tags: Iterable<string>, tick: number, reads: ReadonlyMap<string, string>) =>
     Effect.gen(function* () {
       const names = expiryNames(name, tags)
-      const epochs: Readonly<Record<string, string>> = yield* durable.epochsOf(names)
-      const token = yield* durable.expiries
+      const seen = yield* durable.observe(name, names, false)
+      const epochs: Readonly<Record<string, string>> = seen?.epochs ?? {}
       const start = HashMap.get(yield* Ref.get(starts), tick)
       yield* Ref.update(starts, HashMap.remove(tick))
       const version = Option.getOrUndefined(start)?.version
@@ -66,10 +61,11 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         epochs,
         ifCurrent: durable.isCurrent(name, { version, epochs }, tags, reads),
       }
+      if (!seen || (Option.isSome(start) && start.value.token === undefined)) return { ...evidence, madeOld: true }
       if (Option.isNone(start)) return { ...evidence, madeOld: false }
       // Adoption and revocation can change the key without expiring any tag.
-      if (start.value.version !== (yield* durable.version(name))) return { ...evidence, madeOld: true }
-      if (start.value.token === token) return { ...evidence, madeOld: false }
+      if (start.value.version !== seen.version) return { ...evidence, madeOld: true }
+      if (start.value.token === seen.token) return { ...evidence, madeOld: false }
       const before = start.value.epochs
       const madeOld = yield* Effect.findFirst(names, (key) => {
         const was = Option.getOrElse(Record.get(before, key), () => "")

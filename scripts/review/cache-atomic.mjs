@@ -5,7 +5,7 @@ import { chromium, webkit } from "playwright"
 import { createServer } from "vite"
 
 const client = `
-import { Effect, HashMap, Layer, Schema } from "effect"
+import { Effect, HashMap, Layer, Option, Schema } from "effect"
 import * as Cache from "@adeptus/core/cache"
 import { Store } from "@adeptus/core/advanced"
 
@@ -21,6 +21,12 @@ export const run = ({ name, operation, delayed, conditional }) => Effect.runProm
     })
     const ports = yield* Layer.build(Store.ports(Cache.atomic(storage)))
     const cache = yield* Effect.provide(Store.fromPorts, ports)
+    if (operation === "expire") {
+      const marker = Store.DataKey.make("0::expiries")
+      const previous = yield* db.read(marker)
+      const result = yield* cache.mutations.expire([name])
+      return Option.isSome(result) && (yield* db.read(marker)) === Cache.nextMarker(previous)
+    }
     if (operation === "version") return yield* cache.version(name)
     if (operation === "read") {
       const result = yield* cache.read(Store.DataKey.make(name), {
@@ -157,6 +163,16 @@ const check = async (engine) => {
 
     const page = await context.newPage()
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/atomic-test`)
+    for (const name of ["catalog", "unrelated"]) {
+      assert.equal(
+        await page.evaluate(
+          async (name) => (await import("/atomic-client.js")).run({ name, operation: "expire" }),
+          name,
+        ),
+        true,
+      )
+    }
+    console.log(engine.name(), "expiry marker passed")
     const rollback = await page.evaluate(async () => {
       const { run } = await import("/atomic-client.js")
       const name = "abort-second-put"

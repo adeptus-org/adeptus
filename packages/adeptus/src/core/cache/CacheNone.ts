@@ -58,6 +58,11 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
     dependentsOf: (names) => Effect.sync(() => current().dependentsOf(names)),
     adopt: (...args) => Effect.suspend(() => current().adopt(...args)),
     revoke: (...args) => Effect.suspend(() => current().revoke(...args)),
+    mutations: {
+      set: () => Effect.succeed(false),
+      update: () => Effect.succeed(false),
+      expire: (names) => Effect.asSome(expire(names)),
+    },
     set: () => Effect.void,
     update: () => Effect.void,
     invalidate: (key) => Effect.asVoid(expire([key])),

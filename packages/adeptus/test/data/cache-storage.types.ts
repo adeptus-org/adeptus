@@ -54,3 +54,18 @@ export const browser: Layer.Layer<Cache.Cache, Cache.CacheStorageError, Loads> =
 export const unsupported = Cache.atomic(Cache.memoryStorage)
 
 export const deliveryOnly: Same<CacheSession["deliveryOnly"], true | undefined> = true
+
+export const marker: Same<Cache.AtomicBatch["advance"], Store.DataKey | undefined> = true
+export const expiryResult: Same<
+  ReturnType<Store.StoreShape["mutations"]["expire"]>,
+  Effect.Effect<Option.Option<ReadonlyArray<string>>, Cache.CacheStorageError>
+> = true
+export const checked = (store: Store.StoreShape) => {
+  const key = Store.key("lesson", Schema.String)
+  // @ts-expect-error Checked updates preserve the key's schema.
+  store.mutations.update(key, () => 123)
+  // @ts-expect-error Checked writes require a string for this key.
+  store.mutations.set(key, 123)
+  return store.mutations.update(key, (value) => value.toUpperCase())
+}
+export const result: Same<ReturnType<typeof checked>, Effect.Effect<boolean, Cache.CacheStorageError>> = true

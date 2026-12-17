@@ -49,7 +49,7 @@ interface Services {
 /** One session's cache: what a read goes through, what the app does to it, and what
  * a test may inspect of it (`dependencies`). */
 export type Generation = CacheSession &
-  Omit<CacheShape, "current" | "rotate" | "changes" | "expirations" | "retainWhile"> & {
+  Omit<CacheShape, "current" | "rotate" | "set" | "update" | "expire" | "changes" | "expirations" | "retainWhile"> & {
     readonly dependencies: (key: string) => Effect.Effect<ReadonlyArray<string>>
     readonly dependOn: (key: string, reads: ReadonlyMap<string, string>) => Effect.Effect<void>
   }
@@ -135,11 +135,9 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     },
     adopt: mutations.adopt,
     revoke: mutations.revoke,
-    set: mutations.set,
-    update: mutations.update,
+    mutations: { set: mutations.set, update: mutations.update, expire: publication.expire },
     invalidate: mutations.invalidate,
     version: durable.version,
-    expire: publication.expire,
     dependencies: (name) => Effect.map(Ref.get(state), (s) => [...readsOf(s, name).keys()]),
     inspect: Effect.map(Ref.get(state), (s): ReadonlyArray<CacheEntrySnapshot> => {
       const at = now()

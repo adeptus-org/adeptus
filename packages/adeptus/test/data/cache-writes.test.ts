@@ -49,7 +49,7 @@ const recording = (asked: Array<Asked>): Storage => {
       }),
     advanceEpochs: () => Effect.succeed({}),
     ownEpoch: () => Effect.succeed(false),
-    expiries: Effect.succeed(""),
+    observe: () => Effect.succeed({ version: "", token: "", epochs: {} }),
     save: (name, value) =>
       Effect.sync(() => {
         asked.push(["save", name, value.value])

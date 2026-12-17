@@ -175,7 +175,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
               replace && !retention.forgetsStored
                 ? { ...observed, ...(yield* durable.advanceEpochs([name])) }
                 : observed
-            yield* durable.setVersion(name, revision.token)
+            yield* durable.setVersion(name, revision.token, { epochs: stamps, tags: [...tags], reads: [...reads] })
             const [result, update] = yield* change.persist(revision, stamps)
             yield* publish(name, revision.token, replace, (s) =>
               touching(withEntry(withReads(s, name, reads, families), name, update), [name]),
@@ -195,16 +195,16 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
 
   const expireBatch = (names: ReadonlyArray<string>, cause: Cause) =>
     Effect.uninterruptibleMask((restore) => {
-      const prepare = expireLocked(names, cause)
+      const prepare = Effect.map(expireLocked(names, cause), Effect.asSome)
       return Effect.flatten(
-        durable.transact(durable.atomic ? restore(prepare) : prepare, () => Effect.succeed([]), true, isOpen),
-      ).pipe(Effect.orElseSucceed(() => []))
+        durable.transact(durable.atomic ? restore(prepare) : prepare, () => Effect.succeedNone, true, isOpen),
+      )
     })
   const expire = (names: ReadonlyArray<string>) => batch(expireBatch(names, "explicit"))
   const dependOn = (name: string, reads: ReadonlyMap<string, string>) =>
     batch(
       Effect.gen(function* () {
-        if (!(yield* readsCurrent(reads))) return yield* Effect.asVoid(expireBatch([name], "dependency"))
+        if (!(yield* readsCurrent(reads))) return yield* Effect.ignore(expireBatch([name], "dependency"))
         yield* Ref.update(state, (s) => withReads(s, name, reads))
       }),
     )

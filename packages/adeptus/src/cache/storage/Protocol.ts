@@ -1,3 +1,4 @@
+import type { DataKey } from "../../core/Ids"
 import type { Effect } from "effect"
 import type { CacheStorageError, CacheStorageShape } from "../../core/cache/CacheStorage"
 
@@ -11,6 +12,7 @@ export interface Transactions {
     retry?: boolean,
     isOpen?: () => boolean,
   ) => Effect.Effect<A, CacheStorageError>
+  readonly advance: (key: DataKey) => Effect.Effect<void>
   readonly afterCommit: (change: Effect.Effect<void>) => Effect.Effect<void>
 }
 

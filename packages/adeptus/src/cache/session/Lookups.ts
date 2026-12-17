@@ -46,6 +46,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             !touchedSince(s, [name, ...tags], asked) &&
             (!winner || now() < saved.freshUntil) &&
             now() < saved.usableUntil
+          if (!free) return [Option.none<Held>(), s] as const
           const held = heldOf(
             saved.value,
             winner ? saved.freshUntil : 0,
@@ -53,16 +54,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             saved.version ?? "",
             saved.epochs ?? {},
           )
-          return Bool.match(free, {
-            onFalse: () => [Option.none<Held>(), s] as const,
-            onTrue: () =>
-              [
-                Option.some(held),
-                withEntry(withReads(s, name, new Map(saved.reads)), name, (entry) =>
-                  holding({ ...entry, tags, schema: Option.some(schema), storesValue: true }, held),
-                ),
-              ] as const,
-          })
+          return [
+            Option.some(held),
+            withEntry(withReads(s, name, new Map(saved.reads)), name, (entry) =>
+              holding({ ...entry, tags, schema: Option.some(schema), storesValue: true }, held),
+            ),
+          ] as const
         })
         if (Option.isNone(installed) || (yield* isCurrent(name, saved, tags, saved.reads ?? []))) return installed
         // Another writer over the same storage takes none of this session's locks: an
@@ -96,23 +93,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const asked = (yield* Ref.get(state)).clock
       const stored = yield* fromStore(name, schema, options.tags)
       const touched = touchedSince(yield* Ref.get(state), [name], asked)
-      const usable = Option.filter(stored, (saved) => now() < saved.usableUntil)
-      return yield* Bool.match(touched, {
-        // Touched while the storage answered: read again, from memory.
-        onTrue: () => Effect.succeed(Lookup.Again({ options })),
-        onFalse: () =>
-          Option.match(usable, {
-            onNone: () => Effect.succeed(Lookup.Network()),
-            onSome: (saved) =>
-              Effect.map(
-                serially(name)(installLocked(name, options, schema, saved, asked)),
-                Option.match({
-                  onNone: () => Lookup.Again({ options }),
-                  onSome: (held) => Lookup.Answered({ read: { ...answering(name, held), source: "stored" } }),
-                }),
-              ),
-          }),
-      })
+      // A local write during the storage read takes precedence.
+      if (touched) return Lookup.Again({ options })
+      if (Option.isNone(stored) || now() >= stored.value.usableUntil) return Lookup.Network()
+      const installed = yield* serially(name)(installLocked(name, options, schema, stored.value, asked))
+      if (Option.isNone(installed)) return Lookup.Again({ options })
+      return Lookup.Answered({ read: { ...answering(name, installed.value), source: "stored" } })
     })
 
   /** A read that memory does not answer: the storage is asked only for a key that is

@@ -218,12 +218,16 @@ export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValue
   })
 
 export { indexedDB } from "./storage/IndexedDB"
-export { AtomicStorage, atomicMemory, type AtomicBatch } from "./storage/Atomic"
+export { AtomicStorage, atomicMemory, nextMarker, type AtomicBatch } from "./storage/Atomic"
 
 /**
  * Reuse eligible answers across sessions with atomic conditional publication.
  * A rejected batch never updates the session or its subscribers. The backend
- * reports storage errors separately from conflicts. The cache logs failures.
+ * reports storage errors separately from conflicts. Use store.mutations.set
+ * or store.mutations.update for a boolean acknowledgement. An accepted
+ * store.mutations.expire returns Some of the matching local keys. A rejected
+ * batch returns None. Publication errors use the Effect error channel.
+ * Custom adapters must apply AtomicBatch.advance with nextMarker inside commit.
  *
  * @example
  * ```ts

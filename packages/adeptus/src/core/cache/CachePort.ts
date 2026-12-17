@@ -5,6 +5,7 @@
  * `Cache` adds the default layer. */
 import { Context } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
+import type { CacheStorageError } from "./CacheStorage"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
 import type { Lookup, VersionedRead } from "./CacheLookup"
@@ -116,6 +117,19 @@ export interface CacheReads {
  * @category Cache
  */
 export interface CacheWrites {
+  /** Checked forms of the same mutations. Set and update report acceptance.
+   * Expiry returns Some(matches) even when the accepted batch matched no local
+   * entries. None indicates rejection. Atomic backend failures use the error
+   * channel. Text stores acknowledge local changes only.
+   * @since 0.4.0
+   */
+  readonly mutations: {
+    readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<boolean, CacheStorageError>
+    readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<boolean, CacheStorageError>
+    readonly expire: (
+      names: ReadonlyArray<string>,
+    ) => Effect.Effect<Option.Option<ReadonlyArray<string>>, CacheStorageError>
+  }
   readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
   readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
   readonly invalidate: (key: string) => Effect.Effect<void>
