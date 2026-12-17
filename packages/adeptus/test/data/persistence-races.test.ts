@@ -177,12 +177,12 @@ it.effect("a tag another cache expired while a read checks what memory holds mak
       const paused = yield* Deferred.make<void>()
       const resume = yield* Deferred.make<void>()
       let armed = false
-      // Once armed, the holder's next look at the storage's expiries waits until the test lets it.
+      // Once armed, the holder's next read of the catalog epoch waits until the test lets it.
       const slow = KeyValueStore.KeyValueStore.of({
         ...kv,
         get: (name) =>
           Effect.gen(function* () {
-            if (armed && name === "adeptus:expiries") {
+            if (armed && name === "adeptus:expiry:catalog") {
               armed = false
               yield* Deferred.succeed(paused, undefined)
               yield* Deferred.await(resume)

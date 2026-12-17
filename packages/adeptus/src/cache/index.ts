@@ -11,7 +11,10 @@
  *   storage or in the storage every tab of the origin shares.
  * - `over(storage)` keeps them in any `CacheStorage`, the port a storage adapter
  *   implements: text by key, and the keys another writer changed. `storage(layer)`
- *   does so over any Effect `KeyValueStore`.
+ *   does so over any Effect `KeyValueStore`. These text adapters provide best-effort
+ *   coordination across writers.
+ * - `atomic(indexedDB(name))` checks revisions and publishes all changes in a
+ *   single transaction across tabs. Use a database dedicated to this cache.
  *
  * Versions, locks, read contracts, expiry and what a read may reuse are the
  * framework's, the same over every storage. The web platform selects its default
@@ -27,6 +30,7 @@ import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
 import { IDLE_MILLIS } from "./session/Collection"
 import type { Retention } from "./session/Inputs"
+import * as Atomic from "./storage/Atomic"
 import * as KeyValue from "./storage/KeyValue"
 import * as InMemory from "./storage/Memory"
 
@@ -212,3 +216,25 @@ export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValue
     )
     return Store.over(cache, loads)
   })
+
+export { indexedDB } from "./storage/IndexedDB"
+export { AtomicStorage, atomicMemory, type AtomicBatch } from "./storage/Atomic"
+
+/**
+ * Reuse eligible answers across sessions with atomic conditional publication.
+ * A rejected batch never updates the session or its subscribers. The backend
+ * reports storage errors separately from conflicts. The cache logs failures.
+ *
+ * @example
+ * ```ts
+ * import * as Cache from "@adeptus/core/cache"
+ *
+ * export const shared = Cache.atomic(Cache.indexedDB("my-app-cache"))
+ * ```
+ *
+ * @since 0.4.0
+ * @category Cache
+ */
+export const atomic = <E, R>(
+  storage: Layer.Layer<Atomic.AtomicStorage, E, R>,
+): Layer.Layer<Cache, E, R | Loads.Loads> => over(Atomic.adapter.pipe(Layer.provide(storage)))

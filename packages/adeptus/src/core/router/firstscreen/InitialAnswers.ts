@@ -96,7 +96,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
         onNone: () => {
           const result = Deferred.makeUnsafe<Option.Option<unknown>>()
           decisions.set(key, { query, kind, result })
-          const current = () => decisions.get(key)?.result === result
+          const session = store.ports.cache.current()
+          const current = () => decisions.get(key)?.result === result && session === store.ports.cache.current()
           return Effect.onExit(decision(current), (exit) => Deferred.done(result, exit))
         },
       })

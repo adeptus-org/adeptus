@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 import type { Option, Scope, Stream } from "effect"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
+import type { CacheSession } from "../../src/core/cache/CachePort"
 import type { Loads } from "../../src/core/loads/Loads"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
@@ -38,3 +39,18 @@ export const overNeedsItsStorage: Same<Layer.Services<typeof over>, Database | L
 // shape of it to implement.
 // @ts-expect-error `CacheShape` is not part of `@adeptus/core/cache` any more.
 export type NoShape = Cache.CacheShape
+
+export const conditional: Same<
+  Cache.AtomicStorage["Service"]["commit"],
+  (batch: Cache.AtomicBatch) => Effect.Effect<boolean, Cache.CacheStorageError>
+> = true
+const transactional: Layer.Layer<Cache.AtomicStorage, StorageDown, Database> = Layer.effect(
+  Cache.AtomicStorage,
+  Effect.flatMap(Database, () => Effect.fail(new StorageDown())),
+)
+export const shared: Layer.Layer<Cache.Cache, StorageDown, Database | Loads> = Cache.atomic(transactional)
+export const browser: Layer.Layer<Cache.Cache, Cache.CacheStorageError, Loads> = Cache.atomic(Cache.indexedDB("cache"))
+// @ts-expect-error A text storage has no atomic commit.
+export const unsupported = Cache.atomic(Cache.memoryStorage)
+
+export const deliveryOnly: Same<CacheSession["deliveryOnly"], true | undefined> = true

@@ -14,12 +14,13 @@ const persisted = <A>(
 const readOptions = { force: false, staleMillis: 60_000 }
 const key = Store.key("shared", Schema.String)
 
-it.live("coalesces two overlapping forced revalidations of the same key", () =>
+it.effect("coalesces two overlapping forced revalidations of the same key", () =>
   persisted(
     Effect.gen(function* () {
       const cache = yield* Caches.make
       const started = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
+      const joined = yield* Deferred.make<void>()
       let loads = 0
       const load = Effect.gen(function* () {
         loads++
@@ -27,11 +28,16 @@ it.live("coalesces two overlapping forced revalidations of the same key", () =>
         yield* Deferred.await(release)
         return loads
       })
-      const revalidate = cache.read(key.name, { ...readOptions, force: true, load })
+      const revalidate = cache.read(key.name, {
+        ...readOptions,
+        force: true,
+        load,
+        onJoin: () => Effect.asVoid(Deferred.succeed(joined, undefined)),
+      })
       const first = yield* Effect.forkChild(revalidate)
       yield* Deferred.await(started)
       const second = yield* Effect.forkChild(revalidate)
-      yield* Effect.sleep("10 millis")
+      yield* Deferred.await(joined)
       yield* Deferred.succeed(release, undefined)
       yield* Fiber.join(first)
       yield* Fiber.join(second)

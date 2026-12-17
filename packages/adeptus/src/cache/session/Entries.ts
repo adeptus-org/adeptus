@@ -1,6 +1,5 @@
 import { Boolean as Bool, Context, Effect, HashMap, Layer, Option, PubSub, Ref, Scope } from "effect"
 import * as KeyedLock from "../../core/loads/KeyedLock"
-import * as CommitLock from "./CommitLock"
 import { retainedInputs, visibleReads } from "./Dependencies"
 import { readHeld } from "./Held"
 import { SessionStorage } from "./Durable"
@@ -14,7 +13,7 @@ import type { Entry, Held, State } from "./State"
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const deps = yield* SessionInputs
   // What the storage says of a key's version: all these entries ask of it.
-  const { version } = yield* SessionStorage
+  const { version, isCurrent } = yield* SessionStorage
   const scope = yield* Scope.Scope
   const state = yield* Ref.make<State>({
     clock: 0,
@@ -56,23 +55,20 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     })
 
   const locks = yield* KeyedLock.make
-  // Different keys can commit together. Tag expiry takes exclusive access to the
-  // commit phase so that even a new entry cannot slip into a batch midway.
-  // A simple commit shares the commit phase. Checking dependencies or expiring holds
-  // it alone, and goes before the commits that come after it asked.
-  const commits = yield* CommitLock.make
-  const exclusively = commits.exclusive
-  const serially =
-    (name: string, derived = false) =>
-    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      locks.withLock(name)(
-        Bool.match(derived, { onTrue: () => commits.exclusive(effect), onFalse: () => commits.shared(effect) }),
-      )
-
   /** Memory, synchronously: for `peek` and `knows`, which are no Effects. */
   const peekEntry = (name: string): Entry => entryOf(Ref.getUnsafe(state), name)
   /** Memory, as an Effect: what everything else reads. */
   const entryNow = (name: string): Effect.Effect<Entry> => Effect.map(Ref.get(state), (s) => entryOf(s, name))
+  /** A suspended validation is only evidence about the exact value it read. */
+  const validBase = Effect.fnUntraced(function* (name: string, held: Held) {
+    const before = yield* Ref.get(state)
+    const entry = entryOf(before, name)
+    if (Option.getOrUndefined(entry.held) !== held) return false
+    return (
+      (yield* isCurrent(name, held, entry.tags, readsOf(before, name))) &&
+      Option.getOrUndefined(peekEntry(name).held) === held
+    )
+  })
   /** Whether each read is still at the version it saw. */
   const readsCurrent = (reads: Iterable<readonly [string, string]>) =>
     Effect.map(
@@ -105,10 +101,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     answering,
     reading,
     locks,
-    exclusively,
-    serially,
+    serially: locks.withLock,
     peekEntry,
     entryNow,
+    validBase,
     readsCurrent,
     markLoad,
     isOpen,

@@ -9,6 +9,8 @@ import type { Storage } from "../../src/cache/session/Durable"
 import * as Entries from "../../src/cache/session/Entries"
 import { SessionInputs } from "../../src/cache/session/Inputs"
 import { entryOf } from "../../src/cache/session/State"
+import * as Publication from "../../src/cache/session/Publication"
+import * as Starts from "../../src/cache/session/Starts"
 import * as Writes from "../../src/cache/session/Writes"
 
 type Asked = readonly [string, ...ReadonlyArray<unknown>]
@@ -18,6 +20,10 @@ const recording = (asked: Array<Asked>): Storage => {
   const versions = new Map<string, string>()
   const version = (name: string) => Effect.sync(() => versions.get(name) ?? "")
   return {
+    transact: (prepare) => prepare,
+    afterCommit: (change) => change,
+    atomic: false,
+    storedReadsCurrent: () => Effect.succeed(true),
     version,
     nextVersion: (name) =>
       Effect.map(version(name), (previous) => ({ previous, token: `${(Number.parseInt(previous, 10) || 0) + 1}.t` })),
@@ -31,8 +37,7 @@ const recording = (asked: Array<Asked>): Storage => {
         Option.match(expected, { onNone: () => true, onSome: (v) => v === current }),
       ),
     epochsOf: () => Effect.succeed({}),
-    currentEpochs: () => Effect.succeed(true),
-    storedReadsCurrent: () => Effect.succeed(true),
+    isCurrent: () => Effect.succeed(true),
     fromStore: () => Effect.succeedNone,
     unstore: (name) =>
       Effect.sync(() => {
@@ -56,6 +61,8 @@ const recording = (asked: Array<Asked>): Storage => {
 /** `Writes` over real entries, its storage the recording one, its changes told on `changed`. */
 const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
   Writes.layer.pipe(
+    Layer.provide(Publication.layer),
+    Layer.provide(Starts.layer),
     Layer.provideMerge(Entries.layer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -77,11 +84,11 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
     ),
   )
 
-const written = <A>(
+const written = <A, E>(
   body: (
     asked: Array<Asked>,
     told: Array<string>,
-  ) => Effect.Effect<A, never, Writes.SessionWrites | Entries.SessionEntries>,
+  ) => Effect.Effect<A, E, Writes.SessionWrites | Entries.SessionEntries>,
 ) => {
   const asked: Array<Asked> = []
   const told: Array<string> = []
@@ -104,7 +111,7 @@ it.effect("writes a key to memory only, when nothing asked to store its value", 
         return { held, entry: entryOf(yield* Ref.get(state), "a") }
       }),
     )
-    expect(result.held.data).toBe(1)
+    expect(Option.map(result.held, (held) => held.data)).toEqual(Option.some(1))
     expect(Option.map(result.entry.held, (held) => held.data)).toEqual(Option.some(1))
     // A new version, and nothing saved: the entry has no schema to store it with.
     expect(asked).toEqual([["setVersion", "a", "1.t"]])
@@ -138,7 +145,7 @@ it.effect("marks a no-store answer: a new version, nothing held, nothing stored"
         const { write, revoked } = yield* Writes.SessionWrites
         const { state } = yield* Entries.SessionEntries
         yield* write("k", "old", 10_000, 20_000)
-        const revision = yield* revoked("k")
+        const revision = Option.getOrThrow(yield* revoked("k"))
         return { revision, entry: entryOf(yield* Ref.get(state), "k") }
       }),
     )

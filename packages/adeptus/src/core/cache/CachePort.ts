@@ -47,6 +47,10 @@ export interface Landing {
  * @category Cache
  */
 export interface CacheSession {
+  /** A non-retaining session can deliver a shipment once without storing it.
+   * @since 0.4.0
+   */
+  readonly deliveryOnly?: true
   /** Synchronous local admission check after a reader suspended preparing its view.
    * @since 0.3.0
    */

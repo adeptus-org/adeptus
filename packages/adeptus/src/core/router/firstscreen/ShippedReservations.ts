@@ -42,14 +42,16 @@ export interface Reservations {
 /** Index only pending keys. Reader effects capture their reservation before
  * the screen starts any jobs. A later navigation cannot look up a spent answer. */
 export const make = (
-  store: Pick<StoreShape, "version" | "expire" | "snapshot">,
+  store: Pick<StoreShape, "version" | "expire" | "snapshot" | "ports">,
   take: Late.Take,
   onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void>,
 ): Reservations => {
   const reserved = new Map<DataKey, Late.Reservation>()
   const reserve = Effect.fnUntraced(function* (key: DataKey, query: string, mine: Effect.Effect<boolean>) {
-    const current = (): boolean => reserved.get(key) === reservation
-    const release = () => current() && reserved.delete(key)
+    // Two partitions can have the same revision, including the empty one.
+    const session = store.ports.cache.current()
+    const current = (): boolean => reserved.get(key) === reservation && session === store.ports.cache.current()
+    const release = () => reserved.get(key) === reservation && reserved.delete(key)
     const reservation = yield* Late.make({ key, query, store, mine, current, release, take, onSettled })
     reserved.set(key, reservation)
   })

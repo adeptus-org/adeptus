@@ -2,7 +2,7 @@ import { Boolean as Bool, Context, Effect, Layer, Option, Record, Schema, Stream
 import type { Clock, Random, Scope } from "effect"
 import { CountedVersion, VersionToken } from "../../core/cache/CacheContract"
 import type { Codec } from "../../core/cache/CacheContract"
-import type { CacheStorageShape } from "../../core/cache/CacheStorage"
+import { transactions, type Storage as Backend, type Transactions } from "../storage/Protocol"
 import { DataKey } from "../../core/Ids"
 import { expiryNames } from "../../core/cache/Coherence"
 
@@ -42,11 +42,14 @@ const finite = (n: number) =>
 
 /** Where a session's names live in the storage: its own partition, the version and the
  * expiry of each name apart from its value. */
-const keysOf = (identity: string) => {
-  const partition = Bool.match(identity === "", { onTrue: () => "adeptus", onFalse: () => `adeptus.${identity}` })
+const keysOf = (identity: string, atomic: boolean) => {
+  const partition = atomic
+    ? `${identity.length}:${identity}`
+    : Bool.match(identity === "", { onTrue: () => "adeptus", onFalse: () => `adeptus.${identity}` })
+  const values = atomic ? `${partition}:value:` : `${partition}:`
   const versions = `${partition}:version:`
   return {
-    value: (name: string) => DataKey.make(`${partition}:${name}`),
+    value: (name: string) => DataKey.make(`${values}${name}`),
     version: (name: string) => DataKey.make(`${versions}${name}`),
     expiry: (name: string) => DataKey.make(`${partition}:expiry:${name}`),
     /** What changes with every expiry, of any name, by any writer. */
@@ -59,8 +62,11 @@ const keysOf = (identity: string) => {
 }
 
 /** The storage, revisions and expiry epochs of one Store session. */
-export const open = (identity: string, storage: CacheStorageShape, clock: Clock.Clock, random: Random.Random) => {
-  const keys = keysOf(identity)
+export const open = (identity: string, storage: Backend, clock: Clock.Clock, random: Random.Random) => {
+  const atomic = storage[transactions]
+  const transact: Transactions["run"] = atomic?.run ?? ((prepare) => prepare)
+  const afterCommit: Transactions["afterCommit"] = atomic?.afterCommit ?? ((change) => change)
+  const keys = keysOf(identity, !!atomic)
   // The storage may refuse a write (its quota, a private window): memory still holds
   // the value, so the cache goes on, and the log says what was not kept.
   const unkept = (message: string) => Effect.ignore({ log: "Warn", message })
@@ -157,7 +163,24 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     return true
   })
 
-  const fromStore = Effect.fnUntraced(function* (
+  /** A value in memory and its stored copy depend on the same observations. */
+  const validate = Effect.fnUntraced(function* (
+    name: string,
+    value: Pick<Timed, "version" | "epochs">,
+    tags: Iterable<string>,
+    reads: Iterable<readonly [string, string]>,
+  ) {
+    return (
+      (yield* versionIs(name, Option.fromUndefinedOr(value.version))) &&
+      (yield* currentEpochs(name, tags, value.epochs ?? {})) &&
+      (yield* storedReadsCurrent(reads))
+    )
+  })
+
+  const isCurrent = (...args: Parameters<typeof validate>) =>
+    transact(validate(...args), () => false).pipe(Effect.orElseSucceed(() => false))
+
+  const restore = Effect.fnUntraced(function* (
     name: string,
     schema: Codec,
     tagsOf?: (value: unknown) => ReadonlyArray<string>,
@@ -165,12 +188,12 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     const found = yield* load(name, schema)
     if (Option.isNone(found)) return found
     const saved = found.value
-    const current =
-      (yield* currentEpochs(name, saved.tags ?? tagsOf?.(saved.value) ?? [], saved.epochs ?? {})) &&
-      (yield* versionIs(name, Option.fromUndefinedOr(saved.version))) &&
-      (yield* storedReadsCurrent(saved.reads ?? []))
+    const current = yield* validate(name, saved, saved.tags ?? tagsOf?.(saved.value) ?? [], saved.reads ?? [])
     return current ? found : Option.none()
   })
+
+  const fromStore = (...args: Parameters<typeof restore>) =>
+    transact(restore(...args), Option.none<Timed>).pipe(Effect.orElseSucceed(Option.none<Timed>))
 
   const unstore = (name: string) =>
     storage.remove(keys.value(name)).pipe(unkept("A key could not be removed from the storage"))
@@ -197,9 +220,11 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
   const setEpoch = (name: string, next: { readonly previous: string; readonly token: string }) =>
     storage.set(keys.expiry(name), next.token).pipe(
       Effect.tap(() =>
-        Effect.sync(() => {
-          own.set(name, next)
-        }),
+        afterCommit(
+          Effect.sync(() => {
+            own.set(name, next)
+          }),
+        ),
       ),
       unkept("A key's expiry could not be written to the storage"),
     )
@@ -229,7 +254,7 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
     }
     // A refused epoch must not invalidate the replacement in memory.
     return Object.fromEntries(
-      markers.map(([name, next]) => [name, own.get(name) === next ? next.token : next.previous]),
+      markers.map(([name, next]) => [name, atomic || own.get(name) === next ? next.token : next.previous]),
     )
   })
   // The value is JSON already (the read's schema encoded it), so the record always
@@ -253,13 +278,16 @@ export const open = (identity: string, storage: CacheStorageShape, clock: Clock.
   )
 
   return {
+    transact,
+    afterCommit,
+    atomic: !!atomic,
+    storedReadsCurrent,
     version,
     nextVersion,
     setVersion,
     versionIs,
     epochsOf,
-    currentEpochs,
-    storedReadsCurrent,
+    isCurrent,
     fromStore,
     unstore,
     forget,

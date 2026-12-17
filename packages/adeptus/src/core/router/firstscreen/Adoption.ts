@@ -90,10 +90,12 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (store: StoreShape
       ifVersion: version,
       builtFrom: entry.builtFrom,
     })
-    // A cache that retains nothing can still deliver this value once.
+    // Only explicit one-shot delivery can use an unstored answer. A rejected
+    // batch can leave this key unchanged when a dependency moved.
     yield* Bool.match(kept, {
       onTrue: () => Effect.filterOrFail(Effect.sync(usable), Boolean),
-      onFalse: () => Effect.asVoid(unchanged),
+      onFalse: () =>
+        Effect.asVoid(Effect.filterOrFail(unchanged, () => store.ports.cache.current().deliveryOnly === true)),
     })
     return { value, kept, at }
   }, Effect.option)

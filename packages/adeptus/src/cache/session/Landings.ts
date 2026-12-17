@@ -1,15 +1,16 @@
-import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Ref } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Layer, Option, Ref, Result } from "effect"
 import { cacheOwner, contractMismatch, fitting } from "../../core/cache/CacheKey"
 import { transition } from "../../core/cache/CacheLookup"
 import type { Landed, Landing } from "../../core/cache/CachePort"
 import { spent } from "../../core/cache/CacheContract"
 import { admission, expiryNames, landingTags } from "../../core/cache/Coherence"
-import type { Lifetime, ReadOptions } from "../../core/cache/CacheContract"
+import type { ReadOptions } from "../../core/cache/CacheContract"
 import { Producing } from "../../core/loads/Execution"
 import { policyFor } from "../../core/loads/Revalidation"
 import { SessionEntries } from "./Entries"
 import { entryOf, touchedSince } from "./State"
 import type { Entry, Held } from "./State"
+import { SessionLookups } from "./Lookups"
 import { SessionStarts } from "./Starts"
 import { SessionWrites } from "./Writes"
 
@@ -21,6 +22,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { state, now, peekEntry, answering, readsCurrent } = entries
   const { write, revoked, inputsOf } = writes
   const starts = yield* SessionStarts
+  const { winner } = yield* SessionLookups
 
   /** The contract its key is held under, if one is: the answer's owner and type must be its. */
   const checked = (name: string, options: ReadOptions, data: unknown): Effect.Effect<void> =>
@@ -53,7 +55,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     yield* checked(name, options, data)
     const tags = landingTags(options, landing)
     // Before memory is read: an expiry of this session's own after it is told by `touched`.
-    const elsewhere = yield* starts.landing(name, tags, from)
+    const elsewhere = yield* starts.landing(name, tags, from, reads)
     const current = yield* Ref.get(state)
     const entry = entryOf(current, name)
     const loadedEntry = (entry: Entry): Entry => ({
@@ -72,55 +74,79 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const writtenSince = touchedSince(current, [name], from)
     const latest = Option.filter(entry.held, (held) => writtenSince && held.usableUntil > at)
 
-    // no-store, whatever happened meanwhile: neither held nor stored, and never kept.
-    // A value written since is the app's, and stays (the first case).
-    const forThisReadOnly = () =>
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
-          const revision = yield* revoked(name, reads, [], tags)
-          return Option.some<Landed>({
-            data,
-            keep: false,
-            storable: false,
-            ...transition(revision),
-            lifetime: spent,
-            at: now(),
-            builtFrom: [...reads.keys()],
-            inputs,
-          })
-        }),
-      )
+    // A storage failure cannot be resolved by running the loader again.
+    const unkept = (): Landed => ({
+      data,
+      version: elsewhere.version ?? "",
+      keep: false,
+      storable: false,
+      lifetime: spent,
+      at: now(),
+      builtFrom: [...reads.keys()],
+      inputs: observed ?? [...reads.keys()],
+    })
+    // A conflict during encoding has the same retry budget as one during the load.
+    // Once spent, the response can serve this reader without changing the winner.
+    const conflict = Effect.gen(function* () {
+      if (elsewhere.version !== undefined && !Option.exists(said, (policy) => !policy.keep)) {
+        const concurrent = yield* winner(name, options, from, elsewhere.version)
+        if (Option.isSome(concurrent)) return kept(concurrent.value)
+      }
+      return Option.map(admission({ said, retries }, options.staleMillis, true), unkept)
+    })
+
+    // A private response can revoke only the revision it observed.
+    const forThisReadOnly = Effect.gen(function* () {
+      const inputs = Arr.dedupe([...(observed ?? []), ...(yield* inputsOf(reads))])
+      const revokedResult = yield* Effect.result(revoked(name, reads, [], tags, elsewhere.ifCurrent))
+      if (Result.isFailure(revokedResult)) return Option.some(unkept())
+      const revision = revokedResult.success
+      if (Option.isNone(revision)) return yield* conflict
+      return Option.some<Landed>({
+        data,
+        keep: false,
+        storable: false,
+        ...transition(revision.value),
+        lifetime: spent,
+        at: now(),
+        builtFrom: [...reads.keys()],
+        inputs,
+      })
+    })
     const execution = yield* Producing
     const validatedBy = options.force ? (yield* policyFor(name))?.validation : undefined
-    const written = (lifetime: Lifetime) => {
-      const freshUntil = at + lifetime.freshFor
-      const usableUntil = at + (lifetime.usableFor ?? Number.POSITIVE_INFINITY)
-      return Effect.map(
-        write(name, data, freshUntil, usableUntil, loadedEntry, reads, {
-          epochs: elsewhere.epochs,
-          validatedBy,
-          execution,
-        }),
-        (held) =>
-          Option.map(committed(held), (answer) => ({
-            ...answer,
-            ...transition({ previous: held.previous, token: held.version }),
-          })),
-      )
-    }
-
     const outdatedReads = reads.size > 0 && !(yield* readsCurrent(reads))
     const obsolete = outdatedReads || elsewhere.madeOld || touchedSince(current, [...expiryNames(name, tags)], from)
-    return yield* Option.match(latest, {
-      onSome: (held) => Effect.succeed(kept(held)),
-      onNone: () =>
-        Option.match(admission({ said, retries }, options.staleMillis, obsolete), {
-          onNone: () => Effect.succeedNone,
-          onSome: ({ storable, lifetime }) =>
-            Bool.match(storable, { onTrue: () => written(lifetime), onFalse: forThisReadOnly }),
-        }),
-    })
+    if (Option.isSome(latest)) return kept(latest.value)
+    if (obsolete) return yield* conflict
+    const accepted = admission({ said, retries }, options.staleMillis, false)
+    if (Option.isNone(accepted)) return Option.none()
+    if (!accepted.value.storable) return yield* forThisReadOnly
+    const { lifetime } = accepted.value
+    const written = yield* Effect.result(
+      write(
+        name,
+        data,
+        at + lifetime.freshFor,
+        at + (lifetime.usableFor ?? Number.POSITIVE_INFINITY),
+        loadedEntry,
+        reads,
+        {
+          epochs: elsewhere.epochs,
+          ifCurrent: elsewhere.ifCurrent,
+          validatedBy,
+          execution,
+        },
+      ),
+    )
+    if (Result.isFailure(written)) return Option.some(unkept())
+    const published = written.success
+    if (Option.isNone(published)) return yield* conflict
+    const held = published.value
+    return Option.map(committed(held), (answer) => ({
+      ...answer,
+      ...transition({ previous: held.previous, token: held.version }),
+    }))
   })
 })
 

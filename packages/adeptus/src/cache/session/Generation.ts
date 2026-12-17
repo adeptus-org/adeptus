@@ -9,7 +9,7 @@ import * as Collection from "./Collection"
 import * as Contracts from "./Contracts"
 import { retainedInputs } from "./Dependencies"
 import * as Entries from "./Entries"
-import * as Expiry from "./Expiry"
+import * as Publication from "./Publication"
 import * as Heard from "./Heard"
 import { fits } from "../../core/cache/CacheKey"
 import { ending, remaining } from "./Held"
@@ -18,7 +18,7 @@ import * as Lookups from "./Lookups"
 import * as Mutations from "./Mutations"
 import * as Starts from "./Starts"
 import * as Durable from "./Durable"
-import { entryOf, touchedAt, withReads } from "./State"
+import { entryOf, touchedAt } from "./State"
 import * as Writes from "./Writes"
 import { executionOf, stamp } from "../../core/loads/Execution"
 import { transferOperation } from "../../core/journal/OperationEnvelope"
@@ -28,7 +28,7 @@ import { SessionInputs, type Retention } from "./Inputs"
 // entries in memory (`Entries`) and what forgets them (`Collection`, and `Heard` for
 // what another writer changed), their contracts (`Contracts`), reads (`Lookups`), load
 // answers (`Landings`, against what the storage said as each began: `Starts`), writes
-// (`Writes`, `Mutations`) and expiries (`Expiry`). Each is a service of the session,
+// (`Writes`, `Mutations`) and publication (`Publication`). Each is a service of the session,
 // read from its requirements and built by its layer here and only here: one can be
 // taken out or replaced without touching the ones that use it.
 
@@ -60,8 +60,11 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   { clock, storage, random, consumers, changed, batches, loads, retention }: Services,
 ): Effect.fn.Return<Generation, never, Scope.Scope> {
   const session = yield* Layer.build(
-    Layer.mergeAll(Lookups.layer, Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
-      Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer, Expiry.layer, Starts.layer)),
+    Layer.mergeAll(Mutations.layer, Landings.layer, Collection.layer, Heard.layer).pipe(
+      Layer.provideMerge(Lookups.layer),
+      Layer.provideMerge(Layer.mergeAll(Writes.layer, Contracts.layer)),
+      Layer.provideMerge(Publication.layer),
+      Layer.provideMerge(Starts.layer),
       Layer.provideMerge(Entries.layer),
       Layer.provideMerge(
         Layer.mergeAll(
@@ -73,9 +76,9 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   )
   const durable = Context.get(session, Durable.SessionStorage)
   const entries = Context.get(session, Entries.SessionEntries)
-  const { state, now, used, peekEntry, entryNow, readsOf, readsCurrent, reading, exclusively } = entries
+  const { state, now, used, peekEntry, entryNow, readsOf, reading, serially } = entries
   const contracts = Context.get(session, Contracts.SessionContracts)
-  const expiry = Context.get(session, Expiry.SessionExpiry)
+  const publication = Context.get(session, Publication.SessionPublication)
   const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
   const { lookup } = Context.get(session, Lookups.SessionLookups)
   const mutations = Context.get(session, Mutations.SessionMutations)
@@ -94,11 +97,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     },
     // Store checked the producer's schema. Landings checks the actual owner
     // under the lock, including any claim made while this read was in flight.
-    commit: (name, options, landing) =>
-      expiry.committing(
-        name,
-        landing.reads.size > 0 || !!landing.recovered?.length,
-      )(commitLoad(name, options, landing)),
+    commit: (name, options, landing) => serially(name)(commitLoad(name, options, landing)),
     reading,
     peek: (name) => {
       const held = peekEntry(name).held
@@ -117,17 +116,11 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     holds: Effect.fn("Store.holds")(function* (name: string, schema?: Codec) {
       const asked = Option.fromNullishOr(schema)
       const held = (yield* entryNow(name)).held
-      return yield* Option.match(held, {
-        onSome: (held) => Effect.map(fits(asked, held.data), (mine) => mine && now() < held.usableUntil),
-        onNone: () =>
-          Option.match(asked, {
-            onNone: () => Effect.succeed(false),
-            onSome: (schema) =>
-              Effect.map(durable.fromStore(name, schema), (stored) =>
-                Option.exists(stored, (saved) => now() < saved.usableUntil),
-              ),
-          }),
-      })
+      if (Option.isSome(held) && (yield* publication.currentHeld(name, held.value))) {
+        return (yield* fits(asked, held.value.data)) && now() < held.value.usableUntil
+      }
+      if (!schema) return false
+      return Option.exists(yield* durable.fromStore(name, schema), (saved) => now() < saved.usableUntil)
     }),
     snapshot: (name, data) => {
       const entry = peekEntry(name)
@@ -146,7 +139,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
     update: mutations.update,
     invalidate: mutations.invalidate,
     version: durable.version,
-    expire: expiry.expire,
+    expire: publication.expire,
     dependencies: (name) => Effect.map(Ref.get(state), (s) => [...readsOf(s, name).keys()]),
     inspect: Effect.map(Ref.get(state), (s): ReadonlyArray<CacheEntrySnapshot> => {
       const at = now()
@@ -190,13 +183,7 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
       }
       return result.sort((a, b) => a.key.localeCompare(b.key))
     }),
-    dependentsOf: expiry.simulate,
-    dependOn: (name, reads) =>
-      exclusively(
-        Effect.gen(function* () {
-          yield* Ref.update(state, (s) => withReads(s, name, reads))
-          if (!(yield* readsCurrent(reads))) yield* expiry.expireLocked([name], "dependency")
-        }),
-      ),
+    dependentsOf: publication.simulate,
+    dependOn: publication.dependOn,
   } satisfies Generation
 })

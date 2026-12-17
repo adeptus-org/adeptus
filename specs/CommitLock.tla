@@ -1,6 +1,6 @@
 ---------------------------- MODULE CommitLock ----------------------------
-(* The commit phase of one cache (packages/adeptus/src/cache/session/CommitLock.ts):
-   commits of different keys share it (`shared`), an expiry, or a commit that checks
+(* Historical model of the removed session/CommitLock.ts implementation.
+   Commits of different keys share it (`shared`), an expiry, or a commit that checks
    what it was built from, holds it alone (`exclusive`).
 
    Two holders, A and B, each take the phase once, shared or alone, write under it,
@@ -21,8 +21,8 @@
      `enter`), and leaves it once its write is done (`leave`); otherwise it takes the
      phase like any other fiber (`runShared`, `runExclusive`).
 
-   EntersWhileOpen says whether the fix of 2026-12-15 (4e64cea6) is in (it is in the
-   code now). Before it, reentry came from the inherited context alone: a child ran
+   EntersWhileOpen says whether the fix of 2026-12-15 (4e64cea6) is in.
+   Before it, reentry came from the inherited context alone: a child ran
    under its parent's hold whatever had become of it, and the parent gave the phase
    back as soon as its own `self` was done.
 
@@ -36,7 +36,7 @@
      running write is under the hold that has it alone, if one does.
    - WritesUnderAHold: every running write is under a hold that still has the phase.
 
-   Run:  everystate specs/CommitLock.tla                                       (the code as it is: passes)
+   Run:  everystate specs/CommitLock.tla                                       (historical implementation)
          everystate -config specs/CommitLock_before_inherit.cfg specs/CommitLock.tla  (before the fix: fails AloneMeansAlone)
    Read against adeptus at 4e64cea6. *)
 EXTENDS Integers, FiniteSets

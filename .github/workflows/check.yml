@@ -43,6 +43,7 @@ jobs:
           npm run typecheck --prefix examples/infra
       - run: npm run check
       - run: npm run test:memory
+      - run: npm run qa:cache
 
   browser:
     name: Browser tests (${{ matrix.suite }})

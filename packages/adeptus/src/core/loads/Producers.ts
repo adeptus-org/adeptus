@@ -28,7 +28,7 @@ interface Active extends Producer {
 
 /** What becomes of a load its last reader stopped waiting for while it ran: `end`
  * ends it, unless a reader is waiting for it again by then. */
-export type Abandon = (end: Effect.Effect<void>) => Effect.Effect<void>
+export type Abandon = (id: number, end: Effect.Effect<void>) => Effect.Effect<void>
 
 /** Only the current producer is indexed. A replaced one points to its exact successor
  * until its last reader leaves, even if that successor has already finished. */
@@ -89,7 +89,7 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
           () =>
             Effect.suspend(() =>
               MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
-                ? abandon(producer.abandon)
+                ? abandon(fiber.id, producer.abandon)
                 : Effect.void,
             ),
         ).pipe(Effect.flatMap(settle(reader))),

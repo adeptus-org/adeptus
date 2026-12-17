@@ -14,6 +14,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  FiberMap,
   FiberSet,
   Iterable,
   Layer,
@@ -114,8 +115,10 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
   /** A load every reader stopped waiting for (a navigation superseded, a screen left)
    * goes on for a while, which a reader coming back (Back, a retry, the link pressed
    * after its prefetch) joins; with still none then, it is ended, its signal aborted. */
-  const abandon: Producers.Abandon = (end) =>
-    Effect.asVoid(Effect.forkIn(Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), end), scope))
+  // A new departure replaces this producer's deadline. A successor has its own fiber.
+  const deadlines = yield* FiberMap.make<number, void, never>()
+  const abandon: Producers.Abandon = (id, end) =>
+    Effect.asVoid(FiberMap.run(deadlines, id, Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), end)))
   const producers = Producers.make(accepting, abandon)
 
   const start = Effect.fnUntraced(function* <A>(

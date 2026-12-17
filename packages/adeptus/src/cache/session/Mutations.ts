@@ -4,11 +4,10 @@ import type { CacheKey } from "../../core/cache/CacheKey"
 import type { CacheShape } from "../../core/cache/CachePort"
 import { checkContract, claiming } from "./Contracts"
 import { SessionEntries } from "./Entries"
-import { SessionExpiry } from "./Expiry"
-import type { Expiry } from "./Expiry"
 import { SessionStorage } from "./Durable"
 import type * as Durable from "./Durable"
 import { staled, touching, withEntry } from "./State"
+import { SessionPublication } from "./Publication"
 import { SessionWrites } from "./Writes"
 
 // What the app, and what a server shipped, write to a key: one write at a time per
@@ -20,10 +19,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const entries = yield* SessionEntries
   const durable: Storage = yield* SessionStorage
   const writes = yield* SessionWrites
-  const expiry: Pick<Expiry, "committing" | "replacing"> = yield* SessionExpiry
+  const { currentHeld } = yield* SessionPublication
   const { state, now, entryNow, readsOf, serially, isOpen } = entries
   const { write, revoked } = writes
-  const { committing, replacing } = expiry
   const { version, versionIs } = durable
 
   /** The versions of the keys a shipped value was built from, as they are here. */
@@ -37,7 +35,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   // (the version, memory, the storage) as one step, so two at once both count. A
   // key's lock lives while some write holds it or waits for it, and goes after.
   const set: CacheShape["set"] = (key, data) =>
-    replacing(key.name, (replace) =>
+    serially(key.name)(
       Effect.gen(function* () {
         const name = key.name
         const entry = yield* entryNow(name)
@@ -52,17 +50,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           onNone: () => Number.POSITIVE_INFINITY,
           onSome: (held) => held.usableUntil,
         })
-        yield* write(name, data, freshUntil, usableUntil, claim, undefined, { replace })
+        yield* write(name, data, freshUntil, usableUntil, claim, undefined, { replace: true })
       }),
-    ).pipe(Effect.withSpan("Store.set", { attributes: { key: key.name } }))
+    ).pipe(Effect.ignore, Effect.withSpan("Store.set", { attributes: { key: key.name } }))
 
   const update = <A>(key: CacheKey<A>, change: (data: A) => A) =>
-    replacing(key.name, (replace) =>
+    serially(key.name)(
       Effect.gen(function* () {
         const entry = yield* entryNow(key.name)
         const owner = key[cacheOwner]
         yield* checkContract(key.name, entry, owner, key.schema)
-        if (Option.isSome(entry.held)) {
+        if (Option.isSome(entry.held) && (yield* currentHeld(key.name, entry.held.value))) {
           const held = entry.held.value
           const claim = claiming(owner, key.schema)
           const base = yield* key[decodeBase](owner, held.data)
@@ -75,21 +73,19 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             held.usableUntil,
             claim,
             readsOf(yield* Ref.get(state), key.name),
-            { replace },
+            { replace: true, ifCurrent: entries.validBase(key.name, held) },
           )
         }
       }),
-    ).pipe(Effect.withSpan("Store.update", { attributes: { key: key.name } }))
+    ).pipe(Effect.ignore, Effect.withSpan("Store.update", { attributes: { key: key.name } }))
 
   /** A value a server shipped, taken in over the version it was shipped at. */
   const adopt: CacheShape["adopt"] = (name, data, options) =>
-    committing(
-      name,
-      !!options.builtFrom?.length,
-    )(
+    serially(name)(
       Effect.gen(function* () {
         // Only over the version asked for, where one is: another was written since.
-        if (!(yield* versionIs(name, Option.fromUndefinedOr(options.ifVersion)))) return false
+        const ifCurrent = versionIs(name, Option.fromUndefinedOr(options.ifVersion))
+        if (!(yield* ifCurrent)) return false
         const entry = yield* entryNow(name)
         if (
           entry.owner !== undefined &&
@@ -106,7 +102,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           onSome: (usableFor) => at + usableFor,
         })
         const reads = yield* shippedReads(options.builtFrom ?? [])
-        yield* write(
+        const published = yield* write(
           name,
           data,
           at + freshFor,
@@ -118,22 +114,32 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
             tags: new Set(options.tags ?? current.tags),
           }),
           reads,
+          {
+            ifCurrent: Effect.andThen(ifCurrent, (valid) =>
+              valid ? entries.readsCurrent(reads) : Effect.succeed(false),
+            ),
+          },
         )
-        return true
-      }).pipe(Effect.withSpan("Store.adopt", { attributes: { key: name } })),
+        return Option.isSome(published)
+      }).pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.withSpan("Store.adopt", { attributes: { key: name } }),
+      ),
     )
 
   /** A `no-store` answer a server shipped, marked over the version it was shipped at. */
   const revoke: CacheShape["revoke"] = (name, ifVersion, observed = {}) =>
-    committing(
-      name,
-      !!observed.keys?.length || !!observed.queries?.length,
-    )(
+    serially(name)(
       Effect.gen(function* () {
-        const wanted = isOpen() && (yield* versionIs(name, Option.some(ifVersion)))
-        if (wanted) yield* revoked(name, yield* shippedReads(observed.keys ?? []), observed.queries, observed.tags)
-        return wanted
-      }).pipe(Effect.withSpan("Store.revoke", { attributes: { key: name } })),
+        if (!isOpen()) return false
+        const reads = yield* shippedReads(observed.keys ?? [])
+        return Option.isSome(
+          yield* revoked(name, reads, observed.queries, observed.tags, versionIs(name, Option.some(ifVersion))),
+        )
+      }).pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.withSpan("Store.revoke", { attributes: { key: name } }),
+      ),
     )
 
   /** Makes a key's value stale at once, held as it is. */

@@ -84,3 +84,25 @@ it.effect("a reader that comes back within the grace period joins the same load"
     expect((yield* router.state).screen.href).toBe("/slow")
   }).pipe(Effect.provide(services))
 })
+
+it.effect("a second departure gives the returning reader a full grace period", () => {
+  const { seen, App, services } = make()
+  return Effect.gen(function* () {
+    const router = yield* App
+    yield* Effect.yieldNow
+    const first = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("10 millis")
+    yield* router.navigate("/other")
+    yield* Fiber.await(first)
+    yield* TestClock.adjust("3 seconds")
+    const again = yield* Effect.forkChild(router.navigate("/slow"))
+    yield* TestClock.adjust("1 second")
+    yield* router.navigate("/other")
+    yield* Fiber.await(again)
+    expect(seen).toEqual({ started: 1, finished: 0, aborted: 0 })
+    yield* TestClock.adjust("2 seconds")
+    expect(seen.aborted).toBe(0)
+    yield* TestClock.adjust("3 seconds")
+    expect(seen.aborted).toBe(1)
+  }).pipe(Effect.provide(services))
+})

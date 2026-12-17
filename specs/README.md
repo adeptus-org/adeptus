@@ -10,39 +10,48 @@ out, and the commit it was read against: passing says nothing of code changed si
 The `.cfg` of a model's own name is the code as it is; each `_before` one is the code
 before a fix, kept to see the check fail.
 
-| Model           | Promise                                                                                                                                     | Code as it is  | Before the fix                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------- |
-| `DataCache`     | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back      | passes         | `DataCache_before*.cfg` fail                         |
-| `Publication`   | a pending or failed read leaves an accepted answer eligible to publish until another answer replaces it or the mount loses authority        | passes         | `Publication_before.cfg` fails                       |
-| `CommitLock`    | no write runs while another hold has the cache's commit phase alone, a child fiber's that inherited a hold included                         | passes         | `CommitLock_before_inherit.cfg` fails                |
-| `SharedStorage` | once an expiry of a tag has ended, no read of either cache over the storage is answered with a record the storage kept from before it       | the fix passes | `SharedStorage_before_install.cfg` fails             |
-| `ActionRuns`    | the page's summary of an intent, and a button's state, tell the latest run not interrupted; a run never navigates once a newer one started  | passes         | `ActionRuns_before*.cfg` fail                        |
-| `Navigations`   | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes         | `Navigations_before*.cfg` fail, but `_before_pushes` |
+| Model              | Promise                                                                                                                                     | Code as it is                    | Before the fix                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------- |
+| `DataCache`        | what is shown never counts a change twice; an expired key is loaded again before it is drawn; a late answer never takes the value back      | passes                           | `DataCache_before*.cfg` fail                         |
+| `Publication`      | a pending or failed read leaves an accepted answer eligible to publish until another answer replaces it or the mount loses authority        | passes                           | `Publication_before.cfg` fails                       |
+| `LocalPublication` | a batch runs alone, the write and its dependent eviction appear together, and cancellation leaves a runnable queue                          | passes                           | `LocalPublication_before*.cfg` fail                  |
+| `CommitLock`       | historical model of child fibers and inherited sections before the local publication refactor                                               | passes within its original scope | `CommitLock_before_inherit.cfg` fails                |
+| `SharedStorage`    | cold installs check epochs, conditional writers consume a revision once, and the winning revision owns the payload or tombstone             | the fix passes                   | `SharedStorage_before*.cfg` fail                     |
+| `ActionRuns`       | the page's summary of an intent, and a button's state, tell the latest run not interrupted; a run never navigates once a newer one started  | passes                           | `ActionRuns_before*.cfg` fail                        |
+| `Navigations`      | at rest: no pending left, every `navigate` answered, the screen is the URL's (with Back, Stop, both timing gaps, and a push that redirects) | passes                           | `Navigations_before*.cfg` fail, but `_before_pushes` |
 
 A redirect is the history's to carry out, and the code has both ways: `Navigations.cfg`
 is the navigation made anew (a history that holds nothing, or a browser that will not
 take the navigation there), and `Navigations_history_redirects.cfg` the same browser
 navigation going on to the target (the precommit controller's `redirect`). Both pass.
 
-`CommitLock` is the cache's commit phase (`cache/session/CommitLock.ts`): two
-holders that take it shared or alone, and a child fiber of each that inherits what
-its parent holds and commits later, while that hold lasts or after it ended. A hold
-is a section (`holding`): the child comes into it only while it is open (`within`),
-and it is given back only once it closed and every fiber that came in has left.
-`CommitLock_before_inherit.cfg` is the code before 4e64cea6, where the inherited
-context alone made a child a holder: one started inside a hold writes beside the next
-holder alone, as `test/data/expiry-background-write.test.ts` replays on the code.
+[Local publication](cache-coherence.md) models two independent writers and two
+batches in one session. Preparation takes no publication permits. Each fiber
+requests its own turn, including siblings started by one codec. The queue
+abstracts admission and cancellation. Storage operations eventually return.
+`LocalPublication_before_upgrade.cfg` admits a batch alongside a sibling that is
+still writing. `LocalPublication_before_split.cfg` exposes a new value before
+retiring its old projection. The runtime tests exercise both counterexamples
+through storage adapters in `test/data/cache-interleavings.test.ts` and
+`test/data/local-publication.test.ts`.
+
+`CommitLock` preserves the earlier inherited-section model and the failure before
+4e64cea6. It omits upgrades and sibling concurrency within a single section.
+The implementation has since removed inherited permits.
 
 `SharedStorage` is two caches over one storage (`cache/session/Lookups.ts`,
-`Durable.ts`, `Expiry.ts`): one opens a stored record and checks its tags' expiry
+`Durable.ts`, `Publication.ts`): one opens a stored record and checks its tags' expiry
 epochs and its version, the other expires a tag, and the first installs the record.
 An expiry moves the key's version only in a cache that knows the key; in another it
 moves the tag's epoch alone. `SharedStorage_before_install.cfg` is the install that
 rechecks the version only, and answers with the record the expiry made old.
 `SharedStorage.cfg` is the fix as it is meant: the install checks the tags' epochs
 too, in the same step as it installs, which the model takes as one indivisible
-step. What a cache held in memory before another expired the tag is not the
-promise's: that cache lets it go only when the key's own version moves (`Heard`).
+step. A writer can prepare a value or a revocation. The CAS control accepts
+two writers over the same revision and violates `SingleConsumer`. The split
+control delays the payload after the revision moves. Even after all writers
+finish, the last bytes can disagree with the winning decision and violate
+`PayloadMatches`. Runtime tests cover warm reads and transitive dependencies.
 
 `ActionRuns` also says when a run may navigate (`core/router/actions/Actions.ts`,
 `performAction`): a save's destination is followed only while the run owns the

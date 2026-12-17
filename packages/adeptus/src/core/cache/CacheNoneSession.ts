@@ -102,6 +102,7 @@ export const generation = (now: () => number, retained: (key: string) => boolean
     names.some((name) => (expiredAt.get(name) ?? 0) > from)
 
   const session: CacheSession = {
+    deliveryOnly: true,
     isCurrent: (key, expected) => version(key) === expected,
     lookup: (key, options) =>
       Effect.gen(function* () {

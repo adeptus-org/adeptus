@@ -18,6 +18,7 @@ const policies = [
   { name: "none", cache: Cache.none },
   { name: "memory", cache: Cache.memory },
   { name: "storage", cache: Cache.storage(KeyValueStore.layerMemory) },
+  { name: "atomic", cache: Cache.atomic(Cache.atomicMemory) },
 ]
 const settle = TestClock.adjust("1 millis")
 const view = (_: unknown, ui: Page.TemplateUI) => ui.el("p", {})
@@ -547,11 +548,19 @@ it.effect("Back restores a persisted resource while an empty page refreshes", ()
       view,
     })
     const other = Page.define({ path: "/other", view })
-    const router = yield* Testing.router(App.define({ pages: [page, other] }), { services: Store.ports(Cache.none) })
+    const ports = yield* Layer.build(Store.ports(Cache.none))
+    const store = yield* Effect.provide(Store.fromPorts, ports)
+    const key = yield* note.keyOfEffect({})
+    const router = yield* Testing.router(App.define({ pages: [page, other] }), {
+      services: Layer.succeedContext(ports),
+    })
     yield* settle
     yield* router.navigate("/other")
+    expect(Option.isNone(store.peek(key))).toBe(true)
     yield* router.back
     yield* settle
+    expect(Option.isNone(store.peek(key))).toBe(true)
+    expect(yield* store.holds(key)).toBe(false)
     expect(yield* Ref.get(calls)).toBe(2)
     expect((yield* router.state).screen).toMatchObject({ resources: { note: { _tag: "Ready", value: "hello" } } })
   }),

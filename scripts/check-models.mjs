@@ -22,6 +22,9 @@ const expected = {
   "DataCache_before.cfg": "violation",
   "DataCache_before_expire.cfg": "violation",
   "DataCache_before_goesback.cfg": "violation",
+  "LocalPublication.cfg": "pass",
+  "LocalPublication_before_split.cfg": "violation",
+  "LocalPublication_before_upgrade.cfg": "violation",
   "Navigations.cfg": "pass",
   "Navigations_before.cfg": "violation",
   "Navigations_before_claim.cfg": "violation",
@@ -32,6 +35,8 @@ const expected = {
   "Publication.cfg": "pass",
   "Publication_before.cfg": "violation",
   "SharedStorage.cfg": "pass",
+  "SharedStorage_before_cas.cfg": "violation",
+  "SharedStorage_before_split.cfg": "violation",
   "SharedStorage_before_install.cfg": "violation",
 }
 
