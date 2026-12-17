@@ -1,8 +1,10 @@
 // The first screen's reservations of what a server is still streaming (`pending`
-// in a ServerPayload), alone: the real `ShippedReservations` over a store that only
-// counts versions, its `take` handing the arrived value over as delivered.
-import { Effect, Exit, Fiber, Option, Schema } from "effect"
+// in a ServerPayload). A real memory store fences the late answers against
+// local writes. The model's take reports when a reader reached delivery.
+import { Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect"
 import { Query, Route } from "../../packages/adeptus/src"
+import { Store } from "../../packages/adeptus/src/advanced"
+import * as Cache from "../../packages/adeptus/src/cache"
 import * as Reservations from "../../packages/adeptus/src/core/router/firstscreen/ShippedReservations"
 import { drain } from "./app"
 
@@ -14,7 +16,11 @@ class Item extends Query.Service<Item>()("tear/Item", {
 export const KEYS = ["k1", "k2"] as const
 export type Key = (typeof KEYS)[number]
 const argsOf: Record<Key, { n: number }> = { k1: { n: 1 }, k2: { n: 2 } }
-export const keyOf = (k: Key) => Item.keyOf(argsOf[k])!
+export const keyOf = (k: Key) => {
+  const key = Item.keyOf(argsOf[k])
+  if (key === null) throw new Error(`Invalid fixture for ${k}`)
+  return key
+}
 export const QUERY = Item.definition.name
 
 export interface ReadRecord {
@@ -26,7 +32,6 @@ export interface ReadRecord {
 }
 
 export class ReservationsApp {
-  readonly versions = new Map<string, number>()
   readonly settled: Array<{ key: string; outcome: string }> = []
   readonly reads: Array<ReadRecord> = []
   readonly fibers = new Map<number, Fiber.Fiber<unknown, unknown>>()
@@ -35,14 +40,14 @@ export class ReservationsApp {
   released = false
   readonly r: ReturnType<typeof Reservations.make>
 
-  constructor(readonly bug?: string) {
-    const self = this
+  private constructor(
+    readonly scope: Scope.Closeable,
+    readonly store: Store.StoreShape,
+    readonly bug?: string,
+  ) {
     this.r = Reservations.make(
-      {
-        version: (key) => Effect.sync(() => String(self.versions.get(key) ?? 0)),
-        expire: () => Effect.succeed([]),
-        snapshot: () => Option.none(),
-      },
+      scope,
+      store,
       ({ received }) =>
         Effect.succeed({
           _tag: "Delivered" as const,
@@ -50,14 +55,34 @@ export class ReservationsApp {
           lifetime: received.entry.lifetime,
           at: 0,
         }),
-      (info) => Effect.sync(() => void self.settled.push({ key: info.key, outcome: info.outcome })),
+      (info) => Effect.sync(() => void this.settled.push({ key: info.key, outcome: info.outcome })),
     )
   }
 
-  static async open(bug?: string) {
-    const app = new ReservationsApp(bug)
-    for (const k of KEYS) await Effect.runPromise(app.r.reserve(keyOf(k), QUERY, Effect.succeed(true)))
-    return app
+  static open(bug?: string) {
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make()
+        return yield* Effect.gen(function* () {
+          const ports = yield* Layer.build(Store.ports(Cache.memory))
+          const store = yield* Effect.provide(Store.fromPorts, ports)
+          const app = new ReservationsApp(scope, store, bug)
+          for (const k of KEYS) {
+            const key = keyOf(k)
+            yield* app.r.reserve(key, QUERY, Effect.succeed(true))
+            if (!app.r.isReserved(key, QUERY)) return yield* Effect.die(`Could not reserve ${key}`)
+          }
+          return app
+        }).pipe(
+          Scope.provide(scope),
+          Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+        )
+      }),
+    )
+  }
+
+  close() {
+    return Effect.runPromise(this.r.endReservations.pipe(Effect.ensuring(Scope.close(this.scope, Exit.void))))
   }
 
   read(k: Key) {
@@ -101,8 +126,11 @@ export class ReservationsApp {
     return hit
   }
 
-  write(k: Key) {
-    this.versions.set(keyOf(k), (this.versions.get(keyOf(k)) ?? 0) + 1)
+  async write(k: Key) {
+    const accepted = await Effect.runPromise(
+      this.store.adopt(keyOf(k), `local ${k}`, { lifetime: { freshFor: 60_000, usableFor: 60_000 } }),
+    )
+    if (!accepted) throw new Error(`Local write rejected for ${k}`)
     this.written.add(k)
   }
 

@@ -16,6 +16,7 @@ type Act =
 
 const reservationsHost = host<ReservationsApp, Act, ReservationsView, ReservationsView>({
   open: (ctx) => ReservationsApp.open(ctx.bug),
+  close: (app) => app.close(),
   async act(app, a) {
     switch (a.op) {
       case "read":
@@ -31,7 +32,7 @@ const reservationsHost = host<ReservationsApp, Act, ReservationsView, Reservatio
         await app.expire(a.k)
         break
       case "write":
-        app.write(a.k)
+        await app.write(a.k)
         break
       case "release":
         await app.release()
@@ -78,6 +79,7 @@ export default test<Act, { ended: boolean }, { app: typeof reservationsHost }>({
       expect(v.settled.filter((s) => s.key === key).length, "settles-once").toEqual(1)
     }
     for (const r of v.reads) {
+      assert(r.result !== "died", "no-reader-defects", `read ${r.id} of ${r.key}`)
       if (r.startedAfter.expired)
         assert(r.result !== "Delivered", "no-delivery-after-expire", `read ${r.id} of ${r.key}`)
       if (r.startedAfter.written)
