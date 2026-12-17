@@ -23,6 +23,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - DevTools Vitest exports restore the initial history operation and reusable first-screen cache entries. They compare client decisions before the router closes, leaving server spans, hydration and rendering to browser diagnostics.
+- MCP traces and causal chains encode unbounded cache lifetimes as JSON so the agent can inspect initial cache hits.
 - Replay consumes recorded loader answers once and advances the test clock through the session. Missing initial fixtures produce an `IncompleteRecording` error. Record again from page load if an older export lacks those values.
 
 ### Added

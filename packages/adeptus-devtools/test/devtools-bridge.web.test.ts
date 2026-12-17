@@ -71,6 +71,30 @@ const call = async (sessions: BridgeSessions, name: string, args: Record<string,
   (await client(sessions)).call(name, args, error)
 
 describe("Vite bridge sessions", () => {
+  it("round-trips unbounded cache lifetimes through MCP traces and causal chains", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("catalog", "/")
+    const payload = {
+      _tag: "CacheHit",
+      seq: 1,
+      at: 1,
+      operationId: "read",
+      key: "items",
+      route: "catalog",
+      stale: false,
+      data: [],
+      seed: { query: "items", lifetime: { freshFor: null, usableFor: null } },
+    }
+    app.hot.send(BRIDGE_EVENTS.event, { tabId: "catalog", payload })
+    for (const result of [
+      await call(sessions, "get_trace"),
+      await call(sessions, "get_chain", { operationId: "read" }),
+    ]) {
+      expect(result).toMatchObject({ events: [payload] })
+    }
+  })
+
   it("keeps server timings in both action reports without forwarding form fields from older clients", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)

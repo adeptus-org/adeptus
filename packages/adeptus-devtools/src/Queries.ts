@@ -136,6 +136,10 @@ const summarize = (events: Events) => {
   }
 }
 
+// A decoded journal can contain non-JSON values such as an infinite freshness
+// window. Encode only at the tool boundary so spans still refer to the original events.
+const encodeEvents = Schema.encodeSync(Schema.toCodecJson(Schema.Array(Journal.RouterEvent)))
+
 export const readTrace = (source: TraceSource, params: TraceParams) => {
   const page = readPage(source, params)
   const header = { cursor: page.cursor, truncated: page.truncated, more: page.more, count: page.events.length }
@@ -144,7 +148,7 @@ export const readTrace = (source: TraceSource, params: TraceParams) => {
   const indexOf = new Map(page.events.map((event, index) => [event, index] as const))
   return {
     ...header,
-    events: page.events,
+    events: encodeEvents(page.events),
     spans: trace.spans.map(compactSpan(indexOf)),
     gaps: trace.gaps,
     criticalPath: trace.criticalPath,
@@ -158,7 +162,7 @@ export const readChain = (source: TraceSource, { operationId, origin = "client" 
   const journal = source.getEvents()
   return Option.map(
     Arr.findFirst(journal, (e) => e.operationId === operationId && originOf(e) === origin),
-    (target) => ({ operationId, origin, events: Journal.causalChain(journal, target) }),
+    (target) => ({ operationId, origin, events: encodeEvents(Journal.causalChain(journal, target)) }),
   )
 }
 
