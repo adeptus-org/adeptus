@@ -423,6 +423,10 @@ try {
     execFileSync("git", ["init", "--quiet"], { cwd: project })
     for (const agent of [".agents", ".claude"]) {
       const folder = agent + "/skills/"
+      // Exercise directory matching even on hosts where the installed skills are symlinks.
+      if (!inspected) {
+        execFileSync("git", ["check-ignore", "--no-index", folder + "adeptus-ui/"], { cwd: project })
+      }
       const ignored = execFileSync(
         "git",
         [

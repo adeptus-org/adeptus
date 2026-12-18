@@ -276,8 +276,8 @@ function create({ folder, template, core }) {
   const ignores = [".agents", ".claude"].flatMap((agent) =>
     skillNames.flatMap((name) => {
       const dir = "/" + agent + "/skills/"
-      // Git sees generated symlinks as files. Keep same-name custom directories visible.
-      return [dir + "adeptus-" + name, "!" + dir + "adeptus-" + name + "/", dir + ".adeptus-" + name + ".target"]
+      // Git treats Windows junctions as directories. Reserve only the generated skill names.
+      return [dir + "adeptus-" + name, dir + ".adeptus-" + name + ".target"]
     }),
   )
   const files = {
