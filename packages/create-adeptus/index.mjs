@@ -10,8 +10,8 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 // The Node versions every dependency of a project supports: Vite+ and Vitest
 // for all templates, plus the Cloudflare CLI for the Worker.
 const engines = {
-  node: "^22.18.0 || ^24.11.0 || >=26.0.0",
-  cloudflare: "^22.23.0 || ^24.22.0 || ^26.12.0",
+  node: "^22.18.0 || ^24.11.0 || >=26.15.1",
+  cloudflare: "^22.23.0 || ^24.22.0 || ^26.15.1",
 }
 const nodeRange = (template) => (template === "cloudflare" ? engines.cloudflare : engines.node)
 
@@ -276,8 +276,8 @@ function create({ folder, template, core }) {
   const ignores = [".agents", ".claude"].flatMap((agent) =>
     skillNames.flatMap((name) => {
       const dir = "/" + agent + "/skills/"
-      // Git sees generated symlinks as files. Keep same-name custom directories visible.
-      return [dir + "adeptus-" + name, "!" + dir + "adeptus-" + name + "/", dir + ".adeptus-" + name + ".target"]
+      // Git treats Windows junctions as directories. Reserve only the generated skill names.
+      return [dir + "adeptus-" + name, dir + ".adeptus-" + name + ".target"]
     }),
   )
   const files = {

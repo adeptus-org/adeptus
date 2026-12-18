@@ -12,7 +12,7 @@ Adeptus is pre-1.0. Until 1.0:
 - A patch release (`0.2.1`) only fixes bugs, improves documentation or adds APIs. The 0.1.x patches did not follow this rule yet: 0.1.2 and 0.1.3 changed some form and action APIs.
 - Install the four packages with the same exact version. Each one requires its siblings at that version.
 - Effect is a peer dependency pinned to the 4.2 line. A change of the supported Effect version is a minor release.
-- Supported runtimes: Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (the Cloudflare starter follows the `cf` CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`), current Chromium and WebKit, and Cloudflare Workers.
+- Supported runtimes: Node.js `^22.18.0 || ^24.11.0 || >=26.15.1` (the Cloudflare starter requires `^22.23.0 || ^24.22.0 || ^26.15.1`), current Chromium and WebKit, and Cloudflare Workers.
 - `@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.
 - `@adeptus/core/internal` is the framework's own and is not public API: it can change in any release.
 
