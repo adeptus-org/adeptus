@@ -30,7 +30,7 @@ npm install
 npm run dev
 ```
 
-> Requires Node.js 22.18+, 24.11+ or 26 with npm (the `cloudflare` template follows the `cf` CLI: 22.23+, 24.22+ or 26.12+). For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+> Requires Node.js 22.18+, 24.11+ or 26.15.1+ with npm (the `cloudflare` template requires 22.23+, 24.22+ or 26.15.1+). For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
 Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled. You still get **Notes for Calima** and a working **All trails** link.
 

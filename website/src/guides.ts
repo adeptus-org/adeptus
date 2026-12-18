@@ -850,7 +850,7 @@ export const trail = Page.define({
     {
       id: "runtimes",
       title: "Supported runtimes",
-      body: "Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (the Cloudflare template follows the `cf` CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`), current Chromium and WebKit, and Cloudflare Workers. Browsers without the Navigation API get server-rendered documents only.",
+      body: "Node.js `^22.18.0 || ^24.11.0 || >=26.15.1` (the Cloudflare template requires `^22.23.0 || ^24.22.0 || ^26.15.1`), current Chromium and WebKit, and Cloudflare Workers. Browsers without the Navigation API get server-rendered documents only.",
     },
     {
       id: "changelog",

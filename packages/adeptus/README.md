@@ -2,7 +2,7 @@
 
 Adeptus is a full-stack TypeScript framework for Effect applications. Define routes and their data loaders once, render the first screen on the server, and hydrate its data in the browser. The application and the router share one installation of Effect.
 
-Create an app with Node.js 22.18+, 24.11+ or 26 and npm. The starter includes Vite, Effect, a working pair of pages and a navigation test.
+Create an app with Node.js 22.18+, 24.11+ or 26.15.1+ and npm. The starter includes Vite, Effect, a working pair of pages and a navigation test.
 
 ```sh
 npm create adeptus@latest my-app -- --template app

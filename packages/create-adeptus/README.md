@@ -1,6 +1,6 @@
 # create-adeptus
 
-Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.0.0`, the range of Vite+ and Vitest. The `cloudflare` template follows the Cloudflare CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
+Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.15.1`. The `cloudflare` template requires `^22.23.0 || ^24.22.0 || ^26.15.1`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
 
 ```sh
 npm create adeptus@0.4.1 my-app -- --template app

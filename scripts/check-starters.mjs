@@ -400,7 +400,10 @@ try {
       assert.ok(agents.includes(command))
     assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
     const manifest = JSON.parse(await text(join(project, "package.json")))
-    assert.match(manifest.engines.node, /^\^22\./)
+    assert.equal(
+      manifest.engines.node,
+      template === "cloudflare" ? "^22.23.0 || ^24.22.0 || ^26.15.1" : "^22.18.0 || ^24.11.0 || >=26.15.1",
+    )
     assert.deepEqual(manifest.overrides, { vite: "$vite", vitest: "$vitest" })
     const inspected = template === "app" || template === "spa" || template === "cloudflare"
     assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)

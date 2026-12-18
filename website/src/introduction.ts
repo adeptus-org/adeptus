@@ -16,7 +16,7 @@ export const introduction: ReadonlyArray<Article> = [
       {
         id: "set-up",
         title: "Create a project",
-        body: "Use npm and Node.js `^22.18.0 || ^24.11.0 || >=26.0.0`. The Cloudflare template requires `^22.23.0 || ^24.22.0 || ^26.12.0`. Run the generator in a terminal. It creates the folder, and `npm install` fetches `@adeptus/core`, Effect and Vite from npm. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
+        body: "Use npm and Node.js `^22.18.0 || ^24.11.0 || >=26.15.1`. The Cloudflare template requires `^22.23.0 || ^24.22.0 || ^26.15.1`. Run the generator in a terminal. It creates the folder, and `npm install` fetches `@adeptus/core`, Effect and Vite from npm. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
         file: "Terminal",
         code: `npm create adeptus@latest trail-notes -- --template app
 cd trail-notes
