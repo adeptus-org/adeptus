@@ -18,9 +18,19 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-18
+
 ### Added
 
 - New projects link the installed Adeptus skills for coding agents during npm prepare. Existing projects can run `npx adeptus init`. Core now includes focused skills for routing, data and interactions.
+
+### Changed
+
+- On Node.js 26, use 26.15.1 or later for the [JSON.parse security fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability). The minimum versions for Node.js 22 and 24 are unchanged.
+
+### Fixed
+
+- Generated projects ignore skill links and their target files in Git, including directory junctions on Windows.
 
 ## [0.4.1] - 2026-12-17
 
@@ -242,7 +252,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...v0.3.0

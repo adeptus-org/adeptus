@@ -2,12 +2,9 @@ import { Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
 import { Article, ArticleSummary, SearchIndex } from "./article-model"
 import { ApiIndex, ApiModule } from "./api-model"
+import { hero, headline } from "./hero"
 
-const overviewHead = {
-  title: "Adeptus · A full-stack framework built for agents",
-  description:
-    "Adeptus gives coding agents typed pages, a built-in data cache and a DevTools MCP server to verify changes in a running TypeScript app.",
-}
+const overviewHead = { title: `Adeptus · ${headline}`, description: hero.description }
 
 const Overview = Query.define("docs/Overview", {
   success: Schema.Struct({ title: Schema.String, description: Schema.String }),
