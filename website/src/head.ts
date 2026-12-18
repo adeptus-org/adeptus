@@ -1,11 +1,13 @@
 import { moduleTitle, type ApiModule } from "./api-model"
 import type { ArticleSummary } from "./article-model"
+import { headline } from "./hero"
 import { apiHref, articleHref } from "./paths"
 
 // The same origin as the sitemap, including when rendering at prerender.local.
 declare const __DOCS_ORIGIN__: string
-const image = new URL("/social.jpg", __DOCS_ORIGIN__).href
-const imageAlt = "Adeptus · Full-stack TypeScript with Effect"
+declare const __SOCIAL_IMAGE__: string
+const image = new URL(__SOCIAL_IMAGE__, __DOCS_ORIGIN__).href
+const imageAlt = `Adeptus · ${headline}`
 
 export function pageHead(path: string, title: string, description: string) {
   const href = new URL(path, __DOCS_ORIGIN__).href

@@ -95,6 +95,9 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
       socialUrl: document.querySelector('meta[property="og:url"]')?.content,
       socialTitle: document.querySelector('meta[property="og:title"]')?.content,
       image: document.querySelector('meta[property="og:image"]')?.content,
+      imageAlt: document.querySelector('meta[property="og:image:alt"]')?.content,
+      twitterImage: document.querySelector('meta[name="twitter:image"]')?.content,
+      twitterAlt: document.querySelector('meta[name="twitter:image:alt"]')?.content,
       card: document.querySelector('meta[name="twitter:card"]')?.content,
       headings: Array.from(document.querySelectorAll("h1"), (el) => el.textContent.trim()),
       ids: Array.from(document.querySelectorAll("[id]"), (el) => el.id),
@@ -108,13 +111,21 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     if (route !== missing) {
       assert.equal(documentInfo.socialUrl, absolute(route))
       assert.equal(documentInfo.socialTitle, documentInfo.title)
-      assert.equal(documentInfo.image, absolute("/social.jpg"))
+      const image = new URL(documentInfo.image)
+      assert.equal(image.origin + image.pathname, absolute("/social.jpg"))
+      assert.match(image.search, /^\?v=[a-f0-9]{12}$/)
+      assert.equal(documentInfo.twitterImage, documentInfo.image)
+      assert.equal(documentInfo.twitterAlt, documentInfo.imageAlt)
       assert.equal(documentInfo.card, "summary_large_image")
     }
     assert.equal(headings.length, 1, route + " must have one heading")
     assert.ok(headings[0], route + " needs a heading")
     assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
     if (route === "/") {
+      const copy = await page.locator(".hero-copy p").textContent()
+      assert.equal(documentInfo.imageAlt, "Adeptus · " + headings[0])
+      assert.equal(await page.locator('meta[property="og:description"]').getAttribute("content"), copy)
+      assert.equal(await page.locator('meta[name="twitter:description"]').getAttribute("content"), copy)
       assert.deepEqual(await page.locator(".home-content > section > h2, .runtime-copy > h2").allTextContents(), [
         "How Adeptus works",
         "A built-in cache that tracks dependencies",

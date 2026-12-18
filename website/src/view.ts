@@ -1,4 +1,5 @@
 import { version } from "./version"
+import { hero } from "./hero"
 import type { Page } from "@adeptus/core/web"
 import type { Child } from "@adeptus/core/renderer/template"
 import { groups, type Article } from "./article-model"
@@ -640,16 +641,12 @@ export function overview(el: El) {
           el(
             "h1",
             { tabindex: -1, "data-router-focus": true },
-            "A full-stack framework",
+            hero.headline,
             " ",
             el("br", {}),
-            el("em", {}, "built for agents."),
+            el("em", {}, hero.emphasis),
           ),
-          el(
-            "p",
-            {},
-            "Adeptus carries types from the URL to the UI with TypeScript and Effect. Your agent can trace a click, inspect the built-in cache and verify a fix through the DevTools MCP server.",
-          ),
+          el("p", {}, hero.description),
           getStarted(el),
         ),
       ),

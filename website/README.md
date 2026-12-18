@@ -47,6 +47,10 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 
 `npm run check:api` fails when a public export lacks a summary, `@since` or `@category` and is not in [the baseline](../scripts/api-docs-baseline.json). The baseline records the gaps that existed when the check was added and may only shrink: after documenting exports, run `node scripts/api-docs.mjs --write-baseline` and commit the smaller file.
 
+## Social preview
+
+The homepage and social card share the copy in `src/hero.ts`. After changing it or the illustration, run `node website/social.mjs` from the repository root with Playwright Chromium installed. Check the 1200 × 630 preview in `website/public/social.jpg` and commit it with the copy. Vite fingerprints the image URL for Open Graph and X.
+
 ## Absolute URLs for agents
 
 `prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. The static build uses the same origin for `sitemap.xml`, `robots.txt`, canonical URLs and social cards. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://adeptus.run npm run build:docs`); without it the URLs point at the local preview.
