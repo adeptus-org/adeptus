@@ -2,7 +2,26 @@ import { Context, Effect, Option, Result } from "effect"
 import { Page } from "@adeptus/core/web"
 import { describe, htmlOf } from "@adeptus/core/renderer/template"
 import { expect, it, vi } from "@effect/vitest"
-import { Slider, Switch, Tabs, type SegmentedControlHandle } from "../src/index"
+import { Drawer, Slider, Switch, Tabs, type SegmentedControlHandle } from "../src/index"
+
+it("renders an open drawer without a trigger or a server-side commit", () => {
+  const ui = Page.ui(Context.empty())
+  const sheet = Drawer.local({ id: "sheet", side: "end" })
+  const markup = sheet.render({ open: true, onOpenChange: () => Effect.void }, () =>
+    ui.el(
+      "div",
+      {},
+      Drawer.Backdrop(ui, sheet),
+      Drawer.Viewport(ui, sheet, {}, Drawer.Content(ui, sheet, {}, "Hello")),
+    ),
+  )
+  const html = htmlOf(
+    Result.getOrThrow(describe(markup, { render: Option.none(), cache: Option.none(), prefix: "" })).node,
+  )
+  expect(html).toContain('role="dialog"')
+  expect(html).toContain("Hello")
+  expect(sheet.instance.get().open).toBe(false)
+})
 
 it.effect("projects the controlled values into SSR markup without mutating the server instance", () =>
   Effect.gen(function* () {

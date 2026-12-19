@@ -7,7 +7,7 @@ import type { TemplateElement } from "@adeptus/core/renderer/template"
 import * as Cache from "@adeptus/core/cache"
 import { App, Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "@effect/vitest"
-import { Dialog, SegmentedControl, Switch, resolvePart } from "../src/index"
+import { Dialog, Drawer, SegmentedControl, Switch, resolvePart } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
@@ -323,6 +323,36 @@ it.live("updates a focused switch from a save without echoing it or replacing th
     expect(document.activeElement).toBe(button)
     expect(root.querySelector("input")?.value).toBe("unfinished")
     expect(changed).not.toHaveBeenCalled()
+  }),
+)
+
+it.live("opens a triggerless drawer from external state and lets its close button dismiss it", () =>
+  Effect.gen(function* () {
+    const open = yield* SubscriptionRef.make(false)
+    const Sheet = Page.component(
+      { state: () => ({ sheet: Drawer.local({ id: "sheet" }) }), follows: () => ({ open }) },
+      (_, __, ui, now) => {
+        const { sheet } = ui.state.value
+        return sheet.render({ open: now.open, onOpenChange: (next) => SubscriptionRef.set(open, next) }, () =>
+          ui.el(
+            "section",
+            {},
+            Drawer.Viewport(ui, sheet, {}, Drawer.Content(ui, sheet, {}, Drawer.Close(ui, sheet, {}, "Close"))),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Sheet(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("section")).not.toBeNull())
+    // The SDK can keep the closed content mounted but hidden after its exit.
+    const close = () => root.querySelector<HTMLButtonElement>('[role="dialog"]:not([hidden]) button')
+    expect(close()).toBeNull()
+    yield* SubscriptionRef.set(open, true)
+    yield* Effect.promise(() => expect.poll(close).not.toBeNull())
+    close()?.click()
+    yield* Effect.promise(() => expect.poll(close).toBeNull())
+    yield* SubscriptionRef.set(open, true)
+    yield* Effect.promise(() => expect.poll(close).not.toBeNull())
   }),
 )
 
