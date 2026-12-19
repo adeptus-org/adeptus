@@ -216,7 +216,7 @@ The callback form `actions: ({ action }) => ({ ... })` builds client actions. **
 ```ts
 // src/app.ts
 import { Effect, Schema } from "effect"
-import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
+import { FormAction, Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 import { Input } from "@adeptus/ui/input"
@@ -252,10 +252,11 @@ const Project = Query.define("app/Project", {
 export const editor = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
-  query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(Project, params),
+  query: ({ params }) => Route.query(Project, params),
   actions: ({ action }) => ({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
+  head: ({ data }) => ({ title: data.title }),
   view: (page, ui) =>
     ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
@@ -271,7 +272,7 @@ import { editor, rename } from "./app"
 export default [ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title))]
 ```
 
-The optimistic data shows at once and is withdrawn if the server refuses. Omit `invalidates` to revalidate the screen and its nested reads. Name changed queries or tags to refresh only those and their dependents. `invalidates: () => []` skips additional invalidation; an optimistic change still reconciles its own key. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
+The optimistic data shows at once and is withdrawn if the server refuses. Omit `invalidates` to revalidate the screen and its nested reads. Name changed queries or tags to refresh only those and their dependents. `invalidates: () => []` skips additional invalidation; an optimistic change still reconciles its own key.
 
 ## Expose the same read to SSR and browser code
 
