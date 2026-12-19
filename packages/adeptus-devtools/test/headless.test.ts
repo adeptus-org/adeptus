@@ -111,20 +111,9 @@ const postSpy = () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  vi.unstubAllGlobals()
 })
 
 describe("Headless router journal", () => {
-  it.effect("distinguishes writers without crypto.randomUUID", () =>
-    Effect.gen(function* () {
-      vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) })
-      const { requests } = postSpy()
-      yield* Effect.provide(record([loading(1)]), Headless.layer(options))
-      yield* Effect.provide(record([loading(2)]), Headless.layer(options))
-      expect(decodeBatch(requests[0].payload).writer).not.toBe(decodeBatch(requests[1].payload).writer)
-    }),
-  )
-
   it.effect("defers delivery until scope closure and sends only redacted metadata with bearer authentication", () =>
     Effect.gen(function* () {
       const { requests, send } = postSpy()

@@ -5,7 +5,6 @@
  */
 
 import { Array as Arr, Boolean as Bool, Effect, Layer, Option, Schema } from "effect"
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Journal } from "@adeptus/core"
@@ -104,7 +103,7 @@ export const layer = (options: HeadlessOptions): Layer.Layer<never> =>
   Layer.effect(
     Journal.RouterJournal,
     Effect.gen(function* () {
-      const writer = uuidV4Unsafe()
+      const writer = crypto.randomUUID()
       const metadata = makeMetadata()
       const pending: Array<Journal.RouterEvent> = []
       let dropped = 0

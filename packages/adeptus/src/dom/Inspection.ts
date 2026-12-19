@@ -1,5 +1,4 @@
 import { Boolean as Bool, Clock, Context, Duration, Effect, Match, MutableRef, Option, Predicate } from "effect"
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom"
 import type { RegionOverrideMode } from "../core/inspector/Inspector"
 import { Inspection as InspectionReference } from "../renderer/template/MountInspection"
 import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
@@ -146,7 +145,7 @@ const handles = <Fields extends object, E extends Element = Element>(prefix: str
   }
   return {
     register: (element: E, fields: Fields): Handle => {
-      const id = byNode.get(element)?.id ?? `${prefix}-${uuidV4Unsafe()}`
+      const id = byNode.get(element)?.id ?? `${prefix}-${crypto.randomUUID()}`
       const handle = { ...fields, id, element }
       byNode.set(element, handle)
       byId.set(id, handle)

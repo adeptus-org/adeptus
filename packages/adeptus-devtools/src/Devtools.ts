@@ -86,6 +86,7 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
 /**
  * Effect-native DevTools layer built declaratively with `@adeptus/core/renderer/template` and
  * `@adeptus/ui`. Provides `RouterJournal`, `RouterInspector`, and `RouterChaos`.
+ * Outside a secure browser context, it logs a warning and provides nothing.
  *
  * It also provides `Transport.layer`, so `Transport.observe` records channels. The panel,
  * the picker, the pop-out channel and the bridge live as long as the layer's scope.
@@ -109,9 +110,20 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
  * ```
  */
 export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, Dom> =>
-  Layer.effectContext(
+  Layer.unwrap(
     Effect.gen(function* () {
       const { document } = yield* Dom
+      if (!document.defaultView?.isSecureContext) {
+        yield* Effect.logWarning("Adeptus DevTools disabled: open the app over HTTPS or on localhost to use DevTools.")
+        return Layer.empty
+      }
+      return browserLayer(document, options)
+    }),
+  )
+
+const browserLayer = (document: Document, options: DevtoolsOptions) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
       const view = document.defaultView
       const inspection = yield* Inspect.scopedInspection
       const run = yield* FiberSet.makeRuntime<never>()

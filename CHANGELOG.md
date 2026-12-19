@@ -35,7 +35,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
-- Apps with DevTools enabled now mount over plain HTTP on a LAN address where browsers omit `crypto.randomUUID`.
+- On insecure origins such as LAN addresses over plain HTTP, the app mounts and DevTools logs a warning instead of starting the browser inspector.
 - Textarea submit shortcuts activate the default button so the POST includes its action intent. The router warns when a POST reaches a route with actions without an intent.
 - `createServerEntry` infers services from an inline `Layer.effect` in `appLayer`. Type errors now suggest where to read route services, when to pass a capture to `Page.ref` and when to omit link arguments.
 - `Button.Root` respects the handle's `type`, including `"submit"` and `"reset"`. The default stays `"button"`. An explicit `attrs.type` still wins.

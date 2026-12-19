@@ -13,6 +13,10 @@ npm install -D @adeptus/devtools@0.4.2
 
 With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
 
+`Devtools.layer` checks the browser's `isSecureContext`. On plain HTTP at a LAN address, the app mounts without DevTools and logs a warning. Use HTTPS or localhost for the panel. To disable the generated integration and Vite bridge for all clients, set `devtools: false` or wire your own environment variable in `vite.config.ts`, for example `adeptus({ devtools: process.env.ADEPTUS_DEVTOOLS !== "0" })`. Restart Vite after changing it.
+
+For a custom entry, also gate or omit `Devtools.layer` in `src/entry.client.ts` and any separately registered `devtoolsBridge()` in your Vite config.
+
 Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
 
 ```ts

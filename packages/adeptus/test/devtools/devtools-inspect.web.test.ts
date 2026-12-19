@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Option, Result, SubscriptionRef } from "effect"
-import { describe, expect, it, vi } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Route } from "../../src"
 import * as Template from "../../src/renderer/template/Template"
 import { mountDescription } from "../../src/renderer/template/TemplateDom"
@@ -38,25 +38,6 @@ const makeTools = (services: Context.Context<never>, signal: AbortSignal): ViewT
 })
 
 describe("devtools live component, ref, and region inspection", () => {
-  it("registers distinct screens over HTTP without crypto.randomUUID", ({ onTestFinished }) => {
-    const inspection = makeInspection()
-    onTestFinished(() => {
-      vi.unstubAllGlobals()
-      inspection.dispose()
-    })
-    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) })
-    const fields = {
-      getRouteId: () => "home",
-      getRealScreen: () => "Ready",
-      getOverride: (): "live" => "live",
-      setOverride: () => {},
-    }
-    const root = document.createElement("main")
-    const first = inspection.registerScreen(root, fields)
-    expect(inspection.registerScreen(root, fields).id).toBe(first.id)
-    expect(inspection.registerScreen(document.createElement("main"), fields).id).not.toBe(first.id)
-  })
-
   it.live(
     "inspects and live-edits component props, SubscriptionRefs, Page.ref remount, and ui.stream suspend/error",
     () =>

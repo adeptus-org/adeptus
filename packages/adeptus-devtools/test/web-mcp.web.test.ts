@@ -6,6 +6,7 @@ import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Devtools from "../src/Devtools"
 import * as WebMcp from "../src/WebMcp"
+import { browserContext } from "./support/browserContext"
 
 const harness = () => {
   const tools = new Map<string, WebMcp.Tool>()
@@ -69,7 +70,7 @@ describe("WebMCP", () => {
           )
         }).pipe(
           Effect.provide(Devtools.layer({ webMcp, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://example.test/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://example.test/") }),
         )
       yield* run()
       expect(host.registerTool).not.toHaveBeenCalled()

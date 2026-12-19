@@ -25,7 +25,7 @@ Vite prints the endpoint (`➜  MCP: http://localhost:5173/__adeptus/mcp`): a St
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }
 ```
 
-The app can mount with DevTools enabled on a LAN HTTP origin even when the browser omits `crypto.randomUUID`. The HTTP bridge and MCP still require loopback.
+`Devtools.layer` only starts in a secure browser context (HTTPS or localhost). On a LAN address over HTTP the app mounts without the inspector and logs a warning. To disable the generated client integration and Vite bridge for the entire dev server, set `devtools: false` and restart Vite.
 
 A saved repro pack withholds fields and query parameters named like tokens, keys, sessions, cookies, passwords or emails. Add the app's own names with `Devtools.layer({ redact: [/^ssn$/i] })`.
 
