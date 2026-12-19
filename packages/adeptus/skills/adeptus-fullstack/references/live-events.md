@@ -180,3 +180,57 @@ Choose the `/live-report` variant for automatic start. The stable `Page.ref` cal
 Visit `/live-report` directly, then navigate away and back. Expect one fresh subscription per visit and a closed connection for the page you left.
 
 Visit `/report`, click twice and check that only one connection opens. Leave before completion and check that it closes. Return and check the initial status. For a deterministic service test, replace the network source with a finite stream or a controlled queue. Verify the browser connection separately.
+
+## Refresh a layout query from a live feed
+
+If a sidebar lists running reports, leaving a detail page closes its reader while the job can still finish. Give the shared layout an independent feed. Have the server send the current version on connection and reconnection, then a new version whenever a report starts or finishes. Each message tells the layout to read the list again, even if the user has switched pages.
+
+The layout's `provides` layer also runs during SSR. Fork the listener there so `ReportList.invalidate({})` gets the router's services by inference. Wait **inside the fork** for a browser-only `Page.ref` to signal mount. Waiting in layer construction would block rendering. A `Deferred` opens the gate once, even if the ref mounts again.
+
+```ts
+// src/sidebar.ts
+import { Context, Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Query, Route } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+
+export class ReportList extends Query.Service<ReportList>()("reports/List", {
+  success: Schema.Array(Schema.String),
+  error: Query.TransportError,
+}) {}
+export const queries = [Query.endpoint(ReportList, { path: "/live/reports/list" })]
+
+const changes = Stream.callback<void>(
+  Effect.fnUntraced(function* (queue) {
+    const source = yield* Effect.acquireRelease(
+      Effect.sync(() => new EventSource("/live/reports/versions")),
+      (connection) => Effect.sync(() => connection.close()),
+    )
+    source.onmessage = () => {
+      Queue.offerUnsafe(queue, undefined)
+    }
+  }),
+)
+
+class Sidebar extends Context.Service<Sidebar, { readonly start: Effect.Effect<void> }>()("reports/Sidebar") {}
+const layer = Layer.effect(
+  Sidebar,
+  Effect.gen(function* () {
+    const mounted = yield* Deferred.make<void>()
+    const refresh = Stream.runForEach(changes, () => Effect.orDie(ReportList.invalidate({})))
+    yield* Effect.forkScoped(Effect.andThen(Deferred.await(mounted), refresh))
+    return { start: Effect.asVoid(Deferred.succeed(mounted, undefined)) }
+  }),
+)
+const connect = Page.ref<HTMLElement>()(() => Effect.flatMap(Sidebar, (sidebar) => sidebar.start))
+const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Reports") })
+const detail = Page.define({ path: "/detail", view: (_, ui) => ui.el("h1", {}, "Details") })
+export const shell = App.layout({
+  path: "/",
+  pages: [home, detail],
+  provides: layer,
+  query: () => Route.query(ReportList, {}),
+  view: (page, ui) => ui.el("div", {}, ui.el("aside", { ref: connect() }, page.data.join(", ")), ui.outlet()),
+})
+```
+
+Register `shell` in `App.define`, re-export `queries` from `src/app.ts` and supply `ReportList.toLayer` with your server read in `src/app.server.ts`. Serve unnamed SSE messages at `/live/reports/versions` under the `/live` prefix above. Check that SSR opens no connection, sibling navigation keeps one connection, a completion after navigation refreshes the sidebar and leaving the layout closes the connection.
