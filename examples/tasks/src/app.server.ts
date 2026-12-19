@@ -7,7 +7,7 @@ import { signedIn, Viewer } from "./viewer"
 
 // Server-only services. This module never reaches the browser.
 
-/** Built once for the server: the task store, the accounts and the signing key. */
+/** Built once per server entry: the task store, the accounts and the signing key. */
 export const appLayer = Layer.mergeAll(TaskStore.memory(demoTasks), Accounts.demo, SessionSecret.layer)
 
 /** The account of the request's signed cookie, or none for a visitor. */

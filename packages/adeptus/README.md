@@ -182,7 +182,7 @@ export const { render, handleRequest, apiPrefixes, dispose } = createServerEntry
 })
 ```
 
-The entry handles documents, query endpoints and bound form actions. `appLayer` is built once and released by `dispose`; the request layer is built for each request over it. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
+The entry handles documents, query endpoints and bound form actions. `appLayer` is built once per entry and released by `dispose`; the request layer is built for each request over it. Supply the caller's identity and permissions in the request layer. A service available on the server still needs an explicit endpoint for browser requests. The generated entry enables script nonces on production SSR. Keep the nonce setting in sync if you own the entry.
 
 For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls its own scripts and styles. Include `<!--router-view-->` in `#view` and `<!--router-tail-->` after it. Point the module script at `/__adeptus/client.js` to keep the generated client.
 
@@ -418,8 +418,12 @@ export const note = Page.define({
 
 Server services have two lifetimes. Export them from `src/app.server.ts`:
 
-- `appLayer` is built once, on the server's first request, and released when the server shuts down (the entry's `dispose`). Use it for a database pool, an HTTP client, configuration, or the app's `Logger` and `Tracer`, which the framework's own logs use too.
+- `appLayer` is built on each server entry’s first request and released by that entry’s `dispose`. Use it for a database pool, an HTTP client, configuration, or the app's `Logger` and `Tracer`, which the framework's own logs use too.
 - `services` is built for each request and released after its response body ends, including streamed entries. It accepts an Effect Layer or a function from the current `Request` to a Layer, and can use what `appLayer` provides. A Layer it shares with `appLayer` is not built again. Use it for the session, the caller's permissions or a client authorized for the current user.
+
+**Vite dev entries can overlap.** When an edit replaces the server entry, the next request can build a new `appLayer` before the old entry's `dispose` runs. The old entry keeps its services and scoped fibers until its last response ends or disconnects. An SSE connection can keep it alive indefinitely.
+
+Keep exclusive resources outside the reloaded entry. For example, let one separate process load a log directory and serialize writes. Each entry's `appLayer` can own a client that sends reads and writes to that process. A lock local to one entry cannot protect the directory from the other.
 
 ```ts
 // src/app.server.ts
@@ -697,7 +701,7 @@ A layout shares its services across children. A page keeps its services while it
 
 The data cache has an independent lifetime. Include every input that changes a query result in its arguments. Recreating a Layer alone does not invalidate cached data.
 
-The server builds route and `requestLayer` services per request, and `appLayer` services once. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
+The server builds route and `requestLayer` services per request, and `appLayer` services once per entry. A direct POST checks access through the action's owning route. An SSR response ships data, never service instances. Include any parameter that changes a query's result in its arguments so the cache can distinguish the answers.
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
@@ -740,7 +744,7 @@ export const routes = Layer.mergeAll(
 )
 ```
 
-For a regular query, export `queries` from `src/app.ts` and let the generated entry serve it. Use `queryRoute` when composing a query with Effect middleware or other HTTP routes. Register each query once. Export a single native Effect Layer as `routes` from `src/app.server.ts`, or pass it to `createServerEntry` in a custom entry. Adeptus builds the router once and releases it on shutdown. Read `appLayer` services and the current request's `services` (`requestLayer` in a custom entry) inside the handler. For example, pass `Effect.map(Reports, (reports) => HttpServerResponse.text(reports.title))` to `HttpRouter.add`. Reading `Reports` while building the route instead makes it a registration dependency, which you must supply with `Layer.provide`.
+For a regular query, export `queries` from `src/app.ts` and let the generated entry serve it. Use `queryRoute` when composing a query with Effect middleware or other HTTP routes. Register each query once. Export a single native Effect Layer as `routes` from `src/app.server.ts`, or pass it to `createServerEntry` in a custom entry. Adeptus builds the router once per entry and releases it on disposal. Read `appLayer` services and the current request's `services` (`requestLayer` in a custom entry) inside the handler. For example, pass `Effect.map(Reports, (reports) => HttpServerResponse.text(reports.title))` to `HttpRouter.add`. Reading `Reports` while building the route instead makes it a registration dependency, which you must supply with `Layer.provide`.
 
 Exact query endpoints take priority. Then the HTTP router owns `/api` and `/_data`, including 404s. Export `apiPrefixes` alongside `routes` to select a different list, such as `["/api", "/live"]`. Paths include the prefix. The host also reserves its configured prefixes. Outside endpoint paths, documents and forms keep their usual handling. Resolve credentials inside the request with `CurrentRequest`. Authorize each endpoint independently of page guards.
 

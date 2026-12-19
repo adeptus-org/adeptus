@@ -100,7 +100,7 @@ export default defineConfig({
             ["`src/server.test.ts`", "A Vitest test that renders a page on the server, in process."],
             [
               "`src/app.server.ts`",
-              "Server-only services: `appLayer`, built once for the server, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
+              "Server-only services: `appLayer`, built once per server entry, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
             ],
             ["`src/style.css`", "A global stylesheet, included by the generated document."],
             [
@@ -147,7 +147,7 @@ npm install -D --save-exact @adeptus/devtools@${version}`,
         code: `import { Layer } from "effect"
 
 // Server-only services. This module never reaches the browser.
-// Built once for the server and released on shutdown: pools, clients, the app Logger.
+// Built once per server entry. In Vite dev, old and new entries can overlap.
 export const appLayer = Layer.empty
 // Built for each request over appLayer: a Layer, or a function from the current
 // Request to a Layer (a session, a client for the current user).

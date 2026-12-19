@@ -7,7 +7,7 @@ Tasks is a small to-do app built with `Page.define`, `App.layout` and `App.defin
 - **Optimistic updates.** Adding, completing and deleting a task on the list shows at once and is withdrawn if the server refuses it.
 - **A production single-page build** of the same list that keeps its tasks in `localStorage`.
 
-Sign in as `ada` with the password `lovelace-1815`, or as `grace` with `hopper-1906`. These demo accounts and their tasks live in the server's memory and reset when it restarts.
+Sign in as `ada` with the password `lovelace-1815`, or as `grace` with `hopper-1906`. Each server entry starts with the demo accounts and seed tasks. A Vite server reload can reset the tasks without restarting the process.
 
 ## Run locally
 
@@ -42,7 +42,7 @@ SESSION_SECRET="$(openssl rand -base64 48)" npm start
 | `src/tasks.ts`                  | The task schema and the form contracts the browser and the server share, with a message for each refused value.                     |
 | `src/queries.ts`                | The two reads and their endpoints, which the browser uses after the first document.                                                 |
 | `src/viewer.ts`                 | Who is signed in, as the server and the browser each know it.                                                                       |
-| `src/app.server.ts`             | `appLayer` (store, accounts, signing key), built once, and `services` (the request's session and reads), built per request.         |
+| `src/app.server.ts`             | `appLayer` (store, accounts, signing key) once per entry and `services` (session and reads) per request.                            |
 | `src/store.server.ts`           | The in-memory task store, the demo accounts and the session secret.                                                                 |
 | `src/tasks.actions.server.ts`   | The writes. Optimistic list actions are bound one by one with `ServerActions.bind`; the detail page's with `ServerActions.forPage`. |
 | `src/session.actions.server.ts` | Sign-in and sign-out, which set cookies through `SignedSession` and `ResponseHeaders`.                                              |
@@ -54,7 +54,7 @@ Signing in sets two cookies. `tasks_session` is signed and `HttpOnly`: the serve
 
 ### Replace the store
 
-`TaskStore` is an Effect service whose operations always name the owner. `TaskStore.memory` keeps tasks in the process. To keep them in a database, write a Layer with the same interface over D1, SQLite or Postgres and put it in `appLayer` instead. Pages and actions do not change. Do the same for `Accounts`, and compare password hashes (scrypt or Argon2) instead of the demo's stored passwords.
+`TaskStore` is an Effect service whose operations always name the owner. `TaskStore.memory` keeps tasks in memory for one server entry. To keep them in a database, write a Layer with the same interface over D1, SQLite or Postgres and put it in `appLayer` instead. Pages and actions do not change. Do the same for `Accounts`, and compare password hashes (scrypt or Argon2) instead of the demo's stored passwords.
 
 ## The single-page build
 
