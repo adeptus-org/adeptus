@@ -5,6 +5,7 @@ import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import {
   Accordion,
   Checkbox,
@@ -390,5 +391,45 @@ it.live("leaves Enter alone outside a form unless the textarea owns a submit cal
     expect(submitted).toHaveLength(1)
     control.removeAttribute("form")
     expect(enter()).toBe(true)
+  }),
+)
+
+it.live("submits the first associated button in the textarea's own document", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "message", submitShortcut: "enter" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "section",
+        {},
+        ui.el("button", { form: "reply", type: "submit", name: "intent", value: "send" }, "Send"),
+        ui.el(
+          "form",
+          { id: "reply" },
+          editor.render({}, () => Textarea.Root(ui, editor)),
+          ui.el("button", { type: "submit", name: "intent", value: "discard" }, "Discard"),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const control = root.querySelector("textarea")
+    if (!form || !control) throw new Error("Missing editor")
+    const intents: Array<string | null | undefined> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      intents.push(event.submitter?.getAttribute("value"))
+    })
+    // happy-dom shares constructors across windows. Model a frame whose DOM
+    // classes differ from the ones in the window running the application.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        vi.stubGlobal("Document", class OtherDocument {})
+        vi.stubGlobal("DocumentFragment", class OtherFragment {})
+        vi.stubGlobal("HTMLTextAreaElement", class OtherTextarea {})
+      }),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
+    )
+    control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    expect(intents).toEqual(["send"])
   }),
 )

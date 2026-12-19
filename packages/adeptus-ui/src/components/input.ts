@@ -163,15 +163,15 @@ const textareaParts = createParts(textarea, {
   root: "textarea",
 })
 
+// A form in another window has its own DOM constructors.
+const canQuery = (node: Node): node is ParentNode => "querySelectorAll" in node
+
 // The SDK recognizes the shortcut but its requestSubmit() omits the submitter.
 // Activate the first submit button in tree order, including form-associated
 // controls outside the form. A disabled default must not select another action.
-const submitTextarea: NonNullable<SdkTextareaOptions["onSubmit"]> = (_, { event }) => {
-  const textarea = event?.target
-  if (!(textarea instanceof HTMLTextAreaElement) || !textarea.form) return
-  const form = textarea.form
-  const tree = form.getRootNode()
-  const root = tree instanceof Document || tree instanceof DocumentFragment ? tree : form
+const submitDefault = (form: HTMLFormElement) => {
+  const root = form.getRootNode()
+  if (!canQuery(root)) return
   for (const button of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
     "button, input[type=submit], input[type=image]",
   )) {
@@ -189,7 +189,10 @@ const formTextarea: typeof textarea = /*#__PURE__*/ Object.assign((initial: Para
   const withSubmit = <T extends SdkTextareaOptions>(options: T): T => {
     if (options.onSubmit || !options.submitShortcut) return options
     return Object.defineProperty({ ...options }, "onSubmit", {
-      get: () => (instance.api.internal.control()?.form ? submitTextarea : undefined),
+      get: () => {
+        const form = instance.api.internal.control()?.form
+        return form ? () => submitDefault(form) : undefined
+      },
     })
   }
   const instance = textarea(withSubmit(initial))

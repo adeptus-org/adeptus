@@ -45,7 +45,11 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA, HR> = Omit<
   "actions" | "appMemoMap"
 > & {
   /** Native Effect HttpRouter routes. Exact query paths take precedence. */
-  readonly routes?: Layer.Layer<never, unknown, HR> | undefined
+  readonly routes?:
+    | (Layer.Layer<never, unknown, HR> & {
+        readonly "Provide route registration services with Layer.provide or read them inside the handler"?: never
+      })
+    | undefined
   /** URL spaces owned by the HTTP router, including its 404s. Defaults to /api and /_data. */
   readonly apiPrefixes?: ReadonlyArray<string> | undefined
   /** Explicitly expose these query contracts at their exact paths. */
@@ -197,22 +201,8 @@ type EntryOptions<
   A,
   QA,
   HR,
-> = Omit<
-  Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA, HR>,
-  "queries" | "routes" | "appLayer"
-> & {
+> = Omit<Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA, HR>, "queries"> & {
   readonly queries?: Q
-  readonly routes?:
-    | (Layer.Layer<never, unknown, HR> &
-        ([HR] extends [RouteInput]
-          ? unknown
-          : {
-              readonly "Provide route registration services with Layer.provide or read them inside the handler": Exclude<
-                HR,
-                RouteInput
-              >
-            }))
-    | undefined
 }
 
 /** A Fetch-compatible entry for template pages. Query and form requests run
@@ -254,6 +244,7 @@ export function createServerEntry<
   Layouts extends AnyRoute,
   Self,
 >(app: Definition<Routes, Services, Reads, PR, Layouts, Self>): ServerEntry
+// Contextually type request-only callbacks without assuming an app service.
 export function createServerEntry<
   Routes extends AnyRoute,
   Services,
@@ -263,15 +254,13 @@ export function createServerEntry<
   Self,
   const Q extends Queries = readonly [],
   const B extends Actions = readonly [],
-  A = never,
   QA = never,
-  HR = HttpRouter.HttpRouter,
+  HR extends RouteInput = HttpRouter.HttpRouter,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: AppServices<A> & EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
+  options: { readonly appLayer?: never } & EntryOptions<Routes, Layouts, Reads, PR, Q, B, never, QA, HR>,
 ): ServerEntry
-// Infer the application services before checking the request layer. A default
-// of never fixes A too early for an inline Layer.effect with a generator.
+// Infer A from the inline Layer before checking what remains for each request.
 export function createServerEntry<
   Routes extends AnyRoute,
   Services,
@@ -283,10 +272,27 @@ export function createServerEntry<
   const Q extends Queries = readonly [],
   const B extends Actions = readonly [],
   QA = never,
-  HR = HttpRouter.HttpRouter,
+  HR extends RouteInput = HttpRouter.HttpRouter,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: { readonly appLayer: Layer.Layer<A, unknown> } & EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
+  options: Required<AppServices<A>> & EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
+): ServerEntry
+// Keep the general signature last for forwarded options and Parameters<typeof createServerEntry>.
+export function createServerEntry<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  const Q extends Queries = readonly [],
+  const B extends Actions = readonly [],
+  A = never,
+  QA = never,
+  HR extends RouteInput = HttpRouter.HttpRouter,
+>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
 ): ServerEntry
 export function createServerEntry<
   Routes extends AnyRoute,

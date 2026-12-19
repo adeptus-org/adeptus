@@ -65,3 +65,15 @@ createServerEntry(app, { routes: atRegistration.pipe(Layer.provide(layer)) })
 
 const options: ServerEntryOptions<typeof app, readonly [], readonly [], User> = { appLayer: layer }
 createServerEntry(app, options)
+
+// A generic host can forward its validated options without resolving each route first.
+function host<R extends HttpRouter.HttpRouter | HttpRouter.Request<"Requires", User>>(
+  options: ServerEntryOptions<typeof app, readonly [], readonly [], User, never, R>,
+) {
+  return createServerEntry(app, options)
+}
+host({ routes, appLayer: layer })
+
+// Tools that inspect the entry signature can still configure request-only services.
+const requestOnly = { requestLayer: () => layer } satisfies Parameters<typeof createServerEntry>[1]
+createServerEntry(app, { ...requestOnly, routes })
