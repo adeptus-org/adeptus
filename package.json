@@ -1,6 +1,6 @@
 {
   "name": "adeptus-workspace",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "homepage": "https://adeptus.run",
   "bugs": {
@@ -78,7 +78,7 @@
     "check:docs": "node scripts/check-docs-snippets.mjs"
   },
   "devDependencies": {
-    "@adeptus/core": "0.4.2",
+    "@adeptus/core": "0.5.0",
     "@effect/vitest": "4.2.1",
     "@types/node": "^24.12.0",
     "effect": "4.2.1",
