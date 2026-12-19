@@ -286,7 +286,11 @@ An action that cannot compute its targets falls back to full revalidation withou
 
 `RouterStatus` and `Navigator` are built into `@adeptus/core/web`. In `Page.component`, the second argument of `follows` receives the component's props. Type them there to infer the draw function's props. A component can switch the ref it follows when its props change.
 
-Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A submission that did not save is one of three cases: `Invalid` carries `issues` (each field the input schema refused, by path), `Refused` the action's declared `error`, typed by its contract, and `Failed` only a `message` (the request did not come back, a guard refused it, or a defect). Every case but `Idle` carries the fields as sent in `input`. `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues. Without JavaScript, the server answers a refused form by drawing the page it was posted from again, in the app's shell, with a 422 (for a refusal, the `httpApiStatus` annotation of the action's `error`, else 422) and the same status, so this component shows the issues there too, and goes on showing them once the page hydrates, until the next submission. Of what was sent, that status and the page's payload carry only the fields the binding lists in `fields`. Only when that page cannot be drawn on the server (no shell, or a page the browser loads) does a bare form page answer, echoing the same fields.
+Add this component to the profile module. It observes only the `rename` action declared by `editor`. The success codec makes `result` a boolean. A submission that did not save is one of three cases: `Invalid` carries `issues` (each field the input schema refused, by path), `Refused` the action's declared `error`, typed by its contract, and `Failed` only a `message` (the request did not come back, a guard refused it, or a defect). Every case but `Idle` carries the fields as sent in `input`. `Form.field(action, { name: "name", id: "profile-name" })` gives the input `aria-invalid` and `aria-describedby` and the id of the element that shows its issues.
+
+When a native POST is invalid or refused, the server draws the page again with the `Invalid` or `Refused` status and HTTP 422 unless the refusal declares another `httpApiStatus`. The page keeps that status through hydration until the next submission. Only the fields listed in the binding's `fields` return in `input`. If the server cannot draw the page (for example, there is no shell or the page is browser-only), it returns a bare form with those fields instead.
+
+**Without JavaScript, the form and its feedback must be in the initial HTML.** Keep both outside `ui.stream` and use the page's `query` or server-rendered `load` for their data. A 422 or 409 can carry the right message in a [late patch](#choose-the-first-read-of-a-deferred-resource) that the browser never displays.
 
 ```ts
 import { Match } from "effect"
@@ -836,6 +840,8 @@ Freshness controls reuse on reads. It does not poll the server. Invalidate affec
 In a height-constrained flex column, use `.panel-region { flex: 1; min-height: 0; overflow-y: auto; }` to scroll the region. If the ready branch owns the scrollbar, [make the region a flex column too](skills/adeptus-fullstack/references/queries-and-streaming.md#scroll-inside-a-panel).
 
 ## Choose the first read of a deferred resource
+
+Use `resources` only when the `loading` branch is sufficient without JavaScript. A streamed `ready` or `error` branch arrives in a `<template>` that a script inserts into the page. Even a query that resolves immediately can arrive this way.
 
 A document sends its first byte only once the blocking data of its screen (`load` or `query` of each level) is loaded: until then its status (a redirect, a 404, a failure's 500) and its `<head>` are not known, so nothing is sent early that could be wrong. Keep blocking loaders fast, and move slow reads to `resources`: they stream after the first screen, which is sent as soon as the blocking data is here. `firstScreenTimeout` bounds the wait.
 
