@@ -210,8 +210,9 @@ const draws = {
     return condition ? nodeOf(draw()) : nothing
   },
 
-  /** A resource's region: each of its states drawn by its branch, the value and the
-   * error typed by the route. It needs what any of its branches needs. */
+  /** Draws the current branch inside a `<div data-router-region>`. The third
+   * argument sets attributes on that wrapper, the flex or grid item when the
+   * parent uses either layout. It needs what any of its branches needs. */
   stream<A, E, NL = never, NR = never, NE = never, CL = never, CR = never, CE = never, CA = never>(
     resource: ResourceRef<A, E>,
     branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE, CL, CR, CE>,

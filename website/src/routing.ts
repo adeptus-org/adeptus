@@ -437,7 +437,7 @@ export const ProjectById = Query.define("projects/ById", {
       {
         id: "load-the-page",
         title: "Select the data for a page",
-        body: 'Replace `project` in `src/project.ts` (you can drop the unused `Effect` import while keeping `params` and `search`). Here `query` picks the primary read and `resources` kicks off `Notes` in parallel. Even when the user opens Overview, notes start warming up in the background so switching to the Notes tab feels instant. Reach for `load` instead of `query` only when you need a plain Effect with raw request signals, cache headers, or form data. `onLoadError: "destination"` shows a missing project at its own address, as [Errors and loading](/docs/errors#choose-placement) explains.',
+        body: 'Replace `project` in `src/project.ts` (you can drop the unused `Effect` import while keeping `params` and `search`). Here `query` picks the primary read and `resources` kicks off `Notes` in parallel. Even when the user opens Overview, notes start warming up in the background so switching to the Notes tab feels instant. In a flex or grid layout, [style the wrapper that `ui.stream` draws](/docs/server-rendering#stream-a-resource) around the notes list. Reach for `load` instead of `query` only when you need a plain Effect with raw request signals, cache headers, or form data. `onLoadError: "destination"` shows a missing project at its own address, as [Errors and loading](/docs/errors#choose-placement) explains.',
         file: "src/project.ts · replace project",
         code: `import { Route } from "@adeptus/core"
 import { Notes, ProjectById } from "./queries"

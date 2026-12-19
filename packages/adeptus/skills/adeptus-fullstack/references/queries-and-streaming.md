@@ -50,16 +50,50 @@ export const project = Page.define({
       "article",
       {},
       ui.el("h1", {}, page.data),
-      ui.stream(page.resources.report, {
-        loading: () => ui.el("p", {}, "Loading the report…"),
-        ready: (report) => ui.el("p", {}, report),
-        error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
-      }),
+      ui.stream(
+        page.resources.report,
+        {
+          loading: () => ui.el("p", {}, "Loading the report…"),
+          ready: (report) => ui.el("div", { class: "panel-body" }, report),
+          error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
+        },
+        { class: "panel-region" },
+      ),
     ),
 })
 ```
 
 On the server the document streams each resource as it settles. Check the raw chunks with `curl -N` and verify late arrival in the browser. A third argument to `Route.query` in `resources` sets the delivery policy: `"auto"` (default), `"hydrate-no-store"` or `"client"`.
+
+### Scroll inside a panel
+
+`ui.stream` draws `loading`, `ready` and `error` inside a `<div data-router-region>`. Its third argument sets attributes on that div. In a flex or grid layout, the wrapper is the item, so sizing `.panel-body` alone can leave the whole page scrolling.
+
+For the example above, give the `article` a bounded height. Let the region shrink below its content height and make it a flex column so the ready branch can scroll under the heading:
+
+```css
+body {
+  margin: 0;
+}
+article {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.panel-region {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+```
+
+If you cannot change the call, scope the selector to the panel, for example `.sidebar > [data-router-region]`. The attribute value identifies the region for streamed updates. Leave it to the renderer.
 
 ## Public runtime configuration
 
