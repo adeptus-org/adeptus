@@ -20,6 +20,8 @@ Every control also has `local`, for a control owned by a single component: alloc
 
 A callback such as `onCheckedChange` or `onOpenChange` may return an Effect instead of running one: return `ui.state.update(…)` or `SubscriptionRef.set(…)` directly. The control runs it at once on a fiber of its own, with the services of whoever created it (the scope of `make`, or the page that draws a `local` control), and interrupts it when the control goes away. An action, such as a Menu's `onAction` or a Close part's `action`, may return an Effect too: the part stays pending until it ends, and a failure keeps it open with the error in its state.
 
+When the URL controls a drawer, pass the decoded state to `sheet.render({ open, onOpenChange }, draw)` and update the URL in `onOpenChange`. You can omit `Drawer.Trigger`. Render `Drawer.Title` and `Drawer.Close` inside `Drawer.Content` so the drawer has a name and a way to dismiss it.
+
 ## Style a switch
 
 Pass HTML attributes, listeners and refs in the part's `attrs` option. Use `slotProps` for inputs specific to a part, such as the tab value in `Tabs.Tab(ui, tabs, { slotProps: { value: "activity" }, attrs: { class: "tab" } }, "Activity")`.

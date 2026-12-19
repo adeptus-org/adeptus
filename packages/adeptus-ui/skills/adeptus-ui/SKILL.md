@@ -45,6 +45,7 @@ export const Notifications = Page.component(
 
 - Give every control an `id` that is the same on the server and in the browser, and unique on the page.
 - Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
+- For a URL-controlled drawer, pass `open` to `render` and navigate in `onOpenChange`. Omit `Drawer.Trigger` when the URL opens it. Include `Drawer.Title` and `Drawer.Close` in `Drawer.Content`.
 - Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
 - Set `type: "submit"` or `type: "reset"` on the Button handle. The default is `"button"`. An explicit `attrs.type` overrides the handle.
 - Use `Textarea.local({ id: "message", submitShortcut: "mod+enter" })` with a submit button that carries `page.intent(...)`. The shortcut activates the default submit button. Setting `onSubmit` takes over that behavior. Keep the button available for native submission without JavaScript.

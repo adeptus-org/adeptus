@@ -305,7 +305,7 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "available-primitives",
         title: "Available primitives",
-        body: "Import the controls below from `@adeptus/ui/<subpath>`. They ship without a visual theme. The [primitive helpers](/api/ui/primitive) support custom controls.",
+        body: "Import the controls below from `@adeptus/ui/<subpath>`. They ship without a visual theme. The [primitive helpers](/api/ui/primitive) support custom controls.\n\nFor a drawer opened by a URL like `?step=review`, derive `open` from `page.search` and pass it to `sheet.render({ open, onOpenChange }, draw)`. Update the URL in `onOpenChange`. You can omit `Drawer.Trigger` and put `Drawer.Title` and `Drawer.Close` inside `Drawer.Content`.",
         table: {
           headers: ["Category", "Subpaths"],
           rows: [
