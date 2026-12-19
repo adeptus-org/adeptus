@@ -5,6 +5,8 @@ description: Use when testing an Adeptus app (navigation, loaders, failures, sup
 
 # Verify an Adeptus app
 
+If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SKILL.md#4-draw-and-interact) first.
+
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Deterministic tests
@@ -86,6 +88,26 @@ import { ServerActions } from "@adeptus/core/server"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
 import { expect, it } from "@effect/vitest"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Rename")),
+    )
+  },
+)
 
 class Titles extends Context.Service<
   Titles,
@@ -107,14 +129,7 @@ const editor = Page.define({
   load: { success: Schema.String, run: () => Effect.flatMap(Titles, (service) => service.current) },
   ssr: true,
   actions: { rename },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, ui.el("h1", {}, page.data), Fields(ui, page.intent("rename"))),
 })
 const app = App.define({ pages: [editor] })
 const actions = ServerActions.forPage(editor, {

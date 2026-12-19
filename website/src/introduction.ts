@@ -132,10 +132,11 @@ npm start`,
       {
         id: "install-existing",
         title: "Manual installation",
-        body: "In an existing Vite 8 project with ESM enabled, install the framework and Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). The second command installs the optional inspector and its UI peer. Enable it with `devtools: true`. If your app imports UI controls at runtime, install `@adeptus/ui` as a production dependency. Install the Adeptus packages at the same exact version.",
+        body: "In an existing Vite 8 project with ESM enabled, install the framework and Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). The second command adds UI controls. The optional inspector requires that package too. Install the inspector with the third command and enable it with `devtools: true`. Install the Adeptus packages at the same exact version.",
         file: "Terminal",
         code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
-npm install -D --save-exact @adeptus/ui@${version} @adeptus/devtools@${version}`,
+npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "dependencies",

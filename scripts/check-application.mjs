@@ -50,9 +50,8 @@ async function build() {
       type: "module",
       private: true,
       scripts: { typecheck: "adeptus sync && tsc --noEmit", build: "vp build" },
-      dependencies: { "@adeptus/core": "file:./core.tgz", effect },
+      dependencies: { "@adeptus/core": "file:./core.tgz", "@adeptus/ui": "file:./ui.tgz", effect },
       devDependencies: {
-        "@adeptus/ui": "file:./ui.tgz",
         "@adeptus/devtools": "file:./devtools.tgz",
         typescript,
         vite,
@@ -68,6 +67,8 @@ async function build() {
   npm("run", "build")
   // Vite is an optional peer of the framework.
   npm("ci", "--omit=dev", "--omit=optional", "--prefer-offline", "--no-fund", "--no-audit")
+  assert.ok(existsSync(join(project, "node_modules/@adeptus/ui")))
+  assert.ok(!existsSync(join(project, "node_modules/@adeptus/devtools")))
   assert.ok(!existsSync(join(project, "node_modules/vite")))
 }
 

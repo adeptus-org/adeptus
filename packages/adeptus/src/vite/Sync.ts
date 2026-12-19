@@ -41,19 +41,20 @@ ${
     ? `import * as server from "../app.server"
 import { Layer } from "effect"
 
-const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, dispose: (): void | Promise<void> => undefined }
-const { appLayer, services, options, dispose: release } = { ...defaults, ...server }
+const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, routes: undefined, apiPrefixes: undefined, dispose: (): void | Promise<void> => undefined }
+const { appLayer, services, options, routes, apiPrefixes: prefixes, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
+type HttpRoutes = typeof routes
 type Provided = Layer.Success<typeof appLayer> | Layer.Success<ReturnType<typeof requestLayer>>
 `
-    : "type Provided = never\n"
+    : "type HttpRoutes = never\ntype Provided = never\n"
 }
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
 const target = app ?? main
 
-/** Names the services that pages, queries and actions read and src/app.server.ts does not provide. */
-export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided> = "ok"
+/** Names the services that pages, queries, actions and HTTP routes read and src/app.server.ts does not provide. */
+export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided, HttpRoutes> = "ok"
 
 const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
@@ -61,7 +62,7 @@ const entry = createServerEntry(target, {
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and load.success or a query."
   ) : undefined,
-  ${configured ? "...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
+  ${configured ? "routes, apiPrefixes: prefixes, ...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
 export const { render, handleRequest, apiPrefixes, pages, revalidate } = entry
 ${
@@ -84,7 +85,7 @@ const info = (path: string) => lstatSync(path, { throwIfNoEntry: false })
 
 /** Static imports preserve each binding's exact service requirements. This runs
  * before tsc, and never imports or executes the application's server modules. */
-export function syncActions(root: string, check = false) {
+export function syncActions(root: string, check = false, warn?: (message: string) => void) {
   const src = join(root, "src")
   const dir = join(src, ".adeptus")
   const source = info(src)
@@ -92,14 +93,21 @@ export function syncActions(root: string, check = false) {
   if (!source.isDirectory()) throw new Error("Expected a project source directory: " + src)
   const files = actionFiles(src)
   const configured = !!info(join(src, "app.server.ts"))
-  const manual = !!info(join(src, "entry.server.ts"))
+  const entryPath = join(src, "entry.server.ts")
+  const manual = !!info(entryPath)
+  // A hint for CLI users only. A custom entry can also delegate its checks to another module.
+  if (manual && warn && !/\bServerCheck\s*</.test(readFileSync(entryPath, "utf8"))) {
+    warn(
+      "src/entry.server.ts replaces the generated entry. No ServerCheck found. Check server services there or export routes from src/app.server.ts instead.",
+    )
+  }
   const generated = !manual && (files.length > 0 || configured)
   // The Worker imports this stable path even after the app adds a custom entry.
   const forward = manual && info(join(root, "worker.ts"))?.isFile()
   // The generated browser entry composes src/app.ts: tsc checks it through this file.
   const checked = !!info(join(src, "app.ts"))?.isFile() && !info(join(src, "entry.client.ts"))
   const existing = info(dir)
-  if (!existing && !generated && !forward && !checked && !files.length) return false
+  if (!existing && !generated && !manual && !checked) return false
   if (existing && !existing.isDirectory()) throw new Error("Expected a generated source directory: " + dir)
 
   const pending = new Map<string, string | undefined>()
@@ -117,7 +125,7 @@ export function syncActions(root: string, check = false) {
     }
     pending.set(path, output)
   }
-  plan("actions.server.ts", generated || files.length ? bindings(files) : undefined)
+  plan("actions.server.ts", generated || manual ? bindings(files) : undefined)
   plan("entry.server.ts", generated ? entry(configured) : forward ? 'export * from "../entry.server"\n' : undefined)
   plan("client.check.ts", checked ? clientCheck : undefined)
   if (check && pending.size) throw new Error("Generated server files are stale. Run adeptus sync.")

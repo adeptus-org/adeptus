@@ -1,5 +1,7 @@
 # Queries, streamed resources and public configuration
 
+A streamed page resource settles once. For repeated updates, see [live server events with HttpApiSchema.StreamSse and EventSource](live-events.md).
+
 ## One read for the server and the browser
 
 A `Query.Service` declares the read's schemas. The server supplies the real implementation. The browser reaches it through a same-origin endpoint.

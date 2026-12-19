@@ -20,6 +20,8 @@ npm install -D vite@^8 typescript@7.0.2 @types/node
 npm pkg set scripts.dev=vite scripts.build="vite build" scripts.preview="vite preview" scripts.typecheck="adeptus sync && tsc --noEmit"
 ```
 
+For interactive controls, install `@adeptus/ui` at the same exact version as `@adeptus/core` before linking skills. Use its controls by default and import `@adeptus/ui/layer.css` once in the app stylesheet. The link-only example below needs just core.
+
 For agent discovery, run `npx adeptus init` once after installing core. This only links the installed skills in the current project. A starter runs this step automatically during npm prepare.
 
 Use the generated entries. A pre-existing Vite `index.html` or custom entry can override them. Inspect those files and preserve any necessary metadata or integrations when migrating. Keep `src/.adeptus/` out of version control.

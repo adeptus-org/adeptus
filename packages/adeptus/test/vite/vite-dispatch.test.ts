@@ -10,10 +10,13 @@ import { dispatch } from "../../src/node"
 const fixture = async () => {
   const root = await mkdtemp(join(tmpdir(), "adeptus-http-"))
   await Promise.all(
-    ["src", "public/api", "dist/server", "dist/client/api"].map((dir) => mkdir(join(root, dir), { recursive: true })),
+    ["src", "public/api", "dist/server", "dist/client/api", "public/live", "dist/client/live"].map((dir) =>
+      mkdir(join(root, dir), { recursive: true }),
+    ),
   )
   const source = `
     import { appendFile } from "node:fs/promises"
+    export const apiPrefixes = ["/live"]
     export const dispose = () => appendFile(${JSON.stringify(join(root, "closed"))}, "closed")
     export function handleRequest(request) {
       const { pathname } = new URL(request.url)
@@ -30,7 +33,9 @@ const fixture = async () => {
     writeFile(join(root, "dist/server/entry.server.mjs"), source),
     ...["index.html", "dist/client/index.html"].map((file) => writeFile(join(root, file), "<main>shell</main>")),
     ...["public/logo.pdf", "dist/client/logo.pdf"].map((file) => writeFile(join(root, file), "static")),
-    ...["public/api/file.pdf", "dist/client/api/file.pdf"].map((file) => writeFile(join(root, file), "shadowed")),
+    ...["public/live/file.pdf", "dist/client/live/file.pdf", "public/api/file.pdf", "dist/client/api/file.pdf"].map(
+      (file) => writeFile(join(root, file), "shadowed"),
+    ),
   ])
   return root
 }
@@ -63,6 +68,11 @@ it.for(["dev", "preview", "node"] as const)(
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const { origin, close } = await serve(root, mode)
     try {
+      for (const accept of ["text/html", "application/pdf"]) {
+        const custom = await fetch(origin + "/live/file.pdf", { headers: { accept } })
+        expect(await custom.text()).toBe("%PDF-1.7")
+      }
+      expect((await fetch(origin + "/live/missing", { headers: { accept: "text/event-stream" } })).status).toBe(404)
       for (const endpoint of ["/api/file.pdf", "/api/download"]) {
         const pdf = await fetch(origin + endpoint, { headers: { accept: "application/pdf" } })
         expect(pdf.headers.get("content-type")).toBe("application/pdf")

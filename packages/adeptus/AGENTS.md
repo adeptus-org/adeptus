@@ -13,6 +13,10 @@ This guide matches the installed version. The task skills next to it go deeper, 
 
 Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm install, [the first-site guide](skills/adeptus-core/references/first-site.md) includes the Vite setup, a minimal application and a browser check. Use the project’s existing design and delivery requirements. Read the specialized skills when their features are needed.
 
+## Choose controls before drawing the view
+
+Use the matching `@adeptus/ui` control whenever available, including buttons and inputs. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.
+
 ## Choose how to declare pages
 
 Start with `Page.define` and `App.define` from `@adeptus/core/web` in `src/app.ts`. A page declares its URL, data, actions and view together, and the `adeptus()` Vite plugin generates the HTML shell, the browser entry and the server entry from it. Use `App.layout({ path, pages, view })` and render the active child with `ui.outlet()`.
@@ -30,14 +34,15 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 ## Stop before translating a React or Next.js pattern
 
-| Avoid                                             | Use instead                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| fetch on component mount                          | A page `load`, `query` or `resources`                                         |
-| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                             |
-| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                              |
-| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`   |
-| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
-| Browser service in a loader                       | `Page.ref` for client-only ClientNeeds                                        |
+| Avoid                                             | Use instead                                                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fetch on component mount                          | A page `load`, `query` or `resources`                                                                                                                |
+| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                                                                                                    |
+| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                                                                                                     |
+| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`                                                                          |
+| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind`                                                                        |
+| Write streamed data into the DOM from a ref       | [A service with `SubscriptionRef`, given with `provides` and drawn by components that follow it](skills/adeptus-fullstack/references/live-events.md) |
+| Browser service in a loader                       | `Page.ref` for an element-bound widget, a page service for a live feed                                                                               |
 
 ## Public imports
 
@@ -48,7 +53,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/testing`: Testing (`router` over a history in memory, `server` in process)
 - `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: use `Cache.atomic(Cache.indexedDB(name))` for concurrent tabs. Text adapters (`Cache.over`, `Cache.storage`, Web Storage) coordinate writers on a best-effort basis. For custom hydration use `store.reserve` inside `Effect.scoped` before the request. Use `store.mutations` to observe rejection or atomic storage errors.
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
-- `@adeptus/core/server/http`: queryRoute, eventRoute, mount, mounts
+- `@adeptus/core/server/http`: queryRoute for an Effect HTTP server. Export native Effect routes from `src/app.server.ts`. Combine them with `Layer.mergeAll`. Use `HttpApiSchema.StreamSse` for [live events](skills/adeptus-fullstack/references/live-events.md).
 - `@adeptus/core/vite`: adeptus, routerPlugin
 - `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock
 
@@ -205,6 +210,26 @@ The callback form `actions: ({ action }) => ({ ... })` builds client actions. **
 import { Effect, Schema } from "effect"
 import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Rename")),
+    )
+  },
+)
 
 export const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
@@ -223,14 +248,8 @@ export const editor = Page.define({
   actions: ({ action }) => ({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data.title),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  view: (page, ui) =>
+    ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```
@@ -293,6 +312,8 @@ export const app = WebRouter.define({
 ```
 
 ## Focus a heading on mount
+
+Without props the ref receives `(element, tools, signal)`. With props it receives `(element, props, tools, signal)`. Keep application content in the view.
 
 ```ts
 import { Effect } from "effect"

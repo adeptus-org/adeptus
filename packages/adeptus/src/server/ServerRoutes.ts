@@ -9,7 +9,8 @@ import { KeptDocuments } from "./document/KeptDocuments"
 import { DocumentShell, type Shell } from "./document/Shell"
 import type { HandlerOptions } from "./HandlerOptions"
 import { type Authorize, queryHandler } from "./http/QueryRoute"
-import { type Built, requestHandlers } from "./ServerRouter"
+import type { Built } from "./RequestContext"
+import { requestHandlers } from "./ServerRouter"
 
 /** The shell a refused native form's page is drawn in: by default the request's
  * `DocumentShell`, if it has one. A host that reads its shell only when it is needed

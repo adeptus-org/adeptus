@@ -10,7 +10,7 @@ The inspector panel, the Vite bridge and the MCP server of a running Adeptus app
 
 ## Enable the panel and the MCP server
 
-Install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies. With the generated client, `devtools: true` loads the panel in development and serves the MCP endpoint on the Vite dev server. Production builds leave both out.
+Install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency. With the generated client, `devtools: true` loads the panel in development and serves the MCP endpoint on the Vite dev server. Production builds leave both out.
 
 ```ts
 import { defineConfig } from "vite-plus"

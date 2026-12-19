@@ -135,8 +135,35 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
     export const appLayer = Layer.succeed(Writer, true)
   `,
   )
+  const configured = join(src, "app.server.ts")
+  const layer = readFileSync(configured, "utf8")
+  writeFileSync(configured, layer + "export const routes = {}")
+  expect(check().stdout).toMatch(/RoutesLayer|Layer/)
+  writeFileSync(
+    configured,
+    layer +
+      `
+    import { HttpRouter, HttpServerResponse } from "effect/http"
+    export const routes = HttpRouter.add("GET", "/live", HttpServerResponse.text("ok"))
+    export const apiPrefixes = ["/live"]
+  `,
+  )
   const shared = check()
   expect(shared.status, shared.stdout + shared.stderr).toBe(0)
+  writeFileSync(
+    configured,
+    layer +
+      `
+    import { Context, Effect } from "effect"
+    import { HttpRouter, HttpServerResponse } from "effect/http"
+    class Viewer extends Context.Service<Viewer, string>()("Viewer") {}
+    export const routes = HttpRouter.add("GET", "/api/viewer", Effect.map(Viewer, name => HttpServerResponse.text(name)))
+  `,
+  )
+  expect(check().stdout).toMatch(/These services have no Layer on the server.*Viewer/)
+  writeFileSync(configured, readFileSync(configured, "utf8") + "export const services = Layer.succeed(Viewer, 'Ada')")
+  const complete = check()
+  expect(complete.status, complete.stdout + complete.stderr).toBe(0)
 }, 60_000)
 
 it("typechecks the browser entry: a server-only service in a loader and a Query.define endpoint fail tsc", () => {
@@ -208,6 +235,32 @@ it("uses optional request services and keeps a custom entry in control", () => {
   expect(existsSync(entry)).toBe(false)
   expect(readFileSync(index, "utf8")).toContain("one.actions.server")
   expect(readFileSync(manual, "utf8")).toBe("custom")
+})
+
+it("keeps a stable action import for manual entries and warns only when the service check is missing", () => {
+  const { root, src, index, entry } = fixture()
+  const manual = join(src, "entry.server.ts")
+  const messages: string[] = []
+  const sync = () => syncActions(root, false, (message) => messages.push(message))
+  const imports = `import type { ServerCheck } from "@adeptus/core/server"
+import { actions } from "./.adeptus/actions.server"
+`
+  writeFileSync(manual, imports)
+  sync()
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toMatch(/ServerCheck/)
+  expect(existsSync(entry)).toBe(false)
+  const empty = readFileSync(index, "utf8")
+  expect(empty).toContain("export const actions = [] as const")
+  writeFileSync(manual, imports + 'export const serverCheck: ServerCheck<typeof app, [], typeof actions, never> = "ok"')
+  const file = join(src, "save.actions.server.ts")
+  writeFileSync(file, "")
+  sync()
+  expect(readFileSync(index, "utf8")).toContain("save.actions.server")
+  unlinkSync(file)
+  sync()
+  expect(readFileSync(index, "utf8")).toBe(empty)
+  expect(messages).toHaveLength(1)
 })
 
 it("leaves user edits and linked directories alone", () => {

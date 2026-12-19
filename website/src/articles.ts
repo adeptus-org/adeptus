@@ -60,7 +60,8 @@ const chapters: ReadonlyArray<Article> = [
         body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To download the three libraries from this site, see [framework archives](/docs/quick-start#offline).",
         file: "Terminal",
         code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
-npm install -D --save-exact @adeptus/devtools@${version} @adeptus/ui@${version}`,
+npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "core",
@@ -194,11 +195,11 @@ import { Session } from "@adeptus/core"`,
         id: "http-contracts",
         subsection: true,
         title: "Query endpoints and server actions",
-        body: "Give a query a same-origin URL and browser fetcher with `Query.endpoint`, or call an existing Effect `HttpApi` from its fetcher with `Query.fromHttpApi`, then register it on Effect's `HttpRouter` with `queryRoute(endpoint)` and export `handleRequest` / `dispose` from `mount`. For mutations, share input, success, and error schemas via `FormAction.define`, bind them on the server with `ServerActions.bind`, and dispatch POSTs with `ServerActions.handler(tree, bindings)`. Network or response-format failures in the browser surface as `FormRequestError`.",
+        body: "Give a query a same-origin URL and browser fetcher with `Query.endpoint`, or call an existing Effect `HttpApi` from its fetcher with `Query.fromHttpApi`, then expose it through `queries`. For native Effect HTTP composition, export a `routes` Layer from `src/app.server.ts`. Use `queryRoute(endpoint)` to register a query on that router and `HttpApiSchema.StreamSse` for [live updates](/docs/http#live-events). For mutations, share input, success, and error schemas via `FormAction.define`, bind them on the server with `ServerActions.bind`, and dispatch POSTs with `ServerActions.handler(tree, bindings)`. Network or response-format failures in the browser surface as `FormRequestError`.",
         file: "HTTP contract imports",
         code: `import { FormAction, FormRequestError, Query } from "@adeptus/core"
 import { ServerActions } from "@adeptus/core/server"
-import { mount, queryRoute } from "@adeptus/core/server/http"`,
+import { queryRoute } from "@adeptus/core/server/http"`,
       },
       {
         id: "renderers",

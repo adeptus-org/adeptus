@@ -43,7 +43,7 @@ export interface DispatchOptions {
   readonly apiPrefixes?: ReadonlyArray<string>
 }
 
-const defaultPrefixes = ["/api", "/_data"]
+export const defaultPrefixes = ["/api", "/_data"] as const
 
 /** A page whose path an endpoint prefix owns: its documents would answer 404. */
 export class PageUnderEndpoint

@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { FormAction, Query, Route, Session } from "../../src"
 import { createServerEntry, CurrentRequest, ServerActions, type ServerEntryOptions } from "../../src/server"
+import { HttpRouter, HttpServerResponse } from "effect/http"
 import { Page, WebRouter } from "../../src/web"
 import { routerOf } from "../support/router"
 
@@ -83,6 +84,28 @@ it("infers all query and action services from the declarations", () => {
     requestLayer: () => services,
   } satisfies ServerEntryOptions<typeof app, typeof queries, typeof actions>
   createServerEntry(app, options)
+})
+
+it("dispatches exact queries before HTTP routes, then falls through to the app outside their prefixes", async () => {
+  const routes = HttpRouter.add("POST", "/lookup/feed", HttpServerResponse.text("POST"))
+  const entry = createServerEntry(app, {
+    routes,
+    apiPrefixes: ["/lookup"],
+    queries,
+    actions,
+    requestLayer: () => services,
+  })
+  expect(entry.apiPrefixes).toEqual(["/lookup/name", "/lookup/total", "/lookup"])
+  expect(await (await entry.handleRequest(request(lookup(2))))?.json()).toBe("a2")
+  expect(await (await entry.handleRequest(request("/lookup/feed", "a", "POST")))?.text()).toBe("POST")
+  expect(entry.handleRequest(request("/lookup-other"))).toBeUndefined()
+  const post = new Request(origin, {
+    method: "POST",
+    headers: { origin, accept: "application/vnd.adeptus.action+json" },
+    body: new URLSearchParams({ intent: "save", name: "Ada" }),
+  })
+  expect(await (await entry.handleRequest(post))?.json()).toEqual({ _tag: "Success", value: "guest" })
+  await entry.dispose()
 })
 
 it("rejects duplicate bindings", () => {

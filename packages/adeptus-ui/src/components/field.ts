@@ -20,7 +20,7 @@ const fieldParts = createParts(field, {
   root: "div",
   label: "label",
   description: "p",
-  error: "div",
+  error: { tag: "div", optional: true },
   control: "input",
 })
 
@@ -28,13 +28,17 @@ const fieldParts = createParts(field, {
  * A form field that ties a label, a description and an error message to its control.
  *
  * `Control` is the `<input>` people type in: it carries `aria-labelledby`, `aria-describedby`
- * and `aria-invalid`, `Label` points at it, and `Error` shows its validation message. A
- * control of this package, such as `Input.Root`, can take its place inside `Root`, which
+ * and `aria-invalid`, `Label` points at it, and `Error` follows the SDK’s visibility and `slotProps.match` rules.
+ * A control of this package, such as `Input.Root`, can take its place inside `Root`, which
  * finds it and labels it once the page runs. `disabled` and `invalid` apply to either. The
  * field's `name` is the one a control found inside `Root` submits under: give `Control` its
  * own `name` in its `attrs`. A `Select` trigger inside `Root` leaves naming itself to `Label`.
  * Give each of several `Description` or `Error` parts its own `value` in `slotProps`, which
  * tells them apart.
+ *
+ * For a server validation result, pass `invalid` through `render` on each draw.
+ * For native browser validation, use `Field.make` and follow `field.tick` so the
+ * component redraws when the browser reports an error or the user corrects it.
  *
  * @example
  * ```ts
@@ -43,9 +47,9 @@ const fieldParts = createParts(field, {
  *
  * export const Email = Page.component({
  *   state: () => ({ field: Field.local({ id: "email-field", name: "email" }) }),
- * }, (_, __, ui) => {
+ * }, ({ invalid }: { invalid: boolean }, _, ui) => {
  *   const { field } = ui.state.value
- *   return field.render({}, () => Field.Root(ui, field, {},
+ *   return field.render({ invalid }, () => Field.Root(ui, field, {},
  *     Field.Label(ui, field, {}, "Email"),
  *     Field.Control(ui, field, { attrs: { type: "email", name: "email", required: true } }),
  *     Field.Description(ui, field, {}, "We never share it."),

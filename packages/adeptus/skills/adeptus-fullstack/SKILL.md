@@ -1,9 +1,11 @@
 ---
 name: adeptus-fullstack
-description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, or public runtime configuration. Explains where each piece of code runs.
+description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, HttpApiSchema.StreamSse, EventSource, server-sent events (SSE), or public runtime configuration. Explains where each piece of code runs.
 ---
 
 # Add server work to an Adeptus app
+
+If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SKILL.md#4-draw-and-interact) first.
 
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
@@ -17,13 +19,39 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 
 Keep credentials, database clients and writes in server modules. Both `success` and `error` can reach the browser. A query provides these codecs automatically. For SSR with a plain Effect, declare `ssr: true` and `load: { run, success, error }` and cover every typed failure except redirects. Use `ssr: false` to defer even a query to the browser.
 
+## Show live server events on a page
+
+[Serve HttpApiSchema.StreamSse and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` as a native Effect HttpRouter Layer. Compose routes with `Layer.mergeAll` and declare `apiPrefixes` for custom paths. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
+
 ## Save a form
+
+Use `Input` and `Button` from `@adeptus/ui` inside a native form. Set `type: "submit"` on the button handle and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript.
 
 ```ts
 // src/app.ts
 import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-name" }),
+      submit: Button.local({ id: "save-name", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "name", "aria-label": "Display name" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Save")),
+    )
+  },
+)
 
 export const editor = Page.define({
   path: "/profile",
@@ -34,13 +62,7 @@ export const editor = Page.define({
       error: Schema.String,
     }),
   },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("input", { name: "name", "aria-label": "Display name" }),
-      el("button", page.intent("rename"), "Save"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```

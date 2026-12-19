@@ -172,18 +172,17 @@ const middleware =
     try {
       const protocol = "encrypted" in incoming.socket && incoming.socket.encrypted ? "https" : "http"
       const url = new URL(incoming.url ?? "/", `${protocol}://${incoming.headers.host ?? "localhost"}`)
-      const target = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options)
-      // Vite serves its own static files: a page never shadows one of the same name.
-      if (target === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
-      if (target === "document" && options.ssr === false && !options.loadTemplate) return next()
+      // Vite's internal paths never need to load the server entry.
       if (
-        target === "pass" &&
-        (!options.loadTemplate || /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname))
+        /^\/(?:@|src\/|assets\/|node_modules\/|__adeptus\/)/.test(url.pathname) &&
+        targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options) === "pass"
       )
         return next()
       await host.use(async (entry) => {
         checkPages(entry, options)
         const resolved = targetFor(url, incoming.method ?? "GET", incoming.headers.accept ?? null, options, entry)
+        // Check declared prefixes before serving a file with the same path.
+        if (resolved === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
         if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
         const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, actionTimings)
         if (request.signal.aborted) return

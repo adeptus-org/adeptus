@@ -1,4 +1,5 @@
 import { Effect, Layer, ManagedRuntime, Option } from "effect"
+import type { HttpRouter } from "effect/http"
 import type { Loads } from "../core/loads/Loads"
 import type { Bindable } from "../core/query/QueryEndpoint"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
@@ -10,8 +11,11 @@ import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
 import { DocumentShell, marked, type Shell } from "./document/Shell"
 import * as KeptDocuments from "./document/KeptDocuments"
 import type { HandlerOptions } from "./HandlerOptions"
+import { defaultPrefixes } from "../host/Dispatch"
+import { matchesPrefix } from "../host/Prefix"
+import { HttpEndpoints, endpoints, type RouteInput, type RouteNeeds } from "./http/Endpoints"
 import type { Authorize } from "./http/QueryRoute"
-import type { Built } from "./ServerRouter"
+import type { Built } from "./RequestContext"
 import { appHandlers } from "./ServerRoutes"
 
 type Platform = Session.SessionIdentity | ViewRenderer
@@ -36,10 +40,14 @@ interface AppServices<A> {
 
 type Needs<Routes, Reads, PR, QR, B extends Actions> = Reads | PR | ActionNeeds<Routes, B[number]> | QR
 
-type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> = Omit<
+type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA, HR> = Omit<
   HandlerOptions<Routes, unknown, Loads>,
   "actions" | "appMemoMap"
 > & {
+  /** Native Effect HttpRouter routes. Exact query paths take precedence. */
+  readonly routes?: Layer.Layer<never, unknown, HR> | undefined
+  /** URL spaces owned by the HTTP router, including its 404s. Defaults to /api and /_data. */
+  readonly apiPrefixes?: ReadonlyArray<string> | undefined
   /** Explicitly expose these query contracts at their exact paths. */
   readonly queries?: ReadonlyArray<Bindable<QE, QR>>
   /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
@@ -69,14 +77,17 @@ export type ServerEntryOptions<
   B extends Actions = readonly [],
   A = never,
   QA = never,
+  HR extends RouteInput = HttpRouter.HttpRouter,
 > =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer Layouts, infer _Self>
-    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA> &
+    ? Options<Routes | AsLayout<Layouts>, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, QA, HR> &
         AppServices<A> &
-        RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA, B>, A>
+        RequestServices<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | QA | RouteNeeds<HR>, B>, A>
     : never
 
-/** `"ok"` when what an app's pages, queries `Q` and actions `B` read on the server is
+type HttpServices<HTTP> = RouteNeeds<Layer.Services<Extract<HTTP, Layer.Any>>>
+
+/** `"ok"` when what an app's pages, queries `Q`, actions `B` and HTTP routes read on the server is
  * built by each request or `Provided`; otherwise a type naming the services missing. The
  * entry `adeptus sync` writes checks it before its `createServerEntry` call, so `tsc`
  * names them instead of printing the options' whole type.
@@ -84,20 +95,22 @@ export type ServerEntryOptions<
  * @since 0.2.0
  * @category Server
  */
-export type ServerCheck<App, Q extends Queries, B extends Actions, Provided> =
+export type ServerCheck<App, Q extends Queries, B extends Actions, Provided, HTTP = never> =
   App extends Definition<infer Routes, infer _Services, infer Reads, infer PR, infer _Layouts, infer _Self>
-    ? [Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>, Built | Platform | Provided>] extends [never]
+    ? [
+        Exclude<Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | HttpServices<HTTP>, B>, Built | Platform | Provided>,
+      ] extends [never]
       ? "ok"
       : {
           readonly "These services have no Layer on the server. Provide them with appLayer or services in src/app.server.ts": Exclude<
-            Needs<Routes, Reads, PR, QueryNeeds<Q[number]>, B>,
+            Needs<Routes, Reads, PR, QueryNeeds<Q[number]> | HttpServices<HTTP>, B>,
             Built | Platform | Provided
           >
         }
     : never
 
 /** What a server entry gives its host (`serve`, `createWorker`, the Vite dev server):
- * `handleRequest` answers forms, queries and mounted APIs, `render` draws a document
+ * `handleRequest` answers forms, queries and HTTP routes, `render` draws a document
  * into the HTML template, `revalidate` forgets kept documents, and `dispose` releases
  * the application's services.
  *
@@ -159,18 +172,27 @@ function appServices(options?: AppServices<never>) {
   return options?.appLayer ?? Layer.empty
 }
 
-type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR, B extends Actions, A, QA> = Options<
-  Routes | AsLayout<Layouts>,
+type Config<
+  Routes extends AnyRoute,
+  Layouts extends AnyRoute,
+  Reads,
+  PR,
   QE,
   QR,
-  B,
-  QA
-> &
+  B extends Actions,
+  A,
+  QA,
+  HR,
+> = Options<Routes | AsLayout<Layouts>, QE, QR, B, QA, HR> &
   AppServices<A> &
-  RequestServices<Needs<Routes, Reads, PR, QR | QA, B>, A>
+  RequestServices<Needs<Routes, Reads, PR, QR | QA | RouteNeeds<HR>, B>, A>
 
 /** A Fetch-compatible entry for template pages. Query and form requests run
  * before the host reads the HTML shell, with their own request services.
+ *
+ * Pass an Effect HttpRouter layer as `routes`. Exact query paths take precedence.
+ * HTTP paths under `apiPrefixes` belong to Effect, including unknown paths.
+ * Outside those prefixes the app handles form submissions and documents.
  *
  * Services have two lifetimes. `appLayer` is built once, on the first request, and
  * released by `dispose`. `requestLayer` is built for each request over the request's
@@ -215,10 +237,11 @@ export function createServerEntry<
   const B extends Actions = readonly [],
   A = never,
   QA = never,
+  HR extends RouteInput = HttpRouter.HttpRouter,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
   options: Omit<
-    Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA>,
+    Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA, HR>,
     "queries"
   > & { readonly queries?: Q },
 ): ServerEntry
@@ -234,23 +257,31 @@ export function createServerEntry<
   const B extends Actions,
   A,
   QA,
+  HR extends RouteInput,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A, QA>,
+  options?: Config<Routes, Layouts, Reads, PR, QE, QR, B, A, QA, HR>,
 ): ServerEntry {
-  type Required = Needs<Routes, Reads, PR, QR | QA, B>
+  type Required = Needs<Routes, Reads, PR, QR | QA | RouteNeeds<HR>, B>
   const requestLayer = services<Required, A>(options)
   const kept = Option.match(Option.fromUndefinedOr(options?.keepDocuments), {
     onNone: () => Layer.empty,
     onSome: KeptDocuments.memory,
   })
-  const runtime = ManagedRuntime.make(Layer.mergeAll(appServices<A>(options), defaults, kept))
+  const appMemoMap = Layer.makeMemoMapUnsafe()
+  const base = Layer.mergeAll(appServices<A>(options), defaults, kept)
+  const prefixes = options?.routes ? (options.apiPrefixes ?? defaultPrefixes) : []
+  const runtime = ManagedRuntime.make(
+    endpoints<Required, A | Platform>(options?.routes, appMemoMap, options?.cache, requestLayer).pipe(
+      Layer.provideMerge(base),
+    ),
+    { memoMap: appMemoMap },
+  )
   if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
-  // What `ServerRouter.routes` serves through Effect's HttpRouter, dispatched here
-  // without one: the host has already told documents from endpoints.
+  // Keep exact query paths and form handling independent of optional HTTP routes.
   const served = appHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   return {
-    apiPrefixes: served.queryPaths,
+    apiPrefixes: [...served.queryPaths, ...prefixes],
     pages: pagesOf(app.tree.mounted),
     render: (request, template) =>
       // The shell is read for each request without a Layer: nothing is shared or released.
@@ -262,7 +293,13 @@ export function createServerEntry<
         Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths)),
       ),
     handleRequest(request, template) {
-      const reply = Option.getOrUndefined(served.query(request)) ?? served.submit(request, shellOf(template))
+      const query = served.query(request)
+      if (Option.isSome(query)) return runtime.runPromise(query.value)
+      const path = prefixes.length ? new URL(request.url).pathname : undefined
+      if (path && prefixes.some((prefix) => matchesPrefix(path, prefix))) {
+        return runtime.runPromise(Effect.flatMap(HttpEndpoints, (serve) => serve(request)))
+      }
+      const reply = served.submit(request, shellOf(template))
       if (reply === undefined) return undefined
       return runtime.runPromise(reply)
     },
