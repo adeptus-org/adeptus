@@ -77,6 +77,59 @@ it.live("keeps two selectors on one ref, retaining the same focused item without
   }),
 )
 
+it.live("keeps a controlled radio's explicit reset default separate from its rendered value", () =>
+  Effect.gen(function* () {
+    const mode = SegmentedControl.local<string>({ id: "mode", name: "mode", value: "plan", defaultValue: "plan" })
+    const root = yield* mount((ui) =>
+      mode.render({ value: "build" }, () =>
+        ui.el(
+          "form",
+          {},
+          ...["plan", "build"].map((value) => SegmentedControl.Input(ui, mode, { slotProps: { value } })),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("form")).not.toBeNull())
+    const form = root.querySelector("form")
+    if (!form) throw new Error("Missing form")
+    expect(new FormData(form).get("mode")).toBe("build")
+    form.reset()
+    expect(new FormData(form).get("mode")).toBe("plan")
+  }),
+)
+
+it.live("preserves the native reset default when an uncontrolled segmented control redraws", () =>
+  Effect.gen(function* () {
+    const control = yield* SegmentedControl.make({ id: "mode", name: "mode", defaultValue: "plan" })
+    const values = ["plan", "build"]
+    const Mode = Page.component({ uses: {}, follows: () => ({ tick: control.tick }) }, (_, __, ui) =>
+      control.render({}, () =>
+        SegmentedControl.Root(
+          ui,
+          control,
+          { attrs: { "aria-label": "Mode" } },
+          ...values.map((value) => SegmentedControl.Item(ui, control, { slotProps: { value } }, value)),
+          ...values.map((value) => SegmentedControl.Input(ui, control, { slotProps: { value } })),
+        ),
+      ),
+    )
+    const root = yield* mount((ui) => ui.el("form", {}, Mode(ui, {})))
+    yield* Effect.promise(() =>
+      expect.poll(() => root.querySelector('[aria-checked="true"]')?.textContent).toBe("plan"),
+    )
+    const form = root.querySelector("form")
+    if (!form) throw new Error("Missing form")
+    control.instance.api.setValue("build")
+    yield* Effect.promise(() =>
+      expect.poll(() => form.querySelector('[aria-checked="true"]')?.textContent).toBe("build"),
+    )
+    expect(new FormData(form).get("mode")).toBe("build")
+    expect(form.querySelector("input[checked]")?.getAttribute("value")).toBe("plan")
+    form.reset()
+    expect(new FormData(form).get("mode")).toBe("plan")
+  }),
+)
+
 it.live("keeps the previous options after a failed draw and delivers new callbacks without a second draw", () =>
   Effect.gen(function* () {
     const ui = Page.ui(Context.empty())

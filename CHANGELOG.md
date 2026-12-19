@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- `SegmentedControl.Input`, `RadioGroup.Input` and `Rating.Input` submit the rendered selection before hydration and without JavaScript, even when the initial value differs.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

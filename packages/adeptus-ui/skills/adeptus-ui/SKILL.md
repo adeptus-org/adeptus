@@ -50,6 +50,7 @@ export const Notifications = Page.component(
 - Use `Textarea.local({ id: "message", submitShortcut: "mod+enter" })` with a submit button that carries `page.intent(...)`. The shortcut activates the default submit button. Setting `onSubmit` takes over that behavior. Keep the button available for native submission without JavaScript.
 - Draw `Field.Error` inside `Field.Root`. The SDK decides when it appears, including `slotProps.match`. Pass a server validation result as `field.render({ invalid }, draw)`. For native validation, use `Field.make` and follow `field.tick` so the component redraws on validation changes.
 - For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
+- To submit a `SegmentedControl`, `RadioGroup` or `Rating`, give the handle a `name` and draw one `Input` per option inside the form. Match each radio's `slotProps.value`. The server checks the selection passed to `render`, even when it differs from the initial value.
 
 ## 3. Style
 

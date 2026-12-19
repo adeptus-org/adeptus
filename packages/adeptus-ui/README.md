@@ -97,6 +97,8 @@ For any other part, locate its `data-slot` in the browser's Elements panel and w
 
 A control that holds a value, such as a switch, checkbox, radio group, select, slider or segmented control, has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and current value into the form's `FormData`. Give the control a `name` and draw that part inside the `<form>`, next to the visible parts.
 
+For `SegmentedControl`, `RadioGroup` and `Rating`, draw one `Input` per option with the same `slotProps.value` as its visible radio. The server checks the radio selected by `render({ value }, draw)`, so a native submission sends that value even before hydration.
+
 ```ts
 const newsletter = Switch.local({ id: "newsletter", name: "newsletter", checked: false })
 // Inside a form, within newsletter.render({ checked, onCheckedChange }, () => …)
