@@ -198,7 +198,7 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
       {
         id: "follow-a-link",
         title: "Navigate between child pages",
-        body: "Continuing from [Pages and URLs](/docs/routes), let's build the shared layout. `App.layout` takes the pages under its `path` and draws the active one where its view calls `ui.outlet()`. The detail page shares the layout's address, so it is the layout's index. Render regular `<a>` tags with `page.href` so that middle-click, copy link, and open-in-new-tab all work just like the web expects. Adeptus keeps this layout mounted as long as the project `id` stays the same.",
+        body: "Continuing from [Pages and URLs](/docs/routes), let's build the shared layout. `App.layout` takes the pages under its `path` and draws the active one where its view calls `ui.outlet()`. The outlet is an element of its own, `<div data-router-outlet>` (`ui.outlet(\"main\")` picks another tag), with the page inside it, so when the layout is a grid or a flex row, style `[data-router-outlet]` as the item rather than the page's root. The detail page shares the layout's address, so it is the layout's index. Render regular `<a>` tags with `page.href` so that middle-click, copy link, and open-in-new-tab all work just like the web expects. Adeptus keeps this layout mounted as long as the project `id` stays the same.",
         file: "src/layout.ts",
         code: `import { App } from "@adeptus/core/web"
 import { edit } from "./editor"
