@@ -19,6 +19,12 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 
 Keep credentials, database clients and writes in server modules. Both `success` and `error` can reach the browser. A query provides these codecs automatically. For SSR with a plain Effect, declare `ssr: true` and `load: { run, success, error }` and cover every typed failure except redirects. Use `ssr: false` to defer even a query to the browser.
 
+## Own exclusive resources across server reloads
+
+Vite can replace the server entry after an edit. The first request to the new entry builds its `appLayer`. The old entry keeps its services and scoped fibers until its last response ends or disconnects. An open SSE stream can keep both entries alive indefinitely. Neither a Layer finalizer nor the exported `dispose` callback runs as a prerequisite for starting the new entry.
+
+For example, run a single log writer in a separate process. Let it load the logs at startup and serialize appends. Give each entry a client in `appLayer` and send both reads and writes through that client. Closing the old client must leave the writer running for the new one. A semaphore created inside `appLayer` only coordinates callers in that entry.
+
 ## Show live server events on a page
 
 [Serve HttpApiSchema.StreamSse and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` as a native Effect HttpRouter Layer. Compose routes with `Layer.mergeAll` and declare `apiPrefixes` for custom paths. Read application and request services inside the endpoint handler. The guide shows both click-to-start and automatic start on page mount. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
@@ -96,7 +102,7 @@ export const services = Layer.succeed(Profiles, { rename: (name) => Effect.succe
 ```
 
 - The plugin discovers `*.actions.server.ts` modules. `npm run typecheck` runs `adeptus sync` first and checks that `services` supplies what the handlers need.
-- `services` can also be a function from `Request` to a Layer for request-scoped identity. Export `appLayer` from the same module for services built once for the server (pools, clients); `services` is built over it for each request. Enforce authorization inside the handler, and with `authorizeQuery` for query endpoints.
+- `services` can also be a function from `Request` to a Layer for request-scoped identity. Export `appLayer` from the same module for services built once per server entry (pools, clients); `services` is built over it for each request. Enforce authorization inside the handler, and with `authorizeQuery` for query endpoints.
 - Actions set cookies and headers with `ResponseHeaders` from `@adeptus/core/server`; `signedCookieSession` keeps a signed session cookie.
 - The form works without JavaScript: a native POST gets a 303; invalid input or a refusal gets its page drawn again with a 422 (a refusal: its error's `httpApiStatus`, else 422) and the `Invalid` or `Refused` status. With JavaScript the router submits it and revalidates.
 - To move after a successful write, pass a third argument such as `{ rename: { redirect: result => app.href(detail, { id: result.id }) } }`. The destination must be same-origin.

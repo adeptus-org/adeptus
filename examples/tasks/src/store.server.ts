@@ -20,7 +20,7 @@ export class TaskStore extends Context.Service<
     readonly remove: (owner: string, id: string) => Effect.Effect<string, TaskNotFound>
   }
 >()("tasks/TaskStore") {
-  /** Tasks kept in memory for as long as the server runs, starting from `seed`. */
+  /** Tasks kept in memory for one server entry, starting from `seed`. */
   static readonly memory = (seed: ReadonlyArray<Owned>) =>
     Layer.effect(
       TaskStore,

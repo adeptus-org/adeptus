@@ -29,7 +29,7 @@ Requires Node.js ${engines.node} (${engines.cloudflare} for cloudflare).
 Then run cd <folder>, npm install and npm run dev.`
 
 const nextSteps = {
-  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once for the server, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once per server entry, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
   static:
     "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
@@ -97,7 +97,7 @@ function agentGuide(template) {
       : ["- `src/server.test.ts`: the document the server answers, in process, with `Testing.server`."]),
     ...(serverCode(template)
       ? [
-          "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
+          "- `src/app.server.ts`: server-only `appLayer`, built once per server entry, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
           "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
         ]
       : []),

@@ -32,7 +32,7 @@ type RequestServices<R, A> = [Exclude<R, Built | Platform | A>] extends [never]
 
 /** Built once, on the entry's first request, and released by its `dispose`. */
 interface AppServices<A> {
-  /** Services that live as long as the server: a database pool, an HTTP client, the
+  /** Services shared by one server entry: a database pool, an HTTP client, the
    * app's Logger or Tracer. Every request, its `requestLayer` and the framework's own
    * logs run with them. A Layer the `requestLayer` shares with it is not built again. */
   readonly appLayer?: Layer.Layer<A, unknown, never>
@@ -215,7 +215,8 @@ type EntryOptions<
  * Services have two lifetimes. `appLayer` is built once, on the first request, and
  * released by `dispose`. `requestLayer` is built for each request over the request's
  * store and history and the application's services, and released after its response
- * body ends.
+ * body ends. In Vite dev, a replacement entry can build its own `appLayer`
+ * while the old entry still serves open responses.
  *
  * @example
  * ```ts
