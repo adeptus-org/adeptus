@@ -2,7 +2,7 @@
 
 Orbit is a six-satellite console built with the public APIs of Adeptus, Adeptus UI, and DevTools. It simulates orbits, signals, and ground stations. The HTML documents, HTTP requests, SSE stream, and WebSocket messages travel over a local network connection. You can run it without API keys or external services.
 
-The telemetry stream is a route of the server entry ([`eventRoute`](src/live/feed.ts) over one shared `Stream`), so it runs on any host that serves the entry, Node or a Worker. Only the operations WebSocket needs the Vite plugin in [`src/live/server.ts`](src/live/server.ts): an upgrade is not a request a server entry answers.
+The telemetry stream is a route of the server entry ([`HttpApiSchema.StreamSse`](src/live/feed.ts) over one shared `Stream`), so it runs on any host that serves the entry, Node or a Worker. Only the operations WebSocket needs the Vite plugin in [`src/live/server.ts`](src/live/server.ts): an upgrade is not a request a server entry answers.
 
 ## Start the app
 

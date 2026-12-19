@@ -1,5 +1,4 @@
 import {
-  Context,
   Duration,
   Effect,
   Exit,
@@ -16,19 +15,15 @@ import {
 } from "effect"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { SessionIdentity } from "../core/Session"
-import { none as CacheNone } from "../core/cache/Cache"
-import type { Cache } from "../core/cache/CachePort"
 import { directivesOf } from "../core/cache/Freshness"
 import { NoStoreSeen } from "../core/query/ReadPolicy"
-import { Loads, layer as LoadsLayer } from "../core/loads/Loads"
-import * as Store from "../core/store/Store"
-import * as Memory from "../navigation/Memory"
-import { Navigation } from "../core/Navigation"
+import type { Loads } from "../core/loads/Loads"
 import type { Definition } from "../dom/Definition"
 import { DEFAULT_FIRST_SCREEN_TIMEOUT, DEFAULT_STREAM_TIMEOUT, HTML } from "./document/DocumentResponse"
 import type { Personal, Reply } from "./document/DocumentResponse"
 import { respond } from "./document/RenderDocument"
 import { CurrentRequest, aborted, unlessInterrupted } from "./Request"
+import { requestContext, type Built } from "./RequestContext"
 import * as RequestLifecycle from "./RequestLifecycle"
 import { asksTimings, stage, timed } from "./ActionTiming"
 import { DocumentShell } from "./document/Shell"
@@ -90,10 +85,6 @@ const headed = (response: Response, headers: Headers) => {
   headers.forEach((value, name) => response.headers.set(name, value))
   return response
 }
-
-/** What the handler builds for each request before its `requestLayer`, which may
- * use them: the request's own history and store, and its scope. Never the caller's. */
-export type Built = Navigation | Store.Store | Cache | Loads | Scope.Scope | ResponseHeaders
 
 type Bindings = ReadonlyArray<Binding<unknown>>
 /** A response handed over as it is, with only the app's headers added. */
@@ -274,36 +265,15 @@ export function requestHandlers<
         return !MutableRef.get(privateRead) && control !== null && !directivesOf(control).has("no-store")
       })
       const prepare = Effect.gen(function* () {
-        // A child of the application's MemoMap: a request reuses what the application
-        // built once, and what it builds itself is its own. Its cache and loads are
-        // never looked up in the parent, so no request can see another's store.
-        const requestCache = options.cache ?? CacheNone
-        const memo = Layer.forkMemoMapUnsafe(appMemoMap, { fresh: [requestCache, LoadsLayer] })
-        // The request's cache: one that keeps nothing unless the handler says otherwise,
-        // built in the request's own MemoMap, where its `requestLayer` shares what they both use.
-        const ports = yield* Layer.buildWithMemoMap(Store.ports(requestCache), memo, scope)
-        // The request's own store and history, made first, in its scope, and with no
-        // Layer: nothing else can share them. What its `requestLayer` is built over, and
-        // so released last, after the services it gave.
-        const { backend } = yield* Memory.makeMemory(request.url)
-        const local = Context.add(
-          Context.add(ports, Navigation, backend),
-          Store.Store,
-          yield* Effect.provide(Store.fromPorts, ports),
+        const context = yield* requestContext(
+          request,
+          scope,
+          appMemoMap,
+          options.cache,
+          options.requestLayer,
+          lifecycle.setEndLoads,
         )
-        const store = Context.get(local, Loads)
-        lifecycle.setEndLoads(store.interruptLoads)
-        const reply = respondTo(routerScope, reusable, nonce)
-        const services = yield* stage(
-          "services",
-          Effect.suspend(() => Layer.buildWithMemoMap(options.requestLayer(request), memo, scope)),
-        ).pipe(
-          Effect.provide(local),
-          // Released after the branch Layers, and after the loads their finalizers
-          // started and did not wait for: those use these services too.
-          Effect.tap(() => Scope.addFinalizer(scope, store.interruptLoads)),
-        )
-        return yield* Effect.provide(reply, Context.merge(services, local))
+        return yield* Effect.provide(respondTo(routerScope, reusable, nonce), context)
       }).pipe(
         Effect.provideService(NoStoreSeen, Option.some(privateRead)),
         Effect.provideService(ResponseHeaders, appHeaders.service),

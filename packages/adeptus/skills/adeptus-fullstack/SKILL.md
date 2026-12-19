@@ -1,6 +1,6 @@
 ---
 name: adeptus-fullstack
-description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, eventRoute, EventSource, server-sent events (SSE), or public runtime configuration. Explains where each piece of code runs.
+description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, HttpApiSchema.StreamSse, EventSource, server-sent events (SSE), or public runtime configuration. Explains where each piece of code runs.
 ---
 
 # Add server work to an Adeptus app
@@ -21,7 +21,7 @@ Keep credentials, database clients and writes in server modules. Both `success` 
 
 ## Show live server events on a page
 
-[Mount an eventRoute and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` with `mount` or `mounts`. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
+[Serve HttpApiSchema.StreamSse and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` as a native Effect HttpRouter Layer. Compose routes with `Layer.mergeAll` and declare `apiPrefixes` for custom paths. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
 
 ## Save a form
 

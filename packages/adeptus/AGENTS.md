@@ -53,7 +53,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/testing`: Testing (`router` over a history in memory, `server` in process)
 - `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: use `Cache.atomic(Cache.indexedDB(name))` for concurrent tabs. Text adapters (`Cache.over`, `Cache.storage`, Web Storage) coordinate writers on a best-effort basis. For custom hydration use `store.reserve` inside `Effect.scoped` before the request. Use `store.mutations` to observe rejection or atomic storage errors.
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
-- `@adeptus/core/server/http`: queryRoute, eventRoute, mount, mounts
+- `@adeptus/core/server/http`: queryRoute for an Effect HTTP server. Export native Effect routes from `src/app.server.ts`. Combine them with `Layer.mergeAll`. Use `HttpApiSchema.StreamSse` for [live events](skills/adeptus-fullstack/references/live-events.md).
 - `@adeptus/core/vite`: adeptus, routerPlugin
 - `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock
 

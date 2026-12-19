@@ -431,7 +431,7 @@ export const appLayer = Database.layer
 export const services = (request: Request) => Accounts.forRequest(request)
 ```
 
-The generated server entry checks the combined requirements. You can also export [HTTP mounts](#use-effect-http) as `routes`, server entry `options` and a `dispose` callback here. The callback runs after the application services and mounts are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+The generated server entry checks the combined requirements. You can also export [an Effect HTTP Layer](#use-effect-http) as `routes`, server entry `options` and a `dispose` callback here. The callback runs after the application services and routes are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
 
 For an interchangeable set of writers, replace the action module above with this version.
 
@@ -709,7 +709,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/web`               | Page definitions, browser mounting, hydration and transitions                                                                                                                                                             |
 | `@adeptus/core/web/advanced`      | The outlet, views and services for building a web adapter                                                                                                                                                                 |
 | `@adeptus/core/server`            | Server rendering, actions, the document shell and response headers                                                                                                                                                        |
-| `@adeptus/core/server/http`       | `queryRoute` registers a query on Effect's HttpRouter, `eventRoute` a stream of Server-Sent Events. `mount` connects a Web handler to a path prefix, `mounts` combines several                                            |
+| `@adeptus/core/server/http`       | `queryRoute` registers a query on Effect's HttpRouter. Compose routes with `Layer.mergeAll`.                                                                                                                              |
 | `@adeptus/core/advanced`          | The `Loads` port, the store over it and the cache, HTTP freshness policies and renderer services                                                                                                                          |
 | `@adeptus/core/cache`             | Cache layers including `memory`, `none`, Web Storage, `storage`, `over` and `atomic(indexedDB(name))`                                                                                                                     |
 | `@adeptus/core/navigation`        | Browser and in-memory navigation implementations                                                                                                                                                                          |
@@ -726,18 +726,25 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 Keep the data source in a `Query.Service`. A page and its server render both use `Route.query`. For a same-origin read, share a `Query.endpoint` between the browser and server. The browser uses `MyQuery.toLayer(endpoint.fetch)`. The server exposes only the queries registered on its HTTP router.
 
 ```ts
-import { HttpRouter } from "effect/http"
-import { mount, queryRoute } from "@adeptus/core/server/http"
+// src/app.server.ts
+import { Layer } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+import { queryRoute } from "@adeptus/core/server/http"
 import { endpoint } from "./catalog"
 import { reads } from "./catalog.server"
 
-const lookup = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
-export const routes = mount("/_data", HttpRouter.toWebHandler(lookup))
+export const services = reads
+export const routes = Layer.mergeAll(
+  queryRoute(endpoint),
+  HttpRouter.add("GET", "/api/health", HttpServerResponse.text("ok")),
+)
 ```
 
-Export `routes` from `src/app.server.ts`. The generated entry registers its prefixes with the host and disposes the mount on shutdown. A custom entry can pass `routes` to `createServerEntry`. Exact query endpoints take priority, then mounts, then form handling. Each mount provides its own HTTP services and authorization. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+For a regular query, export `queries` from `src/app.ts` and let the generated entry serve it. Use `queryRoute` when composing a query with Effect middleware or other HTTP routes. Register each query once. Export a single native Effect Layer as `routes` from `src/app.server.ts`, or pass it to `createServerEntry` in a custom entry. Adeptus builds the router once and releases it on shutdown. Supply route registration dependencies with `Layer.provide`. Route handlers can read `appLayer` services and the current request's `services` (`requestLayer` in a custom entry).
 
-For live updates, `eventRoute(path, ({ request, lastEventId }) => stream)` answers a `GET` with `text/event-stream`: the events of an Effect `Stream` (`{ data, id?, event? }`) as they come, a comment every 15 seconds while it is idle, and the end when the client leaves or the handler is disposed. Mount it like any route, on Node or a Worker: `mount("/live", HttpRouter.toWebHandler(eventRoute("/live/feed", feed)))`. Readers of one source share it through `Stream.share` or a `PubSub` in a Layer given with `HttpRouter.provideRequest`; resume after `lastEventId` when a browser reconnects.
+Exact query endpoints take priority. Then the HTTP router owns `/api` and `/_data`, including 404s. Export `apiPrefixes` alongside `routes` to select a different list, such as `["/api", "/live"]`. Paths include the prefix. The host also reserves its configured prefixes. Outside endpoint paths, documents and forms keep their usual handling. Resolve credentials inside the request with `CurrentRequest`. Authorize each endpoint independently of page guards.
+
+For live updates, declare the success schema of a GET endpoint with Effect's `HttpApiSchema.StreamSse({ data: Update, keepAlive: "15 seconds" })` and return a `Stream` from its handler. Use `events` in place of `data` for named events with IDs. Read `request.headers["last-event-id"]` to resume. Effect encodes the stream and closes its scope on completion or cancellation. Set cache and proxy headers with HTTP middleware where needed. [Orbit](../../examples/orbit/src/live/feed.ts) shares a single telemetry source among readers.
 
 An event GET can arrive cross-site or repeat on reconnect. The origin check for form actions does not protect it. Start work in an authorized form action, then authorize each subscription and only read its events on GET. See [the complete live events example](skills/adeptus-fullstack/references/live-events.md) for origin and host checks, a shared schema, a scoped EventSource service and a component that follows its state.
 

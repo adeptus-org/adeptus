@@ -1,6 +1,6 @@
 # Queries, streamed resources and public configuration
 
-A streamed page resource settles once. For repeated updates, see [live server events with eventRoute and EventSource](live-events.md).
+A streamed page resource settles once. For repeated updates, see [live server events with HttpApiSchema.StreamSse and EventSource](live-events.md).
 
 ## One read for the server and the browser
 

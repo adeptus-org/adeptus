@@ -138,17 +138,32 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   const configured = join(src, "app.server.ts")
   const layer = readFileSync(configured, "utf8")
   writeFileSync(configured, layer + "export const routes = {}")
-  expect(check().stdout).toMatch(/Mounted/)
+  expect(check().stdout).toMatch(/RoutesLayer|Layer/)
   writeFileSync(
     configured,
     layer +
       `
-    import { mount } from "@adeptus/core/server/http"
-    export const routes = mount("/live", { handler: async () => new Response(), dispose: async () => {} })
+    import { HttpRouter, HttpServerResponse } from "effect/http"
+    export const routes = HttpRouter.add("GET", "/live", HttpServerResponse.text("ok"))
+    export const apiPrefixes = ["/live"]
   `,
   )
   const shared = check()
   expect(shared.status, shared.stdout + shared.stderr).toBe(0)
+  writeFileSync(
+    configured,
+    layer +
+      `
+    import { Context, Effect } from "effect"
+    import { HttpRouter, HttpServerResponse } from "effect/http"
+    class Viewer extends Context.Service<Viewer, string>()("Viewer") {}
+    export const routes = HttpRouter.add("GET", "/api/viewer", Effect.map(Viewer, name => HttpServerResponse.text(name)))
+  `,
+  )
+  expect(check().stdout).toMatch(/These services have no Layer on the server.*Viewer/)
+  writeFileSync(configured, readFileSync(configured, "utf8") + "export const services = Layer.succeed(Viewer, 'Ada')")
+  const complete = check()
+  expect(complete.status, complete.stdout + complete.stderr).toBe(0)
 }, 60_000)
 
 it("typechecks the browser entry: a server-only service in a loader and a Query.define endpoint fail tsc", () => {

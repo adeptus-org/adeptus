@@ -20,13 +20,18 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Added
 
-- Export `routes` from `src/app.server.ts` using `mount` or `mounts` to serve extra HTTP endpoints without replacing the generated server entry. Custom entries can pass `routes` to `createServerEntry`.
+- Export `routes` from `src/app.server.ts` as an Effect HttpRouter Layer to serve extra HTTP endpoints without replacing the generated server entry. Custom entries can pass `routes` to `createServerEntry`.
 - The full-stack skill includes a working example of typed server-sent events, browser reconnection and cleanup when a page closes.
 
 ### Changed
 
 - The `app`, `spa` and `cloudflare` starters install `@adeptus/ui` in `dependencies` so controls remain available in production. DevTools stays in `devDependencies`.
 - `adeptus sync` warns when it cannot find a `ServerCheck` in a manual server entry.
+
+### Removed
+
+- **Breaking**. Replace `mount`, `mounts` and `Mounted` from `@adeptus/core/server/http` with native route Layers. Combine them with `Layer.mergeAll` and export `apiPrefixes` for paths outside `/api` and `/_data`. Leave the Web handler and its disposal to the entry.
+- **Breaking**. Replace `eventRoute`, `EventRequest`, `ServerEvent` and `EventRouteOptions` with `HttpApiSchema.StreamSse` from `effect/http-api`. Use `events` for named events with IDs, read `request.headers["last-event-id"]` on reconnect and configure `keepAlive` and response headers explicitly.
 
 ### Fixed
 

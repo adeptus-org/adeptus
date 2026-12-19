@@ -10,7 +10,7 @@ import type { ActionNeeds, Binding } from "../server/Actions"
 import { DocumentShell, type InvalidShell } from "../server/document/Shell"
 import type { HandlerOptions } from "../server/HandlerOptions"
 import type { Authorize } from "../server/http/QueryRoute"
-import type { Built } from "../server/ServerRouter"
+import type { Built } from "../server/RequestContext"
 import { appHandlers } from "../server/ServerRoutes"
 import { addressOf, origin, servicesOf } from "./TestRouter"
 

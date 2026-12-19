@@ -18,28 +18,14 @@ if (import.meta.hot) {
   )
 }`
 
-const serverEntry = (http: boolean) => `import { Effect, Layer } from "effect"
+const serverEntry = `import { Effect, Layer } from "effect"
 import { Session } from "@adeptus/core"
 import * as Templates from "@adeptus/core/renderer/template"
 import { DocumentShell, ServerRouter } from "@adeptus/core/server"
-import { app } from "./app"${
-  http
-    ? `
-import { HttpRouter } from "effect/http"
-import { mount, queryRoute } from "@adeptus/core/server/http"
-import { Title, titleEndpoint } from "./title"
+import { app } from "./app"
 
-const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
-const routes = queryRoute(titleEndpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose, apiPrefixes } = mount(
-  "/_data",
-  HttpRouter.toWebHandler(routes),
-)
-`
-    : "\n"
-}
 const handle = ServerRouter.handler(app, {
-  scriptNonce: import.meta.env.PROD,${http ? "\n  requestLayer: () => reads," : ""}
+  scriptNonce: import.meta.env.PROD,
 })
 
 export function render(request: Request, template: string) {
@@ -176,7 +162,7 @@ export const app = WebRouter.define({
         title: "Render a request",
         body: "Create `src/entry.server.ts`. Each incoming request gets its own isolated router and store. For a public site, `Session.anonymous` is all you need alongside `DocumentShell.layer` and `Templates.layer`. In an authenticated app, supply the user's session and request-scoped services via `requestLayer`. Adeptus keeps that layer alive until the streamed body finishes.",
         file: "src/entry.server.ts",
-        code: serverEntry(false),
+        code: serverEntry,
       },
       {
         id: "hydrate-the-client",
@@ -284,10 +270,22 @@ export const titleEndpoint = Query.endpoint(Title, {
       {
         id: "mount-the-query",
         subsection: true,
-        title: "Mount a read on the server",
-        body: "In `src/entry.server.ts`, provide the real implementation in `reads` (swap the hardcoded string for a database call when you're ready). During SSR, the router invokes `reads` directly in-process. When a visitor navigates later in the browser, `queryRoute` answers the same query over HTTP. Mounting on `/_data` leaves unrelated paths untouched so document requests keep flowing to `render`.",
+        title: "Serve the query over HTTP",
+        body: "In the manual entry from [Server rendering](/docs/server-rendering#handle-a-request), use `createServerEntry` to handle both documents and the query endpoint. SSR calls the service directly. The browser calls the same service over HTTP. In a starter with generated entries, export `queries` from `src/app.ts` and `services` from `src/app.server.ts` instead.",
         file: "src/entry.server.ts",
-        code: serverEntry(true),
+        code: `import { Effect } from "effect"
+import { createServerEntry } from "@adeptus/core/server"
+import { app } from "./app"
+import { Title, titleEndpoint } from "./title"
+
+const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
+const options = {
+  queries: [titleEndpoint],
+  requestLayer: () => reads,
+  scriptNonce: import.meta.env.PROD,
+}
+const entry = createServerEntry(app, options)
+export const { render, handleRequest, apiPrefixes, pages, dispose } = entry`,
       },
       {
         id: "connect-the-browser",
@@ -312,12 +310,42 @@ curl -i http://localhost:5174/_data/missing`,
       },
       {
         id: "live-events",
-        title: "Add live events to a starter",
-        body: "In an app using the generated server entry, export `routes` from `src/app.server.ts` with `mount` or `mounts`. The host registers the prefixes and releases the handlers on shutdown. Each mount supplies its own services. If you already have a custom entry, pass `routes` to `createServerEntry`. For a full example with reconnects and a shared schema, read `node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md`. It wraps EventSource in a page service and draws updates with `Page.component`.",
+        title: "Stream live events with Effect",
+        body: "A page resource settles once. For repeated updates, expose an Effect `Stream` through `HttpApiSchema.StreamSse`. This public example sends two typed updates and closes. Effect encodes each update as JSON in a message event. The `keepAlive` interval adds comments on long connections.",
+        file: "src/app.server.ts",
+        code: `import { Effect, Layer, Schema, Stream } from "effect"
+import { HttpServer } from "effect/http"
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
+
+const Update = Schema.Struct({ text: Schema.String, done: Schema.Boolean })
+const report = HttpApiEndpoint.get("report", "/api/report", {
+  success: HttpApiSchema.StreamSse({ data: Update, keepAlive: "15 seconds" }),
+})
+const api = HttpApi.make("trails").add(HttpApiGroup.make("live").add(report))
+const handlers = HttpApiBuilder.group(api, "live", group =>
+  group.handle("report", () => Effect.succeed(Stream.make(
+    { text: "Reading trail conditions", done: false },
+    { text: "Trail open", done: true },
+  ))),
+)
+export const routes = HttpApiBuilder.layer(api).pipe(
+  Layer.provide(handlers),
+  Layer.provide(HttpServer.layerServices),
+)`,
         callout: {
           kind: "warning",
-          body: "The GET served by `eventRoute` can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects.",
+          body: "A feed GET can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects.",
         },
+      },
+      {
+        id: "connect-routes",
+        subsection: true,
+        title: "Connect the routes to the entry",
+        body: 'With a generated entry, exporting `routes` above is enough. With the manual entry in this guide, import and pass the Layer as shown below. Use `Layer.mergeAll` to combine HTTP routes. Exact queries win first. The HTTP router owns `/api` and `/_data`, including unknown paths. To use a custom prefix, export `apiPrefixes` beside `routes` or pass it to `createServerEntry`. Include every prefix the router should handle.\n\nRun `curl -N http://localhost:5174/api/report` to see the messages. In the browser, close EventSource on the final update and when the page closes. For named events and resumable IDs use `events` instead of `data` and read `request.headers["last-event-id"]`. The [live events guide](https://github.com/adeptus-org/adeptus/blob/main/packages/adeptus/skills/adeptus-fullstack/references/live-events.md) shows the full browser service and component. The same guide ships in `node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md`.',
+        file: "src/entry.server.ts · replace entry",
+        code: `import { routes } from "./app.server"
+
+const entry = createServerEntry(app, { ...options, routes })`,
       },
       {
         id: "endpoint-errors",

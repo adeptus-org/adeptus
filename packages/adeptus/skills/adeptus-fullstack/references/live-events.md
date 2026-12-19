@@ -2,11 +2,11 @@
 
 Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". Only a click opens the connection.
 
-This example pairs `eventRoute` on Effect's HTTP router with a browser EventSource. If the app uses Effect HttpApi and its generated client, consider [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) for the endpoint's success schema. It handles encoding and decoding on both ends. Use `data` for typed values or `events` for the full event envelope. The API is marked unstable in Effect 4.2.1.
+Use [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) from Effect for the response. Choose `data` for typed values or `events` when you need names and IDs. Here Effect encodes each event and a browser EventSource handles reconnection. An Effect HttpApi client can decode the same contract directly. Effect 4.2.1 marks this API unstable.
 
 ## Separate starting work from reading events
 
-`eventRoute` accepts GET requests, including cross-site requests. It does not apply the form action's origin check. Never start a job, charge an account or mutate state on this GET. A browser may repeat it on reconnect. Start work in an authenticated, authorized form action or a CSRF-protected POST. Give the reader an opaque job ID and authorize access on every connection, including resumes. Keep prompts and credentials out of URLs.
+A live GET endpoint can receive requests, including cross-site requests. It does not apply the form action's origin check. Never start a job, charge an account or mutate state on this GET. A browser may repeat it on reconnect. Start work in an authenticated, authorized form action or a CSRF-protected POST. Give the reader an opaque job ID and authorize access on every connection, including resumes. Keep prompts and credentials out of URLs.
 
 For a private, same-origin browser feed, enforce an explicit allowlist of trusted hosts at the server or proxy, including the expected port in development. Compare against the configured origin, never one inferred from untrusted request headers. Check the request's Origin when present and reject cross-origin traffic, including a Sec-Fetch-Site value other than same-origin. If you require browser origin evidence, deny requests that supply none. Fetch metadata alone cannot validate the host or identify the reader. Apply the policy in HTTP middleware before opening the stream. See [OWASP's CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
 
@@ -28,33 +28,37 @@ export const wire = Schema.fromJsonString(Update)
 
 ## Mount the feed in the generated entry
 
-Keep the starter's existing exports in `src/app.server.ts`. Add `routes` from `mount` or combine several with `mounts`. Use the complete path, including the prefix. The mount supplies its own HTTP services and middleware. The generated entry keeps service checks, discovered actions, queries, SSR options and cleanup.
+Keep the starter's existing exports in `src/app.server.ts`. Export a native Effect route Layer. Use `Layer.mergeAll` to combine routes. The generated entry keeps service checks, discovered actions, queries, SSR options and cleanup. The HTTP router owns `/api` and `/_data` by default. Here the feed lives under `/live`, so we declare that prefix explicitly. Paths include the prefix.
 
 ```ts
 // src/app.server.ts
-import { eventRoute, mount } from "@adeptus/core/server/http"
-import { Option, Schedule, Schema, Stream } from "effect"
-import { HttpRouter } from "effect/http"
+import { Effect, Layer, Schedule, Schema, Stream } from "effect"
+import { HttpServer } from "effect/http"
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { wire, type Update } from "./report"
 
 const report: readonly Update[] = [
   { _tag: "Progress", text: "Reading results" },
   { _tag: "Done", text: "All checks passed" },
 ]
-const encode = Schema.encodeSync(wire)
-const events = report.map((item, i) => ({
-  id: String(i + 1),
-  event: item._tag,
-  data: encode(item),
-}))
-const feed = eventRoute("/live/report", ({ lastEventId }) => {
-  const previous = Option.match(lastEventId, {
-    onNone: () => -1,
-    onSome: (id) => events.findIndex((item) => item.id === id),
-  })
-  return Stream.fromIterable(events.slice(previous + 1)).pipe(Stream.schedule(Schedule.spaced("250 millis")))
+const events = report.map((item, i) => ({ id: String(i + 1), event: item._tag, data: item }))
+const feed = HttpApiEndpoint.get("report", "/live/report", {
+  success: HttpApiSchema.StreamSse({
+    events: Schema.Struct({ id: Schema.String, event: Schema.Literals(["Progress", "Done"]), data: wire }),
+    keepAlive: "15 seconds",
+  }),
 })
-export const routes = mount("/live", HttpRouter.toWebHandler(feed))
+const api = HttpApi.make("reports").add(HttpApiGroup.make("live").add(feed))
+const handlers = HttpApiBuilder.group(api, "live", (group) =>
+  group.handle("report", ({ request }) => {
+    const previous = events.findIndex((item) => item.id === request.headers["last-event-id"])
+    const remaining = Stream.fromIterable(events.slice(previous + 1))
+    return Effect.succeed(remaining.pipe(Stream.schedule(Schedule.spaced("250 millis"))))
+  }),
+)
+
+export const apiPrefixes = ["/live"]
+export const routes = HttpApiBuilder.layer(api).pipe(Layer.provide(handlers), Layer.provide(HttpServer.layerServices))
 ```
 
 On automatic reconnect, [EventSource sends Last-Event-ID](https://html.spec.whatwg.org/multipage/server-sent-events.html#the-last-event-id-header). The server resumes after that ID. Unknown IDs replay this small public log. Use a durable cursor and a snapshot for a gap in a retained log. A new EventSource starts fresh.
@@ -88,6 +92,7 @@ const updates = Stream.callback<Update, FeedError>(
     }
     source.addEventListener("Progress", receive)
     source.addEventListener("Done", receive)
+    source.addEventListener("effect/http-api/stream/failure", () => fail("Report failed"))
     source.onerror = () => {
       if (source.readyState === EventSource.CLOSED) fail("Connection closed")
     }

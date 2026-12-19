@@ -41,19 +41,20 @@ ${
     ? `import * as server from "../app.server"
 import { Layer } from "effect"
 
-const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, routes: undefined, dispose: (): void | Promise<void> => undefined }
-const { appLayer, services, options, routes, dispose: release } = { ...defaults, ...server }
+const defaults = { appLayer: Layer.empty, services: Layer.empty, options: {}, routes: undefined, apiPrefixes: undefined, dispose: (): void | Promise<void> => undefined }
+const { appLayer, services, options, routes, apiPrefixes: prefixes, dispose: release } = { ...defaults, ...server }
 const requestLayer = typeof services === "function" ? services : () => services
+type HttpRoutes = typeof routes
 type Provided = Layer.Success<typeof appLayer> | Layer.Success<ReturnType<typeof requestLayer>>
 `
-    : "type Provided = never\n"
+    : "type HttpRoutes = never\ntype Provided = never\n"
 }
 const fallback = { app: undefined, default: undefined, queries: [] as const }
 const { app, default: main, queries } = { ...fallback, ...source }
 const target = app ?? main
 
-/** Names the services that pages, queries and actions read and src/app.server.ts does not provide. */
-export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided> = "ok"
+/** Names the services that pages, queries, actions and HTTP routes read and src/app.server.ts does not provide. */
+export const serverCheck: ServerCheck<typeof target, typeof queries, typeof actions, Provided, HttpRoutes> = "ok"
 
 const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
@@ -61,7 +62,7 @@ const entry = createServerEntry(target, {
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and load.success or a query."
   ) : undefined,
-  ${configured ? "routes, ...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
+  ${configured ? "routes, apiPrefixes: prefixes, ...options, appLayer, requestLayer, " : ""}queries, actions, requireEveryForm: true,
 })
 export const { render, handleRequest, apiPrefixes, pages, revalidate } = entry
 ${
