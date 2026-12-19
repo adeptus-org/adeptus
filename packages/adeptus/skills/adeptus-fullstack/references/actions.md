@@ -109,4 +109,6 @@ export const Feedback = Page.component(
 
 An action that did not save is `Invalid` (the input schema refused its fields: `issues`, each with its `path` and `message`), `Refused` (the action failed with its declared `error`, typed by the contract) or `Failed` (the request did not come back, a guard refused it, or a defect: only a `message`). `Form.field(action, { name, id })` gives an input `aria-invalid` and `aria-describedby` from an `Invalid` status. Without JavaScript, the server draws the page the form was posted from again, in the app's shell, with a 422 (for a refusal, the `httpApiStatus` annotation of the action's `error`, else 422) and the same status, so the same component shows the issues, and keeps showing them once the page hydrates; `input` holds only the fields listed in `fields`. Only when the page cannot be drawn on the server does it answer with a bare form page that echoes the inputs listed in `fields`.
 
+Render `Feedback` alongside the form in the initial HTML. If either appears only in a late `ui.stream` patch, a browser without JavaScript cannot display it. Use the page's `query` or SSR `load` for required data.
+
 The submit button also carries `aria-busy="true"` and `data-router-action="pending"` while its run is pending, and `data-router-action="failed"` after a failure.

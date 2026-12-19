@@ -29,6 +29,8 @@ With the generated entries, export `queries = [endpoint]` from `src/app.ts`. The
 
 `resources` declares reads that start once the page is committed and arrive independently. The page draws each with `ui.stream` and its `loading`, `ready` and `error` branches.
 
+The server can include a fresh result in the initial HTML. If it sends `loading` instead, the browser keeps showing it without JavaScript. A late `ready` or `error` arrives in a `<template>` that a script must insert. Even a fast query can arrive late. In the example below, put a required form and its feedback next to the heading and read their data from `page.data`. Stream only the optional report.
+
 ```ts
 import { Effect, Schema } from "effect"
 import { Query, Route } from "@adeptus/core"
