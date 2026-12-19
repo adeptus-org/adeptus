@@ -169,8 +169,9 @@ const canQuery = (node: Node): node is ParentNode => "querySelectorAll" in node
 // The SDK recognizes the shortcut but its requestSubmit() omits the submitter.
 // Activate the first submit button in tree order, including form-associated
 // controls outside the form. A disabled default must not select another action.
-const submitDefault = (form: HTMLFormElement) => {
-  const root = form.getRootNode()
+const submitDefault = (control: Element, form: HTMLFormElement) => {
+  // Named fields can shadow getRootNode and requestSubmit on the form.
+  const root = control.getRootNode()
   if (!canQuery(root)) return
   for (const button of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
     "button, input[type=submit], input[type=image]",
@@ -180,7 +181,8 @@ const submitDefault = (form: HTMLFormElement) => {
       return
     }
   }
-  form.requestSubmit()
+  const view = control.ownerDocument.defaultView ?? globalThis
+  view.HTMLFormElement.prototype.requestSubmit.call(form)
 }
 
 // The SDK checks for a callback before it consumes Enter. Resolve the default
@@ -190,8 +192,9 @@ const formTextarea: typeof textarea = /*#__PURE__*/ Object.assign((initial: Para
     if (options.onSubmit || !options.submitShortcut) return options
     return Object.defineProperty({ ...options }, "onSubmit", {
       get: () => {
-        const form = instance.api.internal.control()?.form
-        return form ? () => submitDefault(form) : undefined
+        const control = instance.api.internal.control()
+        const form = control?.form
+        return form ? () => submitDefault(control, form) : undefined
       },
     })
   }

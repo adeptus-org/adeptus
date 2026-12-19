@@ -433,3 +433,42 @@ it.live("submits the first associated button in the textarea's own document", ()
     expect(intents).toEqual(["send"])
   }),
 )
+
+it.live("keeps textarea submission working when field names shadow form methods", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "reply-body", submitShortcut: "enter" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "getRootNode", value: "one" }),
+        ui.el("input", { type: "hidden", name: "requestSubmit", value: "two" }),
+        editor.render({}, () => Textarea.Root(ui, editor)),
+        ui.el("button", { type: "submit", name: "intent", value: "send" }, "Send"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const control = root.querySelector("textarea")
+    const send = root.querySelector("button")
+    if (!form || !control || !send) throw new Error("Missing editor")
+    // Browsers expose named inputs ahead of prototype methods. happy-dom does not.
+    const expose = (name: string) => Object.defineProperty(form, name, { value: form.elements.namedItem(name) })
+    const submitted: Array<HTMLElement | null> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event.submitter)
+    })
+    const enter = () =>
+      control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    expose("getRootNode")
+    enter()
+    expect(submitted[0] === send).toBe(true)
+    send.remove()
+    // happy-dom implements button.click() with form.requestSubmit(), so simulate
+    // this collision separately on the path without a submit button.
+    expose("requestSubmit")
+    enter()
+    expect(submitted).toHaveLength(2)
+  }),
+)
