@@ -51,8 +51,15 @@ const byQuery = Page.define({
       run: () => Effect.void,
     }),
   }),
+  head: ({ data }) => {
+    expectTypeOf(data).toEqualTypeOf<Note>()
+    return { title: data.title }
+  },
   view: (page, ui) => {
     expectTypeOf(page.data).toEqualTypeOf<Note>()
+    page.intent("rename")
+    // @ts-expect-error the view still knows the callback's exact intents
+    page.intent("remove")
     return ui.el("h1", {}, page.data.title)
   },
 })
@@ -70,6 +77,7 @@ const byForm = Page.define({
       run: renameForm.run,
     }),
   }),
+  head: ({ data }) => ({ title: data.title }),
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
 

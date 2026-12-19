@@ -796,15 +796,12 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
       {
         id: "attach-an-action",
         title: "Show the change before the server answers",
-        body: "Replace `edit` in `src/editor.ts` once more. The callback form `actions: ({ action }) => ({ ... })` builds the action in the browser: spreading `renameForm` keeps its schemas and its `run`, which posts the form to the server. While the save is in flight, `optimistic` updates the heading immediately. If the server refuses (try submitting `Reserved`), Adeptus rolls it back automatically. On success, `invalidates` refreshes just the edited project; if you omit `invalidates`, the router reloads the whole screen. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter with `QueryContext`.\n\nVisit `/projects/atlas/edit`, save a new title, then try `Reserved` to watch the heading update optimistically and roll back when refused. Keep intent names unique along a layout-to-page branch.",
+        body: "Replace `edit` in `src/editor.ts` once more. The callback form `actions: ({ action }) => ({ ... })` builds the action in the browser: spreading `renameForm` keeps its schemas and its `run`, which posts the form to the server. Both `optimistic` and `head` infer `data` from the page's `query`. While the save is in flight, `optimistic` updates the heading immediately. If the server refuses (try submitting `Reserved`), Adeptus rolls it back automatically. On success, `invalidates` refreshes just the edited project; if you omit `invalidates`, the router reloads the whole screen.\n\nVisit `/projects/atlas/edit`, save a new title, then try `Reserved` to watch the heading update optimistically and roll back when refused. Keep intent names unique along a layout-to-page branch.",
         file: "src/editor.ts · replace edit",
-        code: `import { type QueryContext } from "@adeptus/core"
-
-export const edit = Page.define({
+        code: `export const edit = Page.define({
   path: "/projects/:id/edit",
   params,
-  query: ({ params }: QueryContext<{ readonly id: string }>) =>
-    Route.query(ProjectById, params),
+  query: ({ params }) => Route.query(ProjectById, params),
   actions: ({ action }) => ({
     rename: action({
       ...renameForm,
@@ -812,6 +809,7 @@ export const edit = Page.define({
       invalidates: ({ params }) => [Route.query(ProjectById, params)],
     }),
   }),
+  head: ({ data }) => ({ title: data.title }),
   view: (page, { el }) =>
     el("section", {},
       el("h1", {}, page.data.title),

@@ -309,7 +309,9 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
           LoadFailure<E, PublicError>,
           R,
           Res,
-          Acts & ClientActions<F>,
+          // Infer form contracts only from the actions record. With a contextual head,
+          // inference from the view can otherwise require a record even for a builder.
+          Acts & ClientActions<NoInfer<F>>,
           FieldsOf<Search>,
           GE,
           GR,
