@@ -288,7 +288,7 @@ export const Invite = Page.component({
         id: "form-controls",
         subsection: true,
         title: "Submit a control with a form",
-        body: 'A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form\'s `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: "newsletter", name: "newsletter" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control\'s parts and the element each one draws.',
+        body: 'A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form\'s `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: "newsletter", name: "newsletter" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control\'s parts and the element each one draws.\n\nFor `SegmentedControl`, `RadioGroup` and `Rating`, draw one `Input` per option with the same `slotProps.value` as its visible radio. The server checks the selection passed to `render`, so a native form submits that value even without JavaScript.',
       },
       {
         id: "toasts",
