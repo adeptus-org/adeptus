@@ -11,7 +11,7 @@ import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type 
 export type ButtonHandle = PrimitiveHandle<typeof button>
 
 const buttonParts = createParts(button, {
-  root: { tag: "button", defaultAttrs: { type: "button" } },
+  root: "button",
 })
 
 /**
@@ -27,7 +27,7 @@ const buttonParts = createParts(button, {
  * import { Button } from "@adeptus/ui/button"
  *
  * export const Save = Page.component({
- *   state: () => ({ save: Button.local({ id: "save" }) }),
+ *   state: () => ({ save: Button.local({ id: "save", type: "submit" }) }),
  * }, (_, __, ui) => {
  *   const { save } = ui.state.value
  *   return save.render({}, () => Button.Root(ui, save, { attrs: { class: "primary" } }, "Save"))

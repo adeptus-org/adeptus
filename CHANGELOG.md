@@ -35,6 +35,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- `Button.Root` respects the handle's `type`, including `"submit"` and `"reset"`. The default stays `"button"`. An explicit `attrs.type` still wins.
+- `Field.Error` follows the SDK's visibility and matching rules in server HTML and on redraw. Its return type now includes the empty fragment when no error is shown.
 - Manual server entries can import `actions` from `./.adeptus/actions.server` even when the project has no action modules.
 
 ## [0.4.2] - 2026-12-18

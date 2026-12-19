@@ -251,3 +251,38 @@ it.live("names a select's trigger by the label of the field around it", () =>
     yield* Effect.promise(() => expect.poll(() => trigger()?.getAttribute("aria-labelledby")).toBe(label?.id))
   }),
 )
+
+it.live("inserts the matching field error on invalid submission and removes it after correction", () =>
+  Effect.gen(function* () {
+    const field = yield* Field.make({ id: "required-field" })
+    const Name = Page.component({ uses: {}, follows: () => ({ tick: field.tick }) }, (_props: {}, _s, ui) =>
+      field.render({}, () =>
+        Field.Root(
+          ui,
+          field,
+          {},
+          Field.Label(ui, field, {}, "Name"),
+          Field.Control(ui, field, { attrs: { required: true } }),
+          Field.Error(ui, field, { slotProps: { match: "valueMissing" } }, "Please enter a name"),
+        ),
+      ),
+    )
+    const root = yield* mount((ui) => ui.el("form", {}, Name(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("input")).not.toBeNull())
+    const control = root.querySelector("input")
+    if (!control) throw new Error("Missing field control")
+    const error = () => root.querySelector('[data-slot="field-error"]')
+    expect(error()).toBeNull()
+    expect(control.checkValidity()).toBe(false)
+    yield* Effect.promise(() => expect.poll(() => error()?.textContent).toBe("Please enter a name"))
+    expect(control.getAttribute("aria-invalid")).toBe("true")
+    expect(control.getAttribute("aria-describedby")).toContain("required-field-error")
+    control.value = "Ada"
+    control.dispatchEvent(new Event("input", { bubbles: true }))
+    control.dispatchEvent(new Event("change", { bubbles: true }))
+    yield* Effect.promise(() => expect.poll(error).toBeNull())
+    yield* Effect.promise(() =>
+      expect.poll(() => control.getAttribute("aria-describedby") ?? "").not.toContain("required-field-error"),
+    )
+  }),
+)

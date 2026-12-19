@@ -340,6 +340,7 @@ async function verifyFormControls(origin) {
       const save = page.getByRole("button", { name: "Save" })
       assert.ok(await field.getAttribute("data-slot"))
       assert.ok(await save.getAttribute("data-slot"))
+      assert.equal(await save.getAttribute("type"), "submit")
       await field.fill("Ada")
       const [posted] = await Promise.all([
         page.waitForResponse((response) => response.url() === profile && response.request().method() === "POST"),

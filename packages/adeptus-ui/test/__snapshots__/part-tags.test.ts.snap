@@ -245,7 +245,7 @@ exports[`part catalog > draws every part of Field 1`] = `
 [
   "Control: <input>",
   "Description: <p>",
-  "Error: <div>",
+  "Error: absent until shown",
   "Label: <label>",
   "Root: <div>",
 ]

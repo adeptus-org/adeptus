@@ -25,7 +25,7 @@ Keep credentials, database clients and writes in server modules. Both `success` 
 
 ## Save a form
 
-Use `Input` and `Button` from `@adeptus/ui` inside a native form. Keep the submitter's `type` and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript.
+Use `Input` and `Button` from `@adeptus/ui` inside a native form. Set `type: "submit"` on the button handle and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript.
 
 ```ts
 // src/app.ts
@@ -48,7 +48,7 @@ const Fields = Page.component(
       "div",
       {},
       field.render({}, () => Input.Root(ui, field, { attrs: { name: "name", "aria-label": "Display name" } })),
-      submit.render({}, () => Button.Root(ui, submit, { attrs: { type: "submit", ...intent } }, "Save")),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Save")),
     )
   },
 )

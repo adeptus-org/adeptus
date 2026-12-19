@@ -226,7 +226,7 @@ const Fields = Page.component(
       "div",
       {},
       field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
-      submit.render({}, () => Button.Root(ui, submit, { attrs: { type: "submit", ...intent } }, "Rename")),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Rename")),
     )
   },
 )

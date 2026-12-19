@@ -46,6 +46,8 @@ export const Notifications = Page.component(
 - Give every control an `id` that is the same on the server and in the browser, and unique on the page.
 - Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
 - Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
+- Set `type: "submit"` or `type: "reset"` on the Button handle. The default is `"button"`. An explicit `attrs.type` overrides the handle.
+- Draw `Field.Error` inside `Field.Root`. The SDK decides when it appears, including `slotProps.match`. Pass a server validation result as `field.render({ invalid }, draw)`. For native validation, use `Field.make` and follow `field.tick` so the component redraws on validation changes.
 - For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
 
 ## 3. Style
