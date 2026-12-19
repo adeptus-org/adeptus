@@ -42,8 +42,8 @@ export const mount = (
 })
 
 /** Several mounts as one: each request goes to the first whose prefix it is under, and
- * `dispose` releases them all. `export const { handleRequest, dispose, apiPrefixes } =
- * mounts(mount("/api", api), mount("/_data", data))`.
+ * `dispose` releases them all. In `src/app.server.ts`, export
+ * `const routes = mounts(mount("/api", api), mount("/_data", data))`.
  *
  * @since 0.2.0
  * @category HTTP

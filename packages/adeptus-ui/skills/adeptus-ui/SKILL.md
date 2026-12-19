@@ -5,15 +5,17 @@ description: Use when adding, wiring or styling @adeptus/ui controls (switch, ta
 
 # Compose @adeptus/ui controls
 
+If the task adds UI state, first read section 4 of `skills/adeptus-core/SKILL.md` in the installed `@adeptus/core` package.
+
 Read `AGENTS.md` beside each installed package manifest. From the app directory run `node -p "require.resolve('@adeptus/ui/package.json')"` for UI and `node -p "require.resolve('@adeptus/core/package.json')"` for pages, including in hoisted workspaces. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
 
 ## 1. Choose one state owner
 
-| The state is…                           | Own it with                                                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Used by one component                   | The control's `local` constructor inside `Page.component` state                                               |
-| Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components `follows` the ref |
-| Shareable or restorable with Back       | A `search` field. Derive the value from `page.search` and navigate on change                                  |
+| The state is…                           | Own it with                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Used by one component                   | The control's `local` constructor inside `Page.component` state                                                           |
+| Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components use `follows` to read the ref |
+| Shareable or restorable with Back       | A `search` field. Derive the value from `page.search` and navigate on change                                              |
 
 ## 2. Wire the control
 

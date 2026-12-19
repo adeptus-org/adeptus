@@ -1,9 +1,11 @@
 ---
 name: adeptus-fullstack
-description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, or public runtime configuration. Explains where each piece of code runs.
+description: Use when an Adeptus app needs server-only code - database or API services, form actions that save data (FormAction, ServerActions), optimistic updates, query endpoints shared by SSR and the browser, streamed resources, eventRoute, EventSource, server-sent events (SSE), or public runtime configuration. Explains where each piece of code runs.
 ---
 
 # Add server work to an Adeptus app
+
+If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SKILL.md#4-draw-and-interact) first.
 
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
@@ -16,6 +18,10 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 | `src/**/*.actions.server.ts`, `src/app.server.ts`, `*.server.ts` | The server only. The client build refuses to import them |
 
 Keep credentials, database clients and writes in server modules. Both `success` and `error` can reach the browser. A query provides these codecs automatically. For SSR with a plain Effect, declare `ssr: true` and `load: { run, success, error }` and cover every typed failure except redirects. Use `ssr: false` to defer even a query to the browser.
+
+## Show live server events on a page
+
+[Mount an eventRoute and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` with `mount` or `mounts`. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
 
 ## Save a form
 

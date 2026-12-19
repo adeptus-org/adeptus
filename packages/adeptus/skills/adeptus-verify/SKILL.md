@@ -5,6 +5,8 @@ description: Use when testing an Adeptus app (navigation, loaders, failures, sup
 
 # Verify an Adeptus app
 
+If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SKILL.md#4-draw-and-interact) first.
+
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Deterministic tests

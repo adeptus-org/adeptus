@@ -128,7 +128,7 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "The `app`, `spa` and `cloudflare` starters already install `@adeptus/ui` as a development dependency for DevTools. To ship controls in your pages, install it as a regular dependency at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
+        body: "The `app`, `spa` and `cloudflare` starters already install `@adeptus/ui` in `dependencies`. In other projects, install it at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
         code: `npm install --save-prod --save-exact @adeptus/ui@${version}`,
         callout: {
@@ -343,9 +343,10 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "The `app`, `spa` and `cloudflare` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the command below.",
+        body: "The `app`, `spa` and `cloudflare` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. Skip the first command if your project already has `@adeptus/ui` in `dependencies`.",
         file: "Terminal",
-        code: `npm install -D --save-exact @adeptus/devtools@${version} @adeptus/ui@${version}`,
+        code: `npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "vite-bridge",

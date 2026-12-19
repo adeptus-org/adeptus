@@ -14,8 +14,8 @@ npm run dev
 For an existing Vite 8 project, install the framework and Effect. `@adeptus/ui` (headless controls) and `@adeptus/devtools` (the inspector and its MCP endpoint, with `@adeptus/ui` as a peer) are optional. Install the Adeptus packages at the same exact version.
 
 ```sh
-npm install @adeptus/core effect@~4.2.0
-npm install -D @adeptus/devtools @adeptus/ui
+npm install @adeptus/core effect@~4.2.0 @adeptus/ui
+npm install -D @adeptus/devtools
 ```
 
 This README matches the version it ships with. The guides and the API reference are at [adeptus.run](https://adeptus.run), with [llms.txt](https://adeptus.run/llms.txt) for agents. The [CHANGELOG](https://github.com/adeptus-org/adeptus/blob/main/CHANGELOG.md) lists what changed between versions, and the [examples](https://github.com/adeptus-org/adeptus/tree/main/examples) are complete applications.
@@ -431,7 +431,7 @@ export const appLayer = Database.layer
 export const services = (request: Request) => Accounts.forRequest(request)
 ```
 
-The generated server entry checks the combined requirements. You can also export server entry `options` and a `dispose` callback here; `dispose` runs after the application's services are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
+The generated server entry checks the combined requirements. You can also export [HTTP mounts](#use-effect-http) as `routes`, server entry `options` and a `dispose` callback here. The callback runs after the application services and mounts are released. In your own `src/entry.server.ts`, pass `appLayer` and `requestLayer` to `createServerEntry` and export its `dispose`. The [notes app](https://github.com/adeptus-org/adeptus/tree/main/scripts/application-pilot/src) shares one account between queries and actions.
 
 For an interchangeable set of writers, replace the action module above with this version.
 
@@ -499,7 +499,7 @@ Guard private routes with `SignedSession`'s `identity`: a guard runs before a ro
 
 For other cookies and headers, use `ResponseHeaders` from an action, a guard, a query endpoint or the request's Layer: `append(name, value)`, `setCookie(name, value, options)` and `expireCookie(name)`. They go out with the action's 303, JSON or 422 reply, and with a document once its first screen is drawn. A document that sets a cookie is sent `private, no-store`. Adeptus writes `content-type`, `cache-control`, `location` and `set-cookie` itself: `append` refuses them with `ReservedHeader`.
 
-If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself.
+If you already have `src/entry.server.ts`, it takes precedence. Import `{ actions }` from `"./.adeptus/actions.server"` there to use the discovered groups, or register individual `ServerActions.bind` bindings yourself. The generated array is empty until you add an action module. A manual entry replaces the service check too. Run `adeptus sync` before switching, and use the generated `src/.adeptus/entry.server.ts` as your starting point. The CLI warns if it cannot find a `ServerCheck` in the manual entry.
 
 For optimistic updates or a custom client handler, keep the callback form of `actions` and pass the shared form contract explicitly to `ServerActions.bind`.
 
@@ -731,13 +731,15 @@ import { mount, queryRoute } from "@adeptus/core/server/http"
 import { endpoint } from "./catalog"
 import { reads } from "./catalog.server"
 
-const routes = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose, apiPrefixes } = mount("/_data", HttpRouter.toWebHandler(routes))
+const lookup = queryRoute(endpoint).pipe(HttpRouter.provideRequest(reads))
+export const routes = mount("/_data", HttpRouter.toWebHandler(lookup))
 ```
 
-Export these beside `render` in the server entry: `apiPrefixes` tells the host that the prefix is never a page, so it need not be repeated in the Vite config. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
+Export `routes` from `src/app.server.ts`. The generated entry registers its prefixes with the host and disposes the mount on shutdown. A custom entry can pass `routes` to `createServerEntry`. Exact query endpoints take priority, then mounts, then form handling. Each mount provides its own HTTP services and authorization. Combine several with `mounts(mount("/api", api), mount("/_data", data))`. Declare absolute paths including the prefix. Each read has its own Store. Resolve credentials inside the request using `CurrentRequest` or supply the request context to the native handler. Keep shared services independent of user identity.
 
 For live updates, `eventRoute(path, ({ request, lastEventId }) => stream)` answers a `GET` with `text/event-stream`: the events of an Effect `Stream` (`{ data, id?, event? }`) as they come, a comment every 15 seconds while it is idle, and the end when the client leaves or the handler is disposed. Mount it like any route, on Node or a Worker: `mount("/live", HttpRouter.toWebHandler(eventRoute("/live/feed", feed)))`. Readers of one source share it through `Stream.share` or a `PubSub` in a Layer given with `HttpRouter.provideRequest`; resume after `lastEventId` when a browser reconnects.
+
+An event GET can arrive cross-site or repeat on reconnect. The origin check for form actions does not protect it. Start work in an authorized form action, then authorize each subscription and only read its events on GET. See [the complete live events example](skills/adeptus-fullstack/references/live-events.md) for origin and host checks, a shared schema, a scoped EventSource service and a component that follows its state.
 
 To serve the whole app from your own Effect HTTP server, with its middleware, take its documents, forms and query endpoints as routes: `ServerRouter.routes(app, { queries, actions, requestLayer })` registers each query at its path and every other address as the app's (a document for GET and HEAD, a form otherwise); routes of your own take the addresses they name. Each request needs a `DocumentShell`, a session and the view renderer, besides what the app reads:
 

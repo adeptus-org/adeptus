@@ -123,11 +123,11 @@ Before writing code, read \`node_modules/@adeptus/core/AGENTS.md\`. It matches t
 
 ## Skills
 
-For a website brief, begin with the core skill. Use the project’s existing setup and branding. Read other skills as needed.
+For a website brief, begin with the core skill. For UI state, read section 4 of the core skill before the focused skills. Use the project’s existing setup and branding.
 
 - \`node_modules/@adeptus/core/skills/adeptus-core/SKILL.md\`: pages, routes, links, data loading, navigation policy and components.
 - For focused tasks, use \`adeptus-routing\`, \`adeptus-data\` or \`adeptus-interactions\` under \`node_modules/@adeptus/core/skills/\`.
-- \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions and queries.
+- \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions, queries and live events (EventSource).
 - \`node_modules/@adeptus/core/skills/adeptus-verify/SKILL.md\`: tests and the DevTools MCP.
 ${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: `@adeptus/ui` controls.\n" : ""}
 The project prepare script links the installed skills into \`.agents/skills/\` and \`.claude/skills/\`. If install scripts were disabled, run \`npx adeptus init\` from the project root.
@@ -226,6 +226,7 @@ function manifest(name, template, sources) {
   }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
   // Vitest is the one Vite+ runs: @effect/vitest registers its tests with that copy.
+  const dependencies = { "@adeptus/core": range.core, effect: "4.2.1" }
   const devDependencies = {
     "@effect/vitest": "4.2.1",
     "@types/node": "^24.12.0",
@@ -236,7 +237,7 @@ function manifest(name, template, sources) {
   }
   if (inspected(template)) {
     devDependencies["@adeptus/devtools"] = range.devtools
-    devDependencies["@adeptus/ui"] = range.ui
+    dependencies["@adeptus/ui"] = range.ui
   }
   if (template === "app") scripts.start = "node dist/server/start.mjs"
   if (template === "cloudflare") {
@@ -250,7 +251,7 @@ function manifest(name, template, sources) {
     type: "module",
     engines: { node: nodeRange(template) },
     scripts,
-    dependencies: { "@adeptus/core": range.core, effect: "4.2.1" },
+    dependencies,
     devDependencies,
     // One Vite and one Vitest in the whole tree: @effect/vitest imports "vitest" itself,
     // and a second copy would take the tests it declares where `vp test` never looks.

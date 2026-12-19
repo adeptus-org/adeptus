@@ -1,0 +1,146 @@
+# Show live server events on a page
+
+Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". Only a click opens the connection.
+
+## Separate starting work from reading events
+
+`eventRoute` accepts GET requests, including cross-site requests. It does not apply the form action's origin check. Never start a job, charge an account or mutate state on this GET. A browser may repeat it on reconnect. Start work in an authenticated, authorized form action or a CSRF-protected POST. Give the reader an opaque job ID and authorize access on every connection, including resumes. Keep prompts and credentials out of URLs.
+
+For a private, same-origin browser feed, enforce an explicit allowlist of trusted hosts at the server or proxy, including the expected port in development. Compare against the configured origin, never one inferred from untrusted request headers. Check the request's Origin when present and reject cross-origin traffic, including a Sec-Fetch-Site value other than same-origin. If you require browser origin evidence, deny requests that supply none. Fetch metadata alone cannot validate the host or identify the reader. Apply the policy in HTTP middleware before opening the stream. See [OWASP's CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## Share the wire schema
+
+Each event carries the latest text, so replaying the same event is harmless. For deltas, deduplicate by stable event ID before appending.
+
+```ts
+// src/report.ts
+import { Schema } from "effect"
+
+export const Update = Schema.Union([
+  Schema.TaggedStruct("Progress", { text: Schema.String }),
+  Schema.TaggedStruct("Done", { text: Schema.String }),
+])
+export type Update = typeof Update.Type
+export const wire = Schema.fromJsonString(Update)
+```
+
+## Mount the feed in the generated entry
+
+Keep the starter's existing exports in `src/app.server.ts`. Add `routes` from `mount` or combine several with `mounts`. Use the complete path, including the prefix. The mount supplies its own HTTP services and middleware. The generated entry keeps service checks, discovered actions, queries, SSR options and cleanup.
+
+```ts
+// src/app.server.ts
+import { eventRoute, mount } from "@adeptus/core/server/http"
+import { Option, Schedule, Schema, Stream } from "effect"
+import { HttpRouter } from "effect/http"
+import { wire, type Update } from "./report"
+
+const report: readonly Update[] = [
+  { _tag: "Progress", text: "Reading results" },
+  { _tag: "Done", text: "All checks passed" },
+]
+const encode = Schema.encodeSync(wire)
+const events = report.map((item, i) => ({
+  id: String(i + 1),
+  event: item._tag,
+  data: encode(item),
+}))
+const feed = eventRoute("/live/report", ({ lastEventId }) => {
+  const previous = Option.match(lastEventId, {
+    onNone: () => -1,
+    onSome: (id) => events.findIndex((item) => item.id === id),
+  })
+  return Stream.fromIterable(events.slice(previous + 1)).pipe(Stream.schedule(Schedule.spaced("250 millis")))
+})
+export const routes = mount("/live", HttpRouter.toWebHandler(feed))
+```
+
+On automatic reconnect, [EventSource sends Last-Event-ID](https://html.spec.whatwg.org/multipage/server-sent-events.html#the-last-event-id-header). The server resumes after that ID. Unknown IDs replay this small public log. Use a durable cursor and a snapshot for a gap in a retained log. A new EventSource starts fresh.
+
+## Own the connection in a page service
+
+Bridge callbacks once with `Stream.callback`. Decode the payload and verify its tag against the event name. Let the browser retry transient disconnects. End on `Done` so a completed report does not reconnect.
+
+```ts
+// src/feed.ts
+import { Cause, Context, Effect, FiberHandle, Layer, Option, Queue, Schema, Stream, SubscriptionRef } from "effect"
+import { wire, type Update } from "./report"
+
+class FeedError extends Schema.TaggedError<FeedError>()("FeedError", { message: Schema.String }) {}
+const decode = Schema.decodeUnknownOption(wire)
+const updates = Stream.callback<Update, FeedError>(
+  Effect.fnUntraced(function* (queue) {
+    const fail = (message: string) => Queue.failCauseUnsafe(queue, Cause.fail(new FeedError({ message })))
+    const source = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () => new EventSource("/live/report"),
+        catch: () => new FeedError({ message: "Cannot open report" }),
+      }),
+      (source) => Effect.sync(() => source.close()),
+    )
+    const receive = (event: Event) => {
+      if (!(event instanceof MessageEvent)) return
+      const item = decode(event.data)
+      if (Option.isNone(item) || item.value._tag !== event.type) return fail("Invalid report")
+      Queue.offerUnsafe(queue, item.value)
+    }
+    source.addEventListener("Progress", receive)
+    source.addEventListener("Done", receive)
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) fail("Connection closed")
+    }
+  }),
+)
+
+export class Feed extends Context.Service<
+  Feed,
+  {
+    readonly text: SubscriptionRef.SubscriptionRef<string>
+    readonly watch: Effect.Effect<void>
+  }
+>()("report/Feed") {
+  static readonly layer = Layer.effect(
+    Feed,
+    Effect.gen(function* () {
+      const text = yield* SubscriptionRef.make("Ready")
+      const active = yield* FiberHandle.make()
+      const read = updates.pipe(
+        Stream.takeUntil((item) => item._tag === "Done"),
+        Stream.runForEach((item) => SubscriptionRef.set(text, item.text)),
+        Effect.catch((error) => SubscriptionRef.set(text, error.message)),
+      )
+      return { text, watch: Effect.asVoid(FiberHandle.run(active, read, { onlyIfMissing: true })) }
+    }),
+  )
+}
+```
+
+## Draw with a component
+
+`follows` redraws the status from the service. A second click during the read keeps the same fiber. Leaving the page releases its layer, interrupts the fiber and closes EventSource. The HTTP stream can then release its resources when the host observes the disconnect. A separately started job has its own lifetime. To keep listening across sibling pages, move `provides` to their shared layout.
+
+```ts
+// src/app.ts
+import { App, Page } from "@adeptus/core/web"
+import { Feed } from "./feed"
+
+const Report = Page.component(
+  { uses: { feed: Feed }, follows: ({ feed }) => ({ text: feed.text }) },
+  (_: {}, { feed }, ui, { text }) =>
+    ui.el(
+      "section",
+      {},
+      ui.el("button", { type: "button", on: { click: () => feed.watch } }, "Watch report"),
+      ui.el("p", { role: "status" }, text),
+    ),
+)
+const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
+const report = Page.define({
+  path: "/report",
+  provides: Feed.layer,
+  view: (page, ui) => ui.el("article", {}, Report(ui, {}), ui.el("a", { href: page.href(home) }, "Home")),
+})
+export const app = App.define({ pages: [home, report] })
+```
+
+Visit `/report`, click twice and check that only one connection opens. Leave before completion and check that it closes. Return and check the initial status. For a deterministic service test, replace the network source with a finite stream or a controlled queue. Verify the browser connection separately.

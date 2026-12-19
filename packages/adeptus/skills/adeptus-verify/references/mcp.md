@@ -1,6 +1,6 @@
 # Inspect a running app through the DevTools MCP
 
-`adeptus({ devtools: true })` in `vite.config.ts` serves an MCP endpoint at `POST /__adeptus/mcp` on the Vite dev server. It needs `@adeptus/devtools` and `@adeptus/ui` as development dependencies. Production builds leave it out. Projects created with `create-adeptus` already have both and register the endpoint in `.mcp.json`:
+`adeptus({ devtools: true })` in `vite.config.ts` serves an MCP endpoint at `POST /__adeptus/mcp` on the Vite dev server. It needs `@adeptus/devtools` in `devDependencies` and its peer `@adeptus/ui`. Production builds omit the inspector. The `app`, `spa` and `cloudflare` starters install UI in `dependencies` and register the endpoint in `.mcp.json`:
 
 ```json
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }

@@ -18,6 +18,20 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- Export `routes` from `src/app.server.ts` using `mount` or `mounts` to serve extra HTTP endpoints without replacing the generated server entry. Custom entries can pass `routes` to `createServerEntry`.
+- The full-stack skill includes a working example of typed server-sent events, browser reconnection and cleanup when a page closes.
+
+### Changed
+
+- The `app`, `spa` and `cloudflare` starters install `@adeptus/ui` in `dependencies` so controls remain available in production. DevTools stays in `devDependencies`.
+- `adeptus sync` warns when it cannot find a `ServerCheck` in a manual server entry.
+
+### Fixed
+
+- Manual server entries can import `actions` from `./.adeptus/actions.server` even when the project has no action modules.
+
 ## [0.4.2] - 2026-12-18
 
 ### Added

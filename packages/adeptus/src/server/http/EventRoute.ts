@@ -55,10 +55,12 @@ const write = (event: ServerEvent) =>
  * the client leaves, or the router is disposed. A stream that fails ends the response
  * and is logged: the browser reconnects after `retry`.
  *
- * Mount it as any route, on Node or a Worker: `mount("/live",
- * HttpRouter.toWebHandler(eventRoute("/live/feed", () => feed)))` beside a server
- * entry's `render`. Several readers of one source share it with `Stream.share` or a
- * `PubSub` in the Layer the route is provided.
+ * This GET can arrive cross-site or repeat on reconnect. It has no form action
+ * origin check. Start work with an authorized POST and check access in HTTP
+ * middleware before each subscription. Keep the feed read-only.
+ *
+ * Export a mount as `routes` in `src/app.server.ts`. Several readers can share
+ * a source through `Stream.share` or a `PubSub` in a Layer provided to the route.
  *
  * @example
  * ```ts
@@ -67,12 +69,16 @@ const write = (event: ServerEvent) =>
  * import { HttpRouter } from "effect/http"
  *
  * const feed = eventRoute("/live/feed", ({ lastEventId }) => {
- *   const after = Number(Option.getOrElse(lastEventId, () => "0"))
- *   return Stream.make(after + 1, after + 2).pipe(Stream.map((n) => ({ id: String(n), data: String(n) })))
+ *   const entries = [{ id: "1", data: "Started" }, { id: "2", data: "Ready" }]
+ *   const previous = Option.match(lastEventId, {
+ *     onNone: () => -1,
+ *     onSome: id => entries.findIndex(item => item.id === id),
+ *   })
+ *   return Stream.fromIterable(entries.slice(previous + 1))
  * })
  *
- * // Exported from the server entry beside `render`.
- * export const { handleRequest, dispose, apiPrefixes } = mount("/live", HttpRouter.toWebHandler(feed))
+ * // src/app.server.ts
+ * export const routes = mount("/live", HttpRouter.toWebHandler(feed))
  * ```
  *
  * @since 0.2.0

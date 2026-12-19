@@ -30,14 +30,15 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 ## Stop before translating a React or Next.js pattern
 
-| Avoid                                             | Use instead                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| fetch on component mount                          | A page `load`, `query` or `resources`                                         |
-| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                             |
-| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                              |
-| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`   |
-| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
-| Browser service in a loader                       | `Page.ref` for client-only ClientNeeds                                        |
+| Avoid                                             | Use instead                                                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fetch on component mount                          | A page `load`, `query` or `resources`                                                                                                                |
+| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                                                                                                    |
+| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                                                                                                     |
+| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`                                                                          |
+| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind`                                                                        |
+| Write streamed data into the DOM from a ref       | [A service with `SubscriptionRef`, given with `provides` and drawn by components that follow it](skills/adeptus-fullstack/references/live-events.md) |
+| Browser service in a loader                       | `Page.ref` for an element-bound widget, a page service for a live feed                                                                               |
 
 ## Public imports
 
@@ -293,6 +294,8 @@ export const app = WebRouter.define({
 ```
 
 ## Focus a heading on mount
+
+Without props the ref receives `(element, tools, signal)`. With props it receives `(element, props, tools, signal)`. Keep application content in the view.
 
 ```ts
 import { Effect } from "effect"

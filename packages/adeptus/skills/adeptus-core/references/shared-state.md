@@ -1,6 +1,10 @@
 # Shared state and browser integrations
 
-Choose the lifetime before wiring events. A route query can cache a gallery's catalog. A layout service owns a playback preference shared by the toolbar and gallery. A mounted element owns its canvas, audio context or third-party widget. Keep frame interpolation local to the renderer and notify other components only when meaningful state changes.
+Choose the lifetime before wiring events. A route query can cache a gallery's catalog. A layout service owns a playback preference shared by the toolbar and gallery. A mounted element owns its canvas, audio context or third-party widget. Keep interpolation local to the renderer for values recalculated every animation frame, such as a playhead position between audio updates.
+
+## Streams from EventSource, WebSocket and polling
+
+Streamed reply text, tool calls and status are application state even when updates arrive quickly. Give the service below a scoped stream and let components follow its state. See [a complete server and browser example](../../adeptus-fullstack/references/live-events.md).
 
 ## Share one instance
 

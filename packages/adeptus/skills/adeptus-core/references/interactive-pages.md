@@ -4,13 +4,13 @@ Start with a concrete journey. A reader can open a slide directly, press Play,
 move between slides, open notes and leave the presentation. Decide what
 survives each transition before you pick an API.
 
-| Question                                            | Owner                                          | Check                                |
-| --------------------------------------------------- | ---------------------------------------------- | ------------------------------------ |
-| Can a link reproduce the selection?                 | Page params or search and typed hrefs          | Reload slide two                     |
-| Does one control own a draft or disclosure?         | Local state in `Page.component`                | Remount resets it                    |
-| Must a preference survive sibling navigation?       | Service provided by their nearest `App.layout` | The next slide still plays           |
-| Should work stop when the current slide leaves?     | A slide ref with an abort signal               | Old timers never advance a new slide |
-| Is it a browser object or a high-frequency gesture? | Element ref, local to that widget              | Dragging preserves the active route  |
+| Question                                                | Owner                                          | Check                                |
+| ------------------------------------------------------- | ---------------------------------------------- | ------------------------------------ |
+| Can a link reproduce the selection?                     | Page params or search and typed hrefs          | Reload slide two                     |
+| Does one control own a draft or disclosure?             | Local state in `Page.component`                | Remount resets it                    |
+| Must a preference survive sibling navigation?           | Service provided by their nearest `App.layout` | The next slide still plays           |
+| Should this slide’s timer stop when its element leaves? | A slide ref with an abort signal               | Old timers never advance a new slide |
+| Is it tied to one element, like a drag gesture?         | Element ref, local to that widget              | Dragging preserves the active route  |
 
 ## Share playback, scope the timer to a slide
 

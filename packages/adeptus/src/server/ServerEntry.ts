@@ -10,6 +10,7 @@ import { requireEveryForm, type ActionNeeds, type Binding } from "./Actions"
 import { DocumentShell, marked, type Shell } from "./document/Shell"
 import * as KeptDocuments from "./document/KeptDocuments"
 import type { HandlerOptions } from "./HandlerOptions"
+import type { Mounted } from "./http"
 import type { Authorize } from "./http/QueryRoute"
 import type { Built } from "./ServerRouter"
 import { appHandlers } from "./ServerRoutes"
@@ -40,6 +41,9 @@ type Options<Routes extends AnyRoute, QE, QR, B extends Actions, QA> = Omit<
   HandlerOptions<Routes, unknown, Loads>,
   "actions" | "appMemoMap"
 > & {
+  /** Additional HTTP handlers from `mount` or `mounts`. Exact query paths take
+   * precedence. Each mount owns its prefix and is released with this entry. */
+  readonly routes?: Mounted | undefined
   /** Explicitly expose these query contracts at their exact paths. */
   readonly queries?: ReadonlyArray<Bindable<QE, QR>>
   /** Decide who may read each of `queries` before it runs: a typed failure is a 403.
@@ -172,6 +176,10 @@ type Config<Routes extends AnyRoute, Layouts extends AnyRoute, Reads, PR, QE, QR
 /** A Fetch-compatible entry for template pages. Query and form requests run
  * before the host reads the HTML shell, with their own request services.
  *
+ * Pass `routes` from `mount` or `mounts` for additional HTTP handlers. They
+ * provide their own services and handle requests after exact query endpoints
+ * and before form submissions.
+ *
  * Services have two lifetimes. `appLayer` is built once, on the first request, and
  * released by `dispose`. `requestLayer` is built for each request over the request's
  * store and history and the application's services, and released after its response
@@ -248,9 +256,10 @@ export function createServerEntry<
   if (options?.requireEveryForm === true) requireEveryForm(app.tree, options.actions ?? [])
   // What `ServerRouter.routes` serves through Effect's HttpRouter, dispatched here
   // without one: the host has already told documents from endpoints.
+  const routes = options?.routes
   const served = appHandlers(app, { ...options, requestLayer, appMemoMap: runtime.memoMap })
   return {
-    apiPrefixes: served.queryPaths,
+    apiPrefixes: [...served.queryPaths, ...(routes?.apiPrefixes ?? [])],
     pages: pagesOf(app.tree.mounted),
     render: (request, template) =>
       // The shell is read for each request without a Layer: nothing is shared or released.
@@ -262,10 +271,14 @@ export function createServerEntry<
         Effect.flatMap(Effect.service(KeptDocuments.KeptDocuments), (documents) => documents.revalidate(paths)),
       ),
     handleRequest(request, template) {
-      const reply = Option.getOrUndefined(served.query(request)) ?? served.submit(request, shellOf(template))
+      const query = served.query(request)
+      if (Option.isSome(query)) return runtime.runPromise(query.value)
+      const mounted = routes?.handleRequest(request)
+      if (mounted !== undefined) return mounted
+      const reply = served.submit(request, shellOf(template))
       if (reply === undefined) return undefined
       return runtime.runPromise(reply)
     },
-    dispose: () => runtime.dispose(),
+    dispose: () => runtime.dispose().finally(() => routes?.dispose()),
   }
 }

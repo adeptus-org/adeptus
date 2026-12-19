@@ -16,7 +16,7 @@ if (command === "--help" || command === "-h") {
     if (init) {
       const messages = linkSkills(process.cwd())
       console.log(messages.join("\n") || "Adeptus skills already linked.")
-    } else syncActions(process.cwd(), flag === "--check")
+    } else syncActions(process.cwd(), flag === "--check", console.warn)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     if (init && flag === "--optional") {

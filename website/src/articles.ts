@@ -60,7 +60,8 @@ const chapters: ReadonlyArray<Article> = [
         body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To download the three libraries from this site, see [framework archives](/docs/quick-start#offline).",
         file: "Terminal",
         code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
-npm install -D --save-exact @adeptus/devtools@${version} @adeptus/ui@${version}`,
+npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "core",

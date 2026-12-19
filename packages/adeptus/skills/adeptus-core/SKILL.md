@@ -72,7 +72,8 @@ Before writing a component or browser integration, choose the owner of each valu
 - Cache reusable data through a query. Put addressable state in params or search. Keep a single component's transient state in `Page.component({ state }, draw)`.
 - Put shared client state in an Effect service with `SubscriptionRef`. Set `provides` on the lowest page or layout that must retain it. Components use `uses` and `follows` to read the same instance.
 - Use `RouterStatus` for current, pending and failed navigation. Use `Navigator` for programmatic navigation. Do not infer router state by observing DOM mutations or trigger a synthetic link click.
-- Mount browser objects in `Page.ref` and clean them up with the ref. Use `tools.follow` or `tools.linkState` there. A bare stream subscription does not retain a router link ref. Never read browser services in a loader.
+- For live data from EventSource or WebSocket, [stream into a page service](../adeptus-fullstack/references/live-events.md) and let components draw it. A ref must never create or patch DOM the view can draw.
+- Use `Page.ref` or `Page.elementResource` for an object bound to one element, such as a canvas or a map. The ref callback takes `(element, tools, signal)` without props and `(element, props, tools, signal)` with props. Use `tools.follow` or `tools.linkState` there. A bare stream subscription does not retain a router link ref. Never read browser services in a loader.
 - Keep unsaved changes with the `block` of `Navigator` inside a `Page.ref` on the form: the blocker is held while the element exists, asked synchronously before each navigation (`Navigate` or `Unload`), and refuses the ones it returns true for. Fragments, actions, redirects and the navigation after a saved action are never asked.
 
 ## 5. Check

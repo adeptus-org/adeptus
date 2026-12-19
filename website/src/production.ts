@@ -31,7 +31,7 @@ import { Title, titleEndpoint } from "./title"
 
 const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
 const routes = queryRoute(titleEndpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose } = mount(
+export const { handleRequest, dispose, apiPrefixes } = mount(
   "/_data",
   HttpRouter.toWebHandler(routes),
 )
@@ -309,6 +309,15 @@ export const titleEndpoint = Query.endpoint(Title, {
         code: `curl -i 'http://localhost:5174/_data/title?args=%7B%7D'
 curl -i http://localhost:5174/_data/title
 curl -i http://localhost:5174/_data/missing`,
+      },
+      {
+        id: "live-events",
+        title: "Add live events to a starter",
+        body: "In an app using the generated server entry, export `routes` from `src/app.server.ts` with `mount` or `mounts`. The host registers the prefixes and releases the handlers on shutdown. Each mount supplies its own services. If you already have a custom entry, pass `routes` to `createServerEntry`. For a full example with reconnects and a shared schema, read `node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md`. It wraps EventSource in a page service and draws updates with `Page.component`.",
+        callout: {
+          kind: "warning",
+          body: "The GET served by `eventRoute` can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects.",
+        },
       },
       {
         id: "endpoint-errors",

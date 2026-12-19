@@ -306,6 +306,82 @@ async function verifyFetch(project) {
   assert.equal(headBody, false)
 }
 
+// Run the installed skill itself in an isolated starter, including its generated entry.
+async function verifyLiveEvents(project) {
+  const guide = await text(
+    join(project, "node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md"),
+  )
+  for (const [, file, code] of guide.matchAll(/^```ts\n\/\/ src\/([\w.]+\.ts)\n([\s\S]*?)\n```$/gm)) {
+    await writeFile(join(project, "src", file), code)
+  }
+  npm(project, "run", "typecheck")
+  const { createServer } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
+  const server = await (
+    await createServer({
+      root: project,
+      logLevel: "error",
+      server: { host: "127.0.0.1", port: 0 },
+    })
+  ).listen()
+  const page = await browser.newPage()
+  page.setDefaultTimeout(15_000)
+  try {
+    const origin = new URL(server.resolvedUrls.local[0]).origin
+    const report = origin + "/report"
+    assert.match(await (await page.request.get(report)).text(), />Ready</)
+    const resumed = await page.request.get(origin + "/live/report", { headers: { "Last-Event-ID": "1" } })
+    assert.match(resumed.headers()["content-type"], /text\/event-stream/)
+    const body = await resumed.text()
+    assert.match(body, /All checks passed/)
+    assert.doesNotMatch(body, /Reading results/)
+    await page.addInitScript(() => {
+      window.feeds = []
+      window.EventSource = class extends EventSource {
+        constructor(url, options) {
+          super(url, options)
+          if (url === "/live/report") window.feeds.push(this)
+        }
+      }
+    })
+    await page.goto(report)
+    await page.waitForSelector("html[data-app-ready]")
+    const watch = page.getByRole("button", { name: "Watch report" })
+    assert.equal(await page.evaluate(() => window.feeds.length), 0)
+    await watch.click()
+    await page.getByText("All checks passed", { exact: true }).waitFor()
+    await page.waitForFunction(() => window.feeds[0].readyState === EventSource.CLOSED)
+    // Keep the second read pending between retries until its owning page leaves.
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'retry: 60000\nevent: Progress\ndata: {"_tag":"Progress","text":"Waiting"}\n\n',
+      }),
+    )
+    await watch.click()
+    await page.getByText("Waiting", { exact: true }).waitFor()
+    await watch.click()
+    assert.equal(await page.evaluate(() => window.feeds.length), 2)
+    await page.getByRole("link", { name: "Home" }).click()
+    await page.getByRole("heading", { name: "Home" }).waitFor()
+    await page.waitForFunction(() => window.feeds[1]?.readyState === EventSource.CLOSED)
+    await page.goBack()
+    await page.getByText("Ready", { exact: true }).waitFor()
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'event: Done\ndata: {"_tag":"Progress","text":"Bad event"}\n\n',
+      }),
+    )
+    await watch.click()
+    await page.getByText("Invalid report", { exact: true }).waitFor()
+    await page.waitForFunction(() => window.feeds[2]?.readyState === EventSource.CLOSED)
+    console.log("Passed live event rendering, decoding, resume and cleanup on navigation")
+  } finally {
+    await page.close()
+    await server.close()
+  }
+}
+
 async function verifyWorkerActions(project) {
   const worker = join(project, ".cloudflare/output/v1/workers/default")
   const file = join(project, "src/app.ts")
@@ -407,6 +483,8 @@ try {
     assert.deepEqual(manifest.overrides, { vite: "$vite", vitest: "$vitest" })
     const inspected = template === "app" || template === "spa" || template === "cloudflare"
     assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)
+    assert.equal(!!manifest.dependencies["@adeptus/ui"], inspected)
+    assert.equal(manifest.devDependencies["@adeptus/ui"], undefined)
     assert.equal(readdirSync(project).includes(".mcp.json"), inspected)
     if (inspected) {
       const mcp = JSON.parse(await text(join(project, ".mcp.json")))
@@ -476,7 +554,10 @@ try {
     }
     if (template === "spa") await verifyClientBoundary(project)
     if (template === "app") checkClientBudget(project)
-    if (template === "app") await verifyFetch(project)
+    if (template === "app") {
+      await verifyFetch(project)
+      await verifyLiveEvents(project)
+    }
     if (template === "cloudflare") {
       const worker = join(project, ".cloudflare/output/v1/workers/default")
       assert.match(await text(join(worker, "assets/index.html")), /src="\/assets\/[^"]+\.js"/)
