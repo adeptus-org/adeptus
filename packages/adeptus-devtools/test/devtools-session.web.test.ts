@@ -9,6 +9,7 @@ import * as Activity from "../src/Activity"
 import * as Channel from "../src/Channel"
 import type * as ChannelProtocol from "../src/ChannelProtocol"
 import * as Devtools from "../src/Devtools"
+import { browserContext } from "./support/browserContext"
 
 const navigation = NavigationId.make(1)
 const events: ReadonlyArray<Journal.RouterEvent> = [
@@ -86,7 +87,10 @@ it.live("advertises the tab's activity to a pop-out and hands it the panel while
     )
   }).pipe(
     Effect.provide(Devtools.layer({ channel: "adeptus:session-test" })),
-    Effect.provideService(Dom, { document: withBroadcast(document), base: () => new URL("https://test.local/") }),
+    Effect.provideService(Dom, {
+      document: withBroadcast(browserContext(true)),
+      base: () => new URL("https://test.local/"),
+    }),
   ),
 )
 

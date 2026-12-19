@@ -334,7 +334,7 @@ export const routes = HttpApiBuilder.layer(api).pipe(
 )`,
         callout: {
           kind: "warning",
-          body: "A feed GET can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects.",
+          body: "A feed GET can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects. Browsers can omit `Sec-Fetch-Site` on LAN HTTP requests. Use trusted HTTPS to test private feeds rather than relaxing the origin check.",
         },
       },
       {

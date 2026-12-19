@@ -10,6 +10,7 @@ import { BRIDGE_EVENTS, BRIDGE_PATHS } from "../src/BridgeProtocol"
 import { bridgeHandler, maxBody } from "../src/vite/BridgeHttp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
 import { connect } from "./support/mcp"
+import { browserContext } from "./support/browserContext"
 
 const { RouterChaos, RouterInspector } = Inspector
 const snapshot = (href: string) => ({
@@ -400,6 +401,30 @@ describe("Vite bridge sessions", () => {
     expect(store.getRecording().events).toEqual([synthetic])
   })
 
+  it.live("leaves the router uninstrumented in an insecure browser context", () =>
+    Effect.gen(function* () {
+      const { hot } = browser(createBridgeSessions())
+      const on = vi.spyOn(hot, "on")
+      const warnings: string[] = []
+      yield* Effect.gen(function* () {
+        expect((yield* RouterInspector).enabled).toBe(false)
+        expect(document.querySelector("[data-adeptus-devtools]")).toBeNull()
+        expect(on).not.toHaveBeenCalled()
+      }).pipe(
+        Effect.provide(Devtools.layer({ bridge: hot, open: true, webMcp: true })),
+        Effect.provideService(Dom, { document: browserContext(false), base: () => new URL("http://192.168.1.2/") }),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(String(message))
+            }),
+          ]),
+        ),
+      )
+      expect(warnings).toEqual([expect.stringContaining("HTTPS or on localhost")])
+    }),
+  )
+
   it.live("synchronizes a live Lab with MCP rule changes in both directions and unregisters on teardown", () =>
     Effect.gen(function* () {
       const sessions = createBridgeSessions()
@@ -474,7 +499,7 @@ describe("Vite bridge sessions", () => {
           page.remove()
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
         ),
       )
       expect(sessions.listTabs()).toEqual([])
@@ -511,7 +536,7 @@ describe("Vite bridge sessions", () => {
           yield* Effect.promise(() => vi.waitFor(() => expect(warnings).toEqual(["This tab cannot run Back"])))
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
           Effect.provide(
             Logger.layer([
               Logger.make(({ message }) => {
@@ -550,7 +575,7 @@ describe("Vite bridge sessions", () => {
           expect(document.body.style.cursor).toBe("progress")
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
         ),
       )
       document.body.style.cursor = ""

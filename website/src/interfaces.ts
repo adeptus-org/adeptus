@@ -355,7 +355,7 @@ npm install -D --save-exact @adeptus/devtools@${version}`,
         body: "In a custom project, set `devtools: true` and restart Vite. The starters that include DevTools already set this option. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
-          body: "Only expose the DevTools bridge on a trusted local dev host. Anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
+          body: 'The browser inspector requires a secure context. On a LAN address over plain HTTP, the app mounts without DevTools and logs a warning. Use HTTPS or localhost for the panel. Keep the HTTP bridge and MCP on loopback. To disable the generated integration and bridge for everyone, set `devtools: false` or wire your own switch, such as `devtools: process.env.ADEPTUS_DEVTOOLS !== "0"`, and restart Vite.',
         },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
@@ -369,7 +369,7 @@ export default defineConfig({
         id: "client-layer",
         subsection: true,
         title: "Mount the panel in development",
-        body: "Skip this step if you use the generated browser entry. For a custom entry, pass the same root selector you gave to `start` and forward `import.meta.hot` so the tab connects to the bridge. Wrapping the layer in `import.meta.env.DEV` keeps the panel out of production.",
+        body: "Skip this step if you use the generated browser entry. For a custom entry, pass the same root selector you gave to `start` and forward `import.meta.hot` so the tab connects to the bridge. Wrapping the layer in `import.meta.env.DEV` keeps the panel out of production. To turn off DevTools in development too, omit `Devtools.layer` here and any separately registered `devtoolsBridge()` in your Vite config.",
         file: "src/entry.client.ts",
         code: `/// <reference types="vite/client" />
 import { Devtools } from "@adeptus/devtools"

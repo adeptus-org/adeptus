@@ -25,6 +25,8 @@ Vite prints the endpoint (`➜  MCP: http://localhost:5173/__adeptus/mcp`): a St
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }
 ```
 
+`Devtools.layer` only starts in a secure browser context (HTTPS or localhost). On a LAN address over HTTP the app mounts without the inspector and logs a warning. To disable the generated client integration and Vite bridge for the entire dev server, set `devtools: false` and restart Vite.
+
 A saved repro pack withholds fields and query parameters named like tokens, keys, sessions, cookies, passwords or emails. Add the app's own names with `Devtools.layer({ redact: [/^ssn$/i] })`.
 
 Keep the dev server on a trusted loopback host. The bridge can navigate tabs and inject failures. For a custom client, pass `Devtools.layer({ root: "#view", bridge: import.meta.hot })` to `start` in development. For a custom SSR server, install `devtoolsBridge()` before `routerPlugin()` in the Vite plugins. Restart Vite after changing its plugins.

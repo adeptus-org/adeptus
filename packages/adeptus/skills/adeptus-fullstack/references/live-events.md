@@ -10,6 +10,8 @@ A live GET endpoint can receive requests, including cross-site requests. It does
 
 For a private, same-origin browser feed, enforce an explicit allowlist of trusted hosts at the server or proxy, including the expected port in development. Compare against the configured origin, never one inferred from untrusted request headers. Check the request's Origin when present and reject cross-origin traffic, including a Sec-Fetch-Site value other than same-origin. If you require browser origin evidence, deny requests that supply none. Fetch metadata alone cannot validate the host or identify the reader. Apply the policy in HTTP middleware before opening the stream. See [OWASP's CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
 
+On plain HTTP at a LAN address, browsers can omit `Sec-Fetch-Site` even for same-origin EventSource requests. Test private feeds over trusted HTTPS rather than relaxing the origin check.
+
 ## Share the wire schema
 
 Each event carries the latest text, so replaying the same event is harmless. For deltas, deduplicate by stable event ID before appending.
