@@ -347,7 +347,12 @@ async function verifyFormControls(origin) {
         save.click(),
       ])
       assert.equal(posted.status(), javaScriptEnabled ? 200 : 303)
-      if (javaScriptEnabled) assert.deepEqual(await posted.json(), { _tag: "Success", value: "Ada" })
+      if (javaScriptEnabled) {
+        assert.deepEqual(await posted.json(), { _tag: "Success", value: "Ada" })
+        const warning = page.waitForEvent("console", (message) => message.text().includes("POST without an intent"))
+        await field.evaluate((input) => input.form.requestSubmit())
+        assert.match((await warning).text(), /requestSubmit\(button\)/)
+      }
     } finally {
       await page.close()
     }
@@ -408,7 +413,25 @@ async function verifyLiveEvents(origin) {
     await watch.click()
     await page.getByText("Invalid report", { exact: true }).waitFor()
     await page.waitForFunction(() => window.feeds[2]?.readyState === EventSource.CLOSED)
-    console.log("Passed live event rendering, decoding, resume and cleanup on navigation")
+    const automatic = origin + "/live-report"
+    assert.match(await (await page.request.get(automatic)).text(), />Ready</)
+    await page.unroute("**/live/report")
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'retry: 60000\nevent: Progress\ndata: {"_tag":"Progress","text":"Watching"}\n\n',
+      }),
+    )
+    await page.goto(automatic)
+    await page.getByText("Watching", { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.feeds.length), 1)
+    await page.getByRole("link", { name: "Home" }).click()
+    await page.getByRole("heading", { name: "Home" }).waitFor()
+    await page.waitForFunction(() => window.feeds[0]?.readyState === EventSource.CLOSED)
+    await page.goBack()
+    await page.getByText("Watching", { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.feeds.length), 2)
+    console.log("Passed live event rendering, decoding, resume, automatic start and cleanup on navigation")
   } finally {
     await page.close()
   }

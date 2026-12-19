@@ -258,6 +258,10 @@ export const uiIn = (services: Context.Context<never>): TemplateUI =>
  * `Scope` once placed in the browser DOM, and re-runs only when the element changes or
  * its explicit `capture` changes (compared field-by-field with `Equal.equals`).
  *
+ * `Page.ref<Element>()` calls `mount(element, tools, signal)`. To receive a
+ * fourth argument, use `Page.ref<Element, Capture>()` and pass the capture
+ * when binding the ref. The callback receives `(element, capture, tools, signal)`.
+ *
  * Services yielded inside `mount` flow into the view's `ClientNeeds` channel:
  * `WebRouter.layer` requires them (minus what layouts above the route provide), while
  * `ServerRouter.handler` never asks for them because refs never run during SSR.
@@ -278,7 +282,9 @@ export const uiIn = (services: Context.Context<never>): TemplateUI =>
  * ```
  */
 export function ref<E extends RefTarget = AnyElement>(): <R = never>(
-  mount: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
+  mount: ((element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>) & {
+    readonly "For four arguments use Page.ref<Element, Capture>()"?: never
+  },
 ) => () => RefBinding<E, Exclude<R, Scope.Scope>>
 export function ref<E extends RefTarget, Capture>(): <R = never>(
   mount: (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
