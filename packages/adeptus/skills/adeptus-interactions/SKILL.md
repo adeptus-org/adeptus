@@ -9,6 +9,7 @@ If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SK
 
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces. Determine what should survive a redraw, a sibling navigation and a reload.
 
+- Start with the matching `@adeptus/ui` control. Read the UI package's `skills/adeptus-ui/SKILL.md`. Use `ui.el` for structure and native elements without a matching control.
 - For a single control use `Page.component` with local state and event handlers. For a value that should survive a reload in a shared link, use typed URL fields.
 - For state shared across pages, provide an Effect service at their common layout. Use `SubscriptionRef` with component `uses` and `follows`. See [shared state](../adeptus-core/references/shared-state.md).
 - If a browser API supplies data that views draw (EventSource, WebSocket, BroadcastChannel or polling), adapt it to an Effect Stream in a service. Keep status, tokens and tool calls in `SubscriptionRef` state. Set `provides` on the owning page or layout. Draw with `Page.component`, `uses` and `follows`. See [live server events](../adeptus-fullstack/references/live-events.md).

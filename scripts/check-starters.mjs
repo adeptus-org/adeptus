@@ -306,11 +306,9 @@ async function verifyFetch(project) {
   assert.equal(headBody, false)
 }
 
-// Run the installed skill itself in an isolated starter, including its generated entry.
-async function verifyLiveEvents(project) {
-  const guide = await text(
-    join(project, "node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md"),
-  )
+// Run the installed examples in an isolated starter, including its generated entry.
+async function verifyGuide(project, fileName, check) {
+  const guide = await text(join(project, "node_modules/@adeptus/core/skills/adeptus-fullstack", fileName))
   for (const [, file, code] of guide.matchAll(/^```ts\n\/\/ src\/([\w.]+\.ts)\n([\s\S]*?)\n```$/gm)) {
     await writeFile(join(project, "src", file), code)
   }
@@ -323,10 +321,43 @@ async function verifyLiveEvents(project) {
       server: { host: "127.0.0.1", port: 0 },
     })
   ).listen()
+  try {
+    await check(new URL(server.resolvedUrls.local[0]).origin)
+  } finally {
+    await server.close()
+  }
+}
+
+async function verifyFormControls(origin) {
+  for (const javaScriptEnabled of [false, true]) {
+    const page = await browser.newPage({ javaScriptEnabled })
+    page.setDefaultTimeout(15_000)
+    try {
+      const profile = origin + "/profile"
+      await page.goto(profile)
+      if (javaScriptEnabled) await page.waitForSelector("html[data-app-ready]")
+      const field = page.getByRole("textbox", { name: "Display name" })
+      const save = page.getByRole("button", { name: "Save" })
+      assert.ok(await field.getAttribute("data-slot"))
+      assert.ok(await save.getAttribute("data-slot"))
+      await field.fill("Ada")
+      const [posted] = await Promise.all([
+        page.waitForResponse((response) => response.url() === profile && response.request().method() === "POST"),
+        save.click(),
+      ])
+      assert.equal(posted.status(), javaScriptEnabled ? 200 : 303)
+      if (javaScriptEnabled) assert.deepEqual(await posted.json(), { _tag: "Success", value: "Ada" })
+    } finally {
+      await page.close()
+    }
+  }
+  console.log("Passed UI form controls with and without JavaScript")
+}
+
+async function verifyLiveEvents(origin) {
   const page = await browser.newPage()
   page.setDefaultTimeout(15_000)
   try {
-    const origin = new URL(server.resolvedUrls.local[0]).origin
     const report = origin + "/report"
     assert.match(await (await page.request.get(report)).text(), />Ready</)
     const resumed = await page.request.get(origin + "/live/report", { headers: { "Last-Event-ID": "1" } })
@@ -346,6 +377,7 @@ async function verifyLiveEvents(project) {
     await page.goto(report)
     await page.waitForSelector("html[data-app-ready]")
     const watch = page.getByRole("button", { name: "Watch report" })
+    assert.ok(await watch.getAttribute("data-slot"))
     assert.equal(await page.evaluate(() => window.feeds.length), 0)
     await watch.click()
     await page.getByText("All checks passed", { exact: true }).waitFor()
@@ -378,7 +410,6 @@ async function verifyLiveEvents(project) {
     console.log("Passed live event rendering, decoding, resume and cleanup on navigation")
   } finally {
     await page.close()
-    await server.close()
   }
 }
 
@@ -556,7 +587,8 @@ try {
     if (template === "app") checkClientBudget(project)
     if (template === "app") {
       await verifyFetch(project)
-      await verifyLiveEvents(project)
+      await verifyGuide(project, "references/live-events.md", verifyLiveEvents)
+      await verifyGuide(project, "SKILL.md", verifyFormControls)
     }
     if (template === "cloudflare") {
       const worker = join(project, ".cloudflare/output/v1/workers/default")

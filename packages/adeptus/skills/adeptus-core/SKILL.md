@@ -69,6 +69,8 @@ Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. R
 
 Before writing a component or browser integration, choose the owner of each value. When a browser integration needs to coordinate with application state, see the [optional worked example](references/interactive-pages.md). Read [shared state and browser integrations](references/shared-state.md) when multiple consumers need a value or a browser object survives navigation.
 
+- Use `@adeptus/ui` for every control it covers. Check the package exports and read its `skills/adeptus-ui/SKILL.md` before building one. Import the control's subpath, such as `@adeptus/ui/button`. Use `ui.el` for semantic structure, links, forms and elements without a matching control.
+- Keep each local handle in `Page.component` state with a stable, unique ID. Draw its parts inside `handle.render`. Import `@adeptus/ui/layer.css` once in the app stylesheet. The controls are headless, so style the parts for the app.
 - Cache reusable data through a query. Put addressable state in params or search. Keep a single component's transient state in `Page.component({ state }, draw)`.
 - Put shared client state in an Effect service with `SubscriptionRef`. Set `provides` on the lowest page or layout that must retain it. Components use `uses` and `follows` to read the same instance.
 - Use `RouterStatus` for current, pending and failed navigation. Use `Navigator` for programmatic navigation. Do not infer router state by observing DOM mutations or trigger a synthetic link click.

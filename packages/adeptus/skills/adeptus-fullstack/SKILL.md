@@ -25,11 +25,33 @@ Keep credentials, database clients and writes in server modules. Both `success` 
 
 ## Save a form
 
+Use `Input` and `Button` from `@adeptus/ui` inside a native form. Keep the submitter's `type` and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript.
+
 ```ts
 // src/app.ts
 import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-name" }),
+      submit: Button.local({ id: "save-name", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "name", "aria-label": "Display name" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: { type: "submit", ...intent } }, "Save")),
+    )
+  },
+)
 
 export const editor = Page.define({
   path: "/profile",
@@ -40,13 +62,7 @@ export const editor = Page.define({
       error: Schema.String,
     }),
   },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("input", { name: "name", "aria-label": "Display name" }),
-      el("button", page.intent("rename"), "Save"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```

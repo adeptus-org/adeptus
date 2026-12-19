@@ -13,27 +13,36 @@ This toolbar and page both follow the layout's preference. The layout stays moun
 ```ts
 import { Context, Effect, Layer, SubscriptionRef } from "effect"
 import { App, Page } from "@adeptus/core/web"
+import { Switch } from "@adeptus/ui/switch"
 
 class Playback extends Context.Service<
   Playback,
   {
     readonly muted: SubscriptionRef.SubscriptionRef<boolean>
-    readonly toggle: Effect.Effect<void>
+    readonly setMuted: (value: boolean) => Effect.Effect<void>
   }
 >()("gallery/Playback") {
   static readonly layer = Layer.effect(
     Playback,
     Effect.gen(function* () {
       const muted = yield* SubscriptionRef.make(true)
-      return { muted, toggle: SubscriptionRef.update(muted, (value) => !value) }
+      return { muted, setMuted: (value: boolean) => SubscriptionRef.set(muted, value) }
     }),
   )
 }
 
 const Toolbar = Page.component(
-  { uses: { player: Playback }, follows: ({ player }) => ({ muted: player.muted }) },
-  (_props: {}, { player }, ui, { muted }) =>
-    ui.el("button", { type: "button", on: { click: () => player.toggle } }, muted ? "Unmute" : "Mute"),
+  {
+    state: () => ({ toggle: Switch.local({ id: "mute", checked: true }) }),
+    uses: { player: Playback },
+    follows: ({ player }) => ({ muted: player.muted }),
+  },
+  (_props: {}, { player }, ui, { muted }) => {
+    const { toggle } = ui.state.value
+    return toggle.render({ checked: muted, onCheckedChange: player.setMuted }, () =>
+      Switch.Root(ui, toggle, {}, "Mute", Switch.Thumb(ui, toggle, {})),
+    )
+  },
 )
 
 const audio = Page.ref<HTMLAudioElement>()((element, tools, signal) =>

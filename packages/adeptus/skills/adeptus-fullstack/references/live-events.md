@@ -2,6 +2,8 @@
 
 Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". Only a click opens the connection.
 
+This example pairs `eventRoute` on Effect's HTTP router with a browser EventSource. If the app uses Effect HttpApi and its generated client, consider [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) for the endpoint's success schema. It handles encoding and decoding on both ends. Use `data` for typed values or `events` for the full event envelope. The API is marked unstable in Effect 4.2.1.
+
 ## Separate starting work from reading events
 
 `eventRoute` accepts GET requests, including cross-site requests. It does not apply the form action's origin check. Never start a job, charge an account or mutate state on this GET. A browser may repeat it on reconnect. Start work in an authenticated, authorized form action or a CSRF-protected POST. Give the reader an opaque job ID and authorize access on every connection, including resumes. Keep prompts and credentials out of URLs.
@@ -122,17 +124,24 @@ export class Feed extends Context.Service<
 ```ts
 // src/app.ts
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { Feed } from "./feed"
 
 const Report = Page.component(
-  { uses: { feed: Feed }, follows: ({ feed }) => ({ text: feed.text }) },
-  (_: {}, { feed }, ui, { text }) =>
-    ui.el(
+  {
+    state: () => ({ watch: Button.local({ id: "watch-report" }) }),
+    uses: { feed: Feed },
+    follows: ({ feed }) => ({ text: feed.text }),
+  },
+  (_: {}, { feed }, ui, { text }) => {
+    const { watch } = ui.state.value
+    return ui.el(
       "section",
       {},
-      ui.el("button", { type: "button", on: { click: () => feed.watch } }, "Watch report"),
+      watch.render({}, () => Button.Root(ui, watch, { attrs: { on: { click: () => feed.watch } } }, "Watch report")),
       ui.el("p", { role: "status" }, text),
-    ),
+    )
+  },
 )
 const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
 const report = Page.define({

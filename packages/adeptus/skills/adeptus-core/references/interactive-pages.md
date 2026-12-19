@@ -21,6 +21,7 @@ draws the label. When the final slide mounts, playback stops.
 
 ```ts
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect"
 
 class Player extends Context.Service<
@@ -45,9 +46,17 @@ class Player extends Context.Service<
 }
 
 const Play = Page.component(
-  { uses: { player: Player }, follows: ({ player }) => ({ active: player.playing }) },
-  (_: {}, { player }, ui, { active }) =>
-    ui.el("button", { type: "button", on: { click: () => player.toggle } }, active ? "Pause" : "Play"),
+  {
+    state: () => ({ play: Button.local({ id: "play-slides" }) }),
+    uses: { player: Player },
+    follows: ({ player }) => ({ active: player.playing }),
+  },
+  (_: {}, { player }, ui, { active }) => {
+    const { play } = ui.state.value
+    return play.render({}, () =>
+      Button.Root(ui, play, { attrs: { on: { click: () => player.toggle } } }, active ? "Pause" : "Play"),
+    )
+  },
 )
 
 const slideRef = Page.ref<HTMLElement, { next: string | undefined }>()(
@@ -118,7 +127,7 @@ from the last slide and check that the first timer advances exactly once.
 ## Keep the browser boundary small
 
 - **Pan and zoom.** Mount on the element that owns the camera. Use pointer capture during a drag, clamp the scale and recompute fit on resize. Suppress the click after a drag. Keep per-frame transforms in the ref. Promote coordinates to search only when they belong in shared links.
-- **Native dialogs.** A dialog ref can call `showModal()` and `close()`. Pause playback through the service before opening notes. Let the native dialog consume Escape before handling page shortcuts. Use the ref signal for listeners.
+- **Dialogs.** Use `Dialog` from `@adeptus/ui/dialog`. Pause playback through the service before opening notes. Check that Escape closes the dialog and returns focus to its trigger.
 - **Navigation.** Prefer anchors for destinations. In component effects use the Navigator service. In native callbacks use `tools.navigate`. For passive observation follow the relevant RouterStatus value with `tools.follow`. Never infer the current route from DOM mutations.
 - **Teardown.** Bind listeners and subscriptions to the provided signal. Cancel timers, animation frames and external widgets on abort. A layout ref lives longer than its child page, so a child timer belongs on the child.
 

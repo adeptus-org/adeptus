@@ -129,7 +129,7 @@ For a website brief, begin with the core skill. For UI state, read section 4 of 
 - For focused tasks, use \`adeptus-routing\`, \`adeptus-data\` or \`adeptus-interactions\` under \`node_modules/@adeptus/core/skills/\`.
 - \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions, queries and live events (EventSource).
 - \`node_modules/@adeptus/core/skills/adeptus-verify/SKILL.md\`: tests and the DevTools MCP.
-${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: `@adeptus/ui` controls.\n" : ""}
+${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: use `@adeptus/ui` for every control it covers, including buttons and inputs. Use `ui.el` for structure, links and forms.\n" : ""}
 The project prepare script links the installed skills into \`.agents/skills/\` and \`.claude/skills/\`. If install scripts were disabled, run \`npx adeptus init\` from the project root.
 
 ## Commands

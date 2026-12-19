@@ -9,6 +9,8 @@ If the task adds UI state, first read section 4 of `skills/adeptus-core/SKILL.md
 
 Read `AGENTS.md` beside each installed package manifest. From the app directory run `node -p "require.resolve('@adeptus/ui/package.json')"` for UI and `node -p "require.resolve('@adeptus/core/package.json')"` for pages, including in hoisted workspaces. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
 
+Use these controls whenever a matching primitive exists, including `Button` and `Input`. Keep forms, headings, links and layout in `ui.el`. For a working form, see “Save a form” in `skills/adeptus-fullstack/SKILL.md` inside `@adeptus/core`.
+
 ## 1. Choose one state owner
 
 | The state is…                           | Own it with                                                                                                               |

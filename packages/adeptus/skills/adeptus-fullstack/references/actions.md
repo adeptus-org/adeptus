@@ -12,6 +12,26 @@ A `run` you write yourself stays in the browser. Its change disappears on reload
 import { Effect, Schema } from "effect"
 import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: { type: "submit", ...intent } }, "Rename")),
+    )
+  },
+)
 
 export const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
@@ -34,14 +54,8 @@ export const editor = Page.define({
       invalidates: ({ params }) => [Route.query(Project, { id: params.id })],
     }),
   }),
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data.title),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  view: (page, ui) =>
+    ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```

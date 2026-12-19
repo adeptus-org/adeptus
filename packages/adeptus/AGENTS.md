@@ -13,6 +13,10 @@ This guide matches the installed version. The task skills next to it go deeper, 
 
 Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm install, [the first-site guide](skills/adeptus-core/references/first-site.md) includes the Vite setup, a minimal application and a browser check. Use the project’s existing design and delivery requirements. Read the specialized skills when their features are needed.
 
+## Choose controls before drawing the view
+
+Use the matching `@adeptus/ui` control whenever available, including buttons and inputs. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.
+
 ## Choose how to declare pages
 
 Start with `Page.define` and `App.define` from `@adeptus/core/web` in `src/app.ts`. A page declares its URL, data, actions and view together, and the `adeptus()` Vite plugin generates the HTML shell, the browser entry and the server entry from it. Use `App.layout({ path, pages, view })` and render the active child with `ui.outlet()`.
@@ -206,6 +210,26 @@ The callback form `actions: ({ action }) => ({ ... })` builds client actions. **
 import { Effect, Schema } from "effect"
 import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: { type: "submit", ...intent } }, "Rename")),
+    )
+  },
+)
 
 export const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
@@ -224,14 +248,8 @@ export const editor = Page.define({
   actions: ({ action }) => ({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data.title),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  view: (page, ui) =>
+    ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```
