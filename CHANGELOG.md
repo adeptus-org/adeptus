@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - Export `routes` from `src/app.server.ts` as an Effect HttpRouter Layer to serve extra HTTP endpoints without replacing the generated server entry. Custom entries can pass `routes` to `createServerEntry`.
@@ -277,7 +279,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...v0.4.0
