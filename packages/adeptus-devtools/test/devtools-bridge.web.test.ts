@@ -481,7 +481,14 @@ describe("Vite bridge sessions", () => {
           const page = document.createElement("main")
           page.innerHTML = `<h1>Orders</h1><a href="/orders/1">First order</a>
         <label for="email">Email</label><input id="email" type="email" value="private@example.com">
-        <button disabled>Save</button>`
+        <button disabled>Save<span style="display:none">draft</span></button>
+        <button title="Publish"> <span style="display:none">draft</span> </button>
+        <button><svg role="img"><title>Print</title></svg></button>
+        <button><svg><text>Share</text></svg></button>
+        <span hidden id="close-label">Close</span><button aria-labelledby="close-label"></button>
+        <style>.topbar { display: none }</style>
+        <div class="topbar"><button id="threads">Threads</button></div>
+        <div style="visibility:hidden"><button>Changes</button><button style="visibility:visible">Help</button></div>`
           document.body.append(page)
           console.error("Adeptus could not load route orders", new Error("boom"))
           expect(yield* ask("get_console")).toMatchObject({
@@ -494,6 +501,17 @@ describe("Vite bridge sessions", () => {
           expect(outline).toContain(`- link "First order" /orders/1`)
           expect(outline).toContain(`- textbox "Email" [type=email]`)
           expect(outline).toContain(`- button "Save" [disabled]`)
+          expect(outline).toContain(`- button "Publish"`)
+          expect(outline).toContain(`- button "Print"`)
+          expect(outline).toContain(`- button "Share"`)
+          expect(outline).toContain(`- button "Help"`)
+          expect(outline).toContain(`- button "Close"`)
+          expect(outline).not.toMatch(/Threads|Changes|draft/)
+          expect(yield* ask("get_dom", { selector: "#threads" })).toMatchObject({
+            outline: "",
+            nodes: 0,
+            truncated: false,
+          })
           expect(outline).not.toContain("private@example.com")
           expect(yield* ask("get_dom", { selector: "#nowhere" }, true)).toContain("#nowhere")
           page.remove()

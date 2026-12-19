@@ -355,7 +355,7 @@ npm install -D --save-exact @adeptus/devtools@${version}`,
         body: "In a custom project, set `devtools: true` and restart Vite. The starters that include DevTools already set this option. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
-          body: 'The browser inspector requires a secure context. On a LAN address over plain HTTP, the app mounts without DevTools and logs a warning. Use HTTPS or localhost for the panel. Keep the HTTP bridge and MCP on loopback. To disable the generated integration and bridge for everyone, set `devtools: false` or wire your own switch, such as `devtools: process.env.ADEPTUS_DEVTOOLS !== "0"`, and restart Vite.',
+          body: 'The browser inspector requires a secure context. On a LAN address over plain HTTP, the app mounts without DevTools. Show Info messages in the browser console to see the default Effect logger’s `WARN` message. Use HTTPS or localhost for the panel. Keep the HTTP bridge and MCP on loopback. To disable the generated integration and bridge for everyone, set `devtools: false` or wire your own switch, such as `devtools: process.env.ADEPTUS_DEVTOOLS !== "0"`, and restart Vite.',
         },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
