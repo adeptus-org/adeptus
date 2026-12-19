@@ -296,7 +296,8 @@ a[data-navigation="failed"] {
         title: "Show one progress indicator for the page",
         body: '`RouterStatus.navigation` is `Idle`, or `Pending` with the destination `href` and a `phase` of `"loading"` or `"committing"`. A component that follows it can draw a page-wide bar. Draw it in a layout so it stays mounted. `status.link(href)` gives one link\'s state (`Idle`, `Loading` or `Failed`), and `status.page` the page on display.',
         file: "src/progress.ts",
-        code: `import { Page, RouterStatus } from "@adeptus/core/web"
+        code: `import { Match } from "effect"
+import { Page, RouterStatus } from "@adeptus/core/web"
 
 export const Progress = Page.component({
   uses: { status: RouterStatus },
@@ -306,8 +307,10 @@ export const Progress = Page.component({
     class: "progress",
     role: "progressbar",
     "aria-label": "Loading page",
-    hidden: navigation._tag === "Idle",
-    "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined,
+    ...Match.valueTags(navigation, {
+      Idle: () => ({ hidden: true }),
+      Pending: ({ phase }) => ({ "data-phase": phase }),
+    }),
   }))`,
       },
       {
@@ -652,16 +655,17 @@ export const changeAccount = (id: string) =>
     prelude: [
       {
         file: "src/projects.server.ts",
-        code: `import { Context, Effect } from "effect"
+        code: `import { Boolean as Bool, Context, Effect } from "effect"
 import type { Project } from "./queries"
 import { Refused } from "./rename"
 
 type Write = (id: string, title: string) => Effect.Effect<typeof Project.Type, Refused>
 export class Projects extends Context.Service<Projects, { readonly rename: Write }>()("app/Projects") {}
 export const projectsFor = (_request: Request): Projects["Service"] => ({
-  rename: (id, title) => title === "Reserved"
-    ? Effect.fail(new Refused({ message: "Choose a different title." }))
-    : Effect.succeed({ id, title }),
+  rename: (id, title) => Bool.match(title === "Reserved", {
+    onTrue: () => Effect.fail(new Refused({ message: "Choose a different title." })),
+    onFalse: () => Effect.succeed({ id, title }),
+  }),
 })
 export const write = (request: Request, id: string, title: string) => projectsFor(request).rename(id, title)`,
       },
@@ -871,17 +875,17 @@ export const renameAtlas = (title: string) =>
       {
         id: "choose-placement",
         title: "Decide where a failure belongs",
-        body: 'When a `when-ready` navigation fails before committing, the default `onLoadError: "origin"` leaves the user on the page they clicked from, which works well for transient network hiccups. For something like a missing project, `onLoadError: "destination"` moves to the target URL so the error page itself is shareable. You can also pass a function to decide per error. In `Page.define`, annotate its parameter with the loader\'s error type:',
+        body: 'When a `when-ready` navigation fails before committing, the default `onLoadError: "origin"` leaves the user on the page they clicked from. This works well for transient network errors. Here the query declares only `MissingProject`, so use `"destination"` to make the error page shareable. For several error types, pass a function that [matches the error tag](/docs/screen-first#commit-and-error-policies). In `Page.define`, annotate its parameter with the loader\'s error type.',
         file: "src/project.ts · alternative page option",
-        code: `onLoadError: (error: MissingProject) =>
-  error._tag === "MissingProject" ? "destination" : "origin",`,
+        code: `onLoadError: "destination",`,
       },
       {
         id: "fallback-screens",
         title: "Handle loading and unknown paths",
         body: "Let's add app-wide fallback screens to the project editor from [Actions and forms](/docs/actions). The `loading` screen shows up when a destination needs data or lazy code and has nothing usable to paint yet, while `notFound` catches any URL outside the route tree that reaches your app. (Make sure your host also forwards unknown paths to your app if you want Adeptus to render the 404.)",
         file: "src/screens.ts",
-        code: `import { Page, type ErrorViewProps } from "@adeptus/core/web"
+        code: `import { Match } from "effect"
+import { Page, type ErrorViewProps } from "@adeptus/core/web"
 import type { MissingProject } from "./queries"
 
 export const loading = Page.screen((_, { el }) =>
@@ -903,12 +907,12 @@ export const notFound = Page.screen((_, { el }) =>
         file: "src/screens.ts · append",
         code: `export const error = Page.screen<ErrorViewProps<MissingProject>>(
   ({ error, retry }, ui) => {
-    const message =
-      error._tag === "InvalidSearch" || error._tag === "InvalidRouteParams"
-        ? "Check the project address."
-        : error._tag === "LoadFailed" && error.error._tag === "MissingProject"
-          ? "Project " + error.error.id + " was not found."
-          : "Could not open this project."
+    const message = Match.value(error).pipe(
+      Match.tag("InvalidSearch", "InvalidRouteParams", () => "Check the project address."),
+      Match.when({ _tag: "LoadFailed", error: { _tag: "MissingProject" } },
+        ({ error }) => "Project " + error.id + " was not found."),
+      Match.orElse(() => "Could not open this project."),
+    )
 
     return ui.el("section", {},
       ui.el("h1", { role: "alert" }, message),

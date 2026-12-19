@@ -13,9 +13,12 @@ export const auth: Article = {
   prelude: [
     {
       file: "src/accounts.server.ts",
-      code: `import { Effect } from "effect"
+      code: `import { Boolean as Bool, Effect } from "effect"
 export const checkPassword = (email: string, _password: string) =>
-  email === "ada@example.com" ? Effect.succeed({ id: "ada" }) : Effect.fail("Check your e-mail and password")`,
+  Bool.match(email === "ada@example.com", {
+    onTrue: () => Effect.succeed({ id: "ada" }),
+    onFalse: () => Effect.fail("Check your e-mail and password"),
+  })`,
     },
   ],
   sections: [

@@ -13,6 +13,14 @@ This guide matches the installed version. The task skills next to it go deeper, 
 
 Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm install, [the first-site guide](skills/adeptus-core/references/first-site.md) includes the Vite setup, a minimal application and a browser check. Use the project’s existing design and delivery requirements. Read the specialized skills when their features are needed.
 
+## Branch with Effect
+
+- Prefer `Match` over `if` chains and nested ternaries. Keep a plain `if` for a simple guard. For a tagged union, use `Match.valueTags` with one handler per tag, as in [form feedback](skills/adeptus-fullstack/references/actions.md#show-the-actions-progress).
+- For multiple conditions, start with `Match.value(input)` or `Match.type<T>()` for a reusable function. Pipe through `Match.tag` or `Match.when` and finish with `Match.exhaustive`. Use `Match.orElse` only when the remaining cases share a fallback.
+- Use `Option.match` for absence and `Result.match` for success or failure. This project uses Effect 4, where `Result` replaces `Either`.
+- To choose between two Effects, use `Boolean.match` on the boolean and return or yield the selected Effect. When the condition is itself an Effect that yields a boolean, `Effect.when(work, condition)` gives `Some(value)` if the work succeeds or `None` if skipped.
+- Inspect a completed computation with `Exit.match`. Its failure handler receives a `Cause`: use `Cause.findErrorOption` for a typed error and `Cause.hasInterruptsOnly` for cancellation. Do not assume every failure contains a typed error.
+
 ## Choose controls before drawing the view
 
 Use the matching `@adeptus/ui` control whenever available, including buttons and inputs. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.

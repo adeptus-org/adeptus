@@ -66,6 +66,7 @@ A declared failure answers a server-rendered document, a query endpoint and an a
 `RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`), `status.page`, and `status.navigation` (`Idle`, or `Pending` with `href` and `phase`) for a page-wide progress bar.
 
 ```ts
+import { Match } from "effect"
 import { Page, RouterStatus } from "@adeptus/core/web"
 
 export const Link = Page.component(
@@ -80,7 +81,11 @@ export const Link = Page.component(
     ui.el(
       "a",
       { href, "aria-current": current.href === href ? "page" : undefined },
-      link._tag === "Loading" ? "Opening…" : label,
+      Match.value(link).pipe(
+        Match.tag("Loading", () => "Opening…"),
+        Match.tag("Idle", "Failed", () => label),
+        Match.exhaustive,
+      ),
     ),
 )
 ```

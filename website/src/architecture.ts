@@ -23,7 +23,7 @@ export const architecture: ReadonlyArray<Article> = [
       {
         id: "screen-state-machine",
         title: "The Screen state machine",
-        body: "The router exposes the current `Screen` as a tagged union. Read `screen._tag` to distinguish these states. A pending navigation can coexist with the current screen.",
+        body: "The router exposes the current `Screen` as a tagged union. Use `Match.valueTags` from `effect` to handle each state. A pending navigation can coexist with the current screen.",
         table: {
           headers: ["Screen variant", "When the router produces it"],
           rows: [
@@ -77,13 +77,18 @@ export const architecture: ReadonlyArray<Article> = [
           ],
         },
         file: "src/project.ts · excerpt",
-        code: `export const project = Route.define({
+        code: `import { Match } from "effect"
+
+export const project = Route.define({
   id: "project",
   params: Schema.Struct({ id: Schema.String }),
   query: ({ params }) => Route.query(ProjectById, params),
   commit: "when-ready",
-  onLoadError: (error) =>
-    error._tag === "MissingProject" ? "destination" : "origin",
+  onLoadError: (error) => Match.value(error).pipe(
+    Match.withReturnType<"destination" | "origin">(),
+    Match.tag("MissingProject", () => "destination"),
+    Match.orElse(() => "origin"),
+  ),
 })`,
       },
       {

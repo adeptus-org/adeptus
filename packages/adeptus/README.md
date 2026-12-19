@@ -328,7 +328,10 @@ export const Link = Page.component(
     ui.el(
       "a",
       { href, "aria-current": current.href === href ? "page" : undefined },
-      link._tag === "Loading" ? "Opening…" : label,
+      Match.value(link).pipe(
+        Match.tag("Loading", () => "Opening…"),
+        Match.orElse(() => label),
+      ),
     ),
 )
 
@@ -344,8 +347,10 @@ export const Progress = Page.component(
   (_, __, ui, { navigation }) =>
     ui.el("div", {
       role: "progressbar",
-      hidden: navigation._tag === "Idle",
-      "data-phase": navigation._tag === "Pending" ? navigation.phase : undefined,
+      ...Match.valueTags(navigation, {
+        Idle: () => ({ hidden: true }),
+        Pending: ({ phase }) => ({ "data-phase": phase }),
+      }),
     }),
 )
 ```
@@ -364,7 +369,18 @@ const Saved = Page.component(
     uses: { status: RouterStatus },
     follows: ({ status }) => ({ action: status.form(rename) }),
   },
-  (_props: {}, _services, ui, { action }) => ui.el("p", { role: "status" }, action._tag === "Pending" ? "Saving…" : ""),
+  (_props: {}, _services, ui, { action }) =>
+    ui.el(
+      "p",
+      { role: "status" },
+      Match.value(action).pipe(
+        Match.tag("Pending", () => "Saving…"),
+        Match.tag("Invalid", ({ issues }) => issues.map((issue) => issue.message).join(" ")),
+        Match.tag("Refused", ({ error }) => error),
+        Match.tag("Failed", ({ message }) => message),
+        Match.orElse(() => ""),
+      ),
+    ),
 )
 
 export const editor = Page.define({
@@ -669,9 +685,10 @@ const detail = Page.define({
       ui.el(
         "h1",
         {},
-        error._tag === "LoadFailed" && error.error instanceof IssueNotFound
-          ? "Issue not found"
-          : "Unable to open issue",
+        Match.value(error).pipe(
+          Match.when({ _tag: "LoadFailed", error: Match.instanceOf(IssueNotFound) }, () => "Issue not found"),
+          Match.orElse(() => "Unable to open issue"),
+        ),
       ),
   },
   view: (page, ui) => ui.el("h1", {}, page.data.title),

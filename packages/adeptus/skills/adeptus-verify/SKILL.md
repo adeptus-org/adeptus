@@ -14,7 +14,7 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 `Testing.router(app, { url, services })` from `@adeptus/core/testing` runs the router without a document: a history in memory at `url` (`/` by default), a store that keeps nothing, an anonymous session and nothing drawing the screens. `services` is a Layer of what the pages read. It returns once the first screen is decided, and the router closes with the test's scope. Fork navigations, move the `TestClock` and read `router.state`.
 
 ```ts
-import { Context, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
@@ -52,7 +52,15 @@ it.effect("a failed load stays at its origin", () =>
     const router = yield* Testing.router(app, { services: trails })
     const task = yield* Effect.forkChild(router.navigate("/trails/Dapa"))
     yield* TestClock.adjust("1 second")
-    expect(Exit.isFailure(yield* Fiber.await(task))).toBe(true)
+    const outcome = Exit.match(yield* Fiber.await(task), {
+      onSuccess: () => "opened",
+      onFailure: (cause) =>
+        Option.match(Cause.findErrorOption(cause), {
+          onSome: (error) => error._tag,
+          onNone: () => Cause.pretty(cause),
+        }),
+    })
+    expect(outcome).toBe("LoadFailed")
     const state = yield* router.state
     expect(state.screen.href).toBe("/")
     expect(state.origin?.phase).toBe("failed")
