@@ -48,6 +48,10 @@ const app = App.define({
   ],
 })
 app.href(home)
+// @ts-expect-error A route with no params or search takes only the page.
+app.href(home, {})
+// @ts-expect-error A four-argument mount must declare a capture type.
+Page.ref<HTMLElement>()((_element, _capture, _tools, _signal) => Effect.void)
 app.href(index, { team: "red" }, { search: { lang: "en" } })
 app.href(member, { team: "red", member: 2 }, { search: { tab: "recent", lang: "en" } })
 // @ts-expect-error a layout's required search fields travel with the link

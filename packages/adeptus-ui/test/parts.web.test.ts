@@ -17,6 +17,8 @@ import {
   readPartState,
   Select,
   Toast,
+  Textarea,
+  Button,
 } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
@@ -284,5 +286,109 @@ it.live("inserts the matching field error on invalid submission and removes it a
     yield* Effect.promise(() =>
       expect.poll(() => control.getAttribute("aria-describedby") ?? "").not.toContain("required-field-error"),
     )
+  }),
+)
+
+it.live("submits the textarea shortcut with the default button's intent and respects disabled buttons", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "draft", submitShortcut: "mod+enter" })
+    const send = Button.local({ id: "send", type: "submit" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        editor.render({}, () => Textarea.Root(ui, editor, { attrs: { name: "body" } })),
+        send.render({}, () => Button.Root(ui, send, { attrs: { name: "intent", value: "send" } }, "Send")),
+        ui.el("button", { type: "submit", name: "intent", value: "discard" }, "Discard"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const textarea = root.querySelector("textarea")
+    const button = root.querySelector("button")
+    if (!form || !textarea || !button) throw new Error("Missing editor")
+    const submitted: Array<HTMLElement | null> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event.submitter)
+    })
+    const press = (shiftKey = false) =>
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          metaKey: true,
+          ctrlKey: true,
+          shiftKey,
+        }),
+      )
+    press(true)
+    expect(submitted).toHaveLength(0)
+    press()
+    expect(submitted[0] === button).toBe(true)
+    button.disabled = true
+    press()
+    expect(submitted).toHaveLength(1)
+  }),
+)
+
+it.live("lets an explicit textarea callback handle Enter instead of submitting", () =>
+  Effect.gen(function* () {
+    const values: string[] = []
+    const editor = yield* Textarea.make({
+      id: "custom",
+      submitShortcut: "enter",
+      value: "draft",
+      onSubmit: (value) => {
+        values.push(value)
+      },
+    })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        {},
+        editor.render({}, () => Textarea.Root(ui, editor)),
+        ui.el("button", {}, "Save"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const textarea = root.querySelector("textarea")
+    if (!form || !textarea) throw new Error("Missing editor")
+    const submits: Event[] = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submits.push(event)
+    })
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }))
+    expect(values).toEqual(["draft"])
+    expect(submits).toHaveLength(0)
+  }),
+)
+
+it.live("leaves Enter alone outside a form unless the textarea owns a submit callback", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "standalone", submitShortcut: "enter" })
+    const root = yield* mount((ui) => editor.render({}, () => Textarea.Root(ui, editor)))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const control = root.querySelector("textarea")
+    if (!control) throw new Error("Missing textarea")
+    const enter = () =>
+      control.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }))
+    expect(enter()).toBe(true)
+    const form = document.createElement("form")
+    form.id = "associated"
+    root.append(form)
+    control.setAttribute("form", form.id)
+    const submitted: Event[] = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event)
+    })
+    expect(enter()).toBe(false)
+    expect(submitted).toHaveLength(1)
+    control.removeAttribute("form")
+    expect(enter()).toBe(true)
   }),
 )

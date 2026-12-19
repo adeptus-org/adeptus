@@ -21,11 +21,11 @@ Keep credentials, database clients and writes in server modules. Both `success` 
 
 ## Show live server events on a page
 
-[Serve HttpApiSchema.StreamSse and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` as a native Effect HttpRouter Layer. Compose routes with `Layer.mergeAll` and declare `apiPrefixes` for custom paths. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
+[Serve HttpApiSchema.StreamSse and draw the stream](references/live-events.md) with a shared schema, EventSource and a page service. Export `routes` from `src/app.server.ts` as a native Effect HttpRouter Layer. Compose routes with `Layer.mergeAll` and declare `apiPrefixes` for custom paths. Read application and request services inside the endpoint handler. The guide shows both click-to-start and automatic start on page mount. Keep the generated entry. The GET can be cross-site and can reconnect. Start paid work in an authorized form action and check access on every read.
 
 ## Save a form
 
-Use `Input` and `Button` from `@adeptus/ui` inside a native form. Set `type: "submit"` on the button handle and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript.
+Use `Input` and `Button` from `@adeptus/ui` inside a native form. Set `type: "submit"` on the button handle and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript. For a programmatic submit pass the button to `form.requestSubmit(button)`. Calling `requestSubmit()` alone omits its intent.
 
 ```ts
 // src/app.ts

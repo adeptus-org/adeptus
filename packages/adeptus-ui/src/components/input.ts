@@ -163,11 +163,47 @@ const textareaParts = createParts(textarea, {
   root: "textarea",
 })
 
+// The SDK recognizes the shortcut but its requestSubmit() omits the submitter.
+// Activate the first submit button in tree order, including form-associated
+// controls outside the form. A disabled default must not select another action.
+const submitTextarea: NonNullable<SdkTextareaOptions["onSubmit"]> = (_, { event }) => {
+  const textarea = event?.target
+  if (!(textarea instanceof HTMLTextAreaElement) || !textarea.form) return
+  const form = textarea.form
+  const tree = form.getRootNode()
+  const root = tree instanceof Document || tree instanceof DocumentFragment ? tree : form
+  for (const button of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+    "button, input[type=submit], input[type=image]",
+  )) {
+    if (button.form === form && (button.type === "submit" || button.type === "image")) {
+      button.click()
+      return
+    }
+  }
+  form.requestSubmit()
+}
+
+// The SDK checks for a callback before it consumes Enter. Resolve the default
+// at keydown, since a mounted textarea can gain or lose its form association.
+const formTextarea: typeof textarea = /*#__PURE__*/ Object.assign((initial: Parameters<typeof textarea>[0]) => {
+  const withSubmit = <T extends SdkTextareaOptions>(options: T): T => {
+    if (options.onSubmit || !options.submitShortcut) return options
+    return Object.defineProperty({ ...options }, "onSubmit", {
+      get: () => (instance.api.internal.control()?.form ? submitTextarea : undefined),
+    })
+  }
+  const instance = textarea(withSubmit(initial))
+  const commit = instance.setOptions.bind(instance)
+  instance.setOptions = (next) => commit(withSubmit(next))
+  return instance
+}, textarea)
+
 /**
  * A multi-line text input that can grow with its text and submit on a shortcut.
  *
  * `Root` draws the native `<textarea>`. `autoResize` grows and shrinks it with the text, and
- * `onSubmit` runs on the submit shortcut. `Root` is the form input.
+ * `submitShortcut` activates the form's default submit button, including its name
+ * and value. An explicit `onSubmit` takes over the shortcut. `Root` is the form input.
  *
  * @example
  * ```ts
@@ -204,7 +240,7 @@ export const Textarea = {
    * @since 0.1.0
    * @category Controls
    */
-  make: (options: PrimitiveInit<TextareaOptions>) => makePrimitive(textarea, options),
+  make: (options: PrimitiveInit<TextareaOptions>) => makePrimitive(formTextarea, options),
   /**
    * Creates a textarea owned by one `Page.component`: allocate it in the component's `state`
    * and draw its parts inside `handle.render(snapshot, draw)`.
@@ -216,7 +252,7 @@ export const Textarea = {
    * @since 0.2.0
    * @category Controls
    */
-  local: (options: PrimitiveInit<TextareaOptions>) => localPrimitive(textarea, options),
+  local: (options: PrimitiveInit<TextareaOptions>) => localPrimitive(formTextarea, options),
   ...textareaParts,
 } as const
 
