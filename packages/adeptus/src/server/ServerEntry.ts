@@ -187,6 +187,34 @@ type Config<
   AppServices<A> &
   RequestServices<Needs<Routes, Reads, PR, QR | QA | RouteNeeds<HR>, B>, A>
 
+type EntryOptions<
+  Routes extends AnyRoute,
+  Layouts extends AnyRoute,
+  Reads,
+  PR,
+  Q extends Queries,
+  B extends Actions,
+  A,
+  QA,
+  HR,
+> = Omit<
+  Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA, HR>,
+  "queries" | "routes" | "appLayer"
+> & {
+  readonly queries?: Q
+  readonly routes?:
+    | (Layer.Layer<never, unknown, HR> &
+        ([HR] extends [RouteInput]
+          ? unknown
+          : {
+              readonly "Provide route registration services with Layer.provide or read them inside the handler": Exclude<
+                HR,
+                RouteInput
+              >
+            }))
+    | undefined
+}
+
 /** A Fetch-compatible entry for template pages. Query and form requests run
  * before the host reads the HTML shell, with their own request services.
  *
@@ -237,13 +265,28 @@ export function createServerEntry<
   const B extends Actions = readonly [],
   A = never,
   QA = never,
-  HR extends RouteInput = HttpRouter.HttpRouter,
+  HR = HttpRouter.HttpRouter,
 >(
   app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
-  options: Omit<
-    Config<Routes, Layouts, Reads, PR, QueryError<Q[number]>, QueryNeeds<Q[number]>, B, A, QA, HR>,
-    "queries"
-  > & { readonly queries?: Q },
+  options: AppServices<A> & EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
+): ServerEntry
+// Infer the application services before checking the request layer. A default
+// of never fixes A too early for an inline Layer.effect with a generator.
+export function createServerEntry<
+  Routes extends AnyRoute,
+  Services,
+  Reads,
+  PR,
+  Layouts extends AnyRoute,
+  Self,
+  A,
+  const Q extends Queries = readonly [],
+  const B extends Actions = readonly [],
+  QA = never,
+  HR = HttpRouter.HttpRouter,
+>(
+  app: Definition<Routes, Services, Reads, PR, Layouts, Self>,
+  options: { readonly appLayer: Layer.Layer<A, unknown> } & EntryOptions<Routes, Layouts, Reads, PR, Q, B, A, QA, HR>,
 ): ServerEntry
 export function createServerEntry<
   Routes extends AnyRoute,

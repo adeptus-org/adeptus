@@ -47,6 +47,7 @@ export const Notifications = Page.component(
 - Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
 - Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
 - Set `type: "submit"` or `type: "reset"` on the Button handle. The default is `"button"`. An explicit `attrs.type` overrides the handle.
+- Use `Textarea.local({ id: "message", submitShortcut: "mod+enter" })` with a submit button that carries `page.intent(...)`. The shortcut activates the default submit button. Setting `onSubmit` takes over that behavior. Keep the button available for native submission without JavaScript.
 - Draw `Field.Error` inside `Field.Root`. The SDK decides when it appears, including `slotProps.match`. Pass a server validation result as `field.render({ invalid }, draw)`. For native validation, use `Field.make` and follow `field.tick` so the component redraws on validation changes.
 - For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
 

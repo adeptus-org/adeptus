@@ -1,6 +1,6 @@
 # Show live server events on a page
 
-Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". Only a click opens the connection.
+Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". On `/report` a click opens the connection. On `/live-report` the browser starts reading as soon as the page mounts.
 
 Use [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) from Effect for the response. Choose `data` for typed values or `events` when you need names and IDs. Here Effect encodes each event and a browser EventSource handles reconnection. An Effect HttpApi client can decode the same contract directly. Effect 4.2.1 marks this API unstable.
 
@@ -32,16 +32,16 @@ Keep the starter's existing exports in `src/app.server.ts`. Export a native Effe
 
 ```ts
 // src/app.server.ts
-import { Effect, Layer, Schedule, Schema, Stream } from "effect"
+import { Context, Effect, Layer, Schedule, Schema, Stream } from "effect"
 import { HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { wire, type Update } from "./report"
 
-const report: readonly Update[] = [
+class Reports extends Context.Service<Reports, readonly Update[]>()("report/Reports") {}
+export const appLayer = Layer.succeed(Reports, [
   { _tag: "Progress", text: "Reading results" },
   { _tag: "Done", text: "All checks passed" },
-]
-const events = report.map((item, i) => ({ id: String(i + 1), event: item._tag, data: item }))
+])
 const feed = HttpApiEndpoint.get("report", "/live/report", {
   success: HttpApiSchema.StreamSse({
     events: Schema.Struct({ id: Schema.String, event: Schema.Literals(["Progress", "Done"]), data: wire }),
@@ -50,16 +50,24 @@ const feed = HttpApiEndpoint.get("report", "/live/report", {
 })
 const api = HttpApi.make("reports").add(HttpApiGroup.make("live").add(feed))
 const handlers = HttpApiBuilder.group(api, "live", (group) =>
-  group.handle("report", ({ request }) => {
-    const previous = events.findIndex((item) => item.id === request.headers["last-event-id"])
-    const remaining = Stream.fromIterable(events.slice(previous + 1))
-    return Effect.succeed(remaining.pipe(Stream.schedule(Schedule.spaced("250 millis"))))
-  }),
+  group.handle("report", ({ request }) =>
+    Effect.gen(function* () {
+      const report = yield* Reports
+      const events = report.map((item, i) => ({ id: String(i + 1), event: item._tag, data: item }))
+      const previous = events.findIndex((item) => item.id === request.headers["last-event-id"])
+      const remaining = Stream.fromIterable(events.slice(previous + 1))
+      return remaining.pipe(Stream.schedule(Schedule.spaced("250 millis")))
+    }),
+  ),
 )
 
 export const apiPrefixes = ["/live"]
 export const routes = HttpApiBuilder.layer(api).pipe(Layer.provide(handlers), Layer.provide(HttpServer.layerServices))
 ```
+
+### Read services inside the handler
+
+`appLayer` builds the shared report service once. Read it with `yield* Reports` **inside** the function passed to `group.handle`. That function also sees services built for each request by `services` (or `requestLayer` in a manual entry). Reading it in the group builder or `Layer.unwrap` would require the service when registering the routes. For a dependency genuinely needed at registration, supply it to that Layer with `Layer.provide`. Never capture a viewer's identity at registration.
 
 On automatic reconnect, [EventSource sends Last-Event-ID](https://html.spec.whatwg.org/multipage/server-sent-events.html#the-last-event-id-header). The server resumes after that ID. Unknown IDs replay this small public log. Use a durable cursor and a snapshot for a gap in a retained log. A new EventSource starts fresh.
 
@@ -128,6 +136,7 @@ export class Feed extends Context.Service<
 
 ```ts
 // src/app.ts
+import { Effect } from "effect"
 import { App, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 import { Feed } from "./feed"
@@ -154,7 +163,20 @@ const report = Page.define({
   provides: Feed.layer,
   view: (page, ui) => ui.el("article", {}, Report(ui, {}), ui.el("a", { href: page.href(home) }, "Home")),
 })
-export const app = App.define({ pages: [home, report] })
+const connect = Page.ref<HTMLElement>()(() => Effect.flatMap(Feed, (feed) => feed.watch))
+const liveReport = Page.define({
+  path: "/live-report",
+  provides: Feed.layer,
+  view: (page, ui) =>
+    ui.el("article", { ref: connect() }, Report(ui, {}), ui.el("a", { href: page.href(home) }, "Home")),
+})
+export const app = App.define({ pages: [home, report, liveReport] })
 ```
+
+### Start reading when the page opens
+
+Choose the `/live-report` variant for automatic start. The stable `Page.ref` calls `feed.watch` on mount in the browser. It does not run during SSR or again on each status update. The page service owns the connection and releases it on navigation. The component draws every update. Keep the button if users can replay the report after completion.
+
+Visit `/live-report` directly, then navigate away and back. Expect one fresh subscription per visit and a closed connection for the page you left.
 
 Visit `/report`, click twice and check that only one connection opens. Leave before completion and check that it closes. Return and check the initial status. For a deterministic service test, replace the network source with a finite stream or a controlled queue. Verify the browser connection separately.

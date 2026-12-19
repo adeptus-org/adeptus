@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { createServerEntry } from "../../src/server"
+import { createServerEntry, type ServerEntryOptions } from "../../src/server"
 import { App, Page } from "../../src/web"
 
 const home = Page.define({ path: "/", view: (_, ui) => ui.el("main", {}) })
@@ -18,3 +18,50 @@ createServerEntry(app, { routes, requestLayer: () => layer })
 createServerEntry(app, { routes })
 // @ts-expect-error Register routes with a Layer.
 createServerEntry(app, { routes: { handleRequest: async () => new Response() } })
+
+class Pool extends Context.Service<Pool, string>()("routes/Pool") {}
+const both = HttpRouter.add(
+  "GET",
+  "/api/both",
+  Effect.gen(function* () {
+    return HttpServerResponse.text((yield* User) + (yield* Pool))
+  }),
+)
+createServerEntry(app, {
+  routes,
+  appLayer: Layer.effect(
+    User,
+    Effect.gen(function* () {
+      return "Ada"
+    }),
+  ),
+})
+createServerEntry(app, {
+  routes: both,
+  appLayer: Layer.effect(
+    Pool,
+    Effect.gen(function* () {
+      return "db"
+    }),
+  ),
+  requestLayer: () => Layer.effect(User, Pool),
+})
+// @ts-expect-error Providing only Pool still leaves User unsatisfied.
+createServerEntry(app, {
+  routes: both,
+  appLayer: Layer.effect(
+    Pool,
+    Effect.gen(function* () {
+      return "db"
+    }),
+  ),
+})
+const atRegistration = Layer.unwrap(
+  Effect.map(User, (name) => HttpRouter.add("GET", "/api/user", HttpServerResponse.text(name))),
+)
+// @ts-expect-error A request service cannot be read when registering a route.
+createServerEntry(app, { routes: atRegistration, appLayer: layer })
+createServerEntry(app, { routes: atRegistration.pipe(Layer.provide(layer)) })
+
+const options: ServerEntryOptions<typeof app, readonly [], readonly [], User> = { appLayer: layer }
+createServerEntry(app, options)

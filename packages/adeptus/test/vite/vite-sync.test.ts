@@ -164,6 +164,30 @@ it("typechecks generated imports with the starter's tsconfig and detects an unme
   writeFileSync(configured, readFileSync(configured, "utf8") + "export const services = Layer.succeed(Viewer, 'Ada')")
   const complete = check()
   expect(complete.status, complete.stdout + complete.stderr).toBe(0)
+
+  // Check the guidance in the installed declarations, not just that tsc rejects the calls.
+  writeFileSync(
+    join(src, "mistakes.ts"),
+    `
+    import { Page } from "@adeptus/core/web"
+    import { createServerEntry } from "@adeptus/core/server"
+    import { Effect, Layer } from "effect"
+    import { HttpRouter, HttpServerResponse } from "effect/http"
+    import { Writer } from "./save.actions.server"
+    import app, { edit } from "./app"
+    const routes = Layer.unwrap(Effect.map(Writer, value =>
+      HttpRouter.add("GET", "/api/report", HttpServerResponse.text(String(value)))))
+    createServerEntry(app, { routes, appLayer: Layer.succeed(Writer, true) })
+    Page.define({ path: "/link", view: (page, ui) => ui.el("a", { href: page.href(edit, {}) }) })
+    Page.ref<HTMLDivElement>()((element, props, tools, signal) => Effect.void)
+  `,
+  )
+  const diagnostics = check().stdout
+  expect(diagnostics).toContain(
+    "Provide route registration services with Layer.provide or read them inside the handler",
+  )
+  expect(diagnostics).toContain("Use page.href(page) without the extra argument")
+  expect(diagnostics).toContain("For four arguments use Page.ref<Element, Capture>()")
 }, 60_000)
 
 it("typechecks the browser entry: a server-only service in a loader and a Query.define endpoint fail tsc", () => {

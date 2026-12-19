@@ -35,6 +35,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- Textarea submit shortcuts activate the default button so the POST includes its action intent. The router warns when a POST reaches a route with actions without an intent.
+- `createServerEntry` infers services from an inline `Layer.effect` in `appLayer`. Type errors now suggest where to read route services, when to pass a capture to `Page.ref` and when to omit link arguments.
 - `Button.Root` respects the handle's `type`, including `"submit"` and `"reset"`. The default stays `"button"`. An explicit `attrs.type` still wins.
 - `Field.Error` follows the SDK's visibility and matching rules in server HTML and on redraw. Its return type now includes the empty fragment when no error is shown.
 - Manual server entries can import `actions` from `./.adeptus/actions.server` even when the project has no action modules.
