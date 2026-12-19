@@ -25,6 +25,8 @@ Vite prints the endpoint (`➜  MCP: http://localhost:5173/__adeptus/mcp`): a St
 { "mcpServers": { "adeptus": { "type": "http", "url": "http://localhost:5173/__adeptus/mcp" } } }
 ```
 
+The app can mount with DevTools enabled on a LAN HTTP origin even when the browser omits `crypto.randomUUID`. The HTTP bridge and MCP still require loopback.
+
 A saved repro pack withholds fields and query parameters named like tokens, keys, sessions, cookies, passwords or emails. Add the app's own names with `Devtools.layer({ redact: [/^ssn$/i] })`.
 
 Keep the dev server on a trusted loopback host. The bridge can navigate tabs and inject failures. For a custom client, pass `Devtools.layer({ root: "#view", bridge: import.meta.hot })` to `start` in development. For a custom SSR server, install `devtoolsBridge()` before `routerPlugin()` in the Vite plugins. Restart Vite after changing its plugins.

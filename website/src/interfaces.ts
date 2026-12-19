@@ -355,7 +355,7 @@ npm install -D --save-exact @adeptus/devtools@${version}`,
         body: "In a custom project, set `devtools: true` and restart Vite. The starters that include DevTools already set this option. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
-          body: "Only expose the DevTools bridge on a trusted local dev host. Anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
+          body: "The app can mount with DevTools enabled over plain HTTP on a LAN address. Keep the HTTP bridge and MCP on loopback. Anyone who can reach the bridge can read traces, trigger navigations in connected tabs, or invalidate cached data.",
         },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
