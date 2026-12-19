@@ -63,7 +63,7 @@ export const Title = Query.define("trails/Title", {
         id: "stream-a-resource",
         subsection: true,
         title: "Stream the trail report",
-        body: "Now add a slower `Report` query under `resources`. Because it's a resource rather than the primary `query`, the server flushes the heading and map link right away and streams the report a second later once it resolves.",
+        body: "Now add a slower `Report` query under `resources`. Because it's a resource rather than the primary `query`, the server flushes the heading and map link right away and streams the report a second later once it resolves.\n\n`ui.stream` draws each branch inside a `<div data-router-region>`. The third argument sets attributes on that wrapper, which is the flex or grid item. In a height-constrained flex column, use `.report-region { flex: 1; min-height: 0; overflow-y: auto; }` to scroll the report instead of the whole page. If a child needs its own scrollbar, give the wrapper `display: flex; flex-direction: column` instead of `overflow-y: auto`, then put `flex: 1; min-height: 0; overflow-y: auto` on the child.",
         table: {
           headers: ["Delivery mode", "How the server and browser handle it"],
           rows: [
@@ -112,7 +112,7 @@ const notes = Page.template(home, (page, ui) =>
       loading: () => ui.el("p", { role: "status" }, "Checking trail…"),
       ready: report => ui.el("p", {}, report),
       error: () => ui.el("p", { role: "alert" }, "Report unavailable"),
-    }),
+    }, { class: "report-region" }),
   )
 )
 

@@ -829,6 +829,12 @@ On reload, history can supply a placeholder until a resource arrives in the HTML
 
 Freshness controls reuse on reads. It does not poll the server. Invalidate affected keys after writes, or call `router.retryResource(key)` for an explicit refresh. Both can supersede a pending server answer without waiting for the stream to close.
 
+## Size a streamed region
+
+`ui.stream(resource, branches, { class: "panel-region" })` draws the active branch inside `<div data-router-region class="panel-region">`. The third argument sets attributes on the wrapper. In a flex or grid parent, that div is the item. You can also select it with `.sidebar > [data-router-region]`.
+
+In a height-constrained flex column, use `.panel-region { flex: 1; min-height: 0; overflow-y: auto; }` to scroll the region. If the ready branch owns the scrollbar, [make the region a flex column too](skills/adeptus-fullstack/references/queries-and-streaming.md#scroll-inside-a-panel).
+
 ## Choose the first read of a deferred resource
 
 A document sends its first byte only once the blocking data of its screen (`load` or `query` of each level) is loaded: until then its status (a redirect, a 404, a failure's 500) and its `<head>` are not known, so nothing is sent early that could be wrong. Keep blocking loaders fast, and move slow reads to `resources`: they stream after the first screen, which is sent as soon as the blocking data is here. `firstScreenTimeout` bounds the wait.

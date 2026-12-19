@@ -53,6 +53,7 @@ export const app = App.define({ pages: [home, trail] })
 - Use `load: read` for a client Effect, or `load: { run: read, success: Data, error: Failure }` with `ssr: true` for SSR. Put `key`, `tags`, `staleTime` and `freshness` inside `load`. For SSR, omit `error` only when the loader cannot fail except by redirecting. Every encoded field can reach the browser. `query: ({ params }) => Route.query(MyQuery, params)` uses its own contract automatically. `ssr: false` on a page or layout defers the matched branch to the browser.
 - Mark the heading that should take focus after a navigation with `data-router-focus` and `tabindex: -1`.
 - Use `App.layout({ path, pages, view })` with `ui.outlet()` for a shell that stays mounted. `ui.outlet()` draws the active page inside `<div data-router-outlet>` (`ui.outlet("main")` picks another tag), so in a grid or flex layout that element is the item: style `[data-router-outlet]`, not the page's root.
+- `ui.stream(resource, branches, { class: "panel-region" })` puts the class on `<div data-router-region>`. That wrapper is the flex or grid item. [Size it so the panel scrolls inside the page](../adeptus-fullstack/references/queries-and-streaming.md#scroll-inside-a-panel).
 
 ## 3. Decide what stays visible
 

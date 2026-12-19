@@ -32,6 +32,8 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 7. The view draws loaded data. `Page.component` owns local interactions. For shared client state or a persistent browser widget, read [the ownership guide](skills/adeptus-core/references/shared-state.md).
 8. `Testing.router` and `TestClock` drive the same navigation in Vitest; `Testing.server` answers its requests.
 
+`ui.stream(resource, branches, attrs)` draws each branch inside `<div data-router-region>`. In flex and grid layouts, style that wrapper through `attrs`. See [the scrolling panel example](skills/adeptus-fullstack/references/queries-and-streaming.md#scroll-inside-a-panel).
+
 ## Stop before translating a React or Next.js pattern
 
 | Avoid                                             | Use instead                                                                                                                                          |
