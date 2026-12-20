@@ -1,6 +1,6 @@
 import { Array as Arr, Clock, Effect, Option, Schema, Tracer } from "effect"
 import { recordedMillis } from "../core/effect/Elapsed"
-import { header, limit, Phase, stages, timingFrom, type ServerTiming } from "../core/journal/ActionTiming"
+import { header, limit, Phase, queryHeader, stages, timingFrom, type ServerTiming } from "../core/journal/ActionTiming"
 
 const prefix = "Adeptus.stage."
 const isPhase = /*#__PURE__*/ Schema.is(Phase)
@@ -82,7 +82,10 @@ class TimedSpan implements Tracer.Span {
  * whose spans are those it would have had. Only categories and durations, at most
  * `limit` of them, room kept for the built-in stages.
  */
-export const timed = /*#__PURE__*/ Effect.fnUntraced(function* <E, R>(respond: Effect.Effect<Response, E, R>) {
+export const timed = /*#__PURE__*/ Effect.fnUntraced(function* <E, R>(
+  respond: Effect.Effect<Response, E, R>,
+  field: typeof header | typeof queryHeader = header,
+) {
   const clock = yield* Clock.Clock
   const inner = yield* Effect.tracer
   const start = clock.monotonicTimeNanosUnsafe()
@@ -117,8 +120,10 @@ export const timed = /*#__PURE__*/ Effect.fnUntraced(function* <E, R>(respond: E
     phases: Arr.getSomes(slots),
   })
   if (timingFrom(value) !== undefined) {
-    response.headers.set("cache-control", "private, no-store")
-    response.headers.set(header, value)
+    // Query responses already require revalidation. Changing them to no-store
+    // would disable the router's own cache while measuring it.
+    if (field === header) response.headers.set("cache-control", "private, no-store")
+    response.headers.set(field, value)
   }
   return response
 })

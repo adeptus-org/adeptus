@@ -5,6 +5,7 @@ import type { TraceSpan } from "./Trace"
 import type { TimelineEntry } from "./Timeline"
 
 const phases = {
+  query: "Server queries",
   "ssr-seed": "Initial data",
   "first-screen-check": "Initial data",
   "views-queue": "Views",

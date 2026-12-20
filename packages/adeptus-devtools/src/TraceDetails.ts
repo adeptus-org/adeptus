@@ -66,6 +66,7 @@ export const screenTitle = ({ previousScreenId, screenId }: typeof Journal.Scree
 
 export const phaseTitle: Record<Journal.RouterPhase, string> = {
   "ssr-seed": "Read SSR data and reserve streams",
+  query: "Server query",
   "first-screen-check": "Check history and cache",
   "resources-start": "Bind screen resources and start refreshes",
   "views-queue": "Wait for view fiber",

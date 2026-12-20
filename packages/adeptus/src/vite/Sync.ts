@@ -59,6 +59,7 @@ export const serverCheck: ServerCheck<typeof target, typeof queries, typeof acti
 const entry = createServerEntry(target, {
   scriptNonce: import.meta.env.PROD,
   actionTimings: false,
+  queryTimings: false,
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
     "Adeptus deferred SSR for " + routes.join(", ") + ". A public loader needs ssr: true and load.success or a query."
   ) : undefined,

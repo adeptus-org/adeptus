@@ -135,6 +135,7 @@ export async function startSsr(options: SsrOptions): Promise<{ port: number; clo
 export interface RouterPluginOptions extends DispatchOptions {
   /** Request timings only on Vite's local development server. */
   readonly actionTimings?: boolean
+  readonly queryTimings?: boolean
   /** Module path to the SSR server entry in development (default: `"/src/entry.server.ts"`). */
   readonly serverEntry?: string
   /** Relative path to the built SSR entry in `vite preview` (default: `"dist/server/entry.server.js"`). */
@@ -165,7 +166,7 @@ const middleware =
     options: RouterPluginOptions,
     host: ReturnType<typeof entryHost>,
     template: (url: URL) => Promise<string>,
-    actionTimings = false,
+    localDev = false,
     isStaticFile: (pathname: string) => boolean = () => false,
   ): Connect.NextHandleFunction =>
   async (incoming, outgoing, next) => {
@@ -184,7 +185,12 @@ const middleware =
         // Check declared prefixes before serving a file with the same path.
         if (resolved === "document" && fileLike(url.pathname) && isStaticFile(url.pathname)) return next()
         if (resolved === "pass" || (resolved === "document" && options.ssr === false)) return next()
-        const request = unlessEligible(requestOf(incoming, outgoing, url), incoming, actionTimings)
+        const request = unlessEligible(
+          requestOf(incoming, outgoing, url),
+          incoming,
+          localDev && options.actionTimings === true,
+          localDev && options.queryTimings === true,
+        )
         if (request.signal.aborted) return
         await send(await respond(request, entry, () => template(url), resolved), outgoing, request.signal)
       })
@@ -216,7 +222,7 @@ export function routerPlugin(options: RouterPluginOptions = {}): Array<Plugin> {
         () => server.ssrLoadModule(options.serverEntry ?? "/src/entry.server.ts"),
         (error) => server.config.logger.error(String(error)),
       )
-      const timings = options.actionTimings === true && localHost(server.config.server.host)
+      const timings = localHost(server.config.server.host)
       server.middlewares.use(
         middleware(
           options,

@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http"
-import { header } from "../core/journal/ActionTiming"
+import { header, queryHeader } from "../core/journal/ActionTiming"
 import { actionMediaType } from "../core/route/FormAction"
 
 export function localHost(host: string | boolean | undefined) {
@@ -65,7 +65,27 @@ export function eligible(request: Request, incoming: { readonly socket: Socket }
 
 /** The request as the entry sees it: asking for its timings only when it may, on this
  * machine's own loopback listener with timings on. The entry reads them from its spans. */
-export function unlessEligible(request: Request, incoming: { readonly socket: Socket }, timings: boolean) {
+export function unlessEligible(
+  request: Request,
+  incoming: { readonly socket: Socket },
+  timings: boolean,
+  queries = false,
+) {
   if (!timings || !eligible(request, incoming)) request.headers.delete(header)
+  const { headers } = request
+  if (headers.has(queryHeader)) {
+    const url = new URL(request.url)
+    if (
+      !queries ||
+      request.method !== "GET" ||
+      headers.get(queryHeader) !== "1" ||
+      headers.get("accept") !== "application/json" ||
+      headers.get("host")?.toLowerCase() !== url.host ||
+      (headers.has("origin") && headers.get("origin") !== url.origin) ||
+      headers.get("sec-fetch-site") !== "same-origin" ||
+      !direct(url, incoming.socket, headers.keys())
+    )
+      headers.delete(queryHeader)
+  }
   return request
 }

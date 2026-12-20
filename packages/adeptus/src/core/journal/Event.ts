@@ -514,6 +514,7 @@ export type RenderPhase = typeof RenderPhase.Type
  * @category Inspection
  */
 export const RouterPhase = /*#__PURE__*/ Schema.Literals([
+  "query",
   "ssr-seed",
   "first-screen-check",
   "resources-start",

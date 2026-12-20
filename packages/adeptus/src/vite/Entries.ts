@@ -37,7 +37,7 @@ export const undrawnWarning =
 /** Where a development reload keeps the scroll position it found. */
 export const reloadScrollKey = "adeptus:reload-scroll"
 
-export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false) => `
+export const clientModule = (hydrate: boolean, tools: boolean, actionTimings = false, queryTimings = false) => `
 ${application}
 import { start, NavigationUnsupported } from "@adeptus/core/web"
 import { DevDefects } from "@adeptus/core/web/advanced"
@@ -49,7 +49,7 @@ const transport = queries?.length ? Query.client(queries) : undefined
 const mounted = start(app, {
   root: "#view",
   hydrate: ${hydrate},
-  ${tools ? 'devtools: Devtools.layer({root: "#view", bridge: import.meta.hot, actionTimings: ' + actionTimings + "})," : ""}
+  ${tools ? `devtools: Devtools.layer({root: "#view", bridge: import.meta.hot, actionTimings: ${actionTimings}, queryTimings: ${queryTimings}}),` : ""}
   ...options,
   provide: provide && transport ? Layer.provideMerge(provide, transport) : provide ?? transport,
 })
@@ -117,6 +117,7 @@ export const serverModule = (
   inferPaths: boolean,
   everyForm: boolean,
   actionTimings: boolean,
+  queryTimings = false,
 ) => `
 ${application}
 import { createServerEntry } from "@adeptus/core/server"
@@ -126,6 +127,7 @@ const entry = createServerEntry(app, {
   requireEveryForm: ${everyForm},
   scriptNonce: ${nonce},
   actionTimings: ${actionTimings},
+  queryTimings: ${queryTimings},
   ${staticSite ? 'headers: () => ({ "cache-control": "public, max-age=0" }),' : ""}
   ${staticSite ? "// Each page is built once: its ids come from its address, so a build is the same each time.\n  appLayer: Layer.succeed(RenderIds, addressRenderIds)," : ""}
   onClientOnly: import.meta.env.DEV ? routes => console.warn(
