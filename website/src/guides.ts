@@ -803,6 +803,11 @@ export const versioning: Article = {
   group: "Reference",
   sections: [
     {
+      id: "upgrade-head",
+      title: "Update document metadata callbacks",
+      body: "`Page.define`’s `head` and `Page.head` now receive failed loads too. Instead of destructuring `data` in the callback parameter, check `page._tag` first. Read `page.data` on `Ready` and `page.error` on `Failed`. Return `{}` on failure to keep the framework fallback, or [set a title for the error screen](/docs/api-reference#metadata). Static heads need no changes.",
+    },
+    {
       id: "upgrade-0-4",
       title: "Upgrade from 0.3 to 0.4",
       body: "The default browser and server caches remain `Cache.memory` and `Cache.none`. Persistent caches start empty on upgrade. The new layout separates query families from individual entries. It ignores previously stored records and leaves those bytes untouched.",
@@ -829,7 +834,7 @@ export const trail = Page.define({
     success: Schema.String,
     staleTime: "30 seconds",
   },
-  head: (page) => ({ title: page.data }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data } : {}),
   view: (page, { el }) => el("h1", {}, page.data),
 })`,
       list: [

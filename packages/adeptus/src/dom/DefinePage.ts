@@ -104,7 +104,8 @@ type ScreenRoute<
   Params extends ParamFields | undefined,
   Search extends SearchFields | undefined,
   Data = never,
-> = DefinedRoute<FieldsOf<Params>, undefined, Data, never, never, {}, {}, FieldsOf<Search>>
+  E = never,
+> = DefinedRoute<FieldsOf<Params>, undefined, Data, E, never, {}, {}, FieldsOf<Search>>
 type PageScreens<
   Params extends ParamFields | undefined,
   Search extends SearchFields | undefined,
@@ -113,7 +114,7 @@ type PageScreens<
   Loading extends ScreenRoot,
   Failure extends ScreenRoot,
 > = {
-  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data>>) => DocumentHeadInput
+  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data, NoInfer<E>>>) => DocumentHeadInput
   /** Override the app's loading and error screens for this route. These screens use app services. */
   readonly screens?: {
     readonly loading?: Screen<FrameProps<ScreenRoute<Params, Search>>, Loading>
@@ -437,7 +438,7 @@ function declare(group: boolean): unknown {
  *   path: "/projects/:id",
  *   params: { id: Schema.String },
  *   query: ({ params }) => Route.query(Project, params),
- *   head: (page) => ({ title: page.data }),
+ *   head: (page) => page._tag === "Ready" ? { title: page.data } : {},
  *   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
  * })
  * ```

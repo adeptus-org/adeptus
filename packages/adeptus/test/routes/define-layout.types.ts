@@ -28,7 +28,7 @@ const team = App.layout({
   provides: ({ params }) => Layer.succeed(Workspace, params.team),
   load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.team) },
   ssr: true,
-  head: (page) => ({ title: page.data }),
+  head: (page) => ({ title: page._tag === "Ready" ? page.data : page.error.message }),
   view: (page, ui) => {
     expectTypeOf(page.params.team).toEqualTypeOf<string>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()

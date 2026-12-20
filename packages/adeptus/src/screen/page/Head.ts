@@ -1,5 +1,6 @@
 import { Array as Arr, Predicate, Schema, type Context, SubscriptionRef } from "effect"
-import type { AnyRoute } from "../../core/route/Route"
+import type { LoadError } from "../../core/errors"
+import type { AnyRoute, ErrorOf } from "../../core/route/Route"
 import { escapeAttribute, escapeText, inScript } from "../../renderer/Html"
 import { safeAttribute } from "../../renderer/Urls"
 import type { Follows, Now, Resolved, Uses, UsesOf } from "../../renderer/view/ViewServices"
@@ -97,18 +98,23 @@ export const headOf = (input: DocumentHeadInput): DocumentHead => ({
   ...(input.jsonLd !== undefined ? { jsonLd: input.jsonLd } : {}),
 })
 
-/** What a route's `head` function is handed: its decoded data, params, search, URL, href and under.
+type HeadState<Data, E> =
+  | { readonly _tag: "Ready"; readonly data: Data }
+  | { readonly _tag: "Failed"; readonly error: LoadError<E> }
+
+/** A route's `head` receives data on success or the load error shown at the destination.
+ * Both states have the same decoded params, search, URL, href and under.
  *
  * @since 0.1.0
  * @category Pages
  */
-export type HeadPage<R extends AnyRoute> = Pick<ReadyProps<R>, "data" | "params" | "search" | "url" | "under"> & {
-  readonly href: string
-}
+export type HeadPage<R extends AnyRoute> = HeadState<ReadyProps<R>["data"], ErrorOf<R>> &
+  Pick<ReadyProps<R>, "params" | "search" | "url" | "under"> & {
+    readonly href: string
+  }
 
 /** Erased page data passed to `AnyHeadSpec` by the server renderer and browser outlet. */
-export interface AnyHeadPage {
-  readonly data: unknown
+export type AnyHeadPage = HeadState<unknown, unknown> & {
   readonly params: unknown
   readonly search: unknown
   readonly url: URL
@@ -127,6 +133,8 @@ export interface HeadSpec<R extends AnyRoute = AnyRoute, out Needs = never> {
   readonly "~needs"?: () => Needs
   /** Phantom route binding so a head for route A cannot be attached to route B. */
   readonly "~route"?: (route: R) => void
+  /** The failed level may not have mounted the services its head reads. */
+  readonly uses?: Uses
   /** Evaluates the head for the current page and level services. */
   readonly evaluate: (page: AnyHeadPage, services: Context.Context<never>) => DocumentHead
   /** SubscriptionRefs followed by this head, for reactive updates in the browser. */
@@ -141,10 +149,13 @@ export type AnyHeadSpec = HeadSpec<never, unknown>
  * page. Composed from outermost layout to innermost page on both server (SSR) and client.
  *
  * ```ts
- * Page.head(product, (page) => ({
- *   title: `${page.data.name} · Supply`,
- *   meta: [{ name: "description", content: page.data.summary }],
- * }))
+ * Page.head(product, (page) => {
+ *   if (page._tag === "Failed") return { title: "Product unavailable · Supply" }
+ *   return {
+ *     title: `${page.data.name} · Supply`,
+ *     meta: [{ name: "description", content: page.data.summary }],
+ *   }
+ * })
  * ```
  *
  * With `uses` (and optionally `follows`), reads services of its level and updates the
@@ -198,6 +209,7 @@ export function head<R extends AnyRoute, U extends Uses = Uses, F extends Follow
   const [spec, compute] = args
   return Object.freeze({
     _tag: "HeadSpec" as const,
+    uses: spec.uses,
     evaluate: (page: AnyHeadPage, services: Context.Context<never>) => {
       const resolved = resolveUses(spec.uses, services)
       return headOf(

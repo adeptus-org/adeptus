@@ -43,11 +43,14 @@ const shellQ = Query.define("test/page-head/shell", { success: Schema.Null, fetc
 const productQ = Query.define("test/page-head/product", {
   args: Schema.Struct({ slug: Schema.String }),
   success: Schema.Struct({ name: Schema.String, summary: Schema.String }),
+  error: Schema.String,
   fetch: ({ slug }) =>
-    Effect.succeed({
-      name: slug === "xss" ? `<script>alert(1)</script>` : `Item ${slug}`,
-      summary: `Summary for ${slug}`,
-    }),
+    slug === "gone"
+      ? Effect.fail("Discontinued")
+      : Effect.succeed({
+          name: slug === "xss" ? `<script>alert(1)</script>` : `Item ${slug}`,
+          summary: `Summary for ${slug}`,
+        }),
 })
 
 const shop = Route.define({
@@ -63,6 +66,7 @@ const product = Route.define({
   id: "product",
   params: Schema.Struct({ slug: Schema.String }),
   query: ({ params }) => Route.query(productQ, params),
+  onLoadError: "destination",
 })
 
 const site = WebRouter.define({
@@ -98,12 +102,16 @@ const site = WebRouter.define({
     },
     product: {
       views: { ready: Page.template(product, (page, ui) => ui.el("h1", {}, page.data.name)) },
-      head: Page.head(product, (page) => ({
-        title: `${page.data.name} — Supply`,
-        htmlAttributes: { "data-page": "product" },
-        meta: [{ name: "description", content: page.data.summary }],
-        links: [{ rel: "canonical", href: `https://app.test/p/${page.params.slug}` }],
-      })),
+      head: Page.head(product, (page) =>
+        page._tag === "Failed"
+          ? { title: "Product unavailable" }
+          : {
+              title: `${page.data.name} — Supply`,
+              htmlAttributes: { "data-page": "product" },
+              meta: [{ name: "description", content: page.data.summary }],
+              links: [{ rel: "canonical", href: `https://app.test/p/${page.params.slug}` }],
+            },
+      ),
     },
   },
 })
@@ -200,12 +208,21 @@ it.live("updates title, meta, htmlAttributes on navigation and reacts to followe
     yield* theme.set("light")
     yield* Effect.promise(() => expect.poll(() => document.documentElement.getAttribute("data-theme")).toBe("light"))
 
-    // Navigate back to home: data-page is cleaned up, lang="en" untouched, theme stays "light"
+    yield* router.navigate("/p/gone")
+    expect(document.title).toBe("Product unavailable")
+    expect(document.documentElement.hasAttribute("data-page")).toBe(false)
+    expect(document.head.querySelector(`meta[name="description"]`)?.getAttribute("content")).toBe(
+      "Default store description",
+    )
+    yield* theme.set("dark")
+    yield* Effect.promise(() => expect.poll(() => document.documentElement.getAttribute("data-theme")).toBe("dark"))
+    expect(document.title).toBe("Product unavailable")
+
     yield* router.navigate("/")
     yield* Effect.promise(() => expect.poll(() => document.title).toBe("Supply"))
     expect(document.documentElement.hasAttribute("data-page")).toBe(false)
     expect(document.documentElement.getAttribute("lang")).toBe("en")
-    expect(document.documentElement.getAttribute("data-theme")).toBe("light")
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark")
 
     yield* mounted.close
     // Unmounting restores router-owned htmlAttributes and clears data-router-head tags

@@ -1,6 +1,4 @@
-// A screen with no page to give it a title (an address no route has, a page that
-// failed to load) is sent with its fallback heading as its title, and a failed page
-// keeps what its layouts' heads say.
+// A failure without its own title keeps its layouts' metadata but replaces their title.
 import { Effect, Schema } from "effect"
 import { expect, it } from "vitest"
 import { createServerEntry } from "../../src/server"
@@ -12,13 +10,17 @@ const broken = Page.define({
   path: "/docs/broken",
   load: { success: Schema.String, error: Gone, run: () => Effect.fail(new Gone()) },
   ssr: true,
+  head: (page) => (page._tag === "Ready" ? { title: page.data } : { meta: [{ name: "robots", content: "noindex" }] }),
   view: (page, ui) => ui.el("p", {}, page.data),
 })
 const docs = App.layout({
   path: "/docs",
   load: { success: Schema.String, run: () => Effect.succeed("Docs") },
   ssr: true,
-  head: () => ({ meta: [{ name: "description", content: "The docs" }] }),
+  head: (page) => ({
+    title: page._tag === "Ready" ? page.data : "Offline",
+    meta: [{ name: "description", content: "The docs" }],
+  }),
   view: (_, ui) => ui.el("div", {}, ui.outlet()),
   pages: [broken],
 })
@@ -40,5 +42,6 @@ it("titles a page that could not be loaded and keeps its layouts' heads", async 
   const { status, html } = await render("/docs/broken")
   expect(status).toBe(422)
   expect(html).toContain("<title>This page could not be opened</title>")
+  expect(html).toContain('content="noindex"')
   expect(html).toContain('content="The docs"')
 })

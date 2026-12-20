@@ -146,14 +146,17 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
         id: "metadata",
         subsection: true,
         title: "Document metadata",
-        body: "The [starter](/docs/quick-start) passes `head` directly to `Page.define`. In a `WebRouter.define` view table, put `head` next to `views` and use `Page.head` to access the same loaded data and decoded URL parameters. Layout and page metadata merge from the outside in. This version adds a description to the detail page.",
+        body: "The [starter](/docs/quick-start) passes `head` directly to `Page.define`. In a `WebRouter.define` view table, put `Page.head` next to `views`. Layout and page metadata merge from the outside in.\n\nBoth callbacks receive a page tagged `Ready` with `data` or `Failed` with `error` (`LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. On failure, return metadata for the error screen or `{}` to use the framework fallback.",
         file: 'WebRouter.define · pages["/trails/:name"]',
         code: `"/trails/:name": {
   views: { ready: detail },
-  head: Page.head(trail, ({ data }) => ({
-    title: data + " · Trail notes",
-    meta: [{ name: "description", content: data }],
-  })),
+  head: Page.head(trail, (page) => {
+    if (page._tag === "Failed") return { title: "Trail unavailable" }
+    return {
+      title: page.data + " · Trail notes",
+      meta: [{ name: "description", content: page.data }],
+    }
+  }),
 }`,
       },
       {

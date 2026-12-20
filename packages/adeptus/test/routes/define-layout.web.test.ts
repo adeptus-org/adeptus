@@ -35,7 +35,7 @@ it("renders and hydrates both outlets and retains their DOM across sibling navig
     provides: ({ params }) => Layer.succeed(Team, params.team),
     load: { success: Schema.String, run: () => Effect.map(Team, (name) => "Team " + name) },
     ssr: true,
-    head: ({ data }) => ({ title: data }),
+    head: (page) => (page._tag === "Ready" ? { title: page.data } : {}),
     view: (page, { el, outlet }) => el("section", {}, el("header", {}, page.data), outlet()),
     pages: [team, edit],
   })

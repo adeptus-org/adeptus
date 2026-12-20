@@ -34,8 +34,13 @@ export function pageHead(path: string, title: string, description: string) {
   }
 }
 
-export const articleHead = ({ data }: { data: ArticleSummary }) =>
-  pageHead(articleHref(data.slug), `${data.title} · Adeptus`, data.summary)
+type HeadState<A> = { readonly _tag: "Ready"; readonly data: A } | { readonly _tag: "Failed" }
+
+export const articleHead = (page: HeadState<ArticleSummary>) => {
+  if (page._tag === "Failed") return {}
+  const { data } = page
+  return pageHead(articleHref(data.slug), `${data.title} · Adeptus`, data.summary)
+}
 
 export const apiHead = () =>
   pageHead(
@@ -44,9 +49,12 @@ export const apiHead = () =>
     "Public TypeScript APIs for @adeptus/core, @adeptus/ui and @adeptus/devtools, grouped by package and entry point.",
   )
 
-export const moduleHead = ({ data }: { data: ApiModule }) =>
-  pageHead(
+export const moduleHead = (page: HeadState<ApiModule>) => {
+  if (page._tag === "Failed") return {}
+  const { data } = page
+  return pageHead(
     apiHref(data.pkg, data.module),
     `${moduleTitle(data)} · API · Adeptus`,
     data.summary || `Exports, TypeScript declarations and documentation for ${moduleTitle(data)}.`,
   )
+}

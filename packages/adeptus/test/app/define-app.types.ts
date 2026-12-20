@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { FormAction, Query, Route } from "../../src"
-import type { ReadServicesOfTree, ServicesOfTree } from "../../src"
+import type { LoadError, ReadServicesOfTree, ServicesOfTree } from "../../src"
 import { App, Page, start, type RoutesOfApp } from "../../src/web"
 import { expectTypeOf } from "vitest"
 
@@ -9,7 +9,7 @@ const trail = Page.define({
   params: { name: Schema.String },
   load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.name) },
   ssr: true,
-  head: (page) => ({ title: page.data }),
+  head: (page) => ({ title: page._tag === "Ready" ? page.data : page.error.message }),
   view: (page, { el }) => {
     expectTypeOf(page.data).toEqualTypeOf<string>()
     return el("h1", {}, page.data)
@@ -97,6 +97,21 @@ const city = Page.define({
   head: (page) => {
     expectTypeOf(page.params.id).toEqualTypeOf<number>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
+    expectTypeOf(page.url).toEqualTypeOf<URL>()
+    expectTypeOf(page.href).toEqualTypeOf<string>()
+    expectTypeOf(page.under.href).toEqualTypeOf<string>()
+    // @ts-expect-error a head must narrow the page before reading its data
+    void page.data
+    // @ts-expect-error a head must narrow the page before reading its error
+    void page.error
+    if (page._tag === "Failed") {
+      expectTypeOf(page.error).toEqualTypeOf<LoadError<string>>()
+      // @ts-expect-error a failed load has no data
+      void page.data
+      return { title: page.error.message }
+    }
+    // @ts-expect-error a ready page has no error
+    void page.error
     return { title: page.data.toUpperCase() }
   },
   resources: ({ params }) => ({ activity: Route.query(Activity, params) }),

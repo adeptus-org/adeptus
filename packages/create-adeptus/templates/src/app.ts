@@ -12,7 +12,7 @@ const trail = Page.define({
   params: { name: Schema.String },
   load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  head: (page) => ({ title: page.data }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data } : {}),
   view: (page, { el }) => el("article", {}, el("h1", focusHere, page.data), el("a", { href: "/" }, "All trails")),
 })
 

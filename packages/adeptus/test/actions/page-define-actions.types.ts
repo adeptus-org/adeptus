@@ -1,7 +1,7 @@
 // Page.define infers its data from `load` or `query` before it types `actions`, with
 // or without path params: the edit-by-id page with an optimistic action compiles.
 import { Effect, Schema } from "effect"
-import { FormAction, Query, Route } from "../../src"
+import { FormAction, Query, Route, type LoadError } from "../../src"
 import { App, Page } from "../../src/web"
 import { expectTypeOf } from "vitest"
 
@@ -9,7 +9,7 @@ class Note extends Schema.Class<Note>("test/Note")({ id: Schema.String, title: S
 class NoteById extends Query.Service<NoteById>()("test/NoteById", {
   args: { id: Schema.String },
   success: Note,
-  error: Schema.String,
+  error: Schema.Literals(["missing", "private"]),
 }) {}
 const renameInput = Schema.Struct({ title: Schema.String })
 type Plain = { id: string; title: string }
@@ -51,9 +51,13 @@ const byQuery = Page.define({
       run: () => Effect.void,
     }),
   }),
-  head: ({ data }) => {
-    expectTypeOf(data).toEqualTypeOf<Note>()
-    return { title: data.title }
+  head: (page) => {
+    if (page._tag === "Failed") {
+      expectTypeOf(page.error).toEqualTypeOf<LoadError<"missing" | "private">>()
+      return { title: page.error.message }
+    }
+    expectTypeOf(page.data).toEqualTypeOf<Note>()
+    return { title: page.data.title }
   },
   view: (page, ui) => {
     expectTypeOf(page.data).toEqualTypeOf<Note>()
@@ -77,7 +81,7 @@ const byForm = Page.define({
       run: renameForm.run,
     }),
   }),
-  head: ({ data }) => ({ title: data.title }),
+  head: (page) => ({ title: page._tag === "Ready" ? page.data.title : page.error.message }),
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
 
@@ -95,9 +99,18 @@ const bySsr = Page.define({
   }),
   load: {
     success: Schema.Struct({ id: Schema.String, title: Schema.String }),
+    error: Schema.Literal("missing"),
     run: ({ params, search }) => Effect.succeed({ id: params.id, title: search.tab ?? "" }),
   },
   ssr: true,
+  head: (page) => {
+    if (page._tag === "Failed") {
+      expectTypeOf(page.error).toEqualTypeOf<LoadError<"missing">>()
+      return { title: page.error.message }
+    }
+    expectTypeOf(page.data).toEqualTypeOf<Readonly<Plain>>()
+    return { title: page.data.title }
+  },
   view: (page, ui) => ui.el("h1", {}, page.data.title),
 })
 
@@ -207,11 +220,14 @@ Page.define({
   path: "/x/:id",
   params: { id: Schema.String },
   load: ({ params }) => Effect.succeed(params.id),
-  head: (page) => ({
-    meta: [
-      { name: "description", content: page.data },
-      { property: "og:title", content: page.data },
-    ],
-  }),
+  head: (page) => {
+    const content = page._tag === "Ready" ? page.data : page.error.message
+    return {
+      meta: [
+        { name: "description", content },
+        { property: "og:title", content },
+      ],
+    }
+  },
   view: (_, ui) => ui.el("p", {}, "x"),
 })

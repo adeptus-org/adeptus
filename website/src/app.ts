@@ -37,7 +37,9 @@ export const app = WebRouter.define({
   router: DocsRouter,
   pages: {
     overview: {
-      head: Page.head(indexRoute, ({ data }) => pageHead("/", data.title, data.description)),
+      head: Page.head(indexRoute, (page) =>
+        page._tag === "Ready" ? pageHead("/", page.data.title, page.data.description) : {},
+      ),
       views: { ready: Page.template(indexRoute, (_, ui) => overview(ui.el.bind(ui))) },
     },
     docs: {

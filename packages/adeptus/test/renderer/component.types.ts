@@ -3,10 +3,11 @@
 // compile where it is mounted. Each way the need could be lost fails closed.
 import { Context, Effect, Layer, Schema, type Scope, SubscriptionRef } from "effect"
 import { Route } from "../../src"
-import type { RoutesOfTree, ServicesOfTree } from "../../src"
+import type { LoadError, RoutesOfTree, ServicesOfTree } from "../../src"
 import { Page, WebRouter } from "../../src/web"
 import type { Definition, PagesOf } from "../../src/web"
 import { routerOf } from "../support/router"
+import { expectTypeOf } from "vitest"
 
 class CompareOpen extends Context.Service<
   CompareOpen,
@@ -49,7 +50,10 @@ const Plain = Page.component({ uses: {} }, (props: { readonly text: string }, _s
 
 const root = Route.define({ id: "root", provides: Theme.layer })
 const shop = Route.define({ id: "shop", load: () => Effect.void, provides: CompareOpen.layer })
-const product = Route.define({ id: "product", load: () => Effect.succeed({ name: "Tee" }) })
+const product = Route.define({
+  id: "product",
+  load: (): Effect.Effect<{ name: string }, "unavailable"> => Effect.succeed({ name: "Tee" }),
+})
 // The head-service assertions below need a branch the server can actually render.
 const about = Route.define({
   id: "about",
@@ -394,9 +398,18 @@ export const serverNeedsNoClipboard: Is<ReadsOf<typeof clientOnlyApp>, never> = 
 const productHeadWithCompare = Page.head(
   product,
   { uses: { compare: CompareOpen }, follows: ({ compare }) => ({ open: compare.open }) },
-  (page, _services, { open }) => ({
-    title: `${page.data.name} (${open ? "open" : "closed"})`,
-  }),
+  (page, _services, { open }) => {
+    if (page._tag === "Failed") {
+      expectTypeOf(page.error).toEqualTypeOf<LoadError<"unavailable">>()
+      // @ts-expect-error a failed head cannot access the product
+      void page.data
+      return { title: page.error.message }
+    }
+    expectTypeOf(page.data).toEqualTypeOf<{ name: string }>()
+    // @ts-expect-error a ready head has no error
+    void page.error
+    return { title: `${page.data.name} (${open ? "open" : "closed"})` }
+  },
 )
 const aboutHeadWithCompare = Page.head(about, { uses: { compare: CompareOpen } }, (_page, { compare }) => ({
   title: `About (${compare.open ? "yes" : "no"})`,

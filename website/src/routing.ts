@@ -172,7 +172,7 @@ console.log(editor, match._tag) // /projects/atlas/edit Matched`,
             ],
             [
               "`head` and `screens`",
-              "The document's title and meta tags from the page's data, and this page's own `loading` and `error` screens.",
+              "The document's title and meta tags for `Ready` or `Failed`, and this page's own `loading` and `error` screens.",
             ],
             [
               "`persist`",
@@ -813,7 +813,7 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
       invalidates: ({ params }) => [Route.query(ProjectById, params)],
     }),
   }),
-  head: ({ data }) => ({ title: data.title }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data.title } : {}),
   view: (page, { el }) =>
     el("section", {},
       el("h1", {}, page.data.title),
