@@ -1,4 +1,4 @@
-import { Boolean as Bool, Context, Effect, MutableRef, Option, PubSub, Scope } from "effect"
+import { Boolean as Bool, Context, Effect, MutableRef, PubSub, Scope } from "effect"
 import { originOf } from "../../cache/Invalidation"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
@@ -57,9 +57,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     Effect.forEach(batch, (event) =>
       Effect.gen(function* () {
         const operation = yield* journal.operations.expiration(event)
+        const origin = originOf(event)
         return yield* Effect.map(expired(event.keys), (pending) => ({
           ...event,
-          origin: Option.getOrUndefined(Option.filter(originOf(event), (value) => value instanceof ScreenRefresh)),
+          origin: origin instanceof ScreenRefresh ? origin : undefined,
           operation,
           keys: [...event.keys, ...pending],
         })).pipe(
