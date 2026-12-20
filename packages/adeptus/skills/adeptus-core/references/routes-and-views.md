@@ -3,7 +3,7 @@
 `Route.define` declares a route's params, search, data, guard, services and actions without a view. `Route.tree` gives each route its path. A `Router.Service` class names the router, and `WebRouter.define` attaches a view to each route ID. Use this style when the routes module must not import templates: tests that only navigate, a server or another renderer, or one tree shared by several apps.
 
 ```ts
-import { Effect, Schema } from "effect"
+import { Boolean as Bool, Effect, Schema } from "effect"
 import { Query, Route, Router } from "@adeptus/core"
 import { Motion, Page, WebRouter } from "@adeptus/core/web"
 
@@ -16,13 +16,17 @@ const Project = Query.define("app/Project", {
   args: { id: Schema.String },
   success: Schema.String,
   error: Missing,
-  fetch: ({ id }) => (id === "0" ? Effect.fail(new Missing({ id })) : Effect.succeed("Project " + id)),
+  fetch: ({ id }) =>
+    Bool.match(id === "0", {
+      onTrue: () => Effect.fail(new Missing({ id })),
+      onFalse: () => Effect.succeed("Project " + id),
+    }),
 })
 export const project = Route.define({
   id: "project",
   params: Schema.Struct({ id: Schema.String }),
   query: ({ params }) => Route.query(Project, params),
-  onLoadError: (error) => (error._tag === "Missing" ? "destination" : "origin"),
+  onLoadError: "destination",
 })
 export const tree = Route.tree([{ path: "/projects/:id", route: project }])
 export class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}

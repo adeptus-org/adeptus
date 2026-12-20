@@ -50,7 +50,8 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 - One module does one thing; services expose intent-named operations, not their Refs or Maps.
 - Parse untrusted data with `Schema`. Typed errors are `Schema.TaggedError` with a real `message`.
 - `Effect.run*`, `Promise` and `try/catch` belong only at runtime edges (Node, Vite, Workers, DOM callbacks). Keep mutable state inside Effect (`Ref`, `SubscriptionRef`, `Deferred`, `PubSub`), not in module-level `let` or global counters.
-- Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if` (`scripts/lint/conditionals.mjs` fails the lint on both, and on a match whose value is dropped). Keep `Bool.match` and `Option.match` for when both branches give a value that is used.
+- Follow [Effect branching](packages/adeptus/AGENTS.md#branch-with-effect) in code and examples. Prefer `Match` for tagged unions and multi-way choices over `if` chains or nested ternaries. Keep a plain `if` for a simple guard.
+- Use the value a match returns. `scripts/lint/conditionals.mjs` rejects discarded calls such as `Option.match(...)`, `Bool.match` with a `constVoid` branch and loops over `Option.toArray` used as guards.
 - No `any`, `@ts-ignore` or lint disables. An `as` cast or `!` needs a comment saying why it holds.
 - Every fix gets a regression test that fails without it; type changes get a `*.types.ts` test.
 - Commit messages describe the behaviour change in the imperative, like the existing history.

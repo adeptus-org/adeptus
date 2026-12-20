@@ -31,6 +31,8 @@ For example, run a single log writer in a separate process. Let it load the logs
 
 ## Save a form
 
+Use [the form feedback example](references/actions.md#show-the-actions-progress) to match action status. `Match.valueTags` covers every tag. For failures alone, use `Match.value(status).pipe(...)` with `Match.tag` for `Invalid`, `Refused` and `Failed`, then `Match.orElse` for the rest.
+
 Keep the form and its feedback in the first server-rendered view. Use `query` or an SSR `load` for any data they require. Without JavaScript, a late `ui.stream` patch cannot replace `loading`, even if the server returned a 422 or 409 with the issues inside `ready`.
 
 Use `Input` and `Button` from `@adeptus/ui` inside a native form. Set `type: "submit"` on the button handle and pass the typed `page.intent` through `attrs` so the same form submits with and without JavaScript. For a programmatic submit pass the button to `form.requestSubmit(button)`. Calling `requestSubmit()` alone omits its intent.

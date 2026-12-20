@@ -7,6 +7,8 @@ description: Use when asked to build a website or application with Adeptus from 
 
 Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
+Follow [Effect branching](../../AGENTS.md#branch-with-effect) in views and handlers. Match tagged states with `Match.valueTags` instead of chaining `_tag` checks. Keep a plain `if` for a simple guard.
+
 ## Start from the request
 
 For a website brief, a visual reference or a direct npm install, follow [the first-site guide](references/first-site.md). It covers setup without a starter, rendering choices, a working example and browser verification. Use the requested design and the project's own identity. Examples illustrate APIs and do not prescribe features, routes or visual style.
