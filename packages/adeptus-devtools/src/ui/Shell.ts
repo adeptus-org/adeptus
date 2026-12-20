@@ -1,8 +1,8 @@
 import { Array as Arr, Boolean as Bool, Effect, Match, Option, String as Str, SubscriptionRef } from "effect"
 import { exportJournal } from "./ExportJournal"
 import { Page } from "@adeptus/core/web"
-import type { RefBinding } from "@adeptus/core/renderer/template"
-import { Dialog, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
+import type { Attributes, Child, RefBinding, TemplateUI } from "@adeptus/core/renderer/template"
+import { Button, Dialog, Input, Popover, Resizable, Separator, Switch, Tabs, Toolbar } from "@adeptus/ui"
 import { findings as advise } from "../Advisor"
 import { TimelineIndex } from "../TimelineIndex"
 import { Lab, type NetworkProfile } from "../Lab"
@@ -87,9 +87,17 @@ const findingCount = (count: number, label: string) =>
 
 const originHost = Option.liftThrowable((origin: string) => new URL(origin).host)
 
+const button = (
+  ui: TemplateUI,
+  handle: ReturnType<typeof Button.local>,
+  attrs: Attributes<HTMLButtonElement>,
+  ...children: Child[]
+) => handle.render({}, () => Button.Root(ui, handle, { attrs }, ...children))
+
 // Keep journal updates out of the header controls, especially a URL being edited.
 const AdvisorButton = Page.component(
   {
+    state: () => Button.local({ id: "devtools-advisor" }),
     uses: { store: DevtoolsStore, index: TimelineIndex, overhead: Overhead },
     follows: ({ store, index }) => ({
       recording: index.state,
@@ -111,11 +119,11 @@ const AdvisorButton = Page.component(
         text: [findingCount(problems, "problem"), suggestions].filter(Boolean).join(" · "),
       })),
     )
-    return ui.el(
-      "button",
+    return button(
+      ui,
+      ui.state.value,
       {
         class: ["adv-pill", tone, advisorOpen && "open"].filter(Boolean).join(" "),
-        type: "button",
         title: "Toggle Advisor diagnostics",
         "aria-pressed": String(advisorOpen),
         on: {
@@ -153,6 +161,7 @@ const PaletteTrigger = Page.component(
 
 const RecordingButton = Page.component(
   {
+    state: () => Button.local({ id: "devtools-recording" }),
     uses: { store: DevtoolsStore, timeline: Timeline, overhead: Overhead },
     follows: ({ timeline }) => ({ entries: timeline.entries, paused: timeline.paused }),
   },
@@ -164,11 +173,12 @@ const RecordingButton = Page.component(
       Match.when({ popout: true }, () => "Recording ·"),
       Match.orElse(() => "●"),
     )
-    return ui.el(
-      "button",
+    return button(
+      ui,
+      ui.state.value,
       {
         class: Bool.match(paused, { onTrue: () => "rec-pill paused", onFalse: () => "rec-pill" }),
-        type: "button",
+        "aria-label": paused ? "Resume recording" : "Pause recording",
         on: { click: () => SubscriptionRef.update(timeline.paused, (v) => !v) },
       },
       ui.when(popout, () => ui.el("span", { class: "rec-dot", "aria-hidden": "true" })),
@@ -203,20 +213,49 @@ const OverheadReadout = Page.component(
     ),
 )
 
+const NetworkButton = Page.component(
+  {
+    state: () => Button.local({ id: "devtools-network" }),
+    uses: { store: DevtoolsStore },
+  },
+  ({ profile }: { profile: NetworkProfile }, { store }, ui) =>
+    button(
+      ui,
+      ui.state.value,
+      {
+        class: "pill-warn net-badge",
+        title: "Active network profile — click to open Lab",
+        on: {
+          click: () => {
+            store.mainTabs.instance.api.setValue("lab")
+          },
+        },
+      },
+      networkBadge[profile],
+    ),
+)
+
 /** Top chrome bar in Pop-out mode (tab switcher with `Switch`, URL bar, Picker, Recording, Dock back). */
 const PopoutTopBar = Page.component(
   {
+    state: () => ({
+      address: Input.local({ id: "devtools-address" }),
+      tabs: Toolbar.local({ id: "devtools-app-tabs", orientation: "vertical" }),
+      lab: Button.local({ id: "devtools-lab" }),
+      download: Button.local({ id: "devtools-export" }),
+      dock: Button.local({ id: "devtools-dock" }),
+    }),
     uses: { store: DevtoolsStore, timeline: Timeline, lab: Lab },
     follows: ({ store, lab }) => ({
+      profile: lab.networkProfile,
       snapshot: store.snapshot,
       popoutTabs: store.popoutTabs,
-      networkProfile: lab.networkProfile,
       toolbarTick: store.topToolbar.tick,
       popoverTick: store.tabPopover.tick,
       followTick: store.followSwitch.tick,
     }),
   },
-  (_props: {}, { store, timeline }, ui, { snapshot, popoutTabs, networkProfile }) => {
+  (_props: {}, { store, timeline }, ui, { snapshot, popoutTabs, profile }) => {
     const selected = popoutTabs.tabs.findIndex((t) => t.tabId === popoutTabs.selectedTabId)
     const activeTabInfo = popoutTabs.tabs[selected]
     const tabTitle = activeTabInfo?.title ?? "Waiting for app tab…"
@@ -227,6 +266,7 @@ const PopoutTopBar = Page.component(
       onNonEmpty: (tabs) => `tab ${Math.max(1, selected + 1)} of ${tabs.length}`,
     })
     const currentHref = snapshot?.href ?? activeTabInfo?.href ?? "/"
+    const { address, tabs, lab, download, dock } = ui.state.value
 
     return ui.el(
       "header",
@@ -252,36 +292,50 @@ const PopoutTopBar = Page.component(
           ui,
           store.tabPopover,
           { attrs: { class: "tab-menu" } },
-          ...popoutTabs.tabs.map((t) => {
-            const isSel = t.tabId === popoutTabs.selectedTabId
-            const statusText = Bool.match(t.focused, { onTrue: () => "live", onFalse: () => "idle" })
-            return ui.el(
-              "button",
-              {
-                class: Bool.match(isSel, { onTrue: () => "tab-menu-item active", onFalse: () => "tab-menu-item" }),
-                type: "button",
-                on: {
-                  click: () => {
-                    store.controls.selectTab(t.tabId)
-                    store.tabPopover.instance.api.close()
+          tabs.render({}, () =>
+            Toolbar.Root(
+              ui,
+              tabs,
+              { attrs: { "aria-label": "Application tabs" } },
+              ...popoutTabs.tabs.map((t) => {
+                const isSel = t.tabId === popoutTabs.selectedTabId
+                const statusText = Bool.match(t.focused, { onTrue: () => "live", onFalse: () => "idle" })
+                return Toolbar.Button(
+                  ui,
+                  tabs,
+                  {
+                    slotProps: { id: t.tabId },
+                    attrs: {
+                      class: Bool.match(isSel, {
+                        onTrue: () => "tab-menu-item active",
+                        onFalse: () => "tab-menu-item",
+                      }),
+                      "aria-pressed": String(isSel),
+                      on: {
+                        click: () => {
+                          store.controls.selectTab(t.tabId)
+                          store.tabPopover.instance.api.close()
+                        },
+                      },
+                    },
                   },
-                },
-              },
-              ui.el("span", { class: `dot-${statusText}` }),
-              ui.el(
-                "div",
-                { class: "tm-info" },
-                ui.el("div", { class: "tm-title" }, t.title || t.href),
-                ui.el("div", { class: "tm-href" }, t.href),
-              ),
-              ui.el(
-                "span",
-                { class: "tm-status" },
-                statusText,
-                ui.when(isSel, () => ui.el("span", { class: "tm-check" }, svgIcon(ui, "check", 12))),
-              ),
-            )
-          }),
+                  ui.el("span", { class: `dot-${statusText}` }),
+                  ui.el(
+                    "div",
+                    { class: "tm-info" },
+                    ui.el("div", { class: "tm-title" }, t.title || t.href),
+                    ui.el("div", { class: "tm-href" }, t.href),
+                  ),
+                  ui.el(
+                    "span",
+                    { class: "tm-status" },
+                    statusText,
+                    ui.when(isSel, () => ui.el("span", { class: "tm-check" }, svgIcon(ui, "check", 12))),
+                  ),
+                )
+              }),
+            ),
+          ),
           Separator.Root(ui, store.separator, { attrs: { class: "tab-menu-sep" } }),
           ui.el(
             "div",
@@ -341,48 +395,37 @@ const PopoutTopBar = Page.component(
         "div",
         { class: "url-bar" },
         ui.el("span", { class: "url-icon" }, svgIcon(ui, "navigate", 13)),
-        ui.el("input", {
-          value: currentHref,
-          "aria-label": "Application URL",
-          placeholder: "/path to navigate…",
-          on: {
-            keydown: (e) => {
-              const destination = Option.liftPredicate(e.currentTarget, isInput).pipe(
-                Option.filter(() => e.key === "Enter"),
-                Option.map((input) => input.value.trim()),
-                Option.filter(Str.isNonEmpty),
-              )
-              if (Option.isSome(destination)) store.controls.command({ _tag: "Navigate", href: destination.value })
+        address.render({}, () =>
+          Input.Root(ui, address, {
+            attrs: {
+              value: currentHref,
+              "aria-label": "Application URL",
+              placeholder: "/path to navigate…",
+              on: {
+                keydown: (e) => {
+                  const destination = Option.liftPredicate(e.currentTarget, isInput).pipe(
+                    Option.filter(() => e.key === "Enter"),
+                    Option.map((input) => input.value.trim()),
+                    Option.filter(Str.isNonEmpty),
+                  )
+                  if (Option.isSome(destination)) store.controls.command({ _tag: "Navigate", href: destination.value })
+                },
+              },
             },
-          },
-        }),
+          }),
+        ),
         ui.el("span", { class: "hint" }, "↵ navigate the app"),
       ),
       AdvisorButton(ui, {}),
-      ui.when(networkProfile !== "off", () =>
-        ui.el(
-          "button",
-          {
-            class: "pill-warn net-badge",
-            type: "button",
-            title: "Active network profile — click to open Lab",
-            on: {
-              click: () => {
-                store.mainTabs.instance.api.setValue("lab")
-              },
-            },
-          },
-          networkBadge[networkProfile],
-        ),
-      ),
+      ui.when(profile !== "off", () => NetworkButton(ui, { profile })),
       PaletteTrigger(ui, {}),
       OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
-      ui.el(
-        "button",
+      button(
+        ui,
+        lab,
         {
           class: "icon-btn",
-          type: "button",
           title: "Open Chaos Lab",
           on: {
             click: () => {
@@ -392,21 +435,21 @@ const PopoutTopBar = Page.component(
         },
         svgIcon(ui, "lab", 14),
       ),
-      ui.el(
-        "button",
+      button(
+        ui,
+        download,
         {
           class: "icon-btn",
-          type: "button",
           title: "Export trace JSON",
           on: { click: (ev) => exportJournal(timeline, ev.currentTarget) },
         },
         svgIcon(ui, "download", 14),
       ),
-      ui.el(
-        "button",
+      button(
+        ui,
+        dock,
         {
           class: "icon-btn",
-          type: "button",
           title: "Dock back into app tab",
           on: { click: () => store.controls.dockBack() },
         },
@@ -421,35 +464,20 @@ const DockedHeader = Page.component(
   {
     uses: { store: DevtoolsStore, selection: Selection, lab: Lab },
     follows: ({ store, selection, lab }) => ({
+      profile: lab.networkProfile,
       picking: selection.picking,
       xrayActive: selection.xrayActive,
       toolbarTick: store.topToolbar.tick,
-      networkProfile: lab.networkProfile,
     }),
   },
-  (_props: {}, { store, selection }, ui, { picking, xrayActive, networkProfile }) => {
+  (_props: {}, { store, selection }, ui, { picking, xrayActive, profile }) => {
     return ui.el(
       "header",
       { class: "head" },
       ui.el("span", { class: "brand-icon" }, svgIcon(ui, "routes", 14)),
       ui.el("div", { class: "title-wrap" }, ui.el("span", { class: "title" }, "Router devtools")),
       AdvisorButton(ui, {}),
-      ui.when(networkProfile !== "off", () =>
-        ui.el(
-          "button",
-          {
-            class: "pill-warn net-badge",
-            type: "button",
-            title: "Active network profile — click to open Lab",
-            on: {
-              click: () => {
-                store.mainTabs.instance.api.setValue("lab")
-              },
-            },
-          },
-          networkBadge[networkProfile],
-        ),
-      ),
+      ui.when(profile !== "off", () => NetworkButton(ui, { profile })),
       PaletteTrigger(ui, {}),
       OverheadReadout(ui, {}),
       RecordingButton(ui, {}),
@@ -704,6 +732,10 @@ const moveLauncher = Page.ref<HTMLButtonElement, PrefsStore["savePref"]>()((butt
 
 const Launcher = Page.component(
   {
+    state: () => ({
+      launcher: Button.local({ id: "devtools-launcher" }),
+      live: Button.local({ id: "devtools-back-to-live" }),
+    }),
     uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, lab: Lab, overhead: Overhead },
     follows: ({ store, timeline, index, lab }) => ({
       recording: index.state,
@@ -736,9 +768,10 @@ const Launcher = Page.component(
               ui.el("span", { class: "frozen-title" }, `Time-travel active · Frozen at #${travelling}`),
               ui.el("span", { class: "frozen-sub" }, "Page interactions are paused by DevTools"),
             ),
-            ui.el(
-              "button",
-              { class: "btn-warn", type: "button", on: { click: () => timeline.travelTo(undefined) } },
+            button(
+              ui,
+              ui.state.value.live,
+              { class: "btn-warn", on: { click: () => timeline.travelTo(undefined) } },
               "Back to live",
             ),
           ),
@@ -763,11 +796,11 @@ const Launcher = Page.component(
       "div",
       { class: "launcher-wrap" },
       frozenOverlay(),
-      ui.el(
-        "button",
+      button(
+        ui,
+        ui.state.value.launcher,
         {
           class: "launcher",
-          type: "button",
           title: action.title,
           "aria-label": action.title,
           "aria-description": "Drag or use the arrow keys to move to another corner.",
