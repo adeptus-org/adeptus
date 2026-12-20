@@ -338,6 +338,34 @@ describe("Vite bridge sessions", () => {
     expect(navigation).toBe(2)
   })
 
+  it("returns Advisor findings only for the selected tab and marks a stale snapshot", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("slow", "/orders")
+    browser(sessions).connect("fast", "/")
+    app.hot.send(BRIDGE_EVENTS.event, {
+      tabId: "slow",
+      payload: {
+        _tag: "LoaderEnded",
+        seq: 2,
+        at: 935,
+        route: "orders",
+        key: "orders",
+        millis: 935,
+        outcome: "success",
+      },
+    })
+    await call(sessions, "get_findings", {}, true)
+    expect(await call(sessions, "get_findings", { tabId: "slow", timeoutMillis: 20 })).toMatchObject({
+      tabId: "slow",
+      fresh: false,
+      findings: [
+        { severity: "problem", title: expect.stringContaining("935ms"), targetSeq: 2, targetOrigin: "client" },
+      ],
+    })
+    expect(await call(sessions, "get_findings", { tabId: "fast", timeoutMillis: 20 })).toMatchObject({ findings: [] })
+  })
+
   it("preserves unframed single-tab clients and measures only the latest navigation to commit", async () => {
     const sessions = createBridgeSessions()
     const { hot, client } = browser(sessions)

@@ -3,6 +3,7 @@ import { Context, Duration, Effect, Layer, Match, Option, Schema } from "effect"
 import { McpProtocol, McpServer } from "effect/ai"
 import { HttpRouter } from "effect/http"
 import { Journal, Replay } from "@adeptus/core"
+import { analyzeSession } from "../Advisor"
 import type { BridgeCommand, BridgeQuery, ConsoleEntry } from "../BridgeProtocol"
 import { DevtoolsToolkit, ToolFailure } from "../McpTools"
 import { readBottleneck, readChain, readHydration, readTrace } from "../Queries"
@@ -140,6 +141,13 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
     return DevtoolsToolkit.of({
       list_tabs: () => Effect.succeed({ tabs: sessions.listTabs() }),
       get_snapshot: ({ tabId, timeoutMillis }) => inTab(tabId, (tab) => freshSnapshot(tab, timeoutMillis)),
+      get_findings: ({ tabId, timeoutMillis }) =>
+        inTab(tabId, (tab) =>
+          Effect.map(freshSnapshot(tab, timeoutMillis), ({ snapshot, ...status }) => ({
+            ...status,
+            findings: analyzeSession(tab.store.getRecording().events, snapshot),
+          })),
+        ),
       get_trace: ({ tabId, ...params }) =>
         withTab(tabId, (tab) => ({ tabId: tab.tabId, ...readTrace(tab.store, params) })),
       get_chain: ({ tabId, ...params }) =>
