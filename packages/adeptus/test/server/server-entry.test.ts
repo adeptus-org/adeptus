@@ -175,6 +175,25 @@ it("serves documents, query HTTP and form POSTs with separate request layers", a
   expect(load).not.toHaveBeenCalled()
 })
 
+it("only reports query stages on opted-in reads and preserves the response and cache policy", async () => {
+  const options = { queries, actions, requestLayer: () => services, authorizeQuery: () => Effect.void }
+  const normal = createServerEntry(app, options)
+  const measured = createServerEntry(app, { ...options, queryTimings: true })
+  const header = "x-adeptus-query-timing"
+  const read = request(lookup(2), "private-reader")
+  expect((await measured.handleRequest(read))?.headers.has(header)).toBe(false)
+  read.headers.set(header, "1")
+  const plain = await normal.handleRequest(read)
+  expect(plain?.headers.has(header)).toBe(false)
+  const response = await measured.handleRequest(read)
+  expect(response?.headers.get("cache-control")).toBe(plain?.headers.get("cache-control"))
+  expect(await response?.json()).toBe(await plain?.json())
+  const timing = response?.headers.get(header)
+  expect(timing).toBeTruthy()
+  expect(timing).not.toContain("private-reader")
+  for (const phase of ["guard", "validation", "handler", "encode"]) expect(timing).toContain(`"phase":"${phase}"`)
+})
+
 it("authorizes each query endpoint before it decodes its arguments or reads", async () => {
   class Viewer extends Context.Service<Viewer, string>()("entry/Viewer") {}
   const reads = vi.fn((id: number) => Effect.succeed("read " + id))

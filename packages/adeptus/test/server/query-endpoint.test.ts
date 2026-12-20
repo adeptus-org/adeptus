@@ -70,9 +70,16 @@ describe("query endpoints", () => {
         ),
       ),
     )
-    const send = vi.fn((input: string, init: RequestInit) =>
-      serve(new Request(new URL(input, "https://app.test"), init)),
-    )
+    const send = vi.fn(async (input: string, init: RequestInit) => {
+      const request = new Request(new URL(input, "https://app.test"), init)
+      const response = await serve(request)
+      if (request.headers.get("x-adeptus-query-timing") === "1")
+        response.headers.set(
+          "x-adeptus-query-timing",
+          JSON.stringify({ totalMs: 9, phases: [{ phase: "handler", startMs: 2, durationMs: 4 }] }),
+        )
+      return response
+    })
     vi.stubGlobal("fetch", send)
     const detail = Route.define({
       id: "detail",
@@ -86,13 +93,24 @@ describe("query endpoints", () => {
     ])
     return Effect.gen(function* () {
       const journal = yield* Journal.make()
-      const router = yield* Router.make({ routes }).pipe(Effect.provideService(Journal.RouterJournal, journal))
+      const router = yield* Router.make({ routes }).pipe(
+        Effect.provideService(Journal.RouterJournal, { ...journal, queryTimings: true }),
+      )
       yield* router.firstScreen
       yield* router.navigate("/local")
       yield* router.navigate("/detail/1")
       expect((yield* Effect.flip(router.navigate("/detail/2")))._tag).toBe("LoadFailed")
       const events = yield* journal.events
       const loads = events.filter((e) => e._tag === "LoaderEnded")
+      const samples = events.filter((e) => e._tag === "RouterPhaseRecorded" && e.origin === "server")
+      expect(samples).toHaveLength(4)
+      for (const [index, load] of [loads[0], loads[2]].entries()) {
+        expect(load?.operationId).toBeDefined()
+        expect(samples.slice(index * 2, index * 2 + 2)).toMatchObject([
+          { operationId: load?.operationId, label: "/data/detail handler", millis: 4 },
+          { operationId: load?.operationId, label: "/data/detail total", millis: 9 },
+        ])
+      }
       expect(loads.map((e) => [e.route, e.fetchStatus])).toEqual([
         ["detail", 200],
         ["local", undefined],

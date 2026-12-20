@@ -66,6 +66,7 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly webMcp?: boolean | undefined
   /** Request reduced timing data only for enhanced forms on the local Vite server. */
   readonly actionTimings?: boolean
+  readonly queryTimings?: boolean
   /** The `BroadcastChannel` name pop-out windows use, `ChannelProtocol.DEFAULT_CHANNEL_NAME`
    * by default; `false` turns pop-outs off. */
   readonly channel?: string | false | undefined
@@ -627,6 +628,7 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
         record: sinks.record,
         shipped: Journal.decodeShipped,
         actionTimings: options.actionTimings === true,
+        queryTimings: options.queryTimings === true,
       }
       const inspector: Inspector.RouterInspector = {
         enabled: true,
