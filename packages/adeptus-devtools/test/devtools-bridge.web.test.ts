@@ -72,6 +72,20 @@ const call = async (sessions: BridgeSessions, name: string, args: Record<string,
   (await client(sessions)).call(name, args, error)
 
 describe("Vite bridge sessions", () => {
+  it("routes SSE chaos to the selected socket without sending a router rule", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.hot.send(BRIDGE_EVENTS.snapshot, { tabId: "a", streamId: crypto.randomUUID(), payload: snapshot("/") })
+    const rule = { target: "sse", match: "/api/turns/:id/events" }
+    expect(await call(sessions, "set_chaos_rule", { ...rule, hold: true })).toMatchObject({ tabId: "a" })
+    expect(await call(sessions, "set_chaos_rule", { ...rule, drop: true, failNextReconnect: 502 })).toMatchObject({
+      dropped: 0,
+    })
+    await call(sessions, "set_chaos_rule", { ...rule, drop: true, failNextReconnect: 200 }, true)
+    await call(sessions, "set_chaos_rule", { match: "*", drop: true }, true)
+    expect(app.client.send).not.toHaveBeenCalled()
+  })
+
   it("round-trips unbounded cache lifetimes through MCP traces and causal chains", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)
@@ -486,11 +500,26 @@ describe("Vite bridge sessions", () => {
             Effect.promise(() => call(sessions, name, args, error))
           yield* ask("set_chaos_rule", { match: "my-route", delayMillis: 100 })
           yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).toContain("my-route")))
+          yield* ask("set_chaos_rule", { target: "action", match: "reply", fail: "offline" })
+          yield* ask("set_chaos_rule", { target: "invalid", match: "*", hold: true }, true)
+          expect(yield* chaos.rules).toMatchObject([
+            { target: "loader", match: "my-route" },
+            { target: "action", match: "reply" },
+          ])
+          yield* chaos.intercept("loader", "reply", "key")(Effect.void)
+          expect(yield* Effect.flip(chaos.intercept("action", "thread", "reply")(Effect.void))).toMatchObject({
+            target: "action",
+            message: "offline",
+          })
           // The snapshot is asked of the tab, not read from what it last sent.
           yield* chaos.setRule({ id: "local", target: "loader", match: "unseen", delayMillis: 5 })
           expect(yield* ask("get_snapshot")).toMatchObject({
             fresh: true,
-            snapshot: { rules: [{ match: "my-route" }, { match: "unseen" }], pending: null, origin: null },
+            snapshot: {
+              rules: [{ match: "my-route" }, { match: "reply" }, { match: "unseen" }],
+              pending: null,
+              origin: null,
+            },
           })
           yield* chaos.removeRule("local")
           click("Clear all")

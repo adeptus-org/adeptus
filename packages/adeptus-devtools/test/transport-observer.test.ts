@@ -3,6 +3,21 @@ import { Effect, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it, vi } from "@effect/vitest"
 import * as Transport from "../src/Transport"
+import { StreamId } from "../src/EventSourceUrl"
+
+it.effect("marks only local EventSource paths with a unique connection id when a bridge is installed", () =>
+  Effect.gen(function* () {
+    const path = "/api/events?filter=a%20b&filter=c"
+    expect(yield* Transport.eventSourceUrl(path)).toBe(path)
+    const id = crypto.randomUUID()
+    const mark = (url: string) => Transport.eventSourceUrl(url).pipe(Effect.provideService(StreamId, id))
+    const first = yield* mark(path)
+    expect(first.startsWith(`${path}&__adeptus_sse=${id}.`)).toBe(true)
+    expect(yield* mark(path)).not.toBe(first)
+    for (const other of [first, "//other.test/", "/\\other.test/", "https://other.test/"])
+      expect(yield* mark(other)).toBe(other)
+  }),
+)
 
 const observe = Effect.map(Transport.observe("shell", { feed: "sse" }), ({ feed }) => feed)
 const timers = TestClock.testClockWith((clock) => Effect.sync(() => clock.stateUnsafe().sleeps.length))

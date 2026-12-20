@@ -22,6 +22,7 @@ import {
   Stream,
 } from "effect"
 import { tabIdFor } from "./InstanceId"
+import { StreamId } from "./EventSourceUrl"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Inspector, Journal, Replay } from "@adeptus/core"
@@ -131,6 +132,8 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
       const chaos = yield* Inspector.makeChaos
 
       const tabId = yield* tabIdFor(() => view?.sessionStorage)
+      // Duplicated tabs inherit sessionStorage, but must never share a stream rule.
+      const streamId = options.bridge ? crypto.randomUUID() : undefined
 
       const attached = MutableRef.make(Option.none<Inspector.RouterHandle>())
       const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) => {
@@ -520,7 +523,7 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
         onNone: () => Effect.succeed(undefined),
         onSome: (hot) =>
           Effect.acquireRelease(
-            Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document })),
+            Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document, streamId })),
             (connection) => Effect.sync(() => connection.dispose()),
           ),
       })
@@ -664,6 +667,7 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
         Context.merge(ScreenOverrides.context(inspection)),
         Context.add(Inspector.RouterInspector, inspector),
         Context.add(Inspector.RouterChaos, chaos),
+        Context.add(StreamId, streamId),
       )
     }),
   ).pipe(Layer.merge(Transport.layer))

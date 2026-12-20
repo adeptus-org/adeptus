@@ -157,6 +157,12 @@ Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapsho
 
 `get_trace` returns the latest 50 events with spans that point at them by index. Filter it by `navigation`, `tags`, `route` or `origin`, or ask for `view: "summary"` for counts, navigations and failures. From an event, take its `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
 
+`set_chaos_rule` targets loaders by default. Use `{ "target": "action", "match": "reply", "hold": true }` to pause router submissions before they run, including posts to bound server actions. `match` also matches substrings, so this holds `replyBeside` too. Native form posts bypass the router. Use `fail` or `delayMillis` to simulate failure or latency. Call `clear_chaos_rules` to stop new matches and `release_all_held` to resume paused calls.
+
+For a native EventSource, use `const url = yield* Transport.eventSourceUrl(path)` inside the browser Effect before `new EventSource(url)`. Call it once per source with a root-relative path. Only the Vite bridge adds a temporary identifier. The app receives the original URL. Other streams and tabs keep running normally.
+
+Use `set_chaos_rule` with `{ "target": "sse", "match": "/api/turns/:id/events", "drop": true, "failNextReconnect": 502 }` to disconnect open matches and reject each source's next native retry once. Omit `failNextReconnect` to observe normal reconnection. A failed HTTP handshake can stop native retries. To affect new connections instead, use `hold: true`, `delayMillis` (up to 60000) or `fail: "offline"` (HTTP 502). Clear and release as above. Match a pathname, a single segment with `:id`, or all paths with `*`.
+
 Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
 
 ## Capture SSR and Vitest
