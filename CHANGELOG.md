@@ -18,14 +18,25 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+### Added
+
+- The guides show how to size and style the wrapper of `ui.stream` with its third argument and how to scroll a streamed region inside a height-constrained panel.
+- The guides explain which forms and feedback keep working without JavaScript: keep them outside `ui.stream` and read their data in the page's `query` or `load`.
+- The guides and skills show how to branch with Effect: `Match` for tagged unions and several conditions, `Option.match`, `Result.match`, `Boolean.match` and `Exit.match`.
+
 ### Changed
 
-- Breaking: `Page.define`, `App.layout` and `Page.head` now pass a `Ready` or `Failed` state to `head`. Replace `head: ({ data }) => ({ title: data.title })` with `head: (page) => page._tag === "Ready" ? { title: page.data.title } : { title: "Page unavailable" }`. Return `{}` on failure to keep the default error title. Static callbacks work unchanged.
+- **Breaking**. `Page.define`, `App.layout` and `Page.head` now pass a `Ready` or `Failed` state to `head`. Replace `head: ({ data }) => ({ title: data.title })` with `head: (page) => page._tag === "Ready" ? { title: page.data.title } : { title: "Page unavailable" }`. Return `{}` on failure to keep the default error title. Static callbacks work unchanged.
+- The guides, starter and `createServerEntry` documentation say that `appLayer` is built once per server entry. In Vite dev, a reloaded entry can build its own while the old one finishes open responses.
 
 ### Fixed
 
 - Failed destinations use the same title on the server, during hydration and on browser navigation, including Back. A failure that stays at the origin keeps its title.
-- `SegmentedControl.Input`, `RadioGroup.Input` and `Rating.Input` submit the rendered selection before hydration and without JavaScript, even when the initial value differs.
+- `SegmentedControl.Input`, `RadioGroup.Input` and `Rating.Input` submit the rendered selection before hydration and without JavaScript, even when the initial value differs. A form reset restores the control's own default.
+- A `Drawer`, `Dialog` or `AlertDialog` rendered open without a mounted trigger, such as one controlled by the URL, draws its content on the server and in the browser and can be dismissed and opened again.
+- `Page.define` infers an unannotated `head` alongside callback actions instead of requiring an actions record.
 
 ## [0.5.0] - 2026-12-19
 
@@ -288,7 +299,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...v0.4.1
