@@ -63,7 +63,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           operation,
           keys: [...event.keys, ...pending],
         })).pipe(
-          Effect.tap(({ cause, keys }) => journal.write({ _tag: "KeysExpired", cause, keys })),
+          Effect.tap(({ cause, keys, requested }) =>
+            journal.write({ _tag: "KeysExpired", cause, keys, ...(requested && { requested }) }),
+          ),
           journal.operations.resume(operation),
         )
       }),

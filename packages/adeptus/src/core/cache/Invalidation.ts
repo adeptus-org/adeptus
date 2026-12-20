@@ -16,9 +16,10 @@ export const publishExpiry = (
   batches: PubSub.PubSub<ExpiryBatch>,
   keys: ReadonlyArray<string>,
   cause: ExpiryBatch["cause"],
+  requested: ReadonlyArray<string>,
 ) =>
   Effect.flatMap(Effect.serviceOption(ExpiryOrigin), (origin) => {
-    const event = carryOperation({ keys, cause })
+    const event = carryOperation({ keys, cause, ...(cause === "explicit" && { requested: [...requested] }) })
     return PubSub.publish(
       batches,
       Option.match(origin, {

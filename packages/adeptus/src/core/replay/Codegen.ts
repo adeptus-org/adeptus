@@ -96,7 +96,9 @@ describe("recorded session replay", () => {
       const router = yield* Router.make({ routes: ${routes}, hydrate }).pipe(
         Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
       )
+      const store = yield* Store.fromPorts
       yield* Replay.drive(recording, {
+        invalidate: store.expire,
         navigate: (href, history) => router.navigate(href, { history }),
         reload: () => memory.backend.reload(Navigation.RouterInfo.make({})),
         traverse: (href) => Effect.suspend(() => {
