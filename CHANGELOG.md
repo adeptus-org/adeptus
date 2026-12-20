@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- Chaos Lab loader failures no longer open Vite's error overlay over the app's error screen. Real loader defects still open the overlay.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
