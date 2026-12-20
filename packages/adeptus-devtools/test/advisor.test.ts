@@ -165,6 +165,41 @@ describe("DevTools Advisor (Screen 18)", () => {
     expect(analyzeSession(events, null)).toEqual([])
   })
 
+  it("distinguishes a post-commit refresh from a load that merely finished after commit", () => {
+    const commit: Journal.RouterEvent = {
+      _tag: "NavigationEnded",
+      seq: 2,
+      at: 33,
+      navigation: NavigationId.make(1),
+      outcome: "committed",
+    }
+    const read = { route: "layout:/", key: Store.DataKey.make("query:Workspace:{}"), operationId: "read" }
+    const start: Journal.RouterEvent = { ...read, _tag: "LoaderStarted", seq: 3, at: 34 }
+    const end: Journal.RouterEvent = { ...read, _tag: "LoaderEnded", seq: 4, at: 293, millis: 221, outcome: "success" }
+    expect(analyzeSession([commit, start, end], null)[0]).toMatchObject({
+      severity: "suggestion",
+      detail: expect.stringContaining("after commit"),
+      targetSeq: 4,
+    })
+    const next: Journal.RouterEvent = {
+      _tag: "NavigationStarted",
+      seq: 3,
+      at: 34,
+      navigation: NavigationId.make(2),
+      href: "/next",
+      kind: "push",
+      by: "user",
+    }
+    const cases: ReadonlyArray<ReadonlyArray<Journal.RouterEvent>> = [
+      [commit, end],
+      [{ ...start, seq: 1, at: 10 }, commit, end],
+      [{ ...commit, origin: "server" }, start, end],
+      [commit, { ...start, operationId: "other" }, end],
+      [commit, next, { ...start, seq: 4 }, { ...end, seq: 5 }],
+    ]
+    for (const events of cases) expect(analyzeSession(events, null)[0]?.severity).toBe("problem")
+  })
+
   it("retains the recorded delay after a rule is cleared and never applies new rules retroactively", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
       {

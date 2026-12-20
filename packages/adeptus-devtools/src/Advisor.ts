@@ -44,7 +44,30 @@ const slowLoad = (event: Journal.RouterEvent): event is Load =>
 const slowestLoad = (loads: ReadonlyArray<Load>) =>
   Option.map(Option.liftPredicate(loads.map(measuredLoad), Arr.isArrayNonEmpty), Arr.max(byElapsed))
 
-const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFinding => {
+const loadBoundary = (event: Journal.RouterEvent) =>
+  event._tag === "NavigationStarted" || event._tag === "NavigationEnded" || event._tag === "LoaderStarted"
+
+// A late finish alone says nothing about when the work began. Require both ends of
+// the same operation after a retained commit, with no intervening navigation.
+const afterCommit = (load: Load, boundaries: Events) => {
+  if (load.origin === "server" || !load.operationId) return false
+  const start = boundaries.findLast(
+    (event) =>
+      event._tag === "LoaderStarted" &&
+      event.origin !== "server" &&
+      event.operationId === load.operationId &&
+      event.key === load.key &&
+      event.route === load.route &&
+      event.seq < load.seq,
+  )
+  if (!start) return false
+  const navigation = boundaries.findLast(
+    (event) => event.origin !== "server" && event._tag !== "LoaderStarted" && event.seq < load.seq,
+  )
+  return navigation?._tag === "NavigationEnded" && navigation.outcome === "committed" && navigation.seq < start.seq
+}
+
+const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad, boundaries: Events): AdvisorFinding => {
   const name = parseReadableKey(event.key).name
   const measured = formatMs(elapsed)
   const { timing, gain, evidence } = Bool.match(simulated > 0, {
@@ -55,6 +78,7 @@ const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFi
     }),
     onFalse: () => ({ timing: "", gain: `${measured} measured`, evidence: [] }),
   })
+  const background = afterCommit(event, boundaries)
   const { prefix, detail } = Bool.match(simulated > 0 && elapsed < 120, {
     onTrue: () => ({
       prefix: "slow-load-sim",
@@ -62,12 +86,14 @@ const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFi
     }),
     onFalse: () => ({
       prefix: "slow-load",
-      detail: "Check whether the loader delayed commit. If its data can arrive later, consider a streamed resource.",
+      detail: background
+        ? "This load started after commit and did not delay it. Check how often the app refetches this data."
+        : "Check whether the loader delayed commit. If its data can arrive later, consider a streamed resource.",
     }),
   })
   return {
     id: `${prefix}:${event.route}:${name}`,
-    severity: Bool.match(elapsed >= 220, { onTrue: () => "problem", onFalse: () => "suggestion" }),
+    severity: Bool.match(!background && elapsed >= 220, { onTrue: () => "problem", onFalse: () => "suggestion" }),
     title: `${event.route} loaded ${name} in ${formatMs(event.millis)}`,
     detail: timing + detail,
     gain,
@@ -158,6 +184,7 @@ const freshnessFinding = (snapshot: Inspector.RouterInspectionSnapshot | null) =
  * recording that changes batch by batch updates them at the cost of the batch.
  */
 export interface Evidence {
+  readonly boundaries: BoundedLog<Journal.RouterEvent>
   readonly slowLoads: BoundedLog<Load>
   readonly updates: BoundedLog<Update>
   readonly rejected: BoundedLog<Hydration>
@@ -165,6 +192,7 @@ export interface Evidence {
 }
 
 export const noEvidence: Evidence = {
+  boundaries: BoundedLog.empty(Infinity),
   slowLoads: BoundedLog.empty(Infinity),
   updates: BoundedLog.empty(Infinity),
   rejected: BoundedLog.empty(Infinity),
@@ -181,6 +209,7 @@ const kept = <A extends Journal.RouterEvent>(
 
 /** The evidence after the recording appended `appended` and pushed out `dropped`. */
 export const gather = (evidence: Evidence, appended: Events, dropped: Events): Evidence => ({
+  boundaries: kept(evidence.boundaries, loadBoundary, appended, dropped),
   slowLoads: kept(evidence.slowLoads, slowLoad, appended, dropped),
   updates: kept(evidence.updates, unchangedUpdate, appended, dropped),
   rejected: kept(evidence.rejected, rejectedHydration, appended, dropped),
@@ -192,7 +221,9 @@ export const findings = (
   evidence: Evidence,
   snapshot: Inspector.RouterInspectionSnapshot | null,
 ): ReadonlyArray<AdvisorFinding> => [
-  ...Option.toArray(Option.map(slowestLoad(evidence.slowLoads.items), slowLoadFinding)),
+  ...Option.toArray(
+    Option.map(slowestLoad(evidence.slowLoads.items), (load) => slowLoadFinding(load, evidence.boundaries.items)),
+  ),
   ...repeatedOf(evidence.updates.items).map(repeatedDrawFinding),
   ...Option.toArray(Option.map(Option.fromUndefinedOr(evidence.rejected.at(0)), hydrationFinding)),
   ...Option.toArray(Option.map(Option.fromUndefinedOr(evidence.failures.at(-1)), failureFinding)),
