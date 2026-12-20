@@ -35,6 +35,8 @@ export const answers = (recording: Recording): Layer.Layer<never> =>
  * @category Testing
  */
 export interface Driven {
+  /** Pass the router store's expire operation for recordings with external invalidations. */
+  readonly invalidate?: (keys: ReadonlyArray<string>) => Effect.Effect<unknown, unknown>
   readonly navigate: (href: string, history: "push" | "replace") => Effect.Effect<unknown, unknown>
   readonly reload?: () => Effect.Effect<unknown, unknown>
   readonly traverse: (href: string) => Effect.Effect<unknown, unknown>
@@ -69,6 +71,7 @@ export const drive = (
         ),
         Effect.ignore(
           Match.valueTags(input, {
+            Invalidate: (batch) => router.invalidate?.(batch.keys) ?? Effect.void,
             Navigate: (nav) => router.navigate(nav.href, nav.history),
             Reload: (nav) => router.reload?.() ?? router.navigate(nav.href, "replace"),
             Traverse: (nav) => router.traverse(nav.href),

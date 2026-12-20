@@ -209,5 +209,7 @@ export const ExpiryBatch = /*#__PURE__*/ Schema.Struct({
   cause: /*#__PURE__*/ Schema.Literals(["explicit", "dependency"]),
   /** Affected keys. An explicit expiry can include tags and query families with no current entry. */
   keys: /*#__PURE__*/ Schema.Array(Schema.String),
+  /** Explicit inputs before matching tags, families and dependents. */
+  requested: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Array(Schema.String)),
 })
 export type ExpiryBatch = typeof ExpiryBatch.Type

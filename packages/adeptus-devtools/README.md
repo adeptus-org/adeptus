@@ -63,6 +63,8 @@ Keep Vite on a private loopback address. Use test data and avoid tunnels or shar
 
 ### Replaying a browser session
 
+Generated tests replay explicit invalidations from live feeds at their recorded times. Keep the feed offline during replay. The store expands tags and query families again, and actions produce their own invalidations. Older recordings without the original names use the recorded affected keys.
+
 Record from page load, let navigation settle, then save the source returned by `export_vitest` under `test/`. Run typecheck and Vitest. The test restores the initial history operation and reusable cache entries with the route codecs. It compares client navigations, screen outcomes, route scopes, guards, loader and cache events, actions and optimistic updates before teardown. Use the full journal and a browser test for hydration, streams and DOM updates.
 
 If your routes require application services, export a `replayLayer()` factory next to `app`. Return an Effect Layer with test implementations. The Weather example supplies offline query services. Actions and guards still run, so isolate their dependencies too. You can also point `appImport` at a test module that re-exports the app and provides this factory.

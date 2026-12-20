@@ -5,6 +5,7 @@ import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "@effect/vitest"
 import { Journal, Query, Replay, Route, Router, RunId } from "../../src"
+import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import type { RouterService, RoutesOfTree } from "../../src"
 import { storeLayer } from "../support/defaults"
@@ -45,7 +46,7 @@ type R = RoutesOfTree<ReturnType<typeof fixture>>
 const session = <A>(
   server: { count: number },
   layers: Layer.Layer<never>,
-  body: (router: RouterService<R>) => Effect.Effect<A, unknown, import("effect").Scope.Scope>,
+  body: (router: RouterService<R>, store: Store.StoreShape) => Effect.Effect<A, unknown, import("effect").Scope.Scope>,
 ) => {
   const program = Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(TestClock.adjust("1 millis"), Effect.yieldNow)))
@@ -53,7 +54,7 @@ const session = <A>(
     const router = yield* Router.make({ routes: fixture(server) }).pipe(
       Effect.provide(Layer.succeed(Navigation.Navigation, memory.backend)),
     )
-    return yield* body(router)
+    return yield* body(router, yield* Store.fromPorts)
   })
   const services = storeLayer.pipe(
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -118,14 +119,34 @@ describe("a recorded session, played again", () => {
     expect(Replay.inputsOf({ start: "/", events: [{ ...pending, fields }] })).toEqual([{ ...submit, fields }])
   })
 
-  it.effect("does the same, answered as it was", () =>
+  it("drives live feed batches but leaves dependencies and server diagnostics alone", () => {
+    const feed = {
+      _tag: "KeysExpired",
+      cause: "explicit",
+      at: 20,
+      seq: 2,
+      parentIds: ["initial"],
+      keys: ["query-family:Thread", "query:Thread:1"],
+    } as const
+    expect(
+      Replay.inputsOf({ start: "/", events: [feed, { ...feed, cause: "dependency" }, { ...feed, origin: "server" }] }),
+    ).toEqual([{ _tag: "Invalidate", at: 20, keys: feed.keys }])
+    const requested = ["query-family:Thread"]
+    expect(Replay.inputsOf({ start: "/", events: [{ ...feed, requested }] })).toEqual([
+      { _tag: "Invalidate", at: 20, keys: requested },
+    ])
+  })
+
+  it.effect("replays external expiry once alongside the action's own invalidation", () =>
     Effect.gen(function* () {
       // The session as the reader lived it.
       const journal = yield* Journal.make()
-      const lived = yield* session({ count: 1 }, Layer.succeed(Journal.RouterJournal, journal), (router) =>
+      const lived = yield* session({ count: 1 }, Layer.succeed(Journal.RouterJournal, journal), (router, store) =>
         Effect.gen(function* () {
           yield* Effect.sleep("50 millis")
           yield* router.navigate("/counter")
+          yield* Effect.sleep("30 millis")
+          yield* store.expire(["counter"])
           yield* Effect.sleep("30 millis")
           yield* router.submit("/counter", form("bump", { by: "5" }))
           yield* Effect.sleep("100 millis")
@@ -138,7 +159,7 @@ describe("a recorded session, played again", () => {
       const codec = Schema.toCodecJson(Replay.Recording)
       const saved = JSON.stringify(Schema.encodeSync(codec)({ start: "/", events: yield* journal.events }))
       const recording = Schema.decodeUnknownSync(codec)(JSON.parse(saved))
-      expect(Replay.inputsOf(recording).map((input) => input._tag)).toEqual(["Navigate", "Submit"])
+      expect(Replay.inputsOf(recording).map((input) => input._tag)).toEqual(["Navigate", "Invalidate", "Submit"])
 
       // Played again against a server that says something else today.
       const replayed = yield* Journal.make()
@@ -146,11 +167,12 @@ describe("a recorded session, played again", () => {
       const again = yield* session(
         server,
         Layer.mergeAll(Layer.succeed(Journal.RouterJournal, replayed), Replay.answers(recording)),
-        (router) =>
+        (router, store) =>
           Effect.gen(function* () {
             yield* Replay.drive(
               recording,
               {
+                invalidate: store.expire,
                 navigate: (href, history) => router.navigate(href, { history }),
                 traverse: (href) => router.navigate(href),
                 submit: (href, intent, fields) => router.submit(href, form(intent, fields)),
