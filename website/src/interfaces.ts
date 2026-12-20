@@ -454,7 +454,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
           rows: [
             [
               "**MCP inspection** (`/__adeptus/mcp`)",
-              "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_hydration_report`, `get_console` and `get_dom`.",
+              "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_findings` (Advisor cards), `get_hydration_report`, `get_console` and `get_dom`.",
             ],
             [
               "**Chaos Lab** (`RouterChaos` / MCP)",

@@ -540,6 +540,10 @@ the evidence and clear the rule even if the navigation fails.`,
           ],
           ["`get_chain`", "Read: the causal chain of an event's `operationId` and `origin`."],
           ["`get_bottleneck`", "Read: the critical path of the latest committed navigation."],
+          [
+            "`get_findings`",
+            "Read: Advisor findings for the tab's retained events and cache, including dismissed cards. `fresh: false` means the tab didn't return a new snapshot in time.",
+          ],
           ["`get_hydration_report`", "Read: whether the browser adopted the server's HTML and data, and why not."],
           ["`get_console`", "Read: uncaught errors, rejections and console errors and warnings."],
           [
