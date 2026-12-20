@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IncomingMessage, ServerResponse } from "node:http"
+import { Socket } from "node:net"
 import { Effect, Logger, Match, Option } from "effect"
 import { describe, expect, it, vi } from "@effect/vitest"
 import { Inspector, NavigationId } from "@adeptus/core"
@@ -72,6 +74,50 @@ const call = async (sessions: BridgeSessions, name: string, args: Record<string,
   (await client(sessions)).call(name, args, error)
 
 describe("Vite bridge sessions", () => {
+  it.each([true, false])(
+    "reports SSE rules and held connections independently (clear first: %s)",
+    async (clearFirst) => {
+      const sessions = createBridgeSessions()
+      const app = browser(sessions)
+      const streamId = crypto.randomUUID()
+      const routerRule = { target: "loader", match: "home", id: "local", hold: true }
+      const refresh = () =>
+        app.hot.send(BRIDGE_EVENTS.snapshot, {
+          tabId: "a",
+          streamId,
+          payload: { ...snapshot("/"), rules: [routerRule] },
+        })
+      refresh()
+      app.hot.on(BRIDGE_EVENTS.command, refresh)
+      const rule = { target: "sse", match: "/api/turns/:id/events", hold: true }
+      const installed = await call(sessions, "set_chaos_rule", rule)
+      const next = vi.fn()
+      sessions
+        .streams(streamId)
+        ?.open(
+          "private-token",
+          "/api/turns/private/events",
+          new ServerResponse(new IncomingMessage(new Socket())),
+          next,
+        )
+      const read = () => call(sessions, "get_snapshot")
+      const before = await read()
+      const rules = [routerRule, { ...rule, id: expect.any(String) }]
+      const held = [{ target: "sse", match: rule.match, id: expect.any(String), startedAt: expect.any(Number) }]
+      expect(before).toMatchObject({ fresh: true, snapshot: { rules, held } })
+      expect(JSON.stringify(before)).not.toContain("private")
+      expect(installed).toMatchObject({ ruleId: expect.any(String) })
+      await call(sessions, clearFirst ? "clear_chaos_rules" : "release_all_held")
+      expect(await read()).toMatchObject({
+        snapshot: { rules: clearFirst ? [routerRule] : rules, held: clearFirst ? held : [] },
+      })
+      await call(sessions, clearFirst ? "release_all_held" : "clear_chaos_rules")
+      expect(await read()).toMatchObject({ snapshot: { rules: [routerRule], held: [] } })
+      expect(next).toHaveBeenCalledOnce()
+      app.close()
+    },
+  )
+
   it("routes SSE chaos to the selected socket without sending a router rule", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)

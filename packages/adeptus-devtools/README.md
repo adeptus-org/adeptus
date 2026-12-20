@@ -161,6 +161,8 @@ Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapsho
 
 For a native EventSource, use `const url = yield* Transport.eventSourceUrl(path)` inside the browser Effect before `new EventSource(url)`. Call it once per source with a root-relative path. Only the Vite bridge adds a temporary identifier. The app receives the original URL. Other streams and tabs keep running normally.
 
+`get_snapshot` lists persistent SSE rules in `snapshot.rules` and paused connections in `snapshot.held` with `target: "sse"`. Each hold includes the rule's `match` pattern and `ruleId`. Clearing a rule leaves its existing holds visible until release or disconnect.
+
 Use `set_chaos_rule` with `{ "target": "sse", "match": "/api/turns/:id/events", "drop": true, "failNextReconnect": 502 }` to disconnect open matches and reject each source's next native retry once. Omit `failNextReconnect` to observe normal reconnection. A failed HTTP handshake can stop native retries. To affect new connections instead, use `hold: true`, `delayMillis` (up to 60000) or `fail: "offline"` (HTTP 502). Clear and release as above. Match a pathname, a single segment with `:id`, or all paths with `*`.
 
 Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
