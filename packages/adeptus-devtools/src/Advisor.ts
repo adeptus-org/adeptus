@@ -73,7 +73,7 @@ const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad): AdvisorFi
     gain,
     evidence: [`#${event.seq} ${name}`, event.route, ...evidence],
     targetSeq: event.seq,
-    targetOrigin: event.origin,
+    targetOrigin: event.origin ?? "client",
     targetTab: "timeline",
   }
 }
@@ -131,7 +131,7 @@ const failureFinding = ({ route, seq, key, cause, origin }: Load): AdvisorFindin
     detail: first?.message ?? `Loader failed for ${key}. Inspect the Effect Cause tree in the Event pane.`,
     evidence: [`#${seq} LoaderEnded`, route],
     targetSeq: seq,
-    targetOrigin: origin,
+    targetOrigin: origin ?? "client",
     targetTab: "timeline",
   }
 }

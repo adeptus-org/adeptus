@@ -67,6 +67,12 @@ export const DevtoolsToolkit = Toolkit.make(
   read("get_trace", readTools.get_trace.description, inTab(TraceParams.fields)),
   read("get_chain", readTools.get_chain.description, inTab(ChainParams.fields)),
   read("get_bottleneck", readTools.get_bottleneck.description, inTab({})),
+  read(
+    "get_findings",
+    "Read Advisor findings for the tab's retained events and cache, including cards dismissed in the panel. " +
+      "Each finding includes severity, advice and evidence. A snapshot timeout returns fresh: false.",
+    inTab(timeoutMillis),
+  ),
   read("get_hydration_report", readTools.get_hydration_report.description, inTab({})),
   read("get_recording", "Read the tab's retained journal as a Replay.Recording, form inputs removed.", inTab({})),
   read(
