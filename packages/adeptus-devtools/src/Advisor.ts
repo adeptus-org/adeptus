@@ -45,10 +45,14 @@ const slowestLoad = (loads: ReadonlyArray<Load>) =>
   Option.map(Option.liftPredicate(loads.map(measuredLoad), Arr.isArrayNonEmpty), Arr.max(byElapsed))
 
 const loadBoundary = (event: Journal.RouterEvent) =>
-  event._tag === "NavigationStarted" || event._tag === "NavigationEnded" || event._tag === "LoaderStarted"
+  event._tag === "NavigationStarted" ||
+  event._tag === "NavigationEnded" ||
+  event._tag === "LoaderStarted" ||
+  event._tag === "CacheHit" ||
+  event._tag === "LoadJoined"
 
-// A late finish alone says nothing about when the work began. Require both ends of
-// the same operation after a retained commit, with no intervening navigation.
+// A late finish alone says nothing about when the work began. The load must
+// start after a retained commit, before any subsequent navigation starts.
 const afterCommit = (load: Load, boundaries: Events) => {
   if (load.origin === "server" || !load.operationId) return false
   const start = boundaries.findLast(
@@ -62,9 +66,51 @@ const afterCommit = (load: Load, boundaries: Events) => {
   )
   if (!start) return false
   const navigation = boundaries.findLast(
-    (event) => event.origin !== "server" && event._tag !== "LoaderStarted" && event.seq < load.seq,
+    (event) =>
+      event.origin !== "server" &&
+      (event._tag === "NavigationStarted" || event._tag === "NavigationEnded") &&
+      event.seq < start.seq,
   )
-  return navigation?._tag === "NavigationEnded" && navigation.outcome === "committed" && navigation.seq < start.seq
+  if (navigation?._tag !== "NavigationEnded" || navigation.outcome !== "committed") return false
+
+  // A later navigation can render the cached layout and join the refresh only
+  // after its own commit. A concurrent prefetch's cache hit is not evidence.
+  let pending: typeof Journal.NavigationStarted.Type | undefined
+  let reused = false
+  for (const event of boundaries) {
+    if (event.origin === "server" || event.seq <= start.seq || event.seq >= load.seq) continue
+    switch (event._tag) {
+      case "NavigationStarted":
+        if (pending || !event.operationId) return false
+        pending = event
+        reused = false
+        break
+      case "CacheHit":
+        if (
+          pending?.operationId &&
+          event.key === load.key &&
+          event.route === load.route &&
+          event.parentIds?.includes(pending.operationId)
+        )
+          reused = true
+        break
+      case "LoadJoined":
+        if (pending && event.key === load.key) return false
+        break
+      case "NavigationEnded":
+        if (
+          !reused ||
+          !pending ||
+          event.navigation !== pending.navigation ||
+          event.operationId !== pending.operationId ||
+          event.outcome !== "committed"
+        )
+          return false
+        pending = undefined
+        break
+    }
+  }
+  return !pending
 }
 
 const slowLoadFinding = ({ event, elapsed, simulated }: MeasuredLoad, boundaries: Events): AdvisorFinding => {
