@@ -2,10 +2,70 @@ import { Context, Effect, Option, Result } from "effect"
 import { expect, it } from "@effect/vitest"
 import { describe, htmlOf, type TemplateElement } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { Button, Field, RadioGroup, Rating, SegmentedControl } from "../src/index"
+import { Button, Field, Input, RadioGroup, Rating, SegmentedControl, Select, Textarea } from "../src/index"
 
 const html = (markup: TemplateElement) =>
   htmlOf(Result.getOrThrow(describe(markup, { render: Option.none(), cache: Option.none(), prefix: "" })).node)
+
+it.each(["input", "textarea"])("associates the field label with a nested %s before hydration", (tag) => {
+  const ui = Page.ui(Context.empty())
+  const field = Field.local({ id: "prompt-field", name: "prompt" })
+  const input = Input.local({ id: "prompt" })
+  const textarea = Textarea.local({ id: "prompt" })
+  const markup = html(
+    field.render({}, () =>
+      Field.Root(
+        ui,
+        field,
+        {},
+        Field.Label(ui, field, {}, "Prompt"),
+        ui.el(
+          "div",
+          {},
+          tag === "input"
+            ? input.render({}, () => Input.Root(ui, input))
+            : textarea.render({}, () => Textarea.Root(ui, textarea)),
+        ),
+      ),
+    ),
+  )
+  expect(markup).toContain('for="prompt-field-control"')
+  expect(markup).toContain('id="prompt-field-control"')
+})
+
+it("keeps a nested input's explicit ID and targets it without rewriting another field", () => {
+  const ui = Page.ui(Context.empty())
+  const field = Field.local({ id: "outer" })
+  const inner = Field.local({ id: "inner" })
+  const input = Input.local({ id: "title" })
+  const markup = html(
+    field.render({}, () =>
+      Field.Root(
+        ui,
+        field,
+        {},
+        Field.Label(ui, field, {}, "Title"),
+        inner.render({}, () =>
+          Field.Root(ui, inner, {}, Field.Label(ui, inner, {}, "Other"), Field.Control(ui, inner)),
+        ),
+        input.render({}, () => Input.Root(ui, input, { attrs: { id: "custom-title" } })),
+      ),
+    ),
+  )
+  expect(markup).toContain('for="custom-title"')
+  expect(markup).toContain('id="custom-title"')
+  expect(markup).toContain('for="inner-control"')
+})
+
+it("associates the native select label with its trigger before hydration", () => {
+  const ui = Page.ui(Context.empty())
+  const model = Select.local({ id: "model" })
+  const markup = html(
+    model.render({}, () => Select.Root(ui, model, {}, Select.Label(ui, model, {}, "Model"), Select.Trigger(ui, model))),
+  )
+  expect(markup).toContain('for="model-trigger"')
+  expect(markup).toContain('id="model-trigger"')
+})
 
 it("checks only the rendered radio in server HTML without committing the selection", () => {
   const ui = Page.ui(Context.empty())
